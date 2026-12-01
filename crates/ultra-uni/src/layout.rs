@@ -88,7 +88,8 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
             indentation = indentation.inside(parent.kind());
             blocks.push((depth, indentation));
         }
-        let root_statements = depth == 0 && indent != 0;
+        let root_statements =
+            (depth == 0 || parent.kind() == "file_scoped_namespace_declaration") && indent != 0;
         layout.collect_gaps(parent, (block || root_statements).then_some(indentation));
         true
     });
@@ -305,12 +306,12 @@ impl Layout<'_> {
             .filter(|child| !child.byte_range().is_empty());
         let mut previous = None;
         let clause = is_switch_clause(parent.kind());
-        let mut statements = !clause;
+        let mut statements = !clause && parent.kind() != "file_scoped_namespace_declaration";
         for right in children {
             let Some(left) = previous.replace(right) else {
                 continue;
             };
-            if clause && matches!(left.kind(), ":" | ";") {
+            if matches!(left.kind(), ":" | ";") {
                 statements = true;
             }
             let depth = if clause && right.kind() == "switch_label" {
