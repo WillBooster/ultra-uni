@@ -83,13 +83,12 @@ fn directive_lines(language: &str, root: Node, source: &str) -> HashSet<usize> {
             return true;
         }
         let comment = &source[node.byte_range()];
-        // PHPStan searches the whole comment for this tag, including text following a rationale.
-        let phpstan = language == "php" && comment.contains("@phpstan-ignore");
+        let php = language == "php" && php_directive(comment);
         let ts = matches!(language, "javascript" | "typescript" | "tsx") && ts_directive(comment);
         if ts {
             ts_directives.insert(node.end_position().row);
         }
-        if ts || phpstan || comment.lines().any(suppression_directive) {
+        if ts || php || comment.lines().any(suppression_directive) {
             lines.insert(node.start_position().row);
             let end = node.end_position().row;
             lines.insert(end);
@@ -101,6 +100,17 @@ fn directive_lines(language: &str, root: Node, source: &str) -> HashSet<usize> {
         protect_ts_targets(source, &ts_directives, &mut lines);
     }
     lines
+}
+
+fn php_directive(comment: &str) -> bool {
+    // PHPStan searches the whole comment for this tag, including text following a rationale.
+    comment.contains("@phpstan-ignore")
+        || comment.lines().any(|line| {
+            let text = line.trim_start_matches([' ', '\t', '/', '*', '#']);
+            let text = text.strip_prefix('@').unwrap_or(text);
+            text.get(.."phpcs:ignore".len())
+                .is_some_and(|tag| tag.eq_ignore_ascii_case("phpcs:ignore"))
+        })
 }
 
 fn protect_ts_targets(source: &str, ts_directives: &HashSet<usize>, lines: &mut HashSet<usize>) {
