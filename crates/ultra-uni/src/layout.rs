@@ -31,13 +31,17 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         if parent.child_count() == 0 || opaque(language, source, parent) {
             return false;
         }
+        blocks.truncate(blocks.partition_point(|&level| level < depth));
         if parent.kind().starts_with("preproc_") {
-            return matches!(
+            let conditional = matches!(
                 parent.kind(),
                 "preproc_if" | "preproc_elif" | "preproc_else"
             );
+            if conditional {
+                layout.collect_gaps(parent, Some(blocks.len()));
+            }
+            return conditional;
         }
-        blocks.truncate(blocks.partition_point(|&level| level < depth));
         let block = indent != 0 && is_block(parent.kind());
         if block {
             blocks.push(depth);
@@ -158,6 +162,23 @@ impl Layout<'_> {
             })
         {
             return None;
+        }
+        if kind.starts_with("preproc_") {
+            let next = right.kind();
+            if !(next.ends_with("_statement")
+                || next.ends_with("_declaration")
+                || next == "block"
+                || next.starts_with("preproc_")
+                || next == "#endif")
+            {
+                return None;
+            }
+            if self.source[..left.end_byte()].ends_with('\n')
+                && old.bytes().all(|b| matches!(b, b' ' | b'\t'))
+            {
+                let spaces = block_depth?.min(32) * self.indent;
+                return Some(" ".repeat(spaces).into());
+            }
         }
         // Some directive nodes consume their line ending and any subsequent blank lines.
         if self.source[..left.end_byte()].ends_with('\n') {
