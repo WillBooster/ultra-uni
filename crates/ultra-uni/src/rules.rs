@@ -136,16 +136,22 @@ fn check_cases(
 
 fn static_case(value: Node) -> bool {
     match value.kind() {
-        "encapsed_string" => {
-            let mut cursor = value.walk();
-            value
-                .named_children(&mut cursor)
-                .all(|part| matches!(part.kind(), "string_content" | "escape_sequence"))
-        }
+        "encapsed_string" => static_string_contents(value),
+        "heredoc" => value
+            .child_by_field_name("value")
+            .is_none_or(static_string_contents),
+        "nowdoc" => true,
         "number_literal" | "char_literal" | "number" | "integer" | "float" | "string" | "true"
         | "false" | "boolean" | "null" => true,
         _ => false,
     }
+}
+
+fn static_string_contents(value: Node) -> bool {
+    let mut cursor = value.walk();
+    value
+        .named_children(&mut cursor)
+        .all(|part| matches!(part.kind(), "string_content" | "escape_sequence"))
 }
 
 fn check_reachability(node: Node, report: &mut impl FnMut(Node, &'static str, &'static str)) {
