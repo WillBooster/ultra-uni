@@ -112,17 +112,7 @@ fn check_cases(
         .filter(|child| matches!(child.kind(), "case_statement" | "switch_case"))
     {
         if let Some(value) = case.child_by_field_name("value")
-            && matches!(
-                value.kind(),
-                "number_literal"
-                    | "char_literal"
-                    | "number"
-                    | "integer"
-                    | "string"
-                    | "true"
-                    | "false"
-                    | "null"
-            )
+            && static_case(value)
             && !seen.insert(&source[value.byte_range()])
         {
             report(
@@ -131,6 +121,20 @@ fn check_cases(
                 "An earlier case matches the same literal",
             );
         }
+    }
+}
+
+fn static_case(value: Node) -> bool {
+    match value.kind() {
+        "encapsed_string" => {
+            let mut cursor = value.walk();
+            value
+                .named_children(&mut cursor)
+                .all(|part| matches!(part.kind(), "string_content" | "escape_sequence"))
+        }
+        "number_literal" | "char_literal" | "number" | "integer" | "float" | "string" | "true"
+        | "false" | "boolean" | "null" => true,
+        _ => false,
     }
 }
 
