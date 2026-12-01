@@ -59,19 +59,7 @@ fn directive_lines(root: Node, source: &str) -> HashSet<usize> {
         if !node.kind().contains("comment") {
             return true;
         }
-        let comment = source[node.byte_range()].to_ascii_lowercase();
-        if [
-            "disable",
-            "ignore",
-            "suppress",
-            "expect-error",
-            "nolint",
-            "noinspection",
-            "noqa",
-        ]
-        .iter()
-        .any(|marker| comment.contains(marker))
-        {
+        if source[node.byte_range()].lines().any(suppression_directive) {
             lines.insert(node.start_position().row);
             let end = node.end_position().row;
             lines.insert(end);
@@ -80,6 +68,34 @@ fn directive_lines(root: Node, source: &str) -> HashSet<usize> {
         false
     });
     lines
+}
+
+fn suppression_directive(line: &str) -> bool {
+    let content =
+        line.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '/' | '*' | '#'));
+    let directive = content
+        .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '@' | '_' | '-')))
+        .next()
+        .unwrap_or("");
+    matches!(
+        directive,
+        "eslint-disable-line"
+            | "eslint-disable-next-line"
+            | "oxlint-disable-line"
+            | "oxlint-disable-next-line"
+            | "@ts-ignore"
+            | "@ts-expect-error"
+            | "@phpstan-ignore"
+            | "@phpstan-ignore-line"
+            | "@phpstan-ignore-next-line"
+            | "@psalm-suppress"
+            | "biome-ignore"
+            | "deno-lint-ignore"
+            | "noinspection"
+            | "NOLINT"
+            | "NOLINTNEXTLINE"
+            | "noqa"
+    )
 }
 
 fn opaque(language: &str, source: &str, parent: Node) -> bool {
