@@ -20,7 +20,9 @@ pub fn check(
                 report(node, "debugger", "Remove the debugger statement")
             }
             "except_clause" if language == "python" => check_except(node, &mut report),
-            "statement_block" if javascript => check_reachability(node, &mut report),
+            "statement_block" | "switch_case" | "switch_default" if javascript => {
+                check_reachability(node, &mut report)
+            }
             "block" if matches!(language, "java" | "python") => {
                 check_reachability(node, &mut report)
             }
@@ -201,10 +203,10 @@ fn check_reachability(node: Node, report: &mut impl FnMut(Node, &'static str, &'
         .named_children(&mut cursor)
         .filter(|child| !child.is_extra())
     {
-        if declaration_only(statement) {
-            continue;
-        }
         if terminated {
+            if declaration_only(statement) {
+                continue;
+            }
             report(
                 statement,
                 "unreachable-code",
@@ -225,6 +227,7 @@ fn check_reachability(node: Node, report: &mut impl FnMut(Node, &'static str, &'
 
 fn declaration_only(statement: Node) -> bool {
     match statement.kind() {
+        "expression_statement" => statement.named_child(0).is_some_and(local_annotation),
         "variable_declaration" => {
             let mut cursor = statement.walk();
             statement
@@ -243,6 +246,21 @@ fn declaration_only(statement: Node) -> bool {
         | "nonlocal_statement" => true,
         _ => false,
     }
+}
+
+fn local_annotation(assignment: Node) -> bool {
+    if assignment.kind() != "assignment"
+        || assignment.child_by_field_name("right").is_some()
+        || assignment.child_by_field_name("type").is_none()
+        || !assignment
+            .child_by_field_name("left")
+            .is_some_and(|target| target.kind() == "identifier")
+    {
+        return false;
+    }
+    std::iter::successors(assignment.parent(), |node| node.parent())
+        .find(|node| matches!(node.kind(), "function_definition" | "class_definition"))
+        .is_some_and(|scope| scope.kind() == "function_definition")
 }
 
 fn check_conditional(

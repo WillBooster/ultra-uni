@@ -978,6 +978,18 @@ test.each([
   { language: 'java', source: 'class C { void f(boolean ok){if(ok); run();} }', rule: 'empty-conditional', token: ';' },
   {
     language: 'javascript',
+    source: 'switch (x) { case 1: break; case 2: work(); break; cleanup(); default: notify(); }',
+    rule: 'unreachable-code',
+    token: 'cleanup();',
+  },
+  {
+    language: 'python',
+    source: 'def read():\n    return\n    result: str\n    work()\n',
+    rule: 'unreachable-code',
+    token: 'work()',
+  },
+  {
+    language: 'javascript',
     source: 'const o = { get status() {}, set status(v) {}, 200() {}, "200": 1 };',
     rule: 'duplicate-key',
     token: '"200"',
