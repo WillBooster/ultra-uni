@@ -164,7 +164,7 @@ impl Layout<'_> {
 fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) -> String {
     if right.kind() == ";" || left.kind() == "{" && right.kind() == "}" {
         String::new()
-    } else if right.is_extra() && !old.contains('\n') && left.kind() != "{" {
+    } else if right.is_extra() && !old.contains('\n') {
         " ".to_owned()
     } else {
         let level = depth.saturating_sub(usize::from(right.kind() == "}"));
