@@ -76,7 +76,7 @@ pub fn lint(
     source: &str,
 ) -> Result<JsValue, JsError> {
     let (code, tree) = parse_code(language, source)?;
-    to_js(&lint::lint(language, code, tree.as_ref()))
+    to_js(&lint::lint(language, code, tree.as_ref(), source.len()))
 }
 
 /// Throws on syntax errors, where whitespace may belong to an unterminated literal, and returns

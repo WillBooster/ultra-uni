@@ -22,7 +22,7 @@ pub struct Position {
     pub column: u32,
 }
 
-pub fn lint(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Diagnostic> {
+pub fn lint(language: &str, source: &str, tree: Option<&Tree>, file_len: usize) -> Vec<Diagnostic> {
     let lines = OnceCell::new();
     let position = |byte| lines.get_or_init(|| LineIndex::new(source)).position(byte);
     let mut diagnostics = Vec::new();
@@ -38,6 +38,9 @@ pub fn lint(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Diagnostic
         });
     }
     for mut range in trailing_whitespace(source, &value_ranges(language, source, tree)) {
+        if range.end == source.len() && range.end < file_len {
+            continue;
+        }
         // `format` converts CRLF, but a CRLF line ending alone is not trailing whitespace.
         if source[range.clone()].ends_with('\r') {
             range.end -= 1;

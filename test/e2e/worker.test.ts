@@ -977,7 +977,7 @@ test('formats PHP code while preserving the compiler halt marker and embedded pa
   const source = '<?php $x=1; ' + archive;
   const formatted = '<?php $x = 1;\n' + archive;
   expect(await call('format', 'php', source)).toEqual({ status: 200, body: { result: formatted } });
-  expect(await call('lint', 'php', formatted)).toEqual({ status: 200, body: { result: [] } });
+  expect(await call('lint', 'php', source)).toEqual({ status: 200, body: { result: [] } });
 });
 
 test.each([
