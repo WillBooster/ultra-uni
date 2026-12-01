@@ -53,6 +53,39 @@ impl Indentation {
     }
 }
 
+struct BlockIndentation {
+    depth: usize,
+    body_start: usize,
+    outer: Indentation,
+    inner: Indentation,
+}
+
+impl BlockIndentation {
+    fn new(language: &str, node: Node, depth: usize, outer: Indentation) -> Self {
+        let body_start = if inline_arm_list(language, node.kind()) {
+            node.children(&mut node.walk())
+                .find(|child| child.kind() == "{")
+                .map_or(node.end_byte(), |brace| brace.end_byte())
+        } else {
+            node.start_byte()
+        };
+        Self {
+            depth,
+            body_start,
+            outer,
+            inner: outer.inside(node.kind()),
+        }
+    }
+
+    fn at(&self, byte: usize) -> Indentation {
+        if byte < self.body_start {
+            self.outer
+        } else {
+            self.inner
+        }
+    }
+}
+
 pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String> {
     let indent = match language {
         "javascript" | "typescript" | "tsx" | "dart" | "css" => 2,
@@ -72,30 +105,7 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         },
         edits: Vec::new(),
     };
-    let mut blocks: Vec<(usize, Indentation)> = Vec::new();
-    walk(root, |parent, depth| {
-        if parent.child_count() == 0 || opaque(language, source, parent) {
-            return false;
-        }
-        blocks.truncate(blocks.partition_point(|&(ancestor, _)| ancestor < depth));
-        let mut indentation = blocks.last().map(|&(_, indent)| indent).unwrap_or_default();
-        if parent.kind().starts_with("preproc_") {
-            return layout.collect_directive(parent, indentation);
-        }
-        let block = indent != 0 && has_layout_body(language, parent.kind());
-        if block {
-            indentation = indentation.inside(parent.kind());
-            blocks.push((depth, indentation));
-        }
-        let root_statements = (depth == 0
-            || matches!(
-                parent.kind(),
-                "file_scoped_namespace_declaration" | "enum_body_declarations"
-            ))
-            && indent != 0;
-        layout.collect_gaps(parent, (block || root_statements).then_some(indentation));
-        true
-    });
+    layout.collect_blocks(root);
     layout.apply()
 }
 
@@ -329,6 +339,37 @@ fn is_switch_clause(language: &str, kind: &str) -> bool {
 }
 
 impl Layout<'_> {
+    fn collect_blocks(&mut self, root: Node) {
+        let mut blocks: Vec<BlockIndentation> = Vec::new();
+        walk(root, |parent, depth| {
+            if parent.child_count() == 0 || opaque(self.language, self.source, parent) {
+                return false;
+            }
+            blocks.truncate(blocks.partition_point(|ancestor| ancestor.depth < depth));
+            let mut indentation = blocks
+                .last()
+                .map(|ancestor| ancestor.at(parent.start_byte()))
+                .unwrap_or_default();
+            if parent.kind().starts_with("preproc_") {
+                return self.collect_directive(parent, indentation);
+            }
+            let block = self.indent != 0 && has_layout_body(self.language, parent.kind());
+            if block {
+                let frame = BlockIndentation::new(self.language, parent, depth, indentation);
+                indentation = frame.inner;
+                blocks.push(frame);
+            }
+            let root_statements = (depth == 0
+                || matches!(
+                    parent.kind(),
+                    "file_scoped_namespace_declaration" | "enum_body_declarations"
+                ))
+                && self.indent != 0;
+            self.collect_gaps(parent, (block || root_statements).then_some(indentation));
+            true
+        });
+    }
+
     fn collect_directive(&mut self, parent: Node, indentation: Indentation) -> bool {
         let conditional = matches!(
             parent.kind(),
