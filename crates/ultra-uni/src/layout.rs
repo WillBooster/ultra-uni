@@ -83,16 +83,21 @@ fn directive_lines(language: &str, root: Node, source: &str) -> HashSet<usize> {
             return true;
         }
         let comment = &source[node.byte_range()];
-        let php = language == "php" && php_directive(comment);
         let ts = matches!(language, "javascript" | "typescript" | "tsx") && ts_directive(comment);
         if ts {
             ts_directives.insert(node.end_position().row);
         }
-        if ts || php || comment.lines().any(suppression_directive) {
+        let following_rows = if ts || comment.lines().any(suppression_directive) {
+            Some(1)
+        } else if language == "php" {
+            php_directive_following_rows(comment)
+        } else {
+            None
+        };
+        if let Some(count) = following_rows {
             lines.insert(node.start_position().row);
             let end = node.end_position().row;
-            lines.insert(end);
-            lines.insert(end + 1);
+            lines.extend(end..=end + count);
         }
         false
     });
@@ -102,15 +107,37 @@ fn directive_lines(language: &str, root: Node, source: &str) -> HashSet<usize> {
     lines
 }
 
-fn php_directive(comment: &str) -> bool {
+fn php_directive_following_rows(comment: &str) -> Option<usize> {
     // PHPStan searches the whole comment for this tag, including text following a rationale.
-    comment.contains("@phpstan-ignore")
-        || comment.lines().any(|line| {
+    if comment.contains("@phpstan-ignore") {
+        return Some(1);
+    }
+    comment
+        .lines()
+        .filter_map(|line| {
             let text = line.trim_start_matches([' ', '\t', '/', '*', '#']);
             let text = text.strip_prefix('@').unwrap_or(text);
-            text.get(.."phpcs:ignore".len())
-                .is_some_and(|tag| tag.eq_ignore_ascii_case("phpcs:ignore"))
+            let (tool, directive) = text.split_once(':')?;
+            if !tool.eq_ignore_ascii_case("phpcs") {
+                return None;
+            }
+            let name = directive
+                .split(|c: char| !c.is_ascii_alphabetic())
+                .next()?
+                .to_ascii_lowercase();
+            match name.as_str() {
+                "ignorefile" => None,
+                name if name.starts_with("ignore") => Some(1),
+                name if ["disable", "enable", "set"]
+                    .iter()
+                    .any(|command| name.starts_with(command)) =>
+                {
+                    Some(0)
+                }
+                _ => None,
+            }
         })
+        .max()
 }
 
 fn protect_ts_targets(source: &str, ts_directives: &HashSet<usize>, lines: &mut HashSet<usize>) {
