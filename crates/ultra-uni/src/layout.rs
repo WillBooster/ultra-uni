@@ -34,7 +34,7 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         if block {
             blocks.push(depth);
         }
-        let root_statements = depth == 0 && indent != 0 && language != "php";
+        let root_statements = depth == 0 && indent != 0;
         layout.collect_gaps(parent, (block || root_statements).then_some(blocks.len()));
         true
     });
@@ -120,6 +120,16 @@ impl Layout<'_> {
         old: &str,
         block_depth: Option<usize>,
     ) -> Option<Cow<'static, str>> {
+        if self.language == "php"
+            && [left.kind(), right.kind()].iter().any(|kind| {
+                matches!(
+                    *kind,
+                    "php_tag" | "php_end_tag" | "text" | "text_interpolation"
+                )
+            })
+        {
+            return None;
+        }
         // Some directive nodes consume their line ending and any subsequent blank lines.
         if self.source[..left.end_byte()].ends_with('\n') {
             return None;
