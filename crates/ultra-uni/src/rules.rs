@@ -50,12 +50,16 @@ fn check_except(node: Node, report: &mut impl FnMut(Node, &'static str, &'static
 fn check_keys(node: Node, source: &str, report: &mut impl FnMut(Node, &'static str, &'static str)) {
     let mut keys = HashSet::new();
     let mut cursor = node.walk();
-    for property in node
-        .named_children(&mut cursor)
-        .filter(|child| child.kind() == "pair")
-    {
-        if let Some(key) = property.child_by_field_name("key")
+    for property in node.named_children(&mut cursor) {
+        let key = match property.kind() {
+            "pair" => property.child_by_field_name("key"),
+            "shorthand_property_identifier" => Some(property),
+            _ => None,
+        };
+        if let Some(key) = key
             && let Some(name) = static_key(key, source)
+            // The colon form sets the object's prototype instead of defining a data property.
+            && !(node.kind() == "object" && property.kind() == "pair" && name == "__proto__")
             && !keys.insert(name)
         {
             report(key, "duplicate-key", "Key overwrites an earlier entry");
@@ -65,7 +69,10 @@ fn check_keys(node: Node, source: &str, report: &mut impl FnMut(Node, &'static s
 
 fn static_key<'a>(key: Node, source: &'a str) -> Option<&'a str> {
     let text = &source[key.byte_range()];
-    if key.kind() == "property_identifier" {
+    if matches!(
+        key.kind(),
+        "property_identifier" | "shorthand_property_identifier"
+    ) {
         return Some(text);
     }
     if key.kind() != "string" || key.has_error() || text.contains('\\') {
