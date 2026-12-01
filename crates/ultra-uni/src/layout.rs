@@ -62,10 +62,10 @@ struct BlockIndentation {
 
 impl BlockIndentation {
     fn new(language: &str, node: Node, depth: usize, outer: Indentation) -> Self {
-        let body_start = if inline_arm_list(language, node.kind()) {
+        let body_start = if is_block(node.kind()) || inline_arm_list(language, node.kind()) {
             node.children(&mut node.walk())
                 .find(|child| child.kind() == "{")
-                .map_or(node.end_byte(), |brace| brace.end_byte())
+                .map_or(node.start_byte(), |brace| brace.end_byte())
         } else {
             node.start_byte()
         };
@@ -346,18 +346,18 @@ impl Layout<'_> {
                 return false;
             }
             blocks.truncate(blocks.partition_point(|ancestor| ancestor.depth < depth));
-            let mut indentation = blocks
+            let indentation = blocks
                 .last()
                 .map(|ancestor| ancestor.at(parent.start_byte()))
                 .unwrap_or_default();
             if parent.kind().starts_with("preproc_") {
                 return self.collect_directive(parent, indentation);
             }
-            let block = self.indent != 0 && has_layout_body(self.language, parent.kind());
-            if block {
+            if self.indent != 0 && has_layout_body(self.language, parent.kind()) {
                 let frame = BlockIndentation::new(self.language, parent, depth, indentation);
-                indentation = frame.inner;
+                self.collect_gaps(parent, Some(frame.inner), frame.body_start);
                 blocks.push(frame);
+                return true;
             }
             let root_statements = (depth == 0
                 || matches!(
@@ -365,7 +365,7 @@ impl Layout<'_> {
                     "file_scoped_namespace_declaration" | "enum_body_declarations"
                 ))
                 && self.indent != 0;
-            self.collect_gaps(parent, (block || root_statements).then_some(indentation));
+            self.collect_gaps(parent, root_statements.then_some(indentation), 0);
             true
         });
     }
@@ -376,21 +376,19 @@ impl Layout<'_> {
             "preproc_if" | "preproc_elif" | "preproc_else"
         );
         if conditional {
-            self.collect_gaps(parent, Some(indentation));
+            self.collect_gaps(parent, Some(indentation), 0);
         }
         conditional
     }
 
-    fn collect_gaps(&mut self, parent: Node, indentation: Option<Indentation>) {
+    fn collect_gaps(&mut self, parent: Node, indentation: Option<Indentation>, body_start: usize) {
         let mut cursor = parent.walk();
         let children = parent
             .children(&mut cursor)
             .filter(|child| !child.byte_range().is_empty());
         let mut previous = None;
         let clause = is_switch_clause(self.language, parent.kind());
-        let arms = inline_arm_list(self.language, parent.kind());
-        let mut statements =
-            !clause && !arms && parent.kind() != "file_scoped_namespace_declaration";
+        let mut statements = !clause && parent.kind() != "file_scoped_namespace_declaration";
         for right in children {
             let Some(left) = previous.replace(right) else {
                 continue;
@@ -405,7 +403,7 @@ impl Layout<'_> {
                 indentation.map(|indent| indent.switch_labels)
             } else {
                 indentation
-                    .filter(|_| statements)
+                    .filter(|_| statements && left.end_byte() >= body_start)
                     .map(|indent| indent.level)
             };
             if self.language == "css" && crate::format::open_custom_property(left, self.source) {
@@ -551,8 +549,12 @@ fn inline_gap(kind: &str, left: Node, right: Node, old: &str) -> Option<&'static
 
 fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> {
     Some(match (parent, left, right) {
-        ("switch_rule", "->", _) | ("switch_rule", _, "->") | ("switch_expression", _, "{") => " ",
-        ("keyword_argument" | "default_parameter", "=", _)
+        ("block", ":", "{")
+        | ("switch_rule", "->", _)
+        | ("switch_rule", _, "->")
+        | ("switch_expression", _, "{") => " ",
+        ("block", "label", ":")
+        | ("keyword_argument" | "default_parameter", "=", _)
         | ("keyword_argument" | "default_parameter", _, "=")
         | (
             _,
