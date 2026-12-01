@@ -278,9 +278,9 @@ dependencies = [
 
 [[package]]
 name = "willbooster-tree-sitter-embedded-template"
-version = "13.0.0"
+version = "13.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba08098ee138cadaad128d4cfe45f94e9075748b361a7df17ea680fe3d185007"
+checksum = "f76bf4517e78a6e227c5b815981c47f04eaa9524b8c769e3e242cdeb364aba14"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -298,9 +298,9 @@ dependencies = [
 
 [[package]]
 name = "willbooster-tree-sitter-html"
-version = "18.0.0"
+version = "18.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edeb1e3504218022f6b6a2dd14708edb5f0e17d72c3a6cc630ed1a21e3c18291"
+checksum = "31e494262144946c8964dbf4c12ad39876b3f96171f28e3ad15f9cba7e09d63c"
 dependencies = [
  "cc",
  "tree-sitter-language",
