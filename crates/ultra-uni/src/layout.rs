@@ -12,6 +12,26 @@ struct Layout<'a> {
     edits: Vec<(Range<usize>, String)>,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Indentation {
+    level: usize,
+    switch_labels: usize,
+}
+
+impl Indentation {
+    fn inside(mut self, kind: &str) -> Self {
+        self.level = if kind == "switch_section" {
+            self.switch_labels
+        } else {
+            self.level
+        } + 1;
+        if kind == "switch_body" {
+            self.switch_labels = self.level;
+        }
+        self
+    }
+}
+
 pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String> {
     let indent = match language {
         "javascript" | "typescript" | "tsx" | "dart" | "css" => 2,
@@ -26,28 +46,30 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         directive_lines: directive_lines(language, root, source),
         edits: Vec::new(),
     };
-    let mut blocks = Vec::new();
+    let mut blocks: Vec<(usize, Indentation)> = Vec::new();
     walk(root, |parent, depth| {
         if parent.child_count() == 0 || opaque(language, source, parent) {
             return false;
         }
-        blocks.truncate(blocks.partition_point(|&level| level < depth));
+        blocks.truncate(blocks.partition_point(|&(ancestor, _)| ancestor < depth));
+        let mut indentation = blocks.last().map(|&(_, indent)| indent).unwrap_or_default();
         if parent.kind().starts_with("preproc_") {
             let conditional = matches!(
                 parent.kind(),
                 "preproc_if" | "preproc_elif" | "preproc_else"
             );
             if conditional {
-                layout.collect_gaps(parent, Some(blocks.len()));
+                layout.collect_gaps(parent, Some(indentation));
             }
             return conditional;
         }
         let block = indent != 0 && (is_block(parent.kind()) || is_switch_clause(parent.kind()));
         if block {
-            blocks.push(depth);
+            indentation = indentation.inside(parent.kind());
+            blocks.push((depth, indentation));
         }
         let root_statements = depth == 0 && indent != 0;
-        layout.collect_gaps(parent, (block || root_statements).then_some(blocks.len()));
+        layout.collect_gaps(parent, (block || root_statements).then_some(indentation));
         true
     });
     layout.apply()
@@ -167,7 +189,7 @@ fn is_switch_clause(kind: &str) -> bool {
 }
 
 impl Layout<'_> {
-    fn collect_gaps(&mut self, parent: Node, block_depth: Option<usize>) {
+    fn collect_gaps(&mut self, parent: Node, indentation: Option<Indentation>) {
         let mut cursor = parent.walk();
         let children = parent
             .children(&mut cursor)
@@ -184,9 +206,13 @@ impl Layout<'_> {
             }
             let depth = if clause && right.kind() == "switch_label" {
                 statements = false;
-                block_depth.map(|depth| depth.saturating_sub(1))
+                indentation.map(|indent| indent.level.saturating_sub(1))
+            } else if right.kind() == "switch_section" {
+                indentation.map(|indent| indent.switch_labels)
             } else {
-                block_depth.filter(|_| statements)
+                indentation
+                    .filter(|_| statements)
+                    .map(|indent| indent.level)
             };
             if self.language == "css" && crate::format::open_custom_property(left, self.source) {
                 break;
@@ -271,6 +297,7 @@ fn branch_body(kind: &str) -> bool {
         || matches!(
             kind,
             "block"
+                | "switch_section"
                 | "#endif"
                 | "extern_alias_directive"
                 | "using_directive"
