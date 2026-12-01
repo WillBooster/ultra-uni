@@ -559,7 +559,6 @@ fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> 
             "," | ";" | "type_annotation" | "arguments" | "argument_list" | "formal_parameters"
             | "parameters",
         )
-        | ("null_aware_pair", "?", _)
         | ("pair" | "null_aware_pair" | "typed_parameter" | "parameter" | "declaration", _, ":")
         | ("object", "{", "}") => "",
         ("object", "{", _) | ("object", _, "}") => " ",
