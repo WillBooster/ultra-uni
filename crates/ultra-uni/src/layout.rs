@@ -42,7 +42,7 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
             }
             return conditional;
         }
-        let block = indent != 0 && is_block(parent.kind());
+        let block = indent != 0 && (is_block(parent.kind()) || is_switch_clause(parent.kind()));
         if block {
             blocks.push(depth);
         }
@@ -146,7 +146,23 @@ fn is_block(kind: &str) -> bool {
             | "constructor_body"
             | "declaration_list"
             | "keyframe_block_list"
+            | "switch_body"
+            | "switch_block"
             | "compound_statement"
+    )
+}
+
+fn is_switch_clause(kind: &str) -> bool {
+    matches!(
+        kind,
+        "switch_case"
+            | "switch_default"
+            | "switch_section"
+            | "switch_block_statement_group"
+            | "case_statement"
+            | "default_statement"
+            | "switch_statement_case"
+            | "switch_statement_default"
     )
 }
 
@@ -157,17 +173,27 @@ impl Layout<'_> {
             .children(&mut cursor)
             .filter(|child| !child.byte_range().is_empty());
         let mut previous = None;
+        let clause = is_switch_clause(parent.kind());
+        let mut statements = !clause;
         for right in children {
             let Some(left) = previous.replace(right) else {
                 continue;
+            };
+            if clause && matches!(left.kind(), ":" | ";") {
+                statements = true;
+            }
+            let depth = if clause && right.kind() == "switch_label" {
+                statements = false;
+                block_depth.map(|depth| depth.saturating_sub(1))
+            } else {
+                block_depth.filter(|_| statements)
             };
             if self.language == "css" && crate::format::open_custom_property(left, self.source) {
                 break;
             }
             let gap = left.end_byte()..right.start_byte();
             let old = &self.source[gap.clone()];
-            if let Some(replacement) =
-                self.replacement(parent.kind(), left, right, old, block_depth)
+            if let Some(replacement) = self.replacement(parent.kind(), left, right, old, depth)
                 && old != replacement
             {
                 self.edits.push((gap, replacement.into_owned()));
@@ -221,6 +247,9 @@ impl Layout<'_> {
         if kind == "at_rule" && right.kind() != "block" {
             return None;
         }
+        if right.kind() == "switch_block" && right.child(0).is_some_and(|open| open.kind() == ":") {
+            return Some(Cow::Borrowed(""));
+        }
         inline_gap(kind, left.kind(), right.kind()).map(Cow::Borrowed)
     }
 
@@ -265,7 +294,7 @@ fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) ->
     } else if right.is_extra() && !old.contains(['\r', '\n']) {
         " ".to_owned()
     } else {
-        let level = depth.saturating_sub(usize::from(right.kind() == "}"));
+        let level = depth.saturating_sub(usize::from(matches!(right.kind(), "}" | "endswitch")));
         // Cap indentation so formatting a deeply nested one-line file has linear output size.
         let spaces = " ".repeat(level.min(32) * indent);
         let newline = if old.bytes().filter(|&b| b == b'\n').take(2).count() == 2 {
@@ -279,6 +308,7 @@ fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) ->
 
 fn inline_gap(parent: &str, left: &str, right: &str) -> Option<&'static str> {
     Some(match (parent, left, right) {
+        ("switch_rule", "->", _) | ("switch_rule", _, "->") => " ",
         ("keyword_argument" | "default_parameter", "=", _)
         | ("keyword_argument" | "default_parameter", _, "=") => "",
         (
