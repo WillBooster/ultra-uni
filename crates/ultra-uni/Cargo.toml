@@ -27,6 +27,6 @@ tree-sitter-php = { package = "willbooster-tree-sitter-php", version = "=23.0.1"
 tree-sitter-python = { package = "willbooster-tree-sitter-python", version = "=23.0.0" }
 tree-sitter-ruby = { package = "willbooster-tree-sitter-ruby", version = "=21.0.1" }
 tree-sitter-rust = { package = "willbooster-tree-sitter-rust", version = "=23.0.1" }
-tree-sitter-typescript = { package = "willbooster-tree-sitter-typescript", version = "=35.0.0" }
+tree-sitter-typescript = { package = "willbooster-tree-sitter-typescript", version = "=35.0.1" }
 tree-sitter-zig = { package = "willbooster-tree-sitter-zig", version = "=16.0.0" }
 wasm-bindgen = "=0.2.129"
