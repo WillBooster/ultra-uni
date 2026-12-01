@@ -73,11 +73,15 @@ fn directive_lines(root: Node, source: &str) -> HashSet<usize> {
 fn suppression_directive(line: &str) -> bool {
     let content =
         line.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '/' | '*' | '#'));
-    let directive = content
-        .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '@' | '_' | '-')))
-        .next()
-        .unwrap_or("");
-    matches!(
+    let mut tokens =
+        content.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '@' | '_' | '-')));
+    let directive = tokens.clone().next().unwrap_or("");
+    tokens.any(|token| {
+        matches!(
+            token,
+            "@phpstan-ignore" | "@phpstan-ignore-line" | "@phpstan-ignore-next-line"
+        )
+    }) || matches!(
         directive,
         "eslint-disable-line"
             | "eslint-disable-next-line"
@@ -85,9 +89,6 @@ fn suppression_directive(line: &str) -> bool {
             | "oxlint-disable-next-line"
             | "@ts-ignore"
             | "@ts-expect-error"
-            | "@phpstan-ignore"
-            | "@phpstan-ignore-line"
-            | "@phpstan-ignore-next-line"
             | "@psalm-suppress"
             | "biome-ignore"
             | "deno-lint-ignore"
