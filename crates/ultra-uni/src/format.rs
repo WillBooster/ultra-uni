@@ -91,10 +91,7 @@ pub fn php_halt_start(root: Node, source: &str) -> Option<usize> {
         (call.kind() == "function_call_expression"
             && name.kind() == "name"
             && source[name.byte_range()].eq_ignore_ascii_case("__halt_compiler")
-            && first_code_child(arguments).is_none()
-            && (source[statement.byte_range()].ends_with(';')
-                || next_code_sibling(statement)
-                    .is_some_and(|next| next.kind() == "text_interpolation")))
+            && first_code_child(arguments).is_none())
         .then_some(statement.start_byte())
     })
 }

@@ -972,13 +972,16 @@ test('locates overwritten keys, debugger statements and unreachable code in sour
   });
 });
 
-test('formats PHP code while preserving the compiler halt marker and embedded payload byte for byte', async () => {
-  const archive = '__HALT_COMPILER /* archive */ ();return [1,2];\r\n@binary\0  ';
-  const source = '<?php $x=1; ' + archive;
-  const formatted = '<?php $x = 1;\n' + archive;
-  expect(await call('format', 'php', source)).toEqual({ status: 200, body: { result: formatted } });
-  expect(await call('lint', 'php', source)).toEqual({ status: 200, body: { result: [] } });
-});
+test.each([';return [1,2];\r\n@binary\0  ', '?><?php invalid('])(
+  'preserves PHP compiler halt data %j',
+  async (suffix) => {
+    const archive = '__HALT_COMPILER /* archive */ ()' + suffix;
+    const source = '<?php $x=1; ' + archive;
+    const formatted = '<?php $x = 1;\n' + archive;
+    expect(await call('format', 'php', source)).toEqual({ status: 200, body: { result: formatted } });
+    expect(await call('lint', 'php', source)).toEqual({ status: 200, body: { result: [] } });
+  }
+);
 
 test.each([
   { language: 'html', source: '<p ID="a" id="b"></p><p id="a"></p>', rule: 'duplicate-attribute', token: 'id' },
