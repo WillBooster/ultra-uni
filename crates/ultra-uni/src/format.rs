@@ -131,15 +131,7 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
     walk(root, |node, _| {
         let kind = node.kind();
         if kind == "jsx_element" {
-            // The scanner can leave whitespace-only text between tags and expressions outside any token.
-            let mut end = node.start_byte();
-            let mut cursor = node.walk();
-            for child in node.children(&mut cursor) {
-                if end < child.start_byte() {
-                    ranges.push(end..child.start_byte());
-                }
-                end = child.end_byte();
-            }
+            collect_jsx_gaps(node, ranges);
         }
         // Anonymous tokens are keywords and punctuation, such as TypeScript's `string` type.
         let is_value = node.is_named()
@@ -169,6 +161,18 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
         ranges.push(range);
         false
     });
+}
+
+fn collect_jsx_gaps(node: Node, ranges: &mut Vec<Range<usize>>) {
+    // The scanner can leave whitespace-only text between tags and expressions outside any token.
+    let mut end = node.start_byte();
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if end < child.start_byte() {
+            ranges.push(end..child.start_byte());
+        }
+        end = child.end_byte();
+    }
 }
 
 fn leading_whitespace(text: &str) -> usize {
