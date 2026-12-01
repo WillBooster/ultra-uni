@@ -82,7 +82,7 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         if parent.kind().starts_with("preproc_") {
             return layout.collect_directive(parent, indentation);
         }
-        let block = indent != 0 && (is_block(parent.kind()) || is_switch_clause(parent.kind()));
+        let block = indent != 0 && has_layout_body(language, parent.kind());
         if block {
             indentation = indentation.inside(parent.kind());
             blocks.push((depth, indentation));
@@ -291,6 +291,7 @@ fn is_block(kind: &str) -> bool {
     matches!(
         kind,
         "statement_block"
+            | "match_block"
             | "class_body"
             | "enum_body"
             | "accessor_list"
@@ -304,18 +305,27 @@ fn is_block(kind: &str) -> bool {
     )
 }
 
-fn is_switch_clause(kind: &str) -> bool {
-    matches!(
-        kind,
-        "switch_case"
-            | "switch_default"
-            | "switch_section"
-            | "switch_block_statement_group"
-            | "case_statement"
-            | "default_statement"
-            | "switch_statement_case"
-            | "switch_statement_default"
-    )
+fn has_layout_body(language: &str, kind: &str) -> bool {
+    is_block(kind) || inline_arm_list(language, kind) || is_switch_clause(language, kind)
+}
+
+fn inline_arm_list(language: &str, kind: &str) -> bool {
+    kind == "switch_expression" && matches!(language, "zig" | "dart" | "csharp")
+}
+
+fn is_switch_clause(language: &str, kind: &str) -> bool {
+    language != "zig"
+        && matches!(
+            kind,
+            "switch_case"
+                | "switch_default"
+                | "switch_section"
+                | "switch_block_statement_group"
+                | "case_statement"
+                | "default_statement"
+                | "switch_statement_case"
+                | "switch_statement_default"
+        )
 }
 
 impl Layout<'_> {
@@ -336,13 +346,15 @@ impl Layout<'_> {
             .children(&mut cursor)
             .filter(|child| !child.byte_range().is_empty());
         let mut previous = None;
-        let clause = is_switch_clause(parent.kind());
-        let mut statements = !clause && parent.kind() != "file_scoped_namespace_declaration";
+        let clause = is_switch_clause(self.language, parent.kind());
+        let arms = inline_arm_list(self.language, parent.kind());
+        let mut statements =
+            !clause && !arms && parent.kind() != "file_scoped_namespace_declaration";
         for right in children {
             let Some(left) = previous.replace(right) else {
                 continue;
             };
-            if matches!(left.kind(), ":" | ";") {
+            if matches!(left.kind(), "{" | ":" | ";") {
                 statements = true;
             }
             let depth = if clause && right.kind() == "switch_label" {
@@ -497,7 +509,7 @@ fn inline_gap(kind: &str, left: Node, right: Node, old: &str) -> Option<&'static
 
 fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> {
     Some(match (parent, left, right) {
-        ("switch_rule", "->", _) | ("switch_rule", _, "->") => " ",
+        ("switch_rule", "->", _) | ("switch_rule", _, "->") | ("switch_expression", _, "{") => " ",
         ("keyword_argument" | "default_parameter", "=", _)
         | ("keyword_argument" | "default_parameter", _, "=")
         | (
