@@ -97,25 +97,23 @@ fn format_code(language: &str, source: &str, tree: Option<Tree>) -> Result<Strin
         return Err(JsError::new("Cannot format code with syntax errors"));
     }
     let formatted = format::format(language, source, tree.as_ref());
-    let Some(original) = tree else {
+    let Some(mut cleaned) = tree else {
         return Ok(formatted);
     };
-    let cleaned = if formatted == source {
-        original
-    } else {
+    if formatted != source {
         let (_, candidate) = parse(language, &formatted)?;
         let candidate = candidate.unwrap();
         // HTML represents the final newline after a tag as a separate text node.
         let valid = if language == "html" {
             !lint::has_syntax_errors(&candidate)
         } else {
-            tree::same_structure(&original, &candidate)
+            tree::same_structure(&cleaned, &candidate)
         };
         if !valid {
             return Ok(source.to_owned());
         }
-        candidate
-    };
+        cleaned = candidate;
+    }
     let Some(styled) = layout::format_layout(language, &formatted, cleaned.root_node()) else {
         return Ok(formatted);
     };
