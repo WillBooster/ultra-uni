@@ -116,7 +116,7 @@ fn php_directive(comment: &str) -> bool {
 fn protect_ts_targets(source: &str, ts_directives: &HashSet<usize>, lines: &mut HashSet<usize>) {
     let mut pending = false;
     for (row, line) in source.lines().enumerate() {
-        let line = line.trim();
+        let line = line.trim_matches(js_whitespace);
         if pending && !line.is_empty() && !line.starts_with("//") {
             lines.insert(row);
             pending = false;
@@ -130,13 +130,18 @@ fn ts_directive(comment: &str) -> bool {
         text.strip_prefix('/').unwrap_or(text)
     } else {
         comment
-            .lines()
-            .last()
+            .rsplit(['\n', '\r', '\u{2028}', '\u{2029}'])
+            .next()
             .unwrap_or("")
+            .trim_start_matches(js_whitespace)
             .trim_start_matches(['/', '*'])
     };
-    let text = line.trim_start();
+    let text = line.trim_start_matches(js_whitespace);
     text.starts_with("@ts-ignore") || text.starts_with("@ts-expect-error")
+}
+
+fn js_whitespace(c: char) -> bool {
+    c == '\u{feff}' || c != '\u{85}' && c.is_whitespace()
 }
 
 fn suppression_directive(line: &str) -> bool {

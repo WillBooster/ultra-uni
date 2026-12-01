@@ -916,8 +916,9 @@ test.each([
   },
   {
     language: 'typescript',
-    source: '// @ts-expect-error\n// Deliberately ill-typed fixture.\n\nfunction f(){const x:number="bad";}\n',
-    formatted: '// @ts-expect-error\n// Deliberately ill-typed fixture.\n\nfunction f() {const x: number = "bad";}\n',
+    source: '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f(){const x:number="bad";}\n',
+    formatted:
+      '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f() {const x: number = "bad";}\n',
   },
   {
     language: 'tsx',
