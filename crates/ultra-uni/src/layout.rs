@@ -1,4 +1,4 @@
-use std::{borrow::Cow, ops::Range};
+use std::{borrow::Cow, collections::HashSet, ops::Range};
 
 use tree_sitter::Node;
 
@@ -8,6 +8,7 @@ struct Layout<'a> {
     language: &'a str,
     source: &'a str,
     indent: usize,
+    directive_lines: HashSet<usize>,
     edits: Vec<(Range<usize>, String)>,
 }
 
@@ -22,6 +23,7 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         language,
         source,
         indent,
+        directive_lines: directive_lines(root, source),
         edits: Vec::new(),
     };
     let mut blocks = Vec::new();
@@ -45,6 +47,28 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         true
     });
     layout.apply()
+}
+
+fn directive_lines(root: Node, source: &str) -> HashSet<usize> {
+    let mut lines = HashSet::new();
+    walk(root, |node, _| {
+        if !node.kind().contains("comment") {
+            return true;
+        }
+        let comment = &source[node.byte_range()];
+        if comment.contains("disable-line")
+            || comment.contains("disable-next-line")
+            || comment.contains("@ts-ignore")
+            || comment.contains("@ts-expect-error")
+        {
+            lines.insert(node.start_position().row);
+            let end = node.end_position().row;
+            lines.insert(end);
+            lines.insert(end + 1);
+        }
+        false
+    });
+    lines
 }
 
 fn opaque(language: &str, source: &str, parent: Node) -> bool {
@@ -146,6 +170,9 @@ impl Layout<'_> {
             return None;
         }
         if let Some(depth) = block_depth {
+            if !old.contains('\n') && self.directive_lines.contains(&left.end_position().row) {
+                return None;
+            }
             return Some(block_gap(old, left, right, depth, self.indent).into());
         }
         if old.contains(['\r', '\n']) || left.is_extra() || right.is_extra() {
@@ -177,7 +204,7 @@ impl Layout<'_> {
 fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) -> String {
     if right.kind() == ";" || left.kind() == "{" && right.kind() == "}" {
         String::new()
-    } else if right.is_extra() && !old.contains('\n') {
+    } else if (left.is_extra() || right.is_extra()) && !old.contains('\n') {
         " ".to_owned()
     } else {
         let level = depth.saturating_sub(usize::from(right.kind() == "}"));
