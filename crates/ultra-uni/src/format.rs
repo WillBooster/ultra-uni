@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use tree_sitter::{Node, Tree};
 
-use crate::tree::{next_code_sibling, walk};
+use crate::tree::{first_code_child, next_code_sibling, walk};
 
 /// Removes trailing whitespace (including the `\r` of CRLF) and trailing blank lines outside
 /// value regions, and ends non-empty code with a single newline unless it ends inside one.
@@ -77,6 +77,26 @@ fn php_template_ranges(source: &str, root: Node) -> Vec<Range<usize>> {
     }
     ranges.retain(|range| !range.is_empty());
     ranges
+}
+
+pub fn php_halt_start(root: Node, source: &str) -> Option<usize> {
+    let mut cursor = root.walk();
+    root.named_children(&mut cursor).find_map(|statement| {
+        if statement.kind() != "expression_statement" || statement.has_error() {
+            return None;
+        }
+        let call = first_code_child(statement)?;
+        let name = call.child_by_field_name("function")?;
+        let arguments = call.child_by_field_name("arguments")?;
+        (call.kind() == "function_call_expression"
+            && name.kind() == "name"
+            && source[name.byte_range()].eq_ignore_ascii_case("__halt_compiler")
+            && first_code_child(arguments).is_none()
+            && (source[statement.byte_range()].ends_with(';')
+                || next_code_sibling(statement)
+                    .is_some_and(|next| next.kind() == "text_interpolation")))
+        .then_some(statement.start_byte())
+    })
 }
 
 /// Byte ranges of whitespace before each line break or the end of `source`, excluding whitespace

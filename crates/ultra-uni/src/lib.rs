@@ -75,8 +75,8 @@ pub fn lint(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<JsValue, JsError> {
-    let (_, tree) = parse(language, source)?;
-    to_js(&lint::lint(language, source, tree.as_ref()))
+    let (code, tree) = parse_code(language, source)?;
+    to_js(&lint::lint(language, code, tree.as_ref()))
 }
 
 /// Throws on syntax errors, where whitespace may belong to an unterminated literal, and returns
@@ -86,7 +86,13 @@ pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
-    let (_, tree) = parse(language, source)?;
+    let (code, tree) = parse_code(language, source)?;
+    let mut formatted = format_code(language, code, tree)?;
+    formatted.push_str(&source[code.len()..]);
+    Ok(formatted)
+}
+
+fn format_code(language: &str, source: &str, tree: Option<Tree>) -> Result<String, JsError> {
     if tree.as_ref().is_some_and(lint::has_syntax_errors) {
         return Err(JsError::new("Cannot format code with syntax errors"));
     }
@@ -119,6 +125,18 @@ pub fn format(
     } else {
         formatted
     })
+}
+
+fn parse_code<'a>(language: &str, source: &'a str) -> Result<(&'a str, Option<Tree>), JsError> {
+    let (_, tree) = parse(language, source)?;
+    if language == "php"
+        && let Some(tree) = &tree
+        && let Some(offset) = format::php_halt_start(tree.root_node(), source)
+    {
+        let code = &source[..offset];
+        return Ok((code, parse(language, code)?.1));
+    }
+    Ok((source, tree))
 }
 
 thread_local! {
