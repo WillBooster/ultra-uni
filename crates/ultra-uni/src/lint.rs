@@ -102,42 +102,28 @@ fn collect_syntax_errors(
 
 struct LineIndex<'a> {
     source: &'a str,
-    checkpoints: Vec<(usize, u32, u32)>,
+    line_starts: Vec<usize>,
 }
 
 impl<'a> LineIndex<'a> {
     fn new(source: &'a str) -> Self {
-        let mut checkpoints = vec![(0, 1, 1)];
-        let (mut line, mut column) = (1, 1);
-        let mut checkpoint = 0;
-        for (start, ch) in source.char_indices() {
-            let end = start + ch.len_utf8();
-            if ch == '\n' {
-                line += 1;
-                column = 1;
-            } else {
-                column += ch.len_utf16() as u32;
-            }
-            if ch == '\n' || end - checkpoint >= 256 {
-                checkpoints.push((end, line, column));
-                checkpoint = end;
-            }
-        }
+        let line_starts = std::iter::once(0)
+            .chain(source.match_indices('\n').map(|(index, _)| index + 1))
+            .collect();
         Self {
             source,
-            checkpoints,
+            line_starts,
         }
     }
 
     fn position(&self, byte: usize) -> Position {
-        let index = self
-            .checkpoints
-            .partition_point(|&(start, _, _)| start <= byte)
-            - 1;
-        let (start, line, column) = self.checkpoints[index];
+        let line = self.line_starts.partition_point(|&start| start <= byte) - 1;
+        let column = self.source[self.line_starts[line]..byte]
+            .encode_utf16()
+            .count();
         Position {
-            line,
-            column: column + self.source[start..byte].encode_utf16().count() as u32,
+            line: line as u32 + 1,
+            column: column as u32 + 1,
         }
     }
 }
