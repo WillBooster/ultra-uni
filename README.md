@@ -44,6 +44,8 @@ CSS, HTML, JSP, and text have no functions or control flow, so their complexity 
 
 ### Linting and formatting
 
+PHP analysis uses the grammar for `short_open_tag=Off`. Use `<?php` or `<?=` to mark PHP code. The grammar treats a bare `<?` in a template as text, so PHP syntax checks, code formatting, and complexity metrics skip statements written inside a short tag.
+
 Each diagnostic has a stable rule ID and a half-open range. Lines and columns start at 1. Columns count UTF-16 code units, so subtracting 1 gives a JavaScript string index within the line.
 
 | Rule                  | What it reports                                                                                                                                          |
