@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use tree_sitter::{Node, Tree};
 
-use crate::tree::walk;
+use crate::tree::{next_code_sibling, walk};
 
 /// Removes trailing whitespace (including the `\r` of CRLF) and trailing blank lines outside
 /// value regions, and ends non-empty code with a single newline unless it ends inside one.
@@ -140,8 +140,8 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
             return true;
         }
         let mut range = node.byte_range();
-        if kind == "declaration" && language == "css" && !source[range.clone()].ends_with(';') {
-            range.end += leading_whitespace(&source[range.end..]);
+        if language == "css" && open_custom_property(node, source) {
+            range.end = next_code_sibling(node).map_or(source.len(), |next| next.start_byte());
         }
         // The grammar ends an element without an end tag at its last child, before the whitespace
         // that is still its content.
@@ -193,4 +193,13 @@ fn is_literal_kind(language: &str, kind: &str) -> bool {
         // grammar models.
         || matches!(kind, "raw_text" | "jsx_element" | "jsx_self_closing_element")
         || (language == "jsp" && matches!(kind, "code" | "content"))
+}
+
+/// A custom property's value includes sibling comments and whitespace up to the closing brace.
+pub fn open_custom_property(node: Node, source: &str) -> bool {
+    node.kind() == "declaration"
+        && source[node.byte_range()].starts_with("--")
+        && node
+            .child(node.child_count().saturating_sub(1))
+            .is_none_or(|child| child.kind() != ";")
 }

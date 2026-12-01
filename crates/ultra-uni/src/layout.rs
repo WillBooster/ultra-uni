@@ -100,6 +100,9 @@ impl Layout<'_> {
             let Some(left) = previous.replace(right) else {
                 continue;
             };
+            if self.language == "css" && crate::format::open_custom_property(left, self.source) {
+                break;
+            }
             let gap = left.end_byte()..right.start_byte();
             let old = &self.source[gap.clone()];
             if let Some(replacement) =
@@ -128,12 +131,6 @@ impl Layout<'_> {
             .all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
         {
             return None;
-        }
-        if self.language == "css" && left.kind() == "declaration" {
-            let declaration = &self.source[left.byte_range()];
-            if declaration.starts_with("--") && !declaration.ends_with(';') {
-                return None;
-            }
         }
         if let Some(depth) = block_depth {
             return Some(block_gap(old, left, right, depth, self.indent).into());
