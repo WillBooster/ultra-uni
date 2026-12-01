@@ -193,6 +193,7 @@ fn declaration_only(statement: Node) -> bool {
                 .all(|declarator| declarator.child_by_field_name("value").is_none())
         }
         "function_declaration"
+        | "function_signature"
         | "generator_function_declaration"
         | "empty_statement"
         | "ambient_declaration"
