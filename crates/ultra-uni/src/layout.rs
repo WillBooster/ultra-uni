@@ -74,14 +74,7 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         blocks.truncate(blocks.partition_point(|&(ancestor, _)| ancestor < depth));
         let mut indentation = blocks.last().map(|&(_, indent)| indent).unwrap_or_default();
         if parent.kind().starts_with("preproc_") {
-            let conditional = matches!(
-                parent.kind(),
-                "preproc_if" | "preproc_elif" | "preproc_else"
-            );
-            if conditional {
-                layout.collect_gaps(parent, Some(indentation));
-            }
-            return conditional;
+            return layout.collect_directive(parent, indentation);
         }
         let block = indent != 0 && (is_block(parent.kind()) || is_switch_clause(parent.kind()));
         if block {
@@ -299,6 +292,17 @@ fn is_switch_clause(kind: &str) -> bool {
 }
 
 impl Layout<'_> {
+    fn collect_directive(&mut self, parent: Node, indentation: Indentation) -> bool {
+        let conditional = matches!(
+            parent.kind(),
+            "preproc_if" | "preproc_elif" | "preproc_else"
+        );
+        if conditional {
+            self.collect_gaps(parent, Some(indentation));
+        }
+        conditional
+    }
+
     fn collect_gaps(&mut self, parent: Node, indentation: Option<Indentation>) {
         let mut cursor = parent.walk();
         let children = parent
