@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
 
@@ -47,23 +47,56 @@ fn check_except(node: Node, report: &mut impl FnMut(Node, &'static str, &'static
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Property {
+    Value,
+    Getter,
+    Setter,
+    BothAccessors,
+}
+
 fn check_keys(node: Node, source: &str, report: &mut impl FnMut(Node, &'static str, &'static str)) {
-    let mut keys = HashSet::new();
+    let mut keys = HashMap::new();
     let mut cursor = node.walk();
     for property in node.named_children(&mut cursor) {
-        let key = match property.kind() {
-            "pair" => property.child_by_field_name("key"),
-            "shorthand_property_identifier" => Some(property),
-            _ => None,
-        };
-        if let Some(key) = key
+        if let Some((key, definition)) = property_key(property)
             && let Some(name) = static_key(key, source)
             // The colon form sets the object's prototype instead of defining a data property.
             && !(node.kind() == "object" && property.kind() == "pair" && name == "__proto__")
-            && !keys.insert(name)
+            && let Some(previous) = keys.insert(name, definition)
         {
-            report(key, "duplicate-key", "Key overwrites an earlier entry");
+            let complementary = matches!(
+                (previous, definition),
+                (Property::Getter, Property::Setter) | (Property::Setter, Property::Getter)
+            );
+            if complementary || previous == Property::BothAccessors && definition != Property::Value
+            {
+                keys.insert(name, Property::BothAccessors);
+            }
+            if !complementary {
+                report(key, "duplicate-key", "Key overwrites an earlier entry");
+            }
         }
+    }
+}
+
+fn property_key(property: Node) -> Option<(Node, Property)> {
+    let mut cursor = property.walk();
+    match property.kind() {
+        "pair" => Some((property.child_by_field_name("key")?, Property::Value)),
+        "shorthand_property_identifier" => Some((property, Property::Value)),
+        "method_definition" => {
+            let kind = property
+                .children(&mut cursor)
+                .find_map(|part| match part.kind() {
+                    "get" => Some(Property::Getter),
+                    "set" => Some(Property::Setter),
+                    _ => None,
+                })
+                .unwrap_or(Property::Value);
+            Some((property.child_by_field_name("name")?, kind))
+        }
+        _ => None,
     }
 }
 
@@ -76,6 +109,13 @@ fn static_key<'a>(key: Node, source: &'a str) -> Option<&'a str> {
         key.kind(),
         "property_identifier" | "shorthand_property_identifier"
     ) {
+        return Some(text);
+    }
+    if key.kind() == "number"
+        && (text == "0" || !text.starts_with('0'))
+        && text.bytes().all(|b| b.is_ascii_digit())
+        && text.parse::<u64>().is_ok_and(|n| n < (1 << 53))
+    {
         return Some(text);
     }
     if key.kind() != "string" {

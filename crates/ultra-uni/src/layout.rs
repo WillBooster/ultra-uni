@@ -126,6 +126,12 @@ fn opaque(language: &str, source: &str, parent: Node) -> bool {
                     | "media_statement"
                     | "supports_statement"
                     | "keyframes_statement"
+                    | "layer_statement"
+                    | "container_statement"
+                    | "scope_statement"
+                    | "at_rule"
+                    | "keyframe_block_list"
+                    | "keyframe_block"
             )
         || language == "css" && crate::format::custom_property(parent, source)
         || kind.starts_with("jsx_")
@@ -139,6 +145,7 @@ fn is_block(kind: &str) -> bool {
             | "block"
             | "constructor_body"
             | "declaration_list"
+            | "keyframe_block_list"
             | "compound_statement"
     )
 }
@@ -209,6 +216,9 @@ impl Layout<'_> {
             return Some(block_gap(old, left, right, depth, self.indent).into());
         }
         if old.contains(['\r', '\n']) || left.is_extra() || right.is_extra() {
+            return None;
+        }
+        if kind == "at_rule" && right.kind() != "block" {
             return None;
         }
         inline_gap(kind, left.kind(), right.kind()).map(Cow::Borrowed)

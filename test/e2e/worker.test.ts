@@ -937,8 +937,8 @@ test.each([
   },
   {
     language: 'css',
-    source: 'a,b{color:red;--gap:   }',
-    formatted: 'a, b {\n  color: red;\n  --gap:   }\n',
+    source: '@layer app{a,b{color:red;--gap:   }}',
+    formatted: '@layer app {\n  a, b {\n    color: red;\n    --gap:   }\n}\n',
   },
 ])(
   'formats $language idempotently while preserving embedded values and syntax',
@@ -976,6 +976,12 @@ test.each([
   { language: 'html', source: '<p ID="a" id="b"></p><p id="a"></p>', rule: 'duplicate-attribute', token: 'id' },
   { language: 'c', source: 'void f(int x){switch(x){case 1:break;case 1:break;}}', rule: 'duplicate-case', token: '1' },
   { language: 'java', source: 'class C { void f(boolean ok){if(ok); run();} }', rule: 'empty-conditional', token: ';' },
+  {
+    language: 'javascript',
+    source: 'const o = { get status() {}, set status(v) {}, 200() {}, "200": 1 };',
+    rule: 'duplicate-key',
+    token: '"200"',
+  },
   {
     language: 'typescript',
     source:
