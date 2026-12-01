@@ -1,7 +1,9 @@
 mod format;
 mod language;
+mod layout;
 mod lint;
 mod metrics;
+mod rules;
 mod tree;
 
 use std::cell::RefCell;
@@ -34,7 +36,8 @@ export interface Position {
 }
 
 export interface Diagnostic {
-  rule: 'syntax-error' | 'trailing-whitespace';
+  rule: 'syntax-error' | 'trailing-whitespace' | 'unreachable-code' | 'debugger' | 'bare-except'
+    | 'duplicate-case' | 'duplicate-key' | 'duplicate-attribute' | 'empty-conditional';
   message: string;
   start: Position;
   end: Position;
@@ -77,7 +80,7 @@ pub fn lint(
 }
 
 /// Throws on syntax errors, where whitespace may belong to an unterminated literal, and returns
-/// `source` unchanged when formatting would introduce one.
+/// the original layout when whitespace edits would change the syntax tree.
 #[wasm_bindgen]
 pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
@@ -88,15 +91,31 @@ pub fn format(
         return Err(JsError::new("Cannot format code with syntax errors"));
     }
     let formatted = format::format(language, source, tree.as_ref());
-    if formatted == source {
+    let Some(original) = tree else {
         return Ok(formatted);
-    }
-    // Whitespace can change a parse, as a final newline does after Ruby's `f &`, so the output
-    // must stay free of the syntax errors `lint` reports.
-    let (_, formatted_tree) = parse(language, &formatted)?;
-    let breaks_syntax = formatted_tree.as_ref().is_some_and(lint::has_syntax_errors);
-    Ok(if breaks_syntax {
-        source.to_owned()
+    };
+    let cleaned = if formatted == source {
+        original
+    } else {
+        let (_, candidate) = parse(language, &formatted)?;
+        let candidate = candidate.unwrap();
+        // HTML represents the final newline after a tag as a separate text node.
+        let valid = if language == "html" {
+            !lint::has_syntax_errors(&candidate)
+        } else {
+            tree::same_structure(&original, &candidate)
+        };
+        if !valid {
+            return Ok(source.to_owned());
+        }
+        candidate
+    };
+    let Some(styled) = layout::format_layout(language, &formatted, cleaned.root_node()) else {
+        return Ok(formatted);
+    };
+    let (_, candidate) = parse(language, &styled)?;
+    Ok(if tree::same_structure(&cleaned, &candidate.unwrap()) {
+        styled
     } else {
         formatted
     })

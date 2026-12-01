@@ -44,9 +44,37 @@ CSS, HTML, JSP, and text have no functions or control flow, so their complexity 
 
 ### Linting and formatting
 
-`lint` reports syntax errors (`syntax-error`) and trailing spaces and tabs outside value regions (`trailing-whitespace`): literals, Ruby's `__END__` data, HTML attribute values and `<pre>`, `<textarea>`, `<script>`, and `<style>` contents, the template text of JSP and PHP files, and the code embedded in JSP templates, whose inner literals are not parsed. Positions are 1-based, with columns counted in UTF-16 code units like JavaScript string indices.
+Each diagnostic has a stable rule ID and a half-open range. Lines and columns start at 1. Columns count UTF-16 code units, so subtracting 1 gives a JavaScript string index within the line.
 
-`format` removes trailing whitespace and trailing blank lines outside value regions, converts CRLF line endings outside them to LF, and ends non-empty code with a newline unless a value region reaches the end of the file, since such a region may lack a closing delimiter (a Ruby heredoc whose terminator line has no newline, `__END__` data, an unclosed `<pre>`, or template text). It never changes the content of a value region. It throws when the code has syntax errors and returns the code unchanged when formatting would introduce one.
+| Rule                  | What it reports                                                                                                                                          |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `syntax-error`        | Unexpected or missing syntax in a parsed language                                                                                                        |
+| `trailing-whitespace` | Spaces or tabs at the end of a line outside protected values                                                                                             |
+| `unreachable-code`    | The first unreachable statement after a direct return, throw, raise, break, or continue in a JavaScript, TypeScript, TSX, Java, or Python block          |
+| `empty-conditional`   | A semicolon serving as the entire body of an `if`                                                                                                        |
+| `duplicate-case`      | A repeated literal with the same spelling among the direct cases of a C, C++, JavaScript, TypeScript, TSX, or PHP switch                                 |
+| `duplicate-key`       | Repeated plain property names or unescaped quoted keys in a JavaScript, TypeScript, or TSX object, or repeated simple quoted keys in a Python dictionary |
+| `duplicate-attribute` | Repeated HTML attributes, compared case-insensitively                                                                                                    |
+| `debugger`            | A JavaScript, TypeScript, or TSX debugger statement                                                                                                      |
+| `bare-except`         | A Python exception handler with no exception type                                                                                                        |
+
+`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX elements, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected region that reaches the end of the file keeps its original ending.
+
+| Language                               | Additional formatting                                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| CSS, Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
+| C#, Java, PHP, Rust, Zig               | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Kotlin, Python                         | Inline spacing for operators, parameters, and argument lists                                                        |
+
+For example, `format('javascript', 'function add(a,b){return a+b;}')` returns:
+
+```js
+function add(a, b) {
+  return a + b;
+}
+```
+
+Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
 
 ## Development
 

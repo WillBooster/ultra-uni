@@ -28,6 +28,14 @@ pub fn lint(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Diagnostic
     let mut diagnostics = Vec::new();
     if let Some(tree) = tree {
         collect_syntax_errors(&position, tree.root_node(), &mut diagnostics);
+        crate::rules::check(language, source, tree.root_node(), |node, rule, message| {
+            diagnostics.push(Diagnostic {
+                rule,
+                message: message.to_owned(),
+                start: position(node.start_byte()),
+                end: position(node.end_byte()),
+            });
+        });
     }
     for mut range in trailing_whitespace(source, &value_ranges(language, source, tree)) {
         // `format` converts CRLF, but a CRLF line ending alone is not trailing whitespace.
@@ -94,28 +102,42 @@ fn collect_syntax_errors(
 
 struct LineIndex<'a> {
     source: &'a str,
-    line_starts: Vec<usize>,
+    checkpoints: Vec<(usize, u32, u32)>,
 }
 
 impl<'a> LineIndex<'a> {
     fn new(source: &'a str) -> Self {
-        let line_starts = std::iter::once(0)
-            .chain(source.match_indices('\n').map(|(index, _)| index + 1))
-            .collect();
+        let mut checkpoints = vec![(0, 1, 1)];
+        let (mut line, mut column) = (1, 1);
+        let mut checkpoint = 0;
+        for (start, ch) in source.char_indices() {
+            let end = start + ch.len_utf8();
+            if ch == '\n' {
+                line += 1;
+                column = 1;
+            } else {
+                column += ch.len_utf16() as u32;
+            }
+            if ch == '\n' || end - checkpoint >= 256 {
+                checkpoints.push((end, line, column));
+                checkpoint = end;
+            }
+        }
         Self {
             source,
-            line_starts,
+            checkpoints,
         }
     }
 
     fn position(&self, byte: usize) -> Position {
-        let line = self.line_starts.partition_point(|&start| start <= byte) - 1;
-        let column = self.source[self.line_starts[line]..byte]
-            .encode_utf16()
-            .count();
+        let index = self
+            .checkpoints
+            .partition_point(|&(start, _, _)| start <= byte)
+            - 1;
+        let (start, line, column) = self.checkpoints[index];
         Position {
-            line: line as u32 + 1,
-            column: column as u32 + 1,
+            line,
+            column: column + self.source[start..byte].encode_utf16().count() as u32,
         }
     }
 }

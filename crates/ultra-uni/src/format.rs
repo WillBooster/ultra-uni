@@ -134,11 +134,15 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
             && !is_concatenation(node)
             // An escaped space is a value byte even where no value node encloses it.
             || kind.contains("escape_sequence")
-            || is_preformatted_element(source, node);
+            || is_preformatted_element(source, node)
+            || language == "css" && kind == "declaration" && source[node.byte_range()].starts_with("--");
         if !is_value {
             return true;
         }
         let mut range = node.byte_range();
+        if kind == "declaration" && language == "css" && !source[range.clone()].ends_with(';') {
+            range.end += leading_whitespace(&source[range.end..]);
+        }
         // The grammar ends an element without an end tag at its last child, before the whitespace
         // that is still its content.
         let mut cursor = node.walk();
@@ -187,6 +191,6 @@ fn is_literal_kind(language: &str, kind: &str) -> bool {
     .any(|keyword| kind.contains(keyword))
         // HTML raw text, and JSP (embedded-template) text and code, whose inner literals no
         // grammar models.
-        || kind == "raw_text"
+        || matches!(kind, "raw_text" | "jsx_element" | "jsx_self_closing_element")
         || (language == "jsp" && matches!(kind, "code" | "content"))
 }

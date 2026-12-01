@@ -902,3 +902,90 @@ test('rejects an unsupported language', async () => {
     body: { error: 'Unsupported language: cobol' },
   });
 });
+
+test.each([
+  {
+    language: 'tsx',
+    source: 'function f(x:number,y:number){if(x>y){return <b>😀  \r\n text</b>;}return x+y;}',
+    formatted:
+      'function f(x: number, y: number) {\n  if (x > y) {\n    return <b>😀  \r\n text</b>;\n  }\n  return x + y;\n}\n',
+  },
+  {
+    language: 'csharp',
+    source: '#define DEBUG\nclass C{void Run(){Log();}}',
+    formatted: '#define DEBUG\nclass C {\n    void Run() {\n        Log();\n    }\n}\n',
+  },
+  {
+    language: 'rust',
+    source: 'fn f(x:i32){if x>0{emit!(a+b, "x  ");}}',
+    formatted: 'fn f(x: i32) {\n    if x > 0 {\n        emit!(a+b, "x  ");\n    }\n}\n',
+  },
+  {
+    language: 'python',
+    source: 'def f(x=1,y=2):\n    return f"{x+y = }",x+y\n',
+    formatted: 'def f(x=1, y=2):\n    return f"{x+y = }", x + y\n',
+  },
+  {
+    language: 'css',
+    source: 'a,b{color:red;--gap:   }',
+    formatted: 'a, b {\n  color: red;\n  --gap:   }\n',
+  },
+])(
+  'formats $language idempotently while preserving embedded values and syntax',
+  async ({ language, source, formatted }) => {
+    expect(await call('format', language, source)).toEqual({ status: 200, body: { result: formatted } });
+    expect(await call('format', language, formatted)).toEqual({ status: 200, body: { result: formatted } });
+    expect(await call('syntaxTree', language, formatted)).toEqual(await call('syntaxTree', language, source));
+  }
+);
+
+test('locates overwritten keys, debugger statements and unreachable code in source order', async () => {
+  const source =
+    'const o = { emoji: "😀", id: 1, "id": 2, child: { id: 3 } };\nfunction f(ok) {\n  if (ok) return;\n  debugger;\n  return 1;\n  function g() {}\n  g();\n}';
+  const { body } = await call('lint', 'javascript', source);
+  expect(body).toEqual({
+    result: [
+      {
+        rule: 'duplicate-key',
+        message: expect.any(String),
+        start: { line: 1, column: 33 },
+        end: { line: 1, column: 37 },
+      },
+      { rule: 'debugger', message: expect.any(String), start: { line: 4, column: 3 }, end: { line: 4, column: 12 } },
+      {
+        rule: 'unreachable-code',
+        message: expect.any(String),
+        start: { line: 7, column: 3 },
+        end: { line: 7, column: 7 },
+      },
+    ],
+  });
+});
+
+test.each([
+  { language: 'html', source: '<p ID="a" id="b"></p><p id="a"></p>', rule: 'duplicate-attribute', token: 'id' },
+  { language: 'c', source: 'void f(int x){switch(x){case 1:break;case 1:break;}}', rule: 'duplicate-case', token: '1' },
+  { language: 'java', source: 'class C { void f(boolean ok){if(ok); run();} }', rule: 'empty-conditional', token: ';' },
+  {
+    language: 'python',
+    source: 'try:\n    f()\nexcept ValueError:\n    pass\nexcept:\n    raise\n',
+    rule: 'bare-except',
+    token: 'except',
+  },
+])('reports the offending $language token for $rule', async ({ language, source, rule, token }) => {
+  const { body } = await call('lint', language, source);
+  const offset =
+    rule === 'duplicate-case' || rule === 'bare-except' ? source.lastIndexOf(token) : source.indexOf(token);
+  const lines = source.slice(0, offset).split('\n');
+  const column = (lines.at(-1)?.length ?? 0) + 1;
+  expect(body).toEqual({
+    result: [
+      {
+        rule,
+        message: expect.any(String),
+        start: { line: lines.length, column },
+        end: { line: lines.length, column: column + token.length },
+      },
+    ],
+  });
+});

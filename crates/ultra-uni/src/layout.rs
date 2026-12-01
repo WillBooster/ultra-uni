@@ -1,0 +1,237 @@
+use std::{borrow::Cow, ops::Range};
+
+use tree_sitter::Node;
+
+use crate::tree::walk;
+
+struct Layout<'a> {
+    language: &'a str,
+    source: &'a str,
+    indent: usize,
+    edits: Vec<(Range<usize>, String)>,
+}
+
+pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String> {
+    let indent = match language {
+        "javascript" | "typescript" | "tsx" | "dart" | "css" => 2,
+        "java" | "csharp" | "rust" | "php" | "zig" => 4,
+        "python" | "kotlin" => 0,
+        _ => return None,
+    };
+    let mut layout = Layout {
+        language,
+        source,
+        indent,
+        edits: Vec::new(),
+    };
+    let mut blocks = Vec::new();
+    walk(root, |parent, depth| {
+        if parent.child_count() == 0 || opaque(language, source, parent) {
+            return false;
+        }
+        blocks.truncate(blocks.partition_point(|&level| level < depth));
+        let block = indent != 0 && is_block(parent.kind());
+        if block {
+            blocks.push(depth);
+        }
+        let root_statements = depth == 0 && indent != 0 && language != "php";
+        layout.collect_gaps(parent, (block || root_statements).then_some(blocks.len()));
+        true
+    });
+    layout.apply()
+}
+
+fn opaque(language: &str, source: &str, parent: Node) -> bool {
+    let kind = parent.kind();
+    parent.is_extra()
+        || kind.contains("string")
+        || kind.contains("regex")
+        || kind.contains("heredoc")
+        || kind.contains("nowdoc")
+        || kind.starts_with("preproc_")
+        || matches!(
+            kind,
+            "macro_definition"
+                | "macro_invocation"
+                | "token_tree"
+                | "attribute_item"
+                | "inner_attribute_item"
+                | "text_interpolation"
+                | "raw_text"
+        )
+        || language == "css"
+            && !matches!(
+                kind,
+                "stylesheet"
+                    | "rule_set"
+                    | "block"
+                    | "selectors"
+                    | "declaration"
+                    | "media_statement"
+                    | "supports_statement"
+                    | "keyframes_statement"
+            )
+        || language == "css"
+            && kind == "declaration"
+            && source[parent.byte_range()].starts_with("--")
+        || kind.starts_with("jsx_")
+}
+
+fn is_block(kind: &str) -> bool {
+    matches!(
+        kind,
+        "statement_block"
+            | "class_body"
+            | "block"
+            | "constructor_body"
+            | "declaration_list"
+            | "compound_statement"
+    )
+}
+
+impl Layout<'_> {
+    fn collect_gaps(&mut self, parent: Node, block_depth: Option<usize>) {
+        let mut cursor = parent.walk();
+        let children = parent
+            .children(&mut cursor)
+            .filter(|child| !child.byte_range().is_empty());
+        let mut previous = None;
+        for right in children {
+            let Some(left) = previous.replace(right) else {
+                continue;
+            };
+            let gap = left.end_byte()..right.start_byte();
+            let old = &self.source[gap.clone()];
+            if let Some(replacement) =
+                self.replacement(parent.kind(), left, right, old, block_depth)
+                && old != replacement
+            {
+                self.edits.push((gap, replacement.into_owned()));
+            }
+        }
+    }
+
+    fn replacement(
+        &self,
+        kind: &str,
+        left: Node,
+        right: Node,
+        old: &str,
+        block_depth: Option<usize>,
+    ) -> Option<Cow<'static, str>> {
+        // Some directive nodes consume their line ending and any subsequent blank lines.
+        if self.source[..left.end_byte()].ends_with('\n') {
+            return None;
+        }
+        if !old
+            .bytes()
+            .all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
+        {
+            return None;
+        }
+        if self.language == "css" && left.kind() == "declaration" {
+            let declaration = &self.source[left.byte_range()];
+            if declaration.starts_with("--") && !declaration.ends_with(';') {
+                return None;
+            }
+        }
+        if let Some(depth) = block_depth {
+            return Some(block_gap(old, left, right, depth, self.indent).into());
+        }
+        if old.contains(['\r', '\n']) || left.is_extra() || right.is_extra() {
+            return None;
+        }
+        inline_gap(kind, left.kind(), right.kind()).map(Cow::Borrowed)
+    }
+
+    fn apply(self) -> Option<String> {
+        let Self {
+            mut edits, source, ..
+        } = self;
+        if edits.is_empty() {
+            return None;
+        }
+        edits.sort_unstable_by_key(|(gap, _)| gap.start);
+        let mut formatted = String::with_capacity(source.len());
+        let mut start = 0;
+        for (gap, replacement) in edits {
+            formatted.push_str(&source[start..gap.start]);
+            formatted.push_str(&replacement);
+            start = gap.end;
+        }
+        formatted.push_str(&source[start..]);
+        Some(formatted)
+    }
+}
+
+fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) -> String {
+    if right.kind() == ";" || left.kind() == "{" && right.kind() == "}" {
+        String::new()
+    } else if right.is_extra() && !old.contains('\n') && left.kind() != "{" {
+        " ".to_owned()
+    } else {
+        let level = depth.saturating_sub(usize::from(right.kind() == "}"));
+        // Cap indentation so formatting a deeply nested one-line file has linear output size.
+        let spaces = " ".repeat(level.min(32) * indent);
+        let newline = if old.bytes().filter(|&b| b == b'\n').take(2).count() == 2 {
+            "\n\n"
+        } else {
+            "\n"
+        };
+        format!("{newline}{spaces}")
+    }
+}
+
+fn inline_gap(parent: &str, left: &str, right: &str) -> Option<&'static str> {
+    Some(match (parent, left, right) {
+        ("keyword_argument" | "default_parameter", "=", _)
+        | ("keyword_argument" | "default_parameter", _, "=") => "",
+        (
+            _,
+            _,
+            "," | ";" | "type_annotation" | "arguments" | "argument_list" | "formal_parameters"
+            | "parameters",
+        ) => "",
+        ("pair" | "typed_parameter" | "parameter" | "declaration", _, ":") => "",
+        ("object", "{", "}") => "",
+        ("object", "{", _) | ("object", _, "}") => " ",
+        (_, ",", ")" | "]" | "}") => "",
+        (_, ",", _) => " ",
+        (list, "(" | "[", _) | (list, _, ")" | "]") if is_delimited_list(list) => "",
+        ("pair" | "type_annotation" | "typed_parameter" | "parameter" | "declaration", ":", _) => {
+            " "
+        }
+        (_, "=" | "=>" | "else" | "if" | "for" | "while" | "switch" | "catch" | "with", _) => " ",
+        (_, _, "=" | "=>" | "else_clause" | "block_expression" | "function_body") => " ",
+        (_, _, block) if left != ":" && is_block(block) => " ",
+        (
+            "binary_expression"
+            | "binary_operator"
+            | "boolean_operator"
+            | "comparison_operator"
+            | "augmented_assignment"
+            | "augmented_assignment_expression"
+            | "assignment_expression"
+            | "additive_expression"
+            | "multiplicative_expression"
+            | "relational_expression",
+            _,
+            _,
+        ) => " ",
+        _ => return None,
+    })
+}
+
+fn is_delimited_list(kind: &str) -> bool {
+    matches!(
+        kind,
+        "arguments"
+            | "argument_list"
+            | "formal_parameters"
+            | "parameters"
+            | "array"
+            | "list"
+            | "tuple"
+            | "parenthesized_expression"
+    )
+}
