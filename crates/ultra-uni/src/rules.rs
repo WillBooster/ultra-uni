@@ -152,14 +152,7 @@ fn check_reachability(node: Node, report: &mut impl FnMut(Node, &'static str, &'
         .named_children(&mut cursor)
         .filter(|child| !child.is_extra())
     {
-        if matches!(
-            statement.kind(),
-            "function_declaration"
-                | "generator_function_declaration"
-                | "empty_statement"
-                | "interface_declaration"
-                | "type_alias_declaration"
-        ) {
+        if declaration_only(statement) {
             continue;
         }
         if terminated {
@@ -178,6 +171,27 @@ fn check_reachability(node: Node, report: &mut impl FnMut(Node, &'static str, &'
                 | "break_statement"
                 | "continue_statement"
         );
+    }
+}
+
+fn declaration_only(statement: Node) -> bool {
+    match statement.kind() {
+        "variable_declaration" => {
+            let mut cursor = statement.walk();
+            statement
+                .named_children(&mut cursor)
+                .filter(|child| child.kind() == "variable_declarator")
+                .all(|declarator| declarator.child_by_field_name("value").is_none())
+        }
+        "function_declaration"
+        | "generator_function_declaration"
+        | "empty_statement"
+        | "ambient_declaration"
+        | "interface_declaration"
+        | "type_alias_declaration"
+        | "global_statement"
+        | "nonlocal_statement" => true,
+        _ => false,
     }
 }
 
