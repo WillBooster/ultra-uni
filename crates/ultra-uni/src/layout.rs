@@ -29,6 +29,12 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         if parent.child_count() == 0 || opaque(language, source, parent) {
             return false;
         }
+        if parent.kind().starts_with("preproc_") {
+            return matches!(
+                parent.kind(),
+                "preproc_if" | "preproc_elif" | "preproc_else"
+            );
+        }
         blocks.truncate(blocks.partition_point(|&level| level < depth));
         let block = indent != 0 && is_block(parent.kind());
         if block {
@@ -48,7 +54,6 @@ fn opaque(language: &str, source: &str, parent: Node) -> bool {
         || kind.contains("regex")
         || kind.contains("heredoc")
         || kind.contains("nowdoc")
-        || kind.starts_with("preproc_")
         || matches!(
             kind,
             "macro_definition"
