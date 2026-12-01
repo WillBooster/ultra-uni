@@ -314,24 +314,22 @@ fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> 
     Some(match (parent, left, right) {
         ("switch_rule", "->", _) | ("switch_rule", _, "->") => " ",
         ("keyword_argument" | "default_parameter", "=", _)
-        | ("keyword_argument" | "default_parameter", _, "=") => "",
-        (
+        | ("keyword_argument" | "default_parameter", _, "=")
+        | (
             _,
             _,
             "," | ";" | "type_annotation" | "arguments" | "argument_list" | "formal_parameters"
             | "parameters",
-        ) => "",
-        ("pair" | "typed_parameter" | "parameter" | "declaration", _, ":") => "",
-        ("object", "{", "}") => "",
+        )
+        | ("pair" | "typed_parameter" | "parameter" | "declaration", _, ":")
+        | ("object", "{", "}") => "",
         ("object", "{", _) | ("object", _, "}") => " ",
         (_, ",", ")" | "]" | "}") => "",
         (_, ",", _) => " ",
         (list, "(" | "[", _) | (list, _, ")" | "]") if is_delimited_list(list) => "",
-        ("pair" | "type_annotation" | "typed_parameter" | "parameter" | "declaration", ":", _) => {
-            " "
-        }
-        (_, "=" | "=>" | "else" | "if" | "for" | "while" | "switch" | "catch" | "with", _) => " ",
-        (_, _, "=" | "=>" | "else_clause" | "block_expression" | "function_body") => " ",
+        ("pair" | "type_annotation" | "typed_parameter" | "parameter" | "declaration", ":", _)
+        | (_, "=" | "=>" | "else" | "if" | "for" | "while" | "switch" | "catch" | "with", _)
+        | (_, _, "=" | "=>" | "else_clause" | "block_expression" | "function_body") => " ",
         (_, _, block) if left != ":" && is_block(block) => " ",
         (expression, _, _) if is_infix_expression(expression) => " ",
         _ => return None,
