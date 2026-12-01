@@ -249,17 +249,19 @@ impl Layout<'_> {
         if conditional && !branch_body(right.kind()) {
             return None;
         }
-        // Some directive nodes consume their line ending and any subsequent blank lines.
-        if self.source[..left.end_byte()].ends_with('\n') {
-            let spaces = block_depth?.min(32) * self.indent;
-            return (conditional && old.bytes().all(|b| matches!(b, b' ' | b'\t')))
-                .then(|| " ".repeat(spaces).into());
-        }
         if !old
             .bytes()
             .all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
         {
             return None;
+        }
+        // Some directive nodes consume their line ending and any subsequent blank lines.
+        if self.source[..left.end_byte()].ends_with('\n') {
+            let depth = block_depth?;
+            return (conditional || left.kind().starts_with("preproc_")).then(|| {
+                let newline = if old.contains('\n') { "\n" } else { "" };
+                format!("{newline}{}", line_indent(right, depth, self.indent)).into()
+            });
         }
         if let Some(depth) = block_depth {
             if !old.contains('\n') && self.directive_lines.contains(&left.end_position().row) {
@@ -312,9 +314,7 @@ fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) ->
     } else if right.is_extra() && !old.contains(['\r', '\n']) {
         " ".to_owned()
     } else {
-        let level = depth.saturating_sub(usize::from(matches!(right.kind(), "}" | "endswitch")));
-        // Cap indentation so formatting a deeply nested one-line file has linear output size.
-        let spaces = " ".repeat(level.min(32) * indent);
+        let spaces = line_indent(right, depth, indent);
         let newline = if old.bytes().filter(|&b| b == b'\n').take(2).count() == 2 {
             "\n\n"
         } else {
@@ -322,6 +322,12 @@ fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) ->
         };
         format!("{newline}{spaces}")
     }
+}
+
+fn line_indent(right: Node, depth: usize, indent: usize) -> String {
+    let level = depth.saturating_sub(usize::from(matches!(right.kind(), "}" | "endswitch")));
+    // Cap indentation so formatting a deeply nested one-line file has linear output size.
+    " ".repeat(level.min(32) * indent)
 }
 
 fn inline_gap(kind: &str, left: Node, right: Node, old: &str) -> Option<&'static str> {
