@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
 
-use crate::tree::walk;
+use crate::tree::{next_code_sibling, walk};
 
 pub fn check(
     language: &str,
@@ -28,13 +28,14 @@ pub fn check(
             }
             "object" if javascript => check_keys(node, source, &mut report),
             "dictionary" if language == "python" => check_keys(node, source, &mut report),
-            "start_tag" | "self_closing_tag" if language == "html" => {
+            "start_tag" | "self_closing_tag" | "void_element" if language == "html" => {
                 check_attributes(node, source, &mut report)
             }
             "switch_statement" if javascript || matches!(language, "c" | "cpp" | "php") => {
                 check_cases(node, source, &mut report);
             }
             "if_statement" => check_conditional(node, source, &mut report),
+            "if_expression" if language == "kotlin" => check_conditional(node, source, &mut report),
             _ => {}
         }
         true
@@ -271,6 +272,12 @@ fn check_conditional(
     if let Some(body) = node
         .child_by_field_name("consequence")
         .or_else(|| node.child_by_field_name("body"))
+        .or_else(|| {
+            let mut cursor = node.walk();
+            node.children(&mut cursor)
+                .find(|child| child.kind() == ")")
+                .and_then(next_code_sibling)
+        })
         && matches!(
             body.kind(),
             "empty_statement" | "expression_statement" | ";"
