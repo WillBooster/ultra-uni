@@ -134,7 +134,13 @@ fn parse_code<'a>(language: &str, source: &'a str) -> Result<(&'a str, Option<Tr
         && let Some(offset) = format::php_halt_start(tree.root_node(), source)
     {
         let code = &source[..offset];
-        return Ok((code, parse(language, code)?.1));
+        let (_, prefix) = parse(language, code)?;
+        if prefix
+            .as_ref()
+            .is_some_and(|tree| !tree.root_node().has_error())
+        {
+            return Ok((code, prefix));
+        }
     }
     Ok((source, tree))
 }

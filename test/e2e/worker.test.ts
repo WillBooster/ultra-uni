@@ -972,7 +972,7 @@ test('locates overwritten keys, debugger statements and unreachable code in sour
   });
 });
 
-test.each([';return [1,2];\r\n@binary\0  ', '?><?php invalid('])(
+test.each([';return [1,2];\r\n@binary\0  ', '?><?php invalid(', ';port=8080\nhost=localhost\n'])(
   'preserves PHP compiler halt data %j',
   async (suffix) => {
     const archive = '__HALT_COMPILER /* archive */ ()' + suffix;
