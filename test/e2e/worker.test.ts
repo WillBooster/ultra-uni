@@ -905,6 +905,16 @@ test('rejects an unsupported language', async () => {
 
 test.each([
   {
+    language: 'php',
+    source: '<?php\n$x=1; /* Legacy input --@phpstan-ignore-next-line */ $y=2;\necho $missing;\n',
+    formatted: '<?php\n$x = 1; /* Legacy input --@phpstan-ignore-next-line */ $y = 2;\necho $missing;\n',
+  },
+  {
+    language: 'javascript',
+    source: 'function f(){prepare(); /* PHP emits @phpstan-ignore-next-line */ finish();}',
+    formatted: 'function f() {\n  prepare(); /* PHP emits @phpstan-ignore-next-line */\n  finish();\n}\n',
+  },
+  {
     language: 'tsx',
     source: 'function f(x:number,y:number){if(x>y){return <b>😀  \r\n text</b>;}return x+y;}',
     formatted:
