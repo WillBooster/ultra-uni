@@ -238,7 +238,15 @@ fn branch_body(kind: &str) -> bool {
     kind.ends_with("_statement")
         || kind.ends_with("_declaration")
         || kind.starts_with("preproc_")
-        || matches!(kind, "block" | "#endif")
+        || matches!(
+            kind,
+            "block"
+                | "#endif"
+                | "extern_alias_directive"
+                | "using_directive"
+                | "global_attribute"
+                | "shebang_directive"
+        )
 }
 
 fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) -> String {
