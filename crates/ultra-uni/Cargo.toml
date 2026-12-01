@@ -16,7 +16,7 @@ tree-sitter-c = { package = "willbooster-tree-sitter-c", version = "=47.0.0" }
 tree-sitter-c-sharp = { package = "willbooster-tree-sitter-c-sharp", version = "=23.0.1" }
 tree-sitter-cpp = { package = "willbooster-tree-sitter-cpp", version = "=44.0.2" }
 tree-sitter-css = { package = "willbooster-tree-sitter-css", version = "=22.0.1" }
-tree-sitter-dart = { package = "willbooster-tree-sitter-dart", version = "=23.0.1" }
+tree-sitter-dart = { package = "willbooster-tree-sitter-dart", version = "=24.0.0" }
 tree-sitter-embedded-template = { package = "willbooster-tree-sitter-embedded-template", version = "=13.0.1" }
 tree-sitter-haskell = { package = "willbooster-tree-sitter-haskell", version = "=27.0.1" }
 tree-sitter-html = { package = "willbooster-tree-sitter-html", version = "=18.0.1" }
