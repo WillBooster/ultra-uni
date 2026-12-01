@@ -444,7 +444,8 @@ fn branch_body(kind: &str) -> bool {
 }
 
 fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) -> String {
-    if matches!(right.kind(), ";" | "," | "enum_body_declarations")
+    let after_comment_line = left.is_extra() && old.contains(['\r', '\n']);
+    if matches!(right.kind(), ";" | "," | "enum_body_declarations") && !after_comment_line
         || left.kind() == "{" && right.kind() == "}"
     {
         String::new()
