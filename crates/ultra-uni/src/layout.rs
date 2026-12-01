@@ -23,7 +23,7 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         language,
         source,
         indent,
-        directive_lines: directive_lines(root, source),
+        directive_lines: directive_lines(language, root, source),
         edits: Vec::new(),
     };
     let mut blocks = Vec::new();
@@ -53,13 +53,16 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
     layout.apply()
 }
 
-fn directive_lines(root: Node, source: &str) -> HashSet<usize> {
+fn directive_lines(language: &str, root: Node, source: &str) -> HashSet<usize> {
     let mut lines = HashSet::new();
     walk(root, |node, _| {
         if !node.kind().contains("comment") {
             return true;
         }
-        if source[node.byte_range()].lines().any(suppression_directive) {
+        let comment = &source[node.byte_range()];
+        // PHPStan searches the whole comment for this tag, including text following a rationale.
+        let phpstan = language == "php" && comment.contains("@phpstan-ignore");
+        if phpstan || comment.lines().any(suppression_directive) {
             lines.insert(node.start_position().row);
             let end = node.end_position().row;
             lines.insert(end);
@@ -73,15 +76,11 @@ fn directive_lines(root: Node, source: &str) -> HashSet<usize> {
 fn suppression_directive(line: &str) -> bool {
     let content =
         line.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '/' | '*' | '#'));
-    let mut tokens =
-        content.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '@' | '_' | '-')));
-    let directive = tokens.clone().next().unwrap_or("");
-    tokens.any(|token| {
-        matches!(
-            token,
-            "@phpstan-ignore" | "@phpstan-ignore-line" | "@phpstan-ignore-next-line"
-        )
-    }) || matches!(
+    let directive = content
+        .split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '@' | '_' | '-')))
+        .next()
+        .unwrap_or("");
+    matches!(
         directive,
         "eslint-disable-line"
             | "eslint-disable-next-line"
