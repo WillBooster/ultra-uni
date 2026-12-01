@@ -163,26 +163,15 @@ impl Layout<'_> {
         {
             return None;
         }
-        if kind.starts_with("preproc_") {
-            let next = right.kind();
-            if !(next.ends_with("_statement")
-                || next.ends_with("_declaration")
-                || next == "block"
-                || next.starts_with("preproc_")
-                || next == "#endif")
-            {
-                return None;
-            }
-            if self.source[..left.end_byte()].ends_with('\n')
-                && old.bytes().all(|b| matches!(b, b' ' | b'\t'))
-            {
-                let spaces = block_depth?.min(32) * self.indent;
-                return Some(" ".repeat(spaces).into());
-            }
+        let conditional = kind.starts_with("preproc_");
+        if conditional && !branch_body(right.kind()) {
+            return None;
         }
         // Some directive nodes consume their line ending and any subsequent blank lines.
         if self.source[..left.end_byte()].ends_with('\n') {
-            return None;
+            let spaces = block_depth?.min(32) * self.indent;
+            return (conditional && old.bytes().all(|b| matches!(b, b' ' | b'\t')))
+                .then(|| " ".repeat(spaces).into());
         }
         if !old
             .bytes()
@@ -220,6 +209,13 @@ impl Layout<'_> {
         formatted.push_str(&source[start..]);
         Some(formatted)
     }
+}
+
+fn branch_body(kind: &str) -> bool {
+    kind.ends_with("_statement")
+        || kind.ends_with("_declaration")
+        || kind.starts_with("preproc_")
+        || matches!(kind, "block" | "#endif")
 }
 
 fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) -> String {
