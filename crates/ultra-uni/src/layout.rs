@@ -511,12 +511,12 @@ fn branch_body(kind: &str) -> bool {
 }
 
 fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) -> String {
-    let after_comment_line = left.is_extra() && old.contains(['\r', '\n']);
-    if matches!(right.kind(), ";" | "," | "enum_body_declarations") && !after_comment_line
+    let same_line = !old.contains(['\r', '\n']);
+    if matches!(right.kind(), ";" | "," | "enum_body_declarations") && same_line
         || left.kind() == "{" && right.kind() == "}"
     {
         String::new()
-    } else if right.is_extra() && !old.contains(['\r', '\n']) {
+    } else if right.is_extra() && same_line {
         " ".to_owned()
     } else {
         let spaces = line_indent(right, depth, indent);
