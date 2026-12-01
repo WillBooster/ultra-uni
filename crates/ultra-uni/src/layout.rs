@@ -81,8 +81,12 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
             indentation = indentation.inside(parent.kind());
             blocks.push((depth, indentation));
         }
-        let root_statements =
-            (depth == 0 || parent.kind() == "file_scoped_namespace_declaration") && indent != 0;
+        let root_statements = (depth == 0
+            || matches!(
+                parent.kind(),
+                "file_scoped_namespace_declaration" | "enum_body_declarations"
+            ))
+            && indent != 0;
         layout.collect_gaps(parent, (block || root_statements).then_some(indentation));
         true
     });
@@ -102,6 +106,8 @@ fn directive_lines(language: &str, root: Node, source: &str) -> DirectiveLines {
         }
         let following_rows = if comment.lines().any(suppression_directive) {
             Some(1)
+        } else if language == "css" {
+            stylelint_following_rows(comment)
         } else if language == "php" {
             php_directive_following_rows(comment)
         } else {
@@ -118,6 +124,19 @@ fn directive_lines(language: &str, root: Node, source: &str) -> DirectiveLines {
         lines.typescript = ts_target_lines(source, &ts_directives);
     }
     lines
+}
+
+fn stylelint_following_rows(comment: &str) -> Option<usize> {
+    let command = comment
+        .strip_prefix("/*")?
+        .strip_suffix("*/")?
+        .split_whitespace()
+        .next()?;
+    match command {
+        "stylelint-disable-line" | "stylelint-disable" | "stylelint-enable" => Some(0),
+        "stylelint-disable-next-line" => Some(1),
+        _ => None,
+    }
 }
 
 fn php_directive_following_rows(comment: &str) -> Option<usize> {
@@ -258,7 +277,7 @@ fn opaque(language: &str, source: &str, parent: Node) -> bool {
                     | "keyframe_block_list"
                     | "keyframe_block"
             )
-        || language == "css" && crate::format::custom_property(parent, source)
+        || language == "css" && crate::format::protected_css_value(parent, source)
         || kind.starts_with("jsx_")
 }
 
@@ -267,6 +286,8 @@ fn is_block(kind: &str) -> bool {
         kind,
         "statement_block"
             | "class_body"
+            | "enum_body"
+            | "accessor_list"
             | "block"
             | "constructor_body"
             | "declaration_list"
@@ -360,7 +381,7 @@ impl Layout<'_> {
             return None;
         }
         let conditional = kind.starts_with("preproc_");
-        if conditional && !branch_body(right.kind()) {
+        if conditional && !branch_body(right.kind()) && right.kind() != "comment" {
             return None;
         }
         if !old
@@ -423,7 +444,9 @@ fn branch_body(kind: &str) -> bool {
 }
 
 fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) -> String {
-    if right.kind() == ";" || left.kind() == "{" && right.kind() == "}" {
+    if matches!(right.kind(), ";" | "," | "enum_body_declarations")
+        || left.kind() == "{" && right.kind() == "}"
+    {
         String::new()
     } else if right.is_extra() && !old.contains(['\r', '\n']) {
         " ".to_owned()

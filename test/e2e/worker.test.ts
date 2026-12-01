@@ -946,6 +946,11 @@ test.each([
     source: '@layer app{a,b{color:red;--gap:   }}',
     formatted: '@layer app {\n  a, b {\n    color: red;\n    --gap:   }\n}\n',
   },
+  {
+    language: 'css',
+    source: 'div{.a { }\n--x:hover { }\n .b { }\n}',
+    formatted: 'div {.a { }\n--x:hover { }\n .b { }\n}\n',
+  },
 ])(
   'formats $language idempotently while preserving embedded values and syntax',
   async ({ language, source, formatted }) => {

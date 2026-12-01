@@ -79,8 +79,8 @@ pub fn lint(
     to_js(&lint::lint(language, code, tree.as_ref(), source.len()))
 }
 
-/// Throws on syntax errors, where whitespace may belong to an unterminated literal, and returns
-/// the original layout when whitespace edits would change the syntax tree.
+/// Throws on syntax errors. Syntax-aware layout edits must preserve the parse tree.
+/// HTML whitespace cleanup may add a trailing text node for the final newline.
 #[wasm_bindgen]
 pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,

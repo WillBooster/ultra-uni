@@ -166,13 +166,13 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
             // An escaped space is a value byte even where no value node encloses it.
             || kind.contains("escape_sequence")
             || is_preformatted_element(source, node)
-            || language == "css" && custom_property(node, source);
+            || language == "css" && protected_css_value(node, source);
         if !is_value {
             return true;
         }
         let mut range = node.byte_range();
-        if language == "css" && open_custom_property(node, source) {
-            range.end = next_code_sibling(node).map_or(source.len(), |next| next.start_byte());
+        if language == "css" {
+            range.end = css_value_end(node, source);
         }
         // The grammar ends an element without an end tag at its last child, before the whitespace
         // that is still its content.
@@ -187,6 +187,19 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
         ranges.push(range);
         false
     });
+}
+
+fn css_value_end(node: Node, source: &str) -> usize {
+    if open_custom_property(node, source) {
+        return next_code_sibling(node).map_or(source.len(), |next| next.start_byte());
+    }
+    if node.kind() == "block"
+        && let Some(close) = node.child(node.child_count().saturating_sub(1))
+        && close.kind() == "}"
+    {
+        return close.start_byte();
+    }
+    node.end_byte()
 }
 
 fn collect_jsx_gaps(node: Node, ranges: &mut Vec<Range<usize>>) {
@@ -246,11 +259,26 @@ pub fn open_custom_property(node: Node, source: &str) -> bool {
             .is_none_or(|child| child.kind() != ";")
 }
 
-pub fn custom_property(node: Node, source: &str) -> bool {
-    node.kind() == "declaration"
-        && strip_css_hyphen(&source[node.byte_range()])
-            .and_then(strip_css_hyphen)
-            .is_some()
+pub fn protected_css_value(node: Node, source: &str) -> bool {
+    if node.kind() != "block" {
+        return custom_property(node, source);
+    }
+    // A nested rule starting with a custom property can consume following siblings as its value.
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor).any(|rule| {
+        rule.kind() == "rule_set"
+            && dashed_ident(&source[rule.byte_range()])
+            && first_code_child(rule)
+                .is_some_and(|selectors| source[selectors.byte_range()].contains(':'))
+    })
+}
+
+fn custom_property(node: Node, source: &str) -> bool {
+    node.kind() == "declaration" && dashed_ident(&source[node.byte_range()])
+}
+
+fn dashed_ident(text: &str) -> bool {
+    strip_css_hyphen(text).and_then(strip_css_hyphen).is_some()
 }
 
 fn strip_css_hyphen(name: &str) -> Option<&str> {
