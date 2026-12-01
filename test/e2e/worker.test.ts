@@ -915,6 +915,11 @@ test.each([
     formatted: 'function f() {\n  prepare(); /* PHP emits @phpstan-ignore-next-line */\n  finish();\n}\n',
   },
   {
+    language: 'typescript',
+    source: '// @ts-expect-error\n// Deliberately ill-typed fixture.\n\nfunction f(){const x:number="bad";}\n',
+    formatted: '// @ts-expect-error\n// Deliberately ill-typed fixture.\n\nfunction f() {const x: number = "bad";}\n',
+  },
+  {
     language: 'tsx',
     source: 'function f(x:number,y:number){if(x>y){return <b>😀  \r\n text</b>;}return x+y;}',
     formatted:

@@ -77,6 +77,7 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
 
 fn directive_lines(language: &str, root: Node, source: &str) -> HashSet<usize> {
     let mut lines = HashSet::new();
+    let mut ts_directives = HashSet::new();
     walk(root, |node, _| {
         if !node.kind().contains("comment") {
             return true;
@@ -84,7 +85,11 @@ fn directive_lines(language: &str, root: Node, source: &str) -> HashSet<usize> {
         let comment = &source[node.byte_range()];
         // PHPStan searches the whole comment for this tag, including text following a rationale.
         let phpstan = language == "php" && comment.contains("@phpstan-ignore");
-        if phpstan || comment.lines().any(suppression_directive) {
+        let ts = matches!(language, "javascript" | "typescript" | "tsx") && ts_directive(comment);
+        if ts {
+            ts_directives.insert(node.end_position().row);
+        }
+        if ts || phpstan || comment.lines().any(suppression_directive) {
             lines.insert(node.start_position().row);
             let end = node.end_position().row;
             lines.insert(end);
@@ -92,7 +97,36 @@ fn directive_lines(language: &str, root: Node, source: &str) -> HashSet<usize> {
         }
         false
     });
+    if !ts_directives.is_empty() {
+        protect_ts_targets(source, &ts_directives, &mut lines);
+    }
     lines
+}
+
+fn protect_ts_targets(source: &str, ts_directives: &HashSet<usize>, lines: &mut HashSet<usize>) {
+    let mut pending = false;
+    for (row, line) in source.lines().enumerate() {
+        let line = line.trim();
+        if pending && !line.is_empty() && !line.starts_with("//") {
+            lines.insert(row);
+            pending = false;
+        }
+        pending |= ts_directives.contains(&row);
+    }
+}
+
+fn ts_directive(comment: &str) -> bool {
+    let line = if let Some(text) = comment.strip_prefix("//") {
+        text.strip_prefix('/').unwrap_or(text)
+    } else {
+        comment
+            .lines()
+            .last()
+            .unwrap_or("")
+            .trim_start_matches(['/', '*'])
+    };
+    let text = line.trim_start();
+    text.starts_with("@ts-ignore") || text.starts_with("@ts-expect-error")
 }
 
 fn suppression_directive(line: &str) -> bool {
@@ -108,8 +142,6 @@ fn suppression_directive(line: &str) -> bool {
             | "eslint-disable-next-line"
             | "oxlint-disable-line"
             | "oxlint-disable-next-line"
-            | "@ts-ignore"
-            | "@ts-expect-error"
             | "@psalm-suppress"
             | "biome-ignore"
             | "deno-lint-ignore"
