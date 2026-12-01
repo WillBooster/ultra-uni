@@ -48,17 +48,17 @@ PHP analysis uses the grammar for `short_open_tag=Off`. Use `<?php` or `<?=` to 
 
 Each diagnostic has a stable rule ID and a half-open range. Lines and columns start at 1. Columns count UTF-16 code units, so subtracting 1 gives a JavaScript string index within the line.
 
-| Rule                  | What it reports                                                                                                                                          |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `syntax-error`        | Unexpected or missing syntax in a parsed language                                                                                                        |
-| `trailing-whitespace` | Spaces or tabs at the end of a line outside protected values                                                                                             |
-| `unreachable-code`    | The first unreachable statement after a direct return, throw, raise, break, or continue in a JavaScript, TypeScript, TSX, Java, or Python block          |
-| `empty-conditional`   | A semicolon serving as the entire body of an `if`                                                                                                        |
-| `duplicate-case`      | A repeated literal with the same spelling among the direct cases of a C, C++, JavaScript, TypeScript, TSX, or PHP switch                                 |
-| `duplicate-key`       | Repeated plain property names or unescaped quoted keys in a JavaScript, TypeScript, or TSX object, or repeated simple quoted keys in a Python dictionary |
-| `duplicate-attribute` | Repeated HTML attributes, compared case-insensitively                                                                                                    |
-| `debugger`            | A JavaScript, TypeScript, or TSX debugger statement                                                                                                      |
-| `bare-except`         | A Python exception handler with no exception type                                                                                                        |
+| Rule                  | What it reports                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `syntax-error`        | Unexpected or missing syntax in a parsed language                                                                                                            |
+| `trailing-whitespace` | Spaces or tabs at the end of a line outside protected values                                                                                                 |
+| `unreachable-code`    | The first unreachable statement after a direct return, throw, raise, break, or continue in a JavaScript, TypeScript, TSX, Java, or Python block              |
+| `empty-conditional`   | A semicolon serving as the entire body of an `if`                                                                                                            |
+| `duplicate-case`      | A repeated literal with the same spelling among the direct cases of a C, C++, JavaScript, TypeScript, TSX, or PHP switch                                     |
+| `duplicate-key`       | Repeated unescaped property names or unescaped quoted keys in a JavaScript, TypeScript, or TSX object, or repeated simple quoted keys in a Python dictionary |
+| `duplicate-attribute` | Repeated HTML attributes, compared case-insensitively                                                                                                        |
+| `debugger`            | A JavaScript, TypeScript, or TSX debugger statement                                                                                                          |
+| `bare-except`         | A Python exception handler with no exception type                                                                                                            |
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected region that reaches the end of the file keeps its original ending.
 

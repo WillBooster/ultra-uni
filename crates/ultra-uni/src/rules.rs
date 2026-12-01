@@ -69,13 +69,16 @@ fn check_keys(node: Node, source: &str, report: &mut impl FnMut(Node, &'static s
 
 fn static_key<'a>(key: Node, source: &'a str) -> Option<&'a str> {
     let text = &source[key.byte_range()];
+    if key.has_error() || text.contains('\\') {
+        return None;
+    }
     if matches!(
         key.kind(),
         "property_identifier" | "shorthand_property_identifier"
     ) {
         return Some(text);
     }
-    if key.kind() != "string" || key.has_error() || text.contains('\\') {
+    if key.kind() != "string" {
         return None;
     }
     let quote = text.chars().next()?;
