@@ -949,7 +949,7 @@ test.each([
   {
     language: 'css',
     source: 'div{.a { }\n--x:hover { }\n .b { }\n}',
-    formatted: 'div {.a { }\n--x:hover { }\n .b { }\n}\n',
+    formatted: 'div {\n  .a {}\n  --x:hover { }\n .b { }\n}\n',
   },
 ])(
   'formats $language idempotently while preserving embedded values and syntax',

@@ -41,7 +41,10 @@ pub fn value_ranges(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Ra
     if language == "php" {
         ranges.extend(php_template_ranges(source, tree.root_node()));
     }
-    if matches!(language, "php" | "javascript" | "tsx") {
+    if language == "css" {
+        ranges.extend(ambiguous_css_values(tree.root_node(), source));
+    }
+    if matches!(language, "php" | "javascript" | "tsx" | "css") {
         ranges.sort_by_key(|range| range.start);
         let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
         for range in ranges {
@@ -166,13 +169,13 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
             // An escaped space is a value byte even where no value node encloses it.
             || kind.contains("escape_sequence")
             || is_preformatted_element(source, node)
-            || language == "css" && protected_css_value(node, source);
+            || language == "css" && custom_property(node, source);
         if !is_value {
             return true;
         }
         let mut range = node.byte_range();
-        if language == "css" {
-            range.end = css_value_end(node, source);
+        if language == "css" && open_custom_property(node, source) {
+            range.end = next_code_sibling(node).map_or(source.len(), |next| next.start_byte());
         }
         // The grammar ends an element without an end tag at its last child, before the whitespace
         // that is still its content.
@@ -187,19 +190,6 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
         ranges.push(range);
         false
     });
-}
-
-fn css_value_end(node: Node, source: &str) -> usize {
-    if open_custom_property(node, source) {
-        return next_code_sibling(node).map_or(source.len(), |next| next.start_byte());
-    }
-    if node.kind() == "block"
-        && let Some(close) = node.child(node.child_count().saturating_sub(1))
-        && close.kind() == "}"
-    {
-        return close.start_byte();
-    }
-    node.end_byte()
 }
 
 fn collect_jsx_gaps(node: Node, ranges: &mut Vec<Range<usize>>) {
@@ -259,21 +249,42 @@ pub fn open_custom_property(node: Node, source: &str) -> bool {
             .is_none_or(|child| child.kind() != ";")
 }
 
-pub fn protected_css_value(node: Node, source: &str) -> bool {
-    if node.kind() != "block" {
-        return custom_property(node, source);
-    }
-    // A nested rule starting with a custom property can consume following siblings as its value.
-    let mut cursor = node.walk();
-    node.named_children(&mut cursor).any(|rule| {
-        rule.kind() == "rule_set"
-            && dashed_ident(&source[rule.byte_range()])
-            && first_code_child(rule)
+pub fn ambiguous_css_values(root: Node, source: &str) -> Vec<Range<usize>> {
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    walk(root, |node, _| {
+        if ranges
+            .last()
+            .is_some_and(|value| value.contains(&node.start_byte()))
+        {
+            return false;
+        }
+        if node.kind() != "rule_set"
+            || !dashed_ident(&source[node.byte_range()])
+            || !node.parent().is_some_and(|parent| parent.kind() == "block")
+            || !first_code_child(node)
                 .is_some_and(|selectors| source[selectors.byte_range()].contains(':'))
-    })
+        {
+            return true;
+        }
+        // A nested rule starting with a custom property can consume following siblings as its value.
+        let end = std::iter::successors(node.next_sibling(), Node::next_sibling)
+            .find_map(css_value_terminator)
+            .unwrap_or(source.len());
+        ranges.push(node.start_byte()..end);
+        false
+    });
+    ranges
 }
 
-fn custom_property(node: Node, source: &str) -> bool {
+fn css_value_terminator(node: Node) -> Option<usize> {
+    if matches!(node.kind(), ";" | "}") {
+        return Some(node.start_byte());
+    }
+    let last = node.child(node.child_count().checked_sub(1)?)?;
+    (last.kind() == ";").then(|| last.start_byte())
+}
+
+pub fn custom_property(node: Node, source: &str) -> bool {
     node.kind() == "declaration" && dashed_ident(&source[node.byte_range()])
 }
 

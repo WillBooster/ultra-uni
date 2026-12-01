@@ -9,6 +9,7 @@ struct Layout<'a> {
     source: &'a str,
     indent: usize,
     directive_lines: DirectiveLines,
+    ambiguous_css_values: Vec<Range<usize>>,
     edits: Vec<(Range<usize>, String)>,
 }
 
@@ -64,6 +65,11 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         source,
         indent,
         directive_lines: directive_lines(language, root, source),
+        ambiguous_css_values: if language == "css" {
+            crate::format::ambiguous_css_values(root, source)
+        } else {
+            Vec::new()
+        },
         edits: Vec::new(),
     };
     let mut blocks: Vec<(usize, Indentation)> = Vec::new();
@@ -277,7 +283,7 @@ fn opaque(language: &str, source: &str, parent: Node) -> bool {
                     | "keyframe_block_list"
                     | "keyframe_block"
             )
-        || language == "css" && crate::format::protected_css_value(parent, source)
+        || language == "css" && crate::format::custom_property(parent, source)
         || kind.starts_with("jsx_")
 }
 
@@ -414,6 +420,14 @@ impl Layout<'_> {
         if edits.is_empty() {
             return None;
         }
+        edits.retain(|(gap, _)| {
+            let index = self
+                .ambiguous_css_values
+                .partition_point(|value| value.end < gap.start);
+            self.ambiguous_css_values
+                .get(index)
+                .is_none_or(|value| gap.end <= value.start)
+        });
         edits.sort_unstable_by_key(|(gap, _)| gap.start);
         let mut formatted = String::with_capacity(source.len());
         let mut start = 0;
