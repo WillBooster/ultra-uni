@@ -40,6 +40,8 @@ pub fn value_ranges(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Ra
     collect_value_ranges(language, source, tree.root_node(), &mut ranges);
     if language == "php" {
         ranges.extend(php_template_ranges(source, tree.root_node()));
+    }
+    if matches!(language, "php" | "javascript" | "tsx") {
         ranges.sort_by_key(|range| range.start);
         let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
         for range in ranges {
@@ -128,6 +130,17 @@ fn is_concatenation(node: Node) -> bool {
 fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut Vec<Range<usize>>) {
     walk(root, |node, _| {
         let kind = node.kind();
+        if kind == "jsx_element" {
+            // The scanner can leave whitespace-only text between tags and expressions outside any token.
+            let mut end = node.start_byte();
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                if end < child.start_byte() {
+                    ranges.push(end..child.start_byte());
+                }
+                end = child.end_byte();
+            }
+        }
         // Anonymous tokens are keywords and punctuation, such as TypeScript's `string` type.
         let is_value = node.is_named()
             && is_literal_kind(language, kind)
