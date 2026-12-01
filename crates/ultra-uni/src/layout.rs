@@ -241,16 +241,7 @@ impl Layout<'_> {
             }
             return Some(block_gap(old, left, right, depth, self.indent).into());
         }
-        if old.contains(['\r', '\n']) || left.is_extra() || right.is_extra() {
-            return None;
-        }
-        if kind == "at_rule" && right.kind() != "block" {
-            return None;
-        }
-        if right.kind() == "switch_block" && right.child(0).is_some_and(|open| open.kind() == ":") {
-            return Some(Cow::Borrowed(""));
-        }
-        inline_gap(kind, left.kind(), right.kind()).map(Cow::Borrowed)
+        inline_gap(kind, left, right, old).map(Cow::Borrowed)
     }
 
     fn apply(self) -> Option<String> {
@@ -306,7 +297,20 @@ fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) ->
     }
 }
 
-fn inline_gap(parent: &str, left: &str, right: &str) -> Option<&'static str> {
+fn inline_gap(kind: &str, left: Node, right: Node, old: &str) -> Option<&'static str> {
+    if old.contains(['\r', '\n']) || left.is_extra() || right.is_extra() {
+        return None;
+    }
+    if kind == "at_rule" && right.kind() != "block" {
+        return None;
+    }
+    if right.kind() == "switch_block" && right.child(0).is_some_and(|open| open.kind() == ":") {
+        return Some("");
+    }
+    token_spacing(kind, left.kind(), right.kind())
+}
+
+fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> {
     Some(match (parent, left, right) {
         ("switch_rule", "->", _) | ("switch_rule", _, "->") => " ",
         ("keyword_argument" | "default_parameter", "=", _)
@@ -329,8 +333,15 @@ fn inline_gap(parent: &str, left: &str, right: &str) -> Option<&'static str> {
         (_, "=" | "=>" | "else" | "if" | "for" | "while" | "switch" | "catch" | "with", _) => " ",
         (_, _, "=" | "=>" | "else_clause" | "block_expression" | "function_body") => " ",
         (_, _, block) if left != ":" && is_block(block) => " ",
-        (
-            "binary_expression"
+        (expression, _, _) if is_infix_expression(expression) => " ",
+        _ => return None,
+    })
+}
+
+fn is_infix_expression(kind: &str) -> bool {
+    matches!(
+        kind,
+        "binary_expression"
             | "binary_operator"
             | "boolean_operator"
             | "comparison_operator"
@@ -339,12 +350,8 @@ fn inline_gap(parent: &str, left: &str, right: &str) -> Option<&'static str> {
             | "assignment_expression"
             | "additive_expression"
             | "multiplicative_expression"
-            | "relational_expression",
-            _,
-            _,
-        ) => " ",
-        _ => return None,
-    })
+            | "relational_expression"
+    )
 }
 
 fn is_delimited_list(kind: &str) -> bool {
