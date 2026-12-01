@@ -58,7 +58,7 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 | `debugger`            | A JavaScript, TypeScript, or TSX debugger statement                                                                                                      |
 | `bare-except`         | A Python exception handler with no exception type                                                                                                        |
 
-`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX elements, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected region that reaches the end of the file keeps its original ending.
+`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected region that reaches the end of the file keeps its original ending.
 
 | Language                               | Additional formatting                                                                                               |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |

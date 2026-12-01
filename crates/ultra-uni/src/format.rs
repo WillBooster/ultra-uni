@@ -191,7 +191,7 @@ fn is_literal_kind(language: &str, kind: &str) -> bool {
     .any(|keyword| kind.contains(keyword))
         // HTML raw text, and JSP (embedded-template) text and code, whose inner literals no
         // grammar models.
-        || matches!(kind, "raw_text" | "jsx_element" | "jsx_self_closing_element")
+        || matches!(kind, "raw_text" | "jsx_text")
         || (language == "jsp" && matches!(kind, "code" | "content"))
 }
 
