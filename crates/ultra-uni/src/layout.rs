@@ -221,7 +221,7 @@ fn branch_body(kind: &str) -> bool {
 fn block_gap(old: &str, left: Node, right: Node, depth: usize, indent: usize) -> String {
     if right.kind() == ";" || left.kind() == "{" && right.kind() == "}" {
         String::new()
-    } else if (left.is_extra() || right.is_extra()) && !old.contains('\n') {
+    } else if right.is_extra() && !old.contains(['\r', '\n']) {
         " ".to_owned()
     } else {
         let level = depth.saturating_sub(usize::from(right.kind() == "}"));
