@@ -8,8 +8,28 @@ struct Layout<'a> {
     language: &'a str,
     source: &'a str,
     indent: usize,
-    directive_lines: HashSet<usize>,
+    directive_lines: DirectiveLines,
     edits: Vec<(Range<usize>, String)>,
+}
+
+#[derive(Default)]
+struct DirectiveLines {
+    rows: HashSet<usize>,
+    typescript: Vec<Range<usize>>,
+}
+
+impl DirectiveLines {
+    fn protects(&self, left: Node, right: Node, gap: &str) -> bool {
+        if !gap.contains('\n') && self.rows.contains(&left.end_position().row) {
+            return true;
+        }
+        let index = self
+            .typescript
+            .partition_point(|line| line.end <= left.end_byte());
+        self.typescript
+            .get(index)
+            .is_some_and(|line| line.start <= left.end_byte() && right.start_byte() < line.end)
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -75,19 +95,18 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
     layout.apply()
 }
 
-fn directive_lines(language: &str, root: Node, source: &str) -> HashSet<usize> {
-    let mut lines = HashSet::new();
-    let mut ts_directives = HashSet::new();
+fn directive_lines(language: &str, root: Node, source: &str) -> DirectiveLines {
+    let mut lines = DirectiveLines::default();
+    let mut ts_directives = Vec::new();
     walk(root, |node, _| {
         if !node.kind().contains("comment") {
             return true;
         }
         let comment = &source[node.byte_range()];
-        let ts = matches!(language, "javascript" | "typescript" | "tsx") && ts_directive(comment);
-        if ts {
-            ts_directives.insert(node.end_position().row);
+        if matches!(language, "javascript" | "typescript" | "tsx") && ts_directive(comment) {
+            ts_directives.push(node.byte_range());
         }
-        let following_rows = if ts || comment.lines().any(suppression_directive) {
+        let following_rows = if comment.lines().any(suppression_directive) {
             Some(1)
         } else if language == "php" {
             php_directive_following_rows(comment)
@@ -95,14 +114,14 @@ fn directive_lines(language: &str, root: Node, source: &str) -> HashSet<usize> {
             None
         };
         if let Some(count) = following_rows {
-            lines.insert(node.start_position().row);
+            lines.rows.insert(node.start_position().row);
             let end = node.end_position().row;
-            lines.extend(end..=end + count);
+            lines.rows.extend(end..=end + count);
         }
         false
     });
     if !ts_directives.is_empty() {
-        protect_ts_targets(source, &ts_directives, &mut lines);
+        lines.typescript = ts_target_lines(source, &ts_directives);
     }
     lines
 }
@@ -140,16 +159,32 @@ fn php_directive_following_rows(comment: &str) -> Option<usize> {
         .max()
 }
 
-fn protect_ts_targets(source: &str, ts_directives: &HashSet<usize>, lines: &mut HashSet<usize>) {
+fn ts_target_lines(source: &str, directives: &[Range<usize>]) -> Vec<Range<usize>> {
+    let mut lines = Vec::new();
+    let mut directives = directives.iter().peekable();
+    let mut start = 0;
     let mut pending = false;
-    for (row, line) in source.lines().enumerate() {
-        let line = line.trim_matches(js_whitespace);
-        if pending && !line.is_empty() && !line.starts_with("//") {
-            lines.insert(row);
-            pending = false;
+    for line in source.split_inclusive(['\n', '\r', '\u{2028}', '\u{2029}']) {
+        let end = start + line.len();
+        let text = line.trim_matches(js_whitespace);
+        let target = pending && !text.is_empty() && !text.starts_with("//");
+        if target
+            || directives
+                .peek()
+                .is_some_and(|directive| directive.start < end)
+        {
+            lines.push(start..end);
         }
-        pending |= ts_directives.contains(&row);
+        pending &= !target;
+        while directives
+            .next_if(|directive| directive.end <= end)
+            .is_some()
+        {
+            pending = true;
+        }
+        start = end;
     }
+    lines
 }
 
 fn ts_directive(comment: &str) -> bool {
@@ -338,7 +373,7 @@ impl Layout<'_> {
             });
         }
         if let Some(depth) = block_depth {
-            if !old.contains('\n') && self.directive_lines.contains(&left.end_position().row) {
+            if self.directive_lines.protects(left, right, old) {
                 return None;
             }
             return Some(block_gap(old, left, right, depth, self.indent).into());
