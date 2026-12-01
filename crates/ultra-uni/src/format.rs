@@ -148,7 +148,7 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
             // An escaped space is a value byte even where no value node encloses it.
             || kind.contains("escape_sequence")
             || is_preformatted_element(source, node)
-            || language == "css" && kind == "declaration" && source[node.byte_range()].starts_with("--");
+            || language == "css" && custom_property(node, source);
         if !is_value {
             return true;
         }
@@ -210,9 +210,39 @@ fn is_literal_kind(language: &str, kind: &str) -> bool {
 
 /// A custom property's value includes sibling comments and whitespace up to the closing brace.
 pub fn open_custom_property(node: Node, source: &str) -> bool {
-    node.kind() == "declaration"
-        && source[node.byte_range()].starts_with("--")
+    custom_property(node, source)
         && node
             .child(node.child_count().saturating_sub(1))
             .is_none_or(|child| child.kind() != ";")
+}
+
+pub fn custom_property(node: Node, source: &str) -> bool {
+    node.kind() == "declaration"
+        && strip_css_hyphen(&source[node.byte_range()])
+            .and_then(strip_css_hyphen)
+            .is_some()
+}
+
+fn strip_css_hyphen(name: &str) -> Option<&str> {
+    if let Some(rest) = name.strip_prefix('-') {
+        return Some(rest);
+    }
+    let escape = name.strip_prefix('\\')?;
+    if let Some(rest) = escape.strip_prefix('-') {
+        return Some(rest);
+    }
+    let digits = escape
+        .bytes()
+        .take(6)
+        .take_while(u8::is_ascii_hexdigit)
+        .count();
+    let (hex, rest) = escape.split_at(digits);
+    if u32::from_str_radix(hex, 16).ok()? != u32::from(b'-') {
+        return None;
+    }
+    Some(
+        rest.strip_prefix("\r\n")
+            .or_else(|| rest.strip_prefix([' ', '\t', '\r', '\n', '\x0c']))
+            .unwrap_or(rest),
+    )
 }

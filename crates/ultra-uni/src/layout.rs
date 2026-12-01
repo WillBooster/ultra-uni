@@ -71,9 +71,7 @@ fn opaque(language: &str, source: &str, parent: Node) -> bool {
                     | "supports_statement"
                     | "keyframes_statement"
             )
-        || language == "css"
-            && kind == "declaration"
-            && source[parent.byte_range()].starts_with("--")
+        || language == "css" && crate::format::custom_property(parent, source)
         || kind.starts_with("jsx_")
 }
 
