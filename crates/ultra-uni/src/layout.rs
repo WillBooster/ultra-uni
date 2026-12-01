@@ -559,13 +559,19 @@ fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> 
             "," | ";" | "type_annotation" | "arguments" | "argument_list" | "formal_parameters"
             | "parameters",
         )
-        | ("pair" | "typed_parameter" | "parameter" | "declaration", _, ":")
+        | ("null_aware_pair", "?", _)
+        | ("pair" | "null_aware_pair" | "typed_parameter" | "parameter" | "declaration", _, ":")
         | ("object", "{", "}") => "",
         ("object", "{", _) | ("object", _, "}") => " ",
         (_, ",", ")" | "]" | "}") => "",
         (_, ",", _) => " ",
         (list, "(" | "[", _) | (list, _, ")" | "]") if is_delimited_list(list) => "",
-        ("pair" | "type_annotation" | "typed_parameter" | "parameter" | "declaration", ":", _)
+        (
+            "pair" | "null_aware_pair" | "type_annotation" | "typed_parameter" | "parameter"
+            | "declaration",
+            ":",
+            _,
+        )
         | (_, "=" | "=>" | "else" | "if" | "for" | "while" | "switch" | "catch" | "with", _)
         | (_, _, "=" | "=>" | "else_clause" | "block_expression" | "function_body") => " ",
         (_, _, block) if left != ":" && is_block(block) => " ",
@@ -578,6 +584,7 @@ fn is_infix_expression(kind: &str) -> bool {
     matches!(
         kind,
         "binary_expression"
+            | "if_null_expression"
             | "binary_operator"
             | "boolean_operator"
             | "comparison_operator"
