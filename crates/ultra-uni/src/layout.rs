@@ -59,11 +59,18 @@ fn directive_lines(root: Node, source: &str) -> HashSet<usize> {
         if !node.kind().contains("comment") {
             return true;
         }
-        let comment = &source[node.byte_range()];
-        if comment.contains("disable-line")
-            || comment.contains("disable-next-line")
-            || comment.contains("@ts-ignore")
-            || comment.contains("@ts-expect-error")
+        let comment = source[node.byte_range()].to_ascii_lowercase();
+        if [
+            "disable",
+            "ignore",
+            "suppress",
+            "expect-error",
+            "nolint",
+            "noinspection",
+            "noqa",
+        ]
+        .iter()
+        .any(|marker| comment.contains(marker))
         {
             lines.insert(node.start_position().row);
             let end = node.end_position().row;
