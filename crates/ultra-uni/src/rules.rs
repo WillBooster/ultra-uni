@@ -16,17 +16,10 @@ pub fn check(
             return false;
         }
         match node.kind() {
-            "debugger_statement" if javascript => {
-                report(node, "debugger", "Remove the debugger statement")
-            }
             "except_clause" if language == "python" => check_except(node, &mut report),
-            "statement_block" | "switch_case" | "switch_default" if javascript => {
-                check_reachability(node, &mut report)
-            }
             "block" if matches!(language, "java" | "python") => {
                 check_reachability(node, &mut report)
             }
-            "object" if javascript => check_keys(node, source, &mut report),
             "dictionary" if language == "python" => check_keys(node, source, &mut report),
             "start_tag" | "self_closing_tag" | "void_element" if language == "html" => {
                 check_attributes(node, source, &mut report)
@@ -36,10 +29,37 @@ pub fn check(
             }
             "if_statement" => check_conditional(node, source, &mut report),
             "if_expression" if language == "kotlin" => check_conditional(node, source, &mut report),
+            _ if javascript => check_javascript(node, source, &mut report),
             _ => {}
         }
         true
     });
+}
+
+fn check_javascript(
+    node: Node,
+    source: &str,
+    report: &mut impl FnMut(Node, &'static str, &'static str),
+) {
+    match node.kind() {
+        "debugger_statement" => report(node, "debugger", "Remove the debugger statement"),
+        "array" => check_array(node, report),
+        "jsx_opening_element" | "jsx_self_closing_element" => {
+            check_jsx_attributes(node, source, report)
+        }
+        "with_statement" => {
+            if let Some(keyword) = node.child(0) {
+                report(
+                    keyword,
+                    "with-statement",
+                    "Avoid implicit name lookup through with",
+                );
+            }
+        }
+        "statement_block" | "switch_case" | "switch_default" => check_reachability(node, report),
+        "object" => check_keys(node, source, report),
+        _ => {}
+    }
 }
 
 fn check_except(node: Node, report: &mut impl FnMut(Node, &'static str, &'static str)) {
@@ -129,6 +149,56 @@ fn static_key<'a>(key: Node, source: &'a str) -> Option<&'a str> {
         return None;
     }
     text.strip_prefix(quote)?.strip_suffix(quote)
+}
+
+fn check_array(node: Node, report: &mut impl FnMut(Node, &'static str, &'static str)) {
+    let mut expects_element = true;
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor).filter(|child| !child.is_extra()) {
+        if child.kind() == "," && expects_element {
+            report(
+                child,
+                "sparse-array",
+                "Array literal contains an empty slot",
+            );
+        }
+        expects_element = matches!(child.kind(), "[" | ",");
+    }
+}
+
+fn check_jsx_attributes(
+    node: Node,
+    source: &str,
+    report: &mut impl FnMut(Node, &'static str, &'static str),
+) {
+    let mut names = HashSet::new();
+    let mut cursor = node.walk();
+    for attribute in node
+        .named_children(&mut cursor)
+        .filter(|child| child.kind() == "jsx_attribute")
+    {
+        let Some(name) = crate::tree::first_code_child(attribute) else {
+            continue;
+        };
+        let key = if name.kind() == "jsx_namespace_name" {
+            let mut cursor = name.walk();
+            let mut parts = name
+                .named_children(&mut cursor)
+                .filter(|part| !part.is_extra());
+            let (Some(namespace), Some(local)) = (parts.next(), parts.next()) else {
+                continue;
+            };
+            (
+                Some(&source[namespace.byte_range()]),
+                &source[local.byte_range()],
+            )
+        } else {
+            (None, &source[name.byte_range()])
+        };
+        if !names.insert(key) {
+            report(name, "duplicate-attribute", "Duplicate JSX attribute");
+        }
+    }
 }
 
 fn check_attributes(

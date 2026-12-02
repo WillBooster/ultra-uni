@@ -258,6 +258,11 @@ fn suppression_directive(line: &str) -> bool {
     )
 }
 
+fn embeds_javascript(language: &str, kind: &str) -> bool {
+    matches!(language, "javascript" | "typescript" | "tsx")
+        && (kind.starts_with("jsx_") || kind == "template_string")
+}
+
 fn opaque(language: &str, source: &str, parent: Node) -> bool {
     let kind = parent.kind();
     parent.is_extra()
@@ -294,7 +299,6 @@ fn opaque(language: &str, source: &str, parent: Node) -> bool {
                     | "keyframe_block"
             )
         || language == "css" && crate::format::custom_property(parent, source)
-        || kind.starts_with("jsx_")
 }
 
 fn is_block(kind: &str) -> bool {
@@ -341,11 +345,23 @@ fn is_switch_clause(language: &str, kind: &str) -> bool {
 impl Layout<'_> {
     fn collect_blocks(&mut self, root: Node) {
         let mut blocks: Vec<BlockIndentation> = Vec::new();
+        let mut embedded_end = 0;
         walk(root, |parent, depth| {
-            if parent.child_count() == 0 || opaque(self.language, self.source, parent) {
+            if parent.child_count() == 0 {
                 return false;
             }
             blocks.truncate(blocks.partition_point(|ancestor| ancestor.depth < depth));
+            if embeds_javascript(self.language, parent.kind()) {
+                embedded_end = embedded_end.max(parent.end_byte());
+                return true;
+            }
+            if opaque(self.language, self.source, parent) {
+                return false;
+            }
+            if parent.start_byte() < embedded_end {
+                self.collect_gaps(parent, None, 0);
+                return true;
+            }
             let indentation = blocks
                 .last()
                 .map(|ancestor| ancestor.at(parent.start_byte()))
@@ -562,15 +578,37 @@ fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> 
             "," | ";" | "type_annotation" | "arguments" | "argument_list" | "formal_parameters"
             | "parameters",
         )
-        | ("pair" | "null_aware_pair" | "typed_parameter" | "parameter" | "declaration", _, ":")
-        | ("object", "{", "}") => "",
-        ("object", "{", _) | ("object", _, "}") => " ",
+        | (
+            "pair" | "pair_pattern" | "null_aware_pair" | "typed_parameter" | "parameter"
+            | "declaration",
+            _,
+            ":",
+        )
+        | ("object" | "object_pattern" | "named_imports" | "export_clause", "{", "}") => "",
+        ("object" | "object_pattern" | "named_imports" | "export_clause", "{", _)
+        | ("object" | "object_pattern" | "named_imports" | "export_clause", _, "}")
+        | ("lexical_declaration" | "variable_declaration", "const" | "let" | "var", _)
+        | (
+            "import_statement" | "export_statement",
+            "import" | "export" | "from" | "type" | "typeof" | "default",
+            _,
+        )
+        | ("import_statement" | "export_statement", _, "from" | "import_attribute")
+        | (
+            "namespace_import" | "namespace_export" | "import_specifier" | "export_specifier",
+            _,
+            _,
+        )
+        | ("for_in_clause", "const" | "let" | "var" | "in" | "of", _)
+        | ("for_in_clause", _, "in" | "of")
+        | ("ternary_expression", "?" | ":", _)
+        | ("ternary_expression", _, "?" | ":") => " ",
         (_, ",", ")" | "]" | "}") => "",
         (_, ",", _) => " ",
         (list, "(" | "[", _) | (list, _, ")" | "]") if is_delimited_list(list) => "",
         (
-            "pair" | "null_aware_pair" | "type_annotation" | "typed_parameter" | "parameter"
-            | "declaration",
+            "pair" | "pair_pattern" | "null_aware_pair" | "type_annotation" | "typed_parameter"
+            | "parameter" | "declaration",
             ":",
             _,
         )
