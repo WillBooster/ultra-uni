@@ -586,11 +586,13 @@ fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> 
             _,
         )
         | ("import_statement" | "export_statement", _, "from" | "import_attribute")
-        | ("namespace_import" | "namespace_export", _, _)
+        | (
+            "namespace_import" | "namespace_export" | "import_specifier" | "export_specifier",
+            _,
+            _,
+        )
         | ("for_in_clause", "const" | "let" | "var" | "in" | "of", _)
         | ("for_in_clause", _, "in" | "of")
-        | ("import_specifier" | "export_specifier", "as", _)
-        | ("import_specifier" | "export_specifier", _, "as")
         | ("ternary_expression", "?" | ":", _)
         | ("ternary_expression", _, "?" | ":") => " ",
         (_, ",", ")" | "]" | "}") => "",
