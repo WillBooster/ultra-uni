@@ -177,9 +177,25 @@ fn check_jsx_attributes(
         .named_children(&mut cursor)
         .filter(|child| child.kind() == "jsx_attribute")
     {
-        if let Some(name) = crate::tree::first_code_child(attribute)
-            && !names.insert(&source[name.byte_range()])
-        {
+        let Some(name) = crate::tree::first_code_child(attribute) else {
+            continue;
+        };
+        let key = if name.kind() == "jsx_namespace_name" {
+            let mut cursor = name.walk();
+            let mut parts = name
+                .named_children(&mut cursor)
+                .filter(|part| !part.is_extra());
+            let (Some(namespace), Some(local)) = (parts.next(), parts.next()) else {
+                continue;
+            };
+            (
+                Some(&source[namespace.byte_range()]),
+                &source[local.byte_range()],
+            )
+        } else {
+            (None, &source[name.byte_range()])
+        };
+        if !names.insert(key) {
             report(name, "duplicate-attribute", "Duplicate JSX attribute");
         }
     }
