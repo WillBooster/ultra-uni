@@ -572,8 +572,15 @@ fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> 
         ("object" | "object_pattern" | "named_imports" | "export_clause", "{", _)
         | ("object" | "object_pattern" | "named_imports" | "export_clause", _, "}")
         | ("lexical_declaration" | "variable_declaration", "const" | "let" | "var", _)
-        | ("import_statement" | "export_statement", "import" | "export" | "from", _)
-        | ("import_statement" | "export_statement", _, "from")
+        | (
+            "import_statement" | "export_statement",
+            "import" | "export" | "from" | "type" | "typeof" | "default",
+            _,
+        )
+        | ("import_statement" | "export_statement", _, "from" | "import_attribute")
+        | ("namespace_import" | "namespace_export", _, _)
+        | ("for_in_clause", "const" | "let" | "var" | "in" | "of", _)
+        | ("for_in_clause", _, "in" | "of")
         | ("import_specifier" | "export_specifier", "as", _)
         | ("import_specifier" | "export_specifier", _, "as")
         | ("ternary_expression", "?" | ":", _)
