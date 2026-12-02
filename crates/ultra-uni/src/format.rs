@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use tree_sitter::{Node, Tree};
 
-use crate::tree::walk;
+use crate::tree::{first_code_child, next_code_sibling, walk};
 
 /// Removes trailing whitespace (including the `\r` of CRLF) and trailing blank lines outside
 /// value regions, and ends non-empty code with a single newline unless it ends inside one.
@@ -40,6 +40,11 @@ pub fn value_ranges(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Ra
     collect_value_ranges(language, source, tree.root_node(), &mut ranges);
     if language == "php" {
         ranges.extend(php_template_ranges(source, tree.root_node()));
+    }
+    if language == "css" {
+        ranges.extend(ambiguous_css_values(tree.root_node(), source));
+    }
+    if matches!(language, "php" | "javascript" | "tsx" | "css") {
         ranges.sort_by_key(|range| range.start);
         let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
         for range in ranges {
@@ -75,6 +80,32 @@ fn php_template_ranges(source: &str, root: Node) -> Vec<Range<usize>> {
     }
     ranges.retain(|range| !range.is_empty());
     ranges
+}
+
+pub fn php_halt_start(root: Node, source: &str) -> Option<usize> {
+    let mut offset = None;
+    walk(root, |node, depth| {
+        if offset.is_none()
+            && node.kind() == "expression_statement"
+            && !node.has_error()
+            && first_code_child(node).is_some_and(|call| is_php_halt(call, source))
+        {
+            offset = Some(node.start_byte());
+        }
+        offset.is_none() && (depth == 0 || node.is_error())
+    });
+    offset
+}
+
+fn is_php_halt(call: Node, source: &str) -> bool {
+    call.kind() == "function_call_expression"
+        && call.child_by_field_name("function").is_some_and(|name| {
+            name.kind() == "name"
+                && source[name.byte_range()].eq_ignore_ascii_case("__halt_compiler")
+        })
+        && call
+            .child_by_field_name("arguments")
+            .is_some_and(|args| first_code_child(args).is_none())
 }
 
 /// Byte ranges of whitespace before each line break or the end of `source`, excluding whitespace
@@ -128,17 +159,24 @@ fn is_concatenation(node: Node) -> bool {
 fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut Vec<Range<usize>>) {
     walk(root, |node, _| {
         let kind = node.kind();
+        if kind == "jsx_element" {
+            collect_jsx_gaps(node, ranges);
+        }
         // Anonymous tokens are keywords and punctuation, such as TypeScript's `string` type.
         let is_value = node.is_named()
             && is_literal_kind(language, kind)
             && !is_concatenation(node)
             // An escaped space is a value byte even where no value node encloses it.
             || kind.contains("escape_sequence")
-            || is_preformatted_element(source, node);
+            || is_preformatted_element(source, node)
+            || language == "css" && custom_property(node, source);
         if !is_value {
             return true;
         }
         let mut range = node.byte_range();
+        if language == "css" && open_custom_property(node, source) {
+            range.end = next_code_sibling(node).map_or(source.len(), |next| next.start_byte());
+        }
         // The grammar ends an element without an end tag at its last child, before the whitespace
         // that is still its content.
         let mut cursor = node.walk();
@@ -152,6 +190,18 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
         ranges.push(range);
         false
     });
+}
+
+fn collect_jsx_gaps(node: Node, ranges: &mut Vec<Range<usize>>) {
+    // The scanner can leave whitespace-only text between tags and expressions outside any token.
+    let mut end = node.start_byte();
+    let mut cursor = node.walk();
+    for child in node.children(&mut cursor) {
+        if end < child.start_byte() {
+            ranges.push(end..child.start_byte());
+        }
+        end = child.end_byte();
+    }
 }
 
 fn leading_whitespace(text: &str) -> usize {
@@ -187,6 +237,81 @@ fn is_literal_kind(language: &str, kind: &str) -> bool {
     .any(|keyword| kind.contains(keyword))
         // HTML raw text, and JSP (embedded-template) text and code, whose inner literals no
         // grammar models.
-        || kind == "raw_text"
+        || matches!(kind, "raw_text" | "jsx_text")
         || (language == "jsp" && matches!(kind, "code" | "content"))
+}
+
+/// A custom property's value includes sibling comments and whitespace up to the closing brace.
+pub fn open_custom_property(node: Node, source: &str) -> bool {
+    custom_property(node, source)
+        && node
+            .child(node.child_count().saturating_sub(1))
+            .is_none_or(|child| child.kind() != ";")
+}
+
+pub fn ambiguous_css_values(root: Node, source: &str) -> Vec<Range<usize>> {
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    walk(root, |node, _| {
+        if ranges
+            .last()
+            .is_some_and(|value| value.contains(&node.start_byte()))
+        {
+            return false;
+        }
+        if node.kind() != "rule_set"
+            || !dashed_ident(&source[node.byte_range()])
+            || !node.parent().is_some_and(|parent| parent.kind() == "block")
+            || !first_code_child(node)
+                .is_some_and(|selectors| source[selectors.byte_range()].contains(':'))
+        {
+            return true;
+        }
+        // A nested rule starting with a custom property can consume following siblings as its value.
+        let end = std::iter::successors(node.next_sibling(), Node::next_sibling)
+            .find_map(css_value_terminator)
+            .unwrap_or(source.len());
+        ranges.push(node.start_byte()..end);
+        false
+    });
+    ranges
+}
+
+fn css_value_terminator(node: Node) -> Option<usize> {
+    if matches!(node.kind(), ";" | "}") {
+        return Some(node.start_byte());
+    }
+    let last = node.child(node.child_count().checked_sub(1)?)?;
+    (last.kind() == ";").then(|| last.start_byte())
+}
+
+pub fn custom_property(node: Node, source: &str) -> bool {
+    node.kind() == "declaration" && dashed_ident(&source[node.byte_range()])
+}
+
+fn dashed_ident(text: &str) -> bool {
+    strip_css_hyphen(text).and_then(strip_css_hyphen).is_some()
+}
+
+fn strip_css_hyphen(name: &str) -> Option<&str> {
+    if let Some(rest) = name.strip_prefix('-') {
+        return Some(rest);
+    }
+    let escape = name.strip_prefix('\\')?;
+    if let Some(rest) = escape.strip_prefix('-') {
+        return Some(rest);
+    }
+    let digits = escape
+        .bytes()
+        .take(6)
+        .take_while(u8::is_ascii_hexdigit)
+        .count();
+    let (hex, rest) = escape.split_at(digits);
+    if u32::from_str_radix(hex, 16).ok()? != u32::from(b'-') {
+        return None;
+    }
+    Some(
+        rest.strip_prefix("\r\n")
+            .or_else(|| rest.strip_prefix([' ', '\t', '\r', '\n', '\x0c']))
+            .unwrap_or(rest),
+    )
 }

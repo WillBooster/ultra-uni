@@ -1,7 +1,9 @@
 mod format;
 mod language;
+mod layout;
 mod lint;
 mod metrics;
+mod rules;
 mod tree;
 
 use std::cell::RefCell;
@@ -34,7 +36,8 @@ export interface Position {
 }
 
 export interface Diagnostic {
-  rule: 'syntax-error' | 'trailing-whitespace';
+  rule: 'syntax-error' | 'trailing-whitespace' | 'unreachable-code' | 'debugger' | 'bare-except'
+    | 'duplicate-case' | 'duplicate-key' | 'duplicate-attribute' | 'empty-conditional';
   message: string;
   start: Position;
   end: Position;
@@ -72,34 +75,72 @@ pub fn lint(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<JsValue, JsError> {
-    let (_, tree) = parse(language, source)?;
-    to_js(&lint::lint(language, source, tree.as_ref()))
+    let (code, tree) = parse_code(language, source)?;
+    to_js(&lint::lint(language, code, tree.as_ref(), source.len()))
 }
 
-/// Throws on syntax errors, where whitespace may belong to an unterminated literal, and returns
-/// `source` unchanged when formatting would introduce one.
+/// Throws on syntax errors. Syntax-aware layout edits must preserve the parse tree.
+/// HTML whitespace cleanup may add a trailing text node for the final newline.
 #[wasm_bindgen]
 pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
-    let (_, tree) = parse(language, source)?;
+    let (code, tree) = parse_code(language, source)?;
+    let mut formatted = format_code(language, code, tree)?;
+    formatted.push_str(&source[code.len()..]);
+    Ok(formatted)
+}
+
+fn format_code(language: &str, source: &str, tree: Option<Tree>) -> Result<String, JsError> {
     if tree.as_ref().is_some_and(lint::has_syntax_errors) {
         return Err(JsError::new("Cannot format code with syntax errors"));
     }
     let formatted = format::format(language, source, tree.as_ref());
-    if formatted == source {
+    let Some(mut cleaned) = tree else {
         return Ok(formatted);
+    };
+    if formatted != source {
+        let (_, candidate) = parse(language, &formatted)?;
+        let candidate = candidate.unwrap();
+        // HTML represents the final newline after a tag as a separate text node.
+        let valid = if language == "html" {
+            !lint::has_syntax_errors(&candidate)
+        } else {
+            tree::same_structure(&cleaned, &candidate)
+        };
+        if !valid {
+            return Ok(source.to_owned());
+        }
+        cleaned = candidate;
     }
-    // Whitespace can change a parse, as a final newline does after Ruby's `f &`, so the output
-    // must stay free of the syntax errors `lint` reports.
-    let (_, formatted_tree) = parse(language, &formatted)?;
-    let breaks_syntax = formatted_tree.as_ref().is_some_and(lint::has_syntax_errors);
-    Ok(if breaks_syntax {
-        source.to_owned()
+    let Some(styled) = layout::format_layout(language, &formatted, cleaned.root_node()) else {
+        return Ok(formatted);
+    };
+    let (_, candidate) = parse(language, &styled)?;
+    Ok(if tree::same_structure(&cleaned, &candidate.unwrap()) {
+        styled
     } else {
         formatted
     })
+}
+
+fn parse_code<'a>(language: &str, source: &'a str) -> Result<(&'a str, Option<Tree>), JsError> {
+    let (_, tree) = parse(language, source)?;
+    if language == "php"
+        && let Some(tree) = &tree
+        && let Some(offset) = format::php_halt_start(tree.root_node(), source)
+    {
+        let code = &source[..offset];
+        let (_, prefix) = parse(language, code)?;
+        if prefix
+            .as_ref()
+            .is_some_and(|tree| !tree.root_node().has_error())
+        {
+            return Ok((code, prefix));
+        }
+    }
+    Ok((source, tree))
 }
 
 thread_local! {

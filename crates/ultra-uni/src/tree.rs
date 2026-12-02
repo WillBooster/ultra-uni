@@ -1,4 +1,4 @@
-use tree_sitter::Node;
+use tree_sitter::{Node, Tree};
 
 /// Visits `root` and its descendants in preorder, descending into a node's children only when
 /// `visit` returns `true`. It iterates instead of recursing because deeply nested input would
@@ -41,4 +41,31 @@ pub fn first_code_child(node: Node) -> Option<Node> {
     let mut cursor = node.walk();
     node.named_children(&mut cursor)
         .find(|child| !child.is_extra())
+}
+
+pub fn same_structure(before: &Tree, after: &Tree) -> bool {
+    let mut a = before.walk();
+    let mut b = after.walk();
+    loop {
+        let left = a.node();
+        let right = b.node();
+        if left.kind_id() != right.kind_id()
+            || left.child_count() != right.child_count()
+            || left.is_missing() != right.is_missing()
+            || left.has_error() != right.has_error()
+        {
+            return false;
+        }
+        if a.goto_first_child() {
+            b.goto_first_child();
+            continue;
+        }
+        while !a.goto_next_sibling() {
+            if !a.goto_parent() {
+                return true;
+            }
+            b.goto_parent();
+        }
+        b.goto_next_sibling();
+    }
 }

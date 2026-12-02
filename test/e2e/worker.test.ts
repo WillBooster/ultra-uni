@@ -902,3 +902,149 @@ test('rejects an unsupported language', async () => {
     body: { error: 'Unsupported language: cobol' },
   });
 });
+
+test.each([
+  {
+    language: 'php',
+    source: '<?php\n$x=1; /* Legacy input --@phpstan-ignore-next-line */ $y=2;\necho $missing;\n',
+    formatted: '<?php\n$x = 1; /* Legacy input --@phpstan-ignore-next-line */ $y = 2;\necho $missing;\n',
+  },
+  {
+    language: 'javascript',
+    source: 'function f(){prepare(); /* PHP emits @phpstan-ignore-next-line */ finish();}',
+    formatted: 'function f() {\n  prepare(); /* PHP emits @phpstan-ignore-next-line */\n  finish();\n}\n',
+  },
+  {
+    language: 'typescript',
+    source: '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f(){const x:number="bad";}\n',
+    formatted:
+      '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f() {const x: number = "bad";}\n',
+  },
+  {
+    language: 'tsx',
+    source: 'function f(x:number,y:number){if(x>y){return <b>😀  \r\n text</b>;}return x+y;}',
+    formatted:
+      'function f(x: number, y: number) {\n  if (x > y) {\n    return <b>😀  \r\n text</b>;\n  }\n  return x + y;\n}\n',
+  },
+  {
+    language: 'csharp',
+    source: '#define DEBUG\nclass C{void Run(){Log();}}',
+    formatted: '#define DEBUG\nclass C {\n    void Run() {\n        Log();\n    }\n}\n',
+  },
+  {
+    language: 'rust',
+    source: 'fn f(x:i32){if x>0{emit!(a+b, "x  ");}}',
+    formatted: 'fn f(x: i32) {\n    if x > 0 {\n        emit!(a+b, "x  ");\n    }\n}\n',
+  },
+  {
+    language: 'python',
+    source: 'def f(x=1,y=2):\n    return f"{x+y = }",x+y\n',
+    formatted: 'def f(x=1, y=2):\n    return f"{x+y = }", x + y\n',
+  },
+  {
+    language: 'css',
+    source: '@layer app{a,b{color:red;--gap:   }}',
+    formatted: '@layer app {\n  a, b {\n    color: red;\n    --gap:   }\n}\n',
+  },
+  {
+    language: 'css',
+    source: 'div{.a { }\n--x:hover { }\n .b { }\n}',
+    formatted: 'div {\n  .a {}\n  --x:hover { }\n .b { }\n}\n',
+  },
+])(
+  'formats $language idempotently while preserving embedded values and syntax',
+  async ({ language, source, formatted }) => {
+    expect(await call('format', language, source)).toEqual({ status: 200, body: { result: formatted } });
+    expect(await call('format', language, formatted)).toEqual({ status: 200, body: { result: formatted } });
+    expect(await call('syntaxTree', language, formatted)).toEqual(await call('syntaxTree', language, source));
+  }
+);
+
+test('locates overwritten keys, debugger statements and unreachable code in source order', async () => {
+  const source =
+    'const o = { emoji: "😀", id: 1, "id": 2, child: { id: 3 } };\nfunction f(ok) {\n  if (ok) return;\n  debugger;\n  return 1;\n  function g() {}\n  g();\n}';
+  const { body } = await call('lint', 'javascript', source);
+  expect(body).toEqual({
+    result: [
+      {
+        rule: 'duplicate-key',
+        message: expect.any(String),
+        start: { line: 1, column: 33 },
+        end: { line: 1, column: 37 },
+      },
+      { rule: 'debugger', message: expect.any(String), start: { line: 4, column: 3 }, end: { line: 4, column: 12 } },
+      {
+        rule: 'unreachable-code',
+        message: expect.any(String),
+        start: { line: 7, column: 3 },
+        end: { line: 7, column: 7 },
+      },
+    ],
+  });
+});
+
+test.each([';return [1,2];\r\n@binary\0  ', '?><?php invalid(', ';port=8080\nhost=localhost\n'])(
+  'preserves PHP compiler halt data %j',
+  async (suffix) => {
+    const archive = '__HALT_COMPILER /* archive */ ()' + suffix;
+    const source = '<?php $x=1; ' + archive;
+    const formatted = '<?php $x = 1;\n' + archive;
+    expect(await call('format', 'php', source)).toEqual({ status: 200, body: { result: formatted } });
+    expect(await call('lint', 'php', source)).toEqual({ status: 200, body: { result: [] } });
+  }
+);
+
+test.each([
+  { language: 'html', source: '<p ID="a" id="b"></p><p id="a"></p>', rule: 'duplicate-attribute', token: 'id' },
+  { language: 'html', source: '<img src="a" SRC="b">', rule: 'duplicate-attribute', token: 'SRC' },
+  { language: 'kotlin', source: 'fun f(ok: Boolean) { if (ok); else work() }', rule: 'empty-conditional', token: ';' },
+  { language: 'c', source: 'void f(int x){switch(x){case 1:break;case 1:break;}}', rule: 'duplicate-case', token: '1' },
+  { language: 'java', source: 'class C { void f(boolean ok){if(ok); run();} }', rule: 'empty-conditional', token: ';' },
+  {
+    language: 'javascript',
+    source: 'switch (x) { case 1: break; case 2: work(); break; cleanup(); default: notify(); }',
+    rule: 'unreachable-code',
+    token: 'cleanup();',
+  },
+  {
+    language: 'python',
+    source: 'def read():\n    return\n    result: str\n    work()\n',
+    rule: 'unreachable-code',
+    token: 'work()',
+  },
+  {
+    language: 'javascript',
+    source: 'const o = { get status() {}, set status(v) {}, 200() {}, "200": 1 };',
+    rule: 'duplicate-key',
+    token: '"200"',
+  },
+  {
+    language: 'typescript',
+    source:
+      'function read() { return parse("7"); function parse(s: string): number; function parse(s: string) { return +s; } work(); }',
+    rule: 'unreachable-code',
+    token: 'work();',
+  },
+  {
+    language: 'python',
+    source: 'try:\n    f()\nexcept ValueError:\n    pass\nexcept:\n    raise\n',
+    rule: 'bare-except',
+    token: 'except',
+  },
+])('reports the offending $language token for $rule', async ({ language, source, rule, token }) => {
+  const { body } = await call('lint', language, source);
+  const offset =
+    rule === 'duplicate-case' || rule === 'bare-except' ? source.lastIndexOf(token) : source.indexOf(token);
+  const lines = source.slice(0, offset).split('\n');
+  const column = (lines.at(-1)?.length ?? 0) + 1;
+  expect(body).toEqual({
+    result: [
+      {
+        rule,
+        message: expect.any(String),
+        start: { line: lines.length, column },
+        end: { line: lines.length, column: column + token.length },
+      },
+    ],
+  });
+});
