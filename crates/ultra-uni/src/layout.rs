@@ -258,6 +258,11 @@ fn suppression_directive(line: &str) -> bool {
     )
 }
 
+fn embeds_javascript(language: &str, kind: &str) -> bool {
+    matches!(language, "javascript" | "typescript" | "tsx")
+        && (kind.starts_with("jsx_") || kind == "template_string")
+}
+
 fn opaque(language: &str, source: &str, parent: Node) -> bool {
     let kind = parent.kind();
     parent.is_extra()
@@ -340,19 +345,22 @@ fn is_switch_clause(language: &str, kind: &str) -> bool {
 impl Layout<'_> {
     fn collect_blocks(&mut self, root: Node) {
         let mut blocks: Vec<BlockIndentation> = Vec::new();
+        let mut embedded_end = 0;
         walk(root, |parent, depth| {
             if parent.child_count() == 0 {
                 return false;
             }
             blocks.truncate(blocks.partition_point(|ancestor| ancestor.depth < depth));
-            if parent.kind().starts_with("jsx_")
-                || parent.kind() == "template_string"
-                    && matches!(self.language, "javascript" | "typescript" | "tsx")
-            {
+            if embeds_javascript(self.language, parent.kind()) {
+                embedded_end = embedded_end.max(parent.end_byte());
                 return true;
             }
             if opaque(self.language, self.source, parent) {
                 return false;
+            }
+            if parent.start_byte() < embedded_end {
+                self.collect_gaps(parent, None, 0);
+                return true;
             }
             let indentation = blocks
                 .last()
