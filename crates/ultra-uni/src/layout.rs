@@ -294,7 +294,6 @@ fn opaque(language: &str, source: &str, parent: Node) -> bool {
                     | "keyframe_block"
             )
         || language == "css" && crate::format::custom_property(parent, source)
-        || kind.starts_with("jsx_")
 }
 
 fn is_block(kind: &str) -> bool {
@@ -344,6 +343,9 @@ impl Layout<'_> {
         walk(root, |parent, depth| {
             if parent.child_count() == 0 || opaque(self.language, self.source, parent) {
                 return false;
+            }
+            if parent.kind().starts_with("jsx_") {
+                return true;
             }
             blocks.truncate(blocks.partition_point(|ancestor| ancestor.depth < depth));
             let indentation = blocks
