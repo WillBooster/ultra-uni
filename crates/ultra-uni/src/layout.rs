@@ -562,15 +562,28 @@ fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> 
             "," | ";" | "type_annotation" | "arguments" | "argument_list" | "formal_parameters"
             | "parameters",
         )
-        | ("pair" | "null_aware_pair" | "typed_parameter" | "parameter" | "declaration", _, ":")
-        | ("object", "{", "}") => "",
-        ("object", "{", _) | ("object", _, "}") => " ",
+        | (
+            "pair" | "pair_pattern" | "null_aware_pair" | "typed_parameter" | "parameter"
+            | "declaration",
+            _,
+            ":",
+        )
+        | ("object" | "object_pattern" | "named_imports" | "export_clause", "{", "}") => "",
+        ("object" | "object_pattern" | "named_imports" | "export_clause", "{", _)
+        | ("object" | "object_pattern" | "named_imports" | "export_clause", _, "}")
+        | ("lexical_declaration" | "variable_declaration", "const" | "let" | "var", _)
+        | ("import_statement" | "export_statement", "import" | "export" | "from", _)
+        | ("import_statement" | "export_statement", _, "from")
+        | ("import_specifier" | "export_specifier", "as", _)
+        | ("import_specifier" | "export_specifier", _, "as")
+        | ("ternary_expression", "?" | ":", _)
+        | ("ternary_expression", _, "?" | ":") => " ",
         (_, ",", ")" | "]" | "}") => "",
         (_, ",", _) => " ",
         (list, "(" | "[", _) | (list, _, ")" | "]") if is_delimited_list(list) => "",
         (
-            "pair" | "null_aware_pair" | "type_annotation" | "typed_parameter" | "parameter"
-            | "declaration",
+            "pair" | "pair_pattern" | "null_aware_pair" | "type_annotation" | "typed_parameter"
+            | "parameter" | "declaration",
             ":",
             _,
         )

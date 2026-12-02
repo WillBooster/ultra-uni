@@ -905,6 +905,11 @@ test('rejects an unsupported language', async () => {
 
 test.each([
   {
+    language: 'typescript',
+    source: 'import{a as b,c}from "m";export{b,c};const{x:y}=c?b:a;',
+    formatted: 'import { a as b, c } from "m";\nexport { b, c };\nconst { x: y } = c ? b : a;\n',
+  },
+  {
     language: 'php',
     source: '<?php\n$x=1; /* Legacy input --@phpstan-ignore-next-line */ $y=2;\necho $missing;\n',
     formatted: '<?php\n$x = 1; /* Legacy input --@phpstan-ignore-next-line */ $y = 2;\necho $missing;\n',
@@ -995,6 +1000,13 @@ test.each([';return [1,2];\r\n@binary\0  ', '?><?php invalid(', ';port=8080\nhos
 );
 
 test.each([
+  { language: 'tsx', source: '<C Id="a" id="b" {...rest} Id />', rule: 'duplicate-attribute', token: 'Id' },
+  {
+    language: 'javascript',
+    source: 'const xs = [/* omitted */ , y,]; const [,,x] = xs;',
+    rule: 'sparse-array',
+    token: ',',
+  },
   { language: 'html', source: '<p ID="a" id="b"></p><p id="a"></p>', rule: 'duplicate-attribute', token: 'id' },
   { language: 'html', source: '<img src="a" SRC="b">', rule: 'duplicate-attribute', token: 'SRC' },
   { language: 'kotlin', source: 'fun f(ok: Boolean) { if (ok); else work() }', rule: 'empty-conditional', token: ';' },
@@ -1034,7 +1046,9 @@ test.each([
 ])('reports the offending $language token for $rule', async ({ language, source, rule, token }) => {
   const { body } = await call('lint', language, source);
   const offset =
-    rule === 'duplicate-case' || rule === 'bare-except' ? source.lastIndexOf(token) : source.indexOf(token);
+    rule === 'duplicate-case' || rule === 'bare-except' || language === 'tsx'
+      ? source.lastIndexOf(token)
+      : source.indexOf(token);
   const lines = source.slice(0, offset).split('\n');
   const column = (lines.at(-1)?.length ?? 0) + 1;
   expect(body).toEqual({

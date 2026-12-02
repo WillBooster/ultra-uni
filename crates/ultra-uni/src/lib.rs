@@ -37,7 +37,7 @@ export interface Position {
 
 export interface Diagnostic {
   rule: 'syntax-error' | 'trailing-whitespace' | 'unreachable-code' | 'debugger' | 'bare-except'
-    | 'duplicate-case' | 'duplicate-key' | 'duplicate-attribute' | 'empty-conditional';
+    | 'duplicate-case' | 'duplicate-key' | 'duplicate-attribute' | 'empty-conditional' | 'with-statement' | 'sparse-array';
   message: string;
   start: Position;
   end: Position;

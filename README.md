@@ -56,8 +56,10 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 | `empty-conditional`   | A semicolon serving as the entire body of an `if`                                                                                               |
 | `duplicate-case`      | A repeated literal with the same spelling among the direct cases of a C, C++, JavaScript, TypeScript, TSX, or PHP switch                        |
 | `duplicate-key`       | Overwritten named properties in JavaScript, TypeScript, and TSX objects, or repeated simple quoted keys in Python dictionaries                  |
-| `duplicate-attribute` | Repeated HTML attributes, compared case-insensitively                                                                                           |
+| `duplicate-attribute` | Repeated HTML attributes (case-insensitive) or JSX attributes (case-sensitive)                                                                  |
 | `debugger`            | A JavaScript, TypeScript, or TSX debugger statement                                                                                             |
+| `sparse-array`        | An empty slot in a JavaScript, TypeScript, or TSX array literal                                                                                 |
+| `with-statement`      | A JavaScript, TypeScript, or TSX `with` statement                                                                                               |
 | `bare-except`         | A Python exception handler with no exception type                                                                                               |
 
 For JavaScript object properties and methods, `duplicate-key` compares unescaped identifiers, unescaped quoted names, and plain decimal integers from 0 through `Number.MAX_SAFE_INTEGER`. A getter and setter may share a name.
@@ -69,6 +71,8 @@ For JavaScript object properties and methods, `duplicate-key` compares unescaped
 | CSS, Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
 | C#, Java, PHP, Rust, Zig               | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
 | Kotlin, Python                         | Inline spacing for operators, parameters, and argument lists                                                        |
+
+JavaScript, TypeScript, and TSX also format named imports and exports, object destructuring, and ternary expressions.
 
 For example, `format('javascript', 'function add(a,b){return a+b;}')` returns:
 
