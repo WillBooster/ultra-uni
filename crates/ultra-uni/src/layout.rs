@@ -341,13 +341,19 @@ impl Layout<'_> {
     fn collect_blocks(&mut self, root: Node) {
         let mut blocks: Vec<BlockIndentation> = Vec::new();
         walk(root, |parent, depth| {
-            if parent.child_count() == 0 || opaque(self.language, self.source, parent) {
+            if parent.child_count() == 0 {
                 return false;
             }
-            if parent.kind().starts_with("jsx_") {
+            blocks.truncate(blocks.partition_point(|ancestor| ancestor.depth < depth));
+            if parent.kind().starts_with("jsx_")
+                || parent.kind() == "template_string"
+                    && matches!(self.language, "javascript" | "typescript" | "tsx")
+            {
                 return true;
             }
-            blocks.truncate(blocks.partition_point(|ancestor| ancestor.depth < depth));
+            if opaque(self.language, self.source, parent) {
+                return false;
+            }
             let indentation = blocks
                 .last()
                 .map(|ancestor| ancestor.at(parent.start_byte()))
