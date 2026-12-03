@@ -50,7 +50,7 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 
 | Rule                  | What it reports                                                                                                                                 |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `syntax-error`        | Unexpected or missing syntax in a parsed language                                                                                               |
+| `syntax-error`        | Unexpected or missing syntax that the grammar of a parsed language detects                                                                      |
 | `trailing-whitespace` | Spaces or tabs at the end of a line outside protected values                                                                                    |
 | `unreachable-code`    | The first unreachable statement after a direct return, throw, raise, break, or continue in a JavaScript, TypeScript, TSX, Java, or Python block |
 | `empty-conditional`   | A semicolon serving as the entire body of an `if`                                                                                               |
