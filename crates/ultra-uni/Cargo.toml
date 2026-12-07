@@ -11,22 +11,22 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.151"
-tree-sitter = { package = "willbooster-tree-sitter", version = "=24.1.1" }
-tree-sitter-c = { package = "willbooster-tree-sitter-c", version = "=50.0.0" }
-tree-sitter-c-sharp = { package = "willbooster-tree-sitter-c-sharp", version = "=27.0.0" }
-tree-sitter-cpp = { package = "willbooster-tree-sitter-cpp", version = "=44.0.2" }
-tree-sitter-css = { package = "willbooster-tree-sitter-css", version = "=22.0.1" }
-tree-sitter-dart = { package = "willbooster-tree-sitter-dart", version = "=24.0.0" }
-tree-sitter-embedded-template = { package = "willbooster-tree-sitter-embedded-template", version = "=13.0.1" }
-tree-sitter-haskell = { package = "willbooster-tree-sitter-haskell", version = "=28.0.0" }
-tree-sitter-html = { package = "willbooster-tree-sitter-html", version = "=19.0.1" }
-tree-sitter-java = { package = "willbooster-tree-sitter-java", version = "=37.0.0" }
-tree-sitter-javascript = { package = "willbooster-tree-sitter-javascript", version = "=30.0.1" }
-tree-sitter-kotlin = { package = "willbooster-tree-sitter-kotlin", version = "=24.0.1" }
-tree-sitter-php = { package = "willbooster-tree-sitter-php", version = "=24.0.0" }
-tree-sitter-python = { package = "willbooster-tree-sitter-python", version = "=25.0.0" }
-tree-sitter-ruby = { package = "willbooster-tree-sitter-ruby", version = "=21.0.1" }
-tree-sitter-rust = { package = "willbooster-tree-sitter-rust", version = "=24.0.0" }
-tree-sitter-typescript = { package = "willbooster-tree-sitter-typescript", version = "=40.0.0" }
-tree-sitter-zig = { package = "willbooster-tree-sitter-zig", version = "=19.0.0" }
+tree-sitter = { package = "willbooster-tree-sitter", version = "=33.3.1" }
+tree-sitter-c = { package = "willbooster-tree-sitter-c", version = "=61.0.1" }
+tree-sitter-c-sharp = { package = "willbooster-tree-sitter-c-sharp", version = "=39.0.1" }
+tree-sitter-cpp = { package = "willbooster-tree-sitter-cpp", version = "=51.0.3" }
+tree-sitter-css = { package = "willbooster-tree-sitter-css", version = "=27.0.0" }
+tree-sitter-dart = { package = "willbooster-tree-sitter-dart", version = "=26.2.1" }
+tree-sitter-embedded-template = { package = "willbooster-tree-sitter-embedded-template", version = "=15.2.1" }
+tree-sitter-haskell = { package = "willbooster-tree-sitter-haskell", version = "=31.2.1" }
+tree-sitter-html = { package = "willbooster-tree-sitter-html", version = "=21.2.2" }
+tree-sitter-java = { package = "willbooster-tree-sitter-java", version = "=38.1.1" }
+tree-sitter-javascript = { package = "willbooster-tree-sitter-javascript", version = "=32.1.1" }
+tree-sitter-kotlin = { package = "willbooster-tree-sitter-kotlin", version = "=26.1.1" }
+tree-sitter-php = { package = "willbooster-tree-sitter-php", version = "=26.0.0" }
+tree-sitter-python = { package = "willbooster-tree-sitter-python", version = "=28.0.2" }
+tree-sitter-ruby = { package = "willbooster-tree-sitter-ruby", version = "=27.1.2" }
+tree-sitter-rust = { package = "willbooster-tree-sitter-rust", version = "=28.1.1" }
+tree-sitter-typescript = { package = "willbooster-tree-sitter-typescript", version = "=45.2.1" }
+tree-sitter-zig = { package = "willbooster-tree-sitter-zig", version = "=22.0.0" }
 wasm-bindgen = "=0.2.129"
