@@ -429,6 +429,14 @@ impl Layout<'_> {
         old: &str,
         block_depth: Option<usize>,
     ) -> Option<Cow<'static, str>> {
+        if self.language == "csharp"
+            && matches!(
+                right.kind(),
+                "preproc_if" | "preproc_inactive" | "preproc_endif"
+            )
+        {
+            return None;
+        }
         if self.language == "php"
             && [left.kind(), right.kind()].iter().any(|kind| {
                 matches!(
