@@ -89,6 +89,15 @@ pub fn format(
 ) -> Result<String, JsError> {
     let (code, tree) = parse_code(language, source)?;
     let mut formatted = format_code(language, code, tree)?;
+    if language == "csharp"
+        && formatted != source
+        && formatted.contains("\r\n")
+        && source
+            .split_inclusive('\n')
+            .all(|line| !line.ends_with('\n') || line.ends_with("\r\n"))
+    {
+        formatted = formatted.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
     formatted.push_str(&source[code.len()..]);
     Ok(formatted)
 }
