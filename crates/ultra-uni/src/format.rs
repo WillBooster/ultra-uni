@@ -21,9 +21,8 @@ pub fn format(language: &str, source: &str, tree: Option<&Tree>) -> String {
         last = range.end;
     }
     formatted.push_str(&source[last..content_end]);
-    // A value region reaching the end of the file may lack a closing delimiter (an unterminated
-    // heredoc, `__END__` data, an unclosed `<pre>`, template text), so a newline there could join
-    // its value.
+    // A newline appended inside a value reaching EOF (for example Ruby __END__ data)
+    // would change that value.
     let ends_in_value = ranges.last().is_some_and(|range| range.end == source.len());
     if !formatted.is_empty() && !ends_in_value && !formatted.ends_with('\n') {
         formatted.push('\n');
