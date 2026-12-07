@@ -32,20 +32,16 @@ pub fn inactive_comment_tree(body: &str) -> Option<Tree> {
     if body.is_empty() {
         return None;
     }
-    // Each branch is a source fragment. Mask directive lines so the scanner cannot swallow
-    // the following branch again, retaining byte and line offsets in the original text.
+    // Disable directive recognition without removing possible literal or comment delimiters
+    // on the same line. Token spans still refer to the original physical source.
     let mut text = body.as_bytes().to_vec();
     let mut offset = 0;
     for line in body.split_inclusive('\n') {
-        let end = offset + line.len();
-        if line.trim_start().starts_with('#') {
-            for byte in &mut text[offset..end] {
-                if *byte != b'\n' && *byte != b'\r' {
-                    *byte = b' ';
-                }
-            }
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('#') {
+            text[offset + line.len() - trimmed.len()] = b' ';
         }
-        offset = end;
+        offset += line.len();
     }
     let masked = std::str::from_utf8(&text).ok()?;
     crate::parse("csharp", masked).ok()?.1
