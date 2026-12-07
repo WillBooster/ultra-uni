@@ -158,6 +158,10 @@ fn is_concatenation(node: Node) -> bool {
 fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut Vec<Range<usize>>) {
     walk(root, |node, _| {
         let kind = node.kind();
+        if kind == "preproc_inactive" && language == "csharp" {
+            collect_inactive_values(source, node, ranges);
+            return false;
+        }
         if kind == "jsx_element" {
             collect_jsx_gaps(node, ranges);
         }
@@ -189,6 +193,22 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
         ranges.push(range);
         false
     });
+}
+
+fn collect_inactive_values(source: &str, node: Node, ranges: &mut Vec<Range<usize>>) {
+    let span = crate::csharp::inactive_body(source, node);
+    let body = &source[span.clone()];
+    if let Some(tree) = crate::csharp::parse_inactive_body(body) {
+        let mut values = Vec::new();
+        collect_value_ranges("csharp", body, tree.root_node(), &mut values);
+        ranges.extend(
+            values
+                .into_iter()
+                .map(|range| span.start + range.start..span.start + range.end),
+        );
+    } else if !span.is_empty() {
+        ranges.push(span);
+    }
 }
 
 fn collect_jsx_gaps(node: Node, ranges: &mut Vec<Range<usize>>) {
@@ -237,7 +257,6 @@ fn is_literal_kind(language: &str, kind: &str) -> bool {
         // HTML raw text, and JSP (embedded-template) text and code, whose inner literals no
         // grammar models.
         || matches!(kind, "raw_text" | "jsx_text")
-        || (language == "csharp" && kind == "preproc_inactive")
         || (language == "jsp" && matches!(kind, "code" | "content"))
 }
 
