@@ -238,6 +238,7 @@ fn is_literal_kind(language: &str, kind: &str) -> bool {
         // HTML raw text, and JSP (embedded-template) text and code, whose inner literals no
         // grammar models.
         || matches!(kind, "raw_text" | "jsx_text")
+        || (language == "csharp" && kind == "preproc_inactive")
         || (language == "jsp" && matches!(kind, "code" | "content"))
 }
 

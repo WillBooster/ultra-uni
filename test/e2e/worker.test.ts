@@ -785,6 +785,10 @@ test.each([
   { language: 'kotlin', source: 'val s = """a  \nb"""\n' },
   { language: 'php', source: '<?php\n$s = <<<EOT\n  a  \nEOT;\n' },
   { language: 'ruby', source: 'x = <<~EOS\n  a  \nEOS\n' },
+  {
+    language: 'csharp',
+    source: '#if DEBUG\nvar s = "debug";\n#else\nvar s = @"release  \ntext";\n#endif\n',
+  },
   { language: 'csharp', source: 'var s = """\n  a  \n  """;\n' },
   { language: 'rust', source: 'fn f() {\n    let s = r"a  \nb";\n}\n' },
 ])('keeps trailing whitespace inside a $language multi-line literal', async ({ language, source }) => {
