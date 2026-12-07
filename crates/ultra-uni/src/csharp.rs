@@ -32,17 +32,52 @@ pub fn inactive_comment_tree(body: &str) -> Option<Tree> {
     if body.is_empty() {
         return None;
     }
-    // Disable directive recognition without removing possible literal or comment delimiters
+    // Disable conditional branch selection without removing literal or comment delimiters
     // on the same line. Token spans still refer to the original physical source.
     let mut text = body.as_bytes().to_vec();
     let mut offset = 0;
     for line in body.split_inclusive('\n') {
         let trimmed = line.trim_start();
-        if trimmed.starts_with('#') {
+        if trimmed.strip_prefix('#').is_some_and(|rest| {
+            matches!(
+                rest.trim_start()
+                    .split(|c: char| !c.is_alphanumeric() && c != '_')
+                    .next(),
+                Some("if" | "elif" | "else" | "endif")
+            )
+        }) {
             text[offset + line.len() - trimmed.len()] = b' ';
         }
         offset += line.len();
     }
-    let masked = std::str::from_utf8(&text).ok()?;
-    crate::parse("csharp", masked).ok()?.1
+    loop {
+        let (_, tree) = crate::parse("csharp", std::str::from_utf8(&text).ok()?).ok()?;
+        let tree = tree?;
+        if !mask_directive_messages(&mut text, &tree) {
+            return Some(tree);
+        }
+    }
+}
+
+fn mask_directive_messages(text: &mut [u8], tree: &Tree) -> bool {
+    let mut changed = false;
+    crate::tree::walk(tree.root_node(), |node, _| {
+        if !matches!(
+            node.kind(),
+            "preproc_warning" | "preproc_error" | "preproc_region" | "preproc_endregion"
+        ) {
+            return true;
+        }
+        // Directive messages are free-form: a quote or comment opener in a message cannot
+        // consume code on the following line. Only mask directives identified by the parser.
+        let line = &mut text[node.start_byte()..];
+        let end = line
+            .iter()
+            .position(|&b| b == b'\n' || b == b'\r')
+            .unwrap_or(line.len());
+        line[..end].fill(b' ');
+        changed = true;
+        false
+    });
+    changed
 }
