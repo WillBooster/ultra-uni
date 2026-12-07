@@ -429,14 +429,6 @@ impl Layout<'_> {
         old: &str,
         block_depth: Option<usize>,
     ) -> Option<Cow<'static, str>> {
-        if self.language == "csharp"
-            && matches!(
-                right.kind(),
-                "preproc_if" | "preproc_inactive" | "preproc_endif"
-            )
-        {
-            return None;
-        }
         if self.language == "php"
             && [left.kind(), right.kind()].iter().any(|kind| {
                 matches!(
@@ -452,6 +444,18 @@ impl Layout<'_> {
             .all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
         {
             return None;
+        }
+        if self.language == "csharp"
+            && matches!(
+                right.kind(),
+                "preproc_if" | "preproc_inactive" | "preproc_endif"
+            )
+        {
+            let (before, indentation) = old.rsplit_once('\n')?;
+            let consumed = usize::from(self.source[..left.end_byte()].ends_with('\n'));
+            let keep = 2 - consumed;
+            return (before.bytes().filter(|&b| b == b'\n').take(keep).count() == keep)
+                .then(|| format!("{}{indentation}", "\n".repeat(keep)).into());
         }
         // Some directive nodes consume their line ending and any subsequent blank lines.
         if self.source[..left.end_byte()].ends_with('\n') {
