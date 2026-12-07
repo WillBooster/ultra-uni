@@ -599,8 +599,8 @@ fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> 
             _,
             _,
         )
-        | ("for_in_clause", "const" | "let" | "var" | "in" | "of", _)
-        | ("for_in_clause", _, "in" | "of")
+        | ("for_in_clause" | "for_in_statement", "const" | "let" | "var" | "in" | "of", _)
+        | ("for_in_clause" | "for_in_statement", _, "in" | "of")
         | ("ternary_expression", "?" | ":", _)
         | ("ternary_expression", _, "?" | ":") => " ",
         (_, ",", ")" | "]" | "}") => "",
