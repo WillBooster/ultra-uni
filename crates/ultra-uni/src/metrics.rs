@@ -122,6 +122,17 @@ fn measure_lines(source: &str, tree: Option<&Tree>) -> LineMetrics {
 
 fn mark_lines(source: &str, root: Node, kinds: &mut [LineKind]) {
     walk(root, |node, _| {
+        if node.kind() == "preproc_inactive" {
+            let body = &source[crate::csharp::inactive_body(source, node)];
+            if let Some(tree) = crate::csharp::parse_inactive_body(body) {
+                mark_lines(
+                    body,
+                    tree.root_node(),
+                    &mut kinds[node.start_position().row + 1..],
+                );
+            }
+            return false;
+        }
         let is_comment = node.is_named()
             && match node.kind() {
                 "haddock" => true,
