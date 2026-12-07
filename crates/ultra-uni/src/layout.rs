@@ -411,7 +411,7 @@ impl Layout<'_> {
             if self.language == "css" && crate::format::open_custom_property(left, self.source) {
                 break;
             }
-            let gap = left.end_byte()..right.start_byte();
+            let gap = self.gap_start(left)..right.start_byte();
             let old = &self.source[gap.clone()];
             if let Some(replacement) = self.replacement(parent.kind(), left, right, old, depth)
                 && old != replacement
@@ -419,6 +419,18 @@ impl Layout<'_> {
                 self.edits.push((gap, replacement.into_owned()));
             }
         }
+    }
+
+    fn gap_start(&self, left: Node) -> usize {
+        let end = left.end_byte();
+        if self.language == "csharp" && matches!(left.kind(), "preproc_if" | "preproc_endif") {
+            let text = &self.source[left.byte_range()];
+            let trailing = &text[text.trim_end_matches(['\r', '\n']).len()..];
+            if let Some((_, rest)) = trailing.split_once('\n') {
+                return end - rest.len();
+            }
+        }
+        end
     }
 
     fn replacement(
