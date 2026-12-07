@@ -103,7 +103,7 @@ fn measure_lines(source: &str, tree: Option<&Tree>) -> LineMetrics {
             }
         })
         .collect();
-    mark_lines(source, tree.root_node(), &mut kinds);
+    mark_lines(source, tree.root_node(), &mut kinds, true);
     let mut metrics = LineMetrics {
         total: kinds.len() as u32,
         code: 0,
@@ -120,9 +120,9 @@ fn measure_lines(source: &str, tree: Option<&Tree>) -> LineMetrics {
     metrics
 }
 
-fn mark_lines(source: &str, root: Node, kinds: &mut [LineKind]) {
+fn mark_lines(source: &str, root: Node, kinds: &mut [LineKind], expand_inactive: bool) {
     walk(root, |node, _| {
-        if node.kind() == "preproc_inactive" {
+        if expand_inactive && node.kind() == "preproc_inactive" {
             mark_inactive_lines(source, node, kinds);
             return false;
         }
@@ -163,6 +163,7 @@ fn mark_inactive_lines(source: &str, node: Node, kinds: &mut [LineKind]) {
             body,
             tree.root_node(),
             &mut kinds[node.start_position().row + 1..],
+            false,
         );
     }
 }

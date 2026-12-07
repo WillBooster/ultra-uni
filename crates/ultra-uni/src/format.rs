@@ -36,7 +36,7 @@ pub fn value_ranges(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Ra
         return Vec::new();
     };
     let mut ranges = Vec::new();
-    collect_value_ranges(language, source, tree.root_node(), &mut ranges);
+    collect_value_ranges(language, source, tree.root_node(), &mut ranges, true);
     if language == "php" {
         ranges.extend(php_template_ranges(source, tree.root_node()));
     }
@@ -155,11 +155,21 @@ fn is_concatenation(node: Node) -> bool {
 /// Collects the outermost value nodes, because a grammar can leave value bytes outside every
 /// child node, such as the leading whitespace of a Rust raw string or a whitespace-only PHP heredoc
 /// body.
-fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut Vec<Range<usize>>) {
+fn collect_value_ranges(
+    language: &str,
+    source: &str,
+    root: Node,
+    ranges: &mut Vec<Range<usize>>,
+    expand_inactive: bool,
+) {
     walk(root, |node, _| {
         let kind = node.kind();
         if kind == "preproc_inactive" && language == "csharp" {
-            collect_inactive_values(source, node, ranges);
+            if expand_inactive {
+                collect_inactive_values(source, node, ranges);
+            } else {
+                ranges.push(node.byte_range());
+            }
             return false;
         }
         if kind == "jsx_element" {
@@ -204,7 +214,7 @@ fn collect_inactive_values(source: &str, node: Node, ranges: &mut Vec<Range<usiz
     let body = &source[span.clone()];
     if let Some(tree) = crate::csharp::parse_inactive_body(body) {
         let mut values = Vec::new();
-        collect_value_ranges("csharp", body, tree.root_node(), &mut values);
+        collect_value_ranges("csharp", body, tree.root_node(), &mut values, false);
         ranges.extend(
             values
                 .into_iter()
