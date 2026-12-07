@@ -165,11 +165,7 @@ fn collect_value_ranges(
     walk(root, |node, _| {
         let kind = node.kind();
         if kind == "preproc_inactive" && language == "csharp" {
-            if expand_inactive {
-                collect_inactive_values(source, node, ranges);
-            } else {
-                ranges.push(node.byte_range());
-            }
+            collect_inactive_values(source, node, ranges, expand_inactive);
             return false;
         }
         if kind == "jsx_element" {
@@ -209,7 +205,11 @@ fn is_value_node(language: &str, source: &str, node: Node) -> bool {
             || language == "css" && custom_property(node, source)
 }
 
-fn collect_inactive_values(source: &str, node: Node, ranges: &mut Vec<Range<usize>>) {
+fn collect_inactive_values(source: &str, node: Node, ranges: &mut Vec<Range<usize>>, expand: bool) {
+    if !expand {
+        ranges.push(node.byte_range());
+        return;
+    }
     let span = crate::csharp::inactive_body(source, node);
     let body = &source[span.clone()];
     if let Some(tree) = crate::csharp::parse_inactive_body(body) {
