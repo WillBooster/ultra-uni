@@ -166,14 +166,7 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
             collect_jsx_gaps(node, ranges);
         }
         // Anonymous tokens are keywords and punctuation, such as TypeScript's `string` type.
-        let is_value = node.is_named()
-            && is_literal_kind(language, kind)
-            && !is_concatenation(node)
-            // An escaped space is a value byte even where no value node encloses it.
-            || kind.contains("escape_sequence")
-            || is_preformatted_element(source, node)
-            || language == "css" && custom_property(node, source);
-        if !is_value {
+        if !is_value_node(language, source, node) {
             return true;
         }
         let mut range = node.byte_range();
@@ -193,6 +186,17 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
         ranges.push(range);
         false
     });
+}
+
+fn is_value_node(language: &str, source: &str, node: Node) -> bool {
+    let kind = node.kind();
+    node.is_named()
+            && is_literal_kind(language, kind)
+            && !is_concatenation(node)
+            // An escaped space is a value byte even where no value node encloses it.
+            || kind.contains("escape_sequence")
+            || is_preformatted_element(source, node)
+            || language == "css" && custom_property(node, source)
 }
 
 fn collect_inactive_values(source: &str, node: Node, ranges: &mut Vec<Range<usize>>) {

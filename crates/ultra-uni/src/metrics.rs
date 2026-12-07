@@ -123,23 +123,10 @@ fn measure_lines(source: &str, tree: Option<&Tree>) -> LineMetrics {
 fn mark_lines(source: &str, root: Node, kinds: &mut [LineKind]) {
     walk(root, |node, _| {
         if node.kind() == "preproc_inactive" {
-            let body = &source[crate::csharp::inactive_body(source, node)];
-            if let Some(tree) = crate::csharp::parse_inactive_body(body) {
-                mark_lines(
-                    body,
-                    tree.root_node(),
-                    &mut kinds[node.start_position().row + 1..],
-                );
-            }
+            mark_inactive_lines(source, node, kinds);
             return false;
         }
-        let is_comment = node.is_named()
-            && match node.kind() {
-                "haddock" => true,
-                // The embedded-template grammar used for JSP parses `<%-- --%>` as a directive.
-                "directive" | "output_directive" => source[node.start_byte()..].starts_with("<%--"),
-                kind => kind.contains("comment"),
-            };
+        let is_comment = is_comment_node(source, node);
         if !is_comment && node.child_count() > 0 {
             return true;
         }
@@ -157,6 +144,27 @@ fn mark_lines(source: &str, root: Node, kinds: &mut [LineKind]) {
         }
         false
     });
+}
+
+fn is_comment_node(source: &str, node: Node) -> bool {
+    node.is_named()
+        && match node.kind() {
+            "haddock" => true,
+            // The embedded-template grammar used for JSP parses `<%-- --%>` as a directive.
+            "directive" | "output_directive" => source[node.start_byte()..].starts_with("<%--"),
+            kind => kind.contains("comment"),
+        }
+}
+
+fn mark_inactive_lines(source: &str, node: Node, kinds: &mut [LineKind]) {
+    let body = &source[crate::csharp::inactive_body(source, node)];
+    if let Some(tree) = crate::csharp::inactive_comment_tree(body) {
+        mark_lines(
+            body,
+            tree.root_node(),
+            &mut kinds[node.start_position().row + 1..],
+        );
+    }
 }
 
 #[derive(Clone, Copy, Default)]
