@@ -21,9 +21,8 @@ pub fn format(language: &str, source: &str, tree: Option<&Tree>) -> String {
         last = range.end;
     }
     formatted.push_str(&source[last..content_end]);
-    // A value region reaching the end of the file may lack a closing delimiter (an unterminated
-    // heredoc, `__END__` data, an unclosed `<pre>`, template text), so a newline there could join
-    // its value.
+    // A newline appended inside a value reaching EOF (for example Ruby __END__ data)
+    // would change that value.
     let ends_in_value = ranges.last().is_some_and(|range| range.end == source.len());
     if !formatted.is_empty() && !ends_in_value && !formatted.ends_with('\n') {
         formatted.push('\n');
@@ -37,7 +36,7 @@ pub fn value_ranges(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Ra
         return Vec::new();
     };
     let mut ranges = Vec::new();
-    collect_value_ranges(language, source, tree.root_node(), &mut ranges);
+    collect_value_ranges(language, source, tree.root_node(), &mut ranges, true);
     if language == "php" {
         ranges.extend(php_template_ranges(source, tree.root_node()));
     }
@@ -156,21 +155,24 @@ fn is_concatenation(node: Node) -> bool {
 /// Collects the outermost value nodes, because a grammar can leave value bytes outside every
 /// child node, such as the leading whitespace of a Rust raw string or a whitespace-only PHP heredoc
 /// body.
-fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut Vec<Range<usize>>) {
+fn collect_value_ranges(
+    language: &str,
+    source: &str,
+    root: Node,
+    ranges: &mut Vec<Range<usize>>,
+    expand_inactive: bool,
+) {
     walk(root, |node, _| {
         let kind = node.kind();
+        if kind == "preproc_inactive" && language == "csharp" {
+            collect_inactive_values(source, node, ranges, expand_inactive);
+            return false;
+        }
         if kind == "jsx_element" {
             collect_jsx_gaps(node, ranges);
         }
         // Anonymous tokens are keywords and punctuation, such as TypeScript's `string` type.
-        let is_value = node.is_named()
-            && is_literal_kind(language, kind)
-            && !is_concatenation(node)
-            // An escaped space is a value byte even where no value node encloses it.
-            || kind.contains("escape_sequence")
-            || is_preformatted_element(source, node)
-            || language == "css" && custom_property(node, source);
-        if !is_value {
+        if !is_value_node(language, source, node) {
             return true;
         }
         let mut range = node.byte_range();
@@ -190,6 +192,37 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
         ranges.push(range);
         false
     });
+}
+
+fn is_value_node(language: &str, source: &str, node: Node) -> bool {
+    let kind = node.kind();
+    node.is_named()
+            && is_literal_kind(language, kind)
+            && !is_concatenation(node)
+            // An escaped space is a value byte even where no value node encloses it.
+            || kind.contains("escape_sequence")
+            || is_preformatted_element(source, node)
+            || language == "css" && custom_property(node, source)
+}
+
+fn collect_inactive_values(source: &str, node: Node, ranges: &mut Vec<Range<usize>>, expand: bool) {
+    if !expand {
+        ranges.push(node.byte_range());
+        return;
+    }
+    let span = crate::csharp::inactive_body(source, node);
+    let body = &source[span.clone()];
+    if let Some(tree) = crate::csharp::parse_inactive_body(body) {
+        let mut values = Vec::new();
+        collect_value_ranges("csharp", body, tree.root_node(), &mut values, false);
+        ranges.extend(
+            values
+                .into_iter()
+                .map(|range| span.start + range.start..span.start + range.end),
+        );
+    } else if !span.is_empty() {
+        ranges.push(span);
+    }
 }
 
 fn collect_jsx_gaps(node: Node, ranges: &mut Vec<Range<usize>>) {
