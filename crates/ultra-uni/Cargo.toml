@@ -14,7 +14,7 @@ serde_json = "=1.0.151"
 tree-sitter = { package = "willbooster-tree-sitter", version = "=33.3.1" }
 tree-sitter-c = { package = "willbooster-tree-sitter-c", version = "=61.0.1" }
 tree-sitter-c-sharp = { package = "willbooster-tree-sitter-c-sharp", version = "=39.0.1" }
-tree-sitter-cpp = { package = "willbooster-tree-sitter-cpp", version = "=51.0.3" }
+tree-sitter-cpp = { package = "willbooster-tree-sitter-cpp", version = "=52.0.0" }
 tree-sitter-css = { package = "willbooster-tree-sitter-css", version = "=27.0.0" }
 tree-sitter-dart = { package = "willbooster-tree-sitter-dart", version = "=26.2.1" }
 tree-sitter-embedded-template = { package = "willbooster-tree-sitter-embedded-template", version = "=15.2.1" }
