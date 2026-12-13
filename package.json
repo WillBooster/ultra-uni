@@ -52,6 +52,7 @@
     "miniflare": "4.20260730.0",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
-    "vitest": "4.1.9"
+    "vitest": "4.1.9",
+    "zod": "4.6.7"
   }
 }
