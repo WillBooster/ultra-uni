@@ -36,15 +36,15 @@ Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax di
 
 ### C# build configurations
 
-`measure`, `lint`, and `format` accept the defined symbols of a C# build as an optional third argument. Without it, they analyze the file as written. An empty array selects the build that defines no symbols. Other languages throw when given symbols.
+`measure`, `lint`, and `format` accept the defined symbols of a C# build as an optional third argument. Without it, they analyze the file as written. An empty array selects the build without symbols from the project configuration; `#define` and `#undef` lines in the file still apply to a selected build. Other languages throw when given symbols.
 
 ```ts
 measure('csharp', source); // as written
-measure('csharp', source, []); // the build without symbols
+measure('csharp', source, []); // the build without project symbols
 lint('csharp', source, ['DEBUG']); // the build that defines DEBUG
 ```
 
-For a selected build, function counts, complexity, and diagnostics cover the code that build compiles, at their positions in the original file. Line counts always cover the whole file, including directives and disabled branches. Formatting keeps directives, `#define` and `#undef` lines, and disabled branches byte for byte, and leaves alone the whitespace between code that surrounds them. Each call throws when the build's directives are malformed, such as a missing `#endif`.
+For a selected build, function counts, complexity, and diagnostics cover the code that build compiles, at their positions in the original file. Line counts always cover the whole file, including directives and disabled branches. Formatting keeps `#if`, `#elif`, `#else`, `#endif`, `#define`, and `#undef` lines and disabled branches byte for byte, including their line endings, and leaves alone the whitespace between code that surrounds them. Each call throws when the build's directives are malformed, such as a missing `#endif`.
 
 As written, C# analysis follows the branch selected by the grammar in each conditional compilation group. Function counts, complexity, and syntax diagnostics cover the parsed branch. Line counts cover the whole file, including comments recognized in inactive code fragments. The formatter preserves conditional directive indentation and the layout of inactive branches. For whitespace cleanup it protects literal values in a branch that parses independently, and preserves the entire body when it cannot identify those values. When protected text retains CRLF, formatting keeps a uniformly CRLF C# file in that convention.
 
