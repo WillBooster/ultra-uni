@@ -528,6 +528,18 @@ test('locates C syntax errors inside an error node that spans the whole file', a
   expect(errors.every((diagnostic) => diagnostic.start.line >= 291)).toBe(true);
 });
 
+test.each([
+  { language: 'c', file: 'mingw-w64-dllargv.c', functionCount: 1 },
+  { language: 'cpp', file: 'bullet3-eglRendererPlugin.cpp', functionCount: 7 },
+] as const)(
+  'counts a $language function whose declarator is split across #if branches before a shared body',
+  async ({ language, file, functionCount }) => {
+    const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8');
+    const { body } = await call('measure', language, source);
+    expect(body).toMatchObject({ result: { functionCount } });
+  }
+);
+
 test('counts a Kotlin secondary constructor with a block body as a function', async () => {
   const { body } = await call('measure', 'kotlin', 'class A {\n  constructor(x: Int) : super(x) { }\n}\n');
   expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 2 } });
