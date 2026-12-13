@@ -237,25 +237,20 @@ impl Build<'_> {
         let Ok(Selection { view, hidden }) = select(self.language, text, self.symbols) else {
             return Ok(None);
         };
-        if !hidden
-            .iter()
-            .map(|range| hidden_text(text, range))
-            .eq(self.hidden.iter().map(|range| hidden_text(source, range)))
-        {
+        // Formatting appends a final LF to an unterminated file, which can follow hidden text.
+        let appended = !source.ends_with('\n') && text.ends_with('\n');
+        let candidate = hidden.iter().map(|range| {
+            let hidden = &text[range.clone()];
+            match hidden.strip_suffix('\n') {
+                Some(stripped) if appended && range.end == text.len() => stripped,
+                _ => hidden,
+            }
+        });
+        if !candidate.eq(self.hidden.iter().map(|range| &source[range.clone()])) {
             return Ok(None);
         }
         let (_, tree) = parse(self.language, view.code())?;
         Ok(Some((tree.unwrap(), hidden)))
-    }
-}
-
-/// Hidden text, ignoring the final newline that formatting appends when it reaches EOF.
-fn hidden_text<'a>(text: &'a str, range: &Range<usize>) -> &'a str {
-    let hidden = &text[range.clone()];
-    if range.end == text.len() {
-        hidden.strip_suffix('\n').unwrap_or(hidden)
-    } else {
-        hidden
     }
 }
 

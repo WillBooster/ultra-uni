@@ -423,6 +423,13 @@ void H(){int y = ;}
     });
   });
 
+  test.each(['\n\n', ''])('ends a file whose last line is a directive with one newline after %j', async (ending) => {
+    expect(await call('format', 'csharp', `#if X\nclass A{int x;}\n#endif${ending}`, ['X'])).toEqual({
+      status: 200,
+      body: { result: '#if X\nclass A {\n    int x;\n}\n#endif\n' },
+    });
+  });
+
   test('is rejected for a language without a build selector', async () => {
     expect(await call('measure', 'c', 'int x;\n', [])).toEqual({
       status: 400,
