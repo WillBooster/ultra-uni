@@ -10,5 +10,11 @@
     "repository": "https://github.com/mingw-w64/mingw-w64",
     "commit": "6bbf64ca2c67b4571e8bd46024f6cdfe2f9c4875",
     "path": "mingw-w64-crt/crt/dllargv.c"
+  },
+  {
+    "file": "bullet3-eglRendererPlugin.cpp",
+    "repository": "https://github.com/bulletphysics/bullet3",
+    "commit": "d3afe76132fc76b0f9b2359cbaef47a3766e7fbb",
+    "path": "examples/SharedMemory/plugins/eglPlugin/eglRendererPlugin.cpp"
   }
 ]
