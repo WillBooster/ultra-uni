@@ -69,17 +69,24 @@ pub fn measure(
     symbols: Option<Vec<String>>,
 ) -> Result<JsValue, JsError> {
     let (spec, tree) = parse(language, source)?;
-    let metrics = metrics::measure(source, tree.as_ref(), spec.profile);
+    // Line counts cover the whole written file, including directives and hidden branches.
+    let lines = metrics::measure_lines(source, tree.as_ref());
     if symbols.is_none() {
-        return to_js(&metrics);
+        return to_js(&metrics::measure(
+            lines,
+            source,
+            tree.as_ref(),
+            spec.profile,
+        ));
     }
     let Selection { view, .. } = select(language, source, symbols.as_deref())?;
     let (_, tree) = parse(language, view.code())?;
-    // Line counts cover the whole written file, including directives and hidden branches.
-    to_js(&metrics::Metrics {
-        lines: metrics.lines,
-        ..metrics::measure(view.code(), tree.as_ref(), spec.profile)
-    })
+    to_js(&metrics::measure(
+        lines,
+        view.code(),
+        tree.as_ref(),
+        spec.profile,
+    ))
 }
 
 #[wasm_bindgen(unchecked_return_type = "Diagnostic[]")]
