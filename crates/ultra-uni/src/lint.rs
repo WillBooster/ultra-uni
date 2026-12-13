@@ -1,7 +1,7 @@
-use std::cell::OnceCell;
+use std::{cell::OnceCell, ops::Range};
 
 use serde::Serialize;
-use tree_sitter::{Node, SourceView, Tree};
+use tree_sitter::{Node, Tree};
 
 use crate::format::{protected_ranges, trailing_whitespace};
 use crate::tree::walk;
@@ -22,16 +22,18 @@ pub struct Position {
     pub column: u32,
 }
 
-/// Lints the parsed prefix `code` of `view`'s parser text. Positions refer to the original source,
-/// and text that the selected build hides is not linted.
-pub fn lint(language: &str, view: &SourceView, code: &str, tree: Option<&Tree>) -> Vec<Diagnostic> {
+/// Lints the parsed prefix `code` of the parser text for `source`. Positions refer to `source`, and
+/// `hidden` text is not linted.
+pub fn lint(
+    language: &str,
+    source: &str,
+    code: &str,
+    hidden: &[Range<usize>],
+    tree: Option<&Tree>,
+) -> Vec<Diagnostic> {
     let lines = OnceCell::new();
     // Masking replaces each hidden byte, so UTF-16 columns must be counted in the original.
-    let position = |byte| {
-        lines
-            .get_or_init(|| LineIndex::new(view.source()))
-            .position(byte)
-    };
+    let position = |byte| lines.get_or_init(|| LineIndex::new(source)).position(byte);
     let mut diagnostics = Vec::new();
     if let Some(tree) = tree {
         collect_syntax_errors(&position, tree.root_node(), &mut diagnostics);
@@ -44,10 +46,9 @@ pub fn lint(language: &str, view: &SourceView, code: &str, tree: Option<&Tree>) 
             });
         });
     }
-    let hidden = view.excluded().unwrap_or_default();
     let protected = protected_ranges(language, code, tree, hidden);
     for mut range in trailing_whitespace(code, &protected) {
-        if range.end == code.len() && range.end < view.source().len() {
+        if range.end == code.len() && range.end < source.len() {
             continue;
         }
         // `format` converts CRLF, but a CRLF line ending alone is not trailing whitespace.

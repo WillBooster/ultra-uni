@@ -412,15 +412,14 @@ void H(){int y = ;}
     });
   });
 
-  test('formats its own code and keeps hidden text', async () => {
+  test('formats its own code and keeps hidden text and its CRLF line endings', async () => {
     const valid = source.replace('int y = ;', 'return;');
-    expect(await call('format', 'csharp', valid, ['DEBUG'])).toEqual({
+    const formatted = valid
+      .replace('void F(int x) { if (x > 0) { } }', 'void F(int x) {\n        if (x > 0) {}\n    }')
+      .replace('void H(){return;}', 'void H() {\n        return;\n    }');
+    expect(await call('format', 'csharp', valid.replaceAll('\n', '\r\n'), ['DEBUG'])).toEqual({
       status: 200,
-      body: {
-        result: valid
-          .replace('void F(int x) { if (x > 0) { } }', 'void F(int x) {\n        if (x > 0) {}\n    }')
-          .replace('void H(){return;}', 'void H() {\n        return;\n    }'),
-      },
+      body: { result: formatted.replaceAll('\n', '\r\n') },
     });
   });
 

@@ -73,7 +73,7 @@ pub fn measure(
     if symbols.is_none() {
         return to_js(&metrics);
     }
-    let view = select(language, source, symbols.as_deref())?;
+    let Selection { view, .. } = select(language, source, symbols.as_deref())?;
     let (_, tree) = parse(language, view.code())?;
     // Line counts cover the whole written file, including directives and hidden branches.
     to_js(&metrics::Metrics {
@@ -88,9 +88,9 @@ pub fn lint(
     source: &str,
     symbols: Option<Vec<String>>,
 ) -> Result<JsValue, JsError> {
-    let view = select(language, source, symbols.as_deref())?;
+    let Selection { view, hidden } = select(language, source, symbols.as_deref())?;
     let (code, tree) = parse_code(language, view.code())?;
-    to_js(&lint::lint(language, &view, code, tree.as_ref()))
+    to_js(&lint::lint(language, source, code, &hidden, tree.as_ref()))
 }
 
 struct Build<'a> {
@@ -112,12 +112,12 @@ pub fn format(
     symbols: Option<Vec<String>>,
 ) -> Result<String, JsError> {
     let symbols = symbols.as_deref();
-    let view = select(language, source, symbols)?;
+    let Selection { view, hidden } = select(language, source, symbols)?;
     let (code, tree) = parse_code(language, view.code())?;
     let build = Build {
         language,
         symbols,
-        hidden: view.excluded().unwrap_or_default(),
+        hidden: &hidden,
     };
     // The selected tree keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
@@ -135,14 +135,23 @@ pub fn format(
     Ok(formatted)
 }
 
+struct Selection<'a> {
+    view: SourceView<'a>,
+    /// Directive lines and disabled branches with their line endings, in order and disjoint.
+    hidden: Vec<Range<usize>>,
+}
+
 /// The written file when `symbols` is `None`, or the C# build that defines exactly `symbols`.
 fn select<'a>(
     language: &str,
     source: &'a str,
     symbols: Option<&[String]>,
-) -> Result<SourceView<'a>, JsError> {
+) -> Result<Selection<'a>, JsError> {
     let Some(symbols) = symbols else {
-        return Ok(SourceView::written(source));
+        return Ok(Selection {
+            view: SourceView::written(source),
+            hidden: Vec::new(),
+        });
     };
     if language != "csharp" {
         return Err(JsError::new(&format!(
@@ -150,9 +159,32 @@ fn select<'a>(
         )));
     }
     let symbols: Vec<&str> = symbols.iter().map(String::as_str).collect();
-    tree_sitter_c_sharp::configuration::select(source, Some(&symbols))
-        .map(|projection| projection.view)
-        .map_err(|error| JsError::new(&error))
+    let projection = tree_sitter_c_sharp::configuration::select(source, Some(&symbols))
+        .map_err(|error| JsError::new(&error))?;
+    // The view excludes only line contents, so add the line endings and empty lines it keeps.
+    let bodies = projection.branches.iter().filter(|branch| !branch.active);
+    let lines = projection.view.excluded().unwrap_or_default().iter();
+    let hidden = bodies
+        .map(|branch| branch.body.clone())
+        .chain(lines.map(|line| line.start..line_end(source, line.end)))
+        .collect();
+    Ok(Selection {
+        view: projection.view,
+        hidden: format::merge(hidden),
+    })
+}
+
+fn line_end(source: &str, content_end: usize) -> usize {
+    let rest = &source[content_end..];
+    let terminator = if rest.starts_with("\r\n") {
+        2
+    } else {
+        rest.chars()
+            .next()
+            .filter(|c| matches!(c, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
+            .map_or(0, char::len_utf8)
+    };
+    content_end + terminator
 }
 
 fn format_code(build: &Build, source: &str, tree: Option<Tree>) -> Result<String, JsError> {
@@ -195,10 +227,9 @@ impl Build<'_> {
     /// Parses `text` in the same build, or returns `None` if the build hides other text than in
     /// `source`.
     fn reparse(&self, source: &str, text: &str) -> Result<Option<Reparsed>, JsError> {
-        let Ok(view) = select(self.language, text, self.symbols) else {
+        let Ok(Selection { view, hidden }) = select(self.language, text, self.symbols) else {
             return Ok(None);
         };
-        let hidden = view.excluded().unwrap_or_default();
         if !hidden
             .iter()
             .map(|range| &text[range.clone()])
@@ -207,7 +238,7 @@ impl Build<'_> {
             return Ok(None);
         }
         let (_, tree) = parse(self.language, view.code())?;
-        Ok(Some((tree.unwrap(), hidden.to_vec())))
+        Ok(Some((tree.unwrap(), hidden)))
     }
 }
 
