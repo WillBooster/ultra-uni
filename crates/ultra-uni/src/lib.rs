@@ -239,13 +239,23 @@ impl Build<'_> {
         };
         if !hidden
             .iter()
-            .map(|range| &text[range.clone()])
-            .eq(self.hidden.iter().map(|range| &source[range.clone()]))
+            .map(|range| hidden_text(text, range))
+            .eq(self.hidden.iter().map(|range| hidden_text(source, range)))
         {
             return Ok(None);
         }
         let (_, tree) = parse(self.language, view.code())?;
         Ok(Some((tree.unwrap(), hidden)))
+    }
+}
+
+/// Hidden text, ignoring the final newline that formatting appends when it reaches EOF.
+fn hidden_text<'a>(text: &'a str, range: &Range<usize>) -> &'a str {
+    let hidden = &text[range.clone()];
+    if range.end == text.len() {
+        hidden.strip_suffix('\n').unwrap_or(hidden)
+    } else {
+        hidden
     }
 }
 

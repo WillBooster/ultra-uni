@@ -13,7 +13,11 @@ pub fn format(
     tree: Option<&Tree>,
     hidden: &[Range<usize>],
 ) -> String {
-    let ranges = protected_ranges(language, source, tree, hidden);
+    let values = value_ranges(language, source, tree);
+    // A newline appended inside a value reaching EOF (for example Ruby __END__ data)
+    // would change that value. Hidden text ends at a line break, so it takes one.
+    let ends_in_value = values.last().is_some_and(|range| range.end == source.len());
+    let ranges = protect_hidden(values, hidden);
     // A value region can reach the end of the file, where the trailing blank run then stops.
     let trimmed_end = source.trim_end_matches(['\n', ' ', '\t', '\r']).len();
     let content_end = trimmed_end.max(ranges.last().map_or(0, |range| range.end));
@@ -27,9 +31,6 @@ pub fn format(
         last = range.end;
     }
     formatted.push_str(&source[last..content_end]);
-    // A newline appended inside a value reaching EOF (for example Ruby __END__ data)
-    // would change that value.
-    let ends_in_value = ranges.last().is_some_and(|range| range.end == source.len());
     if !formatted.is_empty() && !ends_in_value && !formatted.ends_with('\n') {
         formatted.push('\n');
     }
@@ -43,11 +44,14 @@ pub fn protected_ranges(
     tree: Option<&Tree>,
     hidden: &[Range<usize>],
 ) -> Vec<Range<usize>> {
-    let ranges = value_ranges(language, source, tree);
+    protect_hidden(value_ranges(language, source, tree), hidden)
+}
+
+fn protect_hidden(values: Vec<Range<usize>>, hidden: &[Range<usize>]) -> Vec<Range<usize>> {
     if hidden.is_empty() {
-        return ranges;
+        return values;
     }
-    merge(ranges.into_iter().chain(hidden.iter().cloned()).collect())
+    merge(values.into_iter().chain(hidden.iter().cloned()).collect())
 }
 
 /// Byte ranges of the outermost value regions, in document order and disjoint.
