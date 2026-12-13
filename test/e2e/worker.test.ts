@@ -528,6 +528,15 @@ test('locates C syntax errors inside an error node that spans the whole file', a
   expect(errors.every((diagnostic) => diagnostic.start.line >= 291)).toBe(true);
 });
 
+test('counts a C function whose declarator is split across #ifdef branches before a shared body', async () => {
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'mingw-w64-dllargv.c'),
+    'utf8'
+  );
+  const { body } = await call('measure', 'c', source);
+  expect(body).toMatchObject({ result: { functionCount: 1 } });
+});
+
 test('counts a Kotlin secondary constructor with a block body as a function', async () => {
   const { body } = await call('measure', 'kotlin', 'class A {\n  constructor(x: Int) : super(x) { }\n}\n');
   expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 2 } });
