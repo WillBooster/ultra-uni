@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, test } from 'vitest';
+import { z } from 'zod';
 
 const miniflare = new Miniflare({
   compatibilityDate: '2026-07-01',
@@ -512,6 +514,18 @@ return 0;
       body: { error: 'Undefined function-like macro F at byte 0' },
     });
   });
+});
+
+test('locates C syntax errors inside an error node that spans the whole file', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'zstd-cover.c'), 'utf8');
+  const { body } = await call('lint', 'c', source);
+  const errors = z
+    .object({ result: z.array(z.object({ rule: z.string(), start: z.object({ line: z.number() }) })) })
+    .parse(body)
+    .result.filter((diagnostic) => diagnostic.rule === 'syntax-error');
+  // The grammar cannot parse the conditional signatures of COVER_strict_cmp at line 291.
+  expect(errors.length).toBeGreaterThan(0);
+  expect(errors.every((diagnostic) => diagnostic.start.line >= 291)).toBe(true);
 });
 
 test('counts a Kotlin secondary constructor with a block body as a function', async () => {
