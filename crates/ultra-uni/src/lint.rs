@@ -92,9 +92,14 @@ fn collect_syntax_errors(
     root: Node,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    walk(root, |node, _| {
+    walk(root, |node, depth| {
         if !node.has_error() {
             return false;
+        }
+        // A grammar can wrap a file it cannot reduce in an ERROR root, whose nested errors still
+        // locate the problems.
+        if depth == 0 && node.is_error() && node.children(&mut node.walk()).any(|c| c.has_error()) {
+            return true;
         }
         let message = if node.is_error() {
             "Unexpected syntax".to_owned()

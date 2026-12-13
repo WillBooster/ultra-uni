@@ -129,7 +129,7 @@ pub fn format(
     // The selected tree keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
     let mut formatted = format_code(&build, original, tree)?;
-    if language == "csharp"
+    if (language == "csharp" || !hidden.is_empty())
         && formatted != source
         && formatted.contains("\r\n")
         && source
@@ -161,7 +161,8 @@ fn parse_symbols(symbols: Option<JsValue>) -> Result<Option<Vec<String>>, JsErro
         .transpose()
 }
 
-/// The written file when `symbols` is `None`, or the C# build whose project defines `symbols`.
+/// The written file when `symbols` is `None`, or the build that defines `symbols`: C# project
+/// symbols, or C and C++ `-D` arguments.
 fn select<'a>(
     language: &str,
     source: &'a str,
@@ -173,23 +174,36 @@ fn select<'a>(
             hidden: Vec::new(),
         });
     };
-    if language != "csharp" {
-        return Err(JsError::new(&format!(
-            "Build symbols are not supported for {language}"
-        )));
-    }
     let symbols: Vec<&str> = symbols.iter().map(String::as_str).collect();
-    let projection = tree_sitter_c_sharp::configuration::select(source, Some(&symbols))
-        .map_err(|error| JsError::new(&error))?;
+    // The grammar crates share the projection shape but not its types.
+    macro_rules! project {
+        ($grammar:ident) => {
+            $grammar::configuration::select(source, Some(&symbols)).map(|projection| {
+                let bodies = projection.branches.iter().filter(|branch| !branch.active);
+                let bodies = bodies.map(|branch| branch.body.clone()).collect();
+                (projection.view, bodies)
+            })
+        };
+    }
+    let (view, bodies): (SourceView, Vec<Range<usize>>) = match language {
+        "c" => project!(tree_sitter_c),
+        "cpp" => project!(tree_sitter_cpp),
+        "csharp" => project!(tree_sitter_c_sharp),
+        _ => {
+            return Err(JsError::new(&format!(
+                "Build symbols are not supported for {language}"
+            )));
+        }
+    }
+    .map_err(|error| JsError::new(&error))?;
     // The view excludes only line contents, so add the line endings and empty lines it keeps.
-    let bodies = projection.branches.iter().filter(|branch| !branch.active);
-    let lines = projection.view.excluded().unwrap_or_default().iter();
+    let lines = view.excluded().unwrap_or_default().iter();
     let hidden = bodies
-        .map(|branch| branch.body.clone())
+        .into_iter()
         .chain(lines.map(|line| line.start..line_end(source, line.end)))
         .collect();
     Ok(Selection {
-        view: projection.view,
+        view,
         hidden: format::merge(hidden),
     })
 }

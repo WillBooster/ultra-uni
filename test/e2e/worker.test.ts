@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, test } from 'vitest';
+import { z } from 'zod';
 
 const miniflare = new Miniflare({
   compatibilityDate: '2026-07-01',
@@ -445,11 +447,85 @@ void H(){int y = ;}
   });
 
   test('is rejected for a language without a build selector', async () => {
-    expect(await call('measure', 'c', 'int x;\n', [])).toEqual({
+    expect(await call('measure', 'java', 'class A {}\n', [])).toEqual({
       status: 400,
-      body: { error: 'Build symbols are not supported for c' },
+      body: { error: 'Build symbols are not supported for java' },
     });
   });
+});
+
+describe.each(['c', 'cpp'])('a selected %s build', (language) => {
+  const source = `int f(int x) {
+#if LEVEL > 1
+  if (x > 0 && x < 9) { return 1; }
+#elif defined(TRACE)
+    return  x ? 1 : 0;\u0020\u0020
+#endif
+return 0;
+}
+`;
+
+  test('is measured apart from the written file and from a build with no symbols', async () => {
+    const lines = { total: 8, code: 8, comment: 0, blank: 0 };
+    expect(await call('measure', language, source)).toMatchObject({
+      body: { result: { lines, functionCount: 1, cyclomaticComplexity: 5 } },
+    });
+    expect(await call('measure', language, source, [])).toMatchObject({
+      body: { result: { lines, functionCount: 1, cyclomaticComplexity: 2 } },
+    });
+    expect(await call('measure', language, source, ['LEVEL=2'])).toMatchObject({
+      body: { result: { lines, functionCount: 1, cyclomaticComplexity: 4 } },
+    });
+  });
+
+  test('reports only its own code at original positions', async () => {
+    const broken = source.replace('return 0;', 'return 0 +;');
+    // The C and C++ grammars recover from the error differently.
+    expect(await call('lint', language, broken, ['LEVEL=2'])).toMatchObject({
+      status: 200,
+      body: { result: [{ rule: 'syntax-error', end: { line: 7, column: 11 } }] },
+    });
+    expect(await call('lint', language, source, ['TRACE'])).toEqual({
+      status: 200,
+      body: {
+        result: [
+          {
+            rule: 'trailing-whitespace',
+            message: 'Trailing whitespace',
+            start: { line: 5, column: 23 },
+            end: { line: 5, column: 25 },
+          },
+        ],
+      },
+    });
+  });
+
+  test('formats its own code and keeps hidden text and its CRLF line endings', async () => {
+    const unformatted = source.replace('return 0;', 'return 0; ').replaceAll('\n', '\r\n');
+    expect(await call('format', language, unformatted, ['LEVEL=2'])).toEqual({
+      status: 200,
+      body: { result: source.replaceAll('\n', '\r\n') },
+    });
+  });
+
+  test('throws when the build cannot be selected', async () => {
+    expect(await call('measure', language, '#if F(1)\nint x;\n#endif\n', [])).toEqual({
+      status: 400,
+      body: { error: 'Undefined function-like macro F at byte 0' },
+    });
+  });
+});
+
+test('locates C syntax errors inside an error node that spans the whole file', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'zstd-cover.c'), 'utf8');
+  const { body } = await call('lint', 'c', source);
+  const errors = z
+    .object({ result: z.array(z.object({ rule: z.string(), start: z.object({ line: z.number() }) })) })
+    .parse(body)
+    .result.filter((diagnostic) => diagnostic.rule === 'syntax-error');
+  // The grammar cannot parse the conditional signatures of COVER_strict_cmp at line 291.
+  expect(errors.length).toBeGreaterThan(0);
+  expect(errors.every((diagnostic) => diagnostic.start.line >= 291)).toBe(true);
 });
 
 test('counts a Kotlin secondary constructor with a block body as a function', async () => {

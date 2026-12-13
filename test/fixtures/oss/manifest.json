@@ -1,1 +1,8 @@
-[]
+[
+  {
+    "file": "zstd-cover.c",
+    "repository": "https://github.com/facebook/zstd",
+    "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+    "path": "lib/dictBuilder/cover.c"
+  }
+]

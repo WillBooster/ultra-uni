@@ -34,17 +34,21 @@ Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart
 
 Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax diagnostics, and formatting requires a successful parse.
 
-### C# build configurations
+### Build configurations
 
-`measure`, `lint`, and `format` accept the defined symbols of a C# build as an optional third argument. Without it, they analyze the file as written. An empty array selects the build without symbols from the project configuration; `#define` and `#undef` lines in the file still apply to a selected build. Other languages throw when given symbols.
+`measure`, `lint`, and `format` accept the configuration of a C, C++, or C# build as an optional third argument. Without it, they analyze the file as written. An empty array selects the build without supplied symbols; `#define` and `#undef` lines in the file still apply to a selected build. Other languages throw when given symbols.
+
+- C#: each symbol is a name the project defines.
+- C and C++: each symbol is the argument of a compiler `-D` option: `NAME` defines `NAME` as `1`, `NAME=` defines it as empty, and `NAME=value` or `NAME(params)=body` define it as written. No macro is predefined, so supply the ones the build relies on, such as `__STDC_VERSION__`, `__cplusplus`, compiler and target macros, and macros from included files, which are not read. A `__has_include` or other `__has_*` query yields `0` unless a symbol such as `__has_include(x)=1` defines it.
 
 ```ts
 measure('csharp', source); // as written
 measure('csharp', source, []); // the build without project symbols
 lint('csharp', source, ['DEBUG']); // the build that defines DEBUG
+format('cpp', source, ['__cplusplus=201703L', 'LEVEL=2', 'MAX(a,b)=((a)>(b)?(a):(b))']);
 ```
 
-For a selected build, function counts, complexity, and diagnostics cover the code that build compiles, at their positions in the original file. Line counts always cover the whole file, including directives and disabled branches. Formatting keeps `#if`, `#elif`, `#else`, `#endif`, `#define`, and `#undef` lines and disabled branches byte for byte, including their line endings, and still adds a final newline when the file ends without one. Between code separated by these lines, layout edits change only the indentation of the next line of code, and trailing whitespace on active lines is still removed. Each call throws when the selected build cannot be determined, such as on a missing `#endif` or an invalid condition that the build evaluates; conditions it skips are not checked.
+For a selected build, function counts, complexity, and diagnostics cover the code that build compiles, at their positions in the original file. Line counts always cover the whole file, including directives and disabled branches. Formatting keeps conditional directive lines (`#if`, `#ifdef`, `#elif`, `#else`, `#endif`, and the like) and disabled branches byte for byte, including their line endings, and still adds a final newline when the file ends without one; it also keeps C# `#define` and `#undef` lines, while C and C++ format them as code. When that kept text retains CRLF in a uniformly CRLF file, the formatted file keeps that convention. Between code separated by kept lines, layout edits change only the indentation of the next line of code, and trailing whitespace on active lines is still removed. Each call throws when the selected build cannot be determined, such as on a missing `#endif`, an invalid condition that the build evaluates, or a C or C++ condition that calls an undefined function-like macro; conditions it skips are not checked.
 
 As written, C# analysis follows the branch selected by the grammar in each conditional compilation group. Function counts, complexity, and syntax diagnostics cover the parsed branch. Line counts cover the whole file, including comments recognized in inactive code fragments. The formatter preserves conditional directive indentation and the layout of inactive branches. For whitespace cleanup it protects literal values in a branch that parses independently, and preserves the entire body when it cannot identify those values. When protected text retains CRLF, formatting keeps a uniformly CRLF C# file in that convention.
 
