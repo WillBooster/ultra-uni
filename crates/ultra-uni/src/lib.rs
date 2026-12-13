@@ -72,20 +72,17 @@ pub fn measure(
     // Line counts cover the whole written file, including directives and hidden branches.
     let lines = metrics::measure_lines(source, tree.as_ref());
     let symbols = parse_symbols(symbols)?;
-    if symbols.is_none() {
-        return to_js(&metrics::measure(
-            lines,
-            source,
-            tree.as_ref(),
-            spec.profile,
-        ));
-    }
-    let Selection { view, .. } = select(language, source, symbols.as_deref())?;
-    let (_, tree) = parse(language, view.code())?;
+    let Selection { view, hidden } = select(language, source, symbols.as_deref())?;
+    // A build that hides nothing parses the same text as the written file.
+    let selected = if hidden.is_empty() {
+        tree
+    } else {
+        parse(language, view.code())?.1
+    };
     to_js(&metrics::measure(
         lines,
         view.code(),
-        tree.as_ref(),
+        selected.as_ref(),
         spec.profile,
     ))
 }
