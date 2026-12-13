@@ -9,7 +9,8 @@ struct Layout<'a> {
     source: &'a str,
     indent: usize,
     directive_lines: DirectiveLines,
-    ambiguous_css_values: Vec<Range<usize>>,
+    /// Ambiguous CSS values and text that the selected build hides, which edits must not touch.
+    fixed: Vec<Range<usize>>,
     edits: Vec<(Range<usize>, String)>,
 }
 
@@ -86,7 +87,12 @@ impl BlockIndentation {
     }
 }
 
-pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String> {
+pub fn format_layout(
+    language: &str,
+    source: &str,
+    root: Node,
+    hidden: &[Range<usize>],
+) -> Option<String> {
     let indent = match language {
         "javascript" | "typescript" | "tsx" | "dart" | "css" => 2,
         "java" | "csharp" | "rust" | "php" | "zig" => 4,
@@ -98,11 +104,15 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         source,
         indent,
         directive_lines: directive_lines(language, root, source),
-        ambiguous_css_values: if language == "css" {
+        // Only C# builds hide text, so the concatenation stays sorted.
+        fixed: if language == "css" {
             crate::format::ambiguous_css_values(root, source)
         } else {
             Vec::new()
-        },
+        }
+        .into_iter()
+        .chain(hidden.iter().cloned())
+        .collect(),
         edits: Vec::new(),
     };
     layout.collect_blocks(root);
@@ -494,10 +504,8 @@ impl Layout<'_> {
             return None;
         }
         edits.retain(|(gap, _)| {
-            let index = self
-                .ambiguous_css_values
-                .partition_point(|value| value.end < gap.start);
-            self.ambiguous_css_values
+            let index = self.fixed.partition_point(|value| value.end < gap.start);
+            self.fixed
                 .get(index)
                 .is_none_or(|value| gap.end <= value.start)
         });

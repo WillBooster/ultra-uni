@@ -1,9 +1,9 @@
 use std::cell::OnceCell;
 
 use serde::Serialize;
-use tree_sitter::{Node, Tree};
+use tree_sitter::{Node, SourceView, Tree};
 
-use crate::format::{trailing_whitespace, value_ranges};
+use crate::format::{protected_ranges, trailing_whitespace};
 use crate::tree::walk;
 
 #[derive(Serialize)]
@@ -22,13 +22,20 @@ pub struct Position {
     pub column: u32,
 }
 
-pub fn lint(language: &str, source: &str, tree: Option<&Tree>, file_len: usize) -> Vec<Diagnostic> {
+/// Lints the parsed prefix `code` of `view`'s parser text. Positions refer to the original source,
+/// and text that the selected build hides is not linted.
+pub fn lint(language: &str, view: &SourceView, code: &str, tree: Option<&Tree>) -> Vec<Diagnostic> {
     let lines = OnceCell::new();
-    let position = |byte| lines.get_or_init(|| LineIndex::new(source)).position(byte);
+    // Masking replaces each hidden byte, so UTF-16 columns must be counted in the original.
+    let position = |byte| {
+        lines
+            .get_or_init(|| LineIndex::new(view.source()))
+            .position(byte)
+    };
     let mut diagnostics = Vec::new();
     if let Some(tree) = tree {
         collect_syntax_errors(&position, tree.root_node(), &mut diagnostics);
-        crate::rules::check(language, source, tree.root_node(), |node, rule, message| {
+        crate::rules::check(language, code, tree.root_node(), |node, rule, message| {
             diagnostics.push(Diagnostic {
                 rule,
                 message: message.to_owned(),
@@ -37,12 +44,14 @@ pub fn lint(language: &str, source: &str, tree: Option<&Tree>, file_len: usize) 
             });
         });
     }
-    for mut range in trailing_whitespace(source, &value_ranges(language, source, tree)) {
-        if range.end == source.len() && range.end < file_len {
+    let hidden = view.excluded().unwrap_or_default();
+    let protected = protected_ranges(language, code, tree, hidden);
+    for mut range in trailing_whitespace(code, &protected) {
+        if range.end == code.len() && range.end < view.source().len() {
             continue;
         }
         // `format` converts CRLF, but a CRLF line ending alone is not trailing whitespace.
-        if source[range.clone()].ends_with('\r') {
+        if code[range.clone()].ends_with('\r') {
             range.end -= 1;
         }
         if range.is_empty() {

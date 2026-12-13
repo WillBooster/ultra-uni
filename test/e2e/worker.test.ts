@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import { Miniflare } from 'miniflare';
-import { afterAll, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 
 const miniflare = new Miniflare({
   compatibilityDate: '2026-07-01',
@@ -17,9 +17,14 @@ afterAll(async () => {
   await miniflare.dispose();
 });
 
-async function call(operation: string, language: string, source: string): Promise<{ status: number; body: unknown }> {
+async function call(
+  operation: string,
+  language: string,
+  source: string,
+  symbols?: string[]
+): Promise<{ status: number; body: unknown }> {
   const response = await miniflare.dispatchFetch('http://localhost', {
-    body: JSON.stringify({ language, operation, source }),
+    body: JSON.stringify({ language, operation, source, symbols }),
     method: 'POST',
   });
   return { status: response.status, body: await response.json() };
@@ -365,6 +370,64 @@ test('counts conditional C# method signatures sharing a body as one function', a
 `;
   const { body } = await call('measure', 'csharp', source);
   expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 3, cognitiveComplexity: 1 } });
+});
+
+describe('a selected C# build', () => {
+  const source = `class A {
+#if DEBUG
+  void F(int x) { if (x > 0) { } }
+#else
+    void   G( )  {  }   
+#endif
+void H(){int y = ;}
+}
+`;
+
+  test('is measured apart from the written file and from a build with no symbols', async () => {
+    const lines = { total: 8, code: 8, comment: 0, blank: 0 };
+    expect(await call('measure', 'csharp', source)).toMatchObject({ body: { result: { lines, functionCount: 2 } } });
+    expect(await call('measure', 'csharp', source, [])).toMatchObject({
+      body: { result: { lines, functionCount: 2, cyclomaticComplexity: 3 } },
+    });
+    expect(await call('measure', 'csharp', source, ['DEBUG'])).toMatchObject({
+      body: { result: { lines, functionCount: 2, cyclomaticComplexity: 4 } },
+    });
+  });
+
+  test('reports only its own code at original positions', async () => {
+    expect(await call('lint', 'csharp', source, ['DEBUG'])).toEqual({
+      status: 200,
+      body: {
+        result: [
+          {
+            rule: 'syntax-error',
+            message: 'Unexpected syntax',
+            start: { line: 7, column: 16 },
+            end: { line: 7, column: 17 },
+          },
+        ],
+      },
+    });
+  });
+
+  test('formats its own code and keeps hidden text', async () => {
+    const valid = source.replace('int y = ;', 'return;');
+    expect(await call('format', 'csharp', valid, ['DEBUG'])).toEqual({
+      status: 200,
+      body: {
+        result: valid
+          .replace('void F(int x) { if (x > 0) { } }', 'void F(int x) {\n        if (x > 0) {}\n    }')
+          .replace('void H(){return;}', 'void H() {\n        return;\n    }'),
+      },
+    });
+  });
+
+  test('is rejected for a language without a build selector', async () => {
+    expect(await call('measure', 'c', 'int x;\n', [])).toEqual({
+      status: 400,
+      body: { error: 'Build symbols are not supported for c' },
+    });
+  });
 });
 
 test('counts a Kotlin secondary constructor with a block body as a function', async () => {

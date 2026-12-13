@@ -5,9 +5,15 @@ use tree_sitter::{Node, Tree};
 use crate::tree::{first_code_child, next_code_sibling, walk};
 
 /// Removes trailing whitespace (including the `\r` of CRLF) and trailing blank lines outside
-/// value regions, and ends non-empty code with a single newline unless it ends inside one.
-pub fn format(language: &str, source: &str, tree: Option<&Tree>) -> String {
-    let ranges = value_ranges(language, source, tree);
+/// value regions and `hidden` text, and ends non-empty code with a single newline unless it ends
+/// inside one.
+pub fn format(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+    hidden: &[Range<usize>],
+) -> String {
+    let ranges = protected_ranges(language, source, tree, hidden);
     // A value region can reach the end of the file, where the trailing blank run then stops.
     let trimmed_end = source.trim_end_matches(['\n', ' ', '\t', '\r']).len();
     let content_end = trimmed_end.max(ranges.last().map_or(0, |range| range.end));
@@ -30,8 +36,22 @@ pub fn format(language: &str, source: &str, tree: Option<&Tree>) -> String {
     formatted
 }
 
+/// Value regions and text that the selected build hides, in document order and disjoint.
+pub fn protected_ranges(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+    hidden: &[Range<usize>],
+) -> Vec<Range<usize>> {
+    let ranges = value_ranges(language, source, tree);
+    if hidden.is_empty() {
+        return ranges;
+    }
+    merge(ranges.into_iter().chain(hidden.iter().cloned()).collect())
+}
+
 /// Byte ranges of the outermost value regions, in document order and disjoint.
-pub fn value_ranges(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Range<usize>> {
+fn value_ranges(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Range<usize>> {
     let Some(tree) = tree else {
         return Vec::new();
     };
@@ -44,17 +64,21 @@ pub fn value_ranges(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Ra
         ranges.extend(ambiguous_css_values(tree.root_node(), source));
     }
     if matches!(language, "php" | "javascript" | "tsx" | "css") {
-        ranges.sort_by_key(|range| range.start);
-        let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
-        for range in ranges {
-            match merged.last_mut() {
-                Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
-                _ => merged.push(range),
-            }
-        }
-        ranges = merged;
+        ranges = merge(ranges);
     }
     ranges
+}
+
+fn merge(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.sort_by_key(|range| range.start);
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+    for range in ranges {
+        match merged.last_mut() {
+            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
+            _ => merged.push(range),
+        }
+    }
+    merged
 }
 
 /// Everything outside `<?php ... ?>` is template text that PHP prints, including whitespace the
