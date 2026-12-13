@@ -114,6 +114,12 @@ pub fn format_layout<'a>(
         edits: Vec::new(),
     };
     layout.collect_blocks(root);
+    // No gap precedes the first token, but hidden text can.
+    if let Some(first) = root.child(0)
+        && let Some(end) = layout.hidden_end(&(0..first.start_byte()))
+    {
+        layout.indent_after_hidden(end, first, 0);
+    }
     layout.apply()
 }
 
