@@ -385,7 +385,9 @@ void H(){int y = ;}
 
   test('is measured apart from the written file and from a build with no symbols', async () => {
     const lines = { total: 8, code: 8, comment: 0, blank: 0 };
-    expect(await call('measure', 'csharp', source)).toMatchObject({ body: { result: { lines, functionCount: 2 } } });
+    expect(await call('measure', 'csharp', source)).toMatchObject({
+      body: { result: { lines, functionCount: 2, cyclomaticComplexity: 4 } },
+    });
     expect(await call('measure', 'csharp', source, [])).toMatchObject({
       body: { result: { lines, functionCount: 2, cyclomaticComplexity: 3 } },
     });
