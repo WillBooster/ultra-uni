@@ -148,7 +148,7 @@ struct Selection<'a> {
     hidden: Vec<Range<usize>>,
 }
 
-/// The written file when `symbols` is `None`, or the C# build that defines exactly `symbols`.
+/// The written file when `symbols` is `None`, or the C# build whose project defines `symbols`.
 fn select<'a>(
     language: &str,
     source: &'a str,
