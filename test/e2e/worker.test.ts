@@ -397,15 +397,29 @@ void H(){int y = ;}
   });
 
   test('reports only its own code at original positions', async () => {
-    expect(await call('lint', 'csharp', source, ['DEBUG'])).toEqual({
+    const broken = source.replace('int y = ;', 'return;').replace('if (x > 0) { }', 'int z = ;');
+    expect(await call('lint', 'csharp', broken, ['DEBUG'])).toEqual({
       status: 200,
       body: {
         result: [
           {
             rule: 'syntax-error',
             message: 'Unexpected syntax',
-            start: { line: 7, column: 16 },
-            end: { line: 7, column: 17 },
+            start: { line: 3, column: 25 },
+            end: { line: 3, column: 26 },
+          },
+        ],
+      },
+    });
+    expect(await call('lint', 'csharp', broken, [])).toEqual({
+      status: 200,
+      body: {
+        result: [
+          {
+            rule: 'trailing-whitespace',
+            message: 'Trailing whitespace',
+            start: { line: 5, column: 22 },
+            end: { line: 5, column: 25 },
           },
         ],
       },
