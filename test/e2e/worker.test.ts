@@ -1,7 +1,7 @@
 import path from 'node:path';
 
 import { Miniflare } from 'miniflare';
-import { afterAll, expect, test } from 'vitest';
+import { afterAll, describe, expect, test } from 'vitest';
 
 const miniflare = new Miniflare({
   compatibilityDate: '2026-07-01',
@@ -17,9 +17,14 @@ afterAll(async () => {
   await miniflare.dispose();
 });
 
-async function call(operation: string, language: string, source: string): Promise<{ status: number; body: unknown }> {
+async function call(
+  operation: string,
+  language: string,
+  source: string,
+  symbols?: string[]
+): Promise<{ status: number; body: unknown }> {
   const response = await miniflare.dispatchFetch('http://localhost', {
-    body: JSON.stringify({ language, operation, source }),
+    body: JSON.stringify({ language, operation, source, symbols }),
     method: 'POST',
   });
   return { status: response.status, body: await response.json() };
@@ -365,6 +370,86 @@ test('counts conditional C# method signatures sharing a body as one function', a
 `;
   const { body } = await call('measure', 'csharp', source);
   expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 3, cognitiveComplexity: 1 } });
+});
+
+describe('a selected C# build', () => {
+  const source = `class A {
+#if DEBUG
+  void F(int x) { if (x > 0) { } }
+#else
+    void   G( )  {  }\u0020\u0020\u0020
+#endif
+void H(){int y = ;}
+}
+`;
+
+  test('is measured apart from the written file and from a build with no symbols', async () => {
+    const lines = { total: 8, code: 8, comment: 0, blank: 0 };
+    expect(await call('measure', 'csharp', source)).toMatchObject({
+      body: { result: { lines, functionCount: 2, cyclomaticComplexity: 4 } },
+    });
+    expect(await call('measure', 'csharp', source, [])).toMatchObject({
+      body: { result: { lines, functionCount: 2, cyclomaticComplexity: 3 } },
+    });
+    expect(await call('measure', 'csharp', source, ['DEBUG'])).toMatchObject({
+      body: { result: { lines, functionCount: 2, cyclomaticComplexity: 4 } },
+    });
+  });
+
+  test('reports only its own code at original positions', async () => {
+    const broken = source.replace('int y = ;', 'return;').replace('if (x > 0) { }', 'int z = ;');
+    expect(await call('lint', 'csharp', broken, ['DEBUG'])).toEqual({
+      status: 200,
+      body: {
+        result: [
+          {
+            rule: 'syntax-error',
+            message: 'Unexpected syntax',
+            start: { line: 3, column: 25 },
+            end: { line: 3, column: 26 },
+          },
+        ],
+      },
+    });
+    expect(await call('lint', 'csharp', broken, [])).toEqual({
+      status: 200,
+      body: {
+        result: [
+          {
+            rule: 'trailing-whitespace',
+            message: 'Trailing whitespace',
+            start: { line: 5, column: 22 },
+            end: { line: 5, column: 25 },
+          },
+        ],
+      },
+    });
+  });
+
+  test('formats its own code and keeps hidden text and its CRLF line endings', async () => {
+    const valid = source.replace('int y = ;', 'return;');
+    const formatted = valid
+      .replace('  void F(int x) { if (x > 0) { } }', '    void F(int x) {\n        if (x > 0) {}\n    }')
+      .replace('void H(){return;}', '    void H() {\n        return;\n    }');
+    expect(await call('format', 'csharp', valid.replaceAll('\n', '\r\n'), ['DEBUG'])).toEqual({
+      status: 200,
+      body: { result: formatted.replaceAll('\n', '\r\n') },
+    });
+  });
+
+  test.each(['\n\n', ''])('ends a file whose last line is a directive with one newline after %j', async (ending) => {
+    expect(await call('format', 'csharp', `#if X\nclass A{int x;}\n#endif${ending}`, ['X'])).toEqual({
+      status: 200,
+      body: { result: '#if X\nclass A {\n    int x;\n}\n#endif\n' },
+    });
+  });
+
+  test('is rejected for a language without a build selector', async () => {
+    expect(await call('measure', 'c', 'int x;\n', [])).toEqual({
+      status: 400,
+      body: { error: 'Build symbols are not supported for c' },
+    });
+  });
 });
 
 test('counts a Kotlin secondary constructor with a block body as a function', async () => {

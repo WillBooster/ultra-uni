@@ -27,8 +27,13 @@ pub struct LineMetrics {
     pub blank: u32,
 }
 
-pub fn measure(source: &str, tree: Option<&Tree>, profile: Option<&Profile>) -> Metrics {
-    let lines = measure_lines(source, tree);
+/// Combines `lines` with the complexity of `tree`, parsed from `source`.
+pub fn measure(
+    lines: LineMetrics,
+    source: &str,
+    tree: Option<&Tree>,
+    profile: Option<&Profile>,
+) -> Metrics {
     let (Some(tree), Some(profile)) = (tree, profile) else {
         return Metrics {
             lines,
@@ -76,7 +81,7 @@ enum LineKind {
 
 /// A line is blank when it holds only whitespace, a comment line when every token on it is part of
 /// a comment, and a code line otherwise.
-fn measure_lines(source: &str, tree: Option<&Tree>) -> LineMetrics {
+pub fn measure_lines(source: &str, tree: Option<&Tree>) -> LineMetrics {
     let Some(tree) = tree else {
         let mut total = 0;
         let mut blank = 0;

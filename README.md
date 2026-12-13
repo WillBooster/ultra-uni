@@ -32,9 +32,21 @@ Every function throws on an unsupported language, and `syntaxTree` also throws f
 
 Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `haskell`, `html`, `java`, `javascript`, `jsp`, `kotlin`, `php`, `python`, `ruby`, `rust`, `text`, `tsx`, `typescript`, and `zig`.
 
-C# analysis follows the branch selected by the grammar in each conditional compilation group. Function counts, complexity, and syntax diagnostics cover the parsed branch. Line counts cover the whole file, including comments recognized in inactive code fragments. The formatter preserves conditional directive indentation and the layout of inactive branches. For whitespace cleanup it protects literal values in a branch that parses independently, and preserves the entire body when it cannot identify those values. When protected text retains CRLF, formatting keeps a uniformly CRLF C# file in that convention. The API accepts source text without project build symbols.
-
 Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax diagnostics, and formatting requires a successful parse.
+
+### C# build configurations
+
+`measure`, `lint`, and `format` accept the defined symbols of a C# build as an optional third argument. Without it, they analyze the file as written. An empty array selects the build without symbols from the project configuration; `#define` and `#undef` lines in the file still apply to a selected build. Other languages throw when given symbols.
+
+```ts
+measure('csharp', source); // as written
+measure('csharp', source, []); // the build without project symbols
+lint('csharp', source, ['DEBUG']); // the build that defines DEBUG
+```
+
+For a selected build, function counts, complexity, and diagnostics cover the code that build compiles, at their positions in the original file. Line counts always cover the whole file, including directives and disabled branches. Formatting keeps `#if`, `#elif`, `#else`, `#endif`, `#define`, and `#undef` lines and disabled branches byte for byte, including their line endings, and still adds a final newline when the file ends without one. Between code separated by these lines, layout edits change only the indentation of the next line of code, and trailing whitespace on active lines is still removed. Each call throws when the selected build cannot be determined, such as on a missing `#endif` or an invalid condition that the build evaluates; conditions it skips are not checked.
+
+As written, C# analysis follows the branch selected by the grammar in each conditional compilation group. Function counts, complexity, and syntax diagnostics cover the parsed branch. Line counts cover the whole file, including comments recognized in inactive code fragments. The formatter preserves conditional directive indentation and the layout of inactive branches. For whitespace cleanup it protects literal values in a branch that parses independently, and preserves the entire body when it cannot identify those values. When protected text retains CRLF, formatting keeps a uniformly CRLF C# file in that convention.
 
 ### Metrics
 
@@ -68,7 +80,7 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 
 For JavaScript object properties and methods, `duplicate-key` compares unescaped identifiers, unescaped quoted names, and plain decimal integers from 0 through `Number.MAX_SAFE_INTEGER`. A getter and setter may share a name.
 
-`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected region that reaches the end of the file keeps its original ending.
+`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
 
 | Language                               | Additional formatting                                                                                               |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |

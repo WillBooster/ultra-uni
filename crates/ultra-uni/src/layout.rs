@@ -10,6 +10,8 @@ struct Layout<'a> {
     indent: usize,
     directive_lines: DirectiveLines,
     ambiguous_css_values: Vec<Range<usize>>,
+    /// Text that the selected build hides, which edits must not touch.
+    hidden: &'a [Range<usize>],
     edits: Vec<(Range<usize>, String)>,
 }
 
@@ -86,7 +88,12 @@ impl BlockIndentation {
     }
 }
 
-pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String> {
+pub fn format_layout<'a>(
+    language: &'a str,
+    source: &'a str,
+    root: Node,
+    hidden: &'a [Range<usize>],
+) -> Option<String> {
     let indent = match language {
         "javascript" | "typescript" | "tsx" | "dart" | "css" => 2,
         "java" | "csharp" | "rust" | "php" | "zig" => 4,
@@ -103,9 +110,16 @@ pub fn format_layout(language: &str, source: &str, root: Node) -> Option<String>
         } else {
             Vec::new()
         },
+        hidden,
         edits: Vec::new(),
     };
     layout.collect_blocks(root);
+    // No gap precedes the first token, but hidden text can.
+    if let Some(first) = root.child(0)
+        && let Some(end) = layout.hidden_end(&(0..first.start_byte()))
+    {
+        layout.indent_after_hidden(end, first, 0);
+    }
     layout.apply()
 }
 
@@ -412,12 +426,39 @@ impl Layout<'_> {
                 break;
             }
             let gap = self.gap_start(left)..right.start_byte();
+            if let Some(end) = self.hidden_end(&gap) {
+                if let Some(depth) = depth {
+                    self.indent_after_hidden(end, right, depth);
+                }
+                continue;
+            }
             let old = &self.source[gap.clone()];
             if let Some(replacement) = self.replacement(parent.kind(), left, right, old, depth)
                 && old != replacement
             {
                 self.edits.push((gap, replacement.into_owned()));
             }
+        }
+    }
+
+    /// The end of the last hidden range in `gap`, if any.
+    fn hidden_end(&self, gap: &Range<usize>) -> Option<usize> {
+        let last = self
+            .hidden
+            .partition_point(|hidden| hidden.start < gap.end)
+            .checked_sub(1)?;
+        let end = self.hidden[last].end;
+        (end > gap.start).then_some(end)
+    }
+
+    /// Hidden text ends with its line break, so only the indentation of `right` may change.
+    fn indent_after_hidden(&mut self, end: usize, right: Node, depth: usize) {
+        let tail = &self.source[end..right.start_byte()];
+        let start = end + tail.rfind('\n').map_or(0, |i| i + 1);
+        let old = &self.source[start..right.start_byte()];
+        let indentation = line_indent(right, depth, self.indent);
+        if old.bytes().all(|b| matches!(b, b' ' | b'\t')) && old != indentation {
+            self.edits.push((start..right.start_byte(), indentation));
         }
     }
 

@@ -7,10 +7,10 @@ mod metrics;
 mod rules;
 mod tree;
 
-use std::cell::RefCell;
+use std::{cell::RefCell, ops::Range};
 
 use serde::Serialize;
-use tree_sitter::{Parser, Tree};
+use tree_sitter::{Parser, SourceView, Tree};
 use wasm_bindgen::prelude::*;
 
 use crate::language::{LANGUAGE_IDS, LanguageSpec};
@@ -66,19 +66,48 @@ pub fn syntax_tree(
 pub fn measure(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
+    #[wasm_bindgen(unchecked_optional_param_type = "string[]")] symbols: Option<JsValue>,
 ) -> Result<JsValue, JsError> {
     let (spec, tree) = parse(language, source)?;
-    to_js(&metrics::measure(source, tree.as_ref(), spec.profile))
+    // Line counts cover the whole written file, including directives and hidden branches.
+    let lines = metrics::measure_lines(source, tree.as_ref());
+    let symbols = parse_symbols(symbols)?;
+    let Selection { view, hidden } = select(language, source, symbols.as_deref())?;
+    // A build that hides nothing parses the same text as the written file.
+    let selected = if hidden.is_empty() {
+        tree
+    } else {
+        parse(language, view.code())?.1
+    };
+    to_js(&metrics::measure(
+        lines,
+        view.code(),
+        selected.as_ref(),
+        spec.profile,
+    ))
 }
 
 #[wasm_bindgen(unchecked_return_type = "Diagnostic[]")]
 pub fn lint(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
+    #[wasm_bindgen(unchecked_optional_param_type = "string[]")] symbols: Option<JsValue>,
 ) -> Result<JsValue, JsError> {
-    let (code, tree) = parse_code(language, source)?;
-    to_js(&lint::lint(language, code, tree.as_ref(), source.len()))
+    let symbols = parse_symbols(symbols)?;
+    let Selection { view, hidden } = select(language, source, symbols.as_deref())?;
+    let (code, tree) = parse_code(language, view.code())?;
+    to_js(&lint::lint(language, source, code, &hidden, tree.as_ref()))
 }
+
+struct Build<'a> {
+    language: &'a str,
+    symbols: Option<&'a [String]>,
+    /// Text that the build hides from the parser, which formatting keeps byte for byte.
+    hidden: &'a [Range<usize>],
+}
+
+/// A tree of reformatted text and the ranges its build hides.
+type Reparsed = (Tree, Vec<Range<usize>>);
 
 /// Throws on syntax errors. Syntax-aware layout edits must preserve the parse tree.
 /// HTML whitespace cleanup may add a trailing text node for the final newline.
@@ -86,9 +115,20 @@ pub fn lint(
 pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
+    #[wasm_bindgen(unchecked_optional_param_type = "string[]")] symbols: Option<JsValue>,
 ) -> Result<String, JsError> {
-    let (code, tree) = parse_code(language, source)?;
-    let mut formatted = format_code(language, code, tree)?;
+    let symbols = parse_symbols(symbols)?;
+    let symbols = symbols.as_deref();
+    let Selection { view, hidden } = select(language, source, symbols)?;
+    let (code, tree) = parse_code(language, view.code())?;
+    let build = Build {
+        language,
+        symbols,
+        hidden: &hidden,
+    };
+    // The selected tree keeps the original byte offsets, so it describes the original text too.
+    let original = &source[..code.len()];
+    let mut formatted = format_code(&build, original, tree)?;
     if language == "csharp"
         && formatted != source
         && formatted.contains("\r\n")
@@ -102,17 +142,85 @@ pub fn format(
     Ok(formatted)
 }
 
-fn format_code(language: &str, source: &str, tree: Option<Tree>) -> Result<String, JsError> {
+struct Selection<'a> {
+    view: SourceView<'a>,
+    /// Directive lines and disabled branches with their line endings, in order and disjoint.
+    hidden: Vec<Range<usize>>,
+}
+
+/// Rejects anything but an array of strings, which wasm-bindgen's `Vec<String>` conversion would
+/// accept from any array-like value, such as a string.
+fn parse_symbols(symbols: Option<JsValue>) -> Result<Option<Vec<String>>, JsError> {
+    symbols
+        .map(|symbols| {
+            stringify_json(&symbols)
+                .as_deref()
+                .and_then(|json| serde_json::from_str(json).ok())
+                .ok_or_else(|| JsError::new("symbols must be an array of strings"))
+        })
+        .transpose()
+}
+
+/// The written file when `symbols` is `None`, or the C# build whose project defines `symbols`.
+fn select<'a>(
+    language: &str,
+    source: &'a str,
+    symbols: Option<&[String]>,
+) -> Result<Selection<'a>, JsError> {
+    let Some(symbols) = symbols else {
+        return Ok(Selection {
+            view: SourceView::written(source),
+            hidden: Vec::new(),
+        });
+    };
+    if language != "csharp" {
+        return Err(JsError::new(&format!(
+            "Build symbols are not supported for {language}"
+        )));
+    }
+    let symbols: Vec<&str> = symbols.iter().map(String::as_str).collect();
+    let projection = tree_sitter_c_sharp::configuration::select(source, Some(&symbols))
+        .map_err(|error| JsError::new(&error))?;
+    // The view excludes only line contents, so add the line endings and empty lines it keeps.
+    let bodies = projection.branches.iter().filter(|branch| !branch.active);
+    let lines = projection.view.excluded().unwrap_or_default().iter();
+    let hidden = bodies
+        .map(|branch| branch.body.clone())
+        .chain(lines.map(|line| line.start..line_end(source, line.end)))
+        .collect();
+    Ok(Selection {
+        view: projection.view,
+        hidden: format::merge(hidden),
+    })
+}
+
+fn line_end(source: &str, content_end: usize) -> usize {
+    let rest = &source[content_end..];
+    let terminator = if rest.starts_with("\r\n") {
+        2
+    } else {
+        rest.chars()
+            .next()
+            .filter(|c| matches!(c, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
+            .map_or(0, char::len_utf8)
+    };
+    content_end + terminator
+}
+
+fn format_code(build: &Build, source: &str, tree: Option<Tree>) -> Result<String, JsError> {
+    let language = build.language;
     if tree.as_ref().is_some_and(lint::has_syntax_errors) {
         return Err(JsError::new("Cannot format code with syntax errors"));
     }
-    let formatted = format::format(language, source, tree.as_ref());
+    let formatted = format::format(language, source, tree.as_ref(), build.hidden);
     let Some(mut cleaned) = tree else {
         return Ok(formatted);
     };
+    let mut hidden = build.hidden.to_vec();
     if formatted != source {
-        let (_, candidate) = parse(language, &formatted)?;
-        let candidate = candidate.unwrap();
+        let Some((candidate, candidate_hidden)) = build.reparse(source, &formatted)? else {
+            return Ok(source.to_owned());
+        };
         // HTML represents the final newline after a tag as a separate text node.
         let valid = if language == "html" {
             !lint::has_syntax_errors(&candidate)
@@ -123,16 +231,40 @@ fn format_code(language: &str, source: &str, tree: Option<Tree>) -> Result<Strin
             return Ok(source.to_owned());
         }
         cleaned = candidate;
+        hidden = candidate_hidden;
     }
-    let Some(styled) = layout::format_layout(language, &formatted, cleaned.root_node()) else {
+    let Some(styled) = layout::format_layout(language, &formatted, cleaned.root_node(), &hidden)
+    else {
         return Ok(formatted);
     };
-    let (_, candidate) = parse(language, &styled)?;
-    Ok(if tree::same_structure(&cleaned, &candidate.unwrap()) {
-        styled
-    } else {
-        formatted
+    Ok(match build.reparse(source, &styled)? {
+        Some((candidate, _)) if tree::same_structure(&cleaned, &candidate) => styled,
+        _ => formatted,
     })
+}
+
+impl Build<'_> {
+    /// Parses `text` in the same build, or returns `None` if the build hides other text than in
+    /// `source`.
+    fn reparse(&self, source: &str, text: &str) -> Result<Option<Reparsed>, JsError> {
+        let Ok(Selection { view, hidden }) = select(self.language, text, self.symbols) else {
+            return Ok(None);
+        };
+        // Formatting appends a final LF to an unterminated file, which can follow hidden text.
+        let appended = !source.ends_with('\n') && text.ends_with('\n');
+        let candidate = hidden.iter().map(|range| {
+            let hidden = &text[range.clone()];
+            match hidden.strip_suffix('\n') {
+                Some(stripped) if appended && range.end == text.len() => stripped,
+                _ => hidden,
+            }
+        });
+        if !candidate.eq(self.hidden.iter().map(|range| &source[range.clone()])) {
+            return Ok(None);
+        }
+        let (_, tree) = parse(self.language, view.code())?;
+        Ok(Some((tree.unwrap(), hidden)))
+    }
 }
 
 fn parse_code<'a>(language: &str, source: &'a str) -> Result<(&'a str, Option<Tree>), JsError> {
@@ -174,11 +306,14 @@ fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>), J
     Ok((spec, Some(tree)))
 }
 
-// Binds `JSON.parse` directly instead of via js-sys to keep the dependency tree small.
+// Binds `JSON` directly instead of via js-sys to keep the dependency tree small.
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = JSON, js_name = parse)]
     fn parse_json(json: &str) -> JsValue;
+
+    #[wasm_bindgen(js_namespace = JSON, js_name = stringify)]
+    fn stringify_json(value: &JsValue) -> Option<String>;
 }
 
 fn to_js(value: &impl Serialize) -> Result<JsValue, JsError> {
