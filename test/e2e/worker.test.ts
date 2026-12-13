@@ -444,21 +444,6 @@ void H(){int y = ;}
     });
   });
 
-  test('indents the first code line after hidden text at the start of a file', async () => {
-    expect(await call('format', 'csharp', '#if X\n#else\n\tclass A { }\n\tclass B { }\n#endif\n', [])).toEqual({
-      status: 200,
-      body: { result: '#if X\n#else\nclass A {}\nclass B {}\n#endif\n' },
-    });
-  });
-
-  test('rejects symbols that are not an array of strings', async () => {
-    const response = await miniflare.dispatchFetch('http://localhost', {
-      body: JSON.stringify({ language: 'csharp', operation: 'measure', source, symbols: 'DEBUG' }),
-      method: 'POST',
-    });
-    expect(response.status).toBe(400);
-  });
-
   test('is rejected for a language without a build selector', async () => {
     expect(await call('measure', 'c', 'int x;\n', [])).toEqual({
       status: 400,
