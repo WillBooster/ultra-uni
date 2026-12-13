@@ -377,7 +377,7 @@ describe('a selected C# build', () => {
 #if DEBUG
   void F(int x) { if (x > 0) { } }
 #else
-    void   G( )  {  }   
+    void   G( )  {  }\u0020\u0020\u0020
 #endif
 void H(){int y = ;}
 }
