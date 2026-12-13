@@ -430,6 +430,14 @@ void H(){int y = ;}
     });
   });
 
+  test('rejects symbols that are not an array of strings', async () => {
+    const response = await miniflare.dispatchFetch('http://localhost', {
+      body: JSON.stringify({ language: 'csharp', operation: 'measure', source, symbols: 'DEBUG' }),
+      method: 'POST',
+    });
+    expect(response.status).toBe(400);
+  });
+
   test('is rejected for a language without a build selector', async () => {
     expect(await call('measure', 'c', 'int x;\n', [])).toEqual({
       status: 400,

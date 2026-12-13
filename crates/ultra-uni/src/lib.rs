@@ -66,11 +66,12 @@ pub fn syntax_tree(
 pub fn measure(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
-    symbols: Option<Vec<String>>,
+    #[wasm_bindgen(unchecked_optional_param_type = "string[]")] symbols: Option<JsValue>,
 ) -> Result<JsValue, JsError> {
     let (spec, tree) = parse(language, source)?;
     // Line counts cover the whole written file, including directives and hidden branches.
     let lines = metrics::measure_lines(source, tree.as_ref());
+    let symbols = parse_symbols(symbols)?;
     if symbols.is_none() {
         return to_js(&metrics::measure(
             lines,
@@ -93,8 +94,9 @@ pub fn measure(
 pub fn lint(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
-    symbols: Option<Vec<String>>,
+    #[wasm_bindgen(unchecked_optional_param_type = "string[]")] symbols: Option<JsValue>,
 ) -> Result<JsValue, JsError> {
+    let symbols = parse_symbols(symbols)?;
     let Selection { view, hidden } = select(language, source, symbols.as_deref())?;
     let (code, tree) = parse_code(language, view.code())?;
     to_js(&lint::lint(language, source, code, &hidden, tree.as_ref()))
@@ -116,8 +118,9 @@ type Reparsed = (Tree, Vec<Range<usize>>);
 pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
-    symbols: Option<Vec<String>>,
+    #[wasm_bindgen(unchecked_optional_param_type = "string[]")] symbols: Option<JsValue>,
 ) -> Result<String, JsError> {
+    let symbols = parse_symbols(symbols)?;
     let symbols = symbols.as_deref();
     let Selection { view, hidden } = select(language, source, symbols)?;
     let (code, tree) = parse_code(language, view.code())?;
@@ -146,6 +149,19 @@ struct Selection<'a> {
     view: SourceView<'a>,
     /// Directive lines and disabled branches with their line endings, in order and disjoint.
     hidden: Vec<Range<usize>>,
+}
+
+/// Rejects anything but an array of strings, which wasm-bindgen's `Vec<String>` conversion would
+/// accept from any array-like value, such as a string.
+fn parse_symbols(symbols: Option<JsValue>) -> Result<Option<Vec<String>>, JsError> {
+    symbols
+        .map(|symbols| {
+            stringify_json(&symbols)
+                .as_deref()
+                .and_then(|json| serde_json::from_str(json).ok())
+                .ok_or_else(|| JsError::new("symbols must be an array of strings"))
+        })
+        .transpose()
 }
 
 /// The written file when `symbols` is `None`, or the C# build whose project defines `symbols`.
@@ -293,11 +309,14 @@ fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>), J
     Ok((spec, Some(tree)))
 }
 
-// Binds `JSON.parse` directly instead of via js-sys to keep the dependency tree small.
+// Binds `JSON` directly instead of via js-sys to keep the dependency tree small.
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = JSON, js_name = parse)]
     fn parse_json(json: &str) -> JsValue;
+
+    #[wasm_bindgen(js_namespace = JSON, js_name = stringify)]
+    fn stringify_json(value: &JsValue) -> Option<String>;
 }
 
 fn to_js(value: &impl Serialize) -> Result<JsValue, JsError> {
