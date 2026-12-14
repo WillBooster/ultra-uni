@@ -8,7 +8,12 @@ All-in-one metrics, linter, and formatter for multiple languages, built for WebA
 
 ## Usage
 
-Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and Next.js or vinext apps, both in server code and in client components. It loads its WebAssembly binary on import, so the functions need no setup call. A Next.js app built with `next build --webpack` and `output: 'standalone'` must set `serverExternalPackages: ['ultra-uni']`, because webpack does not copy the binary into the standalone output.
+Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and Next.js or vinext apps, both in server code and in client components. It loads its WebAssembly binary on import, so the functions need no setup call. Two setups need a setting because their server build does not ship the binary next to the package code:
+
+- Next.js built with `next build --webpack` and `output: 'standalone'`: set `serverExternalPackages: ['ultra-uni']` in `next.config`.
+- vinext served by Node.js (`vinext start`): set `ssr: { external: ['ultra-uni'] }` in `vite.config`.
+
+In Next.js, server code that imports the package must use the Node.js runtime, not the Edge runtime.
 
 ```ts
 import { format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni';
