@@ -23,7 +23,9 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "workerd": "./dist/workerd.js",
+      "browser": "./dist/browser.js",
+      "node": "./dist/node.js"
     }
   },
   "publishConfig": {
