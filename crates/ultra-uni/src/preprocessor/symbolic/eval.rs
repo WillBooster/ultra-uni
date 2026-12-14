@@ -119,7 +119,12 @@ impl<'a> Builder<'a> {
             }
             _ => {}
         }
-        self.arm_active.insert(index, self.active.clone());
+        if matches!(
+            header.directive,
+            Directive::If(_) | Directive::Elif(_) | Directive::Else
+        ) {
+            self.arm_active.insert(index, self.active.clone());
+        }
         Ok(())
     }
 

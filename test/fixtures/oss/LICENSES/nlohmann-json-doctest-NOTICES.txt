@@ -1,0 +1,14 @@
+Third-party notices for nlohmann-json-doctest.h:
+
+- doctest (MIT, see nlohmann-json-doctest-LICENSE.txt):
+  Copyright (c) 2016-2023 Viktor Kirilov
+
+- Catch / Catch2 (Boost Software License 1.0, see BSL-1.0.txt):
+  Copyright 2010 Two Blue Cubes Ltd. All rights reserved.
+  Portions taken from Catch2 (https://github.com/catchorg/Catch2), including
+  include/internal/catch_xmlwriter.h (XmlWriter class) and related utilities.
+
+- lest (Boost Software License 1.0, see BSL-1.0.txt):
+  Copyright 2013-2018 by Martin Moene
+  Portions taken from lest (https://github.com/martinmoene/lest), including
+  expression decomposing templates from include/lest/lest.hpp.
