@@ -1,3 +1,11 @@
+---
+purpose: One single tool covers all static analysis processing.
+goals:
+  - Replaces oxfmt and oxlint.
+  - Covers every static analysis tool as a superset, including code-gauge.
+  - Runs in as wide a range of environments as possible, of which Cloudflare Workers is one.
+---
+
 # ultra-uni
 
 [![Test](https://github.com/WillBooster/ultra-uni/actions/workflows/test.yml/badge.svg)](https://github.com/WillBooster/ultra-uni/actions/workflows/test.yml)
@@ -41,23 +49,15 @@ Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart
 
 Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax diagnostics, and formatting requires a successful parse.
 
-### Build configurations
+### Preprocessor configurations
 
-`measure`, `lint`, and `format` accept the configuration of a C, C++, or C# build as an optional third argument. Without it, they analyze the file as written. An empty array selects the build without supplied symbols; `#define` and `#undef` lines in the file still apply to a selected build. Other languages throw when given symbols.
+C, C++, and C# files hold every build that their conditional directives (`#if`, `#ifdef`, `#ifndef`, `#elif`, `#elifdef`, `#elifndef`, `#else`, and `#endif`) can select, so `measure`, `lint`, and `format` analyze all of them instead of one configuration. A configuration is feasible when some definitions of the names its conditions read select it, after the file's own `#define` and `#undef` lines and without reaching an `#error`. When only `#error` leaves no configuration feasible, `#error` does not rule configurations out. The search treats every name that the file does not define, including `__has_include` and similar queries, as free. Included files are not read.
 
-- C#: each symbol is a name the project defines.
-- C and C++: each symbol is the argument of a compiler `-D` option: `NAME` defines `NAME` as `1`, `NAME=` defines it as empty, and `NAME=value` or `NAME(params)=body` define it as written. No macro is predefined, so supply the ones the build relies on, such as `__STDC_VERSION__`, `__cplusplus`, compiler and target macros, and macros from included files, which are not read. A `__has_include` or other `__has_*` query yields `0` unless a symbol such as `__has_include(x)=1` defines it.
+- `measure`: `functionCount`, `cyclomaticComplexity`, `cognitiveComplexity`, and `maxNestingDepth` are each the maximum over the feasible configurations, which can differ per metric. `lines` covers the whole file as written. Conditional directives that do not pair up are repaired as `lint` repairs them.
+- `lint`: reports the diagnostics of a set of feasible configurations in which every arm that any feasible configuration activates is active at least once. Positions refer to the original file, and a diagnostic found in several configurations is reported once. Conditional directives that do not pair up are reported as `syntax-error` diagnostics, and the rest of the file is linted as a compiler reads it after those errors: a stray `#elif`, `#else`, or `#endif`, and an `#elif` or `#else` after `#else`, is skipped, and a group without `#endif` ends at the end of the file.
+- `format`: formats the code of every arm through the same set of configurations, throwing when any of them has a syntax error, and keeps a whitespace edit only when every configuration that shows that whitespace makes it, then checks that each configuration still parses to the same tree, and otherwise returns the file unchanged. Conditional directive lines, including their indentation and line endings, never change. When kept text retains CRLF in a uniformly CRLF file, the formatted file keeps that convention.
 
-```ts
-measure('csharp', source); // as written
-measure('csharp', source, []); // the build without project symbols
-lint('csharp', source, ['DEBUG']); // the build that defines DEBUG
-format('cpp', source, ['__cplusplus=201703L', 'LEVEL=2', 'MAX(a,b)=((a)>(b)?(a):(b))']);
-```
-
-For a selected build, function counts, complexity, and diagnostics cover the code that build compiles, at their positions in the original file. Line counts always cover the whole file, including directives and disabled branches. Formatting keeps conditional directive lines (`#if`, `#ifdef`, `#elif`, `#else`, `#endif`, and the like) and disabled branches byte for byte, including their line endings, and still adds a final newline when the file ends without one; it also keeps C# `#define` and `#undef` lines, while C and C++ format them as code. When that kept text retains CRLF in a uniformly CRLF file, the formatted file keeps that convention. Between code separated by kept lines, layout edits change only the indentation of the next line of code, and trailing whitespace on active lines is still removed. Each call throws when the selected build cannot be determined, such as on a missing `#endif`, an invalid condition that the build evaluates, or a C or C++ condition that calls an undefined function-like macro; conditions it skips are not checked.
-
-As written, C# analysis follows the branch selected by the grammar in each conditional compilation group. Function counts, complexity, and syntax diagnostics cover the parsed branch. Line counts cover the whole file, including comments recognized in inactive code fragments. The formatter preserves conditional directive indentation and the layout of inactive branches. For whitespace cleanup it protects literal values in a branch that parses independently, and preserves the entire body when it cannot identify those values. When protected text retains CRLF, formatting keeps a uniformly CRLF C# file in that convention.
+The search has a fixed limit on the total work of each call, the same in every environment. A call throws when it reaches the limit, when the solver cannot decide which configurations are feasible, or when no configuration is feasible even though `#error` does not rule configurations out, as when every configuration evaluates an invalid condition such as `#if 1 / 0`. `format` also throws when the conditional directives do not pair up, such as on a missing `#endif`.
 
 ### Metrics
 

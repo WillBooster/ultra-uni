@@ -4,8 +4,10 @@ mod language;
 mod layout;
 mod lint;
 mod metrics;
+mod preprocessor;
 mod rules;
 mod tree;
+mod whitespace;
 
 use std::{cell::RefCell, ops::Range};
 
@@ -14,6 +16,7 @@ use tree_sitter::{Parser, SourceView, Tree};
 use wasm_bindgen::prelude::*;
 
 use crate::language::{LANGUAGE_IDS, LanguageSpec};
+use crate::preprocessor::Recovery;
 
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &str = r#"
@@ -66,48 +69,65 @@ pub fn syntax_tree(
 pub fn measure(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
-    #[wasm_bindgen(unchecked_optional_param_type = "string[]")] symbols: Option<JsValue>,
 ) -> Result<JsValue, JsError> {
     let (spec, tree) = parse(language, source)?;
-    // Line counts cover the whole written file, including directives and hidden branches.
+    // Line counts cover the whole written file, including directives and every arm.
     let lines = metrics::measure_lines(source, tree.as_ref());
-    let symbols = parse_symbols(symbols)?;
-    let Selection { view, hidden } = select(language, source, symbols.as_deref())?;
-    // A build that hides nothing parses the same text as the written file.
-    let selected = if hidden.is_empty() {
-        tree
-    } else {
-        parse(language, view.code())?.1
-    };
-    to_js(&metrics::measure(
-        lines,
-        view.code(),
-        selected.as_ref(),
+    let (Some(directives), Some(profile)) = (
+        directives(language, source, tree.as_ref(), true, Recovery::Repair)?,
         spec.profile,
-    ))
+    ) else {
+        let complexity = tree
+            .as_ref()
+            .zip(spec.profile)
+            .map(|(tree, profile)| metrics::complexity(source, tree, profile));
+        return to_js(&metrics::Metrics::new(lines, complexity));
+    };
+    let maxima = directives
+        .maxima(profile, |selection| {
+            let view = view(source, directives.excluded(selection))?;
+            let (_, tree) = parse(language, view.code()).map_err(|_| PARSE_FAILED)?;
+            let complexity = metrics::complexity(view.code(), &tree.ok_or(PARSE_FAILED)?, profile);
+            Ok(complexity.into())
+        })
+        .map_err(js_error)?;
+    to_js(&metrics::Metrics::new(lines, Some(maxima.into())))
 }
 
 #[wasm_bindgen(unchecked_return_type = "Diagnostic[]")]
 pub fn lint(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
-    #[wasm_bindgen(unchecked_optional_param_type = "string[]")] symbols: Option<JsValue>,
 ) -> Result<JsValue, JsError> {
-    let symbols = parse_symbols(symbols)?;
-    let Selection { view, hidden } = select(language, source, symbols.as_deref())?;
-    let (code, tree) = parse_code(language, view.code())?;
-    to_js(&lint::lint(language, source, code, &hidden, tree.as_ref()))
+    let (_, written) = parse(language, source)?;
+    let Some(directives) = directives(language, source, written.as_ref(), false, Recovery::Repair)?
+    else {
+        let (code, tree) = parse_code(language, source, written)?;
+        return to_js(&lint::lint(language, source, code, &[], tree.as_ref()));
+    };
+    let problems = directives.problems.iter();
+    let mut diagnostics = lint::syntax_errors(
+        source,
+        problems.map(|problem| (problem.range.clone(), problem.message.clone())),
+    );
+    // Every configuration hides the directive lines from the parser, so their written text is
+    // checked for trailing whitespace once.
+    let outside = directives.outside_directive_lines();
+    diagnostics.extend(lint::lint(language, source, source, &outside, None));
+    for selection in directives.covering().map_err(js_error)? {
+        let view = view(source, directives.excluded(&selection)).map_err(js_error)?;
+        let (_, tree) = parse(language, view.code())?;
+        let hidden = directives.hidden(&selection);
+        diagnostics.extend(lint::lint(
+            language,
+            source,
+            view.code(),
+            &hidden,
+            tree.as_ref(),
+        ));
+    }
+    to_js(&lint::sorted(diagnostics))
 }
-
-struct Build<'a> {
-    language: &'a str,
-    symbols: Option<&'a [String]>,
-    /// Text that the build hides from the parser, which formatting keeps byte for byte.
-    hidden: &'a [Range<usize>],
-}
-
-/// A tree of reformatted text and the ranges its build hides.
-type Reparsed = (Tree, Vec<Range<usize>>);
 
 /// Throws on syntax errors. Syntax-aware layout edits must preserve the parse tree.
 /// HTML whitespace cleanup may add a trailing text node for the final newline.
@@ -115,124 +135,159 @@ type Reparsed = (Tree, Vec<Range<usize>>);
 pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
-    #[wasm_bindgen(unchecked_optional_param_type = "string[]")] symbols: Option<JsValue>,
 ) -> Result<String, JsError> {
-    let symbols = parse_symbols(symbols)?;
-    let symbols = symbols.as_deref();
-    let Selection { view, hidden } = select(language, source, symbols)?;
-    let (code, tree) = parse_code(language, view.code())?;
-    let build = Build {
-        language,
-        symbols,
-        hidden: &hidden,
-    };
-    // The selected tree keeps the original byte offsets, so it describes the original text too.
+    let (_, written) = parse(language, source)?;
+    if let Some(directives) = directives(language, source, written.as_ref(), false, Recovery::Fail)?
+    {
+        return format_configurations(language, source, &directives);
+    }
+    let (code, tree) = parse_code(language, source, written)?;
+    // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
-    let mut formatted = format_code(&build, original, tree)?;
-    if (language == "csharp" || !hidden.is_empty())
+    let reparse = |text: &str| -> Result<Option<Reparsed>, JsError> {
+        Ok(parse(language, text)?.1.map(|tree| (tree, Vec::new())))
+    };
+    let formatted = format_code(language, original, tree, &[], reparse)?;
+    Ok(format!(
+        "{}{}",
+        keep_crlf(language == "csharp", source, formatted),
+        &source[code.len()..]
+    ))
+}
+
+const PARSE_FAILED: &str = "Could not parse a preprocessor configuration";
+
+fn js_error(message: String) -> JsError {
+    JsError::new(&message)
+}
+
+/// The conditional directives of a C, C++, or C# file, read from its tree as written.
+fn directives<'a>(
+    language: &'a str,
+    source: &'a str,
+    tree: Option<&Tree>,
+    combine_flags: bool,
+    recovery: Recovery,
+) -> Result<Option<preprocessor::Directives<'a>>, JsError> {
+    let Some(tree) = tree else {
+        return Ok(None);
+    };
+    preprocessor::read(source, language, tree.root_node(), combine_flags, recovery)
+        .map_err(js_error)
+}
+
+fn view(source: &str, excluded: Vec<Range<usize>>) -> Result<SourceView<'_>, String> {
+    SourceView::selected(source, excluded)
+        .map_err(|index| format!("Invalid exclusion at index {index}"))
+}
+
+/// A tree of reformatted text and the ranges that formatting keeps in it.
+type Reparsed = (Tree, Vec<Range<usize>>);
+
+/// Formats each configuration of a covering set and keeps each whitespace edit that every
+/// configuration showing that whitespace makes, so conditional directive lines never change.
+fn format_configurations(
+    language: &str,
+    source: &str,
+    directives: &preprocessor::Directives,
+) -> Result<String, JsError> {
+    let selections = directives.covering().map_err(js_error)?;
+    let mut trees = Vec::with_capacity(selections.len());
+    let mut results = Vec::with_capacity(selections.len());
+    for selection in &selections {
+        let excluded = directives.excluded(selection);
+        let view = view(source, excluded).map_err(js_error)?;
+        let (_, tree) = parse(language, view.code())?;
+        let tree = tree.ok_or_else(|| JsError::new(PARSE_FAILED))?;
+        let hidden = directives.hidden(selection);
+        let reparse = |text: &str| match read_matching(language, directives, text)? {
+            Some(other) => project_selection(language, &other, selection, text),
+            None => Ok(None),
+        };
+        let formatted = format_code(language, source, Some(tree.clone()), &hidden, reparse)?;
+        results.push((formatted, hidden));
+        trees.push(tree);
+    }
+    let combined = whitespace::agree(source, &results);
+    if combined != source {
+        let Some(other) = read_matching(language, directives, &combined)? else {
+            return Ok(source.to_owned());
+        };
+        for (selection, tree) in selections.iter().zip(&trees) {
+            match project_selection(language, &other, selection, &combined)? {
+                Some((candidate, _)) if tree::same_structure(tree, &candidate) => {}
+                _ => return Ok(source.to_owned()),
+            }
+        }
+    }
+    Ok(keep_crlf(true, source, combined))
+}
+
+/// The directives of `text`, a reformatted copy of the file of `directives`, or `None` if they
+/// differ from `directives`.
+fn read_matching<'a>(
+    language: &'a str,
+    directives: &preprocessor::Directives,
+    text: &'a str,
+) -> Result<Option<preprocessor::Directives<'a>>, JsError> {
+    let (_, written) = parse(language, text)?;
+    let Some(written) = written else {
+        return Ok(None);
+    };
+    let Ok(Some(other)) =
+        preprocessor::read(text, language, written.root_node(), false, Recovery::Fail)
+    else {
+        return Ok(None);
+    };
+    Ok(directives.matches(&other).then_some(other))
+}
+
+/// Parses `text`, whose directives are `other`, in the configuration that `selection` describes.
+fn project_selection(
+    language: &str,
+    other: &preprocessor::Directives,
+    selection: &preprocessor::Selection,
+    text: &str,
+) -> Result<Option<Reparsed>, JsError> {
+    let Ok(view) = view(text, other.excluded(selection)) else {
+        return Ok(None);
+    };
+    let (_, tree) = parse(language, view.code())?;
+    Ok(tree.map(|tree| (tree, other.hidden(selection))))
+}
+
+/// Restores CRLF in a uniformly CRLF file when kept text retains some of its CRLF line endings.
+fn keep_crlf(applies: bool, source: &str, formatted: String) -> String {
+    if applies
         && formatted != source
         && formatted.contains("\r\n")
         && source
             .split_inclusive('\n')
             .all(|line| !line.ends_with('\n') || line.ends_with("\r\n"))
     {
-        formatted = formatted.replace("\r\n", "\n").replace('\n', "\r\n");
+        return formatted.replace("\r\n", "\n").replace('\n', "\r\n");
     }
-    formatted.push_str(&source[code.len()..]);
-    Ok(formatted)
+    formatted
 }
 
-struct Selection<'a> {
-    view: SourceView<'a>,
-    /// Directive lines and disabled branches with their line endings, in order and disjoint.
-    hidden: Vec<Range<usize>>,
-}
-
-/// Rejects anything but an array of strings, which wasm-bindgen's `Vec<String>` conversion would
-/// accept from any array-like value, such as a string.
-fn parse_symbols(symbols: Option<JsValue>) -> Result<Option<Vec<String>>, JsError> {
-    symbols
-        .map(|symbols| {
-            stringify_json(&symbols)
-                .as_deref()
-                .and_then(|json| serde_json::from_str(json).ok())
-                .ok_or_else(|| JsError::new("symbols must be an array of strings"))
-        })
-        .transpose()
-}
-
-/// The written file when `symbols` is `None`, or the build that defines `symbols`: C# project
-/// symbols, or C and C++ `-D` arguments.
-fn select<'a>(
+/// Cleans whitespace, then applies layout edits that keep the tree that `reparse` gives.
+fn format_code(
     language: &str,
-    source: &'a str,
-    symbols: Option<&[String]>,
-) -> Result<Selection<'a>, JsError> {
-    let Some(symbols) = symbols else {
-        return Ok(Selection {
-            view: SourceView::written(source),
-            hidden: Vec::new(),
-        });
-    };
-    let symbols: Vec<&str> = symbols.iter().map(String::as_str).collect();
-    // The grammar crates share the projection shape but not its types.
-    macro_rules! project {
-        ($grammar:ident) => {
-            $grammar::configuration::select(source, Some(&symbols)).map(|projection| {
-                let bodies = projection.branches.iter().filter(|branch| !branch.active);
-                let bodies = bodies.map(|branch| branch.body.clone()).collect();
-                (projection.view, bodies)
-            })
-        };
-    }
-    let (view, bodies): (SourceView, Vec<Range<usize>>) = match language {
-        "c" => project!(tree_sitter_c),
-        "cpp" => project!(tree_sitter_cpp),
-        "csharp" => project!(tree_sitter_c_sharp),
-        _ => {
-            return Err(JsError::new(&format!(
-                "Build symbols are not supported for {language}"
-            )));
-        }
-    }
-    .map_err(|error| JsError::new(&error))?;
-    // The view excludes only line contents, so add the line endings and empty lines it keeps.
-    let lines = view.excluded().unwrap_or_default().iter();
-    let hidden = bodies
-        .into_iter()
-        .chain(lines.map(|line| line.start..line_end(source, line.end)))
-        .collect();
-    Ok(Selection {
-        view,
-        hidden: format::merge(hidden),
-    })
-}
-
-fn line_end(source: &str, content_end: usize) -> usize {
-    let rest = &source[content_end..];
-    let terminator = if rest.starts_with("\r\n") {
-        2
-    } else {
-        rest.chars()
-            .next()
-            .filter(|c| matches!(c, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
-            .map_or(0, char::len_utf8)
-    };
-    content_end + terminator
-}
-
-fn format_code(build: &Build, source: &str, tree: Option<Tree>) -> Result<String, JsError> {
-    let language = build.language;
+    source: &str,
+    tree: Option<Tree>,
+    hidden: &[Range<usize>],
+    reparse: impl Fn(&str) -> Result<Option<Reparsed>, JsError>,
+) -> Result<String, JsError> {
     if tree.as_ref().is_some_and(lint::has_syntax_errors) {
         return Err(JsError::new("Cannot format code with syntax errors"));
     }
-    let formatted = format::format(language, source, tree.as_ref(), build.hidden);
+    let formatted = format::format(language, source, tree.as_ref(), hidden);
     let Some(mut cleaned) = tree else {
         return Ok(formatted);
     };
-    let mut hidden = build.hidden.to_vec();
+    let mut hidden = hidden.to_vec();
     if formatted != source {
-        let Some((candidate, candidate_hidden)) = build.reparse(source, &formatted)? else {
+        let Some((candidate, candidate_hidden)) = reparse(&formatted)? else {
             return Ok(source.to_owned());
         };
         // HTML represents the final newline after a tag as a separate text node.
@@ -251,38 +306,18 @@ fn format_code(build: &Build, source: &str, tree: Option<Tree>) -> Result<String
     else {
         return Ok(formatted);
     };
-    Ok(match build.reparse(source, &styled)? {
+    Ok(match reparse(&styled)? {
         Some((candidate, _)) if tree::same_structure(&cleaned, &candidate) => styled,
         _ => formatted,
     })
 }
 
-impl Build<'_> {
-    /// Parses `text` in the same build, or returns `None` if the build hides other text than in
-    /// `source`.
-    fn reparse(&self, source: &str, text: &str) -> Result<Option<Reparsed>, JsError> {
-        let Ok(Selection { view, hidden }) = select(self.language, text, self.symbols) else {
-            return Ok(None);
-        };
-        // Formatting appends a final LF to an unterminated file, which can follow hidden text.
-        let appended = !source.ends_with('\n') && text.ends_with('\n');
-        let candidate = hidden.iter().map(|range| {
-            let hidden = &text[range.clone()];
-            match hidden.strip_suffix('\n') {
-                Some(stripped) if appended && range.end == text.len() => stripped,
-                _ => hidden,
-            }
-        });
-        if !candidate.eq(self.hidden.iter().map(|range| &source[range.clone()])) {
-            return Ok(None);
-        }
-        let (_, tree) = parse(self.language, view.code())?;
-        Ok(Some((tree.unwrap(), hidden)))
-    }
-}
-
-fn parse_code<'a>(language: &str, source: &'a str) -> Result<(&'a str, Option<Tree>), JsError> {
-    let (_, tree) = parse(language, source)?;
+/// `tree` is the tree of the whole `source`.
+fn parse_code<'a>(
+    language: &str,
+    source: &'a str,
+    tree: Option<Tree>,
+) -> Result<(&'a str, Option<Tree>), JsError> {
     if language == "php"
         && let Some(tree) = &tree
         && let Some(offset) = format::php_halt_start(tree.root_node(), source)
@@ -325,9 +360,6 @@ fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>), J
 extern "C" {
     #[wasm_bindgen(js_namespace = JSON, js_name = parse)]
     fn parse_json(json: &str) -> JsValue;
-
-    #[wasm_bindgen(js_namespace = JSON, js_name = stringify)]
-    fn stringify_json(value: &JsValue) -> Option<String>;
 }
 
 fn to_js(value: &impl Serialize) -> Result<JsValue, JsError> {

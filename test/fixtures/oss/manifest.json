@@ -16,5 +16,11 @@
     "repository": "https://github.com/bulletphysics/bullet3",
     "commit": "d3afe76132fc76b0f9b2359cbaef47a3766e7fbb",
     "path": "examples/SharedMemory/plugins/eglPlugin/eglRendererPlugin.cpp"
+  },
+  {
+    "file": "curl-curl_setup.h",
+    "repository": "https://github.com/curl/curl",
+    "commit": "83bedbd730d62b83744cc26fa0433d3f6e2e4cd6",
+    "path": "lib/curl_setup.h"
   }
 ]

@@ -27,22 +27,50 @@ pub struct LineMetrics {
     pub blank: u32,
 }
 
-/// Combines `lines` with the complexity of `tree`, parsed from `source`.
-pub fn measure(
-    lines: LineMetrics,
-    source: &str,
-    tree: Option<&Tree>,
-    profile: Option<&Profile>,
-) -> Metrics {
-    let (Some(tree), Some(profile)) = (tree, profile) else {
-        return Metrics {
+impl Metrics {
+    pub fn new(lines: LineMetrics, complexity: Option<Complexity>) -> Self {
+        Self {
             lines,
-            function_count: None,
-            cyclomatic_complexity: None,
-            cognitive_complexity: None,
-            max_nesting_depth: None,
-        };
-    };
+            function_count: complexity.as_ref().map(|c| c.function_count),
+            cyclomatic_complexity: complexity.as_ref().map(|c| c.cyclomatic),
+            cognitive_complexity: complexity.as_ref().map(|c| c.cognitive),
+            max_nesting_depth: complexity.as_ref().map(|c| c.max_nesting_depth),
+        }
+    }
+}
+
+pub struct Complexity {
+    pub function_count: u32,
+    pub cyclomatic: u32,
+    pub cognitive: u64,
+    pub max_nesting_depth: u32,
+}
+
+impl From<Complexity> for crate::preprocessor::Scores {
+    fn from(c: Complexity) -> Self {
+        Self {
+            functions: c.function_count.into(),
+            cyclomatic: c.cyclomatic.into(),
+            cognitive: c.cognitive,
+            nesting: c.max_nesting_depth.into(),
+        }
+    }
+}
+
+impl From<crate::preprocessor::Scores> for Complexity {
+    fn from(scores: crate::preprocessor::Scores) -> Self {
+        let narrow = |value: u64| u32::try_from(value).unwrap_or(u32::MAX);
+        Self {
+            function_count: narrow(scores.functions),
+            cyclomatic: narrow(scores.cyclomatic),
+            cognitive: scores.cognitive,
+            max_nesting_depth: narrow(scores.nesting),
+        }
+    }
+}
+
+/// The complexity of `tree`, parsed from `source`.
+pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
     let mut counter = ComplexityCounter {
         source,
         profile,
@@ -62,12 +90,11 @@ pub fn measure(
         nestings.push(counter.visit(node, outer));
         true
     });
-    Metrics {
-        lines,
-        function_count: Some(counter.function_count),
-        cyclomatic_complexity: Some(counter.cyclomatic),
-        cognitive_complexity: Some(counter.cognitive),
-        max_nesting_depth: Some(counter.max_nesting_depth),
+    Complexity {
+        function_count: counter.function_count,
+        cyclomatic: counter.cyclomatic,
+        cognitive: counter.cognitive,
+        max_nesting_depth: counter.max_nesting_depth,
     }
 }
 
@@ -350,7 +377,7 @@ impl<'a> ComplexityCounter<'a> {
     }
 }
 
-fn is_function_definition(node: Node, profile: &Profile) -> bool {
+pub fn is_function_definition(node: Node, profile: &Profile) -> bool {
     let kind = node.kind();
     profile.functions.contains(&kind)
         && !is_function_type(node)

@@ -10,7 +10,8 @@ struct Layout<'a> {
     indent: usize,
     directive_lines: DirectiveLines,
     ambiguous_css_values: Vec<Range<usize>>,
-    /// Text that the selected build hides, which edits must not touch.
+    /// Text that the parser did not see, such as directive lines and inactive arms, which edits
+    /// must not touch.
     hidden: &'a [Range<usize>],
     edits: Vec<(Range<usize>, String)>,
 }
@@ -425,19 +426,23 @@ impl Layout<'_> {
             if self.language == "css" && crate::format::open_custom_property(left, self.source) {
                 break;
             }
-            let gap = self.gap_start(left)..right.start_byte();
-            if let Some(end) = self.hidden_end(&gap) {
-                if let Some(depth) = depth {
-                    self.indent_after_hidden(end, right, depth);
-                }
-                continue;
+            self.edit_gap(parent.kind(), left, right, depth);
+        }
+    }
+
+    fn edit_gap(&mut self, parent_kind: &str, left: Node, right: Node, depth: Option<usize>) {
+        let gap = left.end_byte()..right.start_byte();
+        if let Some(end) = self.hidden_end(&gap) {
+            if let Some(depth) = depth {
+                self.indent_after_hidden(end, right, depth);
             }
-            let old = &self.source[gap.clone()];
-            if let Some(replacement) = self.replacement(parent.kind(), left, right, old, depth)
-                && old != replacement
-            {
-                self.edits.push((gap, replacement.into_owned()));
-            }
+            return;
+        }
+        let old = &self.source[gap.clone()];
+        if let Some(replacement) = self.replacement(parent_kind, left, right, old, depth)
+            && old != replacement
+        {
+            self.edits.push((gap, replacement.into_owned()));
         }
     }
 
@@ -460,18 +465,6 @@ impl Layout<'_> {
         if old.bytes().all(|b| matches!(b, b' ' | b'\t')) && old != indentation {
             self.edits.push((start..right.start_byte(), indentation));
         }
-    }
-
-    fn gap_start(&self, left: Node) -> usize {
-        let end = left.end_byte();
-        if self.language == "csharp" && matches!(left.kind(), "preproc_if" | "preproc_endif") {
-            let text = &self.source[left.byte_range()];
-            let trailing = &text[text.trim_end_matches(['\r', '\n']).len()..];
-            if let Some((_, rest)) = trailing.split_once('\n') {
-                return end - rest.len();
-            }
-        }
-        end
     }
 
     fn replacement(
@@ -497,18 +490,6 @@ impl Layout<'_> {
             .all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
         {
             return None;
-        }
-        if self.language == "csharp"
-            && matches!(
-                right.kind(),
-                "preproc_if" | "preproc_inactive" | "preproc_endif"
-            )
-        {
-            let (before, indentation) = old.rsplit_once('\n')?;
-            let consumed = usize::from(self.source[..left.end_byte()].ends_with('\n'));
-            let keep = 2 - consumed;
-            return (before.bytes().filter(|&b| b == b'\n').take(keep).count() == keep)
-                .then(|| format!("{}{indentation}", "\n".repeat(keep)).into());
         }
         // Some directive nodes consume their line ending and any subsequent blank lines.
         if self.source[..left.end_byte()].ends_with('\n') {

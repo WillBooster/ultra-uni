@@ -6,7 +6,7 @@ use tree_sitter::{Node, Tree};
 use crate::format::{protected_ranges, trailing_whitespace};
 use crate::tree::walk;
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
     pub rule: &'static str,
@@ -16,7 +16,7 @@ pub struct Diagnostic {
 }
 
 /// 1-based line and column, with columns counted in UTF-16 code units like JavaScript strings.
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
 pub struct Position {
     pub line: u32,
     pub column: u32,
@@ -66,6 +66,36 @@ pub fn lint(
         });
     }
     diagnostics.sort_by_key(|diagnostic| (diagnostic.start.line, diagnostic.start.column));
+    diagnostics
+}
+
+/// `syntax-error` diagnostics for `errors`, each a range of `source` and its message. A range's
+/// line terminator is not part of the diagnostic.
+pub fn syntax_errors(
+    source: &str,
+    errors: impl IntoIterator<Item = (Range<usize>, String)>,
+) -> Vec<Diagnostic> {
+    let lines = LineIndex::new(source);
+    errors
+        .into_iter()
+        .map(|(range, message)| {
+            let content = source[range.clone()].trim_end_matches(['\n', '\r']).len();
+            Diagnostic {
+                rule: "syntax-error",
+                message,
+                start: lines.position(range.start),
+                end: lines.position(range.start + content),
+            }
+        })
+        .collect()
+}
+
+/// Diagnostics of several configurations of one file in position order, each reported once.
+pub fn sorted(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    diagnostics.sort_by(|a, b| {
+        (a.start, a.end, a.rule, &a.message).cmp(&(b.start, b.end, b.rule, &b.message))
+    });
+    diagnostics.dedup();
     diagnostics
 }
 
