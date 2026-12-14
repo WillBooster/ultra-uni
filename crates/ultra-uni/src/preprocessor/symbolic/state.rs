@@ -230,7 +230,8 @@ pub(super) fn collect_input_deps(
     input: &[String],
     local: &Definitions<'_>,
     deps: &mut BTreeSet<String>,
-) {
+) -> bool {
+    let mut has_paste = input.iter().any(|t| t == "##" || t == "%:%:");
     let mut queue: Vec<&str> = input
         .iter()
         .map(String::as_str)
@@ -240,14 +241,18 @@ pub(super) fn collect_input_deps(
         if !deps.insert(name.to_owned()) {
             continue;
         }
-        if let Some(Some(def)) = local.get(name) {
-            for t in &def.replacement {
-                if super::super::lexical::identifier(t) && !deps.contains(t.as_str()) {
-                    queue.push(t.as_str());
-                }
-            }
-        }
+        let Some(Some(def)) = local.get(name) else {
+            continue;
+        };
+        has_paste |= def.replacement.iter().any(|t| t == "##" || t == "%:%:");
+        queue.extend(
+            def.replacement
+                .iter()
+                .map(String::as_str)
+                .filter(|t| super::super::lexical::identifier(t) && !deps.contains(*t)),
+        );
     }
+    has_paste
 }
 
 pub(super) fn is_atomic_tokens(tokens: &[String]) -> bool {

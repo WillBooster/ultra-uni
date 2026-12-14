@@ -351,7 +351,7 @@ impl<'a> Builder<'a> {
             return Ok(Value::invalid());
         }
         let (local, opaque) = build_local(&self.macros, override_macro, &ctx.hiding);
-        collect_input_deps(input, &local, &mut ctx.deps);
+        ctx.uncacheable |= collect_input_deps(input, &local, &mut ctx.deps);
         if has_conditional_in_external_call(&self.macros, input, &local, &opaque) {
             self.fallback = true;
             return Ok(Value::invalid());
