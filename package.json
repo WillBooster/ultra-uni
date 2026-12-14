@@ -24,8 +24,8 @@
     ".": {
       "types": "./dist/index.d.ts",
       "workerd": "./dist/workerd.js",
-      "node": "./dist/node.js",
-      "default": "./dist/index.js"
+      "browser": "./dist/browser.js",
+      "node": "./dist/node.js"
     }
   },
   "publishConfig": {
