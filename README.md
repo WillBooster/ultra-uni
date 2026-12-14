@@ -11,7 +11,7 @@ All-in-one metrics, linter, and formatter for multiple languages, built for WebA
 Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and Next.js or vinext apps, both in server code and in client components. It loads its WebAssembly binary on import, so the functions need no setup call. Two setups need a setting because their server build does not keep the binary where the package reads it at run time:
 
 - Next.js built with webpack (`next build` before Next.js 16, or `next build --webpack`): set `serverExternalPackages: ['ultra-uni']` in `next.config`. Turbopack builds need nothing.
-- vinext served by Node.js (`vinext start` or its standalone `server.js`): set `ssr: { external: ['ultra-uni'] }` in `vite.config`.
+- vinext without the Cloudflare Vite plugin, whose server bundle runs on Node.js (`vinext start`, the standalone `server.js`, or prerendering for `output: 'export'`): set `ssr: { external: ['ultra-uni'] }` in `vite.config`.
 
 In Next.js, every route that imports the package, including through a server-rendered client component, must use the Node.js runtime, not the Edge runtime.
 
