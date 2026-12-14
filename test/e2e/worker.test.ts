@@ -702,6 +702,7 @@ test.each([
   ['sdl-SDL_endian.h', 'c'],
   ['llama-cpp-xxhash.h', 'c'],
   ['glib-gversionmacros.h.in', 'c'],
+  ['sqlite-sqliteInt.h', 'c'],
 ] as const)(
   'analyzes compiler-detection-heavy OSS header %s within the work limit',
   async (fixture, language) => {

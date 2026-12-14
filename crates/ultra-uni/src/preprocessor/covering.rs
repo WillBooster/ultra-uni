@@ -219,6 +219,14 @@ impl<'a> Space<'a> {
         query: Query,
         fixed: &[Option<bool>],
     ) -> Result<Option<(Model, Selection)>, String> {
+        if let Query::Arm(arm) = query
+            && matches!(
+                &self.search.headers[arm].directive,
+                Directive::If(tokens) | Directive::Elif(tokens) if tokens.as_slice() == ["0"]
+            )
+        {
+            return Ok(None);
+        }
         let index = self.owners[query.header()];
         let models: Vec<&Model> = self
             .owners

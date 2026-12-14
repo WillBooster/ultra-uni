@@ -148,5 +148,11 @@
     "repository": "https://github.com/curl/curl",
     "commit": "400fffa90f30c7a2dc762fa33009d24851bd2016",
     "path": "lib/curlx/nonblock.c"
+  },
+  {
+    "file": "sqlite-sqliteInt.h",
+    "repository": "https://github.com/sqlite/sqlite",
+    "commit": "ddce6cc07a7ef0e507f6832c4b9611af4f8ff224",
+    "path": "src/sqliteInt.h"
   }
 ]
