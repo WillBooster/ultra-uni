@@ -68,7 +68,7 @@ import { initSync } from './ultra_uni.js';
 
 initSync({ module: readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'ultra_uni_bg.wasm')) });
 `,
-  // Browsers refuse to compile a module over 8 MB synchronously on the main thread, and Next.js
+  // Chromium refuses to compile a module over 8 MB synchronously on the main thread, and Next.js
   // and Vite emit the binary as an asset when they see `new URL(<literal>, import.meta.url)`.
   'browser.js': `import init from './ultra_uni.js';
 
