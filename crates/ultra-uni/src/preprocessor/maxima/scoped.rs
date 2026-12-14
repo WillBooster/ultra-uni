@@ -1,8 +1,7 @@
 // Ported from code-gauge (https://github.com/WillBooster/code-gauge) at e8e30d1
 // (native/src/preprocessor/scoped.rs), licensed under Apache-2.0. Modified: the tables maximize
-// ultra-uni's cyclomatic and cognitive complexity, require the function count to stay at the
-// baseline as code-gauge requires its statement count to, and take the deepest nesting of any
-// measured configuration.
+// ultra-uni's function count and cyclomatic and cognitive complexity, which each sum the
+// contributions of the scopes, and take the deepest nesting of any measured configuration.
 
 mod choices;
 mod layout;
@@ -138,11 +137,13 @@ fn score_tables(
     base: Scores,
     measure: &mut impl FnMut(&Selection) -> Result<Scores, String>,
 ) -> Result<Option<Scores>, String> {
+    let mut functions = Objective::new(base.functions);
     let mut cyclomatic = Objective::new(base.cyclomatic);
     let mut cognitive = Objective::new(base.cognitive);
     let mut nesting = base.nesting;
     for Table { scope, paths } in tables {
         let pinned = plan.pin_others(scope);
+        let mut fc = Vec::new();
         let mut cc = Vec::new();
         let mut cog = Vec::new();
         for constraint in paths {
@@ -166,16 +167,18 @@ fn score_tables(
                 return Ok(None);
             };
             let score = measure(&view)?;
-            if score.functions != base.functions {
-                return Ok(None);
-            }
             nesting = nesting.max(score.nesting);
+            fc.push((constraint.clone(), score.functions));
             cc.push((constraint.clone(), score.cyclomatic));
             cog.push((constraint, score.cognitive));
         }
+        functions.add(fc);
         cyclomatic.add(cc);
         cognitive.add(cog);
     }
+    let Some(functions) = functions.maximum(env) else {
+        return Ok(None);
+    };
     let Some(cyclomatic) = cyclomatic.maximum(env) else {
         return Ok(None);
     };
@@ -183,10 +186,10 @@ fn score_tables(
         return Ok(None);
     };
     Ok(Some(Scores {
+        functions,
         cyclomatic,
         cognitive,
         nesting,
-        ..base
     }))
 }
 
