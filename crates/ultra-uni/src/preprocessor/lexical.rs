@@ -10,8 +10,17 @@ use tree_sitter::Node;
 
 use crate::tree::walk;
 
-/// A directive's range from its `#` through its line terminator, its name, and its argument.
-pub type DirectiveLine = (Range<usize>, String, String);
+/// A directive found by the lexer, which alone decides where its lines start and end.
+pub struct DirectiveLine {
+    /// From the `#` through the line terminator.
+    pub range: Range<usize>,
+    /// The start of the physical line that holds the `#`, before any indentation.
+    pub line_start: usize,
+    pub name: String,
+    pub argument: String,
+}
+
+const CSHARP_LINE_TERMINATORS: [char; 5] = ['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'];
 
 const UNIVERSAL: &str =
     r"\\(?:u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|u\{[0-9a-fA-F]+\}|N\{[A-Za-z0-9\x20-]+\})";
@@ -172,8 +181,10 @@ impl<'a> Source<'a> {
             let text = self.spliced.as_ref().map_or(self.code, |s| &s.joined);
             let mut headers = Tokens::directives(text);
             if let Some(s) = &self.spliced {
-                for (range, _, _) in &mut headers {
-                    *range = s.physical_offset(range.start)..s.physical_offset(range.end);
+                for header in &mut headers {
+                    header.range =
+                        s.physical_offset(header.range.start)..s.physical_offset(header.range.end);
+                    header.line_start = s.physical_offset(header.line_start);
                 }
             }
             headers
@@ -212,8 +223,8 @@ impl<'a> Source<'a> {
     /// The code with every directive blanked, keeping offsets and line breaks.
     pub fn declaration_layout(&self) -> String {
         let mut bytes = self.code.as_bytes().to_vec();
-        for (range, _, _) in self.directives() {
-            for b in &mut bytes[range.clone()] {
+        for directive in self.directives() {
+            for b in &mut bytes[directive.range.clone()] {
                 if !matches!(*b, b'\n' | b'\r') {
                     *b = b' ';
                 }
@@ -226,28 +237,40 @@ impl<'a> Source<'a> {
 fn csharp_directives(code: &str) -> Vec<DirectiveLine> {
     let mut lines = Vec::new();
     let mut offset = 0;
-    for line in code.split_inclusive(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']) {
-        let end = offset + line.len();
+    while offset < code.len() {
+        let rest = &code[offset..];
+        let content = rest.find(CSHARP_LINE_TERMINATORS).unwrap_or(rest.len());
+        let terminator = if rest[content..].starts_with("\r\n") {
+            2
+        } else {
+            rest[content..].chars().next().map_or(0, char::len_utf8)
+        };
+        let end = offset + content + terminator;
+        let line = &code[offset..end];
         let trimmed = line.trim_start_matches('\u{feff}').trim_start();
         if let Some(tail) = trimmed.strip_prefix('#') {
-            let (word, arg) = Tokens::directive_parts(
-                tail.trim_end_matches(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']),
-            );
-            lines.push((end - trimmed.len()..end, word, arg));
+            let (name, argument) =
+                Tokens::directive_parts(tail.trim_end_matches(CSHARP_LINE_TERMINATORS));
+            lines.push(DirectiveLine {
+                range: end - trimmed.len()..end,
+                line_start: offset,
+                name,
+                argument,
+            });
         }
         offset = end;
     }
     let conditional = |word: &str| matches!(word, "if" | "elif" | "else" | "endif");
     // Without a conditional there is no configuration to analyze, so the literal filter's
     // parse is skipped.
-    if !lines.iter().any(|(_, word, _)| conditional(word)) {
+    if !lines.iter().any(|line| conditional(&line.name)) {
         return Vec::new();
     }
     // Expose both arms to the C# lexer. Changing a marker inside a literal preserves its delimiters.
     let mut visible = code.as_bytes().to_vec();
-    for (span, word, _) in &lines {
-        if conditional(word) {
-            visible[span.start] = b'_';
+    for line in &lines {
+        if conditional(&line.name) {
+            visible[line.range.start] = b'_';
         }
     }
     let visible = String::from_utf8(visible).unwrap();
@@ -255,7 +278,7 @@ fn csharp_directives(code: &str) -> Vec<DirectiveLine> {
         return lines;
     };
     let root = tree.root_node();
-    lines.retain(|(span, _, _)| !inside_literal(root, span.start));
+    lines.retain(|line| !inside_literal(root, line.range.start));
     lines
 }
 
@@ -306,15 +329,23 @@ impl<'a> Tokens<'a> {
     fn directives(code: &str) -> Vec<DirectiveLine> {
         let mut result = Vec::new();
         let mut tokens = Tokens::file(code);
-        let mut line_start = true;
+        let mut at_line_start = true;
+        let mut line_start = 0;
         while let Some((start, token)) = tokens.next() {
-            if line_start && (token == "#" || token == "%:") {
-                result.push(tokens.header(start));
-                line_start = true;
-            } else if token.contains('\n') && is_trivia(token) {
-                line_start = true;
+            if at_line_start && (token == "#" || token == "%:") {
+                let (range, name, argument) = tokens.header(start);
+                result.push(DirectiveLine {
+                    range,
+                    line_start,
+                    name,
+                    argument,
+                });
+                line_start = tokens.offset;
+            } else if let Some(newline) = token.rfind('\n').filter(|_| is_trivia(token)) {
+                at_line_start = true;
+                line_start = start + newline + 1;
             } else if !is_trivia(token) {
-                line_start = false;
+                at_line_start = false;
             }
         }
         result
@@ -325,7 +356,7 @@ impl<'a> Tokens<'a> {
         (word, argument)
     }
 
-    fn header(&mut self, start: usize) -> DirectiveLine {
+    fn header(&mut self, start: usize) -> (Range<usize>, String, String) {
         let mut parts = String::new();
         for (_, part) in self.by_ref() {
             if part == "\n" {

@@ -200,15 +200,21 @@ fn format_configurations(
         let (_, tree) = parse(language, view.code())?;
         let tree = tree.ok_or_else(|| JsError::new(PARSE_FAILED))?;
         let hidden = directives.hidden(selection);
-        let reparse = |text: &str| reparse_selection(language, directives, selection, text);
+        let reparse = |text: &str| match read_matching(language, directives, text)? {
+            Some(other) => project_selection(language, &other, selection, text),
+            None => Ok(None),
+        };
         let formatted = format_code(language, source, Some(tree.clone()), &hidden, reparse)?;
         results.push((formatted, hidden));
         trees.push(tree);
     }
     let combined = whitespace::agree(source, &results);
     if combined != source {
+        let Some(other) = read_matching(language, directives, &combined)? else {
+            return Ok(source.to_owned());
+        };
         for (selection, tree) in selections.iter().zip(&trees) {
-            match reparse_selection(language, directives, selection, &combined)? {
+            match project_selection(language, &other, selection, &combined)? {
                 Some((candidate, _)) if tree::same_structure(tree, &candidate) => {}
                 _ => return Ok(source.to_owned()),
             }
@@ -217,14 +223,13 @@ fn format_configurations(
     Ok(keep_crlf(true, source, combined))
 }
 
-/// Parses `text`, a reformatted copy of the file of `directives`, in the configuration that
-/// `selection` describes, or returns `None` if its directives differ.
-fn reparse_selection(
-    language: &str,
+/// The directives of `text`, a reformatted copy of the file of `directives`, or `None` if they
+/// differ from `directives`.
+fn read_matching<'a>(
+    language: &'a str,
     directives: &preprocessor::Directives,
-    selection: &preprocessor::Selection,
-    text: &str,
-) -> Result<Option<Reparsed>, JsError> {
+    text: &'a str,
+) -> Result<Option<preprocessor::Directives<'a>>, JsError> {
     let (_, written) = parse(language, text)?;
     let Some(written) = written else {
         return Ok(None);
@@ -234,9 +239,16 @@ fn reparse_selection(
     else {
         return Ok(None);
     };
-    if !directives.matches(&other) {
-        return Ok(None);
-    }
+    Ok(directives.matches(&other).then_some(other))
+}
+
+/// Parses `text`, whose directives are `other`, in the configuration that `selection` describes.
+fn project_selection(
+    language: &str,
+    other: &preprocessor::Directives,
+    selection: &preprocessor::Selection,
+    text: &str,
+) -> Result<Option<Reparsed>, JsError> {
     let Ok(view) = view(text, other.excluded(selection)) else {
         return Ok(None);
     };
@@ -256,19 +268,6 @@ fn keep_crlf(applies: bool, source: &str, formatted: String) -> String {
         return formatted.replace("\r\n", "\n").replace('\n', "\r\n");
     }
     formatted
-}
-
-fn line_end(source: &str, content_end: usize) -> usize {
-    let rest = &source[content_end..];
-    let terminator = if rest.starts_with("\r\n") {
-        2
-    } else {
-        rest.chars()
-            .next()
-            .filter(|c| matches!(c, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'))
-            .map_or(0, char::len_utf8)
-    };
-    content_end + terminator
 }
 
 /// Cleans whitespace, then applies layout edits that keep the tree that `reparse` gives.

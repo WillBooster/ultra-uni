@@ -125,7 +125,7 @@ impl Structure {
         let mut ranges: Vec<Range<usize>> = source
             .directives()
             .iter()
-            .map(|(range, _, _)| range.clone())
+            .map(|directive| directive.range.clone())
             .collect();
         let mut choices = Vec::new();
         let mut active = true;
