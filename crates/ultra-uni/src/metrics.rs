@@ -78,29 +78,23 @@ pub struct Increment {
     pub cognitive: u64,
 }
 
-/// A part of a sequence of one logical operator that one operator token touches.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum SequencePart {
-    /// Where an operator token or an operand starts, with the operator's kind. An operand that
-    /// only some configurations show moves where a sequence starts and which operators it has,
-    /// but the configurations of one written sequence share some part.
-    Written { kind: u16, start: usize },
-    /// An expression of the operator, which joins the tokens of one sequence in one tree.
-    Expression(usize),
-}
+/// Where a logical operator token or one of its operands starts, with the operator's kind. An
+/// operand that only some configurations show changes a sequence's other parts, and in a binary
+/// tree an operand that is an expression of the same operator starts where its first operand does.
+pub type SequencePart = (u16, usize);
 
 pub struct Scan {
     pub increments: Vec<Increment>,
     /// The sequences of one logical operator, each scoring one cognitive point.
     pub sequences: u64,
-    /// The parts of each logical operator token, collected only by `scan`.
+    /// The parts that each logical operator token touches, when `scan` was asked to join sequences.
     pub operators: Vec<Vec<SequencePart>>,
     pub max_nesting_depth: u32,
 }
 
 /// The complexity of `tree`, parsed from `source`.
 pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
-    let scan = scan_with(source, tree, profile, &|_| 0, false);
+    let scan = scan(source, tree, profile, &|_| 0, false);
     let mut complexity = Complexity {
         function_count: 0,
         // The file itself is one path even without any function.
@@ -132,19 +126,10 @@ pub fn scan(
     tree: &Tree,
     profile: &Profile,
     arm_depth: &dyn Fn(usize) -> u32,
-) -> Scan {
-    scan_with(source, tree, profile, arm_depth, true)
-}
-
-fn scan_with(
-    source: &str,
-    tree: &Tree,
-    profile: &Profile,
-    arm_depth: &dyn Fn(usize) -> u32,
-    collects_operators: bool,
+    joins_sequences: bool,
 ) -> Scan {
     let mut counter = ComplexityCounter::new(source, profile);
-    counter.operators = collects_operators.then(Vec::new);
+    counter.operators = joins_sequences.then(Vec::new);
     // `nestings[depth]` holds the syntactic nesting that the node last visited at `depth` gives
     // its children.
     let mut nestings: Vec<Nesting> = Vec::new();
@@ -384,7 +369,7 @@ impl ComplexityCounter<'_> {
                 self.sequences += 1;
             }
             if let Some(operators) = self.operators.as_mut() {
-                operators.push(Self::operator_parts(node));
+                operators.push(operator_parts(node));
             }
         } else if !node.is_named() {
             self.visit_token(node);
@@ -557,38 +542,14 @@ impl<'a> ComplexityCounter<'a> {
             == Some(operator);
         in_operand || earlier_in_chain
     }
+}
 
-    /// The parts that `token` touches: itself, the expression holding it, and each other operand
-    /// of that expression, as the expression when its operator is `token`'s too. In the binary
-    /// trees of the languages with conditional directives, these join the tokens of one sequence.
-    fn operator_parts(token: Node) -> Vec<SequencePart> {
-        let written = |node: Node| SequencePart::Written {
-            kind: token.kind_id(),
-            start: node.start_byte(),
-        };
-        let mut parts = vec![written(token)];
-        let Some(expression) = token.parent() else {
-            return parts;
-        };
-        parts.push(SequencePart::Expression(expression.id()));
-        let mut cursor = expression.walk();
-        for operand in expression.children(&mut cursor) {
-            if operand == token || !operand.is_named() || operand.is_extra() {
-                continue;
-            }
-            // The `operator` field avoids `logical_operator`, whose `Node::parent` walks from the
-            // root, so a long chain stays linear.
-            let holds = operand
-                .child_by_field_name("operator")
-                .is_some_and(|child| child.kind_id() == token.kind_id());
-            parts.push(if holds {
-                SequencePart::Expression(operand.id())
-            } else {
-                written(operand)
-            });
-        }
-        parts
-    }
+fn operator_parts(token: Node) -> Vec<SequencePart> {
+    let operands = [prev_code_sibling(token), next_code_sibling(token)];
+    std::iter::once(token)
+        .chain(operands.into_iter().flatten())
+        .map(|node| (token.kind_id(), node.start_byte()))
+        .collect()
 }
 
 pub fn is_function_definition(node: Node, profile: &Profile) -> bool {
