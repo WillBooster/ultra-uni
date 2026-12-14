@@ -38,6 +38,10 @@ impl SymbolicComponent {
         }))
     }
 
+    pub(super) fn is_unconstrained(&self) -> bool {
+        self.feasible.is_empty()
+    }
+
     pub(super) fn baseline(
         &self,
         budget: &Cell<usize>,

@@ -37,15 +37,7 @@ impl<'a> Directives<'a> {
     fn cover(&'a self, searched: &[bool]) -> Result<Coverage<'a>, String> {
         let count = self.headers.len();
         let mut space = Space::new(self)?;
-        let baseline_models: Vec<&Model> = space
-            .owners
-            .iter()
-            .map(|&owner| &space.baselines[owner])
-            .collect();
-        let base = space
-            .search
-            .project_with(&baseline_models, &space.owners)?
-            .ok_or(NO_FEASIBLE_ERROR)?;
+        let base = space.base_selection()?;
         let mut covered = base.regions.clone();
         let mut selections = vec![base];
         let mut chosen: BTreeMap<usize, Vec<(Model, Selection)>> = BTreeMap::new();
@@ -166,13 +158,20 @@ impl<'a> Space<'a> {
         let mut symbolic = Vec::with_capacity(component_count);
         for component in 0..component_count {
             let sym = SymbolicComponent::build(directives, &owners, component)?;
-            let model = component_baseline(
-                sym.as_ref(),
-                &mut search,
-                &owners,
-                component,
-                &directives.budget,
-            )?;
+            let model = if sym
+                .as_ref()
+                .is_some_and(SymbolicComponent::is_unconstrained)
+            {
+                empty_model()
+            } else {
+                component_baseline(
+                    sym.as_ref(),
+                    &mut search,
+                    &owners,
+                    component,
+                    &directives.budget,
+                )?
+            };
             baselines.push(model);
             symbolic.push(sym);
         }
@@ -183,6 +182,32 @@ impl<'a> Space<'a> {
             baselines,
             symbolic,
         })
+    }
+
+    fn base_selection(&mut self) -> Result<Selection, String> {
+        let models: Vec<&Model> = self.owners.iter().map(|&o| &self.baselines[o]).collect();
+        if let Some(base) = self.search.project_with(&models, &self.owners)? {
+            return Ok(base);
+        }
+        let budget = self.search.budget;
+        for (component, sym) in self.symbolic.iter().enumerate() {
+            if sym
+                .as_ref()
+                .is_some_and(SymbolicComponent::is_unconstrained)
+            {
+                self.baselines[component] = component_baseline(
+                    sym.as_ref(),
+                    &mut self.search,
+                    &self.owners,
+                    component,
+                    budget,
+                )?;
+            }
+        }
+        let models: Vec<&Model> = self.owners.iter().map(|&o| &self.baselines[o]).collect();
+        self.search
+            .project_with(&models, &self.owners)?
+            .ok_or_else(|| NO_FEASIBLE_ERROR.into())
     }
 
     /// Whether some feasible configuration reaches each group without activating any of its
@@ -254,6 +279,13 @@ impl<'a> Space<'a> {
         }
         pinned.configuration(&mut self.search, &self.groups)
     }
+}
+
+fn empty_model() -> Model {
+    let Solution::Sat(empty) = smtlite::Solver::new().check() else {
+        unreachable!()
+    };
+    empty
 }
 
 fn component_baseline(
