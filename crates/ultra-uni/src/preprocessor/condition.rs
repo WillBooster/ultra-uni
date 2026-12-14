@@ -35,7 +35,7 @@ pub(super) struct Environment {
     pub(super) csharp: bool,
     cpp: bool,
     parser: Parser,
-    expressions: BTreeMap<String, Expression>,
+    expressions: BTreeMap<String, (Expression, usize)>,
 }
 
 impl Environment {
@@ -87,13 +87,16 @@ impl Environment {
         self.side.len()
     }
 
-    pub(super) fn parse_expression(&mut self, text: &str) -> Result<Expression, String> {
-        if let Some(expr) = self.expressions.get(text) {
-            return Ok(expr.clone());
+    pub(super) fn parse_expression_with_depth(
+        &mut self,
+        text: &str,
+    ) -> Result<(Expression, usize), String> {
+        if let Some(entry) = self.expressions.get(text) {
+            return Ok(entry.clone());
         }
-        let expr = expression(&mut self.parser, text)?;
-        self.expressions.insert(text.to_owned(), expr.clone());
-        Ok(expr)
+        let entry = expression(&mut self.parser, text)?;
+        self.expressions.insert(text.to_owned(), entry.clone());
+        Ok(entry)
     }
 
     pub(super) fn identifier(
@@ -204,11 +207,11 @@ impl Environment {
 
 /// The deepest condition that `Expression::read`, `Expression::value`, and the solver follow on the
 /// call stack; deeper ones would exhaust the Wasm stack, so they are an error.
-const MAX_EXPRESSION_DEPTH: usize = 1000;
+pub(super) const MAX_EXPRESSION_DEPTH: usize = 1000;
 
-fn expression(parser: &mut Parser, text: &str) -> Result<Expression, String> {
+fn expression(parser: &mut Parser, text: &str) -> Result<(Expression, usize), String> {
     let code = format!("#if {text}\n#endif\n");
-    let tree = parse(parser, &code)?;
+    let (tree, tree_depth) = parse(parser, &code)?;
     let condition = tree
         .root_node()
         .named_child(0)
@@ -217,10 +220,10 @@ fn expression(parser: &mut Parser, text: &str) -> Result<Expression, String> {
         .filter(|_| !tree.root_node().has_error())
         .and_then(|n| Expression::read(n, &code))
     {
-        return Ok(result);
+        return Ok((result, tree_depth));
     }
     let code = format!("int f(void) {{ return {text}; }}");
-    let tree = parse(parser, &code)?;
+    let (tree, tree_depth) = parse(parser, &code)?;
     let result = tree
         .root_node()
         .named_child(0)
@@ -230,19 +233,21 @@ fn expression(parser: &mut Parser, text: &str) -> Result<Expression, String> {
     result
         .filter(|_| !tree.root_node().has_error())
         .and_then(|node| Expression::read(node, &code))
+        .map(|expr| (expr, tree_depth))
         .ok_or_else(|| format!("unsupported preprocessor expression: {text}"))
 }
 
-fn parse(parser: &mut Parser, code: &str) -> Result<Tree, String> {
+fn parse(parser: &mut Parser, code: &str) -> Result<(Tree, usize), String> {
     let tree = parser
         .parse(code.as_bytes())
         .ok_or("conditional expression parse failed")?;
-    if depth(tree.root_node()) > MAX_EXPRESSION_DEPTH {
+    let tree_depth = depth(tree.root_node());
+    if tree_depth > MAX_EXPRESSION_DEPTH {
         return Err(format!(
             "A preprocessor condition nests deeper than {MAX_EXPRESSION_DEPTH} levels"
         ));
     }
-    Ok(tree)
+    Ok((tree, tree_depth))
 }
 
 fn depth(root: Node<'_>) -> usize {
@@ -329,11 +334,7 @@ impl Environment {
         if let Some(result) = evaluated.get(&text) {
             return Ok(Some(*result));
         }
-        if !self.expressions.contains_key(&text) {
-            self.expressions
-                .insert(text.clone(), expression(&mut self.parser, &text)?);
-        }
-        let expr = self.expressions[&text].clone();
+        let (expr, _) = self.parse_expression_with_depth(&text)?;
         let symbolic = expr.value(self, None)?;
         let concrete = expr.value(self, Some(model))?;
         let valid_condition = symbolic.expanded.and(&symbolic.valid);

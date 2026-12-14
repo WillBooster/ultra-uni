@@ -1,6 +1,6 @@
-use super::super::macros::Definition;
+use super::super::macros::{Definition, Definitions};
 use smtlite::Bv;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const MAX_MACRO_CASES: usize = 32;
 
@@ -144,4 +144,40 @@ fn merge_case<'a>(
         excluded_parents: Vec::new(),
         binding,
     });
+}
+
+pub(super) fn is_external_call_start(
+    input: &[String],
+    i: usize,
+    local: &Definitions<'_>,
+    opaque: &BTreeSet<&str>,
+) -> bool {
+    let name = input[i].as_str();
+    i + 1 < input.len()
+        && input[i + 1] == "("
+        && !local.contains_key(name)
+        && !opaque.contains(name)
+        && name != "defined"
+        && !matches!(
+            name,
+            "__has_include" | "__has_include_next" | "__has_c_attribute" | "__has_cpp_attribute"
+        )
+        && super::super::lexical::identifier(name)
+}
+
+pub(super) fn balanced_paren_end(tokens: &[String], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (i, token) in tokens.iter().enumerate().skip(open) {
+        match token.as_str() {
+            "(" => depth += 1,
+            ")" => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }

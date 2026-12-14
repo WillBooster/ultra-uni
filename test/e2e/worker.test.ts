@@ -1380,6 +1380,29 @@ test('handles deeply nested code without breaking later calls', async () => {
   expect(body).toEqual({ result: { lines: { total: 1, code: 1, comment: 0, blank: 0 } } });
 });
 
+test('handles deeply chained and exponential conditional macros without crashing or stalling', async () => {
+  const terms = Array.from({ length: 900 }, () => '1').join('+');
+  const deepLines = ['#ifdef C0', `#define M0 (${terms})`, '#endif'];
+  for (let i = 1; i < 10; i += 1) {
+    deepLines.push(`#ifdef C${i}`, `#define M${i} (M${i - 1}+${terms})`, '#endif');
+  }
+  deepLines.push('#if M9 > 0', 'int f() { return 1; }', '#endif');
+  expect(await call('measure', 'c', `${deepLines.join('\n')}\n`)).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 1 } },
+  });
+
+  const dagLines = ['#ifdef C0', '#define M0 1', '#endif'];
+  for (let i = 1; i <= 25; i += 1) {
+    dagLines.push(`#ifdef C${i}`, `#define M${i} (M${i - 1}+M${i - 1})`, '#endif');
+  }
+  dagLines.push('#if M25 > 0', 'int f() { return 1; }', '#endif');
+  expect(await call('measure', 'c', `${dagLines.join('\n')}\n`)).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 1 } },
+  });
+});
+
 test('rejects an unsupported language', async () => {
   expect(await call('measure', 'cobol', '')).toEqual({
     status: 400,

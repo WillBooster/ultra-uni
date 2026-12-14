@@ -1,15 +1,20 @@
-use super::super::condition::{Environment, Resolver, Value};
+use super::super::condition::{Environment, MAX_EXPRESSION_DEPTH, Resolver, Value};
 use super::super::dependencies::defined_operand;
 use super::super::location::{self, Site};
 use super::super::macros::{Definition, Definitions};
 use super::super::spelling::Part;
 use super::super::{Directive, Directives, Header, tokens};
-use super::state::{MAX_MACRO_CASES, MacroBinding, MacroCase, MacroState, SymArm};
+use super::state::{
+    MAX_MACRO_CASES, MacroBinding, MacroCase, MacroState, SymArm, balanced_paren_end,
+    is_external_call_start,
+};
 use smtlite::{Bv, Solution};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_SYMBOLIC_DEPTH: usize = 64;
+const MAX_SYMBOLIC_EVALS: usize = 2_048;
+const SYMBOLIC_EVAL_COST: usize = 1_024;
 
 pub(super) struct BuiltComponent {
     pub(super) feasible: Vec<Bv>,
@@ -59,15 +64,17 @@ pub(super) fn build_component(
 
 struct CachedValue<'a> {
     value: Value,
-    deps: Vec<(&'a str, u64)>,
+    deps: BTreeMap<&'a str, u64>,
     required_scope: Vec<Bv>,
 }
 
 struct EvalContext<'a> {
     header: &'a Header,
     hiding: BTreeSet<&'a str>,
-    deps: Vec<(&'a str, u64)>,
+    deps: BTreeMap<&'a str, u64>,
     depth: usize,
+    expr_depth: usize,
+    eval_steps: usize,
 }
 
 struct Builder<'a> {
@@ -242,8 +249,10 @@ impl<'a> Builder<'a> {
         let mut ctx = EvalContext {
             header,
             hiding: BTreeSet::new(),
-            deps: Vec::new(),
+            deps: BTreeMap::new(),
             depth: 0,
+            expr_depth: 0,
+            eval_steps: 0,
         };
         let val = self.eval_tokens(expr, None, &mut ctx, env)?;
         self.eval_scope.clear();
@@ -295,14 +304,18 @@ impl<'a> Builder<'a> {
         self.stack[..len].iter().map(|a| a.active.clone()).collect()
     }
 
-    fn quick_unsat(&self, env: &Environment, cond: &Bv) -> Result<bool, String> {
-        let cost = 100usize.saturating_mul(super::super::SOLVER_DECISION_COST);
+    fn charge_budget(&self, cost: usize) -> Result<(), String> {
         let remaining = self
             .budget
             .get()
             .checked_sub(cost)
             .ok_or(super::super::WORK_LIMIT_ERROR)?;
         self.budget.set(remaining);
+        Ok(())
+    }
+
+    fn quick_unsat(&self, env: &Environment, cond: &Bv) -> Result<bool, String> {
+        self.charge_budget(100usize.saturating_mul(super::super::SOLVER_DECISION_COST))?;
         Ok(matches!(
             env.solver
                 .check_all_with_budget(std::slice::from_ref(cond), 100),
@@ -317,7 +330,9 @@ impl<'a> Builder<'a> {
         ctx: &mut EvalContext<'a>,
         env: &mut Environment,
     ) -> Result<Value, String> {
-        if self.fallback || ctx.depth > MAX_SYMBOLIC_DEPTH {
+        self.charge_budget(SYMBOLIC_EVAL_COST)?;
+        ctx.eval_steps += 1;
+        if self.fallback || ctx.depth > MAX_SYMBOLIC_DEPTH || ctx.eval_steps > MAX_SYMBOLIC_EVALS {
             self.fallback = true;
             return Ok(Value::invalid());
         }
@@ -335,17 +350,23 @@ impl<'a> Builder<'a> {
             return Ok(Value::invalid());
         }
         let text = cleaned.join(" ");
-        let Ok(expr) = env.parse_expression(&text) else {
+        let Ok((expr, expr_depth)) = env.parse_expression_with_depth(&text) else {
             self.fallback = true;
             return Ok(Value::invalid());
         };
+        if ctx.expr_depth + expr_depth > MAX_EXPRESSION_DEPTH {
+            self.fallback = true;
+            return Ok(Value::invalid());
+        }
         ctx.depth += 1;
+        ctx.expr_depth += expr_depth;
         let mut resolver = SymbolicResolver {
             builder: self,
             placeholders: &placeholders,
             ctx,
         };
         let result = expr.eval_with(env, None, &mut resolver);
+        ctx.expr_depth -= expr_depth;
         ctx.depth -= 1;
         result
     }
@@ -504,7 +525,7 @@ impl<'a> Builder<'a> {
             let state = &self.macros[name];
             (state.version, state.cases.clone())
         };
-        ctx.deps.push((name, version));
+        ctx.deps.insert(name, version);
         let mut acc: Option<Value> = None;
         for case in cases.iter().rev() {
             if self.case_dead_in_scope(case) {
@@ -564,29 +585,32 @@ impl<'a> Builder<'a> {
         let Some((&key, state)) = self.macros.get_key_value(name) else {
             return env.identifier(name, None);
         };
-        ctx.deps.push((key, state.version));
+        ctx.deps.insert(key, state.version);
         if ctx.hiding.contains(key) {
             return Ok(Value::new(Bv::val(0, 64), false));
         }
         if let Some(cached) = self.cached_symbol(key, &ctx.hiding) {
-            ctx.deps.extend_from_slice(&cached.deps);
+            ctx.deps.extend(&cached.deps);
             return Ok(cached.value);
         }
         let cases = state.cases.clone();
         let mut sub_ctx = EvalContext {
             header: ctx.header,
             hiding: ctx.hiding.clone(),
-            deps: Vec::new(),
+            deps: BTreeMap::new(),
             depth: ctx.depth,
+            expr_depth: ctx.expr_depth,
+            eval_steps: ctx.eval_steps,
         };
         let result = self.eval_macro_cases(key, &cases, &mut sub_ctx, env)?;
+        ctx.eval_steps = sub_ctx.eval_steps;
         if self.fallback {
             return Ok(Value::invalid());
         }
-        ctx.deps.extend_from_slice(&sub_ctx.deps);
-        if ctx.hiding.is_empty() {
+        ctx.deps.extend(&sub_ctx.deps);
+        if sub_ctx.deps.keys().all(|dep| !ctx.hiding.contains(dep)) {
             let mut cache_deps = sub_ctx.deps;
-            cache_deps.push((key, self.macros[key].version));
+            cache_deps.insert(key, self.macros[key].version);
             self.value_cache.insert(
                 key,
                 CachedValue {
@@ -650,11 +674,8 @@ impl<'a> Builder<'a> {
     }
 
     fn cached_symbol(&self, key: &'a str, hiding: &BTreeSet<&'a str>) -> Option<CachedValue<'a>> {
-        if !hiding.is_empty() {
-            return None;
-        }
         let cached = self.value_cache.get(key)?;
-        if !self.deps_valid(&cached.deps) {
+        if !self.deps_valid(&cached.deps) || cached.deps.keys().any(|dep| hiding.contains(dep)) {
             return None;
         }
         let scope_ok = cached
@@ -671,13 +692,13 @@ impl<'a> Builder<'a> {
     fn eval_defined(
         &self,
         name: &str,
-        deps: &mut Vec<(&'a str, u64)>,
+        deps: &mut BTreeMap<&'a str, u64>,
         env: &mut Environment,
     ) -> Bv {
         let Some((&key, state)) = self.macros.get_key_value(name) else {
             return env.symbol(&format!("defined {name}"), 1, None);
         };
-        deps.push((key, state.version));
+        deps.insert(key, state.version);
         let mut defined = Bv::val(0, 1);
         for case in &state.cases {
             if self.case_dead_in_scope(case) {
@@ -696,9 +717,9 @@ impl<'a> Builder<'a> {
         defined
     }
 
-    fn deps_valid(&self, deps: &[(&'a str, u64)]) -> bool {
+    fn deps_valid(&self, deps: &BTreeMap<&'a str, u64>) -> bool {
         deps.iter()
-            .all(|&(name, version)| self.macros.get(name).map_or(0, |s| s.version) == version)
+            .all(|(&name, &version)| self.macros.get(name).map_or(0, |s| s.version) == version)
     }
 }
 
@@ -719,40 +740,4 @@ impl Resolver for SymbolicResolver<'_, '_> {
     fn defined(&mut self, env: &mut Environment, key: &str) -> Result<Bv, String> {
         Ok(self.builder.eval_defined(key, &mut self.ctx.deps, env))
     }
-}
-
-fn is_external_call_start(
-    input: &[String],
-    i: usize,
-    local: &Definitions<'_>,
-    opaque: &BTreeSet<&str>,
-) -> bool {
-    let name = input[i].as_str();
-    i + 1 < input.len()
-        && input[i + 1] == "("
-        && !local.contains_key(name)
-        && !opaque.contains(name)
-        && name != "defined"
-        && !matches!(
-            name,
-            "__has_include" | "__has_include_next" | "__has_c_attribute" | "__has_cpp_attribute"
-        )
-        && super::super::lexical::identifier(name)
-}
-
-fn balanced_paren_end(tokens: &[String], open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (i, token) in tokens.iter().enumerate().skip(open) {
-        match token.as_str() {
-            "(" => depth += 1,
-            ")" => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(i);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
