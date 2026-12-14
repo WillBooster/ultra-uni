@@ -706,6 +706,20 @@ test('scores one sequence for a logical chain whose first operand is in an #if a
   });
 }, 120_000);
 
+test('scores one sequence for a logical chain whose operators are in separate #ifdef arms', async () => {
+  // At lines 2624-2631, `ssl_ver` is followed by two `&&` operands, each in its own #ifdef arm.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-openssl.c'), 'utf8');
+  const written = await complexities('c', source);
+  const withSharedOperator = await complexities(
+    'c',
+    source.replace('  if(ssl_ver\n#ifdef SSL3_RT_HEADER', '  if(ssl_ver && (1)\n#ifdef SSL3_RT_HEADER')
+  );
+  expect(withSharedOperator).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity + 1,
+    cognitiveComplexity: written.cognitiveComplexity,
+  });
+}, 120_000);
+
 test('nests an #if between an if branch and its else at the level of the if', async () => {
   // At lines 140-145, `#if defined(HAVE_GSSAPI) || defined(USE_WINDOWS_SSPI)` wraps the `else` of an `if`.
   const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-vauth.c'), 'utf8');

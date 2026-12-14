@@ -8,7 +8,7 @@ use std::ops::Range;
 use tree_sitter::{Node, Tree};
 
 use crate::language::Profile;
-use crate::metrics::{self, Complexity, Increment, Nesting, Origin};
+use crate::metrics::{self, Complexity, Increment, Nesting, Origin, SequencePart};
 use crate::preprocessor::{Conditional, Directives, Selection};
 
 /// One configuration of the file, parsed. Each view is dropped before the next is parsed, so a
@@ -89,8 +89,8 @@ struct Merged {
     increments: BTreeMap<Origin, Increment>,
     /// Functions, joined wherever two share a name position or an end.
     functions: Joined<(bool, u16, u32, usize)>,
-    /// Sequences of one logical operator, joined wherever two share an operator.
-    sequences: Joined<usize>,
+    /// Sequences of one logical operator, joined wherever two share a part.
+    sequences: Joined<SequencePart>,
     max_nesting_depth: u32,
 }
 
@@ -121,7 +121,7 @@ impl Merged {
         kept.cognitive = kept.cognitive.max(increment.cognitive);
     }
 
-    fn sequences(&mut self, sequences: Vec<Vec<usize>>) {
+    fn sequences(&mut self, sequences: Vec<Vec<SequencePart>>) {
         sequences.into_iter().for_each(|s| self.sequences.record(s));
     }
 

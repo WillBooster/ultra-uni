@@ -78,12 +78,15 @@ pub struct Increment {
     pub cognitive: u64,
 }
 
+/// Where an operator token or an operand of a sequence of one logical operator starts, with the
+/// operator's kind. An operand that only some configurations show moves where a sequence starts
+/// and which operators it has, but the configurations of one written sequence share some part.
+pub type SequencePart = (u16, usize);
+
 pub struct Scan {
     pub increments: Vec<Increment>,
-    /// The sequences of one logical operator, each scoring one cognitive point, by where its
-    /// operators start: an operand that only some configurations show moves where a sequence
-    /// starts but keeps some of its operators.
-    pub sequences: Vec<Vec<usize>>,
+    /// The sequences of one logical operator, each scoring one cognitive point, by its parts.
+    pub sequences: Vec<Vec<SequencePart>>,
     pub max_nesting_depth: u32,
 }
 
@@ -320,7 +323,7 @@ struct ComplexityCounter<'a> {
     source: &'a str,
     profile: &'a Profile,
     increments: Vec<Increment>,
-    sequences: Vec<Vec<usize>>,
+    sequences: Vec<Vec<SequencePart>>,
     /// The scores of the node being visited.
     cyclomatic: u32,
     cognitive: u64,
@@ -356,8 +359,8 @@ impl ComplexityCounter<'_> {
         if let Some(operator) = self.logical_operator(node) {
             self.cyclomatic += 1;
             if !self.continues_logical_sequence(node, operator) {
-                let operators = self.sequence_operators(node, operator);
-                self.sequences.push(operators);
+                let parts = self.sequence_parts(node, operator);
+                self.sequences.push(parts);
             }
         } else if !node.is_named() {
             self.visit_token(node);
@@ -531,33 +534,36 @@ impl<'a> ComplexityCounter<'a> {
         in_operand || earlier_in_chain
     }
 
-    /// Where the operators of the sequence of `token` start: the tokens of `operator` in the
-    /// expressions that directly hold it or each other as operands.
-    fn sequence_operators(&self, token: Node, operator: &str) -> Vec<usize> {
+    /// The parts of the sequence of `token`: the tokens of `operator` in the expressions that
+    /// directly hold it or each other as operands, and the other operands of those expressions.
+    fn sequence_parts(&self, token: Node, operator: &str) -> Vec<SequencePart> {
         let holds = |node: Node| {
             let mut cursor = node.walk();
             node.children(&mut cursor)
                 .any(|child| self.logical_operator(child) == Some(operator))
         };
+        let part = |node: Node| (token.kind_id(), node.start_byte());
         let Some(mut root) = token.parent() else {
-            return vec![token.start_byte()];
+            return vec![part(token)];
         };
         while let Some(parent) = root.parent().filter(|&parent| holds(parent)) {
             root = parent;
         }
-        let mut operators = Vec::new();
+        let mut parts = Vec::new();
         let mut pending = vec![root];
         while let Some(node) = pending.pop() {
             let mut cursor = node.walk();
             for child in node.children(&mut cursor) {
                 if self.logical_operator(child) == Some(operator) {
-                    operators.push(child.start_byte());
+                    parts.push(part(child));
                 } else if child.is_named() && holds(child) {
                     pending.push(child);
+                } else if child.is_named() && !child.is_extra() {
+                    parts.push(part(child));
                 }
             }
         }
-        operators
+        parts
     }
 }
 
