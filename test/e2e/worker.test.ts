@@ -26,9 +26,15 @@ async function call(operation: string, language: string, source: string): Promis
   return { status: response.status, body: await response.json() };
 }
 
-async function cognitiveComplexity(language: string, source: string): Promise<number> {
+async function complexities(
+  language: string,
+  source: string
+): Promise<{ cyclomaticComplexity: number; cognitiveComplexity: number }> {
   const { body } = await call('measure', language, source);
-  return (body as { result: { cognitiveComplexity: number } }).result.cognitiveComplexity;
+  const { cyclomaticComplexity, cognitiveComplexity } = (
+    body as { result: { cyclomaticComplexity: number; cognitiveComplexity: number } }
+  ).result;
+  return { cyclomaticComplexity, cognitiveComplexity };
 }
 
 // The same program in each language: a function whose `if (x > 0 && x < 10)` holds a loop and is
@@ -661,10 +667,23 @@ test.each([
 test('nests code after #endif by the block it is in, not by the arm that opened the block', async () => {
   // At line 1428, `if(pollrc < 0)` is inside the `if` that each arm of lines 1414-1418 opens, but outside both arms.
   const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-multi.c'), 'utf8');
-  const withTest = await cognitiveComplexity('c', source);
-  const withoutTest = await cognitiveComplexity('c', source.replace('if(pollrc < 0) {', '{'));
-  expect(withTest - withoutTest).toBe(2);
+  const withTest = await complexities('c', source);
+  const withoutTest = await complexities('c', source.replace('if(pollrc < 0) {', '{'));
+  expect(withTest.cognitiveComplexity - withoutTest.cognitiveComplexity).toBe(2);
 }, 120_000);
+
+test('scores the logical operator in a C# #elif condition inside a method', async () => {
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'newtonsoft-json-DefaultSerializationBinder.cs'),
+    'utf8'
+  );
+  const written = await complexities('csharp', source);
+  const withoutOperator = await complexities('csharp', source.replace('#elif DOTNET || PORTABLE', '#elif DOTNET'));
+  expect(withoutOperator).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity - 1,
+    cognitiveComplexity: written.cognitiveComplexity - 1,
+  });
+});
 
 test('counts a Kotlin secondary constructor with a block body as a function', async () => {
   const { body } = await call('measure', 'kotlin', 'class A {\n  constructor(x: Int) : super(x) { }\n}\n');

@@ -56,7 +56,7 @@ pub fn complexity(
     profile: &Profile,
 ) -> Result<Complexity, String> {
     let views = parse_views(language, source, directives)?;
-    let groups = branching_groups(directives, &views, (language, source), profile)?;
+    let groups = branching_groups(directives, &views, language, profile)?;
     let arms = ArmDepth::new(&groups);
     let arm_depth = |offset: usize| arms.at(offset);
     let mut merged = Merged::default();
@@ -169,7 +169,7 @@ impl View {
 fn branching_groups(
     directives: &Directives,
     views: &[View],
-    written: (&str, &str),
+    language: &str,
     profile: &Profile,
 ) -> Result<Vec<Group>, String> {
     let mut candidates = Vec::new();
@@ -189,7 +189,7 @@ fn branching_groups(
         if candidate.undecided && !falls_through.next().unwrap_or(false) {
             continue;
         }
-        groups.push(candidate.into_group(written, profile));
+        groups.push(candidate.into_group(language, profile));
     }
     Ok(groups)
 }
@@ -232,7 +232,7 @@ impl Candidate {
         })
     }
 
-    fn into_group(self, (language, source): (&str, &str), profile: &Profile) -> Group {
+    fn into_group(self, language: &str, profile: &Profile) -> Group {
         let arms = (self.live.iter().enumerate())
             .map(|(i, &written)| {
                 let arm = &self.group.arms[written];
@@ -241,23 +241,14 @@ impl Candidate {
                     (_, true) => Role::Else,
                     (_, false) => Role::Elif,
                 };
-                let directive = &source[arm.directive.clone()];
-                // An `#elif` is read as the second arm of a group.
-                let snippet = if written == 0 {
-                    format!("{directive}\n#endif\n")
-                } else {
-                    format!("#if 0\n{directive}\n#endif\n")
-                };
                 Arm {
                     header: arm.header,
                     directive: arm.directive.clone(),
                     code: arm.code.clone(),
                     role,
-                    condition: if arm.is_else {
-                        (0, 0)
-                    } else {
-                        condition_complexity(language, profile, &snippet)
-                    },
+                    condition: arm.condition.as_ref().map_or((0, 0), |condition| {
+                        condition_complexity(language, profile, condition)
+                    }),
                 }
             })
             .collect();
@@ -284,12 +275,13 @@ impl Arm {
     }
 }
 
-/// The complexity of the logical operators in the condition of the last directive of `snippet`,
-/// a conditional group, counted as in the condition of an `if`.
-fn condition_complexity(language: &str, profile: &Profile, snippet: &str) -> (u32, u64) {
-    match crate::parse(language, snippet) {
+/// The complexity of the logical operators in a directive's condition, counted as in the
+/// condition of an `if`.
+fn condition_complexity(language: &str, profile: &Profile, condition: &str) -> (u32, u64) {
+    let snippet = format!("#if {condition}\n#endif\n");
+    match crate::parse(language, &snippet) {
         Ok((_, Some(tree))) => {
-            let complexity = metrics::complexity(snippet, &tree, profile);
+            let complexity = metrics::complexity(&snippet, &tree, profile);
             (complexity.cyclomatic - 1, complexity.cognitive)
         }
         _ => (0, 0),
