@@ -152,7 +152,7 @@ impl View {
     ) -> Nesting {
         let node = self.around(directive);
         metrics::nesting_within(&self.code, node, profile, arm_depth)
-            .deeper(arm_depth(directive.start), arm_depth(node.start_byte()))
+            .deeper(arm_depth(directive.start))
     }
 
     fn inside_function_body(&self, directive: &Range<usize>, profile: &Profile) -> bool {

@@ -103,8 +103,9 @@ impl Complexity {
 }
 
 /// The increments of `tree`, parsed from `source`. `arm_depth` gives how many conditional arms
-/// that nest like control structures enclose a byte offset; a node nests that much deeper than
-/// its parent where it starts inside more of them than its parent does.
+/// that nest like control structures enclose a byte offset. A node nests as deep as the syntax
+/// around it plus the arms around its start, so a block opened in an arm does not carry that
+/// arm's level to code written after the `#endif`.
 pub fn scan(
     source: &str,
     tree: &Tree,
@@ -112,16 +113,15 @@ pub fn scan(
     arm_depth: &dyn Fn(usize) -> u32,
 ) -> Scan {
     let mut counter = ComplexityCounter::new(source, profile);
-    // `nestings[depth]` holds the nesting that the node last visited at `depth` gives its
-    // children, with the arm depth where that node starts.
-    let mut nestings: Vec<(Nesting, u32)> = Vec::new();
+    // `nestings[depth]` holds the syntactic nesting that the node last visited at `depth` gives
+    // its children.
+    let mut nestings: Vec<Nesting> = Vec::new();
     walk(tree.root_node(), |node, depth| {
         let outer = depth
             .checked_sub(1)
-            .map_or_else(Default::default, |parent| nestings[parent]);
-        let arms = arm_depth(node.start_byte());
+            .map_or_else(Nesting::default, |parent| nestings[parent]);
         nestings.truncate(depth);
-        nestings.push((counter.visit(node, outer.0.deeper(arms, outer.1)), arms));
+        nestings.push(counter.visit_in_arms(node, outer, arm_depth(node.start_byte())));
         true
     });
     Scan {
@@ -130,8 +130,8 @@ pub fn scan(
     }
 }
 
-/// The nesting that `node`, a node of a tree that `scan` would walk with `arm_depth`, gives its
-/// children.
+/// The syntactic nesting that `node`, a node of a tree that `scan` would walk with `arm_depth`,
+/// gives its children.
 pub fn nesting_within(
     source: &str,
     node: Node,
@@ -141,12 +141,11 @@ pub fn nesting_within(
     let mut path: Vec<Node> = std::iter::successors(Some(node), Node::parent).collect();
     path.reverse();
     let mut counter = ComplexityCounter::new(source, profile);
-    let mut outer = (Nesting::default(), 0);
+    let mut outer = Nesting::default();
     for node in path {
-        let arms = arm_depth(node.start_byte());
-        outer = (counter.visit(node, outer.0.deeper(arms, outer.1)), arms);
+        outer = counter.visit_in_arms(node, outer, arm_depth(node.start_byte()));
     }
-    outer.0
+    outer
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -261,12 +260,11 @@ pub struct Nesting {
 }
 
 impl Nesting {
-    /// The nesting of a child that starts inside `arms` conditional arms, where its parent
-    /// starts inside `parent_arms`.
-    pub fn deeper(mut self, arms: u32, parent_arms: u32) -> Self {
-        let extra = arms.saturating_sub(parent_arms);
-        self.cognitive += extra;
-        self.control += extra;
+    /// The nesting inside `arms` more levels, such as conditional arms that nest like control
+    /// structures.
+    pub fn deeper(mut self, arms: u32) -> Self {
+        self.cognitive += arms;
+        self.control += arms;
         self
     }
 }
@@ -298,6 +296,15 @@ impl<'a> ComplexityCounter<'a> {
 }
 
 impl ComplexityCounter<'_> {
+    /// Visits `node`, which starts inside `arms` conditional arms, with the syntactic nesting
+    /// `outer`, and returns the syntactic nesting it gives its children.
+    fn visit_in_arms(&mut self, node: Node, outer: Nesting, arms: u32) -> Nesting {
+        let mut inner = self.visit(node, outer.deeper(arms));
+        inner.cognitive -= arms;
+        inner.control -= arms;
+        inner
+    }
+
     fn visit(&mut self, node: Node, nesting: Nesting) -> Nesting {
         let mut inner = nesting;
         if let Some(operator) = self.logical_operator(node) {

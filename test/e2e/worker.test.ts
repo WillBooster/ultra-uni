@@ -26,6 +26,11 @@ async function call(operation: string, language: string, source: string): Promis
   return { status: response.status, body: await response.json() };
 }
 
+async function cognitiveComplexity(language: string, source: string): Promise<number> {
+  const { body } = await call('measure', language, source);
+  return (body as { result: { cognitiveComplexity: number } }).result.cognitiveComplexity;
+}
+
 // The same program in each language: a function whose `if (x > 0 && x < 10)` holds a loop and is
 // followed by `else if` and `else`.
 const equivalentPrograms = {
@@ -652,6 +657,14 @@ test.each([
     expect(body).toMatchObject({ result: { functionCount } });
   }
 );
+
+test('nests code after #endif by the block it is in, not by the arm that opened the block', async () => {
+  // At line 1428, `if(pollrc < 0)` is inside the `if` that each arm of lines 1414-1418 opens, but outside both arms.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-multi.c'), 'utf8');
+  const withTest = await cognitiveComplexity('c', source);
+  const withoutTest = await cognitiveComplexity('c', source.replace('if(pollrc < 0) {', '{'));
+  expect(withTest - withoutTest).toBe(2);
+}, 120_000);
 
 test('counts a Kotlin secondary constructor with a block body as a function', async () => {
   const { body } = await call('measure', 'kotlin', 'class A {\n  constructor(x: Int) : super(x) { }\n}\n');

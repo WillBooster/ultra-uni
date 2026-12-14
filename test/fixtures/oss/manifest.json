@@ -22,5 +22,11 @@
     "repository": "https://github.com/curl/curl",
     "commit": "83bedbd730d62b83744cc26fa0433d3f6e2e4cd6",
     "path": "lib/curl_setup.h"
+  },
+  {
+    "file": "curl-multi.c",
+    "repository": "https://github.com/curl/curl",
+    "commit": "83bedbd730d62b83744cc26fa0433d3f6e2e4cd6",
+    "path": "lib/multi.c"
   }
 ]
