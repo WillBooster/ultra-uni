@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 
 const target = 'wasm32-unknown-unknown';
 const rootDir = path.resolve(import.meta.dirname, '..');
@@ -50,16 +51,9 @@ execFileSync(
 // Each entry point loads the one wasm binary the way its runtime allows, and `package.json`
 // selects the entry point with export conditions. Outside Workers the binary is embedded in a
 // JavaScript module, so bundling or relocating the JavaScript never separates it from the binary.
-const wasmBase64 = fs.readFileSync(path.join(distDir, 'ultra_uni_bg.wasm')).toString('base64');
-fs.writeFileSync(
-  path.join(distDir, 'wasmBytes.js'),
-  `const base64 = '${wasmBase64}';
-const binary = atob(base64);
-const bytes = new Uint8Array(binary.length);
-for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-export default bytes;
-`
-);
+// Gzip shrinks that module to about a third, which cuts the memory Node.js spends parsing it.
+const wasmGzip = zlib.gzipSync(fs.readFileSync(path.join(distDir, 'ultra_uni_bg.wasm')), { level: 9 });
+fs.writeFileSync(path.join(distDir, 'wasmGzipBase64.js'), `export default '${wasmGzip.toString('base64')}';\n`);
 const exports = `export { format, lint, measure, supportedLanguages, syntaxTree } from './ultra_uni.js';\n`;
 const entryPoints = {
   // Workers refuse to compile wasm from bytes at run time, and Wrangler turns a `.wasm` import
@@ -70,16 +64,20 @@ import { initSync } from './ultra_uni.js';
 initSync({ module: wasmModule });
 `,
   // Synchronous, so that `require('ultra-uni')` and CommonJS bundles work.
-  'node.js': `import { initSync } from './ultra_uni.js';
-import wasmBytes from './wasmBytes.js';
+  'node.js': `import { gunzipSync } from 'node:zlib';
 
-initSync({ module: wasmBytes });
+import { initSync } from './ultra_uni.js';
+import wasmGzipBase64 from './wasmGzipBase64.js';
+
+initSync({ module: gunzipSync(Buffer.from(wasmGzipBase64, 'base64')) });
 `,
   // Browsers refuse to compile a module over 8 MB synchronously on the main thread.
   'index.js': `import init from './ultra_uni.js';
-import wasmBytes from './wasmBytes.js';
+import wasmGzipBase64 from './wasmGzipBase64.js';
 
-await init({ module_or_path: wasmBytes });
+const wasmGzip = Uint8Array.from(atob(wasmGzipBase64), (char) => char.charCodeAt(0));
+const wasm = new Blob([wasmGzip]).stream().pipeThrough(new DecompressionStream('gzip'));
+await init({ module_or_path: new Response(wasm, { headers: { 'Content-Type': 'application/wasm' } }) });
 `,
 };
 for (const [fileName, setup] of Object.entries(entryPoints)) {
