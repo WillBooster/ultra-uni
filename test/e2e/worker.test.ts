@@ -706,6 +706,14 @@ test('scores one sequence for a logical chain whose first operand is in an #if a
   });
 }, 120_000);
 
+test('measures a long chain of alternating logical operators within the default timeout', async () => {
+  const chain = Array.from({ length: 1000 }, (_, i) => `a${i} && b${i}`).join(' || ');
+  expect(await complexities('haskell', `f = ${chain}\n`)).toEqual({
+    cyclomaticComplexity: 2000,
+    cognitiveComplexity: 1999,
+  });
+});
+
 test('scores one sequence for a logical chain whose operators are in separate #ifdef arms', async () => {
   // At lines 2624-2631, `ssl_ver` is followed by two `&&` operands, each in its own #ifdef arm.
   const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-openssl.c'), 'utf8');

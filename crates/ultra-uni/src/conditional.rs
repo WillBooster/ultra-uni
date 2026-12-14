@@ -63,12 +63,12 @@ pub fn complexity(
     let arms = ArmDepth::new(&groups);
     let arm_depth = |offset: usize| arms.at(offset);
     let mut merged = Merged::default();
-    for selection in &selections {
+    for (index, selection) in selections.iter().enumerate() {
         let view = parse(selection)?;
         let scan = metrics::scan(&view.code, &view.tree, profile, &arm_depth);
         merged.depth(scan.max_nesting_depth);
         scan.increments.into_iter().for_each(|i| merged.record(i));
-        merged.sequences(scan.sequences);
+        merged.sequences(index, scan.operators);
         // A directive's nesting is read only where the configuration reaches its group.
         let reached = groups
             .iter()
@@ -90,7 +90,7 @@ struct Merged {
     /// Functions, joined wherever two share a name position or an end.
     functions: Joined<(bool, u16, u32, usize)>,
     /// Sequences of one logical operator, joined wherever two share a part.
-    sequences: Joined<SequencePart>,
+    sequences: Joined<(usize, SequencePart)>,
     max_nesting_depth: u32,
 }
 
@@ -121,8 +121,15 @@ impl Merged {
         kept.cognitive = kept.cognitive.max(increment.cognitive);
     }
 
-    fn sequences(&mut self, sequences: Vec<Vec<SequencePart>>) {
-        sequences.into_iter().for_each(|s| self.sequences.record(s));
+    /// Joins the operator tokens of configuration `view`, whose expressions it alone shares.
+    fn sequences(&mut self, view: usize, operators: Vec<Vec<SequencePart>>) {
+        for parts in operators {
+            self.sequences
+                .record(parts.into_iter().map(|part| match part {
+                    SequencePart::Written { .. } => (0, part),
+                    SequencePart::Expression(_) => (view, part),
+                }));
+        }
     }
 
     fn depth(&mut self, depth: u32) {

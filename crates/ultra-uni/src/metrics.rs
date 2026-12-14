@@ -78,21 +78,29 @@ pub struct Increment {
     pub cognitive: u64,
 }
 
-/// Where an operator token or an operand of a sequence of one logical operator starts, with the
-/// operator's kind. An operand that only some configurations show moves where a sequence starts
-/// and which operators it has, but the configurations of one written sequence share some part.
-pub type SequencePart = (u16, usize);
+/// A part of a sequence of one logical operator that one operator token touches.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SequencePart {
+    /// Where an operator token or an operand starts, with the operator's kind. An operand that
+    /// only some configurations show moves where a sequence starts and which operators it has,
+    /// but the configurations of one written sequence share some part.
+    Written { kind: u16, start: usize },
+    /// An expression of the operator, which joins the tokens of one sequence in one tree.
+    Expression(usize),
+}
 
 pub struct Scan {
     pub increments: Vec<Increment>,
-    /// The sequences of one logical operator, each scoring one cognitive point, by its parts.
-    pub sequences: Vec<Vec<SequencePart>>,
+    /// The sequences of one logical operator, each scoring one cognitive point.
+    pub sequences: u64,
+    /// The parts of each logical operator token, collected only by `scan`.
+    pub operators: Vec<Vec<SequencePart>>,
     pub max_nesting_depth: u32,
 }
 
 /// The complexity of `tree`, parsed from `source`.
 pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
-    let scan = scan(source, tree, profile, &|_| 0);
+    let scan = scan_with(source, tree, profile, &|_| 0, false);
     let mut complexity = Complexity {
         function_count: 0,
         // The file itself is one path even without any function.
@@ -103,7 +111,7 @@ pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
     for increment in &scan.increments {
         complexity.add(increment);
     }
-    complexity.cognitive += scan.sequences.len() as u64;
+    complexity.cognitive += scan.sequences;
     complexity
 }
 
@@ -125,7 +133,18 @@ pub fn scan(
     profile: &Profile,
     arm_depth: &dyn Fn(usize) -> u32,
 ) -> Scan {
+    scan_with(source, tree, profile, arm_depth, true)
+}
+
+fn scan_with(
+    source: &str,
+    tree: &Tree,
+    profile: &Profile,
+    arm_depth: &dyn Fn(usize) -> u32,
+    collects_operators: bool,
+) -> Scan {
     let mut counter = ComplexityCounter::new(source, profile);
+    counter.operators = collects_operators.then(Vec::new);
     // `nestings[depth]` holds the syntactic nesting that the node last visited at `depth` gives
     // its children.
     let mut nestings: Vec<Nesting> = Vec::new();
@@ -140,6 +159,7 @@ pub fn scan(
     Scan {
         increments: counter.increments,
         sequences: counter.sequences,
+        operators: counter.operators.unwrap_or_default(),
         max_nesting_depth: counter.max_nesting_depth,
     }
 }
@@ -323,7 +343,8 @@ struct ComplexityCounter<'a> {
     source: &'a str,
     profile: &'a Profile,
     increments: Vec<Increment>,
-    sequences: Vec<Vec<SequencePart>>,
+    sequences: u64,
+    operators: Option<Vec<Vec<SequencePart>>>,
     /// The scores of the node being visited.
     cyclomatic: u32,
     cognitive: u64,
@@ -336,7 +357,8 @@ impl<'a> ComplexityCounter<'a> {
             source,
             profile,
             increments: Vec::new(),
-            sequences: Vec::new(),
+            sequences: 0,
+            operators: None,
             cyclomatic: 0,
             cognitive: 0,
             max_nesting_depth: 0,
@@ -359,8 +381,10 @@ impl ComplexityCounter<'_> {
         if let Some(operator) = self.logical_operator(node) {
             self.cyclomatic += 1;
             if !self.continues_logical_sequence(node, operator) {
-                let parts = self.sequence_parts(node, operator);
-                self.sequences.push(parts);
+                self.sequences += 1;
+            }
+            if let Some(operators) = self.operators.as_mut() {
+                operators.push(Self::operator_parts(node));
             }
         } else if !node.is_named() {
             self.visit_token(node);
@@ -534,34 +558,34 @@ impl<'a> ComplexityCounter<'a> {
         in_operand || earlier_in_chain
     }
 
-    /// The parts of the sequence of `token`: the tokens of `operator` in the expressions that
-    /// directly hold it or each other as operands, and the other operands of those expressions.
-    fn sequence_parts(&self, token: Node, operator: &str) -> Vec<SequencePart> {
-        let holds = |node: Node| {
-            let mut cursor = node.walk();
-            node.children(&mut cursor)
-                .any(|child| self.logical_operator(child) == Some(operator))
+    /// The parts that `token` touches: itself, the expression holding it, and each other operand
+    /// of that expression, as the expression when its operator is `token`'s too. In the binary
+    /// trees of the languages with conditional directives, these join the tokens of one sequence.
+    fn operator_parts(token: Node) -> Vec<SequencePart> {
+        let written = |node: Node| SequencePart::Written {
+            kind: token.kind_id(),
+            start: node.start_byte(),
         };
-        let part = |node: Node| (token.kind_id(), node.start_byte());
-        let Some(mut root) = token.parent() else {
-            return vec![part(token)];
+        let mut parts = vec![written(token)];
+        let Some(expression) = token.parent() else {
+            return parts;
         };
-        while let Some(parent) = root.parent().filter(|&parent| holds(parent)) {
-            root = parent;
-        }
-        let mut parts = Vec::new();
-        let mut pending = vec![root];
-        while let Some(node) = pending.pop() {
-            let mut cursor = node.walk();
-            for child in node.children(&mut cursor) {
-                if self.logical_operator(child) == Some(operator) {
-                    parts.push(part(child));
-                } else if child.is_named() && holds(child) {
-                    pending.push(child);
-                } else if child.is_named() && !child.is_extra() {
-                    parts.push(part(child));
-                }
+        parts.push(SequencePart::Expression(expression.id()));
+        let mut cursor = expression.walk();
+        for operand in expression.children(&mut cursor) {
+            if operand == token || !operand.is_named() || operand.is_extra() {
+                continue;
             }
+            // The `operator` field avoids `logical_operator`, whose `Node::parent` walks from the
+            // root, so a long chain stays linear.
+            let holds = operand
+                .child_by_field_name("operator")
+                .is_some_and(|child| child.kind_id() == token.kind_id());
+            parts.push(if holds {
+                SequencePart::Expression(operand.id())
+            } else {
+                written(operand)
+            });
         }
         parts
     }
