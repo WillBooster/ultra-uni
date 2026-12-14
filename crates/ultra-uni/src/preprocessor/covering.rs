@@ -4,7 +4,7 @@
 
 use super::components::components;
 use super::structure::Structure;
-use super::{Component, Directive, Directives, Search, Selection, dependencies};
+use super::{Component, Directive, Directives, NO_FEASIBLE_ERROR, Search, Selection, dependencies};
 use smtlite::Model;
 use std::collections::BTreeMap;
 
@@ -13,6 +13,10 @@ impl Directives<'_> {
     /// active at least once. Each independent group of conditions contributes at most one
     /// configuration per arm, and the groups share configurations.
     pub fn covering(&self) -> Result<Vec<Selection>, String> {
+        self.feasible(|| self.cover())
+    }
+
+    fn cover(&self) -> Result<Vec<Selection>, String> {
         let count = self.headers.len();
         let mut search = self.search(vec![true; count]);
         let none = vec![None; count];
@@ -29,7 +33,7 @@ impl Directives<'_> {
         let models = vec![&baseline; count];
         let base = search
             .project_with(&models, &owners)?
-            .ok_or("No feasible preprocessor configuration")?;
+            .ok_or(NO_FEASIBLE_ERROR)?;
         let mut covered = base.regions.clone();
         let mut chosen: BTreeMap<usize, Vec<Model>> = BTreeMap::new();
         for (arm, header) in self.headers.iter().enumerate() {

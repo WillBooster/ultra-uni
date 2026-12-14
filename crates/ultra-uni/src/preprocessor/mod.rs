@@ -27,6 +27,7 @@ use condition::Environment;
 use lexical::Source;
 use macros::Definition;
 use smtlite::{Bv, Model, Solution};
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ops::Range;
 use tree_sitter::Node;
@@ -83,6 +84,8 @@ pub struct Directives<'a> {
     pub problems: Vec<Problem>,
     /// Directives that `Recovery::Repair` skipped.
     stray: Vec<Range<usize>>,
+    budget: Cell<usize>,
+    errors_rule_out: Cell<bool>,
 }
 
 /// A directive that breaks the conditional structure, and what is wrong with it.
@@ -150,6 +153,8 @@ pub fn read<'a>(
         headers,
         problems,
         stray,
+        budget: Cell::new(WORK_LIMIT),
+        errors_rule_out: Cell::new(true),
     }))
 }
 
@@ -162,17 +167,37 @@ fn has_directive_marker(code: &str, language: &str) -> bool {
 
 /// Bounds the configuration search identically in every environment.
 const WORK_LIMIT: usize = 256 * 1024 * 1024;
+const NO_FEASIBLE_ERROR: &str = "No feasible preprocessor configuration";
 const WORK_LIMIT_ERROR: &str = "Preprocessor configuration analysis exceeded its work limit before covering every feasible configuration";
 
 impl Directives<'_> {
+    /// Runs `analyze`, and runs it again with `#error` not ruling configurations out when only
+    /// that leaves no configuration feasible.
+    fn feasible<T>(&self, mut analyze: impl FnMut() -> Result<T, String>) -> Result<T, String> {
+        match analyze() {
+            Err(error)
+                if error == NO_FEASIBLE_ERROR
+                    && self.errors_rule_out.get()
+                    && self
+                        .headers
+                        .iter()
+                        .any(|header| matches!(header.directive, Directive::Error)) =>
+            {
+                self.errors_rule_out.set(false);
+                analyze()
+            }
+            result => result,
+        }
+    }
+
     fn search(&self, live: Vec<bool>) -> Search<'_> {
         Search {
             code: self.source.code,
             language: self.language,
             headers: &self.headers,
             live,
-            remaining: WORK_LIMIT,
-            used_regions: false,
+            budget: &self.budget,
+            errors_rule_out: self.errors_rule_out.get(),
             held: BTreeMap::new(),
         }
     }
@@ -282,10 +307,10 @@ struct Search<'a> {
     language: &'a str,
     headers: &'a [Header],
     live: Vec<bool>,
-    remaining: usize,
-    /// Whether a scoped maximum ran, so that a search that reached the work limit may retry with
-    /// splits instead.
-    used_regions: bool,
+    /// The work units left for the call, shared by every search over the same directives.
+    budget: &'a Cell<usize>,
+    /// Whether a configuration that reaches an `#error` is infeasible.
+    errors_rule_out: bool,
     /// Names whose definedness a split decided.
     held: BTreeMap<String, bool>,
 }
@@ -310,7 +335,7 @@ impl Search<'_> {
                 false,
                 |_| Ok(true),
             )?
-            .ok_or("No feasible preprocessor configuration")?;
+            .ok_or(NO_FEASIBLE_ERROR)?;
         Ok(model)
     }
 
@@ -386,10 +411,12 @@ impl Search<'_> {
     }
 
     fn charge_projection(&mut self) -> Result<(), String> {
-        self.remaining = self
-            .remaining
+        let remaining = self
+            .budget
+            .get()
             .checked_sub(self.projection_cost())
             .ok_or(WORK_LIMIT_ERROR)?;
+        self.budget.set(remaining);
         Ok(())
     }
 }
@@ -600,6 +627,7 @@ fn project(
     };
     let mut state = Active {
         active: true,
+        errors_rule_out: search.errors_rule_out,
         stack: Vec::new(),
         definitions: BTreeMap::new(),
     };
@@ -669,6 +697,7 @@ fn project(
 
 struct Active<'a> {
     active: bool,
+    errors_rule_out: bool,
     stack: Vec<Arm>,
     definitions: macros::Definitions<'a>,
 }
@@ -719,7 +748,7 @@ impl<'a> Active<'a> {
                 self.definitions.insert(key.as_str(), None);
                 keep = true;
             }
-            Directive::Error if self.active => return Ok(None),
+            Directive::Error if self.active && self.errors_rule_out => return Ok(None),
             _ => {}
         }
         Ok(Some(keep))

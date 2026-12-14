@@ -85,7 +85,7 @@ pub(super) fn regions(
             regions.shared.len(),
             true,
         );
-        if tables > search.remaining / search.projection_cost()
+        if tables > search.budget.get() / search.projection_cost()
             || solver_work > split_paths(structure, search, component, &regions, split)
         {
             return None;

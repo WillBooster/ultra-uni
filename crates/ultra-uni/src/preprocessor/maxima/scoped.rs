@@ -31,7 +31,6 @@ pub(super) fn maximum(
     let Some(regions) = layout::regions(structure, search, component, split) else {
         return Ok(None);
     };
-    search.used_regions = true;
     let Some(index) = component.owners.iter().position(|o| *o == component.index) else {
         return Ok(None);
     };

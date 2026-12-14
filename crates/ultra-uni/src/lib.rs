@@ -74,7 +74,7 @@ pub fn measure(
     // Line counts cover the whole written file, including directives and every arm.
     let lines = metrics::measure_lines(source, tree.as_ref());
     let (Some(directives), Some(profile)) = (
-        directives(language, source, tree.as_ref(), true, Recovery::Fail)?,
+        directives(language, source, tree.as_ref(), true, Recovery::Repair)?,
         spec.profile,
     ) else {
         let complexity = tree

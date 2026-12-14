@@ -435,12 +435,38 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
     });
   }, 60_000);
 
-  test.each(['measure', 'format'])('%s throws on a missing #endif', async (operation) => {
-    expect(await call(operation, language, '#ifdef A\nint x;\n')).toEqual({
+  test('format throws on a missing #endif', async () => {
+    expect(await call('format', language, '#ifdef A\nint x;\n')).toEqual({
       status: 400,
       body: { error: 'Missing #endif' },
     });
   });
+
+  test('measures the repaired structure of malformed conditional directives', async () => {
+    const source = `#else\n${heavyFunction}#ifdef A\nint g(void) { return 0; }\n`;
+    expect(await call('measure', language, source)).toMatchObject({
+      status: 200,
+      body: { result: { functionCount: 2 } },
+    });
+  });
+
+  test.each(['measure', 'lint', 'format'])(
+    '%s analyzes a file that only an unconditional #error makes infeasible',
+    async (operation) => {
+      const source = '#error unsupported\nint f(void) { return 0; }\n#ifdef A\nint g(void) { return 1; }\n#endif\n';
+      expect(await call(operation, language, source)).toMatchObject({ status: 200 });
+    }
+  );
+
+  test.each(['measure', 'lint', 'format'])(
+    '%s throws when every configuration evaluates an invalid condition',
+    async (operation) => {
+      expect(await call(operation, language, '#if 1 / 0\n#endif\nint f(void) { return 0; }\n')).toEqual({
+        status: 400,
+        body: { error: 'No feasible preprocessor configuration' },
+      });
+    }
+  );
 
   test('reports malformed conditional structure at its directives and lints the repaired arms', async () => {
     const source = '#else\nint x;\n#ifdef A\nint y = ;\n#else\n#elif C\n#endif\n#endif\n#if B\nint z; \n';

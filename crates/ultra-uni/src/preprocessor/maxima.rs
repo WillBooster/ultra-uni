@@ -10,7 +10,7 @@ mod shared;
 use super::components::components;
 use super::structure::{Group, Structure};
 use super::{
-    Component, Directive, Directives, Environment, Search, Selection, WORK_LIMIT_ERROR,
+    Component, Directive, Directives, Environment, NO_FEASIBLE_ERROR, Search, Selection,
     dependencies, project,
 };
 use crate::language::Profile;
@@ -53,6 +53,14 @@ impl Directives<'_> {
         profile: &Profile,
         mut measure: impl FnMut(&Selection) -> Result<Scores, String>,
     ) -> Result<Scores, String> {
+        self.feasible(|| self.maximize(profile, &mut measure))
+    }
+
+    fn maximize(
+        &self,
+        profile: &Profile,
+        measure: &mut impl FnMut(&Selection) -> Result<Scores, String>,
+    ) -> Result<Scores, String> {
         let layout = self.source.declaration_layout();
         let structure =
             Structure::read(&self.source, &layout, &self.headers, self.language, profile)?;
@@ -62,23 +70,10 @@ impl Directives<'_> {
         let baseline = search.baseline()?;
         let models = vec![&baseline; fixed.len()];
         let focus = vec![true; fixed.len()];
-        let budget = search.remaining;
-        let mut partition = Partition {
+        let partition = Partition {
             structure: &structure,
-            prefer_splits: false,
         };
-        let result = partition.maximize(&mut search, &fixed, &models, &focus, &mut measure);
-        if result
-            .as_ref()
-            .is_err_and(|error| error == WORK_LIMIT_ERROR)
-            && search.used_regions
-        {
-            search.remaining = budget;
-            search.held.clear();
-            partition.prefer_splits = true;
-            return partition.maximize(&mut search, &fixed, &models, &focus, &mut measure);
-        }
-        result
+        partition.maximize(&mut search, &fixed, &models, &focus, measure)
     }
 }
 
@@ -95,8 +90,6 @@ enum Split<'a> {
 
 struct Partition<'a> {
     structure: &'a Structure,
-    /// Whether to split before trying a scoped maximum, after a scoped maximum reached the limit.
-    prefer_splits: bool,
 }
 
 impl Partition<'_> {
@@ -132,7 +125,7 @@ impl Partition<'_> {
                 base = measure(selection)?;
                 Ok(true)
             })?
-            .ok_or("No feasible preprocessor configuration")?;
+            .ok_or(NO_FEASIBLE_ERROR)?;
         let mut total = base;
         let indices: BTreeSet<_> = owners
             .iter()
@@ -155,7 +148,6 @@ impl Partition<'_> {
     }
 
     // code-gauge-allow functionNcss -- each split of code-gauge's order returns as soon as it decides the component
-    // code-gauge-allow functionCognitiveComplexity -- each split of code-gauge's order returns as soon as it decides the component
     fn component_maximum(
         &self,
         search: &mut Search<'_>,
@@ -180,16 +172,8 @@ impl Partition<'_> {
             residual.as_deref().map(Split::Residual),
         ];
         let split = scoped::choose_split(self.structure, search, component, &candidates);
-        if !self.prefer_splits || split.is_none() {
-            let budget = search.remaining;
-            match scoped::maximum(self.structure, search, component, split, measure) {
-                Ok(Some(total)) => return Ok(total),
-                Ok(None) => {}
-                Err(error) if self.prefer_splits && error == WORK_LIMIT_ERROR => {
-                    search.remaining = budget;
-                }
-                Err(error) => return Err(error),
-            }
+        if let Some(total) = scoped::maximum(self.structure, search, component, split, measure)? {
+            return Ok(total);
         }
         if let Some(Split::Symbols(symbols)) = split {
             let symbol = &symbols[0];
