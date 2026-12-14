@@ -1,6 +1,7 @@
 // Ported from code-gauge (https://github.com/WillBooster/code-gauge) at e8e30d1
 // (native/src/preprocessor/mod.rs, factor.rs, and factor/statements.rs), licensed under
-// Apache-2.0. Modified: the search maximizes ultra-uni's file metrics, and a component of complete
+// Apache-2.0. Modified: the search maximizes ultra-uni's file metrics within one work budget per
+// call, without retrying a component with splits preferred, and a component of complete
 // statements sums the gains of the pieces that share no condition input instead of measuring
 // combined witnesses per function.
 
@@ -61,6 +62,13 @@ impl Directives<'_> {
         profile: &Profile,
         measure: &mut impl FnMut(&Selection) -> Result<Scores, String>,
     ) -> Result<Scores, String> {
+        // Only stray directives that the repair skips: the one configuration hides them.
+        if self.headers.is_empty() {
+            return measure(&Selection {
+                regions: Vec::new(),
+                kept: Vec::new(),
+            });
+        }
         let layout = self.source.declaration_layout();
         let structure =
             Structure::read(&self.source, &layout, &self.headers, self.language, profile)?;

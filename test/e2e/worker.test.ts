@@ -450,6 +450,13 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
     });
   });
 
+  test.each(['#endif\n', '#else\nint f(void) { return 0; }\n', 'int f(void) { return 0; }\n#elif A\n'])(
+    'measures a file whose only conditional directive is stray: %j',
+    async (source) => {
+      expect(await call('measure', language, source)).toMatchObject({ status: 200 });
+    }
+  );
+
   test.each(['measure', 'lint', 'format'])(
     '%s analyzes a file that only an unconditional #error makes infeasible',
     async (operation) => {
