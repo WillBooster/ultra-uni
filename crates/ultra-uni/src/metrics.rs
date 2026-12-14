@@ -65,6 +65,12 @@ pub enum Origin {
         name: usize,
         end: usize,
     },
+    /// A sequence of one logical operator, by where the expression of its first operator starts,
+    /// which an operand that only some configurations show does not move.
+    Sequence {
+        start: usize,
+        kind: u16,
+    },
     /// A conditional directive, by the index of its header.
     Directive(usize),
 }
@@ -313,7 +319,16 @@ impl ComplexityCounter<'_> {
         if let Some(operator) = self.logical_operator(node) {
             self.cyclomatic += 1;
             if !self.continues_logical_sequence(node, operator) {
-                self.cognitive += 1;
+                let start = node.parent().unwrap_or(node).start_byte();
+                self.increments.push(Increment {
+                    origin: Origin::Sequence {
+                        start,
+                        kind: node.kind_id(),
+                    },
+                    functions: 0,
+                    cyclomatic: 0,
+                    cognitive: 1,
+                });
             }
         } else if !node.is_named() {
             self.visit_token(node);

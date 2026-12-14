@@ -678,6 +678,20 @@ test('nests code after #endif by the block it is in, not by the arm that opened 
   expect(withTest.cognitiveComplexity - withoutTest.cognitiveComplexity).toBe(2);
 }, 120_000);
 
+test('scores one sequence for a logical chain with an operand in an #if arm', async () => {
+  // At lines 425-429, `|| flush == Z_TREES` is written only in an #if arm of the `||` chain.
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'zstd-zstd_zlibwrapper.c'),
+    'utf8'
+  );
+  const written = await complexities('c', source);
+  const withoutOperand = await complexities('c', source.replace('        || flush == Z_TREES\n', ''));
+  expect(withoutOperand).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity - 1,
+    cognitiveComplexity: written.cognitiveComplexity,
+  });
+});
+
 test('scores the logical operator in a C# #elif condition inside a method', async () => {
   const source = readFileSync(
     path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'newtonsoft-json-DefaultSerializationBinder.cs'),

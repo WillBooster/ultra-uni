@@ -40,5 +40,11 @@
     "repository": "https://github.com/App-vNext/Polly",
     "commit": "c1ef2cfe03998ea6f62747e02d60b1337f2046aa",
     "path": "src/Polly/Utilities/KeyHelper.cs"
+  },
+  {
+    "file": "zstd-zstd_zlibwrapper.c",
+    "repository": "https://github.com/facebook/zstd",
+    "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+    "path": "zlibWrapper/zstd_zlibwrapper.c"
   }
 ]
