@@ -23,28 +23,24 @@ pub fn agree(source: &str, formattings: &[(String, Vec<Range<usize>>)]) -> Strin
     for (index, gap) in runs.iter().enumerate() {
         result.push_str(&source[last..gap.start]);
         last = gap.end;
-        let mut agreed: Option<&str> = None;
-        let mut conflict = false;
-        for ((formatted, hidden), proposed) in formattings.iter().zip(&proposals) {
-            if covers(hidden, gap) {
-                continue;
-            }
-            let text = match proposed {
+        let shown = formattings
+            .iter()
+            .zip(&proposals)
+            .filter(|((_, hidden), _)| !covers(hidden, gap))
+            .map(|((formatted, _), proposed)| match proposed {
                 Some(proposed) => &formatted[proposed[index].clone()],
                 None => &source[gap.clone()],
-            };
-            match agreed {
-                Some(other) if other != text => conflict = true,
-                _ => agreed = Some(text),
-            }
-        }
-        result.push_str(match agreed {
-            Some(text) if !conflict => text,
-            _ => &source[gap.clone()],
-        });
+            });
+        result.push_str(agreed(shown).unwrap_or(&source[gap.clone()]));
     }
     result.push_str(&source[last..]);
     result
+}
+
+/// The text that every proposal makes, if there is any and they agree.
+fn agreed<'a>(mut proposals: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let first = proposals.next()?;
+    proposals.all(|text| text == first).then_some(first)
 }
 
 /// The whitespace runs of `text`, one before each other character and one at the end, possibly

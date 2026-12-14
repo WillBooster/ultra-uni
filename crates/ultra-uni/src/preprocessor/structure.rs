@@ -37,6 +37,16 @@ pub(super) struct Structure {
 }
 
 impl Structure {
+    /// The groups alone, for following the dependencies of conditions.
+    pub fn groups(headers: &[Header]) -> Self {
+        Self {
+            scopes: Vec::new(),
+            relevant: vec![true; headers.len()],
+            groups: branches(headers).0,
+            complete: true,
+        }
+    }
+
     pub fn read(
         source: &Source,
         layout: &str,

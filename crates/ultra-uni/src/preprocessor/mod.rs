@@ -1,5 +1,5 @@
 // Ported from code-gauge (https://github.com/WillBooster/code-gauge) at e8e30d1
-// (native/src/preprocessor/mod.rs and factor.rs), licensed under Apache-2.0. Modified: a projection
+// (native/src/preprocessor/mod.rs), licensed under Apache-2.0. Modified: a projection
 // records which code each configuration keeps instead of building its text, the search reports
 // maxima of ultra-uni's metrics and a covering set of configurations, a component of complete
 // statements splits by condition inputs as factor/statements.rs splits it but sums the gains of its
@@ -8,16 +8,20 @@
 
 mod components;
 mod condition;
+mod covering;
 mod definitions;
 mod dependencies;
 mod lexical;
 mod location;
 mod macros;
+mod maxima;
 mod names;
 mod search;
 mod spelling;
 mod structure;
 mod tokens;
+
+pub use maxima::Scores;
 
 use condition::Environment;
 use lexical::Source;
@@ -26,8 +30,6 @@ use smtlite::{Bv, Model, Solution};
 use std::collections::BTreeMap;
 use std::ops::Range;
 use tree_sitter::Node;
-
-use crate::language::Profile;
 
 enum Directive {
     If(Vec<String>),
@@ -72,26 +74,6 @@ pub struct Selection {
     kept: Vec<bool>,
 }
 
-/// Additive metrics sum the contributions of independent code; `nesting` is a maximum.
-#[derive(Clone, Copy, Default)]
-pub struct Scores {
-    pub functions: u64,
-    pub cyclomatic: u64,
-    pub cognitive: u64,
-    pub nesting: u64,
-}
-
-impl Scores {
-    fn max(self, other: Self) -> Self {
-        Self {
-            functions: self.functions.max(other.functions),
-            cyclomatic: self.cyclomatic.max(other.cyclomatic),
-            cognitive: self.cognitive.max(other.cognitive),
-            nesting: self.nesting.max(other.nesting),
-        }
-    }
-}
-
 /// The conditional directives of a C, C++, or C# file.
 pub struct Directives<'a> {
     source: Source<'a>,
@@ -133,146 +115,6 @@ const WORK_LIMIT: usize = 256 * 1024 * 1024;
 const WORK_LIMIT_ERROR: &str = "Preprocessor configuration analysis exceeded its work limit before covering every feasible configuration";
 
 impl Directives<'_> {
-    /// The maximum of each metric over the feasible configurations, which `measure` scores. Code
-    /// whose directives cannot change the metrics keeps one configuration.
-    pub fn maxima(
-        &self,
-        profile: &Profile,
-        mut measure: impl FnMut(&Selection) -> Result<Scores, String>,
-    ) -> Result<Scores, String> {
-        let layout = self.source.declaration_layout();
-        let structure = structure::Structure::read(
-            &self.source,
-            &layout,
-            &self.headers,
-            self.language,
-            profile,
-        )?;
-        let live = dependencies::required(&self.headers, &structure, |i| structure.relevant[i]);
-        let mut search = self.search(live);
-        let fixed = vec![None; self.headers.len()];
-        let baseline = search.baseline()?;
-        let models = vec![&baseline; self.headers.len()];
-        let owners = if structure.complete {
-            components::components(
-                &self.headers,
-                &structure.scopes,
-                &fixed,
-                self.language,
-                &search.live,
-            )
-        } else {
-            vec![0; self.headers.len()]
-        };
-        let root = Component {
-            owners: &owners,
-            index: owners[0],
-            baseline: &models,
-            fixed: &fixed,
-        };
-        let mut base = Scores::default();
-        search
-            .explore(root, true, |projection| {
-                base = measure(projection)?;
-                Ok(true)
-            })?
-            .ok_or("No feasible preprocessor configuration")?;
-        let mut total = base;
-        let indices: std::collections::BTreeSet<_> = owners
-            .iter()
-            .zip(&structure.relevant)
-            .filter(|(_, relevant)| **relevant)
-            .map(|(&owner, _)| owner)
-            .collect();
-        for index in indices {
-            let split = statement_pieces(&structure, &search, &owners, index, &fixed);
-            let (pieces, owners) = split.unwrap_or_else(|| (vec![index], owners.clone()));
-            for piece in pieces {
-                let component = Component {
-                    owners: &owners,
-                    index: piece,
-                    ..root
-                };
-                let mut best = base;
-                search.explore(component, true, |projection| {
-                    best = best.max(measure(projection)?);
-                    Ok(false)
-                })?;
-                total.functions += best.functions - base.functions;
-                total.cyclomatic += best.cyclomatic - base.cyclomatic;
-                total.cognitive += best.cognitive - base.cognitive;
-                total.nesting = total.nesting.max(best.nesting);
-            }
-        }
-        Ok(total)
-    }
-
-    /// Feasible configurations in which every arm that any feasible configuration activates is
-    /// active at least once. Each independent group of conditions contributes at most one
-    /// configuration per arm, and the groups share configurations.
-    pub fn covering(&self) -> Result<Vec<Selection>, String> {
-        let count = self.headers.len();
-        let mut search = self.search(vec![true; count]);
-        let none = vec![None; count];
-        let owners = components::components(&self.headers, &[], &none, self.language, &search.live);
-        let baseline = search.baseline()?;
-        let models = vec![&baseline; count];
-        let mut covered = vec![false; count];
-        let mut chosen: BTreeMap<usize, Vec<Model>> = BTreeMap::new();
-        let base = search
-            .project_with(&models, &owners)?
-            .ok_or("No feasible preprocessor configuration")?;
-        mark(&mut covered, &base);
-        for (i, header) in self.headers.iter().enumerate() {
-            if covered[i]
-                || !matches!(
-                    header.directive,
-                    Directive::If(_) | Directive::Elif(_) | Directive::Else
-                )
-            {
-                continue;
-            }
-            let mut fixed = none.clone();
-            fixed[i] = Some(true);
-            let component = Component {
-                owners: &owners,
-                index: owners[i],
-                baseline: &models,
-                fixed: &fixed,
-            };
-            let mut found = None;
-            let result = search.explore(component, false, |projection| {
-                found = Some(projection.clone());
-                Ok(true)
-            })?;
-            let (Some((_, model)), Some(found)) = (result, found) else {
-                continue;
-            };
-            mark(&mut covered, &found);
-            chosen.entry(owners[i]).or_default().push(model);
-        }
-        let rounds = chosen.values().map(Vec::len).max().unwrap_or(0);
-        let mut selections = vec![base];
-        for round in 0..rounds {
-            let combined: Vec<&Model> = owners
-                .iter()
-                .map(|owner| {
-                    chosen
-                        .get(owner)
-                        .and_then(|models| models.get(round))
-                        .unwrap_or(&baseline)
-                })
-                .collect();
-            let selection = search
-                .project_with(&combined, &owners)?
-                .ok_or("Independent preprocessor conditions could not be combined")?;
-            if !selections.contains(&selection) {
-                selections.push(selection);
-            }
-        }
-        Ok(selections)
-    }
-
     fn search(&self, live: Vec<bool>) -> Search<'_> {
         Search {
             code: self.source.code,
@@ -334,44 +176,6 @@ impl Directives<'_> {
                 .iter()
                 .zip(&other.headers)
                 .all(|(a, b)| text(self, a) == text(other, b))
-    }
-}
-
-/// Splits a component whose groups all hold complete statements of one block, which contribute
-/// to the metrics independently of each other, into the pieces that share no condition input.
-/// Returns the pieces and the owner of each header, or `None` when the component stays whole.
-fn statement_pieces(
-    structure: &structure::Structure,
-    search: &Search,
-    owners: &[usize],
-    index: usize,
-    fixed: &[Option<bool>],
-) -> Option<(Vec<usize>, Vec<usize>)> {
-    if !structure.complete {
-        return None;
-    }
-    let mut openers = Vec::new();
-    for group in &structure.groups {
-        let opener = group.tests[0];
-        if search.live[opener] && owners[opener] == index {
-            group.statements.as_ref()?;
-            openers.push(opener);
-        }
-    }
-    let mut split =
-        components::components(search.headers, &[], fixed, search.language, &search.live);
-    for (owner, &original) in split.iter_mut().zip(owners) {
-        if original != index {
-            *owner = usize::MAX;
-        }
-    }
-    let pieces: std::collections::BTreeSet<_> = openers.iter().map(|&i| split[i]).collect();
-    (pieces.len() > 1).then(|| (pieces.into_iter().collect(), split))
-}
-
-fn mark(covered: &mut [bool], selection: &Selection) {
-    for (flag, &active) in covered.iter_mut().zip(&selection.regions) {
-        *flag |= active;
     }
 }
 
@@ -491,6 +295,7 @@ impl Search<'_> {
     }
 }
 
+// code-gauge-allow functionNcss -- the directive match validates nesting while preserving source offsets
 fn headers(
     source: &Source<'_>,
     language: &str,
@@ -647,6 +452,7 @@ fn defined_tokens(argument: &str, negative: bool) -> Result<Vec<String>, String>
     Ok(tokens)
 }
 
+// code-gauge-allow functionNcss -- conditional selection and macro definitions share the active arm in source order
 /// Evaluates the directives under `model` for the component's headers and the baseline for the
 /// others, recording on `path` the symbolic value of each condition it decides. Returns `None`
 /// for an infeasible configuration or one that contradicts `component.fixed`.
