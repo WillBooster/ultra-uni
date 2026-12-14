@@ -57,12 +57,16 @@ import { initSync } from './ultra_uni.js';
 
 initSync({ module: wasmModule });
 `,
-  // Node.js's fetch rejects `file:` URLs, so Node.js and Bun read the binary from disk.
+  // Node.js's fetch rejects `file:` URLs, so Node.js and Bun read the binary from disk. The path
+  // avoids `new URL(<literal>, import.meta.url)` because server bundlers such as Next.js replace
+  // that with an asset URL object that `readFileSync` rejects.
   'node.js': `import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { initSync } from './ultra_uni.js';
 
-initSync({ module: readFileSync(new URL('./ultra_uni_bg.wasm', import.meta.url)) });
+initSync({ module: readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'ultra_uni_bg.wasm')) });
 `,
   // Bundlers emit the binary as an asset when they see `new URL(<literal>, import.meta.url)`.
   'index.js': `import init from './ultra_uni.js';
