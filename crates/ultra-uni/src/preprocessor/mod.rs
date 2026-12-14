@@ -183,16 +183,9 @@ pub(super) fn solve_all_tiers(
     tiers: &[u64],
     budget: &Cell<usize>,
 ) -> Result<Solution, String> {
-    for &tier in tiers {
-        let cost = (tier as usize).saturating_mul(SOLVER_DECISION_COST);
-        let remaining = budget.get().checked_sub(cost).ok_or(WORK_LIMIT_ERROR)?;
-        budget.set(remaining);
-        let answer = solver.check_all_with_budget(constraints, tier);
-        if !matches!(answer, Solution::Unknown) {
-            return Ok(answer);
-        }
-    }
-    Ok(Solution::Unknown)
+    solve_tiers(tiers, budget, |tier| {
+        solver.check_all_with_budget(constraints, tier)
+    })
 }
 
 pub(super) fn solve_with_budget(
@@ -200,11 +193,21 @@ pub(super) fn solve_with_budget(
     assumptions: &[Bv],
     budget: &Cell<usize>,
 ) -> Result<Solution, String> {
-    for &tier in &SOLVER_TIERS {
+    solve_tiers(&SOLVER_TIERS, budget, |tier| {
+        solver.check_assumptions_with_budget(assumptions, tier)
+    })
+}
+
+fn solve_tiers(
+    tiers: &[u64],
+    budget: &Cell<usize>,
+    mut check: impl FnMut(u64) -> Solution,
+) -> Result<Solution, String> {
+    for &tier in tiers {
         let cost = (tier as usize).saturating_mul(SOLVER_DECISION_COST);
         let remaining = budget.get().checked_sub(cost).ok_or(WORK_LIMIT_ERROR)?;
         budget.set(remaining);
-        let answer = solver.check_assumptions_with_budget(assumptions, tier);
+        let answer = check(tier);
         if !matches!(answer, Solution::Unknown) {
             return Ok(answer);
         }
@@ -774,3 +777,6 @@ impl<'a> Active<'a> {
         Ok(Some(keep))
     }
 }
+
+#[cfg(test)]
+mod tests;
