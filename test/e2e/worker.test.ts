@@ -458,6 +458,14 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
     }
   );
 
+  test('lints an arm that holds an #error in a file that only #error makes infeasible', async () => {
+    const source = '#error unsupported\n#ifdef A\n#error A\nint g(void) { return 1 }\n#endif\n';
+    expect(await call('lint', language, source)).toMatchObject({
+      status: 200,
+      body: { result: [{ rule: 'syntax-error', start: { line: 4 } }] },
+    });
+  });
+
   test.each(['measure', 'lint', 'format'])(
     '%s throws when every configuration evaluates an invalid condition',
     async (operation) => {
