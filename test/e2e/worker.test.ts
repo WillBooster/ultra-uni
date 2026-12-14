@@ -435,10 +435,26 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
     });
   }, 60_000);
 
-  test.each(['measure', 'lint', 'format'])('%s throws on a missing #endif', async (operation) => {
+  test.each(['measure', 'format'])('%s throws on a missing #endif', async (operation) => {
     expect(await call(operation, language, '#ifdef A\nint x;\n')).toEqual({
       status: 400,
       body: { error: 'Missing #endif' },
+    });
+  });
+
+  test('reports malformed conditional structure at its directives and lints the repaired arms', async () => {
+    const source = '#else\nint x;\n#ifdef A\nint y = ;\n#endif\n#endif\n#if B\nint z; \n';
+    expect(await call('lint', language, source)).toMatchObject({
+      status: 200,
+      body: {
+        result: [
+          { rule: 'syntax-error', message: 'Unexpected #else without #if', start: { line: 1, column: 1 } },
+          { rule: 'syntax-error', start: { line: 4 } },
+          { rule: 'syntax-error', message: 'Unexpected #endif without #if', start: { line: 6, column: 1 } },
+          { rule: 'syntax-error', message: 'Missing #endif', start: { line: 7, column: 1 } },
+          { rule: 'trailing-whitespace', start: { line: 8, column: 7 } },
+        ],
+      },
     });
   });
 

@@ -69,6 +69,27 @@ pub fn lint(
     diagnostics
 }
 
+/// `syntax-error` diagnostics for `errors`, each a range of `source` and its message. A range's
+/// line terminator is not part of the diagnostic.
+pub fn syntax_errors(
+    source: &str,
+    errors: impl IntoIterator<Item = (Range<usize>, String)>,
+) -> Vec<Diagnostic> {
+    let lines = LineIndex::new(source);
+    errors
+        .into_iter()
+        .map(|(range, message)| {
+            let content = source[range.clone()].trim_end_matches(['\n', '\r']).len();
+            Diagnostic {
+                rule: "syntax-error",
+                message,
+                start: lines.position(range.start),
+                end: lines.position(range.start + content),
+            }
+        })
+        .collect()
+}
+
 /// Diagnostics of several configurations of one file in position order, each reported once.
 pub fn sorted(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
     diagnostics.sort_by(|a, b| {

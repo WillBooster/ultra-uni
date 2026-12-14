@@ -79,6 +79,31 @@ pub struct Directives<'a> {
     source: Source<'a>,
     language: &'a str,
     headers: Vec<Header>,
+    /// Malformed conditional structure that `Recovery::Repair` repaired.
+    pub problems: Vec<Problem>,
+    /// Stray `#elif`, `#else`, and `#endif` directives that `Recovery::Repair` skipped.
+    stray: Vec<Range<usize>>,
+}
+
+/// A directive that breaks the conditional structure, and what is wrong with it.
+pub struct Problem {
+    pub range: Range<usize>,
+    pub message: String,
+}
+
+/// What `read` does with malformed conditional structure.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Recovery {
+    Fail,
+    /// Skips a stray `#elif`, `#else`, or `#endif` and closes an unterminated group at the end of
+    /// the file, as a compiler does after reporting either error.
+    Repair,
+}
+
+struct Repairs<'a> {
+    recovery: Recovery,
+    problems: &'a mut Vec<Problem>,
+    stray: &'a mut Vec<Range<usize>>,
 }
 
 /// Reads the directives of `code`, or returns `None` when no conditional directive selects code.
@@ -88,18 +113,28 @@ pub fn read<'a>(
     language: &'a str,
     root: Node,
     combine_flags: bool,
+    recovery: Recovery,
 ) -> Result<Option<Directives<'a>>, String> {
     if !matches!(language, "c" | "cpp" | "csharp") || !has_directive_marker(code, language) {
         return Ok(None);
     }
     let source = Source::new(code, language, root);
-    let Some(headers) = headers(&source, language, combine_flags)? else {
+    let mut problems = Vec::new();
+    let mut stray = Vec::new();
+    let mut repairs = Repairs {
+        recovery,
+        problems: &mut problems,
+        stray: &mut stray,
+    };
+    let Some(headers) = headers(&source, language, combine_flags, &mut repairs)? else {
         return Ok(None);
     };
     Ok(Some(Directives {
         source,
         language,
         headers,
+        problems,
+        stray,
     }))
 }
 
@@ -129,7 +164,7 @@ impl Directives<'_> {
     /// and the code of inactive arms.
     pub fn excluded(&self, selection: &Selection) -> Vec<Range<usize>> {
         let code = self.source.code;
-        let mut ranges = Vec::new();
+        let mut ranges = self.stray.clone();
         for (i, header) in self.headers.iter().enumerate() {
             if !selection.kept[i] {
                 ranges.push(header.range.clone());
@@ -142,6 +177,7 @@ impl Directives<'_> {
                 ranges.push(header.range.end..next);
             }
         }
+        ranges.sort_by_key(|range| range.start);
         join(ranges)
     }
 
@@ -151,17 +187,23 @@ impl Directives<'_> {
         let mut ranges = self.excluded(selection);
         for (header, &kept) in self.headers.iter().zip(&selection.kept) {
             if !kept {
-                ranges.push(self.line(header));
+                ranges.push(self.line(&header.range));
             }
         }
+        ranges.extend(self.stray.iter().map(|range| self.line(range)));
         crate::format::merge(ranges)
     }
 
     /// The text outside every directive line, in document order.
     pub fn outside_directive_lines(&self) -> Vec<Range<usize>> {
+        let mut lines: Vec<_> = (self.headers.iter().map(|header| &header.range))
+            .chain(&self.stray)
+            .map(|range| self.line(range))
+            .collect();
+        lines.sort_by_key(|line| line.start);
         let mut outside = Vec::new();
         let mut start = 0;
-        for line in self.headers.iter().map(|header| self.line(header)) {
+        for line in lines {
             if start < line.start {
                 outside.push(start..line.start);
             }
@@ -174,15 +216,14 @@ impl Directives<'_> {
     }
 
     /// The whole line of a directive, with its indentation and line terminator.
-    fn line(&self, header: &Header) -> Range<usize> {
+    fn line(&self, range: &Range<usize>) -> Range<usize> {
         let code = self.source.code;
-        let start = code[..header.range.start]
-            .rfind(['\n', '\r'])
-            .map_or(0, |i| i + 1);
-        let content = code[..header.range.end]
-            .trim_end_matches(['\n', '\r'])
-            .len();
-        start..crate::line_end(code, content.max(header.range.start))
+        if range.is_empty() {
+            return range.clone();
+        }
+        let start = code[..range.start].rfind(['\n', '\r']).map_or(0, |i| i + 1);
+        let content = code[..range.end].trim_end_matches(['\n', '\r']).len();
+        start..crate::line_end(code, content.max(range.start))
     }
 
     /// Whether `other`, read from a reformatted copy of this file, has the same directives, so
@@ -321,9 +362,10 @@ fn headers(
     source: &Source<'_>,
     language: &str,
     combine_flags: bool,
+    repairs: &mut Repairs,
 ) -> Result<Option<Vec<Header>>, String> {
     let mut headers = Vec::new();
-    let mut depth = 0_usize;
+    let mut open = Vec::new();
     let mut conditional = false;
     let starts: Vec<_> = std::iter::once(0)
         .chain(source.code.match_indices('\n').map(|(i, _)| i + 1))
@@ -335,17 +377,26 @@ fn headers(
         let argument = normalized.as_ref();
         let directive = match name {
             "if" | "ifdef" | "ifndef" => {
-                depth += 1;
+                open.push(range.clone());
                 conditional = true;
                 Directive::If(condition_tokens(name, argument)?)
             }
-            "elif" | "elifdef" | "elifndef" | "else" | "endif" if depth == 0 => {
-                return Err(format!("Unexpected #{name} without #if"));
+            "elif" | "elifdef" | "elifndef" | "else" | "endif" if open.is_empty() => {
+                let message = format!("Unexpected #{name} without #if");
+                if repairs.recovery == Recovery::Fail {
+                    return Err(message);
+                }
+                repairs.problems.push(Problem {
+                    range: range.clone(),
+                    message,
+                });
+                repairs.stray.push(range.clone());
+                continue;
             }
             "elif" | "elifdef" | "elifndef" => Directive::Elif(condition_tokens(name, argument)?),
             "else" => Directive::Else,
             "endif" => {
-                depth -= 1;
+                open.pop();
                 Directive::End
             }
             "define" => Directive::Define(Definition::parse(argument, language == "csharp")?),
@@ -368,10 +419,27 @@ fn headers(
             directive,
         ));
     }
-    if depth != 0 {
+    if !open.is_empty() && repairs.recovery == Recovery::Fail {
         return Err("Missing #endif".into());
     }
-    if !conditional {
+    let end = source.code.len();
+    for range in open.into_iter().rev() {
+        repairs.problems.push(Problem {
+            range,
+            message: "Missing #endif".into(),
+        });
+        let header = Header::new(
+            source,
+            end..end,
+            ("endif", ""),
+            language,
+            &starts,
+            Directive::End,
+        );
+        headers.push(header);
+    }
+    repairs.problems.sort_by_key(|problem| problem.range.start);
+    if !conditional && repairs.problems.is_empty() {
         return Ok(None);
     }
     if combine_flags && language != "csharp" {

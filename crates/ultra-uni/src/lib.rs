@@ -16,6 +16,7 @@ use tree_sitter::{Parser, SourceView, Tree};
 use wasm_bindgen::prelude::*;
 
 use crate::language::{LANGUAGE_IDS, LanguageSpec};
+use crate::preprocessor::Recovery;
 
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &str = r#"
@@ -73,7 +74,7 @@ pub fn measure(
     // Line counts cover the whole written file, including directives and every arm.
     let lines = metrics::measure_lines(source, tree.as_ref());
     let (Some(directives), Some(profile)) = (
-        directives(language, source, tree.as_ref(), true)?,
+        directives(language, source, tree.as_ref(), true, Recovery::Fail)?,
         spec.profile,
     ) else {
         let complexity = tree
@@ -99,14 +100,20 @@ pub fn lint(
     source: &str,
 ) -> Result<JsValue, JsError> {
     let (_, written) = parse(language, source)?;
-    let Some(directives) = directives(language, source, written.as_ref(), false)? else {
+    let Some(directives) = directives(language, source, written.as_ref(), false, Recovery::Repair)?
+    else {
         let (code, tree) = parse_code(language, source, written)?;
         return to_js(&lint::lint(language, source, code, &[], tree.as_ref()));
     };
+    let problems = directives.problems.iter();
+    let mut diagnostics = lint::syntax_errors(
+        source,
+        problems.map(|problem| (problem.range.clone(), problem.message.clone())),
+    );
     // Every configuration hides the directive lines from the parser, so their written text is
     // checked for trailing whitespace once.
     let outside = directives.outside_directive_lines();
-    let mut diagnostics = lint::lint(language, source, source, &outside, None);
+    diagnostics.extend(lint::lint(language, source, source, &outside, None));
     for selection in directives.covering().map_err(js_error)? {
         let view = view(source, directives.excluded(&selection)).map_err(js_error)?;
         let (_, tree) = parse(language, view.code())?;
@@ -130,7 +137,8 @@ pub fn format(
     source: &str,
 ) -> Result<String, JsError> {
     let (_, written) = parse(language, source)?;
-    if let Some(directives) = directives(language, source, written.as_ref(), false)? {
+    if let Some(directives) = directives(language, source, written.as_ref(), false, Recovery::Fail)?
+    {
         return format_configurations(language, source, &directives);
     }
     let (code, tree) = parse_code(language, source, written)?;
@@ -159,11 +167,13 @@ fn directives<'a>(
     source: &'a str,
     tree: Option<&Tree>,
     combine_flags: bool,
+    recovery: Recovery,
 ) -> Result<Option<preprocessor::Directives<'a>>, JsError> {
     let Some(tree) = tree else {
         return Ok(None);
     };
-    preprocessor::read(source, language, tree.root_node(), combine_flags).map_err(js_error)
+    preprocessor::read(source, language, tree.root_node(), combine_flags, recovery)
+        .map_err(js_error)
 }
 
 fn view(source: &str, excluded: Vec<Range<usize>>) -> Result<SourceView<'_>, String> {
@@ -219,7 +229,9 @@ fn reparse_selection(
     let Some(written) = written else {
         return Ok(None);
     };
-    let Ok(Some(other)) = preprocessor::read(text, language, written.root_node(), false) else {
+    let Ok(Some(other)) =
+        preprocessor::read(text, language, written.root_node(), false, Recovery::Fail)
+    else {
         return Ok(None);
     };
     if !directives.matches(&other) {
