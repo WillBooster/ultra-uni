@@ -289,7 +289,7 @@ impl<'a> Builder<'a> {
             self.branch_steps += 1;
             if self.branch_steps > 2_048 {
                 self.fallback = true;
-            } else if self.branch_steps.is_multiple_of(64) {
+            } else if self.branch_steps.is_multiple_of(512) {
                 let gate = env.symbol(&format!("sym_gate {}", self.branch_steps), 1, None);
                 self.feasible.push(gate.eq(&selected));
                 return Ok(gate);
