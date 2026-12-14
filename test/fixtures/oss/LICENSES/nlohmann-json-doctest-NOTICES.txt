@@ -4,9 +4,12 @@ Third-party notices for nlohmann-json-doctest.h:
   Copyright (c) 2016-2023 Viktor Kirilov
 
 - Catch / Catch2 (Boost Software License 1.0, see BSL-1.0.txt):
-  Copyright 2010 Two Blue Cubes Ltd. All rights reserved.
-  Portions taken from Catch2 (https://github.com/catchorg/Catch2), including
-  include/internal/catch_xmlwriter.h (XmlWriter class) and related utilities.
+  Copyright 2010 Two Blue Cubes Ltd. All rights reserved. (XmlWriter, include/internal/catch_xmlwriter.h)
+  Copyright 2011 Two Blue Cubes Ltd. All rights reserved. (Approx / stringification / debugger utilities)
+  Copyright 2012 Two Blue Cubes Ltd. All rights reserved. (console color, include/internal/catch_console_colour.hpp)
+  Copyright 2013 Two Blue Cubes Ltd. All rights reserved. (timer, include/internal/catch_timer.hpp)
+  Copyright 2014 Two Blue Cubes Ltd. All rights reserved. (signal/SEH handling, include/internal/catch_fatal_condition.hpp)
+  Portions taken from Catch / Catch2 (https://github.com/catchorg/Catch2).
 
 - lest (Boost Software License 1.0, see BSL-1.0.txt):
   Copyright 2013-2018 by Martin Moene
