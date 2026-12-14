@@ -1,4 +1,7 @@
 use serde::Serialize;
+use std::collections::HashMap;
+use std::ops::Range;
+
 use tree_sitter::{Node, Tree};
 
 use crate::language::Profile;
@@ -85,13 +88,16 @@ pub struct Scan {
     pub increments: Vec<Increment>,
     /// The parts that each logical operator token touches.
     pub operators: Vec<Vec<SequencePart>>,
+    /// For each token that `scan` was given, the syntactic nesting of the code that starts
+    /// there: what the level owner of the outermost node starting at the token gives its children.
+    pub levels: Vec<Nesting>,
     pub max_nesting_depth: u32,
 }
 
 /// The complexity of `tree`, parsed from `source`.
 pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
     let mut counter = ComplexityCounter::new(source, profile, false);
-    counter.walk(tree, &|_| 0);
+    counter.walk(tree, &|_| 0, &[]);
     Complexity {
         // The file itself is one path even without any function.
         cyclomatic: counter.total.cyclomatic + 1,
@@ -118,53 +124,41 @@ pub fn scan(
     tree: &Tree,
     profile: &Profile,
     arm_depth: &dyn Fn(usize) -> u32,
+    tokens: &[Range<usize>],
 ) -> Scan {
     let mut counter = ComplexityCounter::new(source, profile, true);
-    counter.walk(tree, arm_depth);
+    let levels = counter.walk(tree, arm_depth, tokens);
     Scan {
         increments: counter.increments.unwrap_or_default(),
         operators: counter.operators.unwrap_or_default(),
+        levels,
         max_nesting_depth: counter.max_nesting_depth,
     }
 }
 
-/// The syntactic nesting that `node`, a node of a tree that `scan` would walk with `arm_depth`,
-/// gives its children.
-pub fn nesting_within(
-    source: &str,
-    node: Node,
-    profile: &Profile,
-    arm_depth: &dyn Fn(usize) -> u32,
-) -> Nesting {
-    let mut path: Vec<Node> = std::iter::successors(Some(node), Node::parent).collect();
-    path.reverse();
-    let mut counter = ComplexityCounter::new(source, profile, false);
-    let mut outer = Nesting::default();
-    for node in path {
-        outer = counter.visit_in_arms(node, outer, arm_depth(node.start_byte()));
-    }
-    outer
-}
-
-/// The node whose children nest like `node`: its parent, except that an `else` and the branch
-/// after one continue their chain, at the level of the chain's first branch.
-pub fn level_owner<'t>(node: Node<'t>, profile: &Profile) -> Node<'t> {
-    let mut first = if matches!(node.kind(), "else" | "else_clause") {
-        node.parent().unwrap_or(node)
-    } else if follows_else(node, profile) {
+/// The index in `path`, a node's ancestors from the root to the node, of the node whose children
+/// nest like it: its parent, except that an `else` and the branch after one continue their chain,
+/// at the level of the chain's first branch. `follows` caches `follows_else` for each node of
+/// `path`.
+fn level_owner(path: &[Node], follows: &mut [Option<bool>], profile: &Profile) -> usize {
+    let mut follows_else =
+        |i: usize| *follows[i].get_or_insert_with(|| follows_else(path[i], profile));
+    let node = path.len() - 1;
+    let mut first = if matches!(path[node].kind(), "else" | "else_clause") {
+        node.saturating_sub(1)
+    } else if follows_else(node) {
         node
     } else {
-        return node.parent().unwrap_or(node);
+        return node.saturating_sub(1);
     };
-    while follows_else(first, profile) {
-        let Some(owner) =
-            std::iter::successors(first.parent(), Node::parent).find(|a| a.kind() == first.kind())
-        else {
+    while follows_else(first) {
+        let kind = path[first].kind_id();
+        let Some(owner) = (0..first).rev().find(|&i| path[i].kind_id() == kind) else {
             break;
         };
         first = owner;
     }
-    first.parent().unwrap_or(first)
+    first.saturating_sub(1)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -328,18 +322,45 @@ impl<'a> ComplexityCounter<'a> {
 }
 
 impl ComplexityCounter<'_> {
-    fn walk(&mut self, tree: &Tree, arm_depth: &dyn Fn(usize) -> u32) {
-        // `nestings[depth]` holds the syntactic nesting that the node last visited at `depth`
-        // gives its children.
+    /// Visits every node of `tree` and returns the levels of `tokens`, as `Scan::levels`.
+    fn walk(
+        &mut self,
+        tree: &Tree,
+        arm_depth: &dyn Fn(usize) -> u32,
+        tokens: &[Range<usize>],
+    ) -> Vec<Nesting> {
+        let mut levels = vec![Nesting::default(); tokens.len()];
+        let mut waiting: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (i, token) in tokens.iter().enumerate() {
+            waiting.entry(token.start).or_default().push(i);
+        }
+        // The node last visited at each depth, with the syntactic nesting it gives its children.
+        let mut path: Vec<Node> = Vec::new();
         let mut nestings: Vec<Nesting> = Vec::new();
+        let mut follows: Vec<Option<bool>> = Vec::new();
         walk(tree.root_node(), |node, depth| {
             let outer = depth
                 .checked_sub(1)
                 .map_or_else(Nesting::default, |parent| nestings[parent]);
             nestings.truncate(depth);
             nestings.push(self.visit_in_arms(node, outer, arm_depth(node.start_byte())));
+            path.truncate(depth);
+            path.push(node);
+            follows.truncate(depth);
+            follows.push(None);
+            if let Some(indices) = waiting.get_mut(&node.start_byte()) {
+                // The first node visited that starts at a token and covers it is the outermost.
+                indices.retain(|&i| {
+                    if node.end_byte() < tokens[i].end {
+                        return true;
+                    }
+                    levels[i] = nestings[level_owner(&path, &mut follows, self.profile)];
+                    false
+                });
+            }
             true
         });
+        levels
     }
 
     fn record(&mut self, increment: Increment) {

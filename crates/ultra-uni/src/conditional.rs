@@ -75,13 +75,18 @@ pub fn complexity(
     let mut merged = Merged::default();
     for selection in &selections {
         let view = parse(selection)?;
-        let scan = metrics::scan(view.code(), &view.tree, profile, &arm_depth);
+        let opened: Vec<_> = (groups.iter())
+            .filter(|group| selection.active(group.arms[0].header))
+            .collect();
+        let tokens: Vec<_> = (opened.iter())
+            .map(|group| view.first_code_token(group.arms[0].code.start))
+            .collect();
+        let scan = metrics::scan(view.code(), &view.tree, profile, &arm_depth, &tokens);
         merged.depth(scan.max_nesting_depth);
         scan.increments.into_iter().for_each(|i| merged.record(i));
         merged.sequences(scan.operators);
-        let opened = (groups.iter()).filter(|group| selection.active(group.arms[0].header));
-        for group in opened {
-            let nesting = view.nesting_of(&group.arms[0], profile, &arm_depth);
+        for (group, level) in opened.into_iter().zip(scan.levels) {
+            let nesting = level.deeper(arm_depth(group.arms[0].directive.start));
             merged.depth(nesting.control + 1);
             group
                 .arms
@@ -231,25 +236,10 @@ impl<'a> View<'a> {
             .unwrap_or_else(|| self.tree.root_node())
     }
 
-    /// The nesting of the group whose first arm is `opener`, which this view activates: the
-    /// level of the outermost node that starts where the code of the arm does.
-    fn nesting_of(
-        &self,
-        opener: &Arm,
-        profile: &Profile,
-        arm_depth: &dyn Fn(usize) -> u32,
-    ) -> Nesting {
+    /// The range of the first code token at or after `offset`, or of the whole tree if none.
+    fn first_code_token(&self, offset: usize) -> Range<usize> {
         let root = self.tree.root_node();
-        let mut node = first_code_token(root, opener.code.start).unwrap_or(root);
-        while let Some(parent) = node
-            .parent()
-            .filter(|p| p.start_byte() == node.start_byte())
-        {
-            node = parent;
-        }
-        let owner = metrics::level_owner(node, profile);
-        metrics::nesting_within(self.code(), owner, profile, arm_depth)
-            .deeper(arm_depth(opener.directive.start))
+        first_code_token(root, offset).unwrap_or(root).byte_range()
     }
 
     /// Marks the groups that `selection`, which this view shows, reaches inside a function body.
