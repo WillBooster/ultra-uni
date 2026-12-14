@@ -8,7 +8,7 @@ All-in-one metrics, linter, and formatter for multiple languages, built for WebA
 
 ## Usage
 
-Import the package directly in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and browser bundlers that emit `new URL('…', import.meta.url)` assets, such as Vite. The package loads its WebAssembly binary on import, so the functions need no setup call.
+Import the package directly in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and browser bundlers such as Vite 8 or later. The package loads its WebAssembly binary on import, so the functions need no setup call. In browsers it fetches the binary through top-level await, so the bundler must target ES2022 or later and must emit `new URL('…', import.meta.url)` references to package files as assets (Vite 7 and earlier do not during development unless `ultra-uni` is in `optimizeDeps.exclude`).
 
 ```ts
 import { format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni';
