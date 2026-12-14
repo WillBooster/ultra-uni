@@ -6,6 +6,8 @@ Additional third-party and copyright notices from nlohmann-json-json.hpp and nlo
   Copyright (c) 2009 Florian Loitsch <https://florian.loitsch.com/>
 
 - Google Abseil (Apache-2.0, see abseil-Apache-2.0.txt):
+  Copyright 2017 The Abseil Authors.
+  Copyright 2018 The Abseil Authors.
   Portions taken from Google Abseil (https://github.com/abseil/abseil-cpp),
   absl/utility/utility.h, licensed under the Apache License, Version 2.0.
 
