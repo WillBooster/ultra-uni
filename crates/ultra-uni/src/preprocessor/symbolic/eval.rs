@@ -41,6 +41,7 @@ pub(super) fn build_component(
         fall_through: BTreeMap::new(),
         macros: BTreeMap::new(),
         value_cache: BTreeMap::new(),
+        branch_steps: 0,
         fallback: false,
     };
     for (i, (header, &owner)) in directives.headers.iter().zip(owners).enumerate() {
@@ -92,6 +93,7 @@ struct Builder<'a> {
     fall_through: BTreeMap<usize, Bv>,
     macros: BTreeMap<&'a str, MacroState<'a>>,
     value_cache: BTreeMap<&'a str, CachedValue>,
+    branch_steps: usize,
     fallback: bool,
 }
 
@@ -134,10 +136,6 @@ impl<'a> Builder<'a> {
         header: &'a Header,
         env: &mut Environment,
     ) -> Result<(), String> {
-        if self.stack.len() >= MAX_BV_CHAIN {
-            self.fallback = true;
-            return Ok(());
-        }
         let parent = self.active.clone();
         let selected = self.eval_branch(expr, header, &parent, &parent, false, env)?;
         self.stack.push(SymArm {
@@ -286,8 +284,18 @@ impl<'a> Builder<'a> {
         if valid.as_const() != Some(1) {
             self.record_feasibility(parent, enabled, &valid, env)?;
         }
-        let truth = val.bits.ne(&Bv::val(0, 64));
-        Ok(enabled.and(&truth))
+        let selected = enabled.and(&val.bits.ne(&Bv::val(0, 64)));
+        if selected.as_const().is_none() {
+            self.branch_steps += 1;
+            if self.branch_steps > 2_048 {
+                self.fallback = true;
+            } else if self.branch_steps.is_multiple_of(64) {
+                let gate = env.symbol(&format!("sym_gate {}", self.branch_steps), 1, None);
+                self.feasible.push(gate.eq(&selected));
+                return Ok(gate);
+            }
+        }
+        Ok(selected)
     }
 
     fn record_feasibility(

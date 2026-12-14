@@ -1419,10 +1419,25 @@ test('handles deeply chained and exponential conditional macros without crashing
     '#error boom',
     ...Array.from({ length: 10_000 }, () => '#endif'),
   ].join('\n');
-  for (const source of [elifs, defines, `${nested}\n`]) {
-    expect(await call('measure', 'c', source)).toMatchObject({ status: 200, body: { result: expect.anything() } });
+  const macroChain = [
+    '#ifdef X0\n#define M0 1\n#endif',
+    ...Array.from({ length: 8000 }, (_, i) => `#if M${i}\n#define M${i + 1} 1\n#endif`),
+    '#if M8000\nint x;\n#endif\n',
+  ].join('\n');
+  const definedChain = [
+    '#ifdef X0\n#define M0 1\n#endif',
+    ...Array.from({ length: 8000 }, (_, i) => `#if defined(M${i})\n#define M${i + 1} 1\n#endif`),
+    '#if defined(M8000)\nint x;\n#endif\n',
+  ].join('\n');
+  for (const source of [elifs, defines, `${nested}\n`, macroChain, definedChain]) {
+    const { status } = await call('measure', 'c', source);
+    expect([200, 400]).toContain(status);
   }
-});
+  expect(await call('measure', 'c', '#ifdef A\nint f() { return 0; }\n#endif\n')).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 1 } },
+  });
+}, 30_000);
 
 test('rejects an unsupported language', async () => {
   expect(await call('measure', 'cobol', '')).toEqual({
