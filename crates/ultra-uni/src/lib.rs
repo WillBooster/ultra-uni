@@ -100,7 +100,7 @@ pub fn lint(
 ) -> Result<JsValue, JsError> {
     let (_, written) = parse(language, source)?;
     let Some(directives) = directives(language, source, written.as_ref(), false)? else {
-        let (code, tree) = parse_code(language, source)?;
+        let (code, tree) = parse_code(language, source, written)?;
         return to_js(&lint::lint(language, source, code, &[], tree.as_ref()));
     };
     let mut diagnostics = Vec::new();
@@ -130,7 +130,7 @@ pub fn format(
     if let Some(directives) = directives(language, source, written.as_ref(), false)? {
         return format_configurations(language, source, &directives);
     }
-    let (code, tree) = parse_code(language, source)?;
+    let (code, tree) = parse_code(language, source, written)?;
     // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
     let reparse = |text: &str| -> Result<Option<Reparsed>, JsError> {
@@ -298,8 +298,12 @@ fn format_code(
     })
 }
 
-fn parse_code<'a>(language: &str, source: &'a str) -> Result<(&'a str, Option<Tree>), JsError> {
-    let (_, tree) = parse(language, source)?;
+/// `tree` is the tree of the whole `source`.
+fn parse_code<'a>(
+    language: &str,
+    source: &'a str,
+    tree: Option<Tree>,
+) -> Result<(&'a str, Option<Tree>), JsError> {
     if language == "php"
         && let Some(tree) = &tree
         && let Some(offset) = format::php_halt_start(tree.root_node(), source)
