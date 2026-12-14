@@ -393,13 +393,14 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
   });
 
   test('reports the diagnostics of every arm once at original positions', async () => {
-    const source = '#if LEVEL > 1\nint x = ;\n#elif defined(TRACE)\nint y;  \n#endif\nint z; \n';
+    const source = '#if LEVEL > 1\nint x = ;\n#elif defined(TRACE)\nint y;  \n#endif \nint z; \n';
     expect(await call('lint', language, source)).toMatchObject({
       status: 200,
       body: {
         result: [
           { rule: 'syntax-error', start: { line: 2 } },
           { rule: 'trailing-whitespace', start: { line: 4, column: 7 }, end: { line: 4, column: 9 } },
+          { rule: 'trailing-whitespace', start: { line: 5, column: 7 }, end: { line: 5, column: 8 } },
           { rule: 'trailing-whitespace', start: { line: 6, column: 7 }, end: { line: 6, column: 8 } },
         ],
       },

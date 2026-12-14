@@ -103,7 +103,10 @@ pub fn lint(
         let (code, tree) = parse_code(language, source, written)?;
         return to_js(&lint::lint(language, source, code, &[], tree.as_ref()));
     };
-    let mut diagnostics = Vec::new();
+    // Every configuration hides the directive lines from the parser, so their written text is
+    // checked for trailing whitespace once.
+    let outside = directives.outside_directive_lines();
+    let mut diagnostics = lint::lint(language, source, source, &outside, None);
     for selection in directives.covering().map_err(js_error)? {
         let view = view(source, directives.excluded(&selection)).map_err(js_error)?;
         let (_, tree) = parse(language, view.code())?;

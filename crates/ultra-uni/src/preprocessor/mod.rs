@@ -148,20 +148,41 @@ impl Directives<'_> {
     /// The text that formatting under `selection` must keep byte for byte: whole directive lines
     /// except kept definitions, with their indentation and line terminators, and inactive arms.
     pub fn hidden(&self, selection: &Selection) -> Vec<Range<usize>> {
-        let code = self.source.code;
         let mut ranges = self.excluded(selection);
         for (header, &kept) in self.headers.iter().zip(&selection.kept) {
             if !kept {
-                let start = code[..header.range.start]
-                    .rfind(['\n', '\r'])
-                    .map_or(0, |i| i + 1);
-                let content = code[..header.range.end]
-                    .trim_end_matches(['\n', '\r'])
-                    .len();
-                ranges.push(start..crate::line_end(code, content.max(header.range.start)));
+                ranges.push(self.line(header));
             }
         }
         crate::format::merge(ranges)
+    }
+
+    /// The text outside every directive line, in document order.
+    pub fn outside_directive_lines(&self) -> Vec<Range<usize>> {
+        let mut outside = Vec::new();
+        let mut start = 0;
+        for line in self.headers.iter().map(|header| self.line(header)) {
+            if start < line.start {
+                outside.push(start..line.start);
+            }
+            start = start.max(line.end);
+        }
+        if start < self.source.code.len() {
+            outside.push(start..self.source.code.len());
+        }
+        outside
+    }
+
+    /// The whole line of a directive, with its indentation and line terminator.
+    fn line(&self, header: &Header) -> Range<usize> {
+        let code = self.source.code;
+        let start = code[..header.range.start]
+            .rfind(['\n', '\r'])
+            .map_or(0, |i| i + 1);
+        let content = code[..header.range.end]
+            .trim_end_matches(['\n', '\r'])
+            .len();
+        start..crate::line_end(code, content.max(header.range.start))
     }
 
     /// Whether `other`, read from a reformatted copy of this file, has the same directives, so
