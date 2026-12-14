@@ -478,6 +478,19 @@ describe('every feasible configuration of a C# file', () => {
     }
   });
 
+  test.each([
+    ['NEL', '\u0085'],
+    ['LS', '\u2028'],
+    ['PS', '\u2029'],
+  ])('formats a file whose directive lines end with %s', async (_, terminator) => {
+    const response = await call(
+      'format',
+      'csharp',
+      `#if A${terminator}class C{int x;}${terminator}#endif${terminator}`
+    );
+    expect(response.status).toBe(200);
+  });
+
   const source = `class A {
 #if DEBUG
   void F(int x) { int z = ; }

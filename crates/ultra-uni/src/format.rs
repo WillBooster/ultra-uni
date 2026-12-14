@@ -37,7 +37,7 @@ pub fn format(
     formatted
 }
 
-/// Value regions and text that the selected build hides, in document order and disjoint.
+/// Value regions and `hidden` text, in document order and disjoint.
 pub fn protected_ranges(
     language: &str,
     source: &str,

@@ -10,7 +10,8 @@ struct Layout<'a> {
     indent: usize,
     directive_lines: DirectiveLines,
     ambiguous_css_values: Vec<Range<usize>>,
-    /// Text that the selected build hides, which edits must not touch.
+    /// Text that the parser did not see, such as directive lines and inactive arms, which edits
+    /// must not touch.
     hidden: &'a [Range<usize>],
     edits: Vec<(Range<usize>, String)>,
 }

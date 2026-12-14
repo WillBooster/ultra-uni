@@ -238,8 +238,15 @@ impl Directives<'_> {
         if range.is_empty() {
             return range.clone();
         }
-        let start = code[..range.start].rfind(['\n', '\r']).map_or(0, |i| i + 1);
-        let content = code[..range.end].trim_end_matches(['\n', '\r']).len();
+        let terminators: &[char] = if self.language == "csharp" {
+            &['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']
+        } else {
+            &['\n', '\r']
+        };
+        let start = code[..range.start].rfind(terminators).map_or(0, |i| {
+            i + code[i..].chars().next().map_or(1, char::len_utf8)
+        });
+        let content = code[..range.end].trim_end_matches(terminators).len();
         start..crate::line_end(code, content.max(range.start))
     }
 
