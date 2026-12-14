@@ -219,19 +219,6 @@ impl<'a> Source<'a> {
             })
             .collect()
     }
-
-    /// The code with every directive blanked, keeping offsets and line breaks.
-    pub fn declaration_layout(&self) -> String {
-        let mut bytes = self.code.as_bytes().to_vec();
-        for directive in self.directives() {
-            for b in &mut bytes[directive.range.clone()] {
-                if !matches!(*b, b'\n' | b'\r') {
-                    *b = b' ';
-                }
-            }
-        }
-        String::from_utf8(bytes).unwrap()
-    }
 }
 
 fn csharp_directives(code: &str) -> Vec<DirectiveLine> {

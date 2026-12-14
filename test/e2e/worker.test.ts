@@ -371,11 +371,8 @@ test('counts conditional C# method signatures sharing a body as one function', a
 // One function in two versions: the heavy one nests two conditionals, the light one has one.
 const heavyFunction = 'int f(int a, int b) {\n  if (a) {\n    if (b) {\n      return 1;\n    }\n  }\n  return 0;\n}\n';
 const lightFunction = 'int f(int a, int b) {\n  if (a) {\n    return 1;\n  }\n  return 0;\n}\n';
-const heavyMetrics = { functionCount: 1, cyclomaticComplexity: 4, cognitiveComplexity: 3, maxNestingDepth: 2 };
-const versionOrders = [
-  [heavyFunction, lightFunction],
-  [lightFunction, heavyFunction],
-] as const;
+// Both versions count: (1 + 2) + (1 + 1) paths beside the file's own, and 3 + 1 cognitive points.
+const bothVersionsMetrics = { functionCount: 2, cyclomaticComplexity: 6, cognitiveComplexity: 4, maxNestingDepth: 2 };
 
 function toCSharp(fn: string): string {
   const method = fn.replace('int f(int a, int b)', 'int F(bool a, bool b)').replaceAll(/^/gm, '  ');
@@ -383,13 +380,60 @@ function toCSharp(fn: string): string {
 }
 
 describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (language) => {
-  test('gives each metric its maximum over the configurations', async () => {
-    for (const [first, second] of versionOrders) {
-      expect(await call('measure', language, `#ifdef A\n${first}#else\n${second}#endif\n`)).toEqual({
-        status: 200,
-        body: { result: { lines: { total: 17, code: 17, comment: 0, blank: 0 }, ...heavyMetrics } },
-      });
-    }
+  test('measures every arm as written', async () => {
+    expect(await call('measure', language, `#ifdef A\n${heavyFunction}#else\n${lightFunction}#endif\n`)).toEqual({
+      status: 200,
+      body: { result: { lines: { total: 17, code: 17, comment: 0, blank: 0 }, ...bothVersionsMetrics } },
+    });
+  });
+
+  test('scores conditional directives inside a function body like the control flow they express', async () => {
+    // Each directive scores like an `if` (cognitive 1 + 0), and each `if` inside an arm nests one level deeper (1 + 1).
+    const source = `int f(int x) {
+#ifdef _WIN32
+  if (x) return 1;
+#endif
+#ifdef __APPLE__
+  if (x > 1) return 2;
+#endif
+#ifdef __linux__
+  if (x > 2) return 3;
+#endif
+  return 0;
+}
+`;
+    expect(await call('measure', language, source)).toMatchObject({
+      status: 200,
+      body: { result: { functionCount: 1, cyclomaticComplexity: 8, cognitiveComplexity: 9, maxNestingDepth: 2 } },
+    });
+  });
+
+  test('scores #elif and #else like a chained branch and an else, with the logical operators of their conditions', async () => {
+    // #if: 1 path and 1 point, plus 2 operators in 2 sequences; #elif: 1 and 1, plus 1 and 1; #else: 1 point.
+    const source =
+      'int f(int x) {\n#if defined(A) && defined(B) || C\n  x++;\n#elif D || E\n  x--;\n#else\n  x = 0;\n#endif\n  return x;\n}\n';
+    expect(await call('measure', language, source)).toMatchObject({
+      status: 200,
+      body: { result: { functionCount: 1, cyclomaticComplexity: 7, cognitiveComplexity: 6, maxNestingDepth: 1 } },
+    });
+  });
+
+  test('scores no branch for a group of which configurations activate only one arm', async () => {
+    // `#if 0` never compiles its arm, and `#if 1` always does; only the two `if` statements count.
+    const source =
+      'int f(int x) {\n#if 0\n  if (x) return 1;\n#endif\n#if 1\n  if (x) return 2;\n#endif\n  if (x > 2) return 3;\n  return 0;\n}\n';
+    expect(await call('measure', language, source)).toMatchObject({
+      status: 200,
+      body: { result: { functionCount: 1, cyclomaticComplexity: 4, cognitiveComplexity: 2, maxNestingDepth: 1 } },
+    });
+  });
+
+  test('adds no complexity for conditional directives outside function bodies', async () => {
+    const source = '#ifndef H\n#define H\n#if defined(A) && B\nint f(void) { return 0; }\n#endif\n#endif\n';
+    expect(await call('measure', language, source)).toMatchObject({
+      status: 200,
+      body: { result: { functionCount: 1, cyclomaticComplexity: 2, cognitiveComplexity: 0, maxNestingDepth: 0 } },
+    });
   });
 
   test('reports the diagnostics of every arm once at original positions', async () => {
@@ -424,9 +468,13 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
   });
 
   test('throws when the configurations exceed the work limit', async () => {
-    // Each group extends one expression, so the groups cannot be measured apart.
-    const operands = Array.from({ length: 13 }, (_, i) => `#ifdef F${i}\n    || x > ${i}\n#endif\n`).join('');
-    expect(await call('measure', language, `int f(int x) {\n  return x\n${operands}  ;\n}\n`)).toEqual({
+    // Showing that no configuration activates the last arm takes every combination of the 13 flags.
+    const flags = Array.from(
+      { length: 13 },
+      (_, i) => `#ifdef F${i}\n#define X${i} 1\n#else\n#define X${i} 0\n#endif\n`
+    );
+    const sum = Array.from({ length: 13 }, (_, i) => `X${i}`).join(' + ');
+    expect(await call('measure', language, `${flags.join('')}#if ${sum} > 13\nint x;\n#endif\n`)).toEqual({
       status: 400,
       body: {
         error:
@@ -500,13 +548,21 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
 });
 
 describe('every feasible configuration of a C# file', () => {
-  test('gives each metric its maximum over the configurations', async () => {
-    for (const [first, second] of versionOrders) {
-      expect(await call('measure', 'csharp', `#if A\n${toCSharp(first)}#else\n${toCSharp(second)}#endif\n`)).toEqual({
-        status: 200,
-        body: { result: { lines: { total: 21, code: 21, comment: 0, blank: 0 }, ...heavyMetrics } },
-      });
-    }
+  test('measures every arm as written', async () => {
+    const source = `#if A\n${toCSharp(heavyFunction)}#else\n${toCSharp(lightFunction)}#endif\n`;
+    expect(await call('measure', 'csharp', source)).toEqual({
+      status: 200,
+      body: { result: { lines: { total: 21, code: 21, comment: 0, blank: 0 }, ...bothVersionsMetrics } },
+    });
+  });
+
+  test('scores a conditional directive inside a method like an if', async () => {
+    const source =
+      'class C {\n  int F(int x) {\n#if DEBUG && TRACE\n    if (x > 0) return 1;\n#endif\n    return 0;\n  }\n}\n';
+    expect(await call('measure', 'csharp', source)).toMatchObject({
+      status: 200,
+      body: { result: { functionCount: 1, cyclomaticComplexity: 5, cognitiveComplexity: 4, maxNestingDepth: 2 } },
+    });
   });
 
   test.each([

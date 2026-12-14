@@ -1,10 +1,14 @@
 // Ported from code-gauge (https://github.com/WillBooster/code-gauge) at e8e30d1
 // (native/src/preprocessor/mod.rs), licensed under Apache-2.0. Modified: the search, which
-// code-gauge uses to maximize metrics, chooses a covering set of configurations instead.
+// code-gauge uses to maximize metrics, chooses a covering set of configurations instead, and
+// decides whether a group can be reached without activating any of its arms.
 
 use super::components::components;
-use super::structure::Structure;
-use super::{Component, Directive, Directives, NO_FEASIBLE_ERROR, Search, Selection, dependencies};
+use super::structure::{self, Group};
+use super::{
+    Component, Conditional, Directive, Directives, NO_FEASIBLE_ERROR, Search, Selection,
+    dependencies,
+};
 use smtlite::Model;
 use std::collections::BTreeMap;
 
@@ -18,21 +22,10 @@ impl Directives<'_> {
 
     fn cover(&self) -> Result<Vec<Selection>, String> {
         let count = self.headers.len();
-        let mut search = self.search(vec![true; count]);
-        let none = vec![None; count];
-        let owners = components(
-            &self.headers,
-            &[],
-            &none,
-            self.language,
-            &search.live,
-            &search.held,
-        );
-        let groups = Structure::groups(&self.headers);
-        let baseline = search.baseline()?;
-        let models = vec![&baseline; count];
-        let base = search
-            .project_with(&models, &owners)?
+        let mut space = Space::new(self)?;
+        let base = space
+            .search
+            .project_with(&vec![&space.baseline; count], &space.owners)?
             .ok_or(NO_FEASIBLE_ERROR)?;
         let mut covered = base.regions.clone();
         let mut chosen: BTreeMap<usize, Vec<Model>> = BTreeMap::new();
@@ -44,39 +37,58 @@ impl Directives<'_> {
             if covered[arm] || !opens || self.errors_rule_out.get() && self.reaches_error(arm) {
                 continue;
             }
-            let pinned = Pinned {
-                arm,
-                owners: &owners,
-                baseline: &models,
-            };
-            let Some((model, selection)) = pinned.configuration(&mut search, &groups)? else {
+            let mut fixed = vec![None; count];
+            fixed[arm] = Some(true);
+            let Some((model, selection)) = space.configuration(arm, &fixed)? else {
                 continue;
             };
             for (flag, &active) in covered.iter_mut().zip(&selection.regions) {
                 *flag |= active;
             }
-            chosen.entry(owners[arm]).or_default().push(model);
+            chosen.entry(space.owners[arm]).or_default().push(model);
         }
         let rounds = chosen.values().map(Vec::len).max().unwrap_or(0);
         let mut selections = vec![base];
         for round in 0..rounds {
-            let combined: Vec<&Model> = owners
+            let combined: Vec<&Model> = space
+                .owners
                 .iter()
                 .map(|owner| {
                     chosen
                         .get(owner)
                         .and_then(|models| models.get(round))
-                        .unwrap_or(&baseline)
+                        .unwrap_or(&space.baseline)
                 })
                 .collect();
-            let selection = search
-                .project_with(&combined, &owners)?
+            let selection = space
+                .search
+                .project_with(&combined, &space.owners)?
                 .ok_or("Independent preprocessor conditions could not be combined")?;
             if !selections.contains(&selection) {
                 selections.push(selection);
             }
         }
         Ok(selections)
+    }
+
+    /// Whether some feasible configuration reaches each group without activating any of its
+    /// arms. Call it after `covering`, whose treatment of `#error` it shares.
+    pub fn fall_through(&self, groups: &[Conditional]) -> Result<Vec<bool>, String> {
+        if groups.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut space = Space::new(self)?;
+        groups
+            .iter()
+            .map(|group| {
+                let mut fixed = vec![None; self.headers.len()];
+                for arm in &group.arms {
+                    fixed[arm.header] = Some(false);
+                }
+                fixed[group.end] = Some(true);
+                Ok(space.configuration(group.end, &fixed)?.is_some())
+            })
+            .collect()
     }
 
     /// Whether the arm opened by header `arm` holds an `#error` outside its nested groups, so
@@ -98,44 +110,91 @@ impl Directives<'_> {
     }
 }
 
-/// An arm to activate, with the other components at their baseline.
+/// The configurations of a file's directives, divided into independent components, with a
+/// baseline configuration for each component that a search leaves undecided.
+struct Space<'a> {
+    search: Search<'a>,
+    owners: Vec<usize>,
+    groups: Vec<Group>,
+    baseline: Model,
+}
+
+impl<'a> Space<'a> {
+    fn new(directives: &'a Directives) -> Result<Self, String> {
+        let mut search = directives.search(vec![true; directives.headers.len()]);
+        let baseline = search.baseline()?;
+        Ok(Self {
+            search,
+            owners: components(&directives.headers, directives.language),
+            groups: structure::groups(&directives.headers),
+            baseline,
+        })
+    }
+
+    /// A feasible configuration that makes the decisions `fixed` about the regions of the
+    /// component of header `header`, with the other components at their baseline.
+    fn configuration(
+        &mut self,
+        header: usize,
+        fixed: &[Option<bool>],
+    ) -> Result<Option<(Model, Selection)>, String> {
+        let models = vec![&self.baseline; fixed.len()];
+        let pinned = Pinned {
+            fixed,
+            index: self.owners[header],
+            owners: &self.owners,
+            baseline: &models,
+        };
+        pinned.configuration(&mut self.search, &self.groups)
+    }
+}
+
+fn matches(selection: &Selection, fixed: &[Option<bool>]) -> bool {
+    fixed
+        .iter()
+        .zip(&selection.regions)
+        .all(|(fixed, &active)| fixed.is_none_or(|fixed| fixed == active))
+}
+
+/// Decisions about the regions of one component to make, with the other components at their
+/// baseline.
 struct Pinned<'a> {
-    arm: usize,
+    fixed: &'a [Option<bool>],
+    /// The component.
+    index: usize,
     owners: &'a [usize],
     baseline: &'a [&'a Model],
 }
 
 impl Pinned<'_> {
-    /// A feasible configuration of the arm's component that activates the arm, or `None` if none
-    /// does. The search first decides only the conditions that the arm depends on, as
-    /// code-gauge's `feasible_assignment` does, so that an arm that no configuration activates is
-    /// not proven so by enumerating unrelated conditions.
+    /// A feasible configuration of the component that makes the decisions, or `None` if none
+    /// does. The search first decides only the conditions that the decisions depend on, as
+    /// code-gauge's `feasible_assignment` does, so that decisions that no configuration makes
+    /// are not proven so by enumerating unrelated conditions.
     fn configuration(
         &self,
         search: &mut Search,
-        groups: &Structure,
+        groups: &[Group],
     ) -> Result<Option<(Model, Selection)>, String> {
-        let mut fixed = vec![None; self.owners.len()];
-        fixed[self.arm] = Some(true);
         let component = Component {
             owners: self.owners,
-            index: self.owners[self.arm],
+            index: self.index,
             baseline: self.baseline,
-            fixed: &fixed,
+            fixed: self.fixed,
         };
         let all = std::mem::replace(
             &mut search.live,
-            dependencies::required(search.headers, groups, |i| i == self.arm),
+            dependencies::required(search.headers, groups, |i| self.fixed[i].is_some()),
         );
-        let seed = search.explore(component, false, |_| Ok(true));
+        let seed = search.explore(component);
         search.live = all;
-        let Some((_, model)) = seed? else {
+        let Some(model) = seed? else {
             return Ok(None);
         };
         if let Some(selection) = self.project(search, &model)? {
             return Ok(Some((model, selection)));
         }
-        let Some((_, model)) = search.explore(component, false, |_| Ok(true))? else {
+        let Some(model) = search.explore(component)? else {
             return Ok(None);
         };
         Ok(self
@@ -143,16 +202,15 @@ impl Pinned<'_> {
             .map(|selection| (model, selection)))
     }
 
-    /// Projects every condition with `model` for the arm's component, if that activates the arm.
+    /// Projects every condition with `model` for the component, if that makes the decisions.
     fn project(&self, search: &mut Search, model: &Model) -> Result<Option<Selection>, String> {
-        let index = self.owners[self.arm];
         let models: Vec<&Model> = self
             .owners
             .iter()
             .zip(self.baseline)
-            .map(|(&owner, &baseline)| if owner == index { model } else { baseline })
+            .map(|(&owner, &baseline)| if owner == self.index { model } else { baseline })
             .collect();
         let selection = search.project_with(&models, self.owners)?;
-        Ok(selection.filter(|selection| selection.regions[self.arm]))
+        Ok(selection.filter(|selection| matches(selection, self.fixed)))
     }
 }

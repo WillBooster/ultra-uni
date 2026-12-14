@@ -1,26 +1,21 @@
 // Ported from code-gauge (https://github.com/WillBooster/code-gauge) at e8e30d1
 // (native/src/preprocessor/mod.rs), licensed under Apache-2.0. Modified: a projection
-// records which code each configuration keeps instead of building its text, the search reports
-// maxima of ultra-uni's metrics and a covering set of configurations, one work budget bounds all
-// searches of a call, malformed conditional structure can be repaired instead of rejected, and
+// records which code each configuration keeps instead of building its text, the search reports a
+// covering set of configurations, one work budget bounds all searches of a call, malformed conditional structure can be repaired instead of rejected, and
 // `#error` stops ruling configurations out when only it leaves none feasible.
 
 mod components;
 mod condition;
 mod covering;
-mod definitions;
 mod dependencies;
 mod lexical;
 mod location;
 mod macros;
-mod maxima;
 mod names;
 mod search;
 mod spelling;
 mod structure;
 mod tokens;
-
-pub use maxima::Scores;
 
 use condition::Environment;
 use lexical::{DirectiveLine, Source};
@@ -132,7 +127,6 @@ pub fn read<'a>(
     code: &'a str,
     language: &'a str,
     root: Node,
-    combine_flags: bool,
     recovery: Recovery,
 ) -> Result<Option<Directives<'a>>, String> {
     if !matches!(language, "c" | "cpp" | "csharp") || !has_directive_marker(code, language) {
@@ -146,7 +140,7 @@ pub fn read<'a>(
         problems: &mut problems,
         stray: &mut stray,
     };
-    let Some(headers) = headers(&source, language, combine_flags, &mut repairs)? else {
+    let Some(headers) = headers(&source, language, &mut repairs)? else {
         return Ok(None);
     };
     Ok(Some(Directives {
@@ -200,7 +194,6 @@ impl Directives<'_> {
             live,
             budget: &self.budget,
             errors_rule_out: self.errors_rule_out.get(),
-            held: BTreeMap::new(),
         }
     }
 
@@ -273,6 +266,81 @@ impl Directives<'_> {
     }
 }
 
+/// A conditional group as written: the directives that open its arms, in order, and its
+/// `#endif`.
+#[derive(Clone)]
+pub struct Conditional {
+    pub arms: Vec<ArmDirective>,
+    /// The header of the `#endif`, after which the code is active exactly when the code before
+    /// the group's `#if` is.
+    pub end: usize,
+    /// Whether the group has an `#else`, so that some arm is active whenever the group is.
+    pub has_else: bool,
+}
+
+#[derive(Clone)]
+pub struct ArmDirective {
+    /// The header that opens the arm, whose region `Selection::active` reports.
+    pub header: usize,
+    /// The directive, without its line terminator.
+    pub directive: Range<usize>,
+    /// The code between the directive and the next directive of the group.
+    pub code: Range<usize>,
+    pub is_else: bool,
+}
+
+impl Directives<'_> {
+    /// The conditional groups, in the order of their `#if`.
+    pub fn conditionals(&self) -> Vec<Conditional> {
+        let mut groups: Vec<Conditional> = Vec::new();
+        let mut open: Vec<usize> = Vec::new();
+        let code = self.source.code;
+        for (i, header) in self.headers.iter().enumerate() {
+            let directive = header.range.start
+                ..header.range.start
+                    + code[header.range.clone()]
+                        .trim_end_matches(['\r', '\n'])
+                        .len();
+            let arm = ArmDirective {
+                header: i,
+                directive,
+                code: header.range.end..header.range.end,
+                is_else: matches!(header.directive, Directive::Else),
+            };
+            match header.directive {
+                Directive::If(_) => {
+                    open.push(groups.len());
+                    groups.push(Conditional {
+                        arms: vec![arm],
+                        end: i,
+                        has_else: false,
+                    });
+                }
+                Directive::Elif(_) | Directive::Else | Directive::End => {
+                    let group = &mut groups[*open.last().unwrap()];
+                    group.arms.last_mut().unwrap().code.end = header.range.start;
+                    if matches!(header.directive, Directive::End) {
+                        group.end = i;
+                        open.pop();
+                    } else {
+                        group.has_else |= arm.is_else;
+                        group.arms.push(arm);
+                    }
+                }
+                _ => {}
+            }
+        }
+        groups
+    }
+}
+
+impl Selection {
+    /// Whether the code after header `header`, up to the next header, is active.
+    pub fn active(&self, header: usize) -> bool {
+        self.regions[header]
+    }
+}
+
 /// Merges adjacent ranges and drops empty ones, as `SourceView::selected` requires.
 fn join(ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     let mut joined: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
@@ -294,8 +362,6 @@ struct Search<'a> {
     budget: &'a Cell<usize>,
     /// Whether a configuration that reaches an `#error` is infeasible.
     errors_rule_out: bool,
-    /// Names whose definedness a split decided.
-    held: BTreeMap<String, bool>,
 }
 
 impl Search<'_> {
@@ -307,19 +373,13 @@ impl Search<'_> {
             unreachable!()
         };
         let empty = vec![&empty; count];
-        let (_, model) = self
-            .explore(
-                Component {
-                    owners: &all,
-                    index: 0,
-                    baseline: &empty,
-                    fixed: &fixed,
-                },
-                false,
-                |_| Ok(true),
-            )?
-            .ok_or(NO_FEASIBLE_ERROR)?;
-        Ok(model)
+        self.explore(Component {
+            owners: &all,
+            index: 0,
+            baseline: &empty,
+            fixed: &fixed,
+        })?
+        .ok_or_else(|| NO_FEASIBLE_ERROR.into())
     }
 
     /// Projects the configuration that assigns each header the model of its component.
@@ -330,7 +390,7 @@ impl Search<'_> {
     ) -> Result<Option<Selection>, String> {
         self.charge_projection()?;
         let fixed = vec![None; self.headers.len()];
-        let mut env = Environment::new(self.language, &self.held)?;
+        let mut env = Environment::new(self.language)?;
         project(
             self,
             &mut env,
@@ -342,17 +402,13 @@ impl Search<'_> {
                 baseline: models,
                 fixed: &fixed,
             },
-            &[],
         )
     }
 
-    fn explore(
-        &mut self,
-        component: Component<'_>,
-        mut first: bool,
-        mut visit: impl FnMut(&Selection) -> Result<bool, String>,
-    ) -> Result<Option<(bool, Model)>, String> {
-        let mut env = Environment::new(self.language, &self.held)?;
+    /// The model of the first feasible configuration of the component, which the search finds by
+    /// enumerating the values of the conditions depth first.
+    fn explore(&mut self, component: Component<'_>) -> Result<Option<Model>, String> {
+        let mut env = Environment::new(self.language)?;
         let mut paths = search::Paths::default();
         loop {
             self.charge_projection()?;
@@ -368,21 +424,12 @@ impl Search<'_> {
                     );
                 }
                 Solution::Sat(model) => {
-                    if let Some(selection) = project(
-                        self,
-                        &mut env,
-                        (!first).then_some(&model),
-                        &mut path,
-                        component,
-                        &[],
-                    )? && visit(&selection)?
-                    {
-                        return Ok(Some((first, model)));
+                    if project(self, &mut env, Some(&model), &mut path, component)?.is_some() {
+                        return Ok(Some(model));
                     }
                 }
                 Solution::Unsat => {}
             }
-            first = false;
             if !paths.advance(path) {
                 return Ok(None);
             }
@@ -409,7 +456,6 @@ impl Search<'_> {
 fn headers(
     source: &Source<'_>,
     language: &str,
-    combine_flags: bool,
     repairs: &mut Repairs,
 ) -> Result<Option<Vec<Header>>, String> {
     let mut headers = Vec::new();
@@ -493,9 +539,6 @@ fn headers(
     repairs.problems.sort_by_key(|problem| problem.range.start);
     if !conditional && repairs.problems.is_empty() {
         return Ok(None);
-    }
-    if combine_flags && language != "csharp" {
-        headers = definitions::combine_flag_writers(source.code, headers);
     }
     Ok(Some(headers))
 }
@@ -600,7 +643,6 @@ fn defined_tokens(argument: &str, negative: bool) -> Result<Vec<String>, String>
 }
 
 // code-gauge-allow functionNcss -- conditional selection and macro definitions share the active arm in source order
-// code-gauge-allow functionCognitiveComplexity -- conditional selection and macro definitions share the active arm in source order
 /// Evaluates the directives under `model` for the component's headers and the baseline for the
 /// others, recording on `path` the symbolic value of each condition it decides. Returns `None`
 /// for an infeasible configuration or one that contradicts `component.fixed`.
@@ -610,7 +652,6 @@ fn project(
     model: Option<&Model>,
     path: &mut Vec<Bv>,
     component: Component,
-    pinned: &[Option<bool>],
 ) -> Result<Option<Selection>, String> {
     let mut mapping = location::Mapping::default();
     let mut selection = Selection {
@@ -651,9 +692,6 @@ fn project(
          -> Result<Option<bool>, String> {
             if !enabled || !search.live[i] {
                 return Ok(Some(false));
-            }
-            if let Some(&Some(value)) = pinned.get(i) {
-                return Ok(Some(value));
             }
             let site = location::Site {
                 cpp: search.language == "cpp",

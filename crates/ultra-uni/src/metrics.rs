@@ -46,56 +46,107 @@ pub struct Complexity {
     pub max_nesting_depth: u32,
 }
 
-impl From<Complexity> for crate::preprocessor::Scores {
-    fn from(c: Complexity) -> Self {
-        Self {
-            functions: c.function_count.into(),
-            cyclomatic: c.cyclomatic.into(),
-            cognitive: c.cognitive,
-            nesting: c.max_nesting_depth.into(),
-        }
-    }
+/// The written code that causes an increment, by its byte offsets, which every view of a file
+/// shares with the file.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Origin {
+    Node {
+        start: usize,
+        kind: u16,
+    },
+    /// A function is identified by where it ends, so that conditional headers sharing one body
+    /// are one function. `depth` tells apart functions of one kind that end together, such as
+    /// C#'s `x => y => x + y`, counting from the outermost.
+    Function {
+        end: usize,
+        kind: u16,
+        depth: u32,
+    },
+    /// A conditional directive, by the index of its header.
+    Directive(usize),
 }
 
-impl From<crate::preprocessor::Scores> for Complexity {
-    fn from(scores: crate::preprocessor::Scores) -> Self {
-        let narrow = |value: u64| u32::try_from(value).unwrap_or(u32::MAX);
-        Self {
-            function_count: narrow(scores.functions),
-            cyclomatic: narrow(scores.cyclomatic),
-            cognitive: scores.cognitive,
-            max_nesting_depth: narrow(scores.nesting),
-        }
-    }
+pub struct Increment {
+    pub origin: Origin,
+    pub functions: u32,
+    pub cyclomatic: u32,
+    pub cognitive: u64,
+}
+
+pub struct Scan {
+    pub increments: Vec<Increment>,
+    pub max_nesting_depth: u32,
 }
 
 /// The complexity of `tree`, parsed from `source`.
 pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
-    let mut counter = ComplexityCounter {
-        source,
-        profile,
+    let scan = scan(source, tree, profile, &|_| 0);
+    let mut complexity = Complexity {
         function_count: 0,
         // The file itself is one path even without any function.
         cyclomatic: 1,
         cognitive: 0,
-        max_nesting_depth: 0,
+        max_nesting_depth: scan.max_nesting_depth,
     };
-    // `nestings[depth]` holds the nesting that the node last visited at `depth` gives its children.
-    let mut nestings: Vec<Nesting> = Vec::new();
+    for increment in &scan.increments {
+        complexity.add(increment);
+    }
+    complexity
+}
+
+impl Complexity {
+    pub fn add(&mut self, increment: &Increment) {
+        self.function_count += increment.functions;
+        self.cyclomatic += increment.cyclomatic;
+        self.cognitive += increment.cognitive;
+    }
+}
+
+/// The increments of `tree`, parsed from `source`. `arm_depth` gives how many conditional arms
+/// that nest like control structures enclose a byte offset; a node nests that much deeper than
+/// its parent where it starts inside more of them than its parent does.
+pub fn scan(
+    source: &str,
+    tree: &Tree,
+    profile: &Profile,
+    arm_depth: &dyn Fn(usize) -> u32,
+) -> Scan {
+    let mut counter = ComplexityCounter::new(source, profile);
+    // `nestings[depth]` holds the nesting that the node last visited at `depth` gives its
+    // children, with the arm depth where that node starts.
+    let mut nestings: Vec<(Nesting, u32)> = Vec::new();
     walk(tree.root_node(), |node, depth| {
         let outer = depth
             .checked_sub(1)
-            .map_or_else(Nesting::default, |parent| nestings[parent]);
+            .map_or_else(Default::default, |parent| nestings[parent]);
+        let arms = arm_depth(node.start_byte());
         nestings.truncate(depth);
-        nestings.push(counter.visit(node, outer));
+        nestings.push((counter.visit(node, outer.0.deeper(arms, outer.1)), arms));
         true
     });
-    Complexity {
-        function_count: counter.function_count,
-        cyclomatic: counter.cyclomatic,
-        cognitive: counter.cognitive,
+    Scan {
+        increments: counter.increments,
         max_nesting_depth: counter.max_nesting_depth,
     }
+}
+
+/// The nesting that `node`, a node of a tree that `scan` would walk with `arm_depth`, gives its
+/// children.
+pub fn nesting_within(
+    source: &str,
+    node: Node,
+    profile: &Profile,
+    arm_depth: &dyn Fn(usize) -> u32,
+) -> Nesting {
+    let mut path: Vec<Node> = std::iter::successors(Some(node), Node::parent).collect();
+    path.reverse();
+    let mut counter = ComplexityCounter::new(source, profile);
+    let mut outer = (Nesting::default(), 0);
+    for node in path {
+        let arms = arm_depth(node.start_byte());
+        outer = (counter.visit(node, outer.0.deeper(arms, outer.1)), arms);
+    }
+    outer.0
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -201,12 +252,23 @@ fn mark_inactive_lines(source: &str, node: Node, kinds: &mut [LineKind]) {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Nesting {
+pub struct Nesting {
     /// Nesting level for cognitive complexity, which nested functions also increase.
-    cognitive: u32,
+    pub cognitive: u32,
     /// Depth of control structures.
-    control: u32,
+    pub control: u32,
     function: u32,
+}
+
+impl Nesting {
+    /// The nesting of a child that starts inside `arms` conditional arms, where its parent
+    /// starts inside `parent_arms`.
+    pub fn deeper(mut self, arms: u32, parent_arms: u32) -> Self {
+        let extra = arms.saturating_sub(parent_arms);
+        self.cognitive += extra;
+        self.control += extra;
+        self
+    }
 }
 
 /// Counts cyclomatic complexity (McCabe: one per function and per decision) and cognitive
@@ -215,10 +277,24 @@ struct Nesting {
 struct ComplexityCounter<'a> {
     source: &'a str,
     profile: &'a Profile,
-    function_count: u32,
+    increments: Vec<Increment>,
+    /// The scores of the node being visited.
     cyclomatic: u32,
     cognitive: u64,
     max_nesting_depth: u32,
+}
+
+impl<'a> ComplexityCounter<'a> {
+    fn new(source: &'a str, profile: &'a Profile) -> Self {
+        Self {
+            source,
+            profile,
+            increments: Vec::new(),
+            cyclomatic: 0,
+            cognitive: 0,
+            max_nesting_depth: 0,
+        }
+    }
 }
 
 impl ComplexityCounter<'_> {
@@ -233,6 +309,17 @@ impl ComplexityCounter<'_> {
             self.visit_token(node);
         } else {
             self.visit_named(node, &mut inner);
+        }
+        if self.cyclomatic > 0 || self.cognitive > 0 {
+            self.increments.push(Increment {
+                origin: Origin::Node {
+                    start: node.start_byte(),
+                    kind: node.kind_id(),
+                },
+                functions: 0,
+                cyclomatic: std::mem::take(&mut self.cyclomatic),
+                cognitive: std::mem::take(&mut self.cognitive),
+            });
         }
         self.max_nesting_depth = self.max_nesting_depth.max(inner.control);
         inner
@@ -277,8 +364,21 @@ impl ComplexityCounter<'_> {
 
     fn visit_function(&mut self, node: Node, inner: &mut Nesting) {
         if !continues_definition(node, self.source) {
-            self.function_count += 1;
-            self.cyclomatic += 1;
+            let same_end = |ancestor: &Node| ancestor.end_byte() == node.end_byte();
+            let depth = std::iter::successors(node.parent(), Node::parent)
+                .take_while(same_end)
+                .filter(|ancestor| ancestor.kind_id() == node.kind_id())
+                .count();
+            self.increments.push(Increment {
+                origin: Origin::Function {
+                    end: node.end_byte(),
+                    kind: node.kind_id(),
+                    depth: u32::try_from(depth).unwrap_or(u32::MAX),
+                },
+                functions: 1,
+                cyclomatic: 1,
+                cognitive: 0,
+            });
         }
         if inner.function > 0 {
             inner.cognitive += 1;
@@ -436,16 +536,22 @@ fn is_guard(node: Node) -> bool {
 }
 
 fn has_body(node: Node) -> bool {
+    function_body(node).is_some()
+}
+
+pub fn function_body(node: Node) -> Option<Node> {
     let mut cursor = node.walk();
-    node.child_by_field_name("body").is_some()
+    node.child_by_field_name("body")
         // C# properties and indexers keep an expression body in `value`, which also holds an
         // auto-property's initializer.
-        || node
-            .child_by_field_name("value")
-            .is_some_and(|value| value.kind() == "arrow_expression_clause")
-        || node
-            .children(&mut cursor)
-            .any(|child| matches!(child.kind(), "function_body" | "block"))
+        .or_else(|| {
+            node.child_by_field_name("value")
+                .filter(|value| value.kind() == "arrow_expression_clause")
+        })
+        .or_else(|| {
+            node.children(&mut cursor)
+                .find(|child| matches!(child.kind(), "function_body" | "block"))
+        })
 }
 
 /// Whether the node is a further equation of the Haskell definition before it, since Haskell
