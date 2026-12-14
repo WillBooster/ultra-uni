@@ -13,7 +13,7 @@ Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), an
 - Next.js built with `next build --webpack` and `output: 'standalone'`: set `serverExternalPackages: ['ultra-uni']` in `next.config`.
 - vinext served by Node.js (`vinext start`): set `ssr: { external: ['ultra-uni'] }` in `vite.config`.
 
-In Next.js, server code that imports the package must use the Node.js runtime, not the Edge runtime.
+In Next.js, every route that imports the package, including through a server-rendered client component, must use the Node.js runtime, not the Edge runtime.
 
 ```ts
 import { format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni';
