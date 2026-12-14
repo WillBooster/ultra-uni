@@ -670,6 +670,15 @@ test.each([
   }
 );
 
+test('measures a header of compiler-detection arms that hold only directives', async () => {
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'nlohmann-json-hedley.hpp'),
+    'utf8'
+  );
+  const { body } = await call('measure', 'cpp', source);
+  expect(body).toHaveProperty('result');
+}, 120_000);
+
 test('nests code after #endif by the block it is in, not by the arm that opened the block', async () => {
   // At line 1428, `if(pollrc < 0)` is inside the `if` that each arm of lines 1414-1418 opens, but outside both arms.
   const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-multi.c'), 'utf8');

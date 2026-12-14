@@ -1,4 +1,5 @@
-use super::{Directive, Directives};
+use super::{Directive, Directives, lexical};
+use std::iter::Peekable;
 use std::ops::Range;
 
 /// A conditional group as written: the directives that open its arms, in order, and its
@@ -27,6 +28,46 @@ pub struct ArmDirective {
 }
 
 impl Directives<'_> {
+    /// For each header, whether it opens an arm that holds code, directly or in a nested arm
+    /// that does. Arms that hold only directives and comments are not.
+    pub fn arms_with_code(&self) -> Vec<bool> {
+        let code = self.source.code;
+        let mut directive_lines = (self.source.directives().iter())
+            .map(|line| line.range.clone())
+            .peekable();
+        let mut holds_code = vec![false; self.headers.len()];
+        // The open arms, innermost last, each with whether its group holds code so far.
+        let mut open: Vec<(usize, bool)> = Vec::new();
+        for (i, header) in self.headers.iter().enumerate() {
+            match header.directive {
+                Directive::If(_) => open.push((i, false)),
+                Directive::Elif(_) | Directive::Else => {
+                    if let Some((arm, _)) = open.last_mut() {
+                        *arm = i;
+                    }
+                }
+                Directive::End => {
+                    if let Some((_, nested)) = open.pop()
+                        && nested
+                        && let Some((arm, group)) = open.last_mut()
+                    {
+                        holds_code[*arm] = true;
+                        *group = true;
+                    }
+                }
+                _ => {}
+            }
+            let end = (self.headers.get(i + 1)).map_or(code.len(), |next| next.range.start);
+            if has_code(code, header.range.end..end, &mut directive_lines)
+                && let Some((arm, group)) = open.last_mut()
+            {
+                holds_code[*arm] = true;
+                *group = true;
+            }
+        }
+        holds_code
+    }
+
     /// The conditional groups, in the order of their `#if`.
     pub fn conditionals(&self) -> Vec<Conditional> {
         let mut groups: Vec<Conditional> = Vec::new();
@@ -70,4 +111,24 @@ impl Directives<'_> {
         }
         groups
     }
+}
+
+/// Whether `range` of `code` holds code outside the directive lines that `directive_lines` yields
+/// in order, skipping those that end before `range`.
+fn has_code(
+    code: &str,
+    range: Range<usize>,
+    directive_lines: &mut Peekable<impl Iterator<Item = Range<usize>>>,
+) -> bool {
+    let mut start = range.start;
+    while start < range.end {
+        while directive_lines.next_if(|line| line.end <= start).is_some() {}
+        let stop =
+            (directive_lines.peek()).map_or(range.end, |line| line.start.clamp(start, range.end));
+        if lexical::has_code(&code[start..stop]) {
+            return true;
+        }
+        start = (directive_lines.peek()).map_or(range.end, |line| line.end.max(stop));
+    }
+    false
 }

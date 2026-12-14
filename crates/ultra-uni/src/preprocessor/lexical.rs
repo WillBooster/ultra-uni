@@ -288,6 +288,11 @@ fn inside_literal(root: Node, offset: usize) -> bool {
     false
 }
 
+/// Whether `text` holds a token other than whitespace and comments.
+pub fn has_code(text: &str) -> bool {
+    Tokens::new(text).any(|(_, token)| !is_trivia(token))
+}
+
 fn is_comment(token: &str) -> bool {
     token.starts_with("//") || token.starts_with("/*")
 }

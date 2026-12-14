@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use tree_sitter::{Node, Tree};
+use tree_sitter::{Node, SourceView, Tree};
 
 use crate::language::Profile;
 use crate::metrics::{self, Complexity, Increment, Nesting, Origin, SequencePart};
@@ -14,9 +14,8 @@ use crate::preprocessor::{Conditional, Coverage, Directives, Selection, Space};
 /// One configuration of the file, parsed. Each view is dropped before the next is parsed, so a
 /// call holds one tree at a time.
 struct View<'a> {
-    selection: &'a Selection,
+    source: SourceView<'a>,
     tree: Tree,
-    code: String,
 }
 
 /// A conditional group inside a function body with at least two arms that configurations
@@ -56,29 +55,31 @@ pub fn complexity(
     directives: &Directives,
     profile: &Profile,
 ) -> Result<Complexity, String> {
+    let searched = directives.arms_with_code();
     let Coverage {
-        selections,
+        mut selections,
         mut space,
-    } = directives.coverage()?;
-    let parse = |selection| View::parse(language, source, directives, selection);
-    let groups = branching_groups(
+    } = directives.coverage_of(&searched)?;
+    let parse = |selection: &Selection| View::parse(language, source, directives, selection);
+    let groups = groups_in_function_bodies(
         directives,
-        &selections,
+        &searched,
+        &mut selections,
         &mut space,
         &parse,
-        language,
         profile,
     )?;
+    let groups = branching_groups(groups, &selections, &mut space, language, profile)?;
     let arms = ArmDepth::new(&groups);
     let arm_depth = |offset: usize| arms.at(offset);
     let mut merged = Merged::default();
     for selection in &selections {
         let view = parse(selection)?;
-        let scan = metrics::scan(&view.code, &view.tree, profile, &arm_depth, true);
+        let scan = metrics::scan(view.code(), &view.tree, profile, &arm_depth, true);
         merged.depth(scan.max_nesting_depth);
         scan.increments.into_iter().for_each(|i| merged.record(i));
         merged.sequences(scan.operators);
-        let opened = (groups.iter()).filter(|group| view.selection.active(group.arms[0].header));
+        let opened = (groups.iter()).filter(|group| selection.active(group.arms[0].header));
         for group in opened {
             let nesting = view.nesting_of(&group.arms[0], profile, &arm_depth);
             merged.depth(nesting.control + 1);
@@ -206,18 +207,20 @@ impl<K: Ord> Joined<K> {
 impl<'a> View<'a> {
     fn parse(
         language: &str,
-        source: &str,
+        source: &'a str,
         directives: &Directives,
-        selection: &'a Selection,
+        selection: &Selection,
     ) -> Result<Self, String> {
-        let view = crate::view(source, directives.excluded(selection))?;
-        let code = view.code().to_owned();
-        let (_, tree) = crate::parse(language, &code).map_err(|_| crate::PARSE_FAILED)?;
+        let source = crate::view(source, directives.excluded(selection))?;
+        let (_, tree) = crate::parse(language, source.code()).map_err(|_| crate::PARSE_FAILED)?;
         Ok(Self {
-            selection,
+            source,
             tree: tree.ok_or(crate::PARSE_FAILED)?,
-            code,
         })
+    }
+
+    fn code(&self) -> &str {
+        self.source.code()
     }
 
     /// The smallest node around the masked directive at `directive`.
@@ -245,8 +248,26 @@ impl<'a> View<'a> {
             node = parent;
         }
         let owner = metrics::level_owner(node, profile);
-        metrics::nesting_within(&self.code, owner, profile, arm_depth)
+        metrics::nesting_within(self.code(), owner, profile, arm_depth)
             .deeper(arm_depth(opener.directive.start))
+    }
+
+    /// Marks the groups that `selection`, which this view shows, reaches inside a function body.
+    fn mark_inside(
+        &self,
+        groups: &[Conditional],
+        inside: &mut [bool],
+        selection: &Selection,
+        profile: &Profile,
+    ) {
+        for (group, inside) in groups.iter().zip(inside) {
+            let opener = (group.arms.iter())
+                .find(|arm| selection.active(arm.header))
+                .unwrap_or(&group.arms[0]);
+            *inside = *inside
+                || selection.active(group.end)
+                    && self.inside_function_body(&opener.directive, profile);
+        }
     }
 
     fn inside_function_body(&self, directive: &Range<usize>, profile: &Profile) -> bool {
@@ -280,34 +301,61 @@ fn first_code_token(root: Node, offset: usize) -> Option<Node> {
     }
 }
 
-/// The groups inside function bodies that have at least two arms that configurations activate.
-fn branching_groups<'a>(
+/// The groups inside function bodies that may branch. The arms of those groups outside
+/// `searched` are searched for here, and the configurations that activate them join `selections`.
+fn groups_in_function_bodies<'s>(
     directives: &Directives,
-    selections: &'a [Selection],
+    searched: &[bool],
+    selections: &mut Vec<Selection>,
     space: &mut Space,
-    parse: &dyn Fn(&'a Selection) -> Result<View<'a>, String>,
-    language: &str,
+    parse: &dyn Fn(&Selection) -> Result<View<'s>, String>,
     profile: &Profile,
-) -> Result<Vec<Group>, String> {
-    let mut candidates: Vec<_> = (directives.conditionals().into_iter())
-        .filter_map(|group| Candidate::read(group, selections))
+) -> Result<Vec<Conditional>, String> {
+    let unsearched = |group: &Conditional| group.arms.iter().any(|arm| !searched[arm.header]);
+    let mut groups: Vec<_> = (directives.conditionals().into_iter())
+        .filter(|group| unsearched(group) || Candidate::read(group.clone(), selections).is_some())
         .collect();
-    let mut inside = vec![false; candidates.len()];
-    if !candidates.is_empty() {
-        for selection in selections {
+    let mut inside = vec![false; groups.len()];
+    let mut tried = vec![false; searched.len()];
+    let mut parsed = 0;
+    while parsed < selections.len() {
+        for selection in &selections[parsed..] {
             if inside.iter().all(|&inside| inside) {
                 break;
             }
-            let view = parse(selection)?;
-            for (candidate, inside) in candidates.iter().zip(&mut inside) {
-                *inside = *inside
-                    || selection.active(candidate.group.end)
-                        && view.inside_function_body(candidate.opener(), profile);
+            parse(selection)?.mark_inside(&groups, &mut inside, selection, profile);
+        }
+        parsed = selections.len();
+        let arms = (groups.iter().zip(&inside))
+            .filter(|(_, inside)| **inside)
+            .flat_map(|(group, _)| &group.arms);
+        for arm in arms {
+            if !searched[arm.header]
+                && !std::mem::replace(&mut tried[arm.header], true)
+                && !selections
+                    .iter()
+                    .any(|selection| selection.active(arm.header))
+            {
+                selections.extend(space.activate(arm.header)?);
             }
         }
     }
     let mut inside = inside.into_iter();
-    candidates.retain(|_| inside.next().unwrap_or(false));
+    groups.retain(|_| inside.next().unwrap_or(false));
+    Ok(groups)
+}
+
+/// The groups among `groups` that have at least two arms that configurations activate.
+fn branching_groups(
+    groups: Vec<Conditional>,
+    selections: &[Selection],
+    space: &mut Space,
+    language: &str,
+    profile: &Profile,
+) -> Result<Vec<Group>, String> {
+    let candidates: Vec<_> = (groups.into_iter())
+        .filter_map(|group| Candidate::read(group, selections))
+        .collect();
     let undecided: Vec<_> = (candidates.iter())
         .filter(|candidate| candidate.undecided)
         .map(|candidate| candidate.group.clone())
@@ -353,11 +401,6 @@ impl Candidate {
             live,
             undecided,
         })
-    }
-
-    /// The directive of the first arm that configurations activate.
-    fn opener(&self) -> &Range<usize> {
-        &self.group.arms[self.live[0]].directive
     }
 
     fn into_group(self, language: &str, profile: &Profile) -> Group {

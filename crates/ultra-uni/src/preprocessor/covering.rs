@@ -13,19 +13,27 @@ use smtlite::Model;
 use std::collections::BTreeMap;
 
 /// Feasible configurations in which every arm that any feasible configuration activates is active
-/// at least once, with the space they were chosen in. Each independent group of conditions
-/// contributes at most one configuration per arm, and the groups share configurations.
+/// at least once, among the arms searched, with the space they were chosen in. Each independent
+/// group of conditions contributes at most one configuration per arm, and the groups share
+/// configurations.
 pub struct Coverage<'a> {
     pub selections: Vec<Selection>,
     pub space: Space<'a>,
 }
 
 impl<'a> Directives<'a> {
+    /// The coverage of every arm.
     pub fn coverage(&'a self) -> Result<Coverage<'a>, String> {
-        self.feasible(|| self.cover())
+        self.feasible(|| self.cover(&vec![true; self.headers.len()]))
     }
 
-    fn cover(&'a self) -> Result<Coverage<'a>, String> {
+    /// The coverage of the arms whose opening header `searched` marks; another arm is active in
+    /// a configuration only when the search for a marked arm makes it so.
+    pub fn coverage_of(&'a self, searched: &[bool]) -> Result<Coverage<'a>, String> {
+        self.feasible(|| self.cover(searched))
+    }
+
+    fn cover(&'a self, searched: &[bool]) -> Result<Coverage<'a>, String> {
         let count = self.headers.len();
         let mut space = Space::new(self)?;
         let base = space
@@ -39,7 +47,11 @@ impl<'a> Directives<'a> {
                 header.directive,
                 Directive::If(_) | Directive::Elif(_) | Directive::Else
             );
-            if covered[arm] || !opens || self.errors_rule_out.get() && self.reaches_error(arm) {
+            if covered[arm]
+                || !opens
+                || !searched[arm]
+                || self.errors_rule_out.get() && self.reaches_error(arm)
+            {
                 continue;
             }
             let mut fixed = vec![None; count];
@@ -130,6 +142,15 @@ impl<'a> Space<'a> {
                 Ok(self.configuration(group.end, &fixed)?.is_some())
             })
             .collect()
+    }
+
+    /// A feasible configuration that activates the arm that header `arm` opens, if any.
+    pub fn activate(&mut self, arm: usize) -> Result<Option<Selection>, String> {
+        let mut fixed = vec![None; self.owners.len()];
+        fixed[arm] = Some(true);
+        Ok(self
+            .configuration(arm, &fixed)?
+            .map(|(_, selection)| selection))
     }
 
     /// A feasible configuration that makes the decisions `fixed` about the regions of the
