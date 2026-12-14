@@ -10,6 +10,7 @@ use tree_sitter::{Node, SourceView, Tree};
 use crate::language::Profile;
 use crate::metrics::{self, Complexity, Increment, Nesting, Origin, SequencePart};
 use crate::preprocessor::{Conditional, Coverage, Directives, Selection, Space};
+use crate::tree::walk;
 
 /// One configuration of the file, parsed. Each view is dropped before the next is parsed, so a
 /// call holds one tree at a time.
@@ -228,14 +229,6 @@ impl<'a> View<'a> {
         self.source.code()
     }
 
-    /// The smallest node around the masked directive at `directive`.
-    fn around(&self, directive: &Range<usize>) -> Node<'_> {
-        self.tree
-            .root_node()
-            .descendant_for_byte_range(directive.start, directive.end)
-            .unwrap_or_else(|| self.tree.root_node())
-    }
-
     /// The range of the first code token at or after `offset`, or of the whole tree if none.
     fn first_code_token(&self, offset: usize) -> Range<usize> {
         let root = self.tree.root_node();
@@ -250,23 +243,32 @@ impl<'a> View<'a> {
         selection: &Selection,
         profile: &Profile,
     ) {
+        let bodies = self.function_bodies(profile);
+        let in_body = |directive: &Range<usize>| {
+            let body = bodies.partition_point(|body| body.end < directive.end);
+            bodies
+                .get(body)
+                .is_some_and(|body| body.start <= directive.start)
+        };
         for (group, inside) in groups.iter().zip(inside) {
             let opener = (group.arms.iter())
                 .find(|arm| selection.active(arm.header))
                 .unwrap_or(&group.arms[0]);
-            *inside = *inside
-                || selection.active(group.end)
-                    && self.inside_function_body(&opener.directive, profile);
+            *inside = *inside || selection.active(group.end) && in_body(&opener.directive);
         }
     }
 
-    fn inside_function_body(&self, directive: &Range<usize>, profile: &Profile) -> bool {
-        std::iter::successors(Some(self.around(directive)), Node::parent).any(|node| {
-            metrics::is_function_definition(node, profile)
-                && metrics::function_body(node).is_some_and(|body| {
-                    body.start_byte() <= directive.start && directive.end <= body.end_byte()
-                })
-        })
+    /// The bodies of the outermost function definitions, in order.
+    fn function_bodies(&self, profile: &Profile) -> Vec<Range<usize>> {
+        let mut bodies = Vec::new();
+        walk(self.tree.root_node(), |node, _| {
+            let body = (metrics::is_function_definition(node, profile))
+                .then(|| metrics::function_body(node))
+                .flatten();
+            bodies.extend(body.map(|body| body.byte_range()));
+            body.is_none()
+        });
+        bodies
     }
 }
 
