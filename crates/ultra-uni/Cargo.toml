@@ -9,8 +9,10 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+regex = "=1.13.1"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.151"
+smtlite = "=0.2.0"
 tree-sitter = { package = "willbooster-tree-sitter", version = "=34.1.0" }
 tree-sitter-c = { package = "willbooster-tree-sitter-c", version = "=65.0.0" }
 tree-sitter-c-sharp = { package = "willbooster-tree-sitter-c-sharp", version = "=43.0.0" }

@@ -17,7 +17,8 @@
     "url": "git+https://github.com/WillBooster/ultra-uni.git"
   },
   "files": [
-    "dist/"
+    "dist/",
+    "NOTICE"
   ],
   "type": "module",
   "exports": {

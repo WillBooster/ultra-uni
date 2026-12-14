@@ -6,7 +6,7 @@ use tree_sitter::{Node, Tree};
 use crate::format::{protected_ranges, trailing_whitespace};
 use crate::tree::walk;
 
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
     pub rule: &'static str,
@@ -16,7 +16,7 @@ pub struct Diagnostic {
 }
 
 /// 1-based line and column, with columns counted in UTF-16 code units like JavaScript strings.
-#[derive(Serialize)]
+#[derive(Serialize, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
 pub struct Position {
     pub line: u32,
     pub column: u32,
@@ -66,6 +66,15 @@ pub fn lint(
         });
     }
     diagnostics.sort_by_key(|diagnostic| (diagnostic.start.line, diagnostic.start.column));
+    diagnostics
+}
+
+/// Diagnostics of several configurations of one file in position order, each reported once.
+pub fn sorted(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    diagnostics.sort_by(|a, b| {
+        (a.start, a.end, a.rule, &a.message).cmp(&(b.start, b.end, b.rule, &b.message))
+    });
+    diagnostics.dedup();
     diagnostics
 }
 

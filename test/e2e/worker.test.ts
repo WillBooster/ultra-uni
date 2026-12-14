@@ -3,7 +3,6 @@ import path from 'node:path';
 
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, test } from 'vitest';
-import { z } from 'zod';
 
 const miniflare = new Miniflare({
   compatibilityDate: '2026-07-01',
@@ -19,14 +18,9 @@ afterAll(async () => {
   await miniflare.dispose();
 });
 
-async function call(
-  operation: string,
-  language: string,
-  source: string,
-  symbols?: string[]
-): Promise<{ status: number; body: unknown }> {
+async function call(operation: string, language: string, source: string): Promise<{ status: number; body: unknown }> {
   const response = await miniflare.dispatchFetch('http://localhost', {
-    body: JSON.stringify({ language, operation, source, symbols }),
+    body: JSON.stringify({ language, operation, source }),
     method: 'POST',
   });
   return { status: response.status, body: await response.json() };
@@ -374,158 +368,146 @@ test('counts conditional C# method signatures sharing a body as one function', a
   expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 3, cognitiveComplexity: 1 } });
 });
 
-describe('a selected C# build', () => {
-  const source = `class A {
-#if DEBUG
-  void F(int x) { if (x > 0) { } }
-#else
-    void   G( )  {  }\u0020\u0020\u0020
-#endif
-void H(){int y = ;}
+// One function in two versions: the heavy one nests two conditionals, the light one has one.
+const heavyFunction = 'int f(int a, int b) {\n  if (a) {\n    if (b) {\n      return 1;\n    }\n  }\n  return 0;\n}\n';
+const lightFunction = 'int f(int a, int b) {\n  if (a) {\n    return 1;\n  }\n  return 0;\n}\n';
+const heavyMetrics = { functionCount: 1, cyclomaticComplexity: 4, cognitiveComplexity: 3, maxNestingDepth: 2 };
+const versionOrders = [
+  [heavyFunction, lightFunction],
+  [lightFunction, heavyFunction],
+] as const;
+
+function toCSharp(fn: string): string {
+  const method = fn.replace('int f(int a, int b)', 'int F(bool a, bool b)').replaceAll(/^/gm, '  ');
+  return `class C {\n${method.trimEnd()}\n}\n`;
 }
-`;
 
-  test('is measured apart from the written file and from a build with no symbols', async () => {
-    const lines = { total: 8, code: 8, comment: 0, blank: 0 };
-    expect(await call('measure', 'csharp', source)).toMatchObject({
-      body: { result: { lines, functionCount: 2, cyclomaticComplexity: 4 } },
-    });
-    expect(await call('measure', 'csharp', source, [])).toMatchObject({
-      body: { result: { lines, functionCount: 2, cyclomaticComplexity: 3 } },
-    });
-    expect(await call('measure', 'csharp', source, ['DEBUG'])).toMatchObject({
-      body: { result: { lines, functionCount: 2, cyclomaticComplexity: 4 } },
-    });
+describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (language) => {
+  test('gives each metric its maximum over the configurations', async () => {
+    for (const [first, second] of versionOrders) {
+      expect(await call('measure', language, `#ifdef A\n${first}#else\n${second}#endif\n`)).toEqual({
+        status: 200,
+        body: { result: { lines: { total: 17, code: 17, comment: 0, blank: 0 }, ...heavyMetrics } },
+      });
+    }
   });
 
-  test('reports only its own code at original positions', async () => {
-    const broken = source.replace('int y = ;', 'return;').replace('if (x > 0) { }', 'int z = ;');
-    expect(await call('lint', 'csharp', broken, ['DEBUG'])).toEqual({
+  test('reports the diagnostics of every arm once at original positions', async () => {
+    const source = '#if LEVEL > 1\nint x = ;\n#elif defined(TRACE)\nint y;  \n#endif\nint z; \n';
+    expect(await call('lint', language, source)).toMatchObject({
       status: 200,
       body: {
         result: [
-          {
-            rule: 'syntax-error',
-            message: 'Unexpected syntax',
-            start: { line: 3, column: 25 },
-            end: { line: 3, column: 26 },
-          },
-        ],
-      },
-    });
-    expect(await call('lint', 'csharp', broken, [])).toEqual({
-      status: 200,
-      body: {
-        result: [
-          {
-            rule: 'trailing-whitespace',
-            message: 'Trailing whitespace',
-            start: { line: 5, column: 22 },
-            end: { line: 5, column: 25 },
-          },
+          { rule: 'syntax-error', start: { line: 2 } },
+          { rule: 'trailing-whitespace', start: { line: 4, column: 7 }, end: { line: 4, column: 9 } },
+          { rule: 'trailing-whitespace', start: { line: 6, column: 7 }, end: { line: 6, column: 8 } },
         ],
       },
     });
   });
 
-  test('formats its own code and keeps hidden text and its CRLF line endings', async () => {
-    const valid = source.replace('int y = ;', 'return;');
-    const formatted = valid
-      .replace('  void F(int x) { if (x > 0) { } }', '    void F(int x) {\n        if (x > 0) {}\n    }')
-      .replace('void H(){return;}', '    void H() {\n        return;\n    }');
-    expect(await call('format', 'csharp', valid.replaceAll('\n', '\r\n'), ['DEBUG'])).toEqual({
+  test('skips an arm that no configuration activates', async () => {
+    const source = '#if defined(A) && !defined(A)\nint x = ;\n#endif\nint y;\n';
+    expect(await call('lint', language, source)).toEqual({ status: 200, body: { result: [] } });
+  });
+
+  test('formats every arm, keeps directive lines, and is idempotent', async () => {
+    const source = '#if LEVEL > 1 \nint x;  \n  #elif defined(TRACE)\nint y; \n#endif \nint z; \n\n';
+    const formatted = '#if LEVEL > 1 \nint x;\n  #elif defined(TRACE)\nint y;\n#endif \nint z;\n';
+    expect(await call('format', language, source)).toEqual({ status: 200, body: { result: formatted } });
+    expect(await call('format', language, formatted)).toEqual({ status: 200, body: { result: formatted } });
+    expect(await call('format', language, source.replaceAll('\n', '\r\n'))).toEqual({
       status: 200,
       body: { result: formatted.replaceAll('\n', '\r\n') },
     });
   });
 
-  test.each(['\n\n', ''])('ends a file whose last line is a directive with one newline after %j', async (ending) => {
-    expect(await call('format', 'csharp', `#if X\nclass A{int x;}\n#endif${ending}`, ['X'])).toEqual({
-      status: 200,
-      body: { result: '#if X\nclass A {\n    int x;\n}\n#endif\n' },
+  test('throws when the configurations exceed the work limit', async () => {
+    // Each group extends one expression, so the groups cannot be measured apart.
+    const operands = Array.from({ length: 13 }, (_, i) => `#ifdef F${i}\n    || x > ${i}\n#endif\n`).join('');
+    expect(await call('measure', language, `int f(int x) {\n  return x\n${operands}  ;\n}\n`)).toEqual({
+      status: 400,
+      body: {
+        error:
+          'Preprocessor configuration analysis exceeded its work limit before covering every feasible configuration',
+      },
     });
   });
 
-  test('is rejected for a language without a build selector', async () => {
-    expect(await call('measure', 'java', 'class A {}\n', [])).toEqual({
+  test.each(['measure', 'lint', 'format'])('%s throws on a missing #endif', async (operation) => {
+    expect(await call(operation, language, '#ifdef A\nint x;\n')).toEqual({
       status: 400,
-      body: { error: 'Build symbols are not supported for java' },
+      body: { error: 'Missing #endif' },
     });
   });
 });
 
-describe.each(['c', 'cpp'])('a selected %s build', (language) => {
-  const source = `int f(int x) {
-#if LEVEL > 1
-  if (x > 0 && x < 9) { return 1; }
-#elif defined(TRACE)
-    return  x ? 1 : 0;\u0020\u0020
+describe('every feasible configuration of a C# file', () => {
+  test('gives each metric its maximum over the configurations', async () => {
+    for (const [first, second] of versionOrders) {
+      expect(await call('measure', 'csharp', `#if A\n${toCSharp(first)}#else\n${toCSharp(second)}#endif\n`)).toEqual({
+        status: 200,
+        body: { result: { lines: { total: 21, code: 21, comment: 0, blank: 0 }, ...heavyMetrics } },
+      });
+    }
+  });
+
+  const source = `class A {
+#if DEBUG
+  void F(int x) { int z = ; }
+#else
+    void   G( )  {  }   
 #endif
-return 0;
+void H(){return;}
 }
 `;
 
-  test('is measured apart from the written file and from a build with no symbols', async () => {
-    const lines = { total: 8, code: 8, comment: 0, blank: 0 };
-    expect(await call('measure', language, source)).toMatchObject({
-      body: { result: { lines, functionCount: 1, cyclomaticComplexity: 5 } },
-    });
-    expect(await call('measure', language, source, [])).toMatchObject({
-      body: { result: { lines, functionCount: 1, cyclomaticComplexity: 2 } },
-    });
-    expect(await call('measure', language, source, ['LEVEL=2'])).toMatchObject({
-      body: { result: { lines, functionCount: 1, cyclomaticComplexity: 4 } },
-    });
-  });
-
-  test('reports only its own code at original positions', async () => {
-    const broken = source.replace('return 0;', 'return 0 +;');
-    // The C and C++ grammars recover from the error differently.
-    expect(await call('lint', language, broken, ['LEVEL=2'])).toMatchObject({
-      status: 200,
-      body: { result: [{ rule: 'syntax-error', end: { line: 7, column: 11 } }] },
-    });
-    expect(await call('lint', language, source, ['TRACE'])).toEqual({
+  test('reports the diagnostics of every arm at original positions', async () => {
+    expect(await call('lint', 'csharp', source)).toMatchObject({
       status: 200,
       body: {
         result: [
-          {
-            rule: 'trailing-whitespace',
-            message: 'Trailing whitespace',
-            start: { line: 5, column: 23 },
-            end: { line: 5, column: 25 },
-          },
+          { rule: 'syntax-error', start: { line: 3 } },
+          { rule: 'trailing-whitespace', start: { line: 5, column: 22 }, end: { line: 5, column: 25 } },
         ],
       },
     });
   });
 
-  test('formats its own code and keeps hidden text and its CRLF line endings', async () => {
-    const unformatted = source.replace('return 0;', 'return 0; ').replaceAll('\n', '\r\n');
-    expect(await call('format', language, unformatted, ['LEVEL=2'])).toEqual({
+  test('formats every arm and keeps directive lines and CRLF line endings', async () => {
+    const valid = source.replace('int z = ;', 'if (x > 0) { }');
+    const formatted = `class A {
+#if DEBUG
+    void F(int x) {
+        if (x > 0) {}
+    }
+#else
+    void   G( ) {}
+#endif
+    void H() {
+        return;
+    }
+}
+`;
+    expect(await call('format', 'csharp', valid.replaceAll('\n', '\r\n'))).toEqual({
       status: 200,
-      body: { result: source.replaceAll('\n', '\r\n') },
+      body: { result: formatted.replaceAll('\n', '\r\n') },
     });
+    expect(await call('format', 'csharp', formatted)).toEqual({ status: 200, body: { result: formatted } });
   });
 
-  test('throws when the build cannot be selected', async () => {
-    expect(await call('measure', language, '#if F(1)\nint x;\n#endif\n', [])).toEqual({
-      status: 400,
-      body: { error: 'Undefined function-like macro F at byte 0' },
+  test.each(['\n\n', ''])('ends a file whose last line is a directive with one newline after %j', async (ending) => {
+    expect(await call('format', 'csharp', `#if X\nclass A{int x;}\n#endif${ending}`)).toEqual({
+      status: 200,
+      body: { result: '#if X\nclass A {\n    int x;\n}\n#endif\n' },
     });
   });
 });
 
-test('locates C syntax errors inside an error node that spans the whole file', async () => {
+test('lints each configuration of zstd cover.c without the syntax errors of its written text', async () => {
   const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'zstd-cover.c'), 'utf8');
-  const { body } = await call('lint', 'c', source);
-  const errors = z
-    .object({ result: z.array(z.object({ rule: z.string(), start: z.object({ line: z.number() }) })) })
-    .parse(body)
-    .result.filter((diagnostic) => diagnostic.rule === 'syntax-error');
-  // The grammar cannot parse the conditional signatures of COVER_strict_cmp at line 291.
-  expect(errors.length).toBeGreaterThan(0);
-  expect(errors.every((diagnostic) => diagnostic.start.line >= 291)).toBe(true);
+  // As written, the grammar cannot parse the conditional signatures of COVER_strict_cmp at line 291.
+  expect(await call('lint', 'c', source)).toEqual({ status: 200, body: { result: [] } });
 });
 
 test.each([
