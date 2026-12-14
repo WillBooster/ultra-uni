@@ -5,7 +5,7 @@
 use super::tokens::character_values;
 use smtlite::{Bv, Model, Solver};
 use std::collections::BTreeMap;
-use tree_sitter::{Node, Parser};
+use tree_sitter::{Node, Parser, Tree};
 
 #[derive(Clone)]
 enum Expression {
@@ -123,11 +123,13 @@ impl Environment {
     }
 }
 
+/// The deepest condition that `Expression::read`, `Expression::value`, and the solver follow on the
+/// call stack; deeper ones would exhaust the Wasm stack, so they are an error.
+const MAX_EXPRESSION_DEPTH: usize = 1000;
+
 fn expression(parser: &mut Parser, text: &str) -> Result<Expression, String> {
     let code = format!("#if {text}\n#endif\n");
-    let tree = parser
-        .parse(code.as_bytes())
-        .ok_or("conditional expression parse failed")?;
+    let tree = parse(parser, &code)?;
     let condition = tree
         .root_node()
         .named_child(0)
@@ -139,9 +141,7 @@ fn expression(parser: &mut Parser, text: &str) -> Result<Expression, String> {
         return Ok(result);
     }
     let code = format!("int f(void) {{ return {text}; }}");
-    let tree = parser
-        .parse(code.as_bytes())
-        .ok_or("conditional expression parse failed")?;
+    let tree = parse(parser, &code)?;
     let result = tree
         .root_node()
         .named_child(0)
@@ -152,6 +152,36 @@ fn expression(parser: &mut Parser, text: &str) -> Result<Expression, String> {
         .filter(|_| !tree.root_node().has_error())
         .and_then(|node| Expression::read(node, &code))
         .ok_or_else(|| format!("unsupported preprocessor expression: {text}"))
+}
+
+fn parse(parser: &mut Parser, code: &str) -> Result<Tree, String> {
+    let tree = parser
+        .parse(code.as_bytes())
+        .ok_or("conditional expression parse failed")?;
+    if depth(tree.root_node()) > MAX_EXPRESSION_DEPTH {
+        return Err(format!(
+            "A preprocessor condition nests deeper than {MAX_EXPRESSION_DEPTH} levels"
+        ));
+    }
+    Ok(tree)
+}
+
+fn depth(root: Node<'_>) -> usize {
+    let mut cursor = root.walk();
+    let (mut current, mut deepest) = (0, 0);
+    loop {
+        if cursor.goto_first_child() {
+            current += 1;
+            deepest = deepest.max(current);
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return deepest;
+            }
+            current -= 1;
+        }
+    }
 }
 
 impl Expression {

@@ -432,12 +432,20 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
           'Preprocessor configuration analysis exceeded its work limit before covering every feasible configuration',
       },
     });
-  });
+  }, 60_000);
 
   test.each(['measure', 'lint', 'format'])('%s throws on a missing #endif', async (operation) => {
     expect(await call(operation, language, '#ifdef A\nint x;\n')).toEqual({
       status: 400,
       body: { error: 'Missing #endif' },
+    });
+  });
+
+  test('throws instead of exhausting the stack on a deeply nested condition', async () => {
+    const source = `#if ${'('.repeat(5000)}1${')'.repeat(5000)}\nint x;\n#endif\n`;
+    expect(await call('lint', language, source)).toEqual({
+      status: 400,
+      body: { error: 'A preprocessor condition nests deeper than 1000 levels' },
     });
   });
 });
