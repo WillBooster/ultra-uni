@@ -707,17 +707,27 @@ test('scores a group in a lambda that a member initializer list holds', async ()
 });
 
 test.each([
-  ['nlohmann-json-hedley.hpp', 'cpp', ['measure', 'lint', 'format']],
-  ['fmt-base.h', 'cpp', ['measure', 'lint']],
-  ['sdl-SDL_endian.h', 'c', ['measure', 'lint', 'format']],
-  ['llama-cpp-xxhash.h', 'c', ['measure', 'lint']],
+  ['nlohmann-json-hedley.hpp', 'cpp', true],
+  ['fmt-base.h', 'cpp', false],
+  ['sdl-SDL_endian.h', 'c', true],
+  ['llama-cpp-xxhash.h', 'c', false],
 ] as const)(
   'analyzes compiler-detection-heavy OSS header %s within the work limit',
-  async (fixture, language, operations) => {
+  async (fixture, language, formatClean) => {
     const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', fixture), 'utf8');
-    for (const operation of operations) {
+    for (const operation of ['measure', 'lint'] as const) {
       const { status, body } = await call(operation, language, source);
       expect({ fixture, operation, status, body }).toMatchObject({ status: 200, body: { result: expect.anything() } });
+    }
+    const formatted = await call('format', language, source);
+    if (formatClean) {
+      expect({ fixture, ...formatted }).toMatchObject({ status: 200, body: { result: expect.anything() } });
+    } else {
+      expect({ fixture, ...formatted }).toEqual({
+        fixture,
+        status: 400,
+        body: { error: 'Cannot format code with syntax errors' },
+      });
     }
   },
   120_000
