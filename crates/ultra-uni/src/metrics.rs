@@ -65,12 +65,6 @@ pub enum Origin {
         name: usize,
         end: usize,
     },
-    /// A sequence of one logical operator, by where the expression of its first operator starts,
-    /// which an operand that only some configurations show does not move.
-    Sequence {
-        start: usize,
-        kind: u16,
-    },
     /// A conditional directive, by the index of its header.
     Directive(usize),
 }
@@ -84,6 +78,10 @@ pub struct Increment {
 
 pub struct Scan {
     pub increments: Vec<Increment>,
+    /// The sequences of one logical operator, each scoring one cognitive point, by where its
+    /// operators start: an operand that only some configurations show moves where a sequence
+    /// starts but keeps some of its operators.
+    pub sequences: Vec<Vec<usize>>,
     pub max_nesting_depth: u32,
 }
 
@@ -100,6 +98,7 @@ pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
     for increment in &scan.increments {
         complexity.add(increment);
     }
+    complexity.cognitive += scan.sequences.len() as u64;
     complexity
 }
 
@@ -135,6 +134,7 @@ pub fn scan(
     });
     Scan {
         increments: counter.increments,
+        sequences: counter.sequences,
         max_nesting_depth: counter.max_nesting_depth,
     }
 }
@@ -285,6 +285,7 @@ struct ComplexityCounter<'a> {
     source: &'a str,
     profile: &'a Profile,
     increments: Vec<Increment>,
+    sequences: Vec<Vec<usize>>,
     /// The scores of the node being visited.
     cyclomatic: u32,
     cognitive: u64,
@@ -297,6 +298,7 @@ impl<'a> ComplexityCounter<'a> {
             source,
             profile,
             increments: Vec::new(),
+            sequences: Vec::new(),
             cyclomatic: 0,
             cognitive: 0,
             max_nesting_depth: 0,
@@ -319,16 +321,8 @@ impl ComplexityCounter<'_> {
         if let Some(operator) = self.logical_operator(node) {
             self.cyclomatic += 1;
             if !self.continues_logical_sequence(node, operator) {
-                let start = node.parent().unwrap_or(node).start_byte();
-                self.increments.push(Increment {
-                    origin: Origin::Sequence {
-                        start,
-                        kind: node.kind_id(),
-                    },
-                    functions: 0,
-                    cyclomatic: 0,
-                    cognitive: 1,
-                });
+                let operators = self.sequence_operators(node, operator);
+                self.sequences.push(operators);
             }
         } else if !node.is_named() {
             self.visit_token(node);
@@ -500,6 +494,35 @@ impl<'a> ComplexityCounter<'a> {
             .find_map(|sibling| self.logical_operator(sibling))
             == Some(operator);
         in_operand || earlier_in_chain
+    }
+
+    /// Where the operators of the sequence of `token` start: the tokens of `operator` in the
+    /// expressions that directly hold it or each other as operands.
+    fn sequence_operators(&self, token: Node, operator: &str) -> Vec<usize> {
+        let holds = |node: Node| {
+            let mut cursor = node.walk();
+            node.children(&mut cursor)
+                .any(|child| self.logical_operator(child) == Some(operator))
+        };
+        let Some(mut root) = token.parent() else {
+            return vec![token.start_byte()];
+        };
+        while let Some(parent) = root.parent().filter(|&parent| holds(parent)) {
+            root = parent;
+        }
+        let mut operators = Vec::new();
+        let mut pending = vec![root];
+        while let Some(node) = pending.pop() {
+            let mut cursor = node.walk();
+            for child in node.children(&mut cursor) {
+                if self.logical_operator(child) == Some(operator) {
+                    operators.push(child.start_byte());
+                } else if child.is_named() && holds(child) {
+                    pending.push(child);
+                }
+            }
+        }
+        operators
     }
 }
 

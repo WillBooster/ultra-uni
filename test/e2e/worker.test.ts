@@ -692,6 +692,20 @@ test('scores one sequence for a logical chain with an operand in an #if arm', as
   });
 });
 
+test('scores one sequence for a logical chain whose first operand is in an #if arm', async () => {
+  // At lines 722-729, the `||` chain starts with an operand written only in an #ifndef arm.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-http.c'), 'utf8');
+  const written = await complexities('c', source);
+  const withoutOperand = await complexities(
+    'c',
+    source.replace('    (conn->bits.httpproxy && conn->bits.proxy_user_passwd) ||\n', '')
+  );
+  expect(withoutOperand).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity - 2,
+    cognitiveComplexity: written.cognitiveComplexity - 1,
+  });
+}, 120_000);
+
 test('scores the logical operator in a C# #elif condition inside a method', async () => {
   const source = readFileSync(
     path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'newtonsoft-json-DefaultSerializationBinder.cs'),

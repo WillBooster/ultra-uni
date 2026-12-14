@@ -68,6 +68,7 @@ pub fn complexity(
         let scan = metrics::scan(&view.code, &view.tree, profile, &arm_depth);
         merged.depth(scan.max_nesting_depth);
         scan.increments.into_iter().for_each(|i| merged.record(i));
+        merged.sequences(scan.sequences);
         // A directive's nesting is read only where the configuration reaches its group.
         let reached = groups
             .iter()
@@ -86,7 +87,10 @@ pub fn complexity(
 #[derive(Default)]
 struct Merged {
     increments: BTreeMap<Origin, Increment>,
-    functions: Functions,
+    /// Functions, joined wherever two share a name position or an end.
+    functions: Joined<(bool, u16, u32, usize)>,
+    /// Sequences of one logical operator, joined wherever two share an operator.
+    sequences: Joined<usize>,
     max_nesting_depth: u32,
 }
 
@@ -100,7 +104,7 @@ impl Merged {
         } = increment.origin
         {
             self.functions
-                .record((kind, depth, name), (kind, depth, end));
+                .record([(false, kind, depth, name), (true, kind, depth, end)]);
             return;
         }
         let kept = self
@@ -115,6 +119,10 @@ impl Merged {
         kept.functions = kept.functions.max(increment.functions);
         kept.cyclomatic = kept.cyclomatic.max(increment.cyclomatic);
         kept.cognitive = kept.cognitive.max(increment.cognitive);
+    }
+
+    fn sequences(&mut self, sequences: Vec<Vec<usize>>) {
+        sequences.into_iter().for_each(|s| self.sequences.record(s));
     }
 
     fn depth(&mut self, depth: u32) {
@@ -134,28 +142,38 @@ impl Merged {
         let functions = self.functions.count();
         complexity.function_count += functions;
         complexity.cyclomatic += functions;
+        complexity.cognitive += u64::from(self.sequences.count());
         complexity
     }
 }
 
-/// The functions of every configuration, joined wherever two share a name position or an end.
-#[derive(Default)]
-struct Functions {
-    /// Each name position and end, by the function it belongs to.
-    keys: BTreeMap<(bool, (u16, u32, usize)), usize>,
+/// Items of every configuration, each identified by several keys, joined wherever two share a
+/// key.
+struct Joined<K> {
+    /// The item each key belongs to.
+    keys: BTreeMap<K, usize>,
     parents: Vec<usize>,
 }
 
-impl Functions {
-    fn record(&mut self, name: (u16, u32, usize), end: (u16, u32, usize)) {
-        let function = self.parents.len();
-        self.parents.push(function);
-        for key in [(false, name), (true, end)] {
+impl<K> Default for Joined<K> {
+    fn default() -> Self {
+        Self {
+            keys: BTreeMap::new(),
+            parents: Vec::new(),
+        }
+    }
+}
+
+impl<K: Ord> Joined<K> {
+    fn record(&mut self, keys: impl IntoIterator<Item = K>) {
+        let item = self.parents.len();
+        self.parents.push(item);
+        for key in keys {
             if let Some(&other) = self.keys.get(&key) {
-                let (a, b) = (self.root(function), self.root(other));
+                let (a, b) = (self.root(item), self.root(other));
                 self.parents[a] = b;
             } else {
-                self.keys.insert(key, function);
+                self.keys.insert(key, item);
             }
         }
     }
