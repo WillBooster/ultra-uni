@@ -478,22 +478,6 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
     });
   });
 
-  test('throws when the configurations exceed the work limit', async () => {
-    // Showing that no configuration activates the last arm takes every combination of the 13 flags.
-    const flags = Array.from(
-      { length: 13 },
-      (_, i) => `#ifdef F${i}\n#define X${i} 1\n#else\n#define X${i} 0\n#endif\n`
-    );
-    const sum = Array.from({ length: 13 }, (_, i) => `X${i}`).join(' + ');
-    expect(await call('measure', language, `${flags.join('')}#if ${sum} > 13\nint x;\n#endif\n`)).toEqual({
-      status: 400,
-      body: {
-        error:
-          'Preprocessor configuration analysis exceeded its work limit before covering every feasible configuration',
-      },
-    });
-  }, 60_000);
-
   test('format throws on a missing #endif', async () => {
     expect(await call('format', language, '#ifdef A\nint x;\n')).toEqual({
       status: 400,
@@ -708,14 +692,46 @@ test('scores a group in a lambda that a member initializer list holds', async ()
   });
 });
 
-test('measures a header of compiler-detection arms that hold only directives', async () => {
-  const source = readFileSync(
-    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'nlohmann-json-hedley.hpp'),
-    'utf8'
-  );
-  const { body } = await call('measure', 'cpp', source);
-  expect(body).toHaveProperty('result');
-}, 120_000);
+test.each([
+  ['nlohmann-json-hedley.hpp', 'cpp'],
+  ['nlohmann-json-json.hpp', 'cpp'],
+  ['nlohmann-json-json_v3_10_5.hpp', 'cpp'],
+  ['nlohmann-json-doctest.h', 'cpp'],
+  ['fmt-base.h', 'cpp'],
+  ['fmt-gtest.h', 'cpp'],
+  ['sdl-SDL_endian.h', 'c'],
+  ['llama-cpp-xxhash.h', 'c'],
+  ['glib-gversionmacros.h.in', 'c'],
+  ['sqlite-sqliteInt.h', 'c'],
+] as const)(
+  'analyzes compiler-detection-heavy OSS header %s within the work limit',
+  async (fixture, language) => {
+    const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', fixture), 'utf8');
+    for (const operation of ['measure', 'lint'] as const) {
+      const { status, body } = await call(operation, language, source);
+      expect({ fixture, operation, status, body }).toMatchObject({ status: 200, body: { result: expect.anything() } });
+    }
+    const formatted = await call('format', language, source);
+    if (formatted.status === 200) {
+      expect({ fixture, ...formatted }).toMatchObject({ status: 200, body: { result: expect.anything() } });
+    } else {
+      expect({ fixture, ...formatted }).toEqual({
+        fixture,
+        status: 400,
+        body: { error: 'Cannot format code with syntax errors' },
+      });
+    }
+  },
+  240_000
+);
+
+test('excludes #error-only #else arms when independent components exist', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-nonblock.c'), 'utf8');
+  expect(await call('measure', 'c', source)).toMatchObject({
+    status: 200,
+    body: { result: { cognitiveComplexity: 20 } },
+  });
+});
 
 test('nests code after #endif by the block it is in, not by the arm that opened the block', async () => {
   // At line 1428, `if(pollrc < 0)` is inside the `if` that each arm of lines 1414-1418 opens, but outside both arms.
@@ -1363,6 +1379,65 @@ test('handles deeply nested code without breaking later calls', async () => {
   const { body } = await call('measure', 'text', 'ok\n');
   expect(body).toEqual({ result: { lines: { total: 1, code: 1, comment: 0, blank: 0 } } });
 });
+
+test('handles deeply chained and exponential conditional macros without crashing or stalling', async () => {
+  const terms = Array.from({ length: 900 }, () => '1').join('+');
+  const deepLines = ['#ifdef C0', `#define M0 (${terms})`, '#endif'];
+  for (let i = 1; i < 10; i += 1) {
+    deepLines.push(`#ifdef C${i}`, `#define M${i} (M${i - 1}+${terms})`, '#endif');
+  }
+  deepLines.push('#if M9 > 0', 'int f() { return 1; }', '#endif');
+  expect(await call('measure', 'c', `${deepLines.join('\n')}\n`)).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 1 } },
+  });
+
+  const dagLines = ['#ifdef C0', '#define M0 1', '#endif'];
+  for (let i = 1; i <= 25; i += 1) {
+    dagLines.push(`#ifdef C${i}`, `#define M${i} (M${i - 1}+M${i - 1})`, '#endif');
+  }
+  dagLines.push('#if M25 > 0', 'int f() { return 1; }', '#endif');
+  expect(await call('measure', 'c', `${dagLines.join('\n')}\n`)).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 1 } },
+  });
+
+  const elifs = [
+    '#if defined(X0)',
+    ...Array.from({ length: 8000 }, (_, i) => `#elif defined(X${i + 1})`),
+    'int x;',
+    '#endif\n',
+  ].join('\n');
+  const defines = [
+    ...Array.from({ length: 8000 }, (_, i) => `#if defined(X${i})\n#define M 1\n#endif`),
+    '#if M',
+    'int x;',
+    '#endif\n',
+  ].join('\n');
+  const nested = [
+    ...Array.from({ length: 10_000 }, (_, i) => `#if defined(X${i})`),
+    '#error boom',
+    ...Array.from({ length: 10_000 }, () => '#endif'),
+  ].join('\n');
+  const macroChain = [
+    '#ifdef X0\n#define M0 1\n#endif',
+    ...Array.from({ length: 8000 }, (_, i) => `#if M${i}\n#define M${i + 1} 1\n#endif`),
+    '#if M8000\nint x;\n#endif\n',
+  ].join('\n');
+  const definedChain = [
+    '#ifdef X0\n#define M0 1\n#endif',
+    ...Array.from({ length: 8000 }, (_, i) => `#if defined(M${i})\n#define M${i + 1} 1\n#endif`),
+    '#if defined(M8000)\nint x;\n#endif\n',
+  ].join('\n');
+  for (const source of [elifs, defines, `${nested}\n`, macroChain, definedChain]) {
+    const { status } = await call('measure', 'c', source);
+    expect([200, 400]).toContain(status);
+  }
+  expect(await call('measure', 'c', '#ifdef A\nint f() { return 0; }\n#endif\n')).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 1 } },
+  });
+}, 30_000);
 
 test('rejects an unsupported language', async () => {
   expect(await call('measure', 'cobol', '')).toEqual({

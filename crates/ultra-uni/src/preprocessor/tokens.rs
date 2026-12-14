@@ -11,7 +11,18 @@ pub(super) fn condition_text(
     csharp: bool,
     site: Option<&super::location::Site<'_>>,
 ) -> Result<String, String> {
-    let mut expanded = macros::expand(tokens, local, !cpp && !csharp, site)?
+    Ok(condition_tokens(tokens, local, None, cpp, csharp, site)?.join(" "))
+}
+
+pub(super) fn condition_tokens(
+    tokens: &[String],
+    local: &Definitions,
+    opaque: Option<&std::collections::BTreeSet<&str>>,
+    cpp: bool,
+    csharp: bool,
+    site: Option<&super::location::Site<'_>>,
+) -> Result<Vec<String>, String> {
+    let mut expanded = macros::expand_with_opaque(tokens, local, opaque, !cpp && !csharp, site)?
         .into_iter()
         .map(|word| word.expression(cpp))
         .collect::<Result<Vec<_>, _>>()?;
@@ -21,7 +32,7 @@ pub(super) fn condition_text(
         "__has_c_attribute"
     };
     if !csharp && expanded.iter().any(|t| t == query) {
-        expanded = attribute_queries(&expanded, query);
+        expanded = attribute_queries(&expanded, query, opaque)?;
     }
     if cpp {
         for token in &mut expanded {
@@ -30,10 +41,14 @@ pub(super) fn condition_text(
             }
         }
     }
-    Ok(expanded.join(" "))
+    Ok(expanded)
 }
 
-fn attribute_queries(tokens: &[String], query: &str) -> Vec<String> {
+fn attribute_queries(
+    tokens: &[String],
+    query: &str,
+    opaque: Option<&std::collections::BTreeSet<&str>>,
+) -> Result<Vec<String>, String> {
     let mut rest = tokens;
     let mut result = Vec::new();
     while let Some((first, tail)) = rest.split_first() {
@@ -41,13 +56,16 @@ fn attribute_queries(tokens: &[String], query: &str) -> Vec<String> {
         if first == query
             && let Some((name, consumed)) = attribute_name(tail)
         {
+            if opaque.is_some_and(|o| tail[..consumed].iter().any(|t| o.contains(t.as_str()))) {
+                return Err("opaque macro in attribute query".into());
+            }
             result.push(format!(r#""attribute support"("{query}({name})")"#));
             rest = &tail[consumed..];
             continue;
         }
         result.push(first.clone());
     }
-    result
+    Ok(result)
 }
 
 fn attribute_name(tokens: &[String]) -> Option<(String, usize)> {

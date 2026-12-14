@@ -16,6 +16,7 @@ mod names;
 mod search;
 mod spelling;
 mod structure;
+mod symbolic;
 mod tokens;
 
 pub use conditionals::Conditional;
@@ -171,6 +172,48 @@ fn has_directive_marker(code: &str, language: &str) -> bool {
 const WORK_LIMIT: usize = 256 * 1024 * 1024;
 const NO_FEASIBLE_ERROR: &str = "No feasible preprocessor configuration";
 const WORK_LIMIT_ERROR: &str = "Preprocessor configuration analysis exceeded its work limit before covering every feasible configuration";
+const SOLVER_UNKNOWN_ERROR: &str =
+    "The solver could not decide which preprocessor configurations are feasible";
+const SOLVER_DECISION_COST: usize = 64;
+const SOLVER_TIERS: [u64; 3] = [1_000, 10_000, 100_000];
+
+pub(super) fn solve_all_tiers(
+    solver: &smtlite::Solver,
+    constraints: &[Bv],
+    tiers: &[u64],
+    budget: &Cell<usize>,
+) -> Result<Solution, String> {
+    solve_tiers(tiers, budget, |tier| {
+        solver.check_all_with_budget(constraints, tier)
+    })
+}
+
+pub(super) fn solve_with_budget(
+    solver: &smtlite::Solver,
+    assumptions: &[Bv],
+    budget: &Cell<usize>,
+) -> Result<Solution, String> {
+    solve_tiers(&SOLVER_TIERS, budget, |tier| {
+        solver.check_assumptions_with_budget(assumptions, tier)
+    })
+}
+
+fn solve_tiers(
+    tiers: &[u64],
+    budget: &Cell<usize>,
+    mut check: impl FnMut(u64) -> Solution,
+) -> Result<Solution, String> {
+    for &tier in tiers {
+        let cost = (tier as usize).saturating_mul(SOLVER_DECISION_COST);
+        let remaining = budget.get().checked_sub(cost).ok_or(WORK_LIMIT_ERROR)?;
+        budget.set(remaining);
+        let answer = check(tier);
+        if !matches!(answer, Solution::Unknown) {
+            return Ok(answer);
+        }
+    }
+    Ok(Solution::Unknown)
+}
 
 impl Directives<'_> {
     /// Runs `analyze`, and runs it again with `#error` not ruling configurations out when only
@@ -194,7 +237,6 @@ impl Directives<'_> {
 
     fn search(&self, live: Vec<bool>) -> Search<'_> {
         Search {
-            code: self.source.code,
             language: self.language,
             headers: &self.headers,
             live,
@@ -307,7 +349,6 @@ fn join(ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
 }
 
 struct Search<'a> {
-    code: &'a str,
     language: &'a str,
     headers: &'a [Header],
     live: Vec<bool>,
@@ -318,21 +359,25 @@ struct Search<'a> {
 }
 
 impl Search<'_> {
-    fn baseline(&mut self) -> Result<Model, String> {
+    fn baseline_for(&mut self, owners: &[usize], index: usize) -> Result<Model, String> {
         let count = self.headers.len();
         let fixed = vec![None; count];
-        let all = vec![0; count];
         let Solution::Sat(empty) = smtlite::Solver::new().check() else {
             unreachable!()
         };
         let empty = vec![&empty; count];
-        self.explore(Component {
-            owners: &all,
-            index: 0,
+        let saved = std::mem::replace(
+            &mut self.live,
+            owners.iter().map(|&owner| owner == index).collect(),
+        );
+        let result = self.explore(Component {
+            owners,
+            index,
             baseline: &empty,
             fixed: &fixed,
-        })?
-        .ok_or_else(|| NO_FEASIBLE_ERROR.into())
+        });
+        self.live = saved;
+        result?.ok_or_else(|| NO_FEASIBLE_ERROR.into())
     }
 
     /// Projects the configuration that assigns each header the model of its component.
@@ -366,16 +411,9 @@ impl Search<'_> {
         loop {
             self.charge_projection()?;
             let mut path = Vec::new();
-            let answer = env
-                .solver
-                .check_assumptions_with_budget(&paths.assumptions, 100_000);
+            let answer = solve_with_budget(&env.solver, &paths.assumptions, self.budget)?;
             match answer {
-                Solution::Unknown => {
-                    return Err(
-                        "The solver could not decide which preprocessor configurations are feasible"
-                            .into(),
-                    );
-                }
+                Solution::Unknown => return Err(SOLVER_UNKNOWN_ERROR.into()),
                 Solution::Sat(model) => {
                     if project(self, &mut env, Some(&model), &mut path, component)?.is_some() {
                         return Ok(Some(model));
@@ -390,7 +428,7 @@ impl Search<'_> {
     }
 
     fn projection_cost(&self) -> usize {
-        self.code.len().max(65536)
+        self.headers.len().saturating_mul(256).max(65_536)
     }
 
     fn charge_projection(&mut self) -> Result<(), String> {
@@ -652,6 +690,7 @@ fn project(
                 mapping: &mapping,
                 header,
                 lookup: &lookup,
+                used_line: None,
             };
             let text = tokens::condition_text(
                 expr,
@@ -662,7 +701,7 @@ fn project(
             )?;
             value.borrow_mut()(text)
         };
-        let Some(keep) = state.apply(&header.directive, select)? else {
+        let Some(keep) = state.apply(&header.directive, search.live[i], select)? else {
             return Ok(None);
         };
         if let Some(valid) = mapping.apply(header, &state, search.language == "cpp", &lookup)?
@@ -690,6 +729,7 @@ impl<'a> Active<'a> {
     fn apply(
         &mut self,
         directive: &'a Directive,
+        live: bool,
         mut select: impl FnMut(
             &[String],
             &macros::Definitions<'a>,
@@ -719,7 +759,7 @@ impl<'a> Active<'a> {
             }
             Directive::Else => {
                 let group = self.stack.last_mut().unwrap();
-                self.active = group.parent && !group.taken;
+                self.active = live && group.parent && !group.taken;
                 group.taken = true;
             }
             Directive::End => self.active = self.stack.pop().unwrap().parent,
@@ -732,9 +772,12 @@ impl<'a> Active<'a> {
                 self.definitions.insert(key.as_str(), None);
                 keep = true;
             }
-            Directive::Error if self.active && self.errors_rule_out => return Ok(None),
+            Directive::Error if live && self.active && self.errors_rule_out => return Ok(None),
             _ => {}
         }
         Ok(Some(keep))
     }
 }
+
+#[cfg(test)]
+mod tests;
