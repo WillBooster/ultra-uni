@@ -140,13 +140,13 @@ fn raw_string_ranges(code: &str, root: Node) -> Vec<Range<usize>> {
             return true;
         }
         let text = &code[node.byte_range()];
-        if let Some(quote) = text.find('"') {
-            if kind == "raw_string_literal" {
-                ranges.push(node.start_byte() + quote..node.end_byte());
-            } else if text.contains('R') {
-                // The grammar leaves macro replacements opaque, including any raw literals.
-                ranges.push(node.byte_range());
-            }
+        let start = node.start_byte();
+        if kind == "raw_string_literal" {
+            ranges.extend(text.find('"').map(|quote| start + quote..node.end_byte()));
+        } else {
+            // The grammar leaves macro replacements opaque, including any raw literals.
+            let literals = Tokens::new(text).filter(|(_, token)| raw_length(token).is_some());
+            ranges.extend(literals.map(|(at, token)| start + at..start + at + token.len()));
         }
         false
     });
@@ -219,19 +219,6 @@ impl<'a> Source<'a> {
             })
             .collect()
     }
-
-    /// The code with every directive blanked, keeping offsets and line breaks.
-    pub fn declaration_layout(&self) -> String {
-        let mut bytes = self.code.as_bytes().to_vec();
-        for directive in self.directives() {
-            for b in &mut bytes[directive.range.clone()] {
-                if !matches!(*b, b'\n' | b'\r') {
-                    *b = b' ';
-                }
-            }
-        }
-        String::from_utf8(bytes).unwrap()
-    }
 }
 
 fn csharp_directives(code: &str) -> Vec<DirectiveLine> {
@@ -299,6 +286,11 @@ fn inside_literal(root: Node, offset: usize) -> bool {
         }
     }
     false
+}
+
+/// Whether `text` holds a token other than whitespace and comments.
+pub fn has_code(text: &str) -> bool {
+    Tokens::new(text).any(|(_, token)| !is_trivia(token))
 }
 
 fn is_comment(token: &str) -> bool {

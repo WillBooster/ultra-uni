@@ -1,26 +1,25 @@
 // Ported from code-gauge (https://github.com/WillBooster/code-gauge) at e8e30d1
 // (native/src/preprocessor/mod.rs), licensed under Apache-2.0. Modified: a projection
-// records which code each configuration keeps instead of building its text, the search reports
-// maxima of ultra-uni's metrics and a covering set of configurations, one work budget bounds all
-// searches of a call, malformed conditional structure can be repaired instead of rejected, and
+// records which code each configuration keeps instead of building its text, the search reports a
+// covering set of configurations, one work budget bounds all searches of a call, malformed conditional structure can be repaired instead of rejected, and
 // `#error` stops ruling configurations out when only it leaves none feasible.
 
 mod components;
 mod condition;
+mod conditionals;
 mod covering;
-mod definitions;
 mod dependencies;
 mod lexical;
 mod location;
 mod macros;
-mod maxima;
 mod names;
 mod search;
 mod spelling;
 mod structure;
 mod tokens;
 
-pub use maxima::Scores;
+pub use conditionals::Conditional;
+pub use covering::{Coverage, Space};
 
 use condition::Environment;
 use lexical::{DirectiveLine, Source};
@@ -48,6 +47,8 @@ struct Header {
     token_lines: Vec<usize>,
     token_spacing: Vec<bool>,
     raw_tokens: Option<Vec<String>>,
+    /// The condition of an `#if` or `#elif`, as written apart from comments.
+    condition: Option<String>,
     range: Range<usize>,
     /// The start of the directive's first physical line, which `hidden` keeps with the directive.
     line_start: usize,
@@ -132,7 +133,6 @@ pub fn read<'a>(
     code: &'a str,
     language: &'a str,
     root: Node,
-    combine_flags: bool,
     recovery: Recovery,
 ) -> Result<Option<Directives<'a>>, String> {
     if !matches!(language, "c" | "cpp" | "csharp") || !has_directive_marker(code, language) {
@@ -146,7 +146,7 @@ pub fn read<'a>(
         problems: &mut problems,
         stray: &mut stray,
     };
-    let Some(headers) = headers(&source, language, combine_flags, &mut repairs)? else {
+    let Some(headers) = headers(&source, language, &mut repairs)? else {
         return Ok(None);
     };
     Ok(Some(Directives {
@@ -200,7 +200,6 @@ impl Directives<'_> {
             live,
             budget: &self.budget,
             errors_rule_out: self.errors_rule_out.get(),
-            held: BTreeMap::new(),
         }
     }
 
@@ -221,6 +220,21 @@ impl Directives<'_> {
                 ranges.push(header.range.end..next);
             }
         }
+        ranges.sort_by_key(|range| range.start);
+        join(ranges)
+    }
+
+    /// The ranges that `excluded` hides, and every other directive line. A `#define`, `#undef`,
+    /// `#include`, or `#pragma` line in a braceless `if` or `else` body would otherwise end that
+    /// body in the parse.
+    pub fn excluded_with_directive_lines(&self, selection: &Selection) -> Vec<Range<usize>> {
+        let mut ranges = self.excluded(selection);
+        ranges.extend(
+            self.source
+                .directives()
+                .iter()
+                .map(|line| line.range.clone()),
+        );
         ranges.sort_by_key(|range| range.start);
         join(ranges)
     }
@@ -273,6 +287,13 @@ impl Directives<'_> {
     }
 }
 
+impl Selection {
+    /// Whether the code after header `header`, up to the next header, is active.
+    pub fn active(&self, header: usize) -> bool {
+        self.regions[header]
+    }
+}
+
 /// Merges adjacent ranges and drops empty ones, as `SourceView::selected` requires.
 fn join(ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
     let mut joined: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
@@ -294,8 +315,6 @@ struct Search<'a> {
     budget: &'a Cell<usize>,
     /// Whether a configuration that reaches an `#error` is infeasible.
     errors_rule_out: bool,
-    /// Names whose definedness a split decided.
-    held: BTreeMap<String, bool>,
 }
 
 impl Search<'_> {
@@ -307,19 +326,13 @@ impl Search<'_> {
             unreachable!()
         };
         let empty = vec![&empty; count];
-        let (_, model) = self
-            .explore(
-                Component {
-                    owners: &all,
-                    index: 0,
-                    baseline: &empty,
-                    fixed: &fixed,
-                },
-                false,
-                |_| Ok(true),
-            )?
-            .ok_or(NO_FEASIBLE_ERROR)?;
-        Ok(model)
+        self.explore(Component {
+            owners: &all,
+            index: 0,
+            baseline: &empty,
+            fixed: &fixed,
+        })?
+        .ok_or_else(|| NO_FEASIBLE_ERROR.into())
     }
 
     /// Projects the configuration that assigns each header the model of its component.
@@ -330,7 +343,7 @@ impl Search<'_> {
     ) -> Result<Option<Selection>, String> {
         self.charge_projection()?;
         let fixed = vec![None; self.headers.len()];
-        let mut env = Environment::new(self.language, &self.held)?;
+        let mut env = Environment::new(self.language)?;
         project(
             self,
             &mut env,
@@ -342,17 +355,13 @@ impl Search<'_> {
                 baseline: models,
                 fixed: &fixed,
             },
-            &[],
         )
     }
 
-    fn explore(
-        &mut self,
-        component: Component<'_>,
-        mut first: bool,
-        mut visit: impl FnMut(&Selection) -> Result<bool, String>,
-    ) -> Result<Option<(bool, Model)>, String> {
-        let mut env = Environment::new(self.language, &self.held)?;
+    /// The model of the first feasible configuration of the component, which the search finds by
+    /// enumerating the values of the conditions depth first.
+    fn explore(&mut self, component: Component<'_>) -> Result<Option<Model>, String> {
+        let mut env = Environment::new(self.language)?;
         let mut paths = search::Paths::default();
         loop {
             self.charge_projection()?;
@@ -368,21 +377,12 @@ impl Search<'_> {
                     );
                 }
                 Solution::Sat(model) => {
-                    if let Some(selection) = project(
-                        self,
-                        &mut env,
-                        (!first).then_some(&model),
-                        &mut path,
-                        component,
-                        &[],
-                    )? && visit(&selection)?
-                    {
-                        return Ok(Some((first, model)));
+                    if project(self, &mut env, Some(&model), &mut path, component)?.is_some() {
+                        return Ok(Some(model));
                     }
                 }
                 Solution::Unsat => {}
             }
-            first = false;
             if !paths.advance(path) {
                 return Ok(None);
             }
@@ -409,7 +409,6 @@ impl Search<'_> {
 fn headers(
     source: &Source<'_>,
     language: &str,
-    combine_flags: bool,
     repairs: &mut Repairs,
 ) -> Result<Option<Vec<Header>>, String> {
     let mut headers = Vec::new();
@@ -494,9 +493,6 @@ fn headers(
     if !conditional && repairs.problems.is_empty() {
         return Ok(None);
     }
-    if combine_flags && language != "csharp" {
-        headers = definitions::combine_flag_writers(source.code, headers);
-    }
     Ok(Some(headers))
 }
 
@@ -543,6 +539,7 @@ impl Header {
             token_lines,
             token_spacing,
             raw_tokens,
+            condition: matches!(name, "if" | "elif").then(|| argument.to_owned()),
         }
     }
 
@@ -600,7 +597,6 @@ fn defined_tokens(argument: &str, negative: bool) -> Result<Vec<String>, String>
 }
 
 // code-gauge-allow functionNcss -- conditional selection and macro definitions share the active arm in source order
-// code-gauge-allow functionCognitiveComplexity -- conditional selection and macro definitions share the active arm in source order
 /// Evaluates the directives under `model` for the component's headers and the baseline for the
 /// others, recording on `path` the symbolic value of each condition it decides. Returns `None`
 /// for an infeasible configuration or one that contradicts `component.fixed`.
@@ -610,7 +606,6 @@ fn project(
     model: Option<&Model>,
     path: &mut Vec<Bv>,
     component: Component,
-    pinned: &[Option<bool>],
 ) -> Result<Option<Selection>, String> {
     let mut mapping = location::Mapping::default();
     let mut selection = Selection {
@@ -651,9 +646,6 @@ fn project(
          -> Result<Option<bool>, String> {
             if !enabled || !search.live[i] {
                 return Ok(Some(false));
-            }
-            if let Some(&Some(value)) = pinned.get(i) {
-                return Ok(Some(value));
             }
             let site = location::Site {
                 cpp: search.language == "cpp",

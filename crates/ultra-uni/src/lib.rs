@@ -1,3 +1,4 @@
+mod conditional;
 mod csharp;
 mod format;
 mod language;
@@ -74,7 +75,7 @@ pub fn measure(
     // Line counts cover the whole written file, including directives and every arm.
     let lines = metrics::measure_lines(source, tree.as_ref());
     let (Some(directives), Some(profile)) = (
-        directives(language, source, tree.as_ref(), true, Recovery::Repair)?,
+        directives(language, source, tree.as_ref(), Recovery::Repair)?,
         spec.profile,
     ) else {
         let complexity = tree
@@ -83,15 +84,9 @@ pub fn measure(
             .map(|(tree, profile)| metrics::complexity(source, tree, profile));
         return to_js(&metrics::Metrics::new(lines, complexity));
     };
-    let maxima = directives
-        .maxima(profile, |selection| {
-            let view = view(source, directives.excluded(selection))?;
-            let (_, tree) = parse(language, view.code()).map_err(|_| PARSE_FAILED)?;
-            let complexity = metrics::complexity(view.code(), &tree.ok_or(PARSE_FAILED)?, profile);
-            Ok(complexity.into())
-        })
-        .map_err(js_error)?;
-    to_js(&metrics::Metrics::new(lines, Some(maxima.into())))
+    let complexity =
+        conditional::complexity(language, source, &directives, profile).map_err(js_error)?;
+    to_js(&metrics::Metrics::new(lines, Some(complexity)))
 }
 
 #[wasm_bindgen(unchecked_return_type = "Diagnostic[]")]
@@ -100,8 +95,7 @@ pub fn lint(
     source: &str,
 ) -> Result<JsValue, JsError> {
     let (_, written) = parse(language, source)?;
-    let Some(directives) = directives(language, source, written.as_ref(), false, Recovery::Repair)?
-    else {
+    let Some(directives) = directives(language, source, written.as_ref(), Recovery::Repair)? else {
         let (code, tree) = parse_code(language, source, written)?;
         return to_js(&lint::lint(language, source, code, &[], tree.as_ref()));
     };
@@ -114,7 +108,7 @@ pub fn lint(
     // checked for trailing whitespace once.
     let outside = directives.outside_directive_lines();
     diagnostics.extend(lint::lint(language, source, source, &outside, None));
-    for selection in directives.covering().map_err(js_error)? {
+    for selection in directives.coverage().map_err(js_error)?.selections {
         let view = view(source, directives.excluded(&selection)).map_err(js_error)?;
         let (_, tree) = parse(language, view.code())?;
         let hidden = directives.hidden(&selection);
@@ -137,8 +131,7 @@ pub fn format(
     source: &str,
 ) -> Result<String, JsError> {
     let (_, written) = parse(language, source)?;
-    if let Some(directives) = directives(language, source, written.as_ref(), false, Recovery::Fail)?
-    {
+    if let Some(directives) = directives(language, source, written.as_ref(), Recovery::Fail)? {
         return format_configurations(language, source, &directives);
     }
     let (code, tree) = parse_code(language, source, written)?;
@@ -166,14 +159,12 @@ fn directives<'a>(
     language: &'a str,
     source: &'a str,
     tree: Option<&Tree>,
-    combine_flags: bool,
     recovery: Recovery,
 ) -> Result<Option<preprocessor::Directives<'a>>, JsError> {
     let Some(tree) = tree else {
         return Ok(None);
     };
-    preprocessor::read(source, language, tree.root_node(), combine_flags, recovery)
-        .map_err(js_error)
+    preprocessor::read(source, language, tree.root_node(), recovery).map_err(js_error)
 }
 
 fn view(source: &str, excluded: Vec<Range<usize>>) -> Result<SourceView<'_>, String> {
@@ -191,7 +182,7 @@ fn format_configurations(
     source: &str,
     directives: &preprocessor::Directives,
 ) -> Result<String, JsError> {
-    let selections = directives.covering().map_err(js_error)?;
+    let selections = directives.coverage().map_err(js_error)?.selections;
     let mut trees = Vec::with_capacity(selections.len());
     let mut results = Vec::with_capacity(selections.len());
     for selection in &selections {
@@ -234,8 +225,7 @@ fn read_matching<'a>(
     let Some(written) = written else {
         return Ok(None);
     };
-    let Ok(Some(other)) =
-        preprocessor::read(text, language, written.root_node(), false, Recovery::Fail)
+    let Ok(Some(other)) = preprocessor::read(text, language, written.root_node(), Recovery::Fail)
     else {
         return Ok(None);
     };

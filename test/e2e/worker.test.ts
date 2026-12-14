@@ -26,6 +26,17 @@ async function call(operation: string, language: string, source: string): Promis
   return { status: response.status, body: await response.json() };
 }
 
+async function complexities(
+  language: string,
+  source: string
+): Promise<{ cyclomaticComplexity: number; cognitiveComplexity: number }> {
+  const { body } = await call('measure', language, source);
+  const { cyclomaticComplexity, cognitiveComplexity } = (
+    body as { result: { cyclomaticComplexity: number; cognitiveComplexity: number } }
+  ).result;
+  return { cyclomaticComplexity, cognitiveComplexity };
+}
+
 // The same program in each language: a function whose `if (x > 0 && x < 10)` holds a loop and is
 // followed by `else if` and `else`.
 const equivalentPrograms = {
@@ -371,11 +382,8 @@ test('counts conditional C# method signatures sharing a body as one function', a
 // One function in two versions: the heavy one nests two conditionals, the light one has one.
 const heavyFunction = 'int f(int a, int b) {\n  if (a) {\n    if (b) {\n      return 1;\n    }\n  }\n  return 0;\n}\n';
 const lightFunction = 'int f(int a, int b) {\n  if (a) {\n    return 1;\n  }\n  return 0;\n}\n';
-const heavyMetrics = { functionCount: 1, cyclomaticComplexity: 4, cognitiveComplexity: 3, maxNestingDepth: 2 };
-const versionOrders = [
-  [heavyFunction, lightFunction],
-  [lightFunction, heavyFunction],
-] as const;
+// Both versions count: (1 + 2) + (1 + 1) paths beside the file's own, and 3 + 1 cognitive points.
+const bothVersionsMetrics = { functionCount: 2, cyclomaticComplexity: 6, cognitiveComplexity: 4, maxNestingDepth: 2 };
 
 function toCSharp(fn: string): string {
   const method = fn.replace('int f(int a, int b)', 'int F(bool a, bool b)').replaceAll(/^/gm, '  ');
@@ -383,13 +391,60 @@ function toCSharp(fn: string): string {
 }
 
 describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (language) => {
-  test('gives each metric its maximum over the configurations', async () => {
-    for (const [first, second] of versionOrders) {
-      expect(await call('measure', language, `#ifdef A\n${first}#else\n${second}#endif\n`)).toEqual({
-        status: 200,
-        body: { result: { lines: { total: 17, code: 17, comment: 0, blank: 0 }, ...heavyMetrics } },
-      });
-    }
+  test('measures every arm as written', async () => {
+    expect(await call('measure', language, `#ifdef A\n${heavyFunction}#else\n${lightFunction}#endif\n`)).toEqual({
+      status: 200,
+      body: { result: { lines: { total: 17, code: 17, comment: 0, blank: 0 }, ...bothVersionsMetrics } },
+    });
+  });
+
+  test('scores conditional directives inside a function body like the control flow they express', async () => {
+    // Each directive scores like an `if` (cognitive 1 + 0), and each `if` inside an arm nests one level deeper (1 + 1).
+    const source = `int f(int x) {
+#ifdef _WIN32
+  if (x) return 1;
+#endif
+#ifdef __APPLE__
+  if (x > 1) return 2;
+#endif
+#ifdef __linux__
+  if (x > 2) return 3;
+#endif
+  return 0;
+}
+`;
+    expect(await call('measure', language, source)).toMatchObject({
+      status: 200,
+      body: { result: { functionCount: 1, cyclomaticComplexity: 8, cognitiveComplexity: 9, maxNestingDepth: 2 } },
+    });
+  });
+
+  test('scores #elif and #else like a chained branch and an else, with the logical operators of their conditions', async () => {
+    // #if: 1 path and 1 point, plus 2 operators in 2 sequences; #elif: 1 and 1, plus 1 and 1; #else: 1 point.
+    const source =
+      'int f(int x) {\n#if defined(A) && defined(B) || C\n  x++;\n#elif D || E\n  x--;\n#else\n  x = 0;\n#endif\n  return x;\n}\n';
+    expect(await call('measure', language, source)).toMatchObject({
+      status: 200,
+      body: { result: { functionCount: 1, cyclomaticComplexity: 7, cognitiveComplexity: 6, maxNestingDepth: 1 } },
+    });
+  });
+
+  test('scores no branch for a group of which configurations activate only one arm', async () => {
+    // `#if 0` never compiles its arm, and `#if 1` always does; only the two `if` statements count.
+    const source =
+      'int f(int x) {\n#if 0\n  if (x) return 1;\n#endif\n#if 1\n  if (x) return 2;\n#endif\n  if (x > 2) return 3;\n  return 0;\n}\n';
+    expect(await call('measure', language, source)).toMatchObject({
+      status: 200,
+      body: { result: { functionCount: 1, cyclomaticComplexity: 4, cognitiveComplexity: 2, maxNestingDepth: 1 } },
+    });
+  });
+
+  test('adds no complexity for conditional directives outside function bodies', async () => {
+    const source = '#ifndef H\n#define H\n#if defined(A) && B\nint f(void) { return 0; }\n#endif\n#endif\n';
+    expect(await call('measure', language, source)).toMatchObject({
+      status: 200,
+      body: { result: { functionCount: 1, cyclomaticComplexity: 2, cognitiveComplexity: 0, maxNestingDepth: 0 } },
+    });
   });
 
   test('reports the diagnostics of every arm once at original positions', async () => {
@@ -424,9 +479,13 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
   });
 
   test('throws when the configurations exceed the work limit', async () => {
-    // Each group extends one expression, so the groups cannot be measured apart.
-    const operands = Array.from({ length: 13 }, (_, i) => `#ifdef F${i}\n    || x > ${i}\n#endif\n`).join('');
-    expect(await call('measure', language, `int f(int x) {\n  return x\n${operands}  ;\n}\n`)).toEqual({
+    // Showing that no configuration activates the last arm takes every combination of the 13 flags.
+    const flags = Array.from(
+      { length: 13 },
+      (_, i) => `#ifdef F${i}\n#define X${i} 1\n#else\n#define X${i} 0\n#endif\n`
+    );
+    const sum = Array.from({ length: 13 }, (_, i) => `X${i}`).join(' + ');
+    expect(await call('measure', language, `${flags.join('')}#if ${sum} > 13\nint x;\n#endif\n`)).toEqual({
       status: 400,
       body: {
         error:
@@ -500,13 +559,21 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
 });
 
 describe('every feasible configuration of a C# file', () => {
-  test('gives each metric its maximum over the configurations', async () => {
-    for (const [first, second] of versionOrders) {
-      expect(await call('measure', 'csharp', `#if A\n${toCSharp(first)}#else\n${toCSharp(second)}#endif\n`)).toEqual({
-        status: 200,
-        body: { result: { lines: { total: 21, code: 21, comment: 0, blank: 0 }, ...heavyMetrics } },
-      });
-    }
+  test('measures every arm as written', async () => {
+    const source = `#if A\n${toCSharp(heavyFunction)}#else\n${toCSharp(lightFunction)}#endif\n`;
+    expect(await call('measure', 'csharp', source)).toEqual({
+      status: 200,
+      body: { result: { lines: { total: 21, code: 21, comment: 0, blank: 0 }, ...bothVersionsMetrics } },
+    });
+  });
+
+  test('scores a conditional directive inside a method like an if', async () => {
+    const source =
+      'class C {\n  int F(int x) {\n#if DEBUG && TRACE\n    if (x > 0) return 1;\n#endif\n    return 0;\n  }\n}\n';
+    expect(await call('measure', 'csharp', source)).toMatchObject({
+      status: 200,
+      body: { result: { functionCount: 1, cyclomaticComplexity: 5, cognitiveComplexity: 4, maxNestingDepth: 2 } },
+    });
   });
 
   test.each([
@@ -585,6 +652,12 @@ test('lints curl_setup.h, whose arms that hold an #error no feasible configurati
   expect(await call('lint', 'c', source)).toMatchObject({ status: 200 });
 }, 120_000);
 
+test('counts a C# method whose expression body differs per #if arm as one function', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'polly-KeyHelper.cs'), 'utf8');
+  const { body } = await call('measure', 'csharp', source);
+  expect(body).toMatchObject({ result: { functionCount: 1 } });
+});
+
 test.each([
   { language: 'c', file: 'mingw-w64-dllargv.c', functionCount: 1 },
   { language: 'cpp', file: 'bullet3-eglRendererPlugin.cpp', functionCount: 7 },
@@ -596,6 +669,159 @@ test.each([
     expect(body).toMatchObject({ result: { functionCount } });
   }
 );
+
+test('measures the same whether a #define continues onto the next line', async () => {
+  // At lines 54-55, the replacement list holds an identifier with an `R` and string literals, but no raw string literal.
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-upload-pausing.c'),
+    'utf8'
+  );
+  const written = await complexities('c', source);
+  const joined = await complexities('c', source.replace('"-%" \\\n                                  ', '"-%"'));
+  expect(written).toEqual(joined);
+});
+
+test('scores a group in a braceless if body the same whether its arm starts with a #define', async () => {
+  // At lines 47-55, the `#if` is the body of `if(protocol == IPPROTO_TCP)`, and its first arm opens with a nested `#ifndef` and `#define`.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-tool_cb_soc.c'), 'utf8');
+  const written = await complexities('c', source);
+  const withoutDefine = await complexities('c', source.replace('#  define IPPROTO_MPTCP 262\n', ''));
+  expect(written).toEqual(withoutDefine);
+});
+
+test('scores a group in a lambda that a member initializer list holds', async () => {
+  // At lines 49-56, the #ifdef group is in the lambda that initializes `m_socket_provider`, outside the constructor's body.
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'realm-core-sync_client.hpp'),
+    'utf8'
+  );
+  const written = await complexities('cpp', source);
+  const withoutGroup = await complexities(
+    'cpp',
+    source
+      .replace('#ifdef __EMSCRIPTEN__\n            return std::make_shared<EmscriptenSocketProvider>();\n#else\n', '')
+      .replace('#endif\n        }())', '        }())')
+  );
+  expect(written).toEqual({
+    cyclomaticComplexity: withoutGroup.cyclomaticComplexity + 1,
+    cognitiveComplexity: withoutGroup.cognitiveComplexity + 3,
+  });
+});
+
+test('measures a header of compiler-detection arms that hold only directives', async () => {
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'nlohmann-json-hedley.hpp'),
+    'utf8'
+  );
+  const { body } = await call('measure', 'cpp', source);
+  expect(body).toHaveProperty('result');
+}, 120_000);
+
+test('nests code after #endif by the block it is in, not by the arm that opened the block', async () => {
+  // At line 1428, `if(pollrc < 0)` is inside the `if` that each arm of lines 1414-1418 opens, but outside both arms.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-multi.c'), 'utf8');
+  const withTest = await complexities('c', source);
+  const withoutTest = await complexities('c', source.replace('if(pollrc < 0) {', '{'));
+  expect(withTest.cognitiveComplexity - withoutTest.cognitiveComplexity).toBe(2);
+}, 120_000);
+
+test('scores one sequence for a logical chain with an operand in an #if arm', async () => {
+  // At lines 425-429, `|| flush == Z_TREES` is written only in an #if arm of the `||` chain.
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'zstd-zstd_zlibwrapper.c'),
+    'utf8'
+  );
+  const written = await complexities('c', source);
+  const withoutOperand = await complexities('c', source.replace('        || flush == Z_TREES\n', ''));
+  expect(withoutOperand).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity - 1,
+    cognitiveComplexity: written.cognitiveComplexity,
+  });
+});
+
+test('scores one sequence for a logical chain whose first operand is in an #if arm', async () => {
+  // At lines 722-729, the `||` chain starts with an operand written only in an #ifndef arm.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-http.c'), 'utf8');
+  const written = await complexities('c', source);
+  const withoutOperand = await complexities(
+    'c',
+    source.replace('    (conn->bits.httpproxy && conn->bits.proxy_user_passwd) ||\n', '')
+  );
+  expect(withoutOperand).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity - 2,
+    cognitiveComplexity: written.cognitiveComplexity - 1,
+  });
+}, 120_000);
+
+test('measures a long chain of alternating logical operators within the default timeout', async () => {
+  const chain = Array.from({ length: 1000 }, (_, i) => `a${i} && b${i}`).join(' || ');
+  expect(await complexities('haskell', `f = ${chain}\n`)).toEqual({
+    cyclomaticComplexity: 2000,
+    cognitiveComplexity: 1999,
+  });
+});
+
+test('scores one sequence for a logical chain whose operators are in separate #ifdef arms', async () => {
+  // At lines 2624-2631, `ssl_ver` is followed by two `&&` operands, each in its own #ifdef arm.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-openssl.c'), 'utf8');
+  const written = await complexities('c', source);
+  const withSharedOperator = await complexities(
+    'c',
+    source.replace('  if(ssl_ver\n#ifdef SSL3_RT_HEADER', '  if(ssl_ver && (1)\n#ifdef SSL3_RT_HEADER')
+  );
+  expect(withSharedOperator).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity + 1,
+    cognitiveComplexity: written.cognitiveComplexity,
+  });
+}, 120_000);
+
+test('nests an #if between an if branch and its else at the level of the if', async () => {
+  // At lines 140-145, `#if defined(HAVE_GSSAPI) || defined(USE_WINDOWS_SSPI)` wraps the `else` of an `if`.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-vauth.c'), 'utf8');
+  const written = await complexities('c', source);
+  const unconditional = await complexities(
+    'c',
+    source
+      .replace('#if defined(HAVE_GSSAPI) || defined(USE_WINDOWS_SSPI)\n  else', '  else')
+      .replace('    valid = TRUE;\n#endif\n', '    valid = TRUE;\n')
+  );
+  expect(unconditional).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity - 2,
+    cognitiveComplexity: written.cognitiveComplexity - 2,
+  });
+});
+
+test('nests an #if that guards an else-if link after its else at the level of the chain', async () => {
+  // At lines 244-249, `#if !defined(CURL_DISABLE_DIGEST_AUTH)` guards a link of an else-if chain
+  // whose preceding `else` is written before the directive.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-ldap.c'), 'utf8');
+  const written = await complexities('c', source);
+  const unconditional = await complexities(
+    'c',
+    source
+      .replace('  else\n#endif\n#if !defined(CURL_DISABLE_DIGEST_AUTH)\n', '  else\n#endif\n')
+      .replace('    method = LDAP_AUTH_DIGEST;\n  }\n  else\n#endif\n', '    method = LDAP_AUTH_DIGEST;\n  }\n  else\n')
+  );
+  // The #if scores 1 at the chain's level, and the `if` in its arm, which starts the chain where
+  // no earlier link is compiled, nests one level deeper.
+  expect(unconditional).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity - 1,
+    cognitiveComplexity: written.cognitiveComplexity - 2,
+  });
+});
+
+test('scores the logical operator in a C# #elif condition inside a method', async () => {
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'newtonsoft-json-DefaultSerializationBinder.cs'),
+    'utf8'
+  );
+  const written = await complexities('csharp', source);
+  const withoutOperator = await complexities('csharp', source.replace('#elif DOTNET || PORTABLE', '#elif DOTNET'));
+  expect(withoutOperator).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity - 1,
+    cognitiveComplexity: written.cognitiveComplexity - 1,
+  });
+});
 
 test('counts a Kotlin secondary constructor with a block body as a function', async () => {
   const { body } = await call('measure', 'kotlin', 'class A {\n  constructor(x: Int) : super(x) { }\n}\n');
