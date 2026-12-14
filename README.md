@@ -8,7 +8,7 @@ All-in-one metrics, linter, and formatter for multiple languages, built for WebA
 
 ## Usage
 
-Import the package directly in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), browsers, and bundlers. The package loads its WebAssembly binary on import, so the functions need no setup call. In browsers it compiles the binary through top-level await, so browser bundles must target ES2022 or later.
+Import the package directly in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), browsers, and bundlers. The package loads its WebAssembly binary on import, so the functions need no setup call. In browsers it compiles the binary through top-level await, so browser bundles must be ES modules targeting ES2022 or later (e.g., esbuild's `--format=esm`).
 
 In a Web Worker, bundle the worker as an ES module (in Vite, `worker: { format: 'es' }`), and register the message handler before the package finishes loading, or messages that arrive while it loads are lost:
 

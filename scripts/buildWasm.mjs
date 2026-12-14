@@ -39,6 +39,9 @@ execFileSync(
   [
     '--target',
     'web',
+    // Bundlers would emit the binary as an asset for the fallback `new URL(…, import.meta.url)`,
+    // which no entry point uses.
+    '--omit-default-module-path',
     '--out-dir',
     distDir,
     '--out-name',
