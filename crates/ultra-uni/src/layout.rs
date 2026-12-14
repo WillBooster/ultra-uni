@@ -425,7 +425,7 @@ impl Layout<'_> {
             if self.language == "css" && crate::format::open_custom_property(left, self.source) {
                 break;
             }
-            let gap = self.gap_start(left)..right.start_byte();
+            let gap = left.end_byte()..right.start_byte();
             if let Some(end) = self.hidden_end(&gap) {
                 if let Some(depth) = depth {
                     self.indent_after_hidden(end, right, depth);
@@ -462,18 +462,6 @@ impl Layout<'_> {
         }
     }
 
-    fn gap_start(&self, left: Node) -> usize {
-        let end = left.end_byte();
-        if self.language == "csharp" && matches!(left.kind(), "preproc_if" | "preproc_endif") {
-            let text = &self.source[left.byte_range()];
-            let trailing = &text[text.trim_end_matches(['\r', '\n']).len()..];
-            if let Some((_, rest)) = trailing.split_once('\n') {
-                return end - rest.len();
-            }
-        }
-        end
-    }
-
     fn replacement(
         &self,
         kind: &str,
@@ -497,18 +485,6 @@ impl Layout<'_> {
             .all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
         {
             return None;
-        }
-        if self.language == "csharp"
-            && matches!(
-                right.kind(),
-                "preproc_if" | "preproc_inactive" | "preproc_endif"
-            )
-        {
-            let (before, indentation) = old.rsplit_once('\n')?;
-            let consumed = usize::from(self.source[..left.end_byte()].ends_with('\n'));
-            let keep = 2 - consumed;
-            return (before.bytes().filter(|&b| b == b'\n').take(keep).count() == keep)
-                .then(|| format!("{}{indentation}", "\n".repeat(keep)).into());
         }
         // Some directive nodes consume their line ending and any subsequent blank lines.
         if self.source[..left.end_byte()].ends_with('\n') {

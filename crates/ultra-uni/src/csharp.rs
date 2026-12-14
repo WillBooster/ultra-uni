@@ -20,14 +20,6 @@ pub fn inactive_body(source: &str, node: Node) -> Range<usize> {
     start..end.unwrap_or(span.end)
 }
 
-pub fn parse_inactive_body(body: &str) -> Option<Tree> {
-    if body.is_empty() || body.lines().any(|line| line.trim_start().starts_with('#')) {
-        return None;
-    }
-    let (_, tree) = crate::parse("csharp", body).ok()?;
-    tree.filter(|tree| !tree.root_node().has_error())
-}
-
 pub fn inactive_comment_tree(body: &str) -> Option<Tree> {
     if body.is_empty() {
         return None;
