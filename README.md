@@ -13,9 +13,9 @@ Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), an
 On Node.js, the package reads its WebAssembly binary from beside its own module, so a framework server build must keep the package external:
 
 - Next.js: set `serverExternalPackages: ['ultra-uni']` in `next.config`.
-- vinext served by Node.js: set `ssr: { external: ['ultra-uni'] }` in `vite.config`. vinext with the Cloudflare Vite plugin needs nothing.
+- vinext without the Cloudflare Vite plugin, including static export: set `ssr: { external: ['ultra-uni'] }` in `vite.config`. vinext with the Cloudflare Vite plugin needs nothing.
 
-The Next.js Edge runtime is not supported.
+The Next.js Edge runtime is not supported. vinext with the Cloudflare Vite plugin cannot prerender at build time (`vinext({ prerender: true })`) a page whose server code imports the package, because the prerender step runs the Worker bundle on Node.js, which cannot load its WebAssembly import; add `export const dynamic = 'force-dynamic'` to such a page.
 
 ```ts
 import { format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni';
