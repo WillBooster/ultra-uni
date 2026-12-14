@@ -108,7 +108,7 @@ pub fn lint(
     // checked for trailing whitespace once.
     let outside = directives.outside_directive_lines();
     diagnostics.extend(lint::lint(language, source, source, &outside, None));
-    for selection in directives.covering().map_err(js_error)? {
+    for selection in directives.coverage().map_err(js_error)?.selections {
         let view = view(source, directives.excluded(&selection)).map_err(js_error)?;
         let (_, tree) = parse(language, view.code())?;
         let hidden = directives.hidden(&selection);
@@ -182,7 +182,7 @@ fn format_configurations(
     source: &str,
     directives: &preprocessor::Directives,
 ) -> Result<String, JsError> {
-    let selections = directives.covering().map_err(js_error)?;
+    let selections = directives.coverage().map_err(js_error)?.selections;
     let mut trees = Vec::with_capacity(selections.len());
     let mut results = Vec::with_capacity(selections.len());
     for selection in &selections {

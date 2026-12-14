@@ -12,15 +12,20 @@ use super::{
 use smtlite::Model;
 use std::collections::BTreeMap;
 
-impl Directives<'_> {
-    /// Feasible configurations in which every arm that any feasible configuration activates is
-    /// active at least once. Each independent group of conditions contributes at most one
-    /// configuration per arm, and the groups share configurations.
-    pub fn covering(&self) -> Result<Vec<Selection>, String> {
+/// Feasible configurations in which every arm that any feasible configuration activates is active
+/// at least once, with the space they were chosen in. Each independent group of conditions
+/// contributes at most one configuration per arm, and the groups share configurations.
+pub struct Coverage<'a> {
+    pub selections: Vec<Selection>,
+    pub space: Space<'a>,
+}
+
+impl<'a> Directives<'a> {
+    pub fn coverage(&'a self) -> Result<Coverage<'a>, String> {
         self.feasible(|| self.cover())
     }
 
-    fn cover(&self) -> Result<Vec<Selection>, String> {
+    fn cover(&'a self) -> Result<Coverage<'a>, String> {
         let count = self.headers.len();
         let mut space = Space::new(self)?;
         let base = space
@@ -68,27 +73,7 @@ impl Directives<'_> {
                 selections.push(selection);
             }
         }
-        Ok(selections)
-    }
-
-    /// Whether some feasible configuration reaches each group without activating any of its
-    /// arms. Call it after `covering`, whose treatment of `#error` it shares.
-    pub fn fall_through(&self, groups: &[Conditional]) -> Result<Vec<bool>, String> {
-        if groups.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut space = Space::new(self)?;
-        groups
-            .iter()
-            .map(|group| {
-                let mut fixed = vec![None; self.headers.len()];
-                for arm in &group.arms {
-                    fixed[arm.header] = Some(false);
-                }
-                fixed[group.end] = Some(true);
-                Ok(space.configuration(group.end, &fixed)?.is_some())
-            })
-            .collect()
+        Ok(Coverage { selections, space })
     }
 
     /// Whether the arm opened by header `arm` holds an `#error` outside its nested groups, so
@@ -112,7 +97,7 @@ impl Directives<'_> {
 
 /// The configurations of a file's directives, divided into independent components, with a
 /// baseline configuration for each component that a search leaves undecided.
-struct Space<'a> {
+pub struct Space<'a> {
     search: Search<'a>,
     owners: Vec<usize>,
     groups: Vec<Group>,
@@ -129,6 +114,22 @@ impl<'a> Space<'a> {
             groups: structure::groups(&directives.headers),
             baseline,
         })
+    }
+
+    /// Whether some feasible configuration reaches each group without activating any of its
+    /// arms, which covers the empty arm of a group without `#else`.
+    pub fn fall_through(&mut self, groups: &[Conditional]) -> Result<Vec<bool>, String> {
+        groups
+            .iter()
+            .map(|group| {
+                let mut fixed = vec![None; self.owners.len()];
+                for arm in &group.arms {
+                    fixed[arm.header] = Some(false);
+                }
+                fixed[group.end] = Some(true);
+                Ok(self.configuration(group.end, &fixed)?.is_some())
+            })
+            .collect()
     }
 
     /// A feasible configuration that makes the decisions `fixed` about the regions of the

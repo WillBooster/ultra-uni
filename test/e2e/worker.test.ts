@@ -744,6 +744,25 @@ test('nests an #if between an if branch and its else at the level of the if', as
   });
 });
 
+test('nests an #if that guards an else-if link after its else at the level of the chain', async () => {
+  // At lines 244-249, `#if !defined(CURL_DISABLE_DIGEST_AUTH)` guards a link of an else-if chain
+  // whose preceding `else` is written before the directive.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-ldap.c'), 'utf8');
+  const written = await complexities('c', source);
+  const unconditional = await complexities(
+    'c',
+    source
+      .replace('  else\n#endif\n#if !defined(CURL_DISABLE_DIGEST_AUTH)\n', '  else\n#endif\n')
+      .replace('    method = LDAP_AUTH_DIGEST;\n  }\n  else\n#endif\n', '    method = LDAP_AUTH_DIGEST;\n  }\n  else\n')
+  );
+  // The #if scores 1 at the chain's level, and the `if` in its arm, which starts the chain where
+  // no earlier link is compiled, nests one level deeper.
+  expect(unconditional).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity - 1,
+    cognitiveComplexity: written.cognitiveComplexity - 2,
+  });
+});
+
 test('scores the logical operator in a C# #elif condition inside a method', async () => {
   const source = readFileSync(
     path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'newtonsoft-json-DefaultSerializationBinder.cs'),

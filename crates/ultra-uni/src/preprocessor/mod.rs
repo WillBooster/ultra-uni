@@ -19,6 +19,7 @@ mod structure;
 mod tokens;
 
 pub use conditionals::Conditional;
+pub use covering::{Coverage, Space};
 
 use condition::Environment;
 use lexical::{DirectiveLine, Source};

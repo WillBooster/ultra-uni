@@ -1,5 +1,3 @@
-use std::ops::Range;
-
 use serde::Serialize;
 use tree_sitter::{Node, Tree};
 
@@ -167,28 +165,16 @@ pub fn nesting_within(
     outer
 }
 
-/// The node whose children nest like code written at `range`, given `node`, the smallest node
-/// holding `range`. Between a branch's consequence and its `else`, code sits outside every branch
-/// of the chain, at the level of the chain's first branch.
-pub fn nesting_owner<'t>(node: Node<'t>, range: &Range<usize>, profile: &Profile) -> Node<'t> {
-    let else_start = || {
-        let mut cursor = node.walk();
-        let token = node
-            .children(&mut cursor)
-            .find(|child| !child.is_named() && child.kind() == "else");
-        token
-            .or_else(|| node.child_by_field_name("alternative"))
-            .map(|start| start.start_byte())
+/// The node whose children nest like `node`: its parent, except that an `else` and the branch
+/// after one continue their chain, at the level of the chain's first branch.
+pub fn level_owner<'t>(node: Node<'t>, profile: &Profile) -> Node<'t> {
+    let mut first = if matches!(node.kind(), "else" | "else_clause") {
+        node.parent().unwrap_or(node)
+    } else if follows_else(node, profile) {
+        node
+    } else {
+        return node.parent().unwrap_or(node);
     };
-    let between_branches = profile.branches.contains(&node.kind())
-        && node
-            .child_by_field_name("consequence")
-            .is_some_and(|consequence| consequence.end_byte() <= range.start)
-        && else_start().is_some_and(|start| range.end <= start);
-    if !between_branches {
-        return node;
-    }
-    let mut first = node;
     while follows_else(first, profile) {
         let Some(owner) =
             std::iter::successors(first.parent(), Node::parent).find(|a| a.kind() == first.kind())

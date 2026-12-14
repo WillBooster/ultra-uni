@@ -9,7 +9,7 @@ use tree_sitter::{Node, Tree};
 
 use crate::language::Profile;
 use crate::metrics::{self, Complexity, Increment, Nesting, Origin, SequencePart};
-use crate::preprocessor::{Conditional, Directives, Selection};
+use crate::preprocessor::{Conditional, Coverage, Directives, Selection, Space};
 
 /// One configuration of the file, parsed. Each view is dropped before the next is parsed, so a
 /// call holds one tree at a time.
@@ -23,7 +23,6 @@ struct View<'a> {
 /// activate, counting the empty arm of a group without `#else`, so that the reader faces a branch.
 struct Group {
     arms: Vec<Arm>,
-    end: usize,
 }
 
 struct Arm {
@@ -57,9 +56,19 @@ pub fn complexity(
     directives: &Directives,
     profile: &Profile,
 ) -> Result<Complexity, String> {
-    let selections = directives.covering()?;
+    let Coverage {
+        selections,
+        mut space,
+    } = directives.coverage()?;
     let parse = |selection| View::parse(language, source, directives, selection);
-    let groups = branching_groups(directives, &selections, &parse, language, profile)?;
+    let groups = branching_groups(
+        directives,
+        &selections,
+        &mut space,
+        &parse,
+        language,
+        profile,
+    )?;
     let arms = ArmDepth::new(&groups);
     let arm_depth = |offset: usize| arms.at(offset);
     let mut merged = Merged::default();
@@ -69,14 +78,14 @@ pub fn complexity(
         merged.depth(scan.max_nesting_depth);
         scan.increments.into_iter().for_each(|i| merged.record(i));
         merged.sequences(scan.operators);
-        // A directive's nesting is read only where the configuration reaches its group.
-        let reached = groups
-            .iter()
-            .filter(|group| view.selection.active(group.end));
-        for arm in reached.flat_map(|group| &group.arms) {
-            let nesting = view.nesting_at(&arm.directive, profile, &arm_depth);
+        let opened = (groups.iter()).filter(|group| view.selection.active(group.arms[0].header));
+        for group in opened {
+            let nesting = view.nesting_of(&group.arms[0], profile, &arm_depth);
             merged.depth(nesting.control + 1);
-            merged.record(arm.increment(nesting));
+            group
+                .arms
+                .iter()
+                .for_each(|arm| merged.record(arm.increment(nesting)));
         }
     }
     Ok(merged.complexity())
@@ -219,15 +228,25 @@ impl<'a> View<'a> {
             .unwrap_or_else(|| self.tree.root_node())
     }
 
-    fn nesting_at(
+    /// The nesting of the group whose first arm is `opener`, which this view activates: the
+    /// level of the outermost node that starts where the code of the arm does.
+    fn nesting_of(
         &self,
-        directive: &Range<usize>,
+        opener: &Arm,
         profile: &Profile,
         arm_depth: &dyn Fn(usize) -> u32,
     ) -> Nesting {
-        let node = metrics::nesting_owner(self.around(directive), directive, profile);
-        metrics::nesting_within(&self.code, node, profile, arm_depth)
-            .deeper(arm_depth(directive.start))
+        let root = self.tree.root_node();
+        let mut node = first_code_token(root, opener.code.start).unwrap_or(root);
+        while let Some(parent) = node
+            .parent()
+            .filter(|p| p.start_byte() == node.start_byte())
+        {
+            node = parent;
+        }
+        let owner = metrics::level_owner(node, profile);
+        metrics::nesting_within(&self.code, owner, profile, arm_depth)
+            .deeper(arm_depth(opener.directive.start))
     }
 
     fn inside_function_body(&self, directive: &Range<usize>, profile: &Profile) -> bool {
@@ -240,10 +259,32 @@ impl<'a> View<'a> {
     }
 }
 
+/// The first token at or after `offset` that is not an extra such as a comment.
+fn first_code_token(root: Node, offset: usize) -> Option<Node> {
+    let mut cursor = root.walk();
+    cursor.goto_first_child_for_byte(offset)?;
+    loop {
+        let node = cursor.node();
+        let is_leaf = node.child_count() == 0;
+        if node.end_byte() <= offset || node.is_extra() || is_leaf && node.start_byte() < offset {
+            while !cursor.goto_next_sibling() {
+                if !cursor.goto_parent() {
+                    return None;
+                }
+            }
+        } else if is_leaf {
+            return Some(node);
+        } else {
+            cursor.goto_first_child();
+        }
+    }
+}
+
 /// The groups inside function bodies that have at least two arms that configurations activate.
 fn branching_groups<'a>(
     directives: &Directives,
     selections: &'a [Selection],
+    space: &mut Space,
     parse: &dyn Fn(&'a Selection) -> Result<View<'a>, String>,
     language: &str,
     profile: &Profile,
@@ -271,7 +312,7 @@ fn branching_groups<'a>(
         .filter(|candidate| candidate.undecided)
         .map(|candidate| candidate.group.clone())
         .collect();
-    let mut falls_through = directives.fall_through(&undecided)?.into_iter();
+    let mut falls_through = space.fall_through(&undecided)?.into_iter();
     let mut groups = Vec::new();
     for candidate in candidates {
         if candidate.undecided && !falls_through.next().unwrap_or(false) {
@@ -339,10 +380,7 @@ impl Candidate {
                 }
             })
             .collect();
-        Group {
-            arms,
-            end: self.group.end,
-        }
+        Group { arms }
     }
 }
 
