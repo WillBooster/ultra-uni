@@ -2,21 +2,24 @@
 // (native/src/preprocessor/macros/invocation.rs), licensed under Apache-2.0. Modified for ultra-
 // uni's module paths and lints.
 
-use super::{Definitions, Site, Token, rescan};
+use super::{ExpandScope, Site, Token, rescan};
 use std::collections::VecDeque;
 use std::fmt::Write;
 
 pub(super) fn expand(
     token: &Token,
     input: &mut VecDeque<Token>,
-    local: &Definitions,
+    scope: ExpandScope<'_, '_>,
     work: &mut usize,
     depth: usize,
     site: Option<&Site>,
 ) -> Result<Option<Token>, String> {
     let Some(site) = site else { return Ok(None) };
     let name = token.text.as_str();
-    if !input.front().is_some_and(|t| t.text == "(") || local.contains_key(name) {
+    if !input.front().is_some_and(|t| t.text == "(")
+        || scope.local.contains_key(name)
+        || scope.opaque.is_some_and(|o| o.contains(name))
+    {
         return Ok(None);
     }
     if matches!(name, "__has_include" | "__has_include_next") {
@@ -24,7 +27,7 @@ pub(super) fn expand(
         let direct = input.front().is_some_and(|t| t.text == "<");
         let mut arg = operand(input, direct)?;
         if !direct {
-            arg = rescan(arg, local, work, depth + 1, Some(site))?.into();
+            arg = rescan(arg, scope, work, depth + 1, Some(site))?.into();
         }
         return Ok(Some(header_query(name, &arg, site)?));
     }
@@ -36,7 +39,7 @@ pub(super) fn expand(
     }
     input.pop_front();
     let arg = operand(input, false)?;
-    let key = external_key(name, arg, local, work, depth, site)?;
+    let key = external_key(name, arg, scope, work, depth, site)?;
     Ok(Some(Token::new(format!(
         r#""external macro"({name},"{}")"#,
         hex(&key)
@@ -46,7 +49,7 @@ pub(super) fn expand(
 fn external_key(
     name: &str,
     arg: VecDeque<Token>,
-    local: &Definitions,
+    scope: ExpandScope<'_, '_>,
     work: &mut usize,
     depth: usize,
     site: &Site,
@@ -55,9 +58,9 @@ fn external_key(
     let mut key = format!("{name}|{raw}");
     if arg
         .iter()
-        .any(|t| local.contains_key(t.text.as_str()) || t.text == "__LINE__")
+        .any(|t| scope.local.contains_key(t.text.as_str()) || t.text == "__LINE__")
     {
-        let expanded = rescan(arg, local, work, depth + 1, Some(site))?;
+        let expanded = rescan(arg, scope, work, depth + 1, Some(site))?;
         let after = argument_key(&expanded, site)?;
         if after != raw {
             key.push('|');

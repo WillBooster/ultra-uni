@@ -11,7 +11,18 @@ pub(super) fn condition_text(
     csharp: bool,
     site: Option<&super::location::Site<'_>>,
 ) -> Result<String, String> {
-    let mut expanded = macros::expand(tokens, local, !cpp && !csharp, site)?
+    Ok(condition_tokens(tokens, local, None, cpp, csharp, site)?.join(" "))
+}
+
+pub(super) fn condition_tokens(
+    tokens: &[String],
+    local: &Definitions,
+    opaque: Option<&std::collections::BTreeSet<&str>>,
+    cpp: bool,
+    csharp: bool,
+    site: Option<&super::location::Site<'_>>,
+) -> Result<Vec<String>, String> {
+    let mut expanded = macros::expand_with_opaque(tokens, local, opaque, !cpp && !csharp, site)?
         .into_iter()
         .map(|word| word.expression(cpp))
         .collect::<Result<Vec<_>, _>>()?;
@@ -30,7 +41,7 @@ pub(super) fn condition_text(
             }
         }
     }
-    Ok(expanded.join(" "))
+    Ok(expanded)
 }
 
 fn attribute_queries(tokens: &[String], query: &str) -> Vec<String> {

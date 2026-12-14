@@ -479,13 +479,11 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
   });
 
   test('throws when the configurations exceed the work limit', async () => {
-    // Showing that no configuration activates the last arm takes every combination of the 13 flags.
-    const flags = Array.from(
-      { length: 13 },
-      (_, i) => `#ifdef F${i}\n#define X${i} 1\n#else\n#define X${i} 0\n#endif\n`
+    // Covering 1,200 mutually exclusive arms exceeds the fixed work budget.
+    const branches = Array.from({ length: 1200 }, (_, i) =>
+      i === 0 ? `#if X == 0\nint x0;\n` : `#elif X == ${i}\nint x${i};\n`
     );
-    const sum = Array.from({ length: 13 }, (_, i) => `X${i}`).join(' + ');
-    expect(await call('measure', language, `${flags.join('')}#if ${sum} > 13\nint x;\n#endif\n`)).toEqual({
+    expect(await call('measure', language, `${branches.join('')}#endif\n`)).toEqual({
       status: 400,
       body: {
         error:
@@ -708,14 +706,22 @@ test('scores a group in a lambda that a member initializer list holds', async ()
   });
 });
 
-test('measures a header of compiler-detection arms that hold only directives', async () => {
-  const source = readFileSync(
-    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'nlohmann-json-hedley.hpp'),
-    'utf8'
-  );
-  const { body } = await call('measure', 'cpp', source);
-  expect(body).toHaveProperty('result');
-}, 120_000);
+test.each([
+  ['nlohmann-json-hedley.hpp', 'cpp', ['measure', 'lint', 'format']],
+  ['fmt-base.h', 'cpp', ['measure', 'lint']],
+  ['sdl-SDL_endian.h', 'c', ['measure', 'lint', 'format']],
+  ['llama-cpp-xxhash.h', 'c', ['measure', 'lint']],
+] as const)(
+  'analyzes compiler-detection-heavy OSS header %s within the work limit',
+  async (fixture, language, operations) => {
+    const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', fixture), 'utf8');
+    for (const operation of operations) {
+      const { status, body } = await call(operation, language, source);
+      expect({ fixture, operation, status, body }).toMatchObject({ status: 200, body: { result: expect.anything() } });
+    }
+  },
+  120_000
+);
 
 test('nests code after #endif by the block it is in, not by the arm that opened the block', async () => {
   // At line 1428, `if(pollrc < 0)` is inside the `if` that each arm of lines 1414-1418 opens, but outside both arms.

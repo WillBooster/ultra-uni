@@ -94,5 +94,23 @@
     "repository": "https://github.com/realm/realm-core",
     "commit": "f8752e180b7f288feadffafdef818068755efe0a",
     "path": "src/realm/object-store/sync/impl/sync_client.hpp"
+  },
+  {
+    "file": "fmt-base.h",
+    "repository": "https://github.com/fmtlib/fmt",
+    "commit": "0c9fce2ffefecfdce794e1859584e25877b7b592",
+    "path": "include/fmt/base.h"
+  },
+  {
+    "file": "sdl-SDL_endian.h",
+    "repository": "https://github.com/libsdl-org/SDL",
+    "commit": "3262a133cf891e9181c29275172a8f91d8d07225",
+    "path": "include/SDL3/SDL_endian.h"
+  },
+  {
+    "file": "llama-cpp-xxhash.h",
+    "repository": "https://github.com/ggml-org/llama.cpp",
+    "commit": "f7cab35ef9e66c57b4a416d09eb6c814e0ba4e4c",
+    "path": "examples/gguf-hash/deps/xxhash/xxhash.h"
   }
 ]
