@@ -15,7 +15,7 @@ On Node.js, the package reads its WebAssembly binary from beside its own module,
 - Next.js: set `serverExternalPackages: ['ultra-uni']` in `next.config`.
 - vinext without the Cloudflare Vite plugin, including static export: set `ssr: { external: ['ultra-uni'] }` in `vite.config`. vinext with the Cloudflare Vite plugin needs nothing.
 
-The Next.js Edge runtime is not supported. vinext with the Cloudflare Vite plugin fails build-time prerendering (`vinext({ prerender: true })`) whenever the prerender step loads server code that imports the package, because it runs the Worker bundle on Node.js, which cannot load the package's WebAssembly import. `export const dynamic = 'force-dynamic'` skips only that page's render, so it helps only when nothing but pages without dynamic segments, directly or through their components, imports the package; otherwise (e.g., a layout or `not-found` imports it) leave build-time prerendering off.
+The Next.js Edge runtime is not supported. In a vinext app built with the Cloudflare Vite plugin whose server code imports the package, leave build-time prerendering (`vinext({ prerender: true })`, off by default) off: it runs the Worker bundle on Node.js, which cannot load the package's WebAssembly import.
 
 ```ts
 import { format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni';
