@@ -76,5 +76,11 @@
     "repository": "https://github.com/nlohmann/json",
     "commit": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
     "path": "include/nlohmann/thirdparty/hedley/hedley.hpp"
+  },
+  {
+    "file": "curl-upload-pausing.c",
+    "repository": "https://github.com/curl/curl",
+    "commit": "83bedbd730d62b83744cc26fa0433d3f6e2e4cd6",
+    "path": "tests/http/clients/upload-pausing.c"
   }
 ]

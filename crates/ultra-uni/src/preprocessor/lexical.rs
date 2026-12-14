@@ -140,13 +140,13 @@ fn raw_string_ranges(code: &str, root: Node) -> Vec<Range<usize>> {
             return true;
         }
         let text = &code[node.byte_range()];
-        if let Some(quote) = text.find('"') {
-            if kind == "raw_string_literal" {
-                ranges.push(node.start_byte() + quote..node.end_byte());
-            } else if text.contains('R') {
-                // The grammar leaves macro replacements opaque, including any raw literals.
-                ranges.push(node.byte_range());
-            }
+        let start = node.start_byte();
+        if kind == "raw_string_literal" {
+            ranges.extend(text.find('"').map(|quote| start + quote..node.end_byte()));
+        } else {
+            // The grammar leaves macro replacements opaque, including any raw literals.
+            let literals = Tokens::new(text).filter(|(_, token)| raw_length(token).is_some());
+            ranges.extend(literals.map(|(at, token)| start + at..start + at + token.len()));
         }
         false
     });

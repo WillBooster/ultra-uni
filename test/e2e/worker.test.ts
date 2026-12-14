@@ -670,6 +670,17 @@ test.each([
   }
 );
 
+test('measures the same whether a #define continues onto the next line', async () => {
+  // At lines 54-55, the replacement list holds an identifier with an `R` and string literals, but no raw string literal.
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-upload-pausing.c'),
+    'utf8'
+  );
+  const written = await complexities('c', source);
+  const joined = await complexities('c', source.replace('"-%" \\\n                                  ', '"-%"'));
+  expect(written).toEqual(joined);
+});
+
 test('measures a header of compiler-detection arms that hold only directives', async () => {
   const source = readFileSync(
     path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'nlohmann-json-hedley.hpp'),
