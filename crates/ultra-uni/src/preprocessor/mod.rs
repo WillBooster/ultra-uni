@@ -1,10 +1,9 @@
 // Ported from code-gauge (https://github.com/WillBooster/code-gauge) at e8e30d1
 // (native/src/preprocessor/mod.rs), licensed under Apache-2.0. Modified: a projection
 // records which code each configuration keeps instead of building its text, the search reports
-// maxima of ultra-uni's metrics and a covering set of configurations, a component of complete
-// statements splits by condition inputs as factor/statements.rs splits it but sums the gains of its
-// pieces instead of measuring combined witnesses, and code-gauge's other splits of one component
-// (scoped.rs and factor/shared.rs) are not ported.
+// maxima of ultra-uni's metrics and a covering set of configurations, one work budget bounds all
+// searches of a call, malformed conditional structure can be repaired instead of rejected, and
+// `#error` stops ruling configurations out when only it leaves none feasible.
 
 mod components;
 mod condition;
