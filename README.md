@@ -16,7 +16,14 @@ All-in-one metrics, linter, and formatter for multiple languages, built for WebA
 
 ## Usage
 
-The package imports its `.wasm` file directly, so bundle it with Wrangler for Cloudflare Workers.
+Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and Next.js or vinext apps, both in server code and in client components. It loads its WebAssembly binary on import, so the functions need no setup call.
+
+On Node.js, the package reads its WebAssembly binary from beside its own module, so a framework server build must keep the package external:
+
+- Next.js: set `serverExternalPackages: ['ultra-uni']` in `next.config`.
+- vinext without the Cloudflare Vite plugin, including static export: set `ssr: { external: ['ultra-uni'] }` in `vite.config`. vinext with the Cloudflare Vite plugin needs nothing.
+
+The Next.js Edge runtime is not supported. In a vinext app built with the Cloudflare Vite plugin whose server code imports the package, leave build-time prerendering (`vinext({ prerender: true })`, off by default) off: it runs the Worker bundle on Node.js, which cannot load the package's WebAssembly import.
 
 ```ts
 import { format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni';

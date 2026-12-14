@@ -1,4 +1,4 @@
-import { format, lint, measure, supportedLanguages, syntaxTree } from '../../dist/index.js';
+import { format, lint, measure, supportedLanguages, syntaxTree } from '../../dist/workerd.js';
 
 const operations = { format, lint, measure, syntaxTree };
 
