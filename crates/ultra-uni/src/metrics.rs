@@ -83,29 +83,22 @@ pub type SequencePart = (u16, usize);
 
 pub struct Scan {
     pub increments: Vec<Increment>,
-    /// The sequences of one logical operator, each scoring one cognitive point, counted when
-    /// `scan` was not asked to join sequences.
-    pub sequences: u64,
-    /// The parts that each logical operator token touches, when `scan` was asked to join sequences.
+    /// The parts that each logical operator token touches.
     pub operators: Vec<Vec<SequencePart>>,
     pub max_nesting_depth: u32,
 }
 
 /// The complexity of `tree`, parsed from `source`.
 pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
-    let scan = scan(source, tree, profile, &|_| 0, false);
-    let mut complexity = Complexity {
-        function_count: 0,
+    let mut counter = ComplexityCounter::new(source, profile, false);
+    counter.walk(tree, &|_| 0);
+    Complexity {
         // The file itself is one path even without any function.
-        cyclomatic: 1,
-        cognitive: 0,
-        max_nesting_depth: scan.max_nesting_depth,
-    };
-    for increment in &scan.increments {
-        complexity.add(increment);
+        cyclomatic: counter.total.cyclomatic + 1,
+        cognitive: counter.total.cognitive + counter.sequences,
+        max_nesting_depth: counter.max_nesting_depth,
+        ..counter.total
     }
-    complexity.cognitive += scan.sequences;
-    complexity
 }
 
 impl Complexity {
@@ -125,24 +118,11 @@ pub fn scan(
     tree: &Tree,
     profile: &Profile,
     arm_depth: &dyn Fn(usize) -> u32,
-    joins_sequences: bool,
 ) -> Scan {
-    let mut counter = ComplexityCounter::new(source, profile);
-    counter.operators = joins_sequences.then(Vec::new);
-    // `nestings[depth]` holds the syntactic nesting that the node last visited at `depth` gives
-    // its children.
-    let mut nestings: Vec<Nesting> = Vec::new();
-    walk(tree.root_node(), |node, depth| {
-        let outer = depth
-            .checked_sub(1)
-            .map_or_else(Nesting::default, |parent| nestings[parent]);
-        nestings.truncate(depth);
-        nestings.push(counter.visit_in_arms(node, outer, arm_depth(node.start_byte())));
-        true
-    });
+    let mut counter = ComplexityCounter::new(source, profile, true);
+    counter.walk(tree, arm_depth);
     Scan {
-        increments: counter.increments,
-        sequences: counter.sequences,
+        increments: counter.increments.unwrap_or_default(),
         operators: counter.operators.unwrap_or_default(),
         max_nesting_depth: counter.max_nesting_depth,
     }
@@ -158,7 +138,7 @@ pub fn nesting_within(
 ) -> Nesting {
     let mut path: Vec<Node> = std::iter::successors(Some(node), Node::parent).collect();
     path.reverse();
-    let mut counter = ComplexityCounter::new(source, profile);
+    let mut counter = ComplexityCounter::new(source, profile, false);
     let mut outer = Nesting::default();
     for node in path {
         outer = counter.visit_in_arms(node, outer, arm_depth(node.start_byte()));
@@ -314,9 +294,12 @@ impl Nesting {
 struct ComplexityCounter<'a> {
     source: &'a str,
     profile: &'a Profile,
-    increments: Vec<Increment>,
-    sequences: u64,
+    /// The increments and operator parts, collected when the counter merges configurations,
+    /// and otherwise added to `total` and `sequences`.
+    increments: Option<Vec<Increment>>,
     operators: Option<Vec<Vec<SequencePart>>>,
+    total: Complexity,
+    sequences: u64,
     /// The scores of the node being visited.
     cyclomatic: u32,
     cognitive: u64,
@@ -324,13 +307,19 @@ struct ComplexityCounter<'a> {
 }
 
 impl<'a> ComplexityCounter<'a> {
-    fn new(source: &'a str, profile: &'a Profile) -> Self {
+    fn new(source: &'a str, profile: &'a Profile, merges: bool) -> Self {
         Self {
             source,
             profile,
-            increments: Vec::new(),
+            increments: merges.then(Vec::new),
+            operators: merges.then(Vec::new),
+            total: Complexity {
+                function_count: 0,
+                cyclomatic: 0,
+                cognitive: 0,
+                max_nesting_depth: 0,
+            },
             sequences: 0,
-            operators: None,
             cyclomatic: 0,
             cognitive: 0,
             max_nesting_depth: 0,
@@ -339,6 +328,27 @@ impl<'a> ComplexityCounter<'a> {
 }
 
 impl ComplexityCounter<'_> {
+    fn walk(&mut self, tree: &Tree, arm_depth: &dyn Fn(usize) -> u32) {
+        // `nestings[depth]` holds the syntactic nesting that the node last visited at `depth`
+        // gives its children.
+        let mut nestings: Vec<Nesting> = Vec::new();
+        walk(tree.root_node(), |node, depth| {
+            let outer = depth
+                .checked_sub(1)
+                .map_or_else(Nesting::default, |parent| nestings[parent]);
+            nestings.truncate(depth);
+            nestings.push(self.visit_in_arms(node, outer, arm_depth(node.start_byte())));
+            true
+        });
+    }
+
+    fn record(&mut self, increment: Increment) {
+        match self.increments.as_mut() {
+            Some(increments) => increments.push(increment),
+            None => self.total.add(&increment),
+        }
+    }
+
     /// Visits `node`, which starts inside `arms` conditional arms, with the syntactic nesting
     /// `outer`, and returns the syntactic nesting it gives its children.
     fn visit_in_arms(&mut self, node: Node, outer: Nesting, arms: u32) -> Nesting {
@@ -363,7 +373,7 @@ impl ComplexityCounter<'_> {
             self.visit_named(node, &mut inner);
         }
         if self.cyclomatic > 0 || self.cognitive > 0 {
-            self.increments.push(Increment {
+            let increment = Increment {
                 origin: Origin::Node {
                     start: node.start_byte(),
                     kind: node.kind_id(),
@@ -371,7 +381,8 @@ impl ComplexityCounter<'_> {
                 functions: 0,
                 cyclomatic: std::mem::take(&mut self.cyclomatic),
                 cognitive: std::mem::take(&mut self.cognitive),
-            });
+            };
+            self.record(increment);
         }
         self.max_nesting_depth = self.max_nesting_depth.max(inner.control);
         inner
@@ -421,7 +432,7 @@ impl ComplexityCounter<'_> {
                 .take_while(same_end)
                 .filter(|ancestor| ancestor.kind_id() == node.kind_id())
                 .count();
-            self.increments.push(Increment {
+            self.record(Increment {
                 origin: Origin::Function {
                     kind: node.kind_id(),
                     depth: u32::try_from(depth).unwrap_or(u32::MAX),

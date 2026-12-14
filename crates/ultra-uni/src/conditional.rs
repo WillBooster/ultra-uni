@@ -75,7 +75,7 @@ pub fn complexity(
     let mut merged = Merged::default();
     for selection in &selections {
         let view = parse(selection)?;
-        let scan = metrics::scan(view.code(), &view.tree, profile, &arm_depth, true);
+        let scan = metrics::scan(view.code(), &view.tree, profile, &arm_depth);
         merged.depth(scan.max_nesting_depth);
         scan.increments.into_iter().for_each(|i| merged.record(i));
         merged.sequences(scan.operators);
