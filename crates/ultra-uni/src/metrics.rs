@@ -83,7 +83,8 @@ pub type SequencePart = (u16, usize);
 
 pub struct Scan {
     pub increments: Vec<Increment>,
-    /// The sequences of one logical operator, each scoring one cognitive point.
+    /// The sequences of one logical operator, each scoring one cognitive point, counted when
+    /// `scan` was not asked to join sequences.
     pub sequences: u64,
     /// The parts that each logical operator token touches, when `scan` was asked to join sequences.
     pub operators: Vec<Vec<SequencePart>>,
@@ -351,11 +352,10 @@ impl ComplexityCounter<'_> {
         let mut inner = nesting;
         if let Some(operator) = self.logical_operator(node) {
             self.cyclomatic += 1;
-            if !self.continues_logical_sequence(node, operator) {
-                self.sequences += 1;
-            }
             if let Some(operators) = self.operators.as_mut() {
                 operators.push(operator_parts(node));
+            } else if !self.continues_logical_sequence(node, operator) {
+                self.sequences += 1;
             }
         } else if !node.is_named() {
             self.visit_token(node);
