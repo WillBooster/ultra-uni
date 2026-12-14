@@ -86,11 +86,23 @@ pub fn complexity(
 #[derive(Default)]
 struct Merged {
     increments: BTreeMap<Origin, Increment>,
+    functions: Functions,
     max_nesting_depth: u32,
 }
 
 impl Merged {
     fn record(&mut self, increment: Increment) {
+        if let Origin::Function {
+            kind,
+            depth,
+            name,
+            end,
+        } = increment.origin
+        {
+            self.functions
+                .record((kind, depth, name), (kind, depth, end));
+            return;
+        }
         let kept = self
             .increments
             .entry(increment.origin)
@@ -119,7 +131,46 @@ impl Merged {
         for increment in self.increments.values() {
             complexity.add(increment);
         }
+        let functions = self.functions.count();
+        complexity.function_count += functions;
+        complexity.cyclomatic += functions;
         complexity
+    }
+}
+
+/// The functions of every configuration, joined wherever two share a name position or an end.
+#[derive(Default)]
+struct Functions {
+    /// Each name position and end, by the function it belongs to.
+    keys: BTreeMap<(bool, (u16, u32, usize)), usize>,
+    parents: Vec<usize>,
+}
+
+impl Functions {
+    fn record(&mut self, name: (u16, u32, usize), end: (u16, u32, usize)) {
+        let function = self.parents.len();
+        self.parents.push(function);
+        for key in [(false, name), (true, end)] {
+            if let Some(&other) = self.keys.get(&key) {
+                let (a, b) = (self.root(function), self.root(other));
+                self.parents[a] = b;
+            } else {
+                self.keys.insert(key, function);
+            }
+        }
+    }
+
+    fn root(&mut self, mut i: usize) -> usize {
+        while self.parents[i] != i {
+            self.parents[i] = self.parents[self.parents[i]];
+            i = self.parents[i];
+        }
+        i
+    }
+
+    fn count(&self) -> u32 {
+        let roots = (0..self.parents.len()).filter(|&i| self.parents[i] == i);
+        u32::try_from(roots.count()).unwrap_or(u32::MAX)
     }
 }
 

@@ -652,6 +652,12 @@ test('lints curl_setup.h, whose arms that hold an #error no feasible configurati
   expect(await call('lint', 'c', source)).toMatchObject({ status: 200 });
 }, 120_000);
 
+test('counts a C# method whose expression body differs per #if arm as one function', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'polly-KeyHelper.cs'), 'utf8');
+  const { body } = await call('measure', 'csharp', source);
+  expect(body).toMatchObject({ result: { functionCount: 1 } });
+});
+
 test.each([
   { language: 'c', file: 'mingw-w64-dllargv.c', functionCount: 1 },
   { language: 'cpp', file: 'bullet3-eglRendererPlugin.cpp', functionCount: 7 },

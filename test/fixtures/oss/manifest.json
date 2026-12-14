@@ -34,5 +34,11 @@
     "repository": "https://github.com/JamesNK/Newtonsoft.Json",
     "commit": "52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa",
     "path": "Src/Newtonsoft.Json/Serialization/DefaultSerializationBinder.cs"
+  },
+  {
+    "file": "polly-KeyHelper.cs",
+    "repository": "https://github.com/App-vNext/Polly",
+    "commit": "c1ef2cfe03998ea6f62747e02d60b1337f2046aa",
+    "path": "src/Polly/Utilities/KeyHelper.cs"
   }
 ]

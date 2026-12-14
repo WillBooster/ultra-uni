@@ -54,13 +54,16 @@ pub enum Origin {
         start: usize,
         kind: u16,
     },
-    /// A function is identified by where it ends, so that conditional headers sharing one body
-    /// are one function. `depth` tells apart functions of one kind that end together, such as
-    /// C#'s `x => y => x + y`, counting from the outermost.
+    /// A function, which is the same function as another of its kind wherever the two share
+    /// where their name is written or where they end, so that conditional headers sharing one
+    /// body, and one header with conditional bodies, are each one function. `depth` tells apart
+    /// functions of one kind that end together, such as C#'s `x => y => x + y`, counting from
+    /// the outermost.
     Function {
-        end: usize,
         kind: u16,
         depth: u32,
+        name: usize,
+        end: usize,
     },
     /// A conditional directive, by the index of its header.
     Directive(usize),
@@ -378,9 +381,10 @@ impl ComplexityCounter<'_> {
                 .count();
             self.increments.push(Increment {
                 origin: Origin::Function {
-                    end: node.end_byte(),
                     kind: node.kind_id(),
                     depth: u32::try_from(depth).unwrap_or(u32::MAX),
+                    name: name_start(node),
+                    end: node.end_byte(),
                 },
                 functions: 1,
                 cyclomatic: 1,
@@ -540,6 +544,21 @@ fn is_guard(node: Node) -> bool {
     node.parent()
         .and_then(|parent| parent.child_by_field_name("guard"))
         .is_some_and(|guard| guard == node)
+}
+
+/// Where the function's name is written, or where an anonymous function starts. A type or modifier
+/// written before a conditional group can start functions with different names.
+fn name_start(function: Node) -> usize {
+    let mut node = function;
+    loop {
+        if let Some(name) = node.child_by_field_name("name") {
+            return name.start_byte();
+        }
+        match node.child_by_field_name("declarator") {
+            Some(declarator) => node = declarator,
+            None => return node.start_byte(),
+        }
+    }
 }
 
 fn has_body(node: Node) -> bool {
