@@ -37,7 +37,7 @@ impl Directives<'_> {
                 header.directive,
                 Directive::If(_) | Directive::Elif(_) | Directive::Else
             );
-            if covered[arm] || !opens {
+            if covered[arm] || !opens || self.reaches_error(arm) {
                 continue;
             }
             let pinned = Pinned {
@@ -73,6 +73,23 @@ impl Directives<'_> {
             }
         }
         Ok(selections)
+    }
+
+    /// Whether the arm opened by header `arm` holds an `#error` outside its nested groups, so
+    /// that every configuration activating the arm is infeasible.
+    fn reaches_error(&self, arm: usize) -> bool {
+        let mut depth = 0usize;
+        for header in &self.headers[arm + 1..] {
+            match header.directive {
+                Directive::If(_) => depth += 1,
+                Directive::End if depth == 0 => return false,
+                Directive::End => depth -= 1,
+                Directive::Elif(_) | Directive::Else if depth == 0 => return false,
+                Directive::Error if depth == 0 => return true,
+                _ => {}
+            }
+        }
+        false
     }
 }
 

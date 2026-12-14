@@ -545,6 +545,14 @@ void H(){return;}
 
 test('lints each configuration of zstd cover.c without the syntax errors of its written text', async () => {
   const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'zstd-cover.c'), 'utf8');
+  test('lints curl_setup.h, whose arms that hold an #error no feasible configuration activates', async () => {
+    const source = readFileSync(
+      path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-curl_setup.h'),
+      'utf8'
+    );
+    expect(await call('lint', 'c', source)).toMatchObject({ status: 200 });
+  }, 120_000);
+
   // As written, the grammar cannot parse the conditional signatures of COVER_strict_cmp at line 291.
   expect(await call('lint', 'c', source)).toEqual({ status: 200, body: { result: [] } });
 });
