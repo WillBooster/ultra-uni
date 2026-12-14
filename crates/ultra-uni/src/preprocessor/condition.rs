@@ -1,6 +1,6 @@
 // Ported from code-gauge (https://github.com/WillBooster/code-gauge) at e8e30d1
 // (native/src/preprocessor/condition.rs), licensed under Apache-2.0. Modified for ultra-uni's
-// module paths and lints; symbols held by code-gauge's splits are not supported.
+// module paths and lints, and to bound the depth of a condition.
 
 use super::tokens::character_values;
 use smtlite::{Bv, Model, Solver};
@@ -34,14 +34,17 @@ pub(super) struct Environment {
 }
 
 impl Environment {
-    pub(super) fn new(language: &str) -> Result<Self, String> {
+    pub(super) fn new(language: &str, held: &BTreeMap<String, bool>) -> Result<Self, String> {
         let mut parser = Parser::new();
         parser
             .set_language(&tree_sitter_c::LANGUAGE.into())
             .map_err(|e| e.to_string())?;
         Ok(Self {
             solver: Solver::new().with_max_clauses(500_000),
-            inputs: BTreeMap::new(),
+            inputs: held
+                .iter()
+                .map(|(name, v)| (format!("defined {name}"), Bv::val(u64::from(*v), 1)))
+                .collect(),
             digits: BTreeMap::new(),
             csharp: language == "csharp",
             cpp: language == "cpp",

@@ -16,7 +16,14 @@ impl Directives<'_> {
         let count = self.headers.len();
         let mut search = self.search(vec![true; count]);
         let none = vec![None; count];
-        let owners = components(&self.headers, &[], &none, self.language, &search.live);
+        let owners = components(
+            &self.headers,
+            &[],
+            &none,
+            self.language,
+            &search.live,
+            &search.held,
+        );
         let groups = Structure::groups(&self.headers);
         let baseline = search.baseline()?;
         let models = vec![&baseline; count];

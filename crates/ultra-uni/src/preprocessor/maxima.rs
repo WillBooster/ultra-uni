@@ -1,14 +1,21 @@
 // Ported from code-gauge (https://github.com/WillBooster/code-gauge) at e8e30d1
-// (native/src/preprocessor/mod.rs and factor.rs), licensed under Apache-2.0. Modified: the search
-// reports maxima of ultra-uni's metrics, and a component of complete statements splits by
-// condition inputs as factor/statements.rs splits it but sums the gains of its pieces instead of
-// measuring combined witnesses; code-gauge's other splits of one component (scoped.rs and
-// factor/shared.rs) are not ported.
+// (native/src/preprocessor/mod.rs, factor.rs, and factor/statements.rs), licensed under
+// Apache-2.0. Modified: the search maximizes ultra-uni's file metrics, and a component of complete
+// statements sums the gains of the pieces that share no condition input instead of measuring
+// combined witnesses per function.
+
+mod scoped;
+mod shared;
 
 use super::components::components;
-use super::structure::Structure;
-use super::{Component, Directives, Search, Selection, dependencies};
+use super::structure::{Group, Structure};
+use super::{
+    Component, Directive, Directives, Environment, Search, Selection, WORK_LIMIT_ERROR,
+    dependencies, project,
+};
 use crate::language::Profile;
+use smtlite::Model;
+use std::collections::BTreeSet;
 
 /// Additive metrics sum the contributions of independent code; `nesting` is a maximum.
 #[derive(Clone, Copy, Default)]
@@ -53,86 +60,391 @@ impl Directives<'_> {
         let mut search = self.search(live);
         let fixed = vec![None; self.headers.len()];
         let baseline = search.baseline()?;
-        let models = vec![&baseline; self.headers.len()];
-        let owners = if structure.complete {
+        let models = vec![&baseline; fixed.len()];
+        let focus = vec![true; fixed.len()];
+        let budget = search.remaining;
+        let mut partition = Partition {
+            structure: &structure,
+            prefer_splits: false,
+        };
+        let result = partition.maximize(&mut search, &fixed, &models, &focus, &mut measure);
+        if result
+            .as_ref()
+            .is_err_and(|error| error == WORK_LIMIT_ERROR)
+            && search.used_regions
+        {
+            search.remaining = budget;
+            search.held.clear();
+            partition.prefer_splits = true;
+            return partition.maximize(&mut search, &fixed, &models, &focus, &mut measure);
+        }
+        result
+    }
+}
+
+/// How a component that cannot be maximized directly is divided.
+#[derive(Clone, Copy)]
+enum Split<'a> {
+    /// Decide the definedness of these names.
+    Symbols(&'a [String]),
+    /// Decide which arm of the group with these tests is active.
+    Arms(&'a [usize]),
+    /// Decide which arm of each of these groups is active.
+    Residual(&'a [&'a [usize]]),
+}
+
+struct Partition<'a> {
+    structure: &'a Structure,
+    /// Whether to split before trying a scoped maximum, after a scoped maximum reached the limit.
+    prefer_splits: bool,
+}
+
+impl Partition<'_> {
+    fn maximize(
+        &self,
+        search: &mut Search<'_>,
+        fixed: &[Option<bool>],
+        models: &[&Model],
+        focus: &[bool],
+        measure: &mut impl FnMut(&Selection) -> Result<Scores, String>,
+    ) -> Result<Scores, String> {
+        let owners = if self.structure.complete {
             components(
-                &self.headers,
-                &structure.scopes,
-                &fixed,
-                self.language,
+                search.headers,
+                &self.structure.scopes,
+                fixed,
+                search.language,
                 &search.live,
+                &search.held,
             )
         } else {
-            vec![0; self.headers.len()]
+            vec![0; search.headers.len()]
         };
         let root = Component {
             owners: &owners,
             index: owners[0],
-            baseline: &models,
-            fixed: &fixed,
+            baseline: models,
+            fixed,
         };
         let mut base = Scores::default();
         search
-            .explore(root, true, |projection| {
-                base = measure(projection)?;
+            .explore(root, true, |selection| {
+                base = measure(selection)?;
                 Ok(true)
             })?
             .ok_or("No feasible preprocessor configuration")?;
         let mut total = base;
-        let indices: std::collections::BTreeSet<_> = owners
+        let indices: BTreeSet<_> = owners
             .iter()
-            .zip(&structure.relevant)
-            .filter(|(_, relevant)| **relevant)
-            .map(|(&owner, _)| owner)
+            .zip(focus)
+            .zip(&self.structure.relevant)
+            .filter(|((_, enabled), relevant)| **enabled && **relevant)
+            .map(|((&owner, _), _)| owner)
             .collect();
         for index in indices {
-            let split = statement_pieces(&structure, &search, &owners, index, &fixed);
-            let (pieces, owners) = split.unwrap_or_else(|| (vec![index], owners.clone()));
-            for piece in pieces {
-                let component = Component {
-                    owners: &owners,
-                    index: piece,
-                    ..root
-                };
-                let mut best = base;
-                search.explore(component, true, |projection| {
-                    best = best.max(measure(projection)?);
-                    Ok(false)
-                })?;
-                total.add_gain(best, base);
-            }
+            let component = Component {
+                owners: &owners,
+                index,
+                baseline: models,
+                fixed,
+            };
+            let best = self.component_maximum(search, component, base, measure)?;
+            total.add_gain(best, base);
         }
         Ok(total)
     }
+
+    fn component_maximum(
+        &self,
+        search: &mut Search<'_>,
+        component: Component<'_>,
+        mut best: Scores,
+        measure: &mut impl FnMut(&Selection) -> Result<Scores, String>,
+    ) -> Result<Scores, String> {
+        if let Some(total) = self.statements(search, component, best, measure)? {
+            return Ok(total);
+        }
+        let separator = shared::separator(self.structure, search, component);
+        let can_partition = component.fixed.iter().flatten().take(32).count() < 32;
+        let gate = can_partition
+            .then(|| self.gate(search, component))
+            .flatten();
+        let residual = can_partition
+            .then(|| residual(self.structure, search, component))
+            .flatten();
+        let candidates = [
+            separator.as_deref().map(Split::Symbols),
+            gate.map(Split::Arms),
+            residual.as_deref().map(Split::Residual),
+        ];
+        let split = scoped::choose_split(self.structure, search, component, &candidates);
+        if !self.prefer_splits || split.is_none() {
+            let budget = search.remaining;
+            match scoped::maximum(self.structure, search, component, split, measure) {
+                Ok(Some(total)) => return Ok(total),
+                Ok(None) => {}
+                Err(error) if self.prefer_splits && error == WORK_LIMIT_ERROR => {
+                    search.remaining = budget;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        if let Some(Split::Symbols(symbols)) = split {
+            let symbol = &symbols[0];
+            for value in [false, true] {
+                search.held.insert(symbol.clone(), value);
+                best = best.max(
+                    self.conditioned(search, component, measure)?
+                        .unwrap_or_default(),
+                );
+            }
+            search.held.remove(symbol);
+            return Ok(best);
+        }
+        let tests = match split {
+            Some(Split::Residual(groups)) => Some(groups[0]),
+            Some(Split::Arms(tests)) => Some(tests),
+            _ => None,
+        };
+        let Some(tests) = tests else {
+            search.explore(component, true, |selection| {
+                best = best.max(measure(selection)?);
+                Ok(false)
+            })?;
+            return Ok(best);
+        };
+        for arm in 0..=tests.len() {
+            let mut choices = component.fixed.to_vec();
+            for (j, &test) in tests.iter().enumerate() {
+                choices[test] = Some(j == arm);
+            }
+            let alternative = Component {
+                fixed: &choices,
+                ..component
+            };
+            if let Some(score) = self.conditioned(search, alternative, measure)? {
+                best = best.max(score);
+            }
+        }
+        Ok(best)
+    }
+
+    /// Splits a component whose groups all hold complete statements of one block, which contribute
+    /// to the metrics independently of each other, into the pieces that share no condition input,
+    /// and sums the gains of the pieces over `base`. Returns `None` when the component stays whole.
+    fn statements(
+        &self,
+        search: &mut Search<'_>,
+        component: Component<'_>,
+        base: Scores,
+        measure: &mut impl FnMut(&Selection) -> Result<Scores, String>,
+    ) -> Result<Option<Scores>, String> {
+        if !self.structure.complete {
+            return Ok(None);
+        }
+        let mut tests = Vec::new();
+        for group in active_groups(self.structure, search, component) {
+            if !group.neutral && group.statements.is_none() {
+                return Ok(None);
+            }
+            tests.extend(group.tests.iter().copied());
+        }
+        let mut owners = components(
+            search.headers,
+            &[],
+            component.fixed,
+            search.language,
+            &search.live,
+            &search.held,
+        );
+        for (owner, &original) in owners.iter_mut().zip(component.owners) {
+            if original != component.index {
+                *owner = usize::MAX;
+            }
+        }
+        let pieces: BTreeSet<_> = tests.iter().map(|&i| owners[i]).collect();
+        if pieces.len() < 2 {
+            return Ok(None);
+        }
+        let mut total = base;
+        for index in pieces {
+            let piece = Component {
+                owners: &owners,
+                index,
+                ..component
+            };
+            let mut best = base;
+            search.explore(piece, true, |selection| {
+                best = best.max(measure(selection)?);
+                Ok(false)
+            })?;
+            total.add_gain(best, base);
+        }
+        Ok(Some(total))
+    }
+
+    fn conditioned(
+        &self,
+        search: &mut Search,
+        component: Component,
+        measure: &mut impl FnMut(&Selection) -> Result<Scores, String>,
+    ) -> Result<Option<Scores>, String> {
+        let Some((unchanged, assignment)) = self.feasible_assignment(search, component)? else {
+            return Ok(None);
+        };
+        let members: Vec<_> = component
+            .owners
+            .iter()
+            .map(|&o| o == component.index)
+            .collect();
+        let selected: Vec<_> = component
+            .baseline
+            .iter()
+            .zip(&members)
+            .map(|(&old, &inside)| {
+                if inside && !unchanged {
+                    &assignment
+                } else {
+                    old
+                }
+            })
+            .collect();
+        self.maximize(search, component.fixed, &selected, &members, measure)
+            .map(Some)
+    }
+
+    fn feasible_assignment(
+        &self,
+        search: &mut Search,
+        component: Component,
+    ) -> Result<Option<(bool, Model)>, String> {
+        let needed = dependencies::required(search.headers, self.structure, |i| {
+            component.fixed[i].is_some()
+        });
+        if needed == search.live {
+            return search.explore(component, true, |_| Ok(true));
+        }
+        let all = std::mem::replace(&mut search.live, needed);
+        let seed = search.explore(component, true, |_| Ok(true));
+        search.live = all;
+        let Some((unchanged, model)) = seed? else {
+            return Ok(None);
+        };
+        let mut env = Environment::new(search.language, &search.held)?;
+        search.charge_projection()?;
+        if project(
+            search,
+            &mut env,
+            (!unchanged).then_some(&model),
+            &mut Vec::new(),
+            component,
+            &[],
+        )?
+        .is_some()
+        {
+            return Ok(Some((unchanged, model)));
+        }
+        search.explore(component, true, |_| Ok(true))
+    }
+
+    /// The tests of the outermost group around a gate whose nested groups fall into several
+    /// components once the group's arm is decided.
+    fn gate(&self, search: &Search<'_>, component: Component<'_>) -> Option<&[usize]> {
+        for &id in &self.structure.gates {
+            let group = &self.structure.groups[id];
+            let opener = group.tests[0];
+            if !search.live[opener]
+                || component.owners[opener] != component.index
+                || component.fixed[opener].is_some()
+            {
+                continue;
+            }
+            let ancestors = self.unfixed_ancestors(id, component);
+            let Some(&outer) = ancestors.last() else {
+                continue;
+            };
+            let mut fixed = component.fixed.to_vec();
+            for a in ancestors {
+                fixed[self.structure.groups[a].tests[0]] = Some(true);
+            }
+            let split = components(
+                search.headers,
+                &self.structure.scopes,
+                &fixed,
+                search.language,
+                &search.live,
+                &search.held,
+            );
+            let mut children = (opener + 1..group.end)
+                .filter(|&i| {
+                    search.live[i]
+                        && component.owners[i] == component.index
+                        && matches!(search.headers[i].directive, Directive::If(_))
+                        && component.fixed[i].is_none()
+                })
+                .map(|i| split[i]);
+            if children
+                .next()
+                .is_some_and(|first| children.any(|owner| owner != first))
+            {
+                return Some(&self.structure.groups[outer].tests);
+            }
+        }
+        None
+    }
+
+    fn unfixed_ancestors(&self, id: usize, component: Component<'_>) -> Vec<usize> {
+        let mut ancestors = Vec::new();
+        let mut candidate = Some(id);
+        while let Some(next) = candidate {
+            let g = &self.structure.groups[next];
+            if component.fixed[g.tests[0]].is_some() {
+                break;
+            }
+            if self.structure.gates.binary_search(&next).is_err() {
+                ancestors.clear();
+                break;
+            }
+            ancestors.push(next);
+            candidate = g.parent;
+        }
+        ancestors
+    }
 }
 
-/// Splits a component whose groups all hold complete statements of one block, which contribute
-/// to the metrics independently of each other, into the pieces that share no condition input.
-/// Returns the pieces and the owner of each header, or `None` when the component stays whole.
-fn statement_pieces(
-    structure: &Structure,
+/// The tests of the groups without complete statements, when several groups have them.
+fn residual<'a>(
+    structure: &'a Structure,
     search: &Search,
-    owners: &[usize],
-    index: usize,
-    fixed: &[Option<bool>],
-) -> Option<(Vec<usize>, Vec<usize>)> {
+    component: Component,
+) -> Option<Vec<&'a [usize]>> {
     if !structure.complete {
         return None;
     }
-    let mut openers = Vec::new();
-    for group in &structure.groups {
-        let opener = group.tests[0];
-        if search.live[opener] && owners[opener] == index {
-            group.statements.as_ref()?;
-            openers.push(opener);
+    let mut complete = 0;
+    let mut residual = Vec::new();
+    for group in active_groups(structure, search, component) {
+        if group.statements.is_some() {
+            complete += 1;
+        } else if !group.neutral {
+            residual.push(group.tests.as_slice());
         }
     }
-    let mut split = components(search.headers, &[], fixed, search.language, &search.live);
-    for (owner, &original) in split.iter_mut().zip(owners) {
-        if original != index {
-            *owner = usize::MAX;
-        }
-    }
-    let pieces: std::collections::BTreeSet<_> = openers.iter().map(|&i| split[i]).collect();
-    (pieces.len() > 1).then(|| (pieces.into_iter().collect(), split))
+    (complete > 1 && !residual.is_empty()).then_some(residual)
+}
+
+fn active_groups<'a, 's>(
+    structure: &'a Structure,
+    search: &'s Search,
+    component: Component<'s>,
+) -> impl Iterator<Item = &'a Group> + 's
+where
+    'a: 's,
+{
+    structure.groups.iter().filter(move |group| {
+        let first = group.tests[0];
+        search.live[first]
+            && component.owners[first] == component.index
+            && component.fixed[first].is_none()
+    })
 }

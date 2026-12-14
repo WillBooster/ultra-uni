@@ -1,6 +1,6 @@
 // Ported from code-gauge (https://github.com/WillBooster/code-gauge) at e8e30d1
 // (native/src/preprocessor/components.rs), licensed under Apache-2.0. Modified for ultra-uni's
-// module paths and lints; symbols held by code-gauge's splits are not supported.
+// module paths and lints.
 
 use super::{Directive, Header};
 use std::collections::BTreeMap;
@@ -12,8 +12,9 @@ pub(super) fn components(
     fixed: &[Option<bool>],
     language: &str,
     live: &[bool],
+    held: &BTreeMap<String, bool>,
 ) -> Vec<usize> {
-    let mut groups = Groups::new(outer.len() + headers.len() + 1, headers);
+    let mut groups = Groups::new(outer.len() + headers.len() + 1, headers, held);
     let mut owners = Vec::with_capacity(headers.len());
     let mut enclosing: Vec<(usize, usize)> = Vec::new();
     for (i, header) in headers.iter().enumerate() {
@@ -52,6 +53,7 @@ pub(super) fn components(
 
 struct Groups<'a> {
     parents: Vec<usize>,
+    held: std::collections::BTreeSet<String>,
     symbols: BTreeMap<&'a str, usize>,
     probes: BTreeMap<&'a str, BTreeMap<&'a [String], usize>>,
     pasted: std::collections::BTreeSet<&'a str>,
@@ -61,9 +63,10 @@ struct Groups<'a> {
 }
 
 impl<'a> Groups<'a> {
-    fn new(count: usize, headers: &'a [Header]) -> Self {
+    fn new(count: usize, headers: &'a [Header], held: &BTreeMap<String, bool>) -> Self {
         Self {
             parents: (0..count).collect(),
+            held: held.keys().cloned().collect(),
             symbols: BTreeMap::new(),
             probes: BTreeMap::new(),
             pasted: Default::default(),
@@ -205,6 +208,9 @@ impl<'a> Groups<'a> {
     }
 
     fn is_input(&self, token: &str, language: &str, defined_operand: bool) -> bool {
+        if self.held.contains(token) && (defined_operand || language == "csharp") {
+            return false;
+        }
         if token == "defined" || !crate::preprocessor::lexical::identifier(token) {
             return false;
         }

@@ -172,6 +172,8 @@ impl Directives<'_> {
             headers: &self.headers,
             live,
             remaining: WORK_LIMIT,
+            used_regions: false,
+            held: BTreeMap::new(),
         }
     }
 
@@ -274,6 +276,11 @@ struct Search<'a> {
     headers: &'a [Header],
     live: Vec<bool>,
     remaining: usize,
+    /// Whether a scoped maximum ran, so that a search that reached the work limit may retry with
+    /// splits instead.
+    used_regions: bool,
+    /// Names whose definedness a split decided.
+    held: BTreeMap<String, bool>,
 }
 
 impl Search<'_> {
@@ -308,7 +315,7 @@ impl Search<'_> {
     ) -> Result<Option<Selection>, String> {
         self.charge_projection()?;
         let fixed = vec![None; self.headers.len()];
-        let mut env = Environment::new(self.language)?;
+        let mut env = Environment::new(self.language, &self.held)?;
         project(
             self,
             &mut env,
@@ -320,6 +327,7 @@ impl Search<'_> {
                 baseline: models,
                 fixed: &fixed,
             },
+            &[],
         )
     }
 
@@ -329,7 +337,7 @@ impl Search<'_> {
         mut first: bool,
         mut visit: impl FnMut(&Selection) -> Result<bool, String>,
     ) -> Result<Option<(bool, Model)>, String> {
-        let mut env = Environment::new(self.language)?;
+        let mut env = Environment::new(self.language, &self.held)?;
         let mut paths = search::Paths::default();
         loop {
             self.charge_projection()?;
@@ -351,6 +359,7 @@ impl Search<'_> {
                         (!first).then_some(&model),
                         &mut path,
                         component,
+                        &[],
                     )? && visit(&selection)?
                     {
                         return Ok(Some((first, model)));
@@ -365,9 +374,15 @@ impl Search<'_> {
         }
     }
 
+    fn projection_cost(&self) -> usize {
+        self.code.len().max(65536)
+    }
+
     fn charge_projection(&mut self) -> Result<(), String> {
-        let cost = self.code.len().max(65536);
-        self.remaining = self.remaining.checked_sub(cost).ok_or(WORK_LIMIT_ERROR)?;
+        self.remaining = self
+            .remaining
+            .checked_sub(self.projection_cost())
+            .ok_or(WORK_LIMIT_ERROR)?;
         Ok(())
     }
 }
@@ -567,6 +582,7 @@ fn project(
     model: Option<&Model>,
     path: &mut Vec<Bv>,
     component: Component,
+    pinned: &[Option<bool>],
 ) -> Result<Option<Selection>, String> {
     let mut mapping = location::Mapping::default();
     let mut selection = Selection {
@@ -606,6 +622,9 @@ fn project(
          -> Result<Option<bool>, String> {
             if !enabled || !search.live[i] {
                 return Ok(Some(false));
+            }
+            if let Some(&Some(value)) = pinned.get(i) {
+                return Ok(Some(value));
             }
             let site = location::Site {
                 cpp: search.language == "cpp",

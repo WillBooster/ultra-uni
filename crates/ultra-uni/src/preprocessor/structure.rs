@@ -1,7 +1,6 @@
 // Ported from code-gauge (https://github.com/WillBooster/code-gauge) at e8e30d1
 // (native/src/preprocessor/structure.rs and structure/statements.rs), licensed under Apache-2.0.
-// Modified: scopes follow ultra-uni's metric definitions, views come from `SourceView`, and the
-// gates and environment effects that only code-gauge's further splits use are not ported.
+// Modified: scopes follow ultra-uni's metric definitions and views come from `SourceView`.
 
 mod statements;
 
@@ -18,6 +17,10 @@ pub(super) struct Group {
     width: usize,
     /// The block whose complete statements every arm holds in every view, if any.
     pub statements: Option<Range<usize>>,
+    /// Whether no arm holds code or changes the macro environment.
+    pub neutral: bool,
+    /// Whether an arm defines, undefines, or errors, or sets the line.
+    pub changes_environment: bool,
     splittable: bool,
 }
 
@@ -32,6 +35,8 @@ pub(super) struct Structure {
     /// Whether the code of each `#if` group can change a metric.
     pub relevant: Vec<bool>,
     pub groups: Vec<Group>,
+    /// Groups that no scope crosses, which a split may decide before the groups inside them.
+    pub gates: Vec<usize>,
     /// Whether every view parsed into separable scopes; otherwise all groups form one component.
     pub complete: bool,
 }
@@ -43,6 +48,7 @@ impl Structure {
             scopes: Vec::new(),
             relevant: vec![true; headers.len()],
             groups: branches(headers).0,
+            gates: Vec::new(),
             complete: true,
         }
     }
@@ -59,6 +65,7 @@ impl Structure {
             scopes: Vec::new(),
             relevant: vec![true; headers.len()],
             groups,
+            gates: Vec::new(),
             complete: false,
         };
         if layout.len().saturating_mul(width) > 128 * 1024 * 1024 {
@@ -92,6 +99,16 @@ impl Structure {
         merge_ranges(&mut result.scopes);
         merge_ranges(&mut effects);
         result.relevant = affected(headers, layout.len(), &effects);
+        let effects = group_effects(layout, headers);
+        for (id, group) in result.groups.iter_mut().enumerate() {
+            let span = headers[group.tests[0]].range.start..headers[group.end].range.end;
+            let (before, after) = (effects[group.tests[0]], effects[group.end]);
+            group.changes_environment = before.0 != after.0;
+            group.neutral = !group.changes_environment && before.1 == after.1;
+            if !crosses(&result.scopes, span) {
+                result.gates.push(id);
+            }
+        }
         result.complete = true;
         Ok(result)
     }
@@ -252,6 +269,8 @@ impl Group {
             arms: vec![Arm { width: 1 }],
             width: 0,
             statements: None,
+            neutral: false,
+            changes_environment: false,
             splittable: true,
         }
     }
@@ -291,6 +310,39 @@ fn branches(headers: &[Header]) -> (Vec<Group>, Vec<usize>, usize) {
         }
     }
     (groups, starts, width)
+}
+
+/// For each header, how many environment changes and code gaps precede it.
+fn group_effects(code: &str, headers: &[Header]) -> Vec<(usize, usize)> {
+    let mut environment = 0;
+    let mut content = 0;
+    headers
+        .iter()
+        .enumerate()
+        .map(|(i, header)| {
+            let before = (environment, content);
+            if matches!(
+                header.directive,
+                Directive::Define(_) | Directive::Undef(_) | Directive::Line(_) | Directive::Error
+            ) {
+                environment += 1;
+            }
+            if let Some(next) = headers.get(i + 1)
+                && !code[header.range.end..next.range.start].trim().is_empty()
+            {
+                content += 1;
+            }
+            before
+        })
+        .collect()
+}
+
+fn crosses(scopes: &[Range<usize>], span: Range<usize>) -> bool {
+    let start = scopes.partition_point(|scope| scope.end <= span.start);
+    scopes[start..]
+        .iter()
+        .take_while(|scope| scope.start < span.end)
+        .any(|scope| scope.start < span.start || scope.end > span.end)
 }
 
 fn merge_ranges(spans: &mut Vec<Range<usize>>) {
