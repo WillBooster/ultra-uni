@@ -724,6 +724,14 @@ test.each([
   240_000
 );
 
+test('excludes #error-only #else arms when independent components exist', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-nonblock.c'), 'utf8');
+  expect(await call('measure', 'c', source)).toMatchObject({
+    status: 200,
+    body: { result: { cognitiveComplexity: 20 } },
+  });
+});
+
 test('nests code after #endif by the block it is in, not by the arm that opened the block', async () => {
   // At line 1428, `if(pollrc < 0)` is inside the `if` that each arm of lines 1414-1418 opens, but outside both arms.
   const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-multi.c'), 'utf8');

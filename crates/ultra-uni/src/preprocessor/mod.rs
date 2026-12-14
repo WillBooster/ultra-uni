@@ -701,7 +701,7 @@ fn project(
             )?;
             value.borrow_mut()(text)
         };
-        let Some(keep) = state.apply(&header.directive, select)? else {
+        let Some(keep) = state.apply(&header.directive, search.live[i], select)? else {
             return Ok(None);
         };
         if let Some(valid) = mapping.apply(header, &state, search.language == "cpp", &lookup)?
@@ -729,6 +729,7 @@ impl<'a> Active<'a> {
     fn apply(
         &mut self,
         directive: &'a Directive,
+        live: bool,
         mut select: impl FnMut(
             &[String],
             &macros::Definitions<'a>,
@@ -758,7 +759,7 @@ impl<'a> Active<'a> {
             }
             Directive::Else => {
                 let group = self.stack.last_mut().unwrap();
-                self.active = group.parent && !group.taken;
+                self.active = live && group.parent && !group.taken;
                 group.taken = true;
             }
             Directive::End => self.active = self.stack.pop().unwrap().parent,
@@ -771,7 +772,7 @@ impl<'a> Active<'a> {
                 self.definitions.insert(key.as_str(), None);
                 keep = true;
             }
-            Directive::Error if self.active && self.errors_rule_out => return Ok(None),
+            Directive::Error if live && self.active && self.errors_rule_out => return Ok(None),
             _ => {}
         }
         Ok(Some(keep))

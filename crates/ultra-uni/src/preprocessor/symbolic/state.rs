@@ -30,14 +30,12 @@ pub(super) struct MacroCase<'a> {
 
 #[derive(Clone)]
 pub(super) struct MacroState<'a> {
-    pub(super) version: u64,
     pub(super) cases: Vec<MacroCase<'a>>,
 }
 
 impl<'a> MacroState<'a> {
     pub(super) fn external() -> Self {
         Self {
-            version: 0,
             cases: vec![MacroCase {
                 guard: Bv::val(1, 1),
                 origin_parent: None,
@@ -56,7 +54,6 @@ impl<'a> MacroState<'a> {
         if guard.as_const() == Some(0) {
             return true;
         }
-        self.version += 1;
         if guard.as_const() == Some(1) {
             self.cases = vec![MacroCase {
                 guard: Bv::val(1, 1),
@@ -75,9 +72,7 @@ impl<'a> MacroState<'a> {
         mut pre: Self,
         parent: &Bv,
         arms: &[(Bv, MacroBinding<'a>)],
-        version: u64,
     ) -> Self {
-        pre.version = version + 1;
         if parent.as_const() == Some(1) {
             pre.cases.clear();
         } else {

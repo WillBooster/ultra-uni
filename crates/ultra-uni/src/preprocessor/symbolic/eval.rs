@@ -201,9 +201,7 @@ impl<'a> Builder<'a> {
                 .iter()
                 .map(|(guard, writes)| (guard.clone(), writes[name]))
                 .collect();
-            let version = self.macros.get(name).map_or(0, |s| s.version);
-            let collapsed =
-                MacroState::collapse_exhaustive(pre.clone(), &group.parent, &arms, version);
+            let collapsed = MacroState::collapse_exhaustive(pre.clone(), &group.parent, &arms);
             if collapsed.cases.len() > MAX_MACRO_CASES {
                 self.fallback = true;
             } else {

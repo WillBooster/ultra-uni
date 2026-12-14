@@ -142,5 +142,11 @@
     "repository": "https://github.com/GNOME/glib",
     "commit": "ba72ed0b188741619bfc2ae0a022230981ab2cff",
     "path": "glib/gversionmacros.h.in"
+  },
+  {
+    "file": "curl-nonblock.c",
+    "repository": "https://github.com/curl/curl",
+    "commit": "400fffa90f30c7a2dc762fa33009d24851bd2016",
+    "path": "lib/curlx/nonblock.c"
   }
 ]
