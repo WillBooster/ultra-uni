@@ -47,18 +47,32 @@ execFileSync(
   { stdio: 'inherit' }
 );
 
-// Wrangler turns a `.wasm` import into a compiled WebAssembly.Module, so the entry point
-// instantiates it synchronously at import time.
+// Each entry point loads the one wasm binary the way its runtime allows, and `package.json`
+// selects the entry point with export conditions.
 const exports = `export { format, lint, measure, supportedLanguages, syntaxTree } from './ultra_uni.js';\n`;
-fs.writeFileSync(
-  path.join(distDir, 'index.js'),
-  `import wasmModule from './ultra_uni_bg.wasm';
+const entryPoints = {
+  // Wrangler turns a `.wasm` import into a compiled WebAssembly.Module.
+  'workerd.js': `import wasmModule from './ultra_uni_bg.wasm';
 import { initSync } from './ultra_uni.js';
 
 initSync({ module: wasmModule });
+`,
+  // Node.js's fetch rejects `file:` URLs, so Node.js and Bun read the binary from disk.
+  'node.js': `import { readFileSync } from 'node:fs';
 
-${exports}`
-);
+import { initSync } from './ultra_uni.js';
+
+initSync({ module: readFileSync(new URL('./ultra_uni_bg.wasm', import.meta.url)) });
+`,
+  // Bundlers emit the binary as an asset when they see `new URL(<literal>, import.meta.url)`.
+  'index.js': `import init from './ultra_uni.js';
+
+await init({ module_or_path: new URL('./ultra_uni_bg.wasm', import.meta.url) });
+`,
+};
+for (const [fileName, setup] of Object.entries(entryPoints)) {
+  fs.writeFileSync(path.join(distDir, fileName), `${setup}\n${exports}`);
+}
 fs.writeFileSync(
   path.join(distDir, 'index.d.ts'),
   `${exports}export type { Diagnostic, Language, Metrics, Position } from './ultra_uni.js';\n`

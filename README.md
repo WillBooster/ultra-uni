@@ -8,7 +8,7 @@ All-in-one metrics, linter, and formatter for multiple languages, built for WebA
 
 ## Usage
 
-The package imports its `.wasm` file directly, so bundle it with Wrangler for Cloudflare Workers.
+Import the package directly in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and browser bundlers that emit `new URL('…', import.meta.url)` assets, such as Vite. The package loads its WebAssembly binary on import, so the functions need no setup call.
 
 ```ts
 import { format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni';
