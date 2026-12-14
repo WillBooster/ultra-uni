@@ -1,12 +1,12 @@
 use super::super::condition::{Environment, MAX_EXPRESSION_DEPTH, Resolver, Value};
 use super::super::dependencies::defined_operand;
 use super::super::location::{self, Site};
-use super::super::macros::{Definition, Definitions};
+use super::super::macros::Definition;
 use super::super::spelling::Part;
 use super::super::{Directive, Directives, Header, tokens};
 use super::state::{
-    MAX_MACRO_CASES, MacroBinding, MacroCase, MacroState, SymArm, balanced_paren_end,
-    is_external_call_start,
+    MAX_MACRO_CASES, MacroBinding, MacroCase, MacroState, SymArm, balanced_paren_end, build_local,
+    collect_input_deps, has_conditional_in_external_call, is_atomic_tokens,
 };
 use smtlite::{Bv, Solution};
 use std::cell::Cell;
@@ -62,19 +62,21 @@ pub(super) fn build_component(
     }))
 }
 
-struct CachedValue<'a> {
+struct CachedValue {
     value: Value,
-    deps: BTreeMap<&'a str, u64>,
+    deps: BTreeSet<String>,
     required_scope: Vec<Bv>,
 }
 
 struct EvalContext<'a> {
     header: &'a Header,
     hiding: BTreeSet<&'a str>,
-    deps: BTreeMap<&'a str, u64>,
+    deps: BTreeSet<String>,
     depth: usize,
     expr_depth: usize,
     eval_steps: usize,
+    uncacheable: bool,
+    in_compound: bool,
 }
 
 struct Builder<'a> {
@@ -89,7 +91,7 @@ struct Builder<'a> {
     arm_active: BTreeMap<usize, Bv>,
     fall_through: BTreeMap<usize, Bv>,
     macros: BTreeMap<&'a str, MacroState<'a>>,
-    value_cache: BTreeMap<&'a str, CachedValue<'a>>,
+    value_cache: BTreeMap<&'a str, CachedValue>,
     fallback: bool,
 }
 
@@ -184,6 +186,9 @@ impl<'a> Builder<'a> {
 
     fn collapse_group_macros(&mut self, group: &SymArm<'a>) {
         for (&name, pre) in &group.pre_macros {
+            let Some(pre) = pre else {
+                continue;
+            };
             if !group
                 .arm_writes
                 .iter()
@@ -203,20 +208,24 @@ impl<'a> Builder<'a> {
                 self.fallback = true;
             } else {
                 self.macros.insert(name, collapsed);
+                self.value_cache.retain(|_, c| !c.deps.contains(name));
             }
         }
     }
 
     fn write_macro(&mut self, name: &'a str, binding: MacroBinding<'a>) {
+        self.value_cache.retain(|_, c| !c.deps.contains(name));
         if let Some((last, ancestors)) = self.stack.split_last_mut() {
             for ancestor in ancestors {
-                ancestor.pre_macros.remove(name);
+                ancestor.pre_macros.insert(name, None);
             }
             last.pre_macros.entry(name).or_insert_with(|| {
-                self.macros
-                    .get(name)
-                    .cloned()
-                    .unwrap_or_else(MacroState::external)
+                Some(
+                    self.macros
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_else(MacroState::external),
+                )
             });
             if let Some((_, writes)) = last.arm_writes.last_mut() {
                 writes.insert(name, binding);
@@ -249,10 +258,12 @@ impl<'a> Builder<'a> {
         let mut ctx = EvalContext {
             header,
             hiding: BTreeSet::new(),
-            deps: BTreeMap::new(),
+            deps: BTreeSet::new(),
             depth: 0,
             expr_depth: 0,
             eval_steps: 0,
+            uncacheable: false,
+            in_compound: false,
         };
         let val = self.eval_tokens(expr, None, &mut ctx, env)?;
         self.eval_scope.clear();
@@ -336,18 +347,36 @@ impl<'a> Builder<'a> {
             self.fallback = true;
             return Ok(Value::invalid());
         }
-        let (local, opaque) = self.build_local(override_macro, &ctx.hiding);
-        if self.has_conditional_in_external_call(input, &local, &opaque) {
+        let (local, opaque) = build_local(&self.macros, override_macro, &ctx.hiding);
+        collect_input_deps(input, &local, &mut ctx.deps);
+        if has_conditional_in_external_call(&self.macros, input, &local, &opaque) {
             self.fallback = true;
             return Ok(Value::invalid());
         }
-        let expanded = self.expand_unconditional(input, ctx.header, &local, &opaque)?;
+        let expanded = self.expand_unconditional(input, ctx, &local, &opaque)?;
         if self.fallback {
             return Ok(Value::invalid());
         }
         let (cleaned, placeholders) = self.resolve_conditional_calls(&expanded, ctx, env)?;
         if self.fallback {
             return Ok(Value::invalid());
+        }
+        self.eval_parsed(&cleaned, &placeholders, ctx, env)
+    }
+
+    fn eval_parsed(
+        &mut self,
+        cleaned: &[String],
+        placeholders: &BTreeMap<String, Value>,
+        ctx: &mut EvalContext<'a>,
+        env: &mut Environment,
+    ) -> Result<Value, String> {
+        if ctx.depth > 0 && !is_atomic_tokens(cleaned) {
+            if ctx.in_compound {
+                self.fallback = true;
+                return Ok(Value::invalid());
+            }
+            ctx.uncacheable = true;
         }
         let text = cleaned.join(" ");
         let Ok((expr, expr_depth)) = env.parse_expression_with_depth(&text) else {
@@ -358,92 +387,31 @@ impl<'a> Builder<'a> {
             self.fallback = true;
             return Ok(Value::invalid());
         }
+        let prev_compound = ctx.in_compound;
+        ctx.in_compound |= cleaned.len() > 1;
         ctx.depth += 1;
         ctx.expr_depth += expr_depth;
         let mut resolver = SymbolicResolver {
             builder: self,
-            placeholders: &placeholders,
+            placeholders,
             ctx,
         };
         let result = expr.eval_with(env, None, &mut resolver);
         ctx.expr_depth -= expr_depth;
         ctx.depth -= 1;
+        ctx.in_compound = prev_compound;
         result
-    }
-
-    fn build_local(
-        &self,
-        override_macro: Option<(&'a str, Option<&'a Definition>)>,
-        hiding: &BTreeSet<&'a str>,
-    ) -> (Definitions<'a>, BTreeSet<&'a str>) {
-        let mut local = Definitions::new();
-        let mut opaque = BTreeSet::new();
-        for (&name, state) in &self.macros {
-            if hiding.contains(name) {
-                local.insert(name, None);
-                continue;
-            }
-            match state.single_binding() {
-                Some(MacroBinding::Defined(def)) => {
-                    local.insert(name, Some(def));
-                }
-                Some(MacroBinding::Undef) => {
-                    local.insert(name, None);
-                }
-                Some(MacroBinding::External) => {}
-                None => {
-                    opaque.insert(name);
-                }
-            }
-        }
-        if let Some((name, binding)) = override_macro {
-            opaque.remove(name);
-            match binding {
-                Some(def) => {
-                    local.insert(name, Some(def));
-                }
-                None => {
-                    local.remove(name);
-                }
-            }
-        }
-        (local, opaque)
-    }
-
-    fn has_conditional_in_external_call(
-        &self,
-        input: &[String],
-        local: &Definitions<'a>,
-        opaque: &BTreeSet<&'a str>,
-    ) -> bool {
-        let mut i = 0;
-        while i < input.len() {
-            if is_external_call_start(input, i, local, opaque)
-                && let Some(end) = balanced_paren_end(input, i + 1)
-            {
-                if input[i + 2..end].iter().any(|t| {
-                    self.macros
-                        .get(t.as_str())
-                        .is_some_and(MacroState::is_conditional)
-                }) {
-                    return true;
-                }
-                i = end + 1;
-                continue;
-            }
-            i += 1;
-        }
-        false
     }
 
     fn expand_unconditional(
         &mut self,
         input: &[String],
-        header: &'a Header,
-        local: &Definitions<'a>,
+        ctx: &mut EvalContext<'a>,
+        local: &super::super::macros::Definitions<'a>,
         opaque: &BTreeSet<&'a str>,
     ) -> Result<Vec<String>, String> {
         let mapping = location::Mapping::default();
+        let used_line = Cell::new(false);
         let lookup = |parts: &[Part]| -> Result<String, String> {
             let mut out = String::new();
             for part in parts {
@@ -457,17 +425,20 @@ impl<'a> Builder<'a> {
         let site = Site {
             cpp: self.cpp,
             mapping: &mapping,
-            header,
+            header: ctx.header,
             lookup: &lookup,
+            used_line: Some(&used_line),
         };
-        match tokens::condition_tokens(
+        let result = tokens::condition_tokens(
             input,
             local,
             Some(opaque),
             self.cpp,
             self.csharp,
             (!self.csharp).then_some(&site),
-        ) {
+        );
+        ctx.uncacheable |= used_line.get();
+        match result {
             Ok(expanded) => Ok(expanded),
             Err(_) => {
                 self.fallback = true;
@@ -496,9 +467,12 @@ impl<'a> Builder<'a> {
                 && let Some(end) = balanced_paren_end(expanded, i + 1)
             {
                 let call_tokens = &expanded[i..=end];
+                let prev_compound = ctx.in_compound;
+                ctx.in_compound |= expanded.len() > call_tokens.len();
                 ctx.depth += 1;
                 let val = self.eval_conditional_call(key, call_tokens, ctx, env)?;
                 ctx.depth -= 1;
+                ctx.in_compound = prev_compound;
                 if self.fallback {
                     return Ok((Vec::new(), BTreeMap::new()));
                 }
@@ -521,11 +495,8 @@ impl<'a> Builder<'a> {
         ctx: &mut EvalContext<'a>,
         env: &mut Environment,
     ) -> Result<Value, String> {
-        let (version, cases) = {
-            let state = &self.macros[name];
-            (state.version, state.cases.clone())
-        };
-        ctx.deps.insert(name, version);
+        let cases = self.macros[name].cases.clone();
+        ctx.deps.insert(name.to_owned());
         let mut acc: Option<Value> = None;
         for case in cases.iter().rev() {
             if self.case_dead_in_scope(case) {
@@ -583,34 +554,43 @@ impl<'a> Builder<'a> {
             return Ok(Value::invalid());
         }
         let Some((&key, state)) = self.macros.get_key_value(name) else {
+            ctx.deps.insert(name.to_owned());
             return env.identifier(name, None);
         };
-        ctx.deps.insert(key, state.version);
+        ctx.deps.insert(key.to_owned());
         if ctx.hiding.contains(key) {
             return Ok(Value::new(Bv::val(0, 64), false));
         }
         if let Some(cached) = self.cached_symbol(key, &ctx.hiding) {
-            ctx.deps.extend(&cached.deps);
+            ctx.deps.extend(cached.deps);
             return Ok(cached.value);
         }
         let cases = state.cases.clone();
         let mut sub_ctx = EvalContext {
             header: ctx.header,
             hiding: ctx.hiding.clone(),
-            deps: BTreeMap::new(),
+            deps: BTreeSet::new(),
             depth: ctx.depth,
             expr_depth: ctx.expr_depth,
             eval_steps: ctx.eval_steps,
+            uncacheable: false,
+            in_compound: ctx.in_compound,
         };
         let result = self.eval_macro_cases(key, &cases, &mut sub_ctx, env)?;
         ctx.eval_steps = sub_ctx.eval_steps;
+        ctx.uncacheable |= sub_ctx.uncacheable;
         if self.fallback {
             return Ok(Value::invalid());
         }
-        ctx.deps.extend(&sub_ctx.deps);
-        if sub_ctx.deps.keys().all(|dep| !ctx.hiding.contains(dep)) {
+        ctx.deps.extend(sub_ctx.deps.iter().cloned());
+        if !sub_ctx.uncacheable
+            && sub_ctx
+                .deps
+                .iter()
+                .all(|dep| !ctx.hiding.contains(dep.as_str()))
+        {
             let mut cache_deps = sub_ctx.deps;
-            cache_deps.insert(key, self.macros[key].version);
+            cache_deps.insert(key.to_owned());
             self.value_cache.insert(
                 key,
                 CachedValue {
@@ -673,9 +653,9 @@ impl<'a> Builder<'a> {
         }
     }
 
-    fn cached_symbol(&self, key: &'a str, hiding: &BTreeSet<&'a str>) -> Option<CachedValue<'a>> {
+    fn cached_symbol(&self, key: &'a str, hiding: &BTreeSet<&'a str>) -> Option<CachedValue> {
         let cached = self.value_cache.get(key)?;
-        if !self.deps_valid(&cached.deps) || cached.deps.keys().any(|dep| hiding.contains(dep)) {
+        if cached.deps.iter().any(|dep| hiding.contains(dep.as_str())) {
             return None;
         }
         let scope_ok = cached
@@ -689,16 +669,11 @@ impl<'a> Builder<'a> {
         })
     }
 
-    fn eval_defined(
-        &self,
-        name: &str,
-        deps: &mut BTreeMap<&'a str, u64>,
-        env: &mut Environment,
-    ) -> Bv {
+    fn eval_defined(&self, name: &str, deps: &mut BTreeSet<String>, env: &mut Environment) -> Bv {
+        deps.insert(name.to_owned());
         let Some((&key, state)) = self.macros.get_key_value(name) else {
             return env.symbol(&format!("defined {name}"), 1, None);
         };
-        deps.insert(key, state.version);
         let mut defined = Bv::val(0, 1);
         for case in &state.cases {
             if self.case_dead_in_scope(case) {
@@ -715,11 +690,6 @@ impl<'a> Builder<'a> {
             defined = defined.or(&term);
         }
         defined
-    }
-
-    fn deps_valid(&self, deps: &BTreeMap<&'a str, u64>) -> bool {
-        deps.iter()
-            .all(|(&name, &version)| self.macros.get(name).map_or(0, |s| s.version) == version)
     }
 }
 

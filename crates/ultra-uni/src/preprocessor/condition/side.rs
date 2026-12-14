@@ -250,6 +250,7 @@ pub(super) fn divide_or_rem(
 ) -> Bv {
     if let (None, Some(c)) = (a.as_const(), b.as_const())
         && c > 0
+        && (c <= i64::MAX as u64 || unsigned.as_const() == Some(1))
     {
         let (q, r) = side.divrem_const(solver, a, c, unsigned);
         return if op == "/" { q } else { r };

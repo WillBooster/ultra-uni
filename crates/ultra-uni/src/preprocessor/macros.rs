@@ -157,6 +157,9 @@ impl Token {
                     .as_ref()
                     .is_none_or(|p| identifier_spelling(p))
         }) {
+            if let Some(flag) = site.used_line {
+                flag.set(true);
+            }
             match site.mapping.number(self.line) {
                 Part::Text(text) => {
                     self.text = text;

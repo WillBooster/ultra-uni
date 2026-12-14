@@ -362,13 +362,18 @@ impl Search<'_> {
             unreachable!()
         };
         let empty = vec![&empty; count];
-        self.explore(Component {
+        let saved = std::mem::replace(
+            &mut self.live,
+            owners.iter().map(|&owner| owner == index).collect(),
+        );
+        let result = self.explore(Component {
             owners,
             index,
             baseline: &empty,
             fixed: &fixed,
-        })?
-        .ok_or_else(|| NO_FEASIBLE_ERROR.into())
+        });
+        self.live = saved;
+        result?.ok_or_else(|| NO_FEASIBLE_ERROR.into())
     }
 
     /// Projects the configuration that assigns each header the model of its component.
@@ -681,6 +686,7 @@ fn project(
                 mapping: &mapping,
                 header,
                 lookup: &lookup,
+                used_line: None,
             };
             let text = tokens::condition_text(
                 expr,

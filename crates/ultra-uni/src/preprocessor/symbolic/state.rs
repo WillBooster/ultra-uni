@@ -9,7 +9,7 @@ pub(super) struct SymArm<'a> {
     pub(super) active: Bv,
     pub(super) taken: Bv,
     pub(super) has_else: bool,
-    pub(super) pre_macros: BTreeMap<&'a str, MacroState<'a>>,
+    pub(super) pre_macros: BTreeMap<&'a str, Option<MacroState<'a>>>,
     pub(super) arm_writes: Vec<(Bv, BTreeMap<&'a str, MacroBinding<'a>>)>,
 }
 
@@ -146,7 +146,72 @@ fn merge_case<'a>(
     });
 }
 
-pub(super) fn is_external_call_start(
+pub(super) fn build_local<'a>(
+    macros: &BTreeMap<&'a str, MacroState<'a>>,
+    override_macro: Option<(&'a str, Option<&'a Definition>)>,
+    hiding: &BTreeSet<&'a str>,
+) -> (Definitions<'a>, BTreeSet<&'a str>) {
+    let mut local = Definitions::new();
+    let mut opaque = BTreeSet::new();
+    for (&name, state) in macros {
+        if hiding.contains(name) {
+            local.insert(name, None);
+            continue;
+        }
+        match state.single_binding() {
+            Some(MacroBinding::Defined(def)) => {
+                local.insert(name, Some(def));
+            }
+            Some(MacroBinding::Undef) => {
+                local.insert(name, None);
+            }
+            Some(MacroBinding::External) => {}
+            None => {
+                opaque.insert(name);
+            }
+        }
+    }
+    if let Some((name, binding)) = override_macro {
+        opaque.remove(name);
+        match binding {
+            Some(def) => {
+                local.insert(name, Some(def));
+            }
+            None => {
+                local.remove(name);
+            }
+        }
+    }
+    (local, opaque)
+}
+
+pub(super) fn has_conditional_in_external_call<'a>(
+    macros: &BTreeMap<&'a str, MacroState<'a>>,
+    input: &[String],
+    local: &Definitions<'a>,
+    opaque: &BTreeSet<&'a str>,
+) -> bool {
+    let mut i = 0;
+    while i < input.len() {
+        if is_external_call_start(input, i, local, opaque)
+            && let Some(end) = balanced_paren_end(input, i + 1)
+        {
+            if input[i + 2..end].iter().any(|t| {
+                macros
+                    .get(t.as_str())
+                    .is_some_and(MacroState::is_conditional)
+            }) {
+                return true;
+            }
+            i = end + 1;
+            continue;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn is_external_call_start(
     input: &[String],
     i: usize,
     local: &Definitions<'_>,
@@ -158,11 +223,42 @@ pub(super) fn is_external_call_start(
         && !local.contains_key(name)
         && !opaque.contains(name)
         && name != "defined"
-        && !matches!(
-            name,
-            "__has_include" | "__has_include_next" | "__has_c_attribute" | "__has_cpp_attribute"
-        )
         && super::super::lexical::identifier(name)
+}
+
+pub(super) fn collect_input_deps(
+    input: &[String],
+    local: &Definitions<'_>,
+    deps: &mut BTreeSet<String>,
+) {
+    let mut queue: Vec<&str> = input
+        .iter()
+        .map(String::as_str)
+        .filter(|t| super::super::lexical::identifier(t))
+        .collect();
+    while let Some(name) = queue.pop() {
+        if !deps.insert(name.to_owned()) {
+            continue;
+        }
+        if let Some(Some(def)) = local.get(name) {
+            for t in &def.replacement {
+                if super::super::lexical::identifier(t) && !deps.contains(t.as_str()) {
+                    queue.push(t.as_str());
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn is_atomic_tokens(tokens: &[String]) -> bool {
+    tokens.len() == 1
+        || (tokens.first().map(String::as_str) == Some("(")
+            && balanced_paren_end(tokens, 0) == Some(tokens.len() - 1))
+        || (tokens.len() >= 3
+            && super::super::lexical::identifier(&tokens[0])
+            && tokens[1] == "("
+            && balanced_paren_end(tokens, 1) == Some(tokens.len() - 1))
+        || (tokens.first().map(String::as_str) == Some("defined") && tokens.len() == 2)
 }
 
 pub(super) fn balanced_paren_end(tokens: &[String], open: usize) -> Option<usize> {

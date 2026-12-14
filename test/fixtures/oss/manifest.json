@@ -112,5 +112,35 @@
     "repository": "https://github.com/ggml-org/llama.cpp",
     "commit": "f7cab35ef9e66c57b4a416d09eb6c814e0ba4e4c",
     "path": "examples/gguf-hash/deps/xxhash/xxhash.h"
+  },
+  {
+    "file": "nlohmann-json-json.hpp",
+    "repository": "https://github.com/nlohmann/json",
+    "commit": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+    "path": "single_include/nlohmann/json.hpp"
+  },
+  {
+    "file": "nlohmann-json-json_v3_10_5.hpp",
+    "repository": "https://github.com/nlohmann/json",
+    "commit": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+    "path": "tests/abi/include/nlohmann/json_v3_10_5.hpp"
+  },
+  {
+    "file": "nlohmann-json-doctest.h",
+    "repository": "https://github.com/nlohmann/json",
+    "commit": "9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03",
+    "path": "tests/thirdparty/doctest/doctest.h"
+  },
+  {
+    "file": "fmt-gtest.h",
+    "repository": "https://github.com/fmtlib/fmt",
+    "commit": "0c9fce2ffefecfdce794e1859584e25877b7b592",
+    "path": "test/gtest/gtest/gtest.h"
+  },
+  {
+    "file": "glib-gversionmacros.h.in",
+    "repository": "https://github.com/GNOME/glib",
+    "commit": "ba72ed0b188741619bfc2ae0a022230981ab2cff",
+    "path": "glib/gversionmacros.h.in"
   }
 ]

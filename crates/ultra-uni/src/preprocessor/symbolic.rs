@@ -2,7 +2,7 @@ mod eval;
 mod state;
 
 use super::condition::Environment;
-use super::{Directives, SOLVER_UNKNOWN_ERROR, solve_all_with_budget};
+use super::{Directives, solve_all_with_budget};
 use smtlite::{Bv, Model, Solution};
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -112,8 +112,7 @@ impl SymbolicComponent {
             let answer = self.solve_step(&constraints, budget, fast_only)?;
             match answer {
                 Solution::Unsat => return Ok(QueryResult::Unsat),
-                Solution::Unknown if fast_only => return Ok(QueryResult::Fallback),
-                Solution::Unknown => return Err(SOLVER_UNKNOWN_ERROR.into()),
+                Solution::Unknown => return Ok(QueryResult::Fallback),
                 Solution::Sat(model) => {
                     if let Some(verified) = verify(&model)? {
                         return Ok(QueryResult::Found(model, verified));

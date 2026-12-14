@@ -708,9 +708,14 @@ test('scores a group in a lambda that a member initializer list holds', async ()
 
 test.each([
   ['nlohmann-json-hedley.hpp', 'cpp', true],
+  ['nlohmann-json-json.hpp', 'cpp', false],
+  ['nlohmann-json-json_v3_10_5.hpp', 'cpp', false],
+  ['nlohmann-json-doctest.h', 'cpp', false],
   ['fmt-base.h', 'cpp', false],
+  ['fmt-gtest.h', 'cpp', false],
   ['sdl-SDL_endian.h', 'c', true],
   ['llama-cpp-xxhash.h', 'c', false],
+  ['glib-gversionmacros.h.in', 'c', false],
 ] as const)(
   'analyzes compiler-detection-heavy OSS header %s within the work limit',
   async (fixture, language, formatClean) => {
@@ -730,7 +735,7 @@ test.each([
       });
     }
   },
-  120_000
+  240_000
 );
 
 test('nests code after #endif by the block it is in, not by the arm that opened the block', async () => {

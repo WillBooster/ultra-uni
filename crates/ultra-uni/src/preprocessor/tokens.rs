@@ -32,7 +32,7 @@ pub(super) fn condition_tokens(
         "__has_c_attribute"
     };
     if !csharp && expanded.iter().any(|t| t == query) {
-        expanded = attribute_queries(&expanded, query);
+        expanded = attribute_queries(&expanded, query, opaque)?;
     }
     if cpp {
         for token in &mut expanded {
@@ -44,7 +44,11 @@ pub(super) fn condition_tokens(
     Ok(expanded)
 }
 
-fn attribute_queries(tokens: &[String], query: &str) -> Vec<String> {
+fn attribute_queries(
+    tokens: &[String],
+    query: &str,
+    opaque: Option<&std::collections::BTreeSet<&str>>,
+) -> Result<Vec<String>, String> {
     let mut rest = tokens;
     let mut result = Vec::new();
     while let Some((first, tail)) = rest.split_first() {
@@ -52,13 +56,16 @@ fn attribute_queries(tokens: &[String], query: &str) -> Vec<String> {
         if first == query
             && let Some((name, consumed)) = attribute_name(tail)
         {
+            if opaque.is_some_and(|o| tail[..consumed].iter().any(|t| o.contains(t.as_str()))) {
+                return Err("opaque macro in attribute query".into());
+            }
             result.push(format!(r#""attribute support"("{query}({name})")"#));
             rest = &tail[consumed..];
             continue;
         }
         result.push(first.clone());
     }
-    result
+    Ok(result)
 }
 
 fn attribute_name(tokens: &[String]) -> Option<(String, usize)> {

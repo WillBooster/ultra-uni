@@ -28,6 +28,9 @@ pub(super) fn expand(
         let mut arg = operand(input, direct)?;
         if !direct {
             arg = rescan(arg, scope, work, depth + 1, Some(site))?.into();
+            if has_opaque(arg.iter(), scope) {
+                return Err("opaque macro in header query".into());
+            }
         }
         return Ok(Some(header_query(name, &arg, site)?));
     }
@@ -54,6 +57,9 @@ fn external_key(
     depth: usize,
     site: &Site,
 ) -> Result<String, String> {
+    if has_opaque(arg.iter(), scope) {
+        return Err("opaque macro in external call".into());
+    }
     let raw = argument_key(&arg, site)?;
     let mut key = format!("{name}|{raw}");
     if arg
@@ -61,6 +67,9 @@ fn external_key(
         .any(|t| scope.local.contains_key(t.text.as_str()) || t.text == "__LINE__")
     {
         let expanded = rescan(arg, scope, work, depth + 1, Some(site))?;
+        if has_opaque(expanded.iter(), scope) {
+            return Err("opaque macro in external call".into());
+        }
         let after = argument_key(&expanded, site)?;
         if after != raw {
             key.push('|');
@@ -68,6 +77,12 @@ fn external_key(
         }
     }
     Ok(key)
+}
+
+fn has_opaque<'a>(tokens: impl IntoIterator<Item = &'a Token>, scope: ExpandScope<'_, '_>) -> bool {
+    scope
+        .opaque
+        .is_some_and(|opaque| tokens.into_iter().any(|t| opaque.contains(t.text.as_str())))
 }
 
 fn argument_key<'a>(
