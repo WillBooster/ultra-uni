@@ -5,8 +5,8 @@ use super::super::macros::Definition;
 use super::super::spelling::Part;
 use super::super::{Directive, Directives, Header, tokens};
 use super::state::{
-    MAX_MACRO_CASES, MacroBinding, MacroCase, MacroState, SymArm, balanced_paren_end, build_local,
-    collect_input_deps, has_conditional_in_external_call, is_atomic_tokens,
+    MAX_BV_CHAIN, MAX_MACRO_CASES, MacroBinding, MacroCase, MacroState, SymArm, balanced_paren_end,
+    build_local, collect_input_deps, has_conditional_in_external_call, is_atomic_tokens,
 };
 use smtlite::{Bv, Solution};
 use std::cell::Cell;
@@ -134,6 +134,10 @@ impl<'a> Builder<'a> {
         header: &'a Header,
         env: &mut Environment,
     ) -> Result<(), String> {
+        if self.stack.len() >= MAX_BV_CHAIN {
+            self.fallback = true;
+            return Ok(());
+        }
         let parent = self.active.clone();
         let selected = self.eval_branch(expr, header, &parent, &parent, false, env)?;
         self.stack.push(SymArm {
@@ -156,6 +160,10 @@ impl<'a> Builder<'a> {
     ) -> Result<(), String> {
         let (parent, taken) = {
             let group = self.stack.last().unwrap();
+            if group.arm_writes.len() >= MAX_BV_CHAIN {
+                self.fallback = true;
+                return Ok(());
+            }
             (group.parent.clone(), group.taken.clone())
         };
         let enabled = parent.and(&taken.not());
@@ -208,7 +216,7 @@ impl<'a> Builder<'a> {
                 .map(|(guard, writes)| (guard.clone(), writes[name]))
                 .collect();
             let collapsed = MacroState::collapse_exhaustive(pre.clone(), &group.parent, &arms);
-            if collapsed.cases.len() > MAX_MACRO_CASES {
+            if collapsed.cases.len() > MAX_MACRO_CASES || collapsed.chain > MAX_BV_CHAIN {
                 self.fallback = true;
             } else {
                 self.macros.insert(name, collapsed);

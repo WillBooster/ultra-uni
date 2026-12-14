@@ -1401,6 +1401,27 @@ test('handles deeply chained and exponential conditional macros without crashing
     status: 200,
     body: { result: { functionCount: 1 } },
   });
+
+  const elifs = [
+    '#if defined(X0)',
+    ...Array.from({ length: 8000 }, (_, i) => `#elif defined(X${i + 1})`),
+    'int x;',
+    '#endif\n',
+  ].join('\n');
+  const defines = [
+    ...Array.from({ length: 8000 }, (_, i) => `#if defined(X${i})\n#define M 1\n#endif`),
+    '#if M',
+    'int x;',
+    '#endif\n',
+  ].join('\n');
+  const nested = [
+    ...Array.from({ length: 10_000 }, (_, i) => `#if defined(X${i})`),
+    '#error boom',
+    ...Array.from({ length: 10_000 }, () => '#endif'),
+  ].join('\n');
+  for (const source of [elifs, defines, `${nested}\n`]) {
+    expect(await call('measure', 'c', source)).toMatchObject({ status: 200, body: { result: expect.anything() } });
+  }
 });
 
 test('rejects an unsupported language', async () => {

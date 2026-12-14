@@ -3,6 +3,7 @@ use smtlite::Bv;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const MAX_MACRO_CASES: usize = 32;
+pub(super) const MAX_BV_CHAIN: usize = 512;
 
 pub(super) struct SymArm<'a> {
     pub(super) parent: Bv,
@@ -31,6 +32,7 @@ pub(super) struct MacroCase<'a> {
 #[derive(Clone)]
 pub(super) struct MacroState<'a> {
     pub(super) cases: Vec<MacroCase<'a>>,
+    pub(super) chain: usize,
 }
 
 impl<'a> MacroState<'a> {
@@ -42,6 +44,7 @@ impl<'a> MacroState<'a> {
                 excluded_parents: Vec::new(),
                 binding: MacroBinding::External,
             }],
+            chain: 0,
         }
     }
 
@@ -61,11 +64,13 @@ impl<'a> MacroState<'a> {
                 excluded_parents: Vec::new(),
                 binding,
             }];
+            self.chain = 0;
             return true;
         }
         exclude_guard(&mut self.cases, guard);
         merge_case(&mut self.cases, guard, origin_parent, binding);
-        self.cases.len() <= MAX_MACRO_CASES
+        self.chain += 1;
+        self.cases.len() <= MAX_MACRO_CASES && self.chain <= MAX_BV_CHAIN
     }
 
     pub(super) fn collapse_exhaustive(
@@ -75,12 +80,15 @@ impl<'a> MacroState<'a> {
     ) -> Self {
         if parent.as_const() == Some(1) {
             pre.cases.clear();
+            pre.chain = 0;
         } else {
             exclude_guard(&mut pre.cases, parent);
+            pre.chain += 1;
         }
         for (guard, binding) in arms {
             if guard.as_const() != Some(0) {
                 merge_case(&mut pre.cases, guard, Some(parent), *binding);
+                pre.chain += 1;
             }
         }
         pre
