@@ -706,6 +706,22 @@ test('scores one sequence for a logical chain whose first operand is in an #if a
   });
 }, 120_000);
 
+test('nests an #if between an if branch and its else at the level of the if', async () => {
+  // At lines 140-145, `#if defined(HAVE_GSSAPI) || defined(USE_WINDOWS_SSPI)` wraps the `else` of an `if`.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-vauth.c'), 'utf8');
+  const written = await complexities('c', source);
+  const unconditional = await complexities(
+    'c',
+    source
+      .replace('#if defined(HAVE_GSSAPI) || defined(USE_WINDOWS_SSPI)\n  else', '  else')
+      .replace('    valid = TRUE;\n#endif\n', '    valid = TRUE;\n')
+  );
+  expect(unconditional).toEqual({
+    cyclomaticComplexity: written.cyclomaticComplexity - 2,
+    cognitiveComplexity: written.cognitiveComplexity - 2,
+  });
+});
+
 test('scores the logical operator in a C# #elif condition inside a method', async () => {
   const source = readFileSync(
     path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'newtonsoft-json-DefaultSerializationBinder.cs'),

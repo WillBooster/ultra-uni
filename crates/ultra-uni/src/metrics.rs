@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use serde::Serialize;
 use tree_sitter::{Node, Tree};
 
@@ -155,6 +157,39 @@ pub fn nesting_within(
         outer = counter.visit_in_arms(node, outer, arm_depth(node.start_byte()));
     }
     outer
+}
+
+/// The node whose children nest like code written at `range`, given `node`, the smallest node
+/// holding `range`. Between a branch's consequence and its `else`, code sits outside every branch
+/// of the chain, at the level of the chain's first branch.
+pub fn nesting_owner<'t>(node: Node<'t>, range: &Range<usize>, profile: &Profile) -> Node<'t> {
+    let else_start = || {
+        let mut cursor = node.walk();
+        let token = node
+            .children(&mut cursor)
+            .find(|child| !child.is_named() && child.kind() == "else");
+        token
+            .or_else(|| node.child_by_field_name("alternative"))
+            .map(|start| start.start_byte())
+    };
+    let between_branches = profile.branches.contains(&node.kind())
+        && node
+            .child_by_field_name("consequence")
+            .is_some_and(|consequence| consequence.end_byte() <= range.start)
+        && else_start().is_some_and(|start| range.end <= start);
+    if !between_branches {
+        return node;
+    }
+    let mut first = node;
+    while follows_else(first, profile) {
+        let Some(owner) =
+            std::iter::successors(first.parent(), Node::parent).find(|a| a.kind() == first.kind())
+        else {
+            break;
+        };
+        first = owner;
+    }
+    first.parent().unwrap_or(first)
 }
 
 #[derive(Clone, Copy, PartialEq)]

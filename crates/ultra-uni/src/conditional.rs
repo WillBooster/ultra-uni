@@ -223,7 +223,7 @@ impl<'a> View<'a> {
         profile: &Profile,
         arm_depth: &dyn Fn(usize) -> u32,
     ) -> Nesting {
-        let node = self.around(directive);
+        let node = metrics::nesting_owner(self.around(directive), directive, profile);
         metrics::nesting_within(&self.code, node, profile, arm_depth)
             .deeper(arm_depth(directive.start))
     }

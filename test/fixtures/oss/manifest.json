@@ -36,6 +36,12 @@
     "path": "lib/multi.c"
   },
   {
+    "file": "curl-vauth.c",
+    "repository": "https://github.com/curl/curl",
+    "commit": "83bedbd730d62b83744cc26fa0433d3f6e2e4cd6",
+    "path": "lib/vauth/vauth.c"
+  },
+  {
     "file": "newtonsoft-json-DefaultSerializationBinder.cs",
     "repository": "https://github.com/JamesNK/Newtonsoft.Json",
     "commit": "52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa",
