@@ -211,7 +211,7 @@ impl<'a> View<'a> {
         directives: &Directives,
         selection: &Selection,
     ) -> Result<Self, String> {
-        let source = crate::view(source, directives.excluded(selection))?;
+        let source = crate::view(source, directives.excluded_with_directive_lines(selection))?;
         let (_, tree) = crate::parse(language, source.code()).map_err(|_| crate::PARSE_FAILED)?;
         Ok(Self {
             source,

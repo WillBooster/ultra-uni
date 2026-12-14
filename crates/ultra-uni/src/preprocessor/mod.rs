@@ -224,6 +224,21 @@ impl Directives<'_> {
         join(ranges)
     }
 
+    /// The ranges that `excluded` hides, and every other directive line. A `#define`, `#undef`,
+    /// `#include`, or `#pragma` line in a braceless `if` or `else` body would otherwise end that
+    /// body in the parse.
+    pub fn excluded_with_directive_lines(&self, selection: &Selection) -> Vec<Range<usize>> {
+        let mut ranges = self.excluded(selection);
+        ranges.extend(
+            self.source
+                .directives()
+                .iter()
+                .map(|line| line.range.clone()),
+        );
+        ranges.sort_by_key(|range| range.start);
+        join(ranges)
+    }
+
     /// The text that formatting under `selection` must keep byte for byte: whole directive lines
     /// except kept definitions, with their indentation and line terminators, and inactive arms.
     pub fn hidden(&self, selection: &Selection) -> Vec<Range<usize>> {

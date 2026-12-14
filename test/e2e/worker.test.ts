@@ -681,6 +681,14 @@ test('measures the same whether a #define continues onto the next line', async (
   expect(written).toEqual(joined);
 });
 
+test('scores a group in a braceless if body the same whether its arm starts with a #define', async () => {
+  // At lines 47-55, the `#if` is the body of `if(protocol == IPPROTO_TCP)`, and its first arm opens with a nested `#ifndef` and `#define`.
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-tool_cb_soc.c'), 'utf8');
+  const written = await complexities('c', source);
+  const withoutDefine = await complexities('c', source.replace('#  define IPPROTO_MPTCP 262\n', ''));
+  expect(written).toEqual(withoutDefine);
+});
+
 test('measures a header of compiler-detection arms that hold only directives', async () => {
   const source = readFileSync(
     path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'nlohmann-json-hedley.hpp'),
