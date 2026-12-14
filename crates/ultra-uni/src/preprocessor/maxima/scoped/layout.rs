@@ -32,6 +32,7 @@ pub(in crate::preprocessor) fn choose_split<'a>(
         .min_by_key(|&s| split_paths(structure, search, component, &regions, s))
 }
 
+// code-gauge-allow functionCognitiveComplexity -- each check rejects a layout whose scopes cannot be measured apart
 pub(super) fn regions(
     structure: &Structure,
     search: &Search,
@@ -104,6 +105,7 @@ fn single_scope(structure: &Structure, span: std::ops::Range<usize>) -> Option<u
         .then_some(i)
 }
 
+// code-gauge-allow functionNcss -- the path count of a split walks the groups and scopes it separates together
 fn split_paths(
     layout: &Structure,
     search: &Search,

@@ -129,6 +129,7 @@ fn tables(
     Ok(Some(tables))
 }
 
+// code-gauge-allow functionNcss -- one measurement per cell feeds every objective's table
 fn score_tables(
     search: &Search,
     env: &mut Environment,

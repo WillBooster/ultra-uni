@@ -154,6 +154,8 @@ impl Partition<'_> {
         Ok(total)
     }
 
+    // code-gauge-allow functionNcss -- each split of code-gauge's order returns as soon as it decides the component
+    // code-gauge-allow functionCognitiveComplexity -- each split of code-gauge's order returns as soon as it decides the component
     fn component_maximum(
         &self,
         search: &mut Search<'_>,

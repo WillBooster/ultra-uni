@@ -426,19 +426,23 @@ impl Layout<'_> {
             if self.language == "css" && crate::format::open_custom_property(left, self.source) {
                 break;
             }
-            let gap = left.end_byte()..right.start_byte();
-            if let Some(end) = self.hidden_end(&gap) {
-                if let Some(depth) = depth {
-                    self.indent_after_hidden(end, right, depth);
-                }
-                continue;
+            self.edit_gap(parent.kind(), left, right, depth);
+        }
+    }
+
+    fn edit_gap(&mut self, parent_kind: &str, left: Node, right: Node, depth: Option<usize>) {
+        let gap = left.end_byte()..right.start_byte();
+        if let Some(end) = self.hidden_end(&gap) {
+            if let Some(depth) = depth {
+                self.indent_after_hidden(end, right, depth);
             }
-            let old = &self.source[gap.clone()];
-            if let Some(replacement) = self.replacement(parent.kind(), left, right, old, depth)
-                && old != replacement
-            {
-                self.edits.push((gap, replacement.into_owned()));
-            }
+            return;
+        }
+        let old = &self.source[gap.clone()];
+        if let Some(replacement) = self.replacement(parent_kind, left, right, old, depth)
+            && old != replacement
+        {
+            self.edits.push((gap, replacement.into_owned()));
         }
     }
 

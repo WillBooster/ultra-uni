@@ -395,6 +395,7 @@ impl Search<'_> {
 }
 
 // code-gauge-allow functionNcss -- the directive match validates nesting while preserving source offsets
+// code-gauge-allow functionCognitiveComplexity -- the directive match validates nesting while preserving source offsets
 fn headers(
     source: &Source<'_>,
     language: &str,
@@ -580,6 +581,7 @@ fn defined_tokens(argument: &str, negative: bool) -> Result<Vec<String>, String>
 }
 
 // code-gauge-allow functionNcss -- conditional selection and macro definitions share the active arm in source order
+// code-gauge-allow functionCognitiveComplexity -- conditional selection and macro definitions share the active arm in source order
 /// Evaluates the directives under `model` for the component's headers and the baseline for the
 /// others, recording on `path` the symbolic value of each condition it decides. Returns `None`
 /// for an infeasible configuration or one that contradicts `component.fixed`.
