@@ -33,3 +33,10 @@ test.each(['node', 'bun'])('a plain import of the packed package works in %s', (
   const output = execFileSync(runtime, ['main.mjs'], { cwd: consumerDir, encoding: 'utf8' });
   expect(JSON.parse(output)).toMatchObject({ functionCount: 1 });
 });
+
+test('a server bundle of the packed package works on its own', () => {
+  const bundle = path.join(consumerDir, 'bundled', 'main.mjs');
+  execFileSync('bun', ['build', 'main.mjs', '--target=node', '--outfile', bundle], { cwd: consumerDir });
+  const output = execFileSync('node', [bundle], { encoding: 'utf8' });
+  expect(JSON.parse(output)).toMatchObject({ functionCount: 1 });
+});

@@ -48,30 +48,38 @@ execFileSync(
 );
 
 // Each entry point loads the one wasm binary the way its runtime allows, and `package.json`
-// selects the entry point with export conditions.
+// selects the entry point with export conditions. Outside Workers the binary is embedded in a
+// JavaScript module, so bundling or relocating the JavaScript never separates it from the binary.
+const wasmBase64 = fs.readFileSync(path.join(distDir, 'ultra_uni_bg.wasm')).toString('base64');
+fs.writeFileSync(
+  path.join(distDir, 'wasmBytes.js'),
+  `const base64 = '${wasmBase64}';
+const binary = atob(base64);
+const bytes = new Uint8Array(binary.length);
+for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+export default bytes;
+`
+);
 const exports = `export { format, lint, measure, supportedLanguages, syntaxTree } from './ultra_uni.js';\n`;
 const entryPoints = {
-  // Wrangler turns a `.wasm` import into a compiled WebAssembly.Module.
+  // Workers refuse to compile wasm from bytes at run time, and Wrangler turns a `.wasm` import
+  // into a compiled WebAssembly.Module.
   'workerd.js': `import wasmModule from './ultra_uni_bg.wasm';
 import { initSync } from './ultra_uni.js';
 
 initSync({ module: wasmModule });
 `,
-  // Node.js's fetch rejects `file:` URLs, so Node.js and Bun read the binary from disk. The path
-  // avoids `new URL(<literal>, import.meta.url)` because server bundlers such as Next.js replace
-  // that with an asset URL object that `readFileSync` rejects.
-  'node.js': `import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+  // Synchronous, so that `require('ultra-uni')` and CommonJS bundles work.
+  'node.js': `import { initSync } from './ultra_uni.js';
+import wasmBytes from './wasmBytes.js';
 
-import { initSync } from './ultra_uni.js';
-
-initSync({ module: readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'ultra_uni_bg.wasm')) });
+initSync({ module: wasmBytes });
 `,
-  // Bundlers emit the binary as an asset when they see `new URL(<literal>, import.meta.url)`.
+  // Browsers refuse to compile a module over 8 MB synchronously on the main thread.
   'index.js': `import init from './ultra_uni.js';
+import wasmBytes from './wasmBytes.js';
 
-await init({ module_or_path: new URL('./ultra_uni_bg.wasm', import.meta.url) });
+await init({ module_or_path: wasmBytes });
 `,
 };
 for (const [fileName, setup] of Object.entries(entryPoints)) {
