@@ -237,13 +237,16 @@ fn csharp_directives(code: &str) -> Vec<DirectiveLine> {
         }
         offset = end;
     }
-    if lines.is_empty() {
-        return lines;
+    let conditional = |word: &str| matches!(word, "if" | "elif" | "else" | "endif");
+    // Without a conditional there is no configuration to analyze, so the literal filter's
+    // parse is skipped.
+    if !lines.iter().any(|(_, word, _)| conditional(word)) {
+        return Vec::new();
     }
     // Expose both arms to the C# lexer. Changing a marker inside a literal preserves its delimiters.
     let mut visible = code.as_bytes().to_vec();
     for (span, word, _) in &lines {
-        if matches!(word.as_str(), "if" | "elif" | "else" | "endif") {
+        if conditional(word) {
             visible[span.start] = b'_';
         }
     }
