@@ -81,7 +81,7 @@ pub struct Directives<'a> {
     headers: Vec<Header>,
     /// Malformed conditional structure that `Recovery::Repair` repaired.
     pub problems: Vec<Problem>,
-    /// Stray `#elif`, `#else`, and `#endif` directives that `Recovery::Repair` skipped.
+    /// Directives that `Recovery::Repair` skipped.
     stray: Vec<Range<usize>>,
 }
 
@@ -95,8 +95,8 @@ pub struct Problem {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Recovery {
     Fail,
-    /// Skips a stray `#elif`, `#else`, or `#endif` and closes an unterminated group at the end of
-    /// the file, as a compiler does after reporting either error.
+    /// Skips a stray `#elif`, `#else`, or `#endif`, and an `#elif` or `#else` after `#else`, and
+    /// closes an unterminated group at the end of the file.
     Repair,
 }
 
@@ -104,6 +104,21 @@ struct Repairs<'a> {
     recovery: Recovery,
     problems: &'a mut Vec<Problem>,
     stray: &'a mut Vec<Range<usize>>,
+}
+
+impl Repairs<'_> {
+    /// Fails, or records the directive at `range` as a problem to skip.
+    fn skip(&mut self, range: &Range<usize>, message: String) -> Result<(), String> {
+        if self.recovery == Recovery::Fail {
+            return Err(message);
+        }
+        self.problems.push(Problem {
+            range: range.clone(),
+            message,
+        });
+        self.stray.push(range.clone());
+        Ok(())
+    }
 }
 
 /// Reads the directives of `code`, or returns `None` when no conditional directive selects code.
@@ -377,24 +392,25 @@ fn headers(
         let argument = normalized.as_ref();
         let directive = match name {
             "if" | "ifdef" | "ifndef" => {
-                open.push(range.clone());
+                open.push((range.clone(), false));
                 conditional = true;
                 Directive::If(condition_tokens(name, argument)?)
             }
             "elif" | "elifdef" | "elifndef" | "else" | "endif" if open.is_empty() => {
-                let message = format!("Unexpected #{name} without #if");
-                if repairs.recovery == Recovery::Fail {
-                    return Err(message);
-                }
-                repairs.problems.push(Problem {
-                    range: range.clone(),
-                    message,
-                });
-                repairs.stray.push(range.clone());
+                repairs.skip(range, format!("Unexpected #{name} without #if"))?;
+                continue;
+            }
+            "elif" | "elifdef" | "elifndef" | "else" if open.last().is_some_and(|(_, e)| *e) => {
+                repairs.skip(range, format!("Unexpected #{name} after #else"))?;
                 continue;
             }
             "elif" | "elifdef" | "elifndef" => Directive::Elif(condition_tokens(name, argument)?),
-            "else" => Directive::Else,
+            "else" => {
+                if let Some((_, after_else)) = open.last_mut() {
+                    *after_else = true;
+                }
+                Directive::Else
+            }
             "endif" => {
                 open.pop();
                 Directive::End
@@ -423,7 +439,7 @@ fn headers(
         return Err("Missing #endif".into());
     }
     let end = source.code.len();
-    for range in open.into_iter().rev() {
+    for (range, _) in open.into_iter().rev() {
         repairs.problems.push(Problem {
             range,
             message: "Missing #endif".into(),
