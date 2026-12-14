@@ -12,6 +12,7 @@ pub(super) struct SideConstraint {
 
 pub(super) struct SideStore {
     lazy: bool,
+    next_id: usize,
     var_names: Vec<String>,
     divrem_cache: Vec<(Bv, Bv, u64, Bv, Bv)>,
     constraints: Vec<SideConstraint>,
@@ -21,6 +22,7 @@ impl SideStore {
     pub(super) fn new(lazy: bool) -> Self {
         Self {
             lazy,
+            next_id: 0,
             var_names: Vec::new(),
             divrem_cache: Vec::new(),
             constraints: Vec::new(),
@@ -152,7 +154,8 @@ impl SideStore {
         if c.is_power_of_two() {
             return (a.lshr(c.trailing_zeros()), a.and(&Bv::val(c - 1, 64)));
         }
-        let id = self.constraints.len();
+        let id = self.next_id;
+        self.next_id += 1;
         let q = self.new_var(solver, format!("udiv_q {id}"), 64);
         let r = self.new_var(solver, format!("udiv_r {id}"), 64);
         let mut vars = q.var_ids();

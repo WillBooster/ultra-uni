@@ -326,10 +326,13 @@ impl<'a> Builder<'a> {
     }
 
     fn quick_unsat(&self, env: &Environment, cond: &Bv) -> Result<bool, String> {
-        self.charge_budget(100usize.saturating_mul(super::super::SOLVER_DECISION_COST))?;
         Ok(matches!(
-            env.solver
-                .check_all_with_budget(std::slice::from_ref(cond), 100),
+            super::super::solve_all_tiers(
+                &env.solver,
+                std::slice::from_ref(cond),
+                &[100],
+                self.budget
+            )?,
             Solution::Unsat
         ))
     }
@@ -503,7 +506,10 @@ impl<'a> Builder<'a> {
                 continue;
             }
             let mut case_val = match case.binding {
-                MacroBinding::Undef => Value::invalid(),
+                MacroBinding::Undef => {
+                    self.fallback = true;
+                    return Ok(Value::invalid());
+                }
                 MacroBinding::Defined(def) => {
                     self.eval_tokens(call_tokens, Some((name, Some(def))), ctx, env)?
                 }

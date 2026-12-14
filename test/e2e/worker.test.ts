@@ -479,11 +479,9 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
   });
 
   test('throws when the configurations exceed the work limit', async () => {
-    // Covering 1,200 mutually exclusive arms exceeds the fixed work budget.
-    const branches = Array.from({ length: 1200 }, (_, i) =>
-      i === 0 ? `#if X == 0\nint x0;\n` : `#elif X == ${i}\nint x${i};\n`
-    );
-    expect(await call('measure', language, `${branches.join('')}#endif\n`)).toEqual({
+    // 1,500 independent arms stay within the projection budget alone, so hitting the limit requires charging solver decisions.
+    const branches = Array.from({ length: 1500 }, (_, i) => `#if X${i} == 0\nint x${i};\n#endif\n`);
+    expect(await call('measure', language, branches.join(''))).toEqual({
       status: 400,
       body: {
         error:

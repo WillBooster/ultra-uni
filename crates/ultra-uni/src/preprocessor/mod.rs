@@ -177,12 +177,13 @@ const SOLVER_UNKNOWN_ERROR: &str =
 const SOLVER_DECISION_COST: usize = 64;
 const SOLVER_TIERS: [u64; 3] = [1_000, 10_000, 100_000];
 
-pub(super) fn solve_all_with_budget(
+pub(super) fn solve_all_tiers(
     solver: &smtlite::Solver,
     constraints: &[Bv],
+    tiers: &[u64],
     budget: &Cell<usize>,
 ) -> Result<Solution, String> {
-    for &tier in &SOLVER_TIERS {
+    for &tier in tiers {
         let cost = (tier as usize).saturating_mul(SOLVER_DECISION_COST);
         let remaining = budget.get().checked_sub(cost).ok_or(WORK_LIMIT_ERROR)?;
         budget.set(remaining);

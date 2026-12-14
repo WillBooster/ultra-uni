@@ -2,7 +2,7 @@ mod eval;
 mod state;
 
 use super::condition::Environment;
-use super::{Directives, solve_all_with_budget};
+use super::{Directives, SOLVER_TIERS, solve_all_tiers};
 use smtlite::{Bv, Model, Solution};
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -135,22 +135,11 @@ impl SymbolicComponent {
         budget: &Cell<usize>,
         fast_only: bool,
     ) -> Result<Solution, String> {
-        if !fast_only {
-            return solve_all_with_budget(&self.env.solver, constraints, budget);
-        }
-        let mut answer = Solution::Unknown;
-        for tier in [1_000u64, 10_000] {
-            let cost = (tier as usize).saturating_mul(super::SOLVER_DECISION_COST);
-            let remaining = budget
-                .get()
-                .checked_sub(cost)
-                .ok_or(super::WORK_LIMIT_ERROR)?;
-            budget.set(remaining);
-            answer = self.env.solver.check_all_with_budget(constraints, tier);
-            if !matches!(answer, Solution::Unknown) {
-                break;
-            }
-        }
-        Ok(answer)
+        let tiers: &[u64] = if fast_only {
+            &[1_000, 10_000]
+        } else {
+            &SOLVER_TIERS
+        };
+        solve_all_tiers(&self.env.solver, constraints, tiers, budget)
     }
 }
