@@ -331,9 +331,7 @@ impl ComplexityCounter<'_> {
     ) -> Vec<Nesting> {
         let mut levels = vec![Nesting::default(); tokens.len()];
         let mut waiting: HashMap<usize, Vec<usize>> = HashMap::new();
-        for (i, token) in tokens.iter().enumerate() {
-            waiting.entry(token.start).or_default().push(i);
-        }
+        (0..tokens.len()).for_each(|i| waiting.entry(tokens[i].start).or_default().push(i));
         // The node last visited at each depth, with the syntactic nesting it gives its children.
         let mut path: Vec<Node> = Vec::new();
         let mut nestings: Vec<Nesting> = Vec::new();
