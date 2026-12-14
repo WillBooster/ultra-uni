@@ -258,17 +258,24 @@ impl<'a> View<'a> {
         }
     }
 
-    /// The bodies of the outermost function definitions, in order.
+    /// The function bodies that no other function body encloses, in order. A function's lambdas
+    /// can lie outside its body, as in a member initializer list.
     fn function_bodies(&self, profile: &Profile) -> Vec<Range<usize>> {
         let mut bodies = Vec::new();
         walk(self.tree.root_node(), |node, _| {
-            let body = (metrics::is_function_definition(node, profile))
-                .then(|| metrics::function_body(node))
-                .flatten();
-            bodies.extend(body.map(|body| body.byte_range()));
-            body.is_none()
+            if metrics::is_function_definition(node, profile) {
+                bodies.extend(metrics::function_body(node).map(|body| body.byte_range()));
+            }
+            true
         });
-        bodies
+        bodies.sort_by_key(|body| (body.start, std::cmp::Reverse(body.end)));
+        let mut outermost: Vec<Range<usize>> = Vec::new();
+        for body in bodies {
+            if outermost.last().is_none_or(|last| last.end <= body.start) {
+                outermost.push(body);
+            }
+        }
+        outermost
     }
 }
 

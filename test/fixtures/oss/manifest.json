@@ -88,5 +88,11 @@
     "repository": "https://github.com/curl/curl",
     "commit": "83bedbd730d62b83744cc26fa0433d3f6e2e4cd6",
     "path": "tests/http/clients/upload-pausing.c"
+  },
+  {
+    "file": "realm-core-sync_client.hpp",
+    "repository": "https://github.com/realm/realm-core",
+    "commit": "f8752e180b7f288feadffafdef818068755efe0a",
+    "path": "src/realm/object-store/sync/impl/sync_client.hpp"
   }
 ]

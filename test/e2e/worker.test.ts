@@ -689,6 +689,25 @@ test('scores a group in a braceless if body the same whether its arm starts with
   expect(written).toEqual(withoutDefine);
 });
 
+test('scores a group in a lambda that a member initializer list holds', async () => {
+  // At lines 49-56, the #ifdef group is in the lambda that initializes `m_socket_provider`, outside the constructor's body.
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'realm-core-sync_client.hpp'),
+    'utf8'
+  );
+  const written = await complexities('cpp', source);
+  const withoutGroup = await complexities(
+    'cpp',
+    source
+      .replace('#ifdef __EMSCRIPTEN__\n            return std::make_shared<EmscriptenSocketProvider>();\n#else\n', '')
+      .replace('#endif\n        }())', '        }())')
+  );
+  expect(written).toEqual({
+    cyclomaticComplexity: withoutGroup.cyclomaticComplexity + 1,
+    cognitiveComplexity: withoutGroup.cognitiveComplexity + 3,
+  });
+});
+
 test('measures a header of compiler-detection arms that hold only directives', async () => {
   const source = readFileSync(
     path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'nlohmann-json-hedley.hpp'),
