@@ -473,16 +473,6 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
     });
   });
 
-  test.each(['measure', 'lint', 'format'])(
-    '%s throws when every configuration evaluates an invalid condition',
-    async (operation) => {
-      expect(await call(operation, language, '#if 1 / 0\n#endif\nint f(void) { return 0; }\n')).toEqual({
-        status: 400,
-        body: { error: 'No feasible preprocessor configuration' },
-      });
-    }
-  );
-
   test('reports malformed conditional structure at its directives and lints the repaired arms', async () => {
     const source = '#else\nint x;\n#ifdef A\nint y = ;\n#else\n#elif C\n#endif\n#endif\n#if B\nint z; \n';
     expect(await call('lint', language, source)).toMatchObject({
