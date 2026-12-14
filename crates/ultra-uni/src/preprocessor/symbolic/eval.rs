@@ -181,10 +181,11 @@ impl<'a> Builder<'a> {
 
     fn end_group(&mut self, index: usize) {
         let group = self.stack.pop().unwrap();
-        let ft = group.parent.and(&group.taken.not());
-        self.fall_through.insert(index, ft);
         if group.has_else {
             self.collapse_group_macros(&group);
+        } else {
+            let ft = group.parent.and(&group.taken.not());
+            self.fall_through.insert(index, ft);
         }
         self.active = group.parent;
     }
