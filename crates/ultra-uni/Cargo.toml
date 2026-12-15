@@ -16,7 +16,7 @@ smtlite = "=0.2.0"
 tree-sitter = { package = "willbooster-tree-sitter", version = "=34.1.0" }
 tree-sitter-c = { package = "willbooster-tree-sitter-c", version = "=65.0.0" }
 tree-sitter-c-sharp = { package = "willbooster-tree-sitter-c-sharp", version = "=43.0.0" }
-tree-sitter-cpp = { package = "willbooster-tree-sitter-cpp", version = "=55.0.0" }
+tree-sitter-cpp = { package = "willbooster-tree-sitter-cpp", version = "=56.0.0" }
 tree-sitter-css = { package = "willbooster-tree-sitter-css", version = "=27.0.0" }
 tree-sitter-dart = { package = "willbooster-tree-sitter-dart", version = "=26.2.1" }
 tree-sitter-embedded-template = { package = "willbooster-tree-sitter-embedded-template", version = "=15.2.1" }
