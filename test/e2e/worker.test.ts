@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, test } from 'vitest';
+import { z } from 'zod';
 
 const miniflare = new Miniflare({
   compatibilityDate: '2026-07-01',
@@ -689,6 +690,53 @@ test('scores a group in a lambda that a member initializer list holds', async ()
   expect(written).toEqual({
     cyclomaticComplexity: withoutGroup.cyclomaticComplexity + 1,
     cognitiveComplexity: withoutGroup.cognitiveComplexity + 3,
+  });
+});
+
+test('counts a C++ constructor written as a function-try-block and scores directives in its body', async () => {
+  // At lines 376-544, PinnedArena::PinnedArena is a constructor function-try-block whose body contains two #if/#ifdef groups.
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'strata-pinned.dp.cpp'),
+    'utf8'
+  );
+  const withoutTry = source
+    .replace('uint64_t shared_pack_hash) try\n', 'uint64_t shared_pack_hash)\n')
+    .replace(
+      'catch (sycl::exception const &exc) {\n  std::cerr << exc.what() << "Exception caught at file:" << __FILE__\n            << ", line:" << __LINE__ << std::endl;\n  std::exit(1);\n}\n',
+      ''
+    );
+  const withoutDirectives = source
+    .replace('#if defined(SYCL_EXT_ONEAPI_COPY_OPTIMIZE)\n', '')
+    .replace('    }\n#endif\n\n    // Register with CUDA', '    }\n\n    // Register with CUDA')
+    .replace('std::string limit_why;\n#ifdef _WIN32\n', 'std::string limit_why;\n')
+    .replace(
+      'limited = sliced_pin_limit(limit, limit_why);\n#endif\n',
+      'limited = sliced_pin_limit(limit, limit_why);\n'
+    );
+  const metricsResponse = z.object({
+    result: z.object({
+      functionCount: z.number(),
+      cyclomaticComplexity: z.number(),
+      cognitiveComplexity: z.number(),
+    }),
+  });
+  const { body: writtenBody } = await call('measure', 'cpp', source);
+  const { body: baselineBody } = await call('measure', 'cpp', withoutTry);
+  const { body: withoutDirectivesBody } = await call('measure', 'cpp', withoutDirectives);
+  const written = metricsResponse.parse(writtenBody).result;
+  const baseline = metricsResponse.parse(baselineBody).result;
+  const unguarded = metricsResponse.parse(withoutDirectivesBody).result;
+  expect(written).toEqual({
+    functionCount: baseline.functionCount,
+    cyclomaticComplexity: baseline.cyclomaticComplexity + 1,
+    cognitiveComplexity: baseline.cognitiveComplexity + 1,
+  });
+  expect({
+    cyclomaticComplexity: written.cyclomaticComplexity,
+    cognitiveComplexity: written.cognitiveComplexity,
+  }).toEqual({
+    cyclomaticComplexity: unguarded.cyclomaticComplexity + 2,
+    cognitiveComplexity: unguarded.cognitiveComplexity + 8,
   });
 });
 

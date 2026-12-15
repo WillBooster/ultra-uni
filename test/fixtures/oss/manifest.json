@@ -154,5 +154,11 @@
     "repository": "https://github.com/sqlite/sqlite",
     "commit": "ddce6cc07a7ef0e507f6832c4b9611af4f8ff224",
     "path": "src/sqliteInt.h"
+  },
+  {
+    "file": "strata-pinned.dp.cpp",
+    "repository": "https://github.com/Niko1221/Strata",
+    "commit": "53f58154dc32c889d34be7ccd2a0985fc4fa97c7",
+    "path": "engine/sycl/src/core/pinned.dp.cpp"
   }
 ]
