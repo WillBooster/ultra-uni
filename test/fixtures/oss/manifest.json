@@ -160,5 +160,17 @@
     "repository": "https://github.com/Niko1221/Strata",
     "commit": "53f58154dc32c889d34be7ccd2a0985fc4fa97c7",
     "path": "engine/sycl/src/core/pinned.dp.cpp"
+  },
+  {
+    "file": "codewars-katas-sudoku.rb",
+    "repository": "https://github.com/obaqueiro/codewars_katas",
+    "commit": "70b5f27c974840ff748d12e9c0b2fbde9b4bebcb",
+    "path": "sudoku.rb"
+  },
+  {
+    "file": "advent-of-code-2023-2.rb",
+    "repository": "https://github.com/Aesthetikx/advent_of_code",
+    "commit": "46ab73d1d62f070a35dadd8d6f3986446e8cc774",
+    "path": "2023/2/a.rb"
   }
 ]

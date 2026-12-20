@@ -27,7 +27,7 @@ tree-sitter-javascript = { package = "willbooster-tree-sitter-javascript", versi
 tree-sitter-kotlin = { package = "willbooster-tree-sitter-kotlin", version = "=28.2.0" }
 tree-sitter-php = { package = "willbooster-tree-sitter-php", version = "=28.0.2" }
 tree-sitter-python = { package = "willbooster-tree-sitter-python", version = "=29.0.2" }
-tree-sitter-ruby = { package = "willbooster-tree-sitter-ruby", version = "=32.0.2" }
+tree-sitter-ruby = { package = "willbooster-tree-sitter-ruby", version = "=33.0.0" }
 tree-sitter-rust = { package = "willbooster-tree-sitter-rust", version = "=29.0.3" }
 tree-sitter-typescript = { package = "willbooster-tree-sitter-typescript", version = "=47.2.0" }
 tree-sitter-zig = { package = "willbooster-tree-sitter-zig", version = "=23.0.2" }

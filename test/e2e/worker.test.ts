@@ -1653,3 +1653,12 @@ test.each([
     ],
   });
 });
+
+test.each(['codewars-katas-sudoku.rb', 'advent-of-code-2023-2.rb'])(
+  'formats Ruby ternaries and symbol arguments without syntax errors in %s',
+  async (file) => {
+    const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8');
+    const { status } = await call('format', 'ruby', source);
+    expect(status).toBe(200);
+  }
+);
