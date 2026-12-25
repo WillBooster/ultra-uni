@@ -5,7 +5,7 @@
 //   node scripts/compareFormat.mjs <directory> <reference> <output>
 //
 // Do not edit <directory> in between, or the edits count as differences. Our results are written to
-// <output>, which must not exist yet and must be outside <directory>.
+// <output>, which must not exist yet.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,6 +15,10 @@ const MAX_LISTED = 20;
 const [directory, reference, output] = process.argv.slice(2).map((argument) => path.resolve(argument));
 if (!directory || !reference || !output) {
   console.error('Usage: node scripts/compareFormat.mjs <directory> <reference> <output>');
+  process.exit(1);
+}
+if (`${output}${path.sep}`.startsWith(`${directory}${path.sep}`)) {
+  console.error('<output> must be outside <directory>, or our results would be compared too.');
   process.exit(1);
 }
 
