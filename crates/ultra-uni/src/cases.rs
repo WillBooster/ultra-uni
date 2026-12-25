@@ -115,11 +115,11 @@ fn first_tokens(pattern: Node) -> Vec<Node> {
         if tokens.len() > 2 || node.is_extra() {
             return false;
         }
+        // The parenthesis of a class pattern such as Python's `A()` follows a name.
+        let is_grouping = node.kind() == "(" && tokens.is_empty();
         if node.child_count() == 0
-            && !matches!(
-                node.kind(),
-                "(" | ")" | "&" | "&&" | "ref" | "mutable_specifier"
-            )
+            && !is_grouping
+            && !matches!(node.kind(), ")" | "&" | "&&" | "ref" | "mutable_specifier")
         {
             tokens.push(node);
         }

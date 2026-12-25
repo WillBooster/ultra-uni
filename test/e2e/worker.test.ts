@@ -1257,12 +1257,12 @@ test.each([
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
 });
 
-test('counts a Python one-element sequence case as a path', async () => {
-  const { body } = await call(
-    'measure',
-    'python',
-    'def f(x):\n    match x:\n        case 1:\n            pass\n        case _,:\n            pass\n'
-  );
+test.each([
+  { construct: 'one-element sequence', pattern: '_,' },
+  { construct: 'class', pattern: 'A()' },
+])('counts a Python $construct case as a path', async ({ pattern }) => {
+  const source = `def f(x):\n    match x:\n        case 1:\n            pass\n        case ${pattern}:\n            pass\n`;
+  const { body } = await call('measure', 'python', source);
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 4 } });
 });
 
