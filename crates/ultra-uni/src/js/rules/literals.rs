@@ -169,11 +169,18 @@ pub fn number(ctx: &mut Ctx, id: Id) {
 // code-gauge-allow functionCognitiveComplexity -- one scan skips the literals and comments that may hold such characters
 pub fn check_whitespace(ctx: &mut Ctx) {
     let ast = ctx.ast;
-    if !ast
-        .nodes
-        .iter()
-        .skip(1)
-        .any(|node| node.named && !matches!(node.kind, K::Empty | K::HashBang))
+    // `/// <reference types="vite/client" />` is all that some files are for.
+    let has_directive = ast.comments.iter().any(|comment| {
+        ast.src[comment.clone()]
+            .strip_prefix("///")
+            .is_some_and(|text| text.trim_start().starts_with('<'))
+    });
+    if !has_directive
+        && !ast
+            .nodes
+            .iter()
+            .skip(1)
+            .any(|node| node.named && !matches!(node.kind, K::Empty | K::HashBang))
     {
         ctx.report(
             "unicorn/no-empty-file",

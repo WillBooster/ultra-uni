@@ -1,5 +1,6 @@
 //! A parser for JavaScript regular expressions that reports the tokens the rules need.
 
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -67,7 +68,7 @@ pub fn parse(pattern: &str, flags: &str) -> Result<Regex, String> {
         tokens: Vec::new(),
         groups: names.len(),
         captures: 0,
-        reuses_names: names.len() <= MAX_REUSE_GROUPS && {
+        reuses_names: pattern.matches('(').count() <= MAX_REUSE_GROUPS && {
             let mut seen = std::collections::HashSet::new();
             !names.iter().flatten().all(|name| seen.insert(name))
         },
@@ -79,7 +80,7 @@ pub fn parse(pattern: &str, flags: &str) -> Result<Regex, String> {
     })
 }
 
-/// The check for reused group names takes quadratic time.
+/// The check for reused group names takes quadratic time and memory.
 const MAX_REUSE_GROUPS: usize = 200;
 
 /// The name, if any, of each capturing group in order.
@@ -228,7 +229,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Reads what follows `(` and returns the number of the group if it captures.
-    fn open_group(&mut self, names: &mut Names) -> Result<(Look, Option<usize>), String> {
+    fn open_group(&mut self, names: &mut Names<'a>) -> Result<(Look, Option<usize>), String> {
         for (prefix, look) in [
             ("?=", Look::Ahead { negative: false }),
             ("?!", Look::Ahead { negative: true }),
@@ -241,7 +242,7 @@ impl<'a> Parser<'a> {
         }
         if self.eat("?<") {
             let name = self.group_name()?;
-            if self.reuses_names && !names.current.insert(name.to_owned()) {
+            if self.reuses_names && !names.current.insert(name) {
                 return Err(format!("group name `{name}` is repeated"));
             }
         } else if self.eat("?") {
@@ -528,17 +529,16 @@ impl Look {
 
 /// The group names around one position. Alternatives of a group may reuse a name.
 #[derive(Default)]
-struct Names {
-    outer: std::collections::BTreeSet<String>,
-    current: std::collections::BTreeSet<String>,
-    earlier: std::collections::BTreeSet<String>,
+struct Names<'a> {
+    outer: BTreeSet<&'a str>,
+    current: BTreeSet<&'a str>,
+    earlier: BTreeSet<&'a str>,
 }
 
-impl Names {
+impl Names<'_> {
     /// The names inside a new group, which cannot define those of an enclosing alternative again.
     fn nested(&self) -> Self {
-        let outer: std::collections::BTreeSet<String> =
-            self.outer.union(&self.current).cloned().collect();
+        let outer: BTreeSet<_> = self.outer.union(&self.current).copied().collect();
         Self {
             current: outer.clone(),
             outer,

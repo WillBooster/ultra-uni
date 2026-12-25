@@ -154,6 +154,7 @@ fn object_call(ctx: &mut Ctx, id: Id, callee: Id) {
     }
 }
 
+// code-gauge-allow functionNcss -- each property of the options changes one of the two values that the check compares
 fn fetch_options(ctx: &mut Ctx, args: &[Id]) {
     let ast = ctx.ast;
     let Some(options) = args

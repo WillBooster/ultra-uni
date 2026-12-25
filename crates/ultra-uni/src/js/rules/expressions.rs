@@ -41,7 +41,7 @@ pub fn statement(ctx: &mut Ctx, id: Id) {
                                 .is_some_and(|value| ast.kind(value) == K::Str)
                     })
         });
-    if directive || is_assertion(ast, value) || is_type_check(ast, value) {
+    if directive || is_type_check(ast, value) {
         return;
     }
     let mut pending = vec![value];
@@ -73,7 +73,16 @@ pub fn statement(ctx: &mut Ctx, id: Id) {
                     | K::Await
                     | K::Yield
                     | K::Error => true,
-                    K::Unary => matches!(ast.operator(expression), "delete" | "void"),
+                    // The read may run a getter, or a comment on it declares the property.
+                    K::Member | K::Subscript => true,
+                    K::Unary => {
+                        // `!function () {}()` calls the function at once.
+                        let calls_function = ast
+                            .field(expression, F::Argument)
+                            .and_then(|call| ast.callee(call))
+                            .is_some_and(|callee| ast.kind(callee) == K::Function);
+                        calls_function || matches!(ast.operator(expression), "delete" | "void")
+                    }
                     _ => false,
                 }
             }
@@ -120,41 +129,9 @@ fn is_unfinished_assertion(ast: &Ast, value: Id) -> bool {
     connects && is_assertion(ast, value)
 }
 
-/// Whether reading the value acts: an assertion such as `expect(x).to.be.true`, or a layout
-/// property that makes the browser update the page, or a computed one that may reach a proxy.
+/// Whether the value is a chain such as `expect(x).to.be`.
 fn is_assertion(ast: &Ast, value: Id) -> bool {
     let mut value = ast.peel_types(value);
-    if matches!(
-        ast.property_name(value),
-        Some(
-            "clientHeight"
-                | "clientLeft"
-                | "clientTop"
-                | "clientWidth"
-                | "innerHeight"
-                | "innerWidth"
-                | "offsetHeight"
-                | "offsetLeft"
-                | "offsetTop"
-                | "offsetWidth"
-                | "scrollHeight"
-                | "scrollLeft"
-                | "scrollTop"
-                | "scrollWidth"
-        )
-    ) {
-        return true;
-    }
-    // `for (const key in proxy) proxy[key]` tracks dependencies.
-    if ast.kind(value) == K::Subscript {
-        return ast.property_name(value).is_none()
-            && ast
-                .field(value, F::Index)
-                .is_some_and(|index| ast.kind(index) != K::Number);
-    }
-    if ast.kind(value) != K::Member {
-        return false;
-    }
     loop {
         if ast.property_name(value) == Some("should") {
             return true;
@@ -398,7 +375,7 @@ pub fn optional_chain(ctx: &mut Ctx, id: Id) {
                 );
             }
             K::Await => pending.extend(ast.first(expression)),
-            K::Member | K::Subscript | K::Call if is_optional(ast, expression) => {
+            K::Member | K::Subscript | K::Call if is_optional(ctx, expression) => {
                 ctx.report(
                     "no-unsafe-optional-chaining",
                     expression,
@@ -411,21 +388,23 @@ pub fn optional_chain(ctx: &mut Ctx, id: Id) {
 }
 
 /// Whether an optional link may end the evaluation of the chain.
-pub fn is_optional(ast: &Ast, chain: Id) -> bool {
+pub fn is_optional(ctx: &Ctx, chain: Id) -> bool {
+    let ast = ctx.ast;
     let mut id = chain;
     loop {
-        if ast.field(id, F::OptionalChain).is_some() {
-            return true;
-        }
         let inner = match ast.kind(id) {
             K::Member | K::Subscript => ast.field(id, F::Object),
             K::Call => ast.field(id, F::Function),
             K::NonNull => ast.first(id),
             _ => None,
         };
-        match inner {
-            Some(inner) => id = inner,
-            None => return false,
+        let Some(inner) = inner else {
+            return false;
+        };
+        // The link of `(items || [])?.length` never ends the chain.
+        if ast.field(id, F::OptionalChain).is_some() && ctx.nullishness(inner) != Some(false) {
+            return true;
         }
+        id = inner;
     }
 }

@@ -82,7 +82,7 @@ struct Ctx<'a, 'b> {
     /// The quotation mark of the strings in the file.
     quote: char,
     findings: Vec<Finding>,
-    /// The size of the fixes in `findings`.
+    /// The size of the fixes in `findings`, at most the limit.
     fix_bytes: usize,
 }
 
@@ -113,17 +113,18 @@ impl<'a> Ctx<'a, '_> {
         fix: Option<Fix>,
     ) {
         debug_assert!(RULES.contains(&rule), "{rule} is not registered");
-        let size = fix
-            .iter()
-            .flat_map(|fix| &fix.edits)
-            .map(|(_, text)| text.len());
-        self.fix_bytes += size.sum::<usize>();
-        let fits = self.fix_bytes <= MAX_FIX_RATIO * self.ast.src.len().max(1000);
+        let limit = MAX_FIX_RATIO.saturating_mul(self.ast.src.len().max(1000));
+        let fix = fix.filter(|fix| {
+            let size: usize = fix.edits.iter().map(|(_, text)| text.len()).sum();
+            let fits = size <= limit - self.fix_bytes;
+            self.fix_bytes += if fits { size } else { 0 };
+            fits
+        });
         self.findings.push(Finding {
             rule,
             range,
             message: message.into(),
-            fix: fix.filter(|_| fits),
+            fix,
         });
     }
 

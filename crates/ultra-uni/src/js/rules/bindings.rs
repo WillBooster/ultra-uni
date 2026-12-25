@@ -102,6 +102,15 @@ pub fn check(ctx: &mut Ctx) {
 }
 
 fn write(ctx: &mut Ctx, symbol: &Symbol, id: Id) {
+    // `declare class X` beside `function X` only describes the function.
+    if symbol.decls.len() > 1
+        && symbol
+            .decls
+            .iter()
+            .any(|decl| ctx.ast.nodes[decl.node].ambient)
+    {
+        return;
+    }
     let name = symbol.name;
     let (rule, message) = if symbol.flags & flag::CONST != 0 {
         (
@@ -188,7 +197,7 @@ fn unassigned(ctx: &mut Ctx, symbol: &Symbol) {
             // Solid assigns the element to the variable in `ref={x}`.
             Access::Read if is_jsx_ref(ast, reference.id) => return,
             Access::Read => read = true,
-            Access::Type => {}
+            Access::Type | Access::Namespace => {}
         }
         // `x!` and other assertions as an assignment target are writes as well.
         let outer = ast.unpeel(reference.id);
@@ -275,11 +284,13 @@ fn this_alias(ctx: &mut Ctx, symbol: &Symbol) {
     let [decl] = symbol.decls.as_slice() else {
         return;
     };
+    // `const self = this as Writable<this>` gives `this` another type.
     let aliases_this = ast.kind(decl.node) == K::Declarator
         && ast.field(decl.node, F::Name) == Some(decl.name)
+        && ast.field(decl.node, F::Type).is_none()
         && ast
             .field(decl.node, F::Value)
-            .is_some_and(|value| ast.kind(ast.peel_types(value)) == K::This);
+            .is_some_and(|value| ast.kind(ast.peel(value)) == K::This);
     // The function whose `this` applies; arrow functions have none of their own.
     let owner = |id: Id| {
         ast.ancestors(id).find(|&outer| {

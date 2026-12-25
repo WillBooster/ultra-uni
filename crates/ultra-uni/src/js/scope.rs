@@ -35,6 +35,7 @@ pub mod flag {
         match access {
             super::Access::Type => flags & TYPES != 0,
             super::Access::Any => true,
+            super::Access::Namespace => flags & (IMPORT | NAMESPACE | ENUM) != 0,
             _ => flags & !TYPE_ONLY != 0,
         }
     }
@@ -48,6 +49,8 @@ pub enum Access {
     Type,
     /// An exported name, which may be a value or a type.
     Any,
+    /// The first name of a qualified type, as in `a.B`.
+    Namespace,
 }
 
 pub struct Decl {
@@ -271,7 +274,7 @@ impl<'a> Builder<'a, '_> {
                     None => match ast.parent_kind(id) {
                         K::JsxNamespaceName | K::MetaProperty => return,
                         K::IndexSig if ast.field_of(id) == F::Name => return,
-                        K::NestedTypeId | K::NestedId => Access::Any,
+                        K::NestedTypeId | K::NestedId => Access::Namespace,
                         _ => Access::Read,
                     },
                 };

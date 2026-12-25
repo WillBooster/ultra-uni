@@ -51,7 +51,7 @@ fn non_null(ctx: &mut Ctx, id: Id) {
         );
     } else if !continues_chain(ast, id, value)
         && ast.is(ast.peel(value), &[K::Member, K::Subscript, K::Call])
-        && is_optional(ast, ast.peel(value))
+        && is_optional(ctx, ast.peel(value))
     {
         let fix = ctx.replace(false, mark, "");
         ctx.report_fix(
@@ -173,6 +173,7 @@ fn empty_export(ctx: &mut Ctx, id: Id) {
     }
 }
 
+// code-gauge-allow functionNcss -- the table of wrappers and its one exception belong together
 fn wrapper_type(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let name = ast.text(id);
@@ -182,7 +183,7 @@ fn wrapper_type(ctx: &mut Ctx, id: Id) {
         "Number" => "number",
         "String" => "string",
         "Symbol" => "symbol",
-        "Object" => "",
+        "Object" => "object",
         _ => return,
     };
     // A class can implement and an interface can extend only the object type.
@@ -194,23 +195,21 @@ fn wrapper_type(ctx: &mut Ctx, id: Id) {
     if is_supertype || !ctx.scopes.is_unresolved(id) {
         return;
     }
-    if name == "Object" {
-        ctx.report(
-            "typescript/no-wrapper-object-types",
-            id,
-            "`Object` also accepts primitive values such as strings; use `object` to exclude them, or `unknown` for any value",
-        );
-        return;
-    }
-    let fix = ctx.replace(true, ast.range(id), primitive);
-    ctx.report_fix(
-        "typescript/no-wrapper-object-types",
-        id,
-        format!(
-            "`{name}` is the type of the wrapper object, not of the primitive; use `{primitive}`"
-        ),
-        fix,
-    );
+    let (message, fix) = if name == "Object" {
+        (
+            "`Object` also accepts primitive values such as strings; use `object` to exclude them, or `unknown` for any value"
+                .to_owned(),
+            None,
+        )
+    } else {
+        (
+            format!(
+                "`{name}` is the type of the wrapper object, not of the primitive; use `{primitive}`"
+            ),
+            ctx.replace(true, ast.range(id), primitive),
+        )
+    };
+    ctx.report_fix("typescript/no-wrapper-object-types", id, message, fix);
 }
 
 fn literal_assertion(ctx: &mut Ctx, id: Id) {
