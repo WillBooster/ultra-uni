@@ -1,31 +1,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { Miniflare } from 'miniflare';
-import { afterAll, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 
-const miniflare = new Miniflare({
-  compatibilityDate: '2026-07-01',
-  modules: true,
-  modulesRules: [
-    { type: 'ESModule', include: ['**/*.js'] },
-    { type: 'CompiledWasm', include: ['**/*.wasm'] },
-  ],
-  scriptPath: path.resolve(import.meta.dirname, '..', 'fixtures', 'worker.js'),
-});
-
-afterAll(async () => {
-  await miniflare.dispose();
-});
-
-async function call(operation: string, language: string, source: string): Promise<{ status: number; body: unknown }> {
-  const response = await miniflare.dispatchFetch('http://localhost', {
-    body: JSON.stringify({ language, operation, source }),
-    method: 'POST',
-  });
-  return { status: response.status, body: await response.json() };
-}
+import { call, supportedLanguages } from '../helpers/worker';
 
 async function complexities(
   language: string,
@@ -216,9 +195,8 @@ fn f(x: i32) i32 {
 `,
 };
 
-test('lists every Exercode language plus tsx', async () => {
-  const response = await miniflare.dispatchFetch('http://localhost');
-  expect(await response.json()).toEqual({
+test('lists every Exercode language plus tsx and the JSON family', async () => {
+  expect(await supportedLanguages()).toEqual({
     languages: [
       'c',
       'cpp',
@@ -229,6 +207,9 @@ test('lists every Exercode language plus tsx', async () => {
       'html',
       'java',
       'javascript',
+      'json',
+      'json5',
+      'jsonc',
       'jsp',
       'kotlin',
       'php',

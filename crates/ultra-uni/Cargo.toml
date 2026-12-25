@@ -31,4 +31,5 @@ tree-sitter-ruby = { package = "willbooster-tree-sitter-ruby", version = "=33.0.
 tree-sitter-rust = { package = "willbooster-tree-sitter-rust", version = "=29.0.3" }
 tree-sitter-typescript = { package = "willbooster-tree-sitter-typescript", version = "=47.2.0" }
 tree-sitter-zig = { package = "willbooster-tree-sitter-zig", version = "=23.0.2" }
+unicode-width = "=0.2.2"
 wasm-bindgen = "=0.2.129"

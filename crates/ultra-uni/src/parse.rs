@@ -1,0 +1,52 @@
+use std::cell::RefCell;
+
+use tree_sitter::{Parser, Tree};
+
+use crate::language::{self, LanguageSpec};
+use crate::syntax::SyntaxTree;
+
+thread_local! {
+    static PARSER: RefCell<Parser> = RefCell::new(Parser::new());
+}
+
+/// The tree is `None` for a language without a grammar.
+pub fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>), String> {
+    let spec =
+        language::resolve(language).ok_or_else(|| format!("Unsupported language: {language}"))?;
+    let Some(grammar) = &spec.grammar else {
+        return Ok((spec, None));
+    };
+    let tree = PARSER.with_borrow_mut(|parser| -> Result<Tree, String> {
+        if parser.language().as_deref() != Some(grammar) {
+            parser
+                .set_language(grammar)
+                .map_err(|error| error.to_string())?;
+        }
+        parser
+            .parse(source)
+            .ok_or_else(|| "Parsing was cancelled".to_owned())
+    })?;
+    Ok((spec, Some(tree)))
+}
+
+/// The tree of a language that has a hand-written parser instead of a grammar.
+pub fn by_hand<'s>(language: &str, source: &'s str) -> Option<SyntaxTree<'s>> {
+    let parser = language::resolve(language)?.parser?;
+    Some(parser(source))
+}
+
+/// Runs `run` on the tree of `source`, whichever parser the language has.
+pub fn with_syntax<R>(
+    language: &str,
+    source: &str,
+    run: impl FnOnce(Option<&SyntaxTree>) -> R,
+) -> Result<R, String> {
+    if let Some(tree) = by_hand(language, source) {
+        return Ok(run(Some(&tree)));
+    }
+    let (_, tree) = parse(language, source)?;
+    let tree = tree
+        .as_ref()
+        .map(|tree| SyntaxTree::from_tree_sitter(source, tree));
+    Ok(run(tree.as_ref()))
+}

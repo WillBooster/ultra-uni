@@ -1,19 +1,23 @@
 mod conditional;
 mod csharp;
+mod detect;
 mod format;
+pub mod formatter;
 mod language;
 mod layout;
 mod lint;
 mod metrics;
+mod parse;
 mod preprocessor;
 mod rules;
+pub mod syntax;
 mod tree;
 mod whitespace;
 
-use std::{cell::RefCell, ops::Range};
+use std::ops::Range;
 
 use serde::Serialize;
-use tree_sitter::{Parser, SourceView, Tree};
+use tree_sitter::{SourceView, Tree};
 use wasm_bindgen::prelude::*;
 
 use crate::language::{LANGUAGE_IDS, LanguageSpec};
@@ -22,12 +26,12 @@ use crate::preprocessor::Recovery;
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &str = r#"
 export type Language =
-  | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'haskell' | 'html' | 'java' | 'javascript' | 'jsp'
-  | 'kotlin' | 'php' | 'python' | 'ruby' | 'rust' | 'text' | 'tsx' | 'typescript' | 'zig';
+  | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
+  | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'php' | 'python' | 'ruby' | 'rust' | 'text' | 'tsx' | 'typescript' | 'zig';
 
 export interface Metrics {
   lines: { total: number; code: number; comment: number; blank: number };
-  /** The complexity metrics are omitted for languages without functions or control flow (CSS, HTML, JSP, and text). */
+  /** The complexity metrics are omitted for languages without functions or control flow (CSS, HTML, JSON, JSP, and text). */
   functionCount?: number;
   cyclomaticComplexity?: number;
   cognitiveComplexity?: number;
@@ -54,6 +58,13 @@ pub fn supported_languages() -> Vec<String> {
     LANGUAGE_IDS.iter().map(|&id| id.to_owned()).collect()
 }
 
+/// The language of the file at `path`, judged by the path alone. Include its directories, because
+/// some of them decide too.
+#[wasm_bindgen(js_name = detectLanguage, unchecked_return_type = "Language | undefined")]
+pub fn detect_language(path: &str) -> Option<String> {
+    detect::detect(path).map(str::to_owned)
+}
+
 /// Parses `source` and returns its syntax tree as an S-expression.
 #[wasm_bindgen(js_name = syntaxTree)]
 pub fn syntax_tree(
@@ -61,6 +72,9 @@ pub fn syntax_tree(
     #[wasm_bindgen(unchecked_param_type = "Language | (string & {})")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
+    if let Some(tree) = parse::by_hand(language, source) {
+        return Ok(tree.to_sexp());
+    }
     let (_, tree) = parse(language, source)?;
     let tree = tree.ok_or_else(|| JsError::new(&format!("{language} has no syntax tree")))?;
     Ok(tree.root_node().to_sexp())
@@ -71,6 +85,10 @@ pub fn measure(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<JsValue, JsError> {
+    if let Some(tree) = parse::by_hand(language, source) {
+        let lines = metrics::measure_syntax_lines(&tree);
+        return to_js(&metrics::Metrics::new(lines, None));
+    }
     let (spec, tree) = parse(language, source)?;
     // Line counts cover the whole written file, including directives and every arm.
     let lines = metrics::measure_lines(source, tree.as_ref());
@@ -94,6 +112,13 @@ pub fn lint(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<JsValue, JsError> {
+    if let Some(tree) = parse::by_hand(language, source) {
+        let errors = tree.errors.into_iter();
+        let mut diagnostics =
+            lint::syntax_errors(source, errors.map(|error| (error.range, error.message)));
+        diagnostics.extend(lint::lint(language, source, source, &[], None));
+        return to_js(&lint::sorted(diagnostics));
+    }
     let (_, written) = parse(language, source)?;
     let Some(directives) = directives(language, source, written.as_ref(), Recovery::Repair)? else {
         let (code, tree) = parse_code(language, source, written)?;
@@ -123,7 +148,9 @@ pub fn lint(
     to_js(&lint::sorted(diagnostics))
 }
 
-/// Throws on syntax errors. Syntax-aware layout edits must preserve the parse tree.
+/// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
+/// and `jsonc`, even where `lint` reports them. Syntax-aware layout edits must preserve the parse
+/// tree.
 /// HTML whitespace cleanup may add a trailing text node for the final newline.
 #[wasm_bindgen]
 pub fn format(
@@ -137,6 +164,11 @@ pub fn format(
     let (code, tree) = parse_code(language, source, written)?;
     // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
+    match formatter::format(language, original, tree.as_ref()) {
+        Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
+        Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
+        Some(Err(_)) | None => {}
+    }
     let reparse = |text: &str| -> Result<Option<Reparsed>, JsError> {
         Ok(parse(language, text)?.1.map(|tree| (tree, Vec::new())))
     };
@@ -148,6 +180,7 @@ pub fn format(
     ))
 }
 
+const SYNTAX_ERROR: &str = "Cannot format code with syntax errors";
 const PARSE_FAILED: &str = "Could not parse a preprocessor configuration";
 
 fn js_error(message: String) -> JsError {
@@ -269,7 +302,7 @@ fn format_code(
     reparse: impl Fn(&str) -> Result<Option<Reparsed>, JsError>,
 ) -> Result<String, JsError> {
     if tree.as_ref().is_some_and(lint::has_syntax_errors) {
-        return Err(JsError::new("Cannot format code with syntax errors"));
+        return Err(JsError::new(SYNTAX_ERROR));
     }
     let formatted = format::format(language, source, tree.as_ref(), hidden);
     let Some(mut cleaned) = tree else {
@@ -324,25 +357,8 @@ fn parse_code<'a>(
     Ok((source, tree))
 }
 
-thread_local! {
-    static PARSER: RefCell<Parser> = RefCell::new(Parser::new());
-}
-
 fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>), JsError> {
-    let spec = language::resolve(language)
-        .ok_or_else(|| JsError::new(&format!("Unsupported language: {language}")))?;
-    let Some(grammar) = &spec.grammar else {
-        return Ok((spec, None));
-    };
-    let tree = PARSER.with_borrow_mut(|parser| -> Result<Tree, JsError> {
-        if parser.language().as_deref() != Some(grammar) {
-            parser.set_language(grammar)?;
-        }
-        parser
-            .parse(source)
-            .ok_or_else(|| JsError::new("Parsing was cancelled"))
-    })?;
-    Ok((spec, Some(tree)))
+    parse::parse(language, source).map_err(js_error)
 }
 
 // Binds `JSON` directly instead of via js-sys to keep the dependency tree small.
