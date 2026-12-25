@@ -961,16 +961,14 @@ test('gives no path to declarations around functions, and one to code that runs 
     cyclomaticComplexity: 3,
     cognitiveComplexity: 1,
   });
-  expect(
-    await complexities('php', '<?php\nnamespace A { class B { } }\nnamespace { f(); g(); }\nnamespace C { h(); }\n')
-  ).toEqual({
-    cyclomaticComplexity: 1,
-    cognitiveComplexity: 0,
-  });
-  expect(await complexities('php', '<?php\nnamespace A { class B { } }\n')).toEqual({
-    cyclomaticComplexity: 0,
-    cognitiveComplexity: 0,
-  });
+});
+
+test.each([
+  { construct: 'declarations alone', source: '<?php\nnamespace A { class B { } }\n', cyclomaticComplexity: 0 },
+  { construct: 'code in the unnamed one', source: '<?php\nnamespace { f(); g(); }\n', cyclomaticComplexity: 1 },
+  { construct: 'code in two', source: '<?php\nnamespace A { f(); }\nnamespace B { g(); }\n', cyclomaticComplexity: 1 },
+])('scores braced PHP namespaces with $construct', async ({ source, cyclomaticComplexity }) => {
+  expect(await complexities('php', source)).toEqual({ cyclomaticComplexity, cognitiveComplexity: 0 });
 });
 
 test.each([
