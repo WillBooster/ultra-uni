@@ -148,8 +148,9 @@ pub fn lint(
     to_js(&lint::sorted(diagnostics))
 }
 
-/// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json` and `jsonc`,
-/// even where `lint` reports them. Syntax-aware layout edits must preserve the parse tree.
+/// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
+/// and `jsonc`, even where `lint` reports them. Syntax-aware layout edits must preserve the parse
+/// tree.
 /// HTML whitespace cleanup may add a trailing text node for the final newline.
 #[wasm_bindgen]
 pub fn format(

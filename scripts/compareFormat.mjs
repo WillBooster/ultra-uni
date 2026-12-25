@@ -43,7 +43,7 @@ for (const entry of ['', ...fs.readdirSync(theirsDir, { recursive: true })]) {
 
 const problems = execFileSync(
   'cargo',
-  ['run', '--release', '--quiet', '--example', 'format_directory', '--', path.resolve(corpus), oursDir],
+  ['run', '--release', '--quiet', '--example', 'format_directory', '--', theirsDir, oursDir],
   {
     cwd: path.resolve(import.meta.dirname, '..'),
     encoding: 'utf8',
