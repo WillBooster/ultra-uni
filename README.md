@@ -114,7 +114,7 @@ function add(a, b) {
 
 #### JSON, JSON with comments, and JSON5
 
-The layout aims for lines of at most 100 columns; a long string, for example, still takes more. The result does not depend on the layout of the input, except for blank lines, of which one stays, and the lines that comments are on.
+The layout aims for lines of at most 100 columns; a long string, for example, still takes more. The result does not depend on the layout of the input, except for blank lines, of which one stays between entries on different lines, and the lines that comments are on.
 
 - An object that is a member's value or the whole file has one member per line. Such objects grow, and each edit then changes only its own line.
 - An object in an array stays on one line if it fits, like a row of a table.
