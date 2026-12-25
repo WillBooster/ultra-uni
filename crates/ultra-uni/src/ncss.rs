@@ -15,7 +15,7 @@ pub fn count(current: &Step, cursor: &TreeCursor, path: &[Step], profile: &Profi
     if !node.is_named() || node.is_extra() || is_for_header(cursor, path) {
         return 0;
     }
-    let counts = (profile.statements.contains(&kind) && declares(node, kind, profile))
+    let counts = (profile.statements.contains(&kind) && declares(node, kind, path, profile))
         || is_statement_by_position(current, cursor, path, profile)
         || is_statement_by_context(current, cursor, path);
     u32::from(counts)
@@ -24,11 +24,22 @@ pub fn count(current: &Step, cursor: &TreeCursor, path: &[Step], profile: &Profi
 }
 
 /// Whether a node of a statement kind declares or does something of its own.
-fn declares(node: Node, kind: &str, profile: &Profile) -> bool {
+fn declares(node: Node, kind: &str, path: &[Step], profile: &Profile) -> bool {
     match kind {
-        // A reference to a type, as in `struct S s;`.
+        // `struct S { int x; }` and the forward declaration `struct S;`, but not the reference to
+        // a type in `struct S s;`.
         "struct_specifier" | "enum_specifier" | "union_specifier" | "class_specifier" => {
             node.child_by_field_name("body").is_some()
+                || path.last().is_some_and(|parent| {
+                    parent.kind.starts_with("preproc_")
+                        || matches!(
+                            parent.kind,
+                            "translation_unit"
+                                | "compound_statement"
+                                | "declaration_list"
+                                | "linkage_specification"
+                        )
+                })
         }
         // `try (r)` closes a variable declared before.
         "resource" => node.child_by_field_name("name").is_some(),

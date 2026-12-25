@@ -6,11 +6,12 @@ use std::ops::Range;
 
 use tree_sitter::{Node, SourceView, Tree};
 
+use crate::format::merge;
 use crate::functions::{function_body, is_function};
 use crate::language::Profile;
 use crate::merge::{Complexity, Merged};
 use crate::metrics::{self, Increment, Nesting, Origin, Score};
-use crate::preprocessor::{Conditional, Coverage, Directives, Selection, Space};
+use crate::preprocessor::{ArmDirective, Conditional, Coverage, Directives, Selection, Space};
 use crate::tree::walk;
 
 /// One configuration of the file, parsed. Each view is dropped before the next is parsed, so a
@@ -100,11 +101,28 @@ pub fn complexity(
                 .for_each(|arm| merged.record(arm.increment(nesting)));
         }
     }
-    // The views hide `#include` and `#define` lines, which are statements of the file as written.
+    let dead = dead_arms(directives, &searched, &selections);
+    record_directive_lines(&mut merged, written, &dead, profile);
+    Ok(merged.complexity(source))
+}
+
+/// Counts the `#include` and `#define` lines outside `dead` arms, which are statements of the file
+/// as written although every view hides them.
+fn record_directive_lines(
+    merged: &mut Merged,
+    written: Node,
+    dead: &[Range<usize>],
+    profile: &Profile,
+) {
     let mut hidden = Vec::new();
     walk(written, |node, _| {
+        let start = node.start_byte();
+        let next = dead.partition_point(|arm| arm.end <= start);
+        if dead.get(next).is_some_and(|arm| arm.start <= start) {
+            return node.end_byte() > dead[next].end;
+        }
         if node.kind().starts_with("preproc_") && profile.statements.contains(&node.kind()) {
-            hidden.push((node.start_byte(), node.kind_id()));
+            hidden.push((start, node.kind_id()));
         }
         true
     });
@@ -126,7 +144,26 @@ pub fn complexity(
             },
         });
     }
-    Ok(merged.complexity(source))
+}
+
+/// The code of the arms that no configuration activates, in document order and disjoint. Whether
+/// an arm without code of its own can be active is not searched, unless its condition says so.
+fn dead_arms(
+    directives: &Directives,
+    searched: &[bool],
+    selections: &[Selection],
+) -> Vec<Range<usize>> {
+    let is_dead = |arm: &ArmDirective| {
+        arm.condition.as_deref().map(str::trim) == Some("0")
+            || searched[arm.header] && !selections.iter().any(|s| s.active(arm.header))
+    };
+    let groups = directives.conditionals();
+    let arms = groups.iter().flat_map(|group| &group.arms);
+    merge(
+        arms.filter(|arm| is_dead(arm))
+            .map(|arm| arm.code.clone())
+            .collect(),
+    )
 }
 
 impl<'a> View<'a> {

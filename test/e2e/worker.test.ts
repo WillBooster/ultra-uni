@@ -990,6 +990,27 @@ test.each([
   });
 });
 
+test.each([
+  { language: 'dart', name: 'Point.origin', count: 1, source: 'class Point { Point.origin(int z) { print(z); } }\n' },
+  { language: 'typescript', name: 'f', count: 1, source: 'function f(this: Window, x: number) {}\n' },
+  {
+    language: 'c',
+    name: 'signal',
+    count: 2,
+    source: 'void (*signal(int number, void (*handler)(int)))(int) { return handler; }\n',
+  },
+])('reads the name and parameters of a $language signature', async ({ language, name, count, source }) => {
+  const { body } = await call('measure', language, source);
+  expect(body).toMatchObject({ result: { functions: [{ name, parameterCount: count }] } });
+});
+
+test('counts declarations and directives that take effect as statements', async () => {
+  // The forward declaration, the variable, and the two live directives.
+  const source =
+    'struct s;\nstruct s *p;\n#include <a.h>\n#if 0\n#define A 1\nint x;\n#endif\n#if 0\n#define B 1\n#endif\n#ifdef C\n#define D 1\n#endif\n';
+  expect(await call('measure', 'c', source)).toMatchObject({ body: { result: { ncss: 4 } } });
+});
+
 test('measures the functions and conditions inside JSX in a JavaScript file', async () => {
   const source = `const List = ({ items, open }) => (
   <ul>

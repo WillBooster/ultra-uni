@@ -1,5 +1,7 @@
 //! Which nodes are functions, and their bodies, names, and parameters.
 
+use std::ops::Range;
+
 use tree_sitter::Node;
 
 use crate::language::Profile;
@@ -47,7 +49,7 @@ pub fn function_body(node: Node) -> Option<Node> {
 /// Where the function's name is written, or where an anonymous function starts. A type or modifier
 /// written before a conditional group can start functions with different names.
 pub fn name_start(function: Node) -> usize {
-    declared_name(function).unwrap_or(function).start_byte()
+    declared_name(function).map_or(function.start_byte(), |name| name.start)
 }
 
 /// The name a function declares, or else the name of the variable, field, or key whose `value` in
@@ -62,20 +64,24 @@ pub fn name(function: Node, value: Node, parent: Option<Node>, source: &str) -> 
         ["name", "key", "left", "pattern", "declarator"]
             .iter()
             .find_map(|field| parent.child_by_field_name(field))
+            .map(|name| name.byte_range())
     })?;
-    let text = source[name.byte_range()].trim();
+    let text = source[name].trim();
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-fn declared_name(function: Node) -> Option<Node> {
+fn declared_name(function: Node) -> Option<Range<usize>> {
     let mut node = function;
     loop {
-        if let Some(name) = node.child_by_field_name("name") {
-            return Some(name);
+        // Dart's `Point.origin()` has two names.
+        let mut cursor = node.walk();
+        let mut names = node.children_by_field_name("name", &mut cursor);
+        if let Some(first) = names.next() {
+            return Some(first.start_byte()..names.last().unwrap_or(first).end_byte());
         }
         node = match node.kind() {
             "identifier" | "field_identifier" | "destructor_name" | "operator_name"
-            | "operator_cast" => return Some(node),
+            | "operator_cast" => return Some(node.byte_range()),
             _ => declarator(node)?,
         };
     }
@@ -109,26 +115,25 @@ pub fn parameter_count(function: Node, source: &str) -> u32 {
 }
 
 fn parameter_list(function: Node) -> Option<Node> {
-    let mut node = function;
-    loop {
-        if let Some(list) = node
-            .child_by_field_name("parameters")
-            .or_else(|| node.child_by_field_name("patterns"))
-        {
-            return Some(list);
-        }
-        let mut cursor = node.walk();
-        let list = node.named_children(&mut cursor).find(|child| {
-            matches!(
-                child.kind(),
-                "function_value_parameters" | "lambda_parameters" | "parameter"
-            )
-        });
-        if list.is_some() {
-            return list;
-        }
-        node = declarator(node)?;
-    }
+    // The outer lists of C's `void (*signal(int number, void (*handler)(int)))(int)` belong to the
+    // function pointers it returns.
+    std::iter::successors(Some(function), |&node| declarator(node))
+        .filter_map(own_parameter_list)
+        .last()
+}
+
+fn own_parameter_list(node: Node) -> Option<Node> {
+    let mut cursor = node.walk();
+    node.child_by_field_name("parameters")
+        .or_else(|| node.child_by_field_name("patterns"))
+        .or_else(|| {
+            node.named_children(&mut cursor).find(|child| {
+                matches!(
+                    child.kind(),
+                    "function_value_parameters" | "lambda_parameters" | "parameter"
+                )
+            })
+        })
 }
 
 // code-gauge-allow functionNcss -- one arm per way a grammar writes a parameter.
@@ -158,6 +163,11 @@ fn count_parameters(list: Node, source: &str) -> u32 {
                 | "parameter_modifiers",
                 _,
             ) => 0,
+            // TypeScript's `this: T` types the receiver.
+            ("required_parameter", _) => {
+                let pattern = node.child_by_field_name("pattern");
+                u32::from(pattern.is_none_or(|pattern| pattern.kind() != "this"))
+            }
             // Kotlin default values are siblings of their parameter.
             (kind, _) if list.kind() == "function_value_parameters" => {
                 u32::from(kind == "parameter")
