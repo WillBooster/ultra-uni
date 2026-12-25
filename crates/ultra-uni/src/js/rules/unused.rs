@@ -265,10 +265,11 @@ fn is_exempt_parameter(ast: &Ast, parameter: Id, name: Id, last_used: &HashMap<I
     if ast.kind(list) != K::Params {
         return false;
     }
-    // The overridden method decides the parameters.
+    // The overridden method or the interface decides the parameters.
     if ast
         .children(function)
         .any(|part| ast.kind(part) == K::OverrideModifier)
+        || may_implement_interface(ast, function)
     {
         return true;
     }
@@ -284,6 +285,28 @@ fn is_exempt_parameter(ast: &Ast, parameter: Id, name: Id, last_used: &HashMap<I
         || error_handler
         || omits_property(ast, name)
         || last_used.get(&list).is_some_and(|&last| parameter < last)
+}
+
+fn may_implement_interface(ast: &Ast, function: Id) -> bool {
+    let is_public_method = ast.kind(function) == K::Method
+        && ast.token(function, "static").is_none()
+        && ast
+            .field(function, F::Name)
+            .is_some_and(|name| ast.kind(name) != K::PrivateId && ast.text(name) != "constructor")
+        && !ast
+            .children(function)
+            .any(|part| ast.kind(part) == K::AccessModifier && ast.text(part) != "public");
+    let class = ast
+        .parent(function)
+        .filter(|&body| ast.kind(body) == K::ClassBody)
+        .and_then(|body| ast.parent(body));
+    is_public_method
+        && class.is_some_and(|class| {
+            ast.children(class)
+                .filter(|&part| ast.kind(part) == K::ClassHeritage)
+                .flat_map(|heritage| ast.children(heritage))
+                .any(|part| ast.kind(part) == K::ImplementsClause)
+        })
 }
 
 // code-gauge-allow functionCognitiveComplexity -- one flat match states what each kind of declaration leaves behind

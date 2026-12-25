@@ -1704,6 +1704,7 @@ test.each([
   ['typescript', 'angular-event_emitter.ts', 'typescript/no-misused-new'],
   ['typescript', 'angular-inline-template.ts', 'no-useless-escape'],
   ['typescript', 'angular-location.ts', 'typescript/no-this-alias'],
+  ['typescript', 'angular-location.ts', 'no-unused-vars'],
   ['typescript', 'babel-asyncIterator.ts', 'no-class-assign'],
   ['typescript', 'babel-exponentiation-operator.ts', 'no-unused-vars'],
   ['typescript', 'babel-setPrototypeOf.ts', 'oxc/only-used-in-recursion'],
