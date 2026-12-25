@@ -17,7 +17,8 @@ if (!directory || !reference || !output) {
   console.error('Usage: node scripts/compareFormat.mjs <directory> <reference> <output>');
   process.exit(1);
 }
-if (`${output}${path.sep}`.startsWith(`${directory}${path.sep}`)) {
+const realOutputParent = fs.realpathSync.native(path.dirname(output));
+if (`${realOutputParent}${path.sep}`.startsWith(`${fs.realpathSync.native(directory)}${path.sep}`)) {
   console.error('<output> must be outside <directory>, or our results would be compared too.');
   process.exit(1);
 }
