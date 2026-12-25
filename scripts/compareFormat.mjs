@@ -45,7 +45,12 @@ const problems = execFileSync(
   }
 );
 const formattedFiles = listFiles(oursDir);
-for (const file of formattedFiles) fs.appendFileSync(path.join(theirsDir, file), UNFORMATTED_END);
+for (const file of formattedFiles) {
+  const theirs = path.join(theirsDir, file);
+  // The copy keeps the mode, which may forbid writing.
+  fs.chmodSync(theirs, 0o644);
+  fs.appendFileSync(theirs, UNFORMATTED_END);
+}
 const yardstick = spawnSync(command, args, {
   cwd: theirsDir,
   encoding: 'utf8',
