@@ -997,7 +997,7 @@ test('counts a Haskell type signature, but not a type annotation, as a statement
 test.each([
   {
     construct: 'a guarded Rust case and one that names a constant, but not one that binds the rest,',
-    source: 'fn f(x: u8) -> u8 { match x { MAX => 1, x if x > 1 => 1, other => other } }\n',
+    source: 'const MAX: u8 = 255;\nfn f(x: u8) -> u8 { match x { MAX => 1, x if x > 1 => 1, other => other } }\n',
     cyclomaticComplexity: 3,
   },
   {
