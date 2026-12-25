@@ -337,6 +337,8 @@ impl Scanner<'_> {
         if profile.chained_branches.contains(&kind) {
             score.cyclomatic += 1;
             score.flat += 1;
+        } else if is_fallback(current.node, kind) {
+            score.cyclomatic += 1;
         } else if profile.branches.contains(&kind)
             || path
                 .last()
@@ -574,6 +576,14 @@ fn enter_control(inner: &mut Nesting, score: &mut Score) {
     score.nested += 1;
     inner.cognitive += 1;
     inner.control += 1;
+}
+
+/// PHP's and GNU C's `a ?: b`, which reads like `??`.
+fn is_fallback(node: Node, kind: &str) -> bool {
+    kind == "conditional_expression"
+        && node.child_by_field_name("alternative").is_some()
+        && node.child_by_field_name("body").is_none()
+        && node.child_by_field_name("consequence").is_none()
 }
 
 /// Blocks that run on their own when a class, an object, or a container is initialized.

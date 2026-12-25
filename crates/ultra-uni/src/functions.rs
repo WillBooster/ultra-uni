@@ -58,16 +58,32 @@ pub fn name(function: Node, value: Node, parent: Option<Node>, source: &str) -> 
     let name = declared_name(function).or_else(|| {
         let parent = parent?;
         let holds = |field| parent.child_by_field_name(field) == Some(value);
-        if !holds("value") && !holds("right") && parent.kind() != "bind" {
+        // These have no field for the value.
+        let is_declaration = matches!(
+            parent.kind(),
+            "bind" | "variable_declarator" | "property_declaration"
+        );
+        if !is_declaration && !holds("value") && !holds("right") {
             return None;
         }
         ["name", "key", "left", "pattern", "declarator"]
             .iter()
             .find_map(|field| parent.child_by_field_name(field))
+            .or_else(|| {
+                // Kotlin's `val f: () -> Unit = { }`.
+                let variable = child_of_kind(parent, "variable_declaration")?;
+                child_of_kind(variable, "identifier")
+            })
             .map(|name| name.byte_range())
     })?;
     let text = source[name].trim();
     (!text.is_empty()).then(|| text.to_owned())
+}
+
+fn child_of_kind<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .find(|child| child.kind() == kind)
 }
 
 fn declared_name(function: Node) -> Option<Range<usize>> {

@@ -979,14 +979,16 @@ test.each([
 test.each([
   {
     language: 'go',
-    source: 'package p\n\nfunc main() {\n\tdouble := func(x int) int { return x * 2 }\n\t_ = double\n}\n',
+    source: 'package p\n\nfunc main() {\n\ttwice := func(x int) int { return x * 2 }\n\t_ = twice\n}\n',
   },
-  { language: 'haskell', source: 'double = \\x -> x * 2\n' },
-  { language: 'javascript', source: 'const double = (x) => x * 2;\n' },
+  { language: 'csharp', source: 'class A { Func<int, int> twice = x => x * 2; }\n' },
+  { language: 'kotlin', source: 'val twice: (Int) -> Int = { it * 2 }\n' },
+  { language: 'haskell', source: 'twice = \\x -> x * 2\n' },
+  { language: 'javascript', source: 'const twice = (x) => x * 2;\n' },
 ])('names a function after the variable it is assigned to in $language', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
   expect(body).toMatchObject({
-    result: { functions: expect.arrayContaining([expect.objectContaining({ name: 'double' })]) },
+    result: { functions: expect.arrayContaining([expect.objectContaining({ name: 'twice' })]) },
   });
 });
 
@@ -1141,6 +1143,8 @@ test.each([
   { language: 'ruby', source: 'def f(a, b)\n  a ||= b\nend\n' },
   { language: 'csharp', source: 'class A { int F(int? a, int b) => a ?? b; }\n' },
   { language: 'php', source: '<?php\nfunction f($a, $b) { $a ??= $b; }\n' },
+  { language: 'php', source: '<?php\nfunction f($a, $b) { return $a ?: $b; }\n' },
+  { language: 'c', source: 'int f(int a, int b) { return a ?: b; }\n' },
   { language: 'dart', source: 'void f(int? a, int b) {\n  a ??= b;\n}\n' },
 ])('scores a fallback value in $language as a path that reads straight through', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
