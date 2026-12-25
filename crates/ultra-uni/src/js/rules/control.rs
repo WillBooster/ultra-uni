@@ -16,6 +16,9 @@ pub fn branch(ctx: &mut Ctx, id: Id) {
 /// How many earlier conditions to compare each condition of a chain with.
 const MAX_EARLIER_CONDITIONS: usize = 100;
 
+/// How many pairs of nodes to compare for each condition, because generated conditions can be huge.
+const MAX_COMPARED_NODES: usize = 30_000;
+
 /// Reports an `else if` whose condition an earlier one of the chain covers.
 fn duplicate_condition(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
@@ -25,9 +28,19 @@ fn duplicate_condition(ctx: &mut Ctx, id: Id) {
             .filter(|&clause| ast.kind(clause) == K::Else)
             .and_then(|clause| ast.parent(clause))
     };
+    let nodes = |branch: Id| {
+        ast.field(branch, F::Condition)
+            .map_or(0, |test| ast.last(test) + 1 - test)
+    };
+    let size = nodes(id);
+    let mut budget = MAX_COMPARED_NODES;
     for outer in
         std::iter::successors(earlier_branch(&id), earlier_branch).take(MAX_EARLIER_CONDITIONS)
     {
+        let Some(rest) = budget.checked_sub(nodes(outer) * size) else {
+            return;
+        };
+        budget = rest;
         let remaining = remaining.get_or_insert_with(|| {
             ast.field(id, F::Condition).map_or_else(Vec::new, |test| {
                 operands(ast, test, "||")
