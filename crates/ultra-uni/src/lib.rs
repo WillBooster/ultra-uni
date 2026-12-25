@@ -129,7 +129,6 @@ export type Rule =
   | 'no-useless-escape'
   | 'no-useless-rename'
   | 'no-with'
-  | 'require-yield'
   | 'use-isnan'
   | 'valid-typeof'
   | 'oxc/bad-array-method-on-arguments'

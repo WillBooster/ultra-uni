@@ -100,7 +100,6 @@ export const { a: a } = list;
   debugger;
   label: for (;;) { try { f(); } catch (error) { throw error; } finally { return a; } }
 }
-export function* g() { return 1; }
 `,
   'sloppy.cjs': `var text = '\\8';
 delete text;

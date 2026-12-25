@@ -282,12 +282,6 @@
     "path": "src/selector.js"
   },
   {
-    "file": "better-auth-bun-sqlite-dialect.ts",
-    "repository": "https://github.com/better-auth/better-auth",
-    "commit": "7c1e9f9e669d0637004d2711d5866a10ab3d9916",
-    "path": "packages/kysely-adapter/src/bun-sqlite-dialect.ts"
-  },
-  {
     "file": "material-ui-Team.tsx",
     "repository": "https://github.com/mui/material-ui",
     "commit": "048d5d49f7f98987dd3cf05bb71189ce456469a0",

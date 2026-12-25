@@ -1709,7 +1709,6 @@ test.each([
   ['typescript', 'babel-setPrototypeOf.ts', 'oxc/only-used-in-recursion'],
   ['typescript', 'babel-setPrototypeOf.ts', 'no-func-assign'],
   ['javascript', 'babel-toPrimitive.js', 'oxc/bad-comparison-sequence'],
-  ['typescript', 'better-auth-bun-sqlite-dialect.ts', 'require-yield'],
   ['typescript', 'better-auth-nativewind-env.d.ts', 'unicorn/no-empty-file'],
   ['typescript', 'better-auth-vite-env.d.ts', 'no-unused-vars'],
   ['javascript', 'codemirror5-methods.js', 'no-cond-assign'],
