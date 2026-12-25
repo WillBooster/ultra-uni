@@ -1704,7 +1704,7 @@ test.each([
   ['typescript', 'angular-event_emitter.ts', 'typescript/no-misused-new'],
   ['typescript', 'angular-inline-template.ts', 'no-useless-escape'],
   ['typescript', 'angular-location.ts', 'typescript/no-this-alias'],
-  ['typescript', 'angular-location.ts', '`fn`'],
+  ['typescript', 'angular-location.ts', 'no-unused-vars at 64:'],
   ['typescript', 'babel-asyncIterator.ts', 'no-class-assign'],
   ['typescript', 'babel-exponentiation-operator.ts', 'no-unused-vars'],
   ['typescript', 'babel-setPrototypeOf.ts', 'oxc/only-used-in-recursion'],
@@ -1732,19 +1732,20 @@ test.each([
   ['typescript', 'solid-head.ts', 'no-constant-binary-expression'],
   ['javascript', 'sqlime-copy-link.js', 'no-setter-return'],
   ['typescript', 'storybook-jsdoc.ts', 'no-misleading-character-class'],
-  ['javascript', 'svelte-process-messages.js', '`timeout`'],
+  ['javascript', 'svelte-process-messages.js', 'no-unused-vars at 117:'],
   ['tsx', 'tanstack-query-VirtualList.tsx', 'no-unassigned-vars'],
   ['typescript', 'tanstack-table-reactivity.svelte.ts', 'no-unused-expressions'],
   ['typescript', 'vinext-cache.ts', 'no-unused-expressions'],
   ['typescript', 'vue-computed.bench.ts', 'no-unused-expressions'],
-])('accepts deliberate %s in %s despite %s', async (language, file, ruleOrName) => {
+])('accepts deliberate %s in %s despite %s', async (language, file, report) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8');
   const { body } = await call('lint', language, source);
-  const { result } = z.object({ result: z.array(z.object({ rule: z.string(), message: z.string() })) }).parse(body);
-  const reports = result.map(({ rule, message }) => `${rule}: ${message}`);
+  const position = z.object({ line: z.number(), column: z.number() });
+  const { result } = z.object({ result: z.array(z.object({ rule: z.string(), start: position })) }).parse(body);
+  const reports = result.map(({ rule, start }) => `${rule} at ${start.line}:${start.column}`);
   // The rules do not run on code with a syntax error.
   expect(reports).not.toContainEqual(expect.stringContaining('syntax-error'));
-  expect(reports).not.toContainEqual(expect.stringContaining(ruleOrName));
+  expect(reports).not.toContainEqual(expect.stringContaining(report));
 });
 
 test('reports only syntax errors in code that does not parse', async () => {
