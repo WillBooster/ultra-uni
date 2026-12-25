@@ -1,7 +1,7 @@
 // Compares our formatters with an established one over a directory of real files. Format a copy of
 // the directory with the other formatter first:
 //
-//   cp -R <directory> <reference> && (cd <reference> && /path/to/oxfmt .)
+//   mkdir <reference> && cp -R <directory>/. <reference> && (cd <reference> && /path/to/oxfmt .)
 //   node scripts/compareFormat.mjs <directory> <reference> <output>
 //
 // From the copy to the end of the script, edit neither directory, or the edits count as differences.
