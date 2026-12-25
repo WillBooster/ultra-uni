@@ -324,13 +324,7 @@ fn min_max(ctx: &mut Ctx, id: Id, name: &str) {
         if !ctx.global_member(callee, "Math", name) || args.len() != 2 {
             return None;
         }
-        let number = |id: Id| {
-            let text: String = ast.text(id).split_whitespace().collect();
-            ast.is(id, &[K::Number, K::Unary])
-                .then(|| text.parse::<f64>().ok())
-                .flatten()
-        };
-        match (number(args[0]), number(args[1])) {
+        match (ast.signed_number(args[0]), ast.signed_number(args[1])) {
             (Some(limit), None) => Some((limit, Some(args[1]))),
             (None, Some(limit)) => Some((limit, Some(args[0]))),
             _ => None,
@@ -362,12 +356,7 @@ fn number_format(ctx: &mut Ctx, name: &str, args: &[Id]) {
     let &[argument] = args else {
         return;
     };
-    let text: String = ast.text(argument).split_whitespace().collect();
-    let Some(value) = text
-        .parse::<f64>()
-        .ok()
-        .filter(|_| ast.is(argument, &[K::Number, K::Unary]))
-    else {
+    let Some(value) = ast.signed_number(argument) else {
         return;
     };
     let (low, high) = match name {

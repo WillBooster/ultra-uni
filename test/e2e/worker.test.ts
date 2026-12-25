@@ -1700,6 +1700,7 @@ test.each([
   ['javascript', 'export const f = (rows) => g([...new Stream([]).map(h)], [...rows.map(h)]);'],
   ['javascript', 'export const count = (rows) => f(...(rows || [])?.filter(Boolean));'],
   ['javascript', 'if (next()) f(1); else if (next()) f(2);'],
+  ['tsx', 'export const List = () => { let list; f(() => list); return <ul ref={list} />; };'],
 ])('accepts deliberate %s: %s', async (language, source) => {
   expect(await call('lint', language, source)).toEqual({ status: 200, body: { result: [] } });
 });

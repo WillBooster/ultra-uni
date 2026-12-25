@@ -175,7 +175,7 @@ fn type_name(ctx: &mut Ctx, side: Id, other: Id) {
     } else {
         return;
     };
-    let text = ast.text(other);
+    let text = ast.excerpt(other);
     ctx.report_fix(
         "valid-typeof",
         other,
@@ -261,17 +261,7 @@ fn is_literal(ctx: &Ctx, id: Id) -> bool {
 }
 
 fn number(ctx: &Ctx, id: Id) -> Option<f64> {
-    let ast = ctx.ast;
-    let id = ast.peel(id);
-    match ast.kind(id) {
-        K::Number => ast.text(id).parse().ok(),
-        K::Unary if ast.operator(id) == "-" => {
-            let argument = ast.field(id, F::Argument)?;
-            (ast.kind(argument) == K::Number)
-                .then(|| ast.text(argument).parse().ok().map(|n: f64| -n))?
-        }
-        _ => None,
-    }
+    ctx.ast.signed_number(ctx.ast.peel(id))
 }
 
 fn logical(ctx: &mut Ctx, id: Id, left: Id, right: Id) {

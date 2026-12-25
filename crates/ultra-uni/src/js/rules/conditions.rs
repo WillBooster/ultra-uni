@@ -119,7 +119,7 @@ pub fn binary(ctx: &mut Ctx, id: Id) {
             && ast.is(side, &[K::True, K::False])
             && matches!(ast.kind(other), K::Number | K::Str | K::Template | K::Null);
         if compares_nullish || compares_boolean {
-            let text = ast.text(side);
+            let text = ast.excerpt(side);
             ctx.report(
                 rule,
                 id,

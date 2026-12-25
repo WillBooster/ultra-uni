@@ -365,6 +365,29 @@ impl<'a> Ast<'a> {
         &self.src[self.range(id)]
     }
 
+    /// The value of a decimal literal such as `-1.5`.
+    pub fn signed_number(&self, id: Id) -> Option<f64> {
+        let (sign, literal) = match self.kind(id) {
+            K::Unary if self.operator(id) == "-" => (-1.0, self.field(id, F::Argument)?),
+            K::Unary if self.operator(id) == "+" => (1.0, self.field(id, F::Argument)?),
+            _ => (1.0, id),
+        };
+        let value: f64 = (self.kind(literal) == K::Number)
+            .then(|| self.text(literal).parse().ok())
+            .flatten()?;
+        Some(sign * value)
+    }
+
+    /// The start of the text, for messages about code that other findings may quote as well:
+    /// the full text of nested nodes would take quadratic memory.
+    pub fn excerpt(&self, id: Id) -> String {
+        let text = self.text(id);
+        match text.char_indices().nth(40) {
+            Some((end, _)) => format!("{}…", &text[..end]),
+            None => text.to_owned(),
+        }
+    }
+
     pub fn parent(&self, id: Id) -> Option<Id> {
         let parent = self.nodes[id].parent;
         (parent != NONE).then_some(parent as Id)

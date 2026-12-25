@@ -75,7 +75,7 @@ fn continues_chain(ast: &Ast, id: Id, value: Id) -> bool {
 
 fn enum_values(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
-    let mut seen: HashMap<String, &str> = HashMap::new();
+    let mut seen: HashMap<String, Id> = HashMap::new();
     let Some(body) = ast.field(id, F::Body) else {
         return;
     };
@@ -87,22 +87,22 @@ fn enum_values(ctx: &mut Ctx, id: Id) {
         else {
             continue;
         };
-        let text: String = ast.text(value).split_whitespace().collect();
         let key = match string_value(ast, value) {
             Some(text) => format!("\"{text}"),
-            None => match text.parse::<f64>() {
-                Ok(number) => number.to_string(),
-                Err(_) => continue,
+            None => match ast.signed_number(value) {
+                Some(number) => number.to_string(),
+                None => continue,
             },
         };
-        if let Some(earlier) = seen.get(&key) {
+        if let Some(&earlier) = seen.get(&key) {
+            let (name, earlier) = (ast.excerpt(name), ast.excerpt(earlier));
             ctx.report(
                 "typescript/no-duplicate-enum-values",
                 value,
-                format!("`{}` has the same value as `{earlier}`, so they cannot be told apart; change one", ast.text(name)),
+                format!("`{name}` has the same value as `{earlier}`, so they cannot be told apart; change one"),
             );
         } else {
-            seen.insert(key, ast.text(name));
+            seen.insert(key, name);
         }
     }
 }
