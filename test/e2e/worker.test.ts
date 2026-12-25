@@ -961,6 +961,14 @@ test('gives no path to declarations around functions, and one to code that runs 
     cyclomaticComplexity: 3,
     cognitiveComplexity: 1,
   });
+  expect(await complexities('php', '<?php\nnamespace A { f(); g(); }\nnamespace B { h(); }\n')).toEqual({
+    cyclomaticComplexity: 1,
+    cognitiveComplexity: 0,
+  });
+  expect(await complexities('php', '<?php\nnamespace A { class B { } }\n')).toEqual({
+    cyclomaticComplexity: 0,
+    cognitiveComplexity: 0,
+  });
 });
 
 test.each([
@@ -1264,6 +1272,11 @@ test.each([
   const source = `def f(x):\n    match x:\n        case 1:\n            pass\n        case ${pattern}:\n            pass\n`;
   const { body } = await call('measure', 'python', source);
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 4 } });
+});
+
+test('counts a Haskell as-pattern that takes a list apart as a path', async () => {
+  const { body } = await call('measure', 'haskell', 'f x = case x of\n  xs@(_:_) -> xs\n  ys@_ -> ys\n');
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 2 } });
 });
 
 test('counts a Java case labeled with a constant named otherwise as a path', async () => {

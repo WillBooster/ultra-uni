@@ -310,7 +310,7 @@ impl Scanner<'_> {
             ..Score::default()
         };
         let parent_kind = path.last().map(|parent| parent.kind);
-        if path.len() == 1 && !node.is_extra() && profile.top_level.runs(node, path[0].node) {
+        if is_at_top(path) && !node.is_extra() && profile.top_level.runs(node, path[0].node) {
             self.record_top_level();
         }
         if is_function(node, kind, parent_kind, profile) {
@@ -607,6 +607,18 @@ impl Scanner<'_> {
                 return (edge.start_byte(), neighbor);
             }
         }
+    }
+}
+
+/// Whether a child of the last node in `path` is at the top of the file. So is what the body of
+/// PHP's `namespace A { }` holds.
+fn is_at_top(path: &[Step]) -> bool {
+    match path {
+        [_] => true,
+        [_, holder, body] => {
+            holder.kind == "namespace_definition" && body.kind == "compound_statement"
+        }
+        _ => false,
     }
 }
 

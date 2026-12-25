@@ -107,12 +107,13 @@ fn matches_anything(case: Node, source: &str, profile: &Profile) -> bool {
     }
 }
 
-/// The first tokens of `pattern`, up to three, without grouping parentheses and the `&`, `ref`, and
-/// `mut` of Rust, which say how a value is borrowed and not which values match.
+/// The first tokens of `pattern`, up to one more than a catch-all has. It leaves out grouping
+/// parentheses and the `&`, `ref`, and `mut` of Rust, which say how a value is borrowed and not
+/// which values match.
 fn first_tokens(pattern: Node) -> Vec<Node> {
     let mut tokens = Vec::new();
     walk(pattern, |node, _| {
-        if tokens.len() > 2 || node.is_extra() {
+        if tokens.len() > 3 || node.is_extra() {
             return false;
         }
         // The parenthesis of a class pattern such as Python's `A()` follows a name.
