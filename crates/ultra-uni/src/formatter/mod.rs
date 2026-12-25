@@ -57,9 +57,9 @@
 //! [`LanguageFormatter::normalize`] declares the differences that the formatter makes on purpose,
 //! such as added commas or changed quotes. Declare each one as narrowly as possible: this check is
 //! what keeps a bug from corrupting code. Users see an error only for a file with syntax errors.
-//! Any other rejection falls back to the whitespace cleanup in silence, so look for them with
-//! `scripts/compareFormat.mjs`, which also compares the output with the yardstick and formats it a
-//! second time.
+//! Any other rejection falls back to the whitespace cleanup in silence, so look for them by
+//! running `examples/format_directory.rs` on real files. It also formats each result a second time,
+//! and its output directory can be compared with what the yardstick makes of the same files.
 //!
 //! ## Languages with a preprocessor (C, C++, C#)
 //!

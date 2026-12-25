@@ -132,4 +132,4 @@ Formatting throws on syntax errors. It reparses layout changes and keeps the pre
 
 Tools are pinned in `mise.toml` (including zig and wasm-bindgen) and the Rust toolchain in `rust-toolchain.toml`, which mise also reads; run `mise install`, then `bun install` and `bun run test`.
 
-The module documentation of `crates/ultra-uni/src/formatter/mod.rs` explains how to write a formatter. Compare its output with an established formatter over a directory of real files with `scripts/compareFormat.mjs`.
+The module documentation of `crates/ultra-uni/src/formatter/mod.rs` explains how to write a formatter.

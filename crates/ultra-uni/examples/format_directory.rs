@@ -1,6 +1,5 @@
 //! Formats the files under the first argument that have a formatter, writes the results under the
-//! second one, and prints a tab-separated line for each problem. `scripts/compareFormat.mjs`
-//! reads both.
+//! second one, and prints a tab-separated line for each problem.
 
 use std::{env, fs, path::Path, time::Instant};
 
