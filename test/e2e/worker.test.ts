@@ -663,7 +663,7 @@ test('lints curl_setup.h, whose arms that hold an #error no feasible configurati
 
 test('spans every conditional signature and body of a function', async () => {
   const source =
-    'class A {\n#if B\n  int F(int x)\n#else\n  int F()\n#endif\n  { return 1; }\n  int G() =>\n#if B\n    1;\n#else\n    2;\n#endif\n}\n';
+    'class A {\n#if B\n  int F(int x)\n#else\n  int F()\n#endif\n  { return 1; }\n  int G() =>\n#if !B\n    1;\n#else\n    2;\n#endif\n}\n';
   expect(await call('measure', 'csharp', source)).toMatchObject({
     body: {
       result: {
