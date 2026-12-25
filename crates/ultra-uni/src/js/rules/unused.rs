@@ -59,7 +59,9 @@ pub fn check(ctx: &mut Ctx) {
         } else if ast.field(decl.node, F::Parameter) == Some(decl.name)
             && ast.kind(decl.node) == K::Catch
         {
-            format!("The caught `{name}` is never used; write `catch {{` without it")
+            format!(
+                "The caught `{name}` is never used; write `catch {{` without it or start its name with `_`"
+            )
         } else if symbol.flags & flag::IMPORT != 0 {
             format!("The import `{name}` is never used; remove it")
         } else if symbol.written {
