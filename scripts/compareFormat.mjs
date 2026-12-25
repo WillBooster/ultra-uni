@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const MAX_LISTED = 20;
+const MAX_DIAGNOSTIC_LENGTH = 4000;
 
 const [corpus, command, ...args] = process.argv.slice(2);
 if (!corpus || !command) {
@@ -33,8 +34,12 @@ const problems = execFileSync(
     stdio: ['ignore', 'pipe', 'inherit'],
   }
 );
-// Formatters exit with an error when any file has a syntax error, and still format the others.
-const yardstick = spawnSync(command, args, { cwd: theirsDir, encoding: 'utf8', maxBuffer: 2 ** 30 });
+const yardstick = spawnSync(command, args, {
+  cwd: theirsDir,
+  encoding: 'utf8',
+  maxBuffer: 2 ** 30,
+  stdio: ['ignore', 'ignore', 'pipe'],
+});
 if (yardstick.error) throw yardstick.error;
 
 const files = fs
@@ -71,3 +76,12 @@ ${lineCount - differentLineCount} of ${lineCount} lines identical (${percent(lin
 To read the differences and then delete them:
   git diff --no-index ${theirsDir} ${oursDir}
   rm -r ${workDir}`);
+
+// Formatters fail when any file has a syntax error and still format the others, so the comparison
+// is useful, but a wrong option also ends here with every file as it was.
+if (yardstick.status !== 0) {
+  console.error(`
+The other formatter ended with ${yardstick.signal ?? `status ${yardstick.status}`}, so files that it did not format count above:
+${yardstick.stderr.trim().slice(-MAX_DIAGNOSTIC_LENGTH)}`);
+  process.exitCode = 1;
+}
