@@ -1662,7 +1662,7 @@ test('rejects an unknown rule', async () => {
 // Idioms that other linters report although they are written on purpose.
 test.each([
   ['javascript', 'ok && run(); ok ? run() : undefined; expect(ok).to.be.true;'],
-  ['javascript', 'const { password, ...user } = row; send(user);'],
+  ['javascript', 'const { password, ...user } = row; send(user); export {};'],
   ['javascript', 'app.use((err, req, res, next) => { res.end(); });'],
   ['javascript', String.raw`const isNaN = (x) => x !== x; isNaN(/[\x00-\x1f\-\/]/);`],
   ['javascript', 'for (const listener of [...listeners]) listener();'],
