@@ -144,6 +144,10 @@ const fn names(
 
 /// The language of the file at `path`, judged by the path in any letter case.
 pub fn detect(path: &str) -> Option<&'static str> {
+    // Compilers read `.c` as C and `.C` as C++.
+    if path.ends_with(".C") {
+        return Some("cpp");
+    }
     let path = path.to_lowercase().replace('\\', "/");
     let mut segments = path.rsplit('/');
     let file_name = segments.next()?;
