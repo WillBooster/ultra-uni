@@ -123,29 +123,40 @@ impl Json {
         f.concat(parts)
     }
 
-    /// As many numbers on each line as fit.
+    /// As many numbers on each line as fit. Comment lines separate runs of numbers, each of which
+    /// fills its own lines.
     fn numbers<'a>(&self, f: &Formatter<'a>, nodes: &[Node<'a>]) -> Doc {
         let comma = f.text(",");
-        let mut parts = Vec::new();
+        let has_comment_lines =
+            |node| f.has_leading_comments(node) && f.forces_break(f.leading_comments(node));
+        let mut runs = Vec::new();
+        let mut run = Vec::new();
         for (index, &node) in nodes.iter().enumerate() {
-            let number = f.node(node);
+            let number = if has_comment_lines(node) {
+                runs.push(f.leading_comments(node));
+                f.node_without_leading_comments(node)
+            } else {
+                f.node(node)
+            };
             let Some(&next) = nodes.get(index + 1) else {
-                parts.push(number);
+                run.push(number);
                 break;
             };
-            parts.push(f.concat([number, comma]));
-            let line = if f.forces_break(number) || f.has_comment_line_before(next) {
-                f.hard_line()
+            run.push(f.concat([number, comma]));
+            let line = if f.blank_lines_before(next) > 0 {
+                f.concat([f.soft_line(), f.line()])
             } else {
                 f.line()
             };
-            parts.push(if f.blank_lines_before(next) > 0 {
-                f.concat([f.soft_line(), line])
+            if has_comment_lines(next) || f.forces_break(number) {
+                runs.push(f.fill(std::mem::take(&mut run)));
+                runs.push(line);
             } else {
-                line
-            });
+                run.push(line);
+            }
         }
-        f.fill(parts)
+        runs.push(f.fill(run));
+        f.concat(runs)
     }
 
     fn pair<'a>(&self, f: &Formatter<'a>, node: Node<'a>) -> Doc {

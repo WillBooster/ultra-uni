@@ -333,7 +333,7 @@ impl Printer<'_> {
             item: Item::Doc(doc),
             ..command
         };
-        let content_mode = if self.fits(&[with(content, Mode::Flat)], false, true) {
+        let content_mode = if self.fits(&[with(content, Mode::Flat)], docs.len() == 1, true) {
             Mode::Flat
         } else {
             Mode::Break
@@ -342,7 +342,7 @@ impl Printer<'_> {
             let separator_mode = match docs.get(2) {
                 Some(&next) => {
                     let pair = [next, separator, content].map(|doc| with(doc, Mode::Flat));
-                    if content_mode == Mode::Flat && self.fits(&pair, false, true) {
+                    if content_mode == Mode::Flat && self.fits(&pair, docs.len() == 3, true) {
                         Mode::Flat
                     } else {
                         Mode::Break
@@ -364,9 +364,9 @@ impl Printer<'_> {
 
     /// Whether `next`, a stack whose last command comes first, fits in the rest of the line up
     /// to the first line break after it. `with_rest` also measures what follows `next`, and
-    /// `must_be_flat` rejects anything that breaks.
+    /// `must_be_flat` rejects anything in `next` that breaks.
     // code-gauge-allow functionNcss -- one loop over a stack, whose state the arms share
-    fn fits(&self, next: &[Command], with_rest: bool, must_be_flat: bool) -> bool {
+    fn fits(&self, next: &[Command], with_rest: bool, mut must_be_flat: bool) -> bool {
         let Some(mut remaining) = self.width.checked_sub(self.column) else {
             return false;
         };
@@ -382,6 +382,7 @@ impl Printer<'_> {
                     return true;
                 }
                 rest -= 1;
+                must_be_flat = false;
                 stack.push((self.commands[rest].mode, self.commands[rest].item));
                 continue;
             };

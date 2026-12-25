@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call } from '../helpers/worker';
@@ -5,6 +8,10 @@ import { call } from '../helpers/worker';
 async function format(language: string, source: string): Promise<unknown> {
   const { body } = await call('format', language, source);
   return (body as { result?: string }).result ?? body;
+}
+
+function readOssFixture(file: string): string {
+  return readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8');
 }
 
 function nested(depth: number): string {
@@ -103,6 +110,16 @@ test.each([
   expect(await call('format', 'json', source)).toMatchObject({ status: 400 });
 });
 
+test('keeps the numbers under a comment line together', async () => {
+  const formattedMesh = await format('jsonc', readOssFixture('supercold-test-1.jsonc'));
+  expect(formattedMesh).toContain('              // Front face\n              4, 5, 6, 6, 7, 4,\n');
+});
+
+test('leaves room for the comma after the last number of a line', async () => {
+  const formattedMap = await format('json5', readOssFixture('doom-lite-demo.json5'));
+  expect(String(formattedMap).split('\n')).not.toContainEqual(expect.stringMatching(/^.{101,}$/));
+});
+
 test('counts the lines of JSON with comments', async () => {
   const source = '{\n  /* a\n     b */\n\n  "c": 1 // d\n}\n';
   const lines = { total: 6, code: 3, comment: 2, blank: 1 };
@@ -124,8 +141,8 @@ test.each([
   { path: '.vscode/settings.json', language: 'jsonc' },
   { path: 'LICENSE', language: undefined },
   { path: 'dir.rb/unknown.xyz', language: undefined },
-])('detects the language of $path', async ({ path, language }) => {
-  expect(await call('detectLanguage', path, '')).toEqual({
+])('detects the language of $path', async ({ path: filePath, language }) => {
+  expect(await call('detectLanguage', filePath, '')).toEqual({
     status: 200,
     body: language ? { result: language } : {},
   });

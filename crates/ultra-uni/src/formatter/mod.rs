@@ -329,6 +329,16 @@ impl<'a> Formatter<'a> {
 
     /// `node` with its leading and trailing comments.
     pub fn node(&self, node: Node<'a>) -> Doc {
+        let content = self.node_without_leading_comments(node);
+        if self.has_leading_comments(node) {
+            self.concat([self.leading_comments(node), content])
+        } else {
+            content
+        }
+    }
+
+    /// For callers that print [`Formatter::leading_comments`] elsewhere, such as outside a fill.
+    pub fn node_without_leading_comments(&self, node: Node<'a>) -> Doc {
         let printed = self.printed.borrow()[node.index()];
         if printed != UNPRINTED {
             return printed;
@@ -344,7 +354,12 @@ impl<'a> Formatter<'a> {
             self.rules.format_node(self, node)
         };
         self.depth.set(self.depth.get() - 1);
-        let doc = self.with_comments(node, content);
+        let trailing = self.attached(node, |attached| &attached.trailing);
+        let doc = if trailing.is_empty() {
+            content
+        } else {
+            self.concat([content, self.trailing_comments(trailing)])
+        };
         self.printed.borrow_mut()[node.index()] = doc;
         doc
     }
@@ -435,22 +450,10 @@ impl<'a> Formatter<'a> {
             .map_or(&[], |attached| select(attached))
     }
 
-    fn with_comments(&self, node: Node<'a>, content: Doc) -> Doc {
-        let leading = self.attached(node, |attached| &attached.leading);
-        let trailing = self.attached(node, |attached| &attached.trailing);
-        if leading.is_empty() && trailing.is_empty() {
-            return content;
-        }
-        self.concat([
-            self.leading_comments(leading),
-            content,
-            self.trailing_comments(trailing),
-        ])
-    }
-
-    fn leading_comments(&self, leading: &[usize]) -> Doc {
+    /// The leading comments of `node` with the space or line break after each.
+    pub fn leading_comments(&self, node: Node<'a>) -> Doc {
         let mut parts = Vec::new();
-        for &index in leading {
+        for &index in self.attached(node, |attached| &attached.leading) {
             let comment = self.comments.nodes[index];
             parts.push(self.comment(index));
             if !self.comments.lines[index].ends {

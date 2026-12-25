@@ -218,7 +218,8 @@ impl<'a> Docs<'a> {
     }
 
     /// Puts as many contents on each line as fit. `docs` alternates contents and separators, and
-    /// each separator breaks only when the content after it does not fit.
+    /// each separator breaks only when the content after it does not fit. What follows the fill
+    /// on the same line has to fit too.
     pub fn fill(&self, docs: impl IntoIterator<Item = Doc>) -> Doc {
         let (slice, breaks) = self.list(docs);
         self.add(Part::Fill(slice), breaks)
