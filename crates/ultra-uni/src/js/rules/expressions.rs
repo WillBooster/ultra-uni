@@ -255,7 +255,10 @@ pub fn assignment(ctx: &mut Ctx, id: Id) {
         .into_iter()
         .collect();
     while let Some((left, right)) = pending.pop() {
-        // `x = x as T` narrows the type of the variable.
+        // `x = x as T` and `x = /** @type {T} */ (x)` narrow the type of the variable.
+        if ast.kind(right) == K::Paren && is_after_type_comment(ast, right) {
+            continue;
+        }
         let (left, right) = (ast.peel_types(left), ast.peel(right));
         match (ast.kind(left), ast.kind(right)) {
             (K::ArrayPattern, K::Array) => {
@@ -284,6 +287,17 @@ pub fn assignment(ctx: &mut Ctx, id: Id) {
             _ => {}
         }
     }
+}
+
+fn is_after_type_comment(ast: &Ast, id: Id) -> bool {
+    let start = ast.range(id).start;
+    let index = ast
+        .comments
+        .partition_point(|comment| comment.start < start);
+    index.checked_sub(1).is_some_and(|index| {
+        let comment = ast.comments[index].clone();
+        ast.src[comment.end..start].trim().is_empty() && ast.src[comment].starts_with("/** @type ")
+    })
 }
 
 /// Whether assigning the same value to the property is known to act, such as reloading the page.

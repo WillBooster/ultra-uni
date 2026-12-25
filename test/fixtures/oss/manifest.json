@@ -172,5 +172,119 @@
     "repository": "https://github.com/Aesthetikx/advent_of_code",
     "commit": "46ab73d1d62f070a35dadd8d6f3986446e8cc774",
     "path": "2023/2/a.rb"
+  },
+  {
+    "file": "better-auth-vite-env.d.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "demo/oidc-client/src/vite-env.d.ts"
+  },
+  {
+    "file": "better-auth-nativewind-env.d.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "demo/expo/nativewind-env.d.ts"
+  },
+  {
+    "file": "vinext-cache.ts",
+    "repository": "https://github.com/cloudflare/vinext",
+    "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
+    "path": "packages/vinext/src/shims/cache.ts"
+  },
+  {
+    "file": "vue-computed.bench.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "20e2eef27b04b2a2195c8cadffd3f7b00631512d",
+    "path": "packages/reactivity/__benchmarks__/computed.bench.ts"
+  },
+  {
+    "file": "babel-exponentiation-operator.ts",
+    "repository": "https://github.com/babel/babel",
+    "commit": "47844bcdf682e78c2723cd3afa199577c97c4471",
+    "path": "packages/babel-plugin-transform-exponentiation-operator/src/index.ts"
+  },
+  {
+    "file": "babel-asyncIterator.ts",
+    "repository": "https://github.com/babel/babel",
+    "commit": "47844bcdf682e78c2723cd3afa199577c97c4471",
+    "path": "packages/babel-helpers/src/helpers/asyncIterator.ts"
+  },
+  {
+    "file": "babel-setPrototypeOf.ts",
+    "repository": "https://github.com/babel/babel",
+    "commit": "47844bcdf682e78c2723cd3afa199577c97c4471",
+    "path": "packages/babel-helpers/src/helpers/setPrototypeOf.ts"
+  },
+  {
+    "file": "angular-location.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/platform-server/src/location.ts"
+  },
+  {
+    "file": "svelte-process-messages.js",
+    "repository": "https://github.com/sveltejs/svelte",
+    "commit": "2185d00b751f361ddbd42311bad75888785100e1",
+    "path": "packages/svelte/scripts/process-messages/index.js"
+  },
+  {
+    "file": "hono-body-limit.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "4e045df87f25992af6ec0be559f1e372ca10a382",
+    "path": "src/middleware/body-limit/index.ts"
+  },
+  {
+    "file": "tanstack-query-VirtualList.tsx",
+    "repository": "https://github.com/TanStack/query",
+    "commit": "7141d1edb9df34f400032224071080abaa5622bb",
+    "path": "packages/query-devtools/src/VirtualList.tsx"
+  },
+  {
+    "file": "threejs-ColladaComposer.js",
+    "repository": "https://github.com/mrdoob/three.js",
+    "commit": "0fe7e6bb91025073059da5e532e569a2e0f377a0",
+    "path": "examples/jsm/loaders/collada/ColladaComposer.js"
+  },
+  {
+    "file": "core-js-replace-all.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "2e6fc52e4241f371b5bd880aea3a5fcf08e621ae",
+    "path": "packages/core-js/modules/es.string.replace-all.js"
+  },
+  {
+    "file": "excalidraw-mermaidAutoFix.ts",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+    "path": "packages/excalidraw/components/TTDDialog/utils/mermaidAutoFix.ts"
+  },
+  {
+    "file": "mermaid-d3-sankey.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "ef22d26f0e006097633e95145c004f625708b6da",
+    "path": "packages/diagram-sankey/src/layout/d3-sankey.ts"
+  },
+  {
+    "file": "jquery-color.js",
+    "repository": "https://github.com/jquery/jquery-ui",
+    "commit": "dcf10556bbcfdf3e10e3ea30966482e201191411",
+    "path": "ui/vendor/jquery-color/jquery.color.js"
+  },
+  {
+    "file": "react-Environment.ts",
+    "repository": "https://github.com/facebook/react",
+    "commit": "599f5cd016e136d27f191af4312be13d20284397",
+    "path": "compiler/packages/babel-plugin-react-compiler/src/HIR/Environment.ts"
+  },
+  {
+    "file": "preact-www-app.js",
+    "repository": "https://github.com/preactjs/preact-www",
+    "commit": "32e1089eaa6ebb234f6644bc5f4258d70138f29d",
+    "path": "src/components/app.js"
+  },
+  {
+    "file": "jquery-selector.js",
+    "repository": "https://github.com/jquery/jquery",
+    "commit": "1bb74a971d615351d3b9af62ef8a0f0e4b1a6286",
+    "path": "src/selector.js"
   }
 ]

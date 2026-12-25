@@ -186,7 +186,13 @@ fn unassigned(ctx: &mut Ctx, symbol: &Symbol) {
         && ast.field(decl.node, F::Value).is_none();
     // `let x!: T` states that something else assigns the variable.
     let is_definite = ast.token(decl.node, "!").is_some();
-    if !declared_only || is_definite || ast.nodes[decl.node].ambient || is_exported(ast, decl.node)
+    // `var undefined;` guards against a redefined global.
+    let is_guard = ast.text(decl.name) == "undefined";
+    if !declared_only
+        || is_definite
+        || is_guard
+        || ast.nodes[decl.node].ambient
+        || is_exported(ast, decl.node)
     {
         return;
     }

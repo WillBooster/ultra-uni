@@ -80,7 +80,7 @@ export class C extends D { constructor() {} }
   'literals.js': `export const patterns = [/[]/, /[👍]/, new RegExp('('), /(a)|\\1b/, '\\d'];
 export const list = [1,,2];
 export const big = 9007199254740993;
-export const parity = list * 0;
+export const parity = list & 0;
 export const copy = { ...[...[1]], ...(patterns || {}) };
 export const { a: a } = list;
 `,

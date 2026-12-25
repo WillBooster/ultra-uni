@@ -1693,30 +1693,43 @@ test.each([
   ],
   ['typescript', 'function f(rows: Row | Row[]) { rows = rows as Row[]; return rows; } f(1);'],
   ['typescript', 'class A extends B { override run(input: string) {} } new A().go();'],
-  ['typescript', 'export const a = { get b() { switch (kind) { case 1: return 1; default: fail(kind); } } };'],
   ['typescript', 'export class C { constructor(private x: number) { on(() => { this.x = x; }); } }'],
   ['typescript', 'export class C { set #v(value: number) { save(value); } f() { this.#v = 1; } }'],
-  ['javascript', 'export let set = (o, p) => { set = Object.setPrototypeOf || fallback; return set(o, p); };'],
-  ['javascript', 'const probe = /a/; probe[Symbol.match] = false; f("a".replaceAll(probe, ""));'],
-  [
-    'javascript',
-    'for (const key in style) style[key]; /** @type {string} */ this.name; if (on) count.value; !function () {}();',
-  ],
+  ['javascript', 'for (const key in style) style[key]; /** @type {string} */ this.name; !function () {}();'],
+  ['javascript', 'var undefined; export const f = (x) => { x = /** @type {Row} */ (x); return x === undefined; };'],
+  ['javascript', 'export const f = (rows) => g([...new Stream([]).map(h)], [...rows.map(h)]);'],
   ['javascript', 'export const count = (rows) => f(...(rows || [])?.filter(Boolean));'],
-  ['typescript', '/// <reference types="vite/client" />'],
-  ['typescript', 'import type { t } from "x"; export const f = (t: number) => (a: t.Node) => [a, t];'],
-  ['typescript', 'export class C { f() { const self = this as Writable<this>; self.x = 1; } }'],
-  ['typescript', 'declare class A { x: 1 } function A() { A = g; } export const a = new A();'],
-  ['javascript', 'export const send = (request, body) => fetch(request, { body });'],
   ['javascript', 'if (next()) f(1); else if (next()) f(2);'],
-  ['javascript', 'let done; export const init = () => { done ||= start(); };'],
-  ['javascript', 'export const isFinite = (x) => x * 0 === 0 && x >= x;'],
-  ['javascript', String.raw`let pattern; f((pattern = new RegExp(text)) && pattern.test("a"), /\%\@/);`],
-  ['typescript', 'export const f = (kind: "a") => { kind satisfies never; return kind?.b![0]; };'],
-  ['typescript', 'interface ImportMeta { readonly env: ImportMetaEnv } interface ImportMetaEnv { a: string }'],
-  ['tsx', 'export const List = () => { let list!: HTMLElement; f(() => list); return <ul ref={list} />; };'],
 ])('accepts deliberate %s: %s', async (language, source) => {
   expect(await call('lint', language, source)).toEqual({ status: 200, body: { result: [] } });
+});
+
+test.each([
+  ['typescript', 'angular-location.ts', 'typescript/no-this-alias'],
+  ['typescript', 'babel-asyncIterator.ts', 'no-class-assign'],
+  ['typescript', 'babel-exponentiation-operator.ts', 'no-unused-vars'],
+  ['typescript', 'babel-setPrototypeOf.ts', 'oxc/only-used-in-recursion'],
+  ['typescript', 'better-auth-nativewind-env.d.ts', 'unicorn/no-empty-file'],
+  ['typescript', 'better-auth-vite-env.d.ts', 'no-unused-vars'],
+  ['javascript', 'core-js-replace-all.js', 'oxc/bad-replace-all-arg'],
+  ['typescript', 'excalidraw-mermaidAutoFix.ts', 'typescript/no-non-null-asserted-optional-chain'],
+  ['typescript', 'hono-body-limit.ts', 'unicorn/no-invalid-fetch-options'],
+  ['javascript', 'jquery-color.js', 'no-useless-escape'],
+  ['javascript', 'jquery-selector.js', 'no-constant-binary-expression'],
+  ['typescript', 'mermaid-d3-sankey.ts', 'no-self-compare'],
+  ['javascript', 'preact-www-app.js', 'no-unused-vars'],
+  ['typescript', 'react-Environment.ts', 'getter-return'],
+  ['javascript', 'svelte-process-messages.js', '`timeout`'],
+  ['tsx', 'tanstack-query-VirtualList.tsx', 'no-unassigned-vars'],
+  ['javascript', 'threejs-ColladaComposer.js', 'oxc/erasing-op'],
+  ['typescript', 'vinext-cache.ts', 'no-unused-expressions'],
+  ['typescript', 'vue-computed.bench.ts', 'no-unused-expressions'],
+])('accepts deliberate %s in %s despite %s', async (language, file, ruleOrName) => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8');
+  const { body } = await call('lint', language, source);
+  const { result } = z.object({ result: z.array(z.object({ rule: z.string(), message: z.string() })) }).parse(body);
+  const reports = result.map(({ rule, message }) => `${rule}: ${message}`);
+  expect(reports).not.toContainEqual(expect.stringContaining(ruleOrName));
 });
 
 test.each([';return [1,2];\r\n@binary\0  ', '?><?php invalid(', ';port=8080\nhost=localhost\n'])(

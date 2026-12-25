@@ -140,66 +140,41 @@ fn iterable_consumer(ctx: &Ctx, array: Id) -> Option<String> {
 /// Whether a call that returns a new array surely does, or `None` for other values.
 fn is_fresh_array(ctx: &Ctx, value: Id) -> Option<bool> {
     let ast = ctx.ast;
-    let mut value = ast.peel_types(value);
-    if ast.kind(value) == K::Await {
-        value = ast
-            .first(value)
-            .map_or(value, |inner| ast.peel_types(inner));
+    let mut value = ast.peel(value);
+    loop {
+        if ast.kind(value) == K::Array {
+            return Some(true);
+        }
+        if ast.kind(value) == K::Await {
+            let callee = ast.callee(ast.peel(ast.first(value)?))?;
+            return ["all", "allSettled"]
+                .iter()
+                .any(|name| ctx.global_member(callee, "Promise", name))
+                .then_some(true);
+        }
         let callee = ast.callee(value)?;
-        return ["all", "allSettled"]
-            .iter()
-            .any(|name| ctx.global_member(callee, "Promise", name))
-            .then_some(true);
-    }
-    let (object, name) = ast.method_call(value)?;
-    let is_static =
-        |object_name, names: &[&str]| ctx.global(object, object_name) && names.contains(&name);
-    if is_static(
-        "Object",
-        &[
+        let (object, name) = ast.method_call(value)?;
+        let object_functions = [
             "entries",
             "getOwnPropertyNames",
             "getOwnPropertySymbols",
             "keys",
             "values",
-        ],
-    ) || is_static("Array", &["from", "of"])
-    {
-        return Some(true);
-    }
-    if ast
-        .callee(value)
-        .is_some_and(|callee| ast.field(callee, F::OptionalChain).is_some())
-    {
-        return None;
-    }
-    // Iterators have some of these methods too, and strings have `slice` and `concat`.
-    let source = ast.peel(object);
-    let iterator = ast.method_call(source).is_some_and(|(_, name)| {
-        matches!(
-            name,
-            "values"
-                | "keys"
-                | "entries"
-                | "matchAll"
-                | "from"
-                | "map"
-                | "filter"
-                | "flatMap"
-                | "take"
-                | "drop"
-        ) && !(ctx.global(
-            ast.method_call(source).map_or(source, |(object, _)| object),
-            "Object",
-        ) || ctx.global(
-            ast.method_call(source).map_or(source, |(object, _)| object),
-            "Array",
-        ))
-    });
-    // An object of another class may have a method of the same name.
-    match name {
-        "split" | "toReversed" | "toSorted" | "toSpliced" | "flat" => Some(false),
-        "filter" | "flatMap" | "map" => (!iterator).then_some(false),
-        _ => None,
+        ];
+        if ctx.global(object, "Object") && object_functions.contains(&name)
+            || ctx.global(object, "Array") && ["from", "of"].contains(&name)
+        {
+            return Some(true);
+        }
+        if ast.field(callee, F::OptionalChain).is_some() {
+            return None;
+        }
+        match name {
+            // An object of another class may have a method of the same name.
+            "split" | "toReversed" | "toSorted" | "toSpliced" | "flat" => return Some(false),
+            // Iterators have these methods too, so the array must be known.
+            "filter" | "flatMap" | "map" => value = ast.peel(object),
+            _ => return None,
+        }
     }
 }

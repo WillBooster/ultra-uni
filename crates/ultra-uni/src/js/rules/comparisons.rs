@@ -17,7 +17,7 @@ pub fn binary(ctx: &mut Ctx, id: Id) {
         "==" | "===" | "!=" | "!==" | "<" | "<=" | ">" | ">=" => {
             comparison(ctx, id, operator, left, right)
         }
-        "*" | "&" | "/" => erasing(ctx, id, operator, left, right),
+        "&" => erasing(ctx, id, left, right),
         _ => {}
     }
 }
@@ -199,38 +199,26 @@ fn char_at(ctx: &mut Ctx, id: Id, side: Id, other: Id) {
     }
 }
 
-fn erasing(ctx: &mut Ctx, id: Id, operator: &str, left: Id, right: Id) {
+fn erasing(ctx: &mut Ctx, id: Id, left: Id, right: Id) {
     let ast = ctx.ast;
     let zero = |id: Id| {
         ast.kind(ast.peel(id)) == K::Number && ast.text(ast.peel(id)).parse::<f64>() == Ok(0.0)
     };
-    let (left, right) = if zero(left) {
-        (left, right)
-    } else if zero(right) && operator != "/" {
-        (right, left)
-    } else {
-        return;
+    let other = match (zero(left), zero(right)) {
+        (true, false) => right,
+        (false, true) => left,
+        _ => return,
     };
-    debug_assert!(zero(left));
-    let outer = ast.unpeel(id);
-    // `x * 0 === 0` tests for a finite number.
-    if operator == "*"
-        && ast
-            .parent(outer)
-            .is_some_and(|parent| ast.kind(parent) == K::Binary && equality(ast.operator(parent)))
-    {
+    if ast.kind(ast.peel(other)) == K::Number {
         return;
     }
-    if ast.kind(ast.peel(right)) == K::Number {
-        return;
-    }
-    let fix = (!ast.has_effects(right))
+    let fix = (!ast.has_effects(other))
         .then(|| ctx.replace(false, ast.range(id), "0"))
         .flatten();
     ctx.report_fix(
         "oxc/erasing-op",
         id,
-        "This operation always gives 0; correct the operand or write 0",
+        "`&` with 0 always gives 0; correct the operand or write 0",
         fix,
     );
 }
