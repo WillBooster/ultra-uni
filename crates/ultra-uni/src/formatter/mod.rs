@@ -67,7 +67,10 @@
 //! showing that whitespace makes. To use a registered formatter there, `format_code` has to call
 //! it with the tree of one configuration, the `hidden` ranges, and the original source. The tree
 //! comes from a view that masks hidden text with spaces, so a [`SyntaxTree`] with that view as its
-//! source would print the spaces. The formatter has to meet two conditions:
+//! source would print the spaces. The output has to be
+//! checked against the same configuration of the output, which the `reparse` callback of
+//! `format_configurations` parses: `with_syntax` parses the text of every arm at once. The formatter
+//! has to meet two conditions:
 //!
 //! - It prints hidden text (directive lines and inactive arms) exactly, starting at the original
 //!   column. Add the hidden ranges to the [`SyntaxTree`] as extra nodes, and `is_comment` makes
