@@ -1,5 +1,5 @@
-//! Formats the files under the first argument that have a formatter, writes the results under the
-//! second one, and prints a tab-separated line for each problem.
+//! Formats the files under the first argument that have a formatter, writes the results to the
+//! second one, which must not exist yet, and prints a tab-separated line for each problem.
 
 use std::{env, fs, path::Path, time::Instant};
 
@@ -12,6 +12,7 @@ fn main() {
     let [input, output] = &arguments[..] else {
         panic!("expected an input and an output directory");
     };
+    let mut files = Vec::new();
     let mut directories = vec![Path::new(input).to_path_buf()];
     while let Some(directory) = directories.pop() {
         for entry in fs::read_dir(directory).expect("the directory is readable") {
@@ -20,9 +21,13 @@ fn main() {
             if kind.is_dir() {
                 directories.push(entry.path());
             } else if kind.is_file() {
-                format_file(&entry.path(), Path::new(input), Path::new(output));
+                files.push(entry.path());
             }
         }
+    }
+    fs::create_dir(output).expect("the output directory is new");
+    for file in files {
+        format_file(&file, Path::new(input), Path::new(output));
     }
 }
 
