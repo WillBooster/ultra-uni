@@ -83,7 +83,6 @@ pub fn check(ctx: &mut Ctx) {
         }
         unassigned(ctx, symbol);
         restricted(ctx, symbol);
-        merging(ctx, symbol);
         this_alias(ctx, symbol);
     }
     for reference in &scopes.refs {
@@ -272,25 +271,6 @@ fn restricted(ctx: &mut Ctx, symbol: &Symbol) {
                 "no-shadow-restricted-names",
                 decl.name,
                 format!("`{name}` hides the built-in name; choose another name"),
-            );
-        }
-    }
-}
-
-fn merging(ctx: &mut Ctx, symbol: &Symbol) {
-    if symbol.flags & flag::CLASS == 0 || symbol.flags & flag::INTERFACE == 0 {
-        return;
-    }
-    let name = symbol.name;
-    for decl in &symbol.decls {
-        if ctx.ast.kind(decl.node) == K::Interface {
-            ctx.report(
-                "typescript/no-unsafe-declaration-merging",
-                decl.name,
-                format!(
-                    "This interface merges into the class `{name}`, but nothing checks that the class \
-                     initializes its members; declare them in the class or rename the interface"
-                ),
             );
         }
     }

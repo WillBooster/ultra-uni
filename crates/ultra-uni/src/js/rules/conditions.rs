@@ -60,11 +60,7 @@ fn steps(ast: &Ast, assignment: Id) -> bool {
     ) else {
         return false;
     };
-    ast.has_effects(value)
-        || ast.kind(target) == K::Ident
-            && ast
-                .subtree(value)
-                .any(|id| ast.is_ident(id, ast.text(target)))
+    ast.has_effects(value) || ast.subtree(value).any(|part| ast.same(part, target))
 }
 
 /// The left operand of `&&`, `||`, or `??` that decides the result alone, and how.

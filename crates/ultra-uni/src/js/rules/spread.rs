@@ -40,10 +40,17 @@ fn literal(ctx: &mut Ctx, id: Id) {
         return;
     };
     let nested = match (ast.parent_kind(id), ast.kind(value)) {
-        (K::Array | K::Args, K::Array) | (K::Object, K::Object) => true,
-        _ => return,
+        // Beside other items, `...['-f', file]` keeps items together that belong together.
+        (K::Array | K::Args, K::Array) => {
+            ast.children(ast.parent(id).unwrap_or(id)).nth(1).is_none()
+                || ast.first(value).is_none()
+        }
+        (K::Object, K::Object) => true,
+        _ => false,
     };
-    debug_assert!(nested);
+    if !nested {
+        return;
+    }
     let first = ast.first(value);
     let last = ast.children(value).last();
     // A slot without an element would become an argument or an empty slot.
@@ -79,7 +86,7 @@ fn copy(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let Some(array) = ast
         .parent(id)
-        .filter(|&array| ast.kind(array) == K::Array && ast.children(array).count() == 1)
+        .filter(|&array| ast.kind(array) == K::Array && ast.children(array).nth(1).is_none())
     else {
         return;
     };

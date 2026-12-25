@@ -92,7 +92,6 @@ pub const RULES: &[&str] = &[
     "typescript/no-non-null-asserted-optional-chain",
     "typescript/no-this-alias",
     "typescript/no-unnecessary-parameter-property-assignment",
-    "typescript/no-unsafe-declaration-merging",
     "typescript/no-wrapper-object-types",
     "typescript/prefer-as-const",
     "typescript/prefer-namespace-keyword",

@@ -370,5 +370,17 @@
     "repository": "https://github.com/babel/babel",
     "commit": "47844bcdf682e78c2723cd3afa199577c97c4471",
     "path": "packages/babel-runtime-corejs3/helpers/esm/toPrimitive.js"
+  },
+  {
+    "file": "mermaid-pre-push.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "d536e4bad7c37abc5bf4cbbf3e355d66213343aa",
+    "path": "tools/pre-push/cli.ts"
+  },
+  {
+    "file": "codemirror5-methods.js",
+    "repository": "https://github.com/codemirror/codemirror5",
+    "commit": "676fc52bf13e8788636af2cd4519e6b50c1f5adc",
+    "path": "src/edit/methods.js"
   }
 ]
