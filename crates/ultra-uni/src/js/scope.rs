@@ -63,6 +63,8 @@ pub struct Symbol<'a> {
     pub scope: u32,
     pub decls: Vec<Decl>,
     pub refs: Vec<usize>,
+    /// Whether anything assigns to it after its declaration.
+    pub written: bool,
 }
 
 pub struct Ref {
@@ -140,9 +142,7 @@ impl<'a> Scopes<'a> {
         };
         if symbol.flags & flag::VARIABLE == 0
             || ast.field_of(decl.name) != F::Name
-            || self
-                .refs_of(symbol)
-                .any(|r| matches!(r.access, Access::Write | Access::ReadWrite))
+            || symbol.written
         {
             return None;
         }
@@ -518,6 +518,7 @@ impl<'a> Builder<'a, '_> {
                 scope,
                 decls: Vec::new(),
                 refs: Vec::new(),
+                written: false,
             });
         }
         self.symbols[id].flags |= flags;
@@ -564,6 +565,7 @@ impl<'a> Builder<'a, '_> {
                     && flag::visible(symbol.flags, reference.access)
                 {
                     symbol.refs.push(index);
+                    symbol.written |= matches!(reference.access, Access::Write | Access::ReadWrite);
                     reference.symbol = Some(id);
                     break;
                 }

@@ -222,7 +222,8 @@ fn remove_listener(ctx: &mut Ctx, callee: Id, args: &[Id]) {
     }
 }
 
-// code-gauge-allow functionNcss -- the check and its fix share the located flags argument
+// code-gauge-allow functionNcss -- both sources of the flags end in the same check
+// code-gauge-allow functionCognitiveComplexity -- both sources of the flags end in the same check
 fn global_flag(ctx: &mut Ctx, name: &str, args: &[Id]) {
     let ast = ctx.ast;
     let expected = if name == "matchAll" { 1 } else { 2 };
@@ -230,7 +231,11 @@ fn global_flag(ctx: &mut Ctx, name: &str, args: &[Id]) {
         return;
     };
     let value = ast.peel_types(argument);
-    let value = ctx.scopes.constant_value(ast, value).unwrap_or(value);
+    let value = match ctx.scopes.constant_value(ast, value) {
+        Some(constant) if is_only_matched(ctx, value) => constant,
+        Some(_) => return,
+        None => value,
+    };
     let flags = match ast.kind(value) {
         K::Regex => ast
             .field(value, F::Flags)
@@ -264,6 +269,38 @@ fn global_flag(ctx: &mut Ctx, name: &str, args: &[Id]) {
             format!("`{name}` throws for a regular expression without the `g` flag; add the flag"),
         );
     }
+}
+
+/// How many uses of a variable to check.
+const MAX_USES: usize = 100;
+
+/// Whether the code only matches with the regular expression that a variable holds. Other code could
+/// set `Symbol.match`, after which the methods accept it without the `g` flag.
+fn is_only_matched(ctx: &Ctx, variable: Id) -> bool {
+    let ast = ctx.ast;
+    let Some(symbol) = ctx.scopes.resolve(variable) else {
+        return false;
+    };
+    let symbol = &ctx.scopes.symbols[symbol];
+    symbol.refs.len() <= MAX_USES
+        && ctx.scopes.refs_of(symbol).all(|r| {
+            let Some(call) = ast.ancestors(r.id).nth(1) else {
+                return false;
+            };
+            ast.method_call(call).is_some_and(|(object, name)| {
+                matches!(
+                    name,
+                    "exec"
+                        | "match"
+                        | "matchAll"
+                        | "replace"
+                        | "replaceAll"
+                        | "search"
+                        | "split"
+                        | "test"
+                ) && (object == r.id || ast.parent_kind(r.id) == K::Args)
+            })
+        })
 }
 
 /// Reports `Math.min(Math.max(100, x), 0)`, whose bounds are in the wrong order.

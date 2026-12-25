@@ -55,11 +55,9 @@ pub fn check(ctx: &mut Ctx) {
             ast.children(args).position(|argument| argument == id) == Some(index)
                 && callee
                     .and_then(|callee| scopes.resolve(callee))
+                    .map(|callee| &scopes.symbols[callee])
                     .is_some_and(|callee| {
-                        scopes.symbols[callee]
-                            .decls
-                            .iter()
-                            .any(|decl| decl.name == name)
+                        !callee.written && callee.decls.iter().any(|decl| decl.name == name)
                     })
         };
         let mut refs = scopes.refs_of(symbol).peekable();

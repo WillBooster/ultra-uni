@@ -2,7 +2,6 @@ use std::collections::HashMap;
 
 use super::super::Ctx;
 use super::super::ast::{Ast, F, Id, K};
-use super::super::scope::Access;
 use super::expressions::is_optional;
 use super::literals::string_value;
 
@@ -277,8 +276,11 @@ pub fn parameter_property(ctx: &mut Ctx, id: Id) {
     else {
         return;
     };
+    // Code in a nested block or function may run after the member changed.
+    let function = ast.ancestors(id).nth(2);
     let declares_property = symbol.decls.iter().any(|decl| {
         ast.is(decl.node, &[K::RequiredParam, K::OptionalParam])
+            && ast.ancestors(decl.node).nth(1) == function
             && (ast
                 .children(decl.node)
                 .any(|part| ast.kind(part) == K::AccessModifier)
@@ -287,7 +289,7 @@ pub fn parameter_property(ctx: &mut Ctx, id: Id) {
     if !declares_property {
         return;
     }
-    let unchanged = ctx.scopes.refs_of(symbol).all(|r| r.access == Access::Read);
+    let unchanged = !symbol.written;
     // Another assignment to the member before this one would make it matter.
     let first = ast.parent(id).and_then(|statement| {
         let block = ast.parent(statement)?;

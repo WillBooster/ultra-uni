@@ -340,7 +340,7 @@ pub fn function(ctx: &mut Ctx, id: Id) {
     if accessor(ctx, id) == Some("get") {
         let returns_nothing = own_nodes(ast, body)
             .any(|node| ast.kind(node) == K::Return && ast.first(node).is_none());
-        if returns_nothing || ctx.flow.completes(body) {
+        if returns_nothing || falls_through(ctx, body) {
             ctx.report(
                 "getter-return",
                 name,
@@ -360,6 +360,63 @@ pub fn function(ctx: &mut Ctx, id: Id) {
             "This generator never yields; add `yield` or remove the `*`",
         );
     }
+}
+
+/// Whether a path certainly reaches the end of a function body. A call at the end may always throw, and
+/// a TypeScript `switch` without a default may cover every case.
+// code-gauge-allow functionCognitiveComplexity -- one flat match states how each kind of last statement can end
+// code-gauge-allow functionNcss -- one flat match states how each kind of last statement can end
+fn falls_through(ctx: &Ctx, body: Id) -> bool {
+    let ast = ctx.ast;
+    let mut pending = vec![body];
+    while let Some(id) = pending.pop() {
+        if !ctx.flow.completes(id) {
+            continue;
+        }
+        let field = |name| ast.field(id, name);
+        match ast.kind(id) {
+            K::Block | K::Case | K::Default | K::Else => match ast.children(id).last() {
+                Some(last) if last != id && Some(last) != field(F::Value) => pending.push(last),
+                _ => return true,
+            },
+            K::ExpressionStatement => {
+                let value = ast.first(id).map(|value| ast.peel_types(value));
+                if !value.is_some_and(|value| ast.is(value, &[K::Call, K::Await])) {
+                    return true;
+                }
+            }
+            K::If => {
+                let Some(alternative) = field(F::Alternative) else {
+                    return true;
+                };
+                pending.extend(field(F::Consequence));
+                pending.push(alternative);
+            }
+            K::Switch => {
+                let Some(cases) = field(F::Body) else {
+                    return true;
+                };
+                let has_default = ast.children(cases).any(|case| ast.kind(case) == K::Default);
+                let breaks = own_nodes(ast, cases).any(|node| {
+                    ast.kind(node) == K::Break
+                        && ast
+                            .ancestors(node)
+                            .find(|&outer| ast.is_loop(outer) || ast.kind(outer) == K::Switch)
+                            == Some(id)
+                });
+                if breaks || !has_default && !ctx.typescript {
+                    return true;
+                }
+                pending.extend(ast.children(cases).last());
+            }
+            K::Try => {
+                pending.extend(field(F::Body));
+                pending.extend(field(F::Handler).and_then(|handler| ast.field(handler, F::Body)));
+            }
+            _ => return true,
+        }
+    }
+    false
 }
 
 /// Whether a function is the `get` or `set` of a property.

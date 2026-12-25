@@ -72,7 +72,7 @@ try { run(names, Kind); } catch (error) { error = 1; }
   #unused = 1;
   constructor() { this.a = 1; super(); }
   method() {}
-  get value() { this.b(); }
+  get value() { this.b = 1; }
   set value(v) { return v; }
 }
 export class C extends D { constructor() {} }

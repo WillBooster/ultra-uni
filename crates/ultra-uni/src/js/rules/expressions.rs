@@ -109,7 +109,7 @@ fn is_unfinished_assertion(ast: &Ast, value: Id) -> bool {
 }
 
 /// Whether reading the value acts: an assertion such as `expect(x).to.be.true`, or a layout
-/// property that makes the browser update the page.
+/// property that makes the browser update the page, or a computed one that may reach a proxy.
 fn is_assertion(ast: &Ast, value: Id) -> bool {
     let mut value = ast.peel_types(value);
     if matches!(
@@ -132,6 +132,13 @@ fn is_assertion(ast: &Ast, value: Id) -> bool {
         )
     ) {
         return true;
+    }
+    // `for (const key in proxy) proxy[key]` tracks dependencies.
+    if ast.kind(value) == K::Subscript {
+        return ast.property_name(value).is_none()
+            && ast
+                .field(value, F::Index)
+                .is_some_and(|index| ast.kind(index) != K::Number);
     }
     if ast.kind(value) != K::Member {
         return false;

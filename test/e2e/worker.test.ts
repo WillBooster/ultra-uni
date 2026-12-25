@@ -1615,6 +1615,13 @@ test('locates JavaScript problems in source order with their severity and kind o
   });
 });
 
+test('reports a missing quote after a multibyte property name', async () => {
+  expect(await call('lint', 'javascript', "x['é\n]")).toMatchObject({
+    status: 200,
+    body: { result: [{ rule: 'syntax-error' }] },
+  });
+});
+
 test('applies safe fixes, and unsafe ones only on request', async () => {
   const source = `import { a, b } from 'x';
 let text = \`\${a}\`;
@@ -1686,6 +1693,12 @@ test.each([
   ],
   ['typescript', 'function f(rows: Row | Row[]) { rows = rows as Row[]; return rows; } f(1);'],
   ['typescript', 'class A extends B { override run(input: string) {} } new A().go();'],
+  ['typescript', 'export const a = { get b() { switch (kind) { case 1: return 1; default: fail(kind); } } };'],
+  ['typescript', 'export class C { constructor(private x: number) { on(() => { this.x = x; }); } }'],
+  ['typescript', 'export class C { set #v(value: number) { save(value); } f() { this.#v = 1; } }'],
+  ['javascript', 'export let set = (o, p) => { set = Object.setPrototypeOf || fallback; return set(o, p); };'],
+  ['javascript', 'const probe = /a/; probe[Symbol.match] = false; f("a".replaceAll(probe, ""));'],
+  ['javascript', 'for (const key in style) style[key];'],
 ])('accepts deliberate %s: %s', async (language, source) => {
   expect(await call('lint', language, source)).toEqual({ status: 200, body: { result: [] } });
 });

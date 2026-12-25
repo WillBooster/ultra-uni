@@ -53,9 +53,6 @@ pub fn check(ctx: &mut Ctx) {
         {
             continue;
         }
-        let written = scopes
-            .refs_of(symbol)
-            .any(|r| matches!(r.access, Access::Write | Access::ReadWrite));
         let name = symbol.name;
         let message = if symbol.flags & flag::PARAM != 0 {
             format!("The parameter `{name}` is never used; remove it or start its name with `_`")
@@ -65,7 +62,7 @@ pub fn check(ctx: &mut Ctx) {
             format!("The caught `{name}` is never used; write `catch {{` without it")
         } else if symbol.flags & flag::IMPORT != 0 {
             format!("The import `{name}` is never used; remove it")
-        } else if written {
+        } else if symbol.written {
             format!("`{name}` is assigned but its value is never read; remove it")
         } else {
             format!("`{name}` is never used; remove it")
@@ -74,7 +71,7 @@ pub fn check(ctx: &mut Ctx) {
             "no-unused-vars",
             decl.name,
             message,
-            removal(ctx, symbol, written, &prefixed),
+            removal(ctx, symbol, &prefixed),
         );
     }
 }
@@ -281,12 +278,12 @@ fn is_exempt_parameter(ast: &Ast, parameter: Id, name: Id, last_used: &HashMap<I
 
 // code-gauge-allow functionCognitiveComplexity -- one flat match states what each kind of declaration leaves behind
 // code-gauge-allow functionNcss -- one flat match states what each kind of declaration leaves behind
-fn removal(ctx: &Ctx, symbol: &Symbol, written: bool, prefixed: &HashSet<&str>) -> Option<Fix> {
+fn removal(ctx: &Ctx, symbol: &Symbol, prefixed: &HashSet<&str>) -> Option<Fix> {
     let ast = ctx.ast;
     let [decl] = symbol.decls.as_slice() else {
         return None;
     };
-    if written {
+    if symbol.written {
         return None;
     }
     let node = decl.node;

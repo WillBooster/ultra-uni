@@ -523,12 +523,14 @@ impl<'a> Ast<'a> {
             return None;
         }
         let text = self.text(id);
-        let plain = text.len() >= 2
-            && !text.contains('\\')
+        let quote = text.chars().next()?;
+        // A string without its closing quote ends with its content.
+        let inner = text.strip_prefix(quote)?.strip_suffix(quote)?;
+        let plain = !inner.contains('\\')
             && self
                 .children(id)
                 .all(|part| self.kind(part) == K::StrFragment);
-        plain.then(|| &text[1..text.len() - 1])
+        plain.then_some(inner)
     }
 
     /// Whether both subtrees consist of the same tokens, whatever their whitespace and comments.

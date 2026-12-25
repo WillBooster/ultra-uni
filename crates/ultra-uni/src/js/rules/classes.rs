@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::super::Ctx;
 use super::super::ast::{Ast, F, Id, K};
@@ -70,6 +70,8 @@ fn duplicate_members(ctx: &mut Ctx, id: Id) {
 fn unused_private_members(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let mut private: HashMap<&str, (Id, bool)> = HashMap::new();
+    // Writing to an accessor runs code.
+    let mut accessors: HashSet<&str> = HashSet::new();
     for member in ast
         .children(id)
         .filter(|&member| ast.is(member, &[K::Method, K::Field]))
@@ -79,6 +81,9 @@ fn unused_private_members(ctx: &mut Ctx, id: Id) {
             .filter(|&name| ast.kind(name) == K::PrivateId)
         {
             private.entry(ast.text(name)).or_insert((name, false));
+            if ast.token(member, "set").is_some() {
+                accessors.insert(ast.text(name));
+            }
         }
     }
     if private.is_empty() {
@@ -92,7 +97,8 @@ fn unused_private_members(ctx: &mut Ctx, id: Id) {
             continue;
         };
         let is_declaration = ast.is(member, &[K::Method, K::Field]) && ast.field_of(at) == F::Name;
-        if *name != at && !is_declaration && !is_only_written(ast, member) {
+        let acts = accessors.contains(ast.text(at)) || !is_only_written(ast, member);
+        if *name != at && !is_declaration && acts {
             *used = true;
         }
     }

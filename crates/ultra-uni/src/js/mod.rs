@@ -55,6 +55,7 @@ pub fn check(
         typescript: language != "javascript",
         quote: ast.quote(),
         findings: Vec::new(),
+        fix_bytes: 0,
     };
     rules::run(&mut ctx);
     let mut findings = ctx.findings;
@@ -81,7 +82,13 @@ struct Ctx<'a, 'b> {
     /// The quotation mark of the strings in the file.
     quote: char,
     findings: Vec<Finding>,
+    /// The size of the fixes in `findings`.
+    fix_bytes: usize,
 }
+
+/// How large the fixes of a file may be in relation to it. Fixes of nested expressions each hold a
+/// copy of the inner ones, which would exhaust the memory. The next round finds those left out.
+const MAX_FIX_RATIO: usize = 8;
 
 impl<'a> Ctx<'a, '_> {
     fn report(&mut self, rule: &'static str, id: Id, message: impl Into<String>) {
@@ -106,11 +113,17 @@ impl<'a> Ctx<'a, '_> {
         fix: Option<Fix>,
     ) {
         debug_assert!(RULES.contains(&rule), "{rule} is not registered");
+        let size = fix
+            .iter()
+            .flat_map(|fix| &fix.edits)
+            .map(|(_, text)| text.len());
+        self.fix_bytes += size.sum::<usize>();
+        let fits = self.fix_bytes <= MAX_FIX_RATIO * self.ast.src.len().max(1000);
         self.findings.push(Finding {
             rule,
             range,
             message: message.into(),
-            fix,
+            fix: fix.filter(|_| fits),
         });
     }
 
