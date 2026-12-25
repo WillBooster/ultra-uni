@@ -127,17 +127,21 @@ impl Json {
     /// fills its own lines.
     fn numbers<'a>(&self, f: &Formatter<'a>, nodes: &[Node<'a>]) -> Doc {
         let comma = f.text(",");
-        let has_comment_lines =
-            |node| f.has_leading_comments(node) && f.forces_break(f.leading_comments(node));
+        let comments_of = |node| {
+            f.has_leading_comments(node)
+                .then(|| f.leading_comments(node))
+        };
+        let mut comments = nodes.first().and_then(|&node| comments_of(node));
         let mut runs = Vec::new();
         let mut run = Vec::new();
         for (index, &node) in nodes.iter().enumerate() {
-            let number = if has_comment_lines(node) {
-                runs.push(f.leading_comments(node));
-                f.node_without_leading_comments(node)
-            } else {
-                f.node(node)
-            };
+            let mut number = f.node_without_leading_comments(node);
+            let ends_line = f.forces_break(number);
+            match comments {
+                Some(lines) if f.forces_break(lines) => runs.push(lines),
+                Some(inline) => number = f.concat([inline, number]),
+                None => {}
+            }
             let Some(&next) = nodes.get(index + 1) else {
                 run.push(number);
                 break;
@@ -148,7 +152,8 @@ impl Json {
             } else {
                 f.line()
             };
-            if has_comment_lines(next) || f.forces_break(number) {
+            comments = comments_of(next);
+            if ends_line || comments.is_some_and(|lines| f.forces_break(lines)) {
                 runs.push(f.fill(std::mem::take(&mut run)));
                 runs.push(line);
             } else {
