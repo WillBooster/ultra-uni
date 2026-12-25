@@ -33,6 +33,11 @@ fs.cpSync(fs.realpathSync(corpus), theirsDir, {
   recursive: true,
   filter: (source) => !fs.lstatSync(source).isSymbolicLink(),
 });
+// The copy keeps the modes of the directory, which may forbid writing.
+for (const entry of ['', ...fs.readdirSync(theirsDir, { recursive: true })]) {
+  const copied = path.join(theirsDir, entry);
+  fs.chmodSync(copied, fs.statSync(copied).mode | 0o200);
+}
 
 const problems = execFileSync(
   'cargo',
@@ -45,12 +50,7 @@ const problems = execFileSync(
   }
 );
 const formattedFiles = listFiles(oursDir);
-for (const file of formattedFiles) {
-  const theirs = path.join(theirsDir, file);
-  // The copy keeps the mode, which may forbid writing.
-  fs.chmodSync(theirs, 0o644);
-  fs.appendFileSync(theirs, UNFORMATTED_END);
-}
+for (const file of formattedFiles) fs.appendFileSync(path.join(theirsDir, file), UNFORMATTED_END);
 const yardstick = spawnSync(command, args, {
   cwd: theirsDir,
   encoding: 'utf8',
