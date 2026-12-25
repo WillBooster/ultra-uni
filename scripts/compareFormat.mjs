@@ -5,7 +5,7 @@
 //   node scripts/compareFormat.mjs <directory> <reference> <output>
 //
 // Do not edit <directory> in between, or the edits count as differences. Our results are written to
-// <output>, which must not exist yet.
+// <output>, which must not exist yet and must be outside <directory>.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
