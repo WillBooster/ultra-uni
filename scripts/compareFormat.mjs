@@ -42,10 +42,9 @@ const yardstick = spawnSync(command, args, {
 });
 if (yardstick.error) throw yardstick.error;
 
-const files = fs
-  .readdirSync(oursDir, { recursive: true, withFileTypes: true })
-  .filter((entry) => entry.isFile())
-  .map((entry) => path.relative(oursDir, path.join(entry.parentPath, entry.name)));
+const files = listFiles(oursDir);
+// The other formatter may need them, such as its configuration, but they are not differences.
+for (const file of new Set(listFiles(theirsDir)).difference(new Set(files))) fs.rmSync(path.join(theirsDir, file));
 let lineCount = 0;
 let differentLineCount = 0;
 const differences = [];
@@ -84,4 +83,11 @@ if (yardstick.status !== 0) {
 The other formatter ended with ${yardstick.signal ?? `status ${yardstick.status}`}, so files that it did not format count above:
 ${yardstick.stderr.trim().slice(-MAX_DIAGNOSTIC_LENGTH)}`);
   process.exitCode = 1;
+}
+
+function listFiles(directory) {
+  return fs
+    .readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)));
 }
