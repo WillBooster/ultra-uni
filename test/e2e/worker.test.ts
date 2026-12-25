@@ -1779,6 +1779,18 @@ test.each([
   { language: 'java', source: 'class C { void f(boolean ok){if(ok); run();} }', rule: 'empty-conditional', token: ';' },
   {
     language: 'javascript',
+    source: 'const xs = [/* omitted */ , y,]; const [,,x] = xs; f(x);',
+    rule: 'no-sparse-arrays',
+    token: ',',
+  },
+  {
+    language: 'javascript',
+    source: 'f({ get status() { return 1; }, set status(v) { g(v); }, 200() {}, "200": 1 });',
+    rule: 'no-dupe-keys',
+    token: '"200"',
+  },
+  {
+    language: 'javascript',
     source: 'switch (x) { case 1: break; case 2: work(); break; cleanup(); default: notify(); }',
     rule: 'no-unreachable',
     token: 'cleanup();',

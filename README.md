@@ -110,7 +110,7 @@ JavaScript, TypeScript, and TSX also have the rules below, which are all on by d
 - `typescript`: `typescript/no-extra-non-null-assertion`, `typescript/no-misused-new`, `typescript/no-non-null-asserted-optional-chain`, `typescript/no-this-alias`, `typescript/no-unnecessary-parameter-property-assignment`, `typescript/no-wrapper-object-types`, `typescript/prefer-as-const`, `typescript/prefer-namespace-keyword`
 - `unicorn`: `unicorn/no-await-in-promise-methods`, `unicorn/no-empty-file`, `unicorn/no-invalid-fetch-options`, `unicorn/no-invalid-remove-event-listener`, `unicorn/no-single-promise-in-promise-methods`, `unicorn/no-unnecessary-await`, `unicorn/no-useless-fallback-in-spread`, `unicorn/no-useless-length-check`, `unicorn/no-useless-spread`, `unicorn/prefer-set-size`, `unicorn/prefer-string-starts-ends-with`
 
-The rules see one file and no types. Rules that need type information, such as `typescript/no-floating-promises`, `typescript/await-thenable`, and `typescript/unbound-method`, do not exist here; use typescript-eslint or tsgolint for them. In code with a syntax error, they report nothing but `syntax-error`, because they would misread the code around it.
+The rules see one file and no types. Rules that need type information, such as `typescript/no-floating-promises`, `typescript/await-thenable`, and `typescript/unbound-method`, do not exist here; use typescript-eslint or tsgolint for them. They do not run on code with a syntax error, because they would misread the code around it; `syntax-error` and the rules for all languages above still report.
 
 A finding should mean that the code needs a change, so some rules differ from their originals:
 
