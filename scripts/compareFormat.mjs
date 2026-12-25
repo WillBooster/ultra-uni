@@ -11,6 +11,8 @@ import path from 'node:path';
 
 const MAX_LISTED = 20;
 const MAX_DIAGNOSTIC_LENGTH = 4000;
+// Every formatter removes blank lines at the end of a file, so a file that keeps these was not formatted.
+const UNFORMATTED_END = '\n\n\n\n';
 
 const [corpus, command, ...args] = process.argv.slice(2);
 if (!corpus || !command) {
@@ -21,6 +23,10 @@ if (!corpus || !command) {
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-uni-compare-'));
 const oursDir = path.join(workDir, 'ours');
 const theirsDir = path.join(workDir, 'theirs');
+let isReported = false;
+process.on('exit', () => {
+  if (!isReported) fs.rmSync(workDir, { recursive: true, force: true });
+});
 fs.mkdirSync(oursDir);
 // A link in the copy would let the command write to the directory.
 fs.cpSync(fs.realpathSync(corpus), theirsDir, {
@@ -38,6 +44,8 @@ const problems = execFileSync(
     stdio: ['ignore', 'pipe', 'inherit'],
   }
 );
+const formattedFiles = listFiles(oursDir);
+for (const file of formattedFiles) fs.appendFileSync(path.join(theirsDir, file), UNFORMATTED_END);
 const yardstick = spawnSync(command, args, {
   cwd: theirsDir,
   encoding: 'utf8',
@@ -46,9 +54,14 @@ const yardstick = spawnSync(command, args, {
 });
 if (yardstick.error) throw yardstick.error;
 
-const files = listFiles(oursDir);
-// The other formatter may need them, such as its configuration, but they are not differences.
-for (const file of new Set(listFiles(theirsDir)).difference(new Set(files))) fs.rmSync(path.join(theirsDir, file));
+const files = formattedFiles.filter(
+  (file) => !fs.readFileSync(path.join(theirsDir, file), 'utf8').endsWith(UNFORMATTED_END)
+);
+// Only the compared files are left, so that a diff of both directories shows no others.
+const compared = new Set(files);
+for (const directory of [oursDir, theirsDir]) {
+  for (const file of listFiles(directory)) if (!compared.has(file)) fs.rmSync(path.join(directory, file));
+}
 let lineCount = 0;
 let differentLineCount = 0;
 const differences = [];
@@ -70,21 +83,22 @@ process.stdout.write(problems);
 differences.sort((a, b) => b.changed - a.changed);
 for (const { file, changed } of differences.slice(0, MAX_LISTED)) console.log(`different\t${file}\t${changed} lines`);
 console.log(`
-${files.length} files formatted
+${formattedFiles.length} files formatted
 ${problems.split('\n').filter((line) => line.startsWith('rejected')).length} files rejected
 ${problems.split('\n').filter((line) => line.startsWith('unstable')).length} files unstable
+${formattedFiles.length - files.length} files not formatted by the other formatter and not compared
 ${identical} files identical (${percent(identical, files.length)})
 ${lineCount - differentLineCount} of ${lineCount} lines identical (${percent(lineCount - differentLineCount, lineCount)})
 
 To read the differences and then delete them:
   git diff --no-index ${theirsDir} ${oursDir}
   rm -r ${workDir}`);
+isReported = true;
 
-// Formatters fail when any file has a syntax error and still format the others, so the comparison
-// is useful, but a wrong option also ends here with every file as it was.
+// Formatters fail when any file has a syntax error and still format the others.
 if (yardstick.status !== 0) {
   console.error(`
-The other formatter ended with ${yardstick.signal ?? `status ${yardstick.status}`}, so files that it did not format count above:
+The other formatter ended with ${yardstick.signal ?? `status ${yardstick.status}`}:
 ${yardstick.stderr.trim().slice(-MAX_DIAGNOSTIC_LENGTH)}`);
   process.exitCode = 1;
 }
