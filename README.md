@@ -162,7 +162,7 @@ These default rules of oxlint are missing on purpose:
 - `unicorn/no-new-array`: `new Array(size)` is the usual way to allocate an array; `oxc/uninvoked-array-callback` reports the mistake that it causes.
 - `unicorn/no-thenable`: objects with a `then` method are thenables on purpose, such as a promise that never settles.
 
-`eslint-disable`, `eslint-enable`, `eslint-disable-line`, and `eslint-disable-next-line` comments, and the same with `oxlint-`, turn off all or the listed rules. They do not affect `syntax-error`.
+An `eslint-disable` comment turns off all or the listed rules for the code after it, and `eslint-enable` turns them on again. `eslint-disable-line` and `eslint-disable-next-line` turn them off for one line. The same comments with `oxlint-` work too. They do not affect `syntax-error`.
 
 `fix` applies the fixes of the diagnostics with `fix: 'safe'`, which keep the behavior of the program. `fix(language, source, { unsafe: true })` also applies the fixes with `fix: 'unsafe'`, such as removing an unused variable; review the result. A fix never introduces a syntax error or drops a comment. Source with a syntax error and source in other languages is returned unchanged.
 
