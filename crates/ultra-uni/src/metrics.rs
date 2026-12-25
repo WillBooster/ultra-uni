@@ -120,6 +120,8 @@ pub struct Step<'t> {
     continues_chain: bool,
     /// The child last visited that is not an extra such as a comment.
     previous: Option<Node<'t>>,
+    /// Whether text that the parser could not read comes after `previous`.
+    pub follows_error: bool,
     /// The logical operator last visited, until its right operand is.
     pending: Option<LogicalOperator<'t>>,
     /// The connective that last joined children of the node, with where it starts.
@@ -189,6 +191,7 @@ pub fn scan(
             inner: Nesting::default(),
             continues_chain: false,
             previous: None,
+            follows_error: false,
             pending: None,
             joined: None,
             labels: Labels::default(),
@@ -198,10 +201,13 @@ pub fn scan(
             return false;
         }
         scanner.visit(&mut current, cursor, &mut path);
-        if !node.is_extra()
-            && let Some(parent) = path.last_mut()
-        {
-            parent.previous = Some(node);
+        if let Some(parent) = path.last_mut() {
+            if node.is_error() {
+                parent.follows_error = true;
+            } else if !node.is_extra() {
+                parent.previous = Some(node);
+                parent.follows_error = false;
+            }
         }
         path.push(current);
         if let Some(indices) = waiting.get_mut(&node.start_byte()) {
@@ -453,6 +459,8 @@ impl Scanner<'_> {
             place,
             parent,
         });
+        // The function brings its own statement, so that it counts as often as the function does.
+        score.ncss = score.ncss.saturating_sub(1);
     }
 
     fn score_else(&self, path: &[Step]) -> Score {

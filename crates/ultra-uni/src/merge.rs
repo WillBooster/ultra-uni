@@ -122,6 +122,17 @@ impl Merged {
         innermost.collect()
     }
 
+    /// Whether another configuration shows the function without a body, as a mere declaration.
+    fn is_declared_apart(&self, function: usize) -> bool {
+        let Function { kind, range, .. } = &self.functions[function];
+        let declaration = Origin::Node {
+            start: range.start,
+            kind: *kind,
+            ordinal: 0,
+        };
+        (self.origins.get(&declaration)).is_some_and(|&index| self.increments[index].score.ncss > 0)
+    }
+
     pub fn complexity(mut self, source: &str) -> Complexity {
         let roots: Vec<_> = (0..self.functions.len())
             .map(|function| self.same_functions.root(function))
@@ -152,7 +163,10 @@ impl Merged {
             .rev()
             .filter(|&index| roots[index] == index)
         {
+            let own_statement =
+                u32::from(self.functions[index].is_statement && !self.is_declared_apart(index));
             file.cyclomatic += 1;
+            file.ncss += own_statement;
             totals[index].cyclomatic += 1;
             if let Some(parent) = self.functions[index].parent {
                 let Total {
@@ -164,7 +178,7 @@ impl Merged {
                 let parent = &mut totals[roots[parent]];
                 parent.cognitive += cognitive;
                 parent.nested += nested;
-                parent.ncss += ncss;
+                parent.ncss += ncss + own_statement;
             }
         }
         let lines = LineIndex::new(source);
@@ -177,7 +191,7 @@ impl Merged {
                     end: lines.position(function.range.end),
                     cyclomatic_complexity: total.cyclomatic,
                     cognitive_complexity: total.cognitive.saturating_sub(outside),
-                    ncss: total.ncss + u32::from(!function.is_statement),
+                    ncss: total.ncss + 1,
                     max_nesting_depth: total.max_nesting_depth,
                 }
             })

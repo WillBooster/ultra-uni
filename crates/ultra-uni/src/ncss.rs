@@ -93,8 +93,11 @@ fn declares(node: Node, kind: &str, path: &[Step], profile: &Profile) -> bool {
                 .named_children(&mut cursor)
                 .any(|child| profile.statements.contains(&child.kind()))
         }
-        // C's empty statement.
-        "expression_statement" => node.child(0).is_some_and(|child| child.kind() != ";"),
+        // C's empty statement, unless its `;` ends a statement that the parser could not read.
+        "expression_statement" => {
+            node.child(0).is_some_and(|child| child.kind() != ";")
+                || path.last().is_some_and(|parent| parent.follows_error)
+        }
         // `struct { int x; };` in a class is the declaration of that type alone.
         "field_declaration" => {
             node.child_by_field_name("declarator").is_some()

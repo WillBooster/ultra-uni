@@ -1074,6 +1074,25 @@ test.each([
     source: 'class A {\n  enum { Q };\n  struct B { int x; };\n  struct { int y; } z;\n};\n',
     ncss: 7,
   },
+  {
+    construct: 'each of two conditional functions after a shared macro',
+    language: 'cpp',
+    source: 'BEGIN\n#ifdef A\nint f() { return 1; }\n#else\nint g() { return 2; }\n#endif\n',
+    ncss: 4,
+  },
+  {
+    construct: 'a prototype that the parser cannot read and its definition',
+    language: 'c',
+    source: 'static void f(int a) CHECK(2, 0);\n\nstatic void f(int a) { g(); }\n',
+    ncss: 3,
+  },
+  {
+    construct: 'once a C# method that has a body or an attribute in one arm only',
+    language: 'csharp',
+    source:
+      'interface A {\n  int F()\n#if B\n    => 1\n#endif\n  ;\n#if B\n  [C]\n#endif\n  [D]\n  int G() { return 2; }\n}\n',
+    ncss: 5,
+  },
   { construct: 'a C loop without a body', language: 'c', source: 'void f(void) { while (g()) ; }\n', ncss: 2 },
   {
     construct: 'a Zig block that runs at compile time, a deferred statement, and their contents',
