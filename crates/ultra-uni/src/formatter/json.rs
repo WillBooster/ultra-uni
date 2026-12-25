@@ -108,10 +108,11 @@ impl Json {
 
     /// One node per line, or all of them on one line, keeping blank lines only in the former.
     fn lines<'a>(&self, f: &Formatter<'a>, nodes: &[Node<'a>]) -> Doc {
+        let comma = f.text(",");
         let mut parts = Vec::new();
         for &node in nodes {
             if !parts.is_empty() {
-                parts.push(f.text(","));
+                parts.push(comma);
                 if f.blank_lines_before(node) > 0 {
                     parts.push(f.soft_line());
                 }
@@ -124,6 +125,7 @@ impl Json {
 
     /// As many numbers on each line as fit.
     fn numbers<'a>(&self, f: &Formatter<'a>, nodes: &[Node<'a>]) -> Doc {
+        let comma = f.text(",");
         let mut parts = Vec::new();
         for (index, &node) in nodes.iter().enumerate() {
             let number = f.node(node);
@@ -131,7 +133,7 @@ impl Json {
                 parts.push(number);
                 break;
             };
-            parts.push(f.concat([number, f.text(",")]));
+            parts.push(f.concat([number, comma]));
             let line = if f.forces_break(number) || f.has_comment_line_before(next) {
                 f.hard_line()
             } else {

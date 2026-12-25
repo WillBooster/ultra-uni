@@ -11,7 +11,7 @@ pub(super) fn same_code(
     before: &SyntaxTree,
     after: &SyntaxTree,
 ) -> bool {
-    events(language, before) == events(language, after)
+    events(language, before).eq(events(language, after))
 }
 
 /// Whether both trees have the same comments in the same order.
@@ -20,13 +20,16 @@ pub(super) fn same_comments(
     before: &SyntaxTree,
     after: &SyntaxTree,
 ) -> bool {
-    let comments = |tree: &SyntaxTree| -> Vec<String> {
-        tree.nodes()
-            .filter(|&node| language.is_comment(node))
-            .map(|node| language.normalize_comment(node.text()))
-            .collect()
-    };
-    comments(before) == comments(after)
+    comments(language, before).eq(comments(language, after))
+}
+
+fn comments<'t>(
+    language: &dyn LanguageFormatter,
+    tree: &'t SyntaxTree<'t>,
+) -> impl Iterator<Item = String> {
+    tree.nodes()
+        .filter(|&node| language.is_comment(node))
+        .map(|node| language.normalize_comment(node.text()))
 }
 
 #[derive(PartialEq)]
@@ -36,43 +39,53 @@ struct Event<'t> {
     text: Cow<'t, str>,
 }
 
-fn events<'t>(language: &dyn LanguageFormatter, tree: &'t SyntaxTree<'t>) -> Vec<Event<'t>> {
-    let mut events = Vec::with_capacity(tree.len());
-    // The depth that each node gives its children, or none inside a node that is not compared.
-    let mut depths: Vec<Option<u32>> = Vec::with_capacity(tree.len());
-    for node in tree.nodes() {
-        let depth = match node.parent() {
-            Some(parent) => depths[parent.index()],
-            None => Some(0),
-        };
-        let Some(depth) = depth.filter(|_| !language.is_comment(node)) else {
-            depths.push(None);
-            continue;
-        };
-        let kind = node.kind();
-        depths.push(match language.normalize(node) {
-            Normalized::Skip => None,
-            Normalized::Unwrap => Some(depth),
-            Normalized::Text(text) => {
-                events.push(Event {
-                    depth,
-                    kind: "",
-                    text,
-                });
-                None
+/// Made one by one, because a list for each tree would take more memory than the trees.
+fn events<'t>(
+    language: &dyn LanguageFormatter,
+    tree: &'t SyntaxTree<'t>,
+) -> impl Iterator<Item = Event<'t>> {
+    // Each open node that has children to compare, as where it ends and the depth that it gives
+    // them.
+    let mut open: Vec<(usize, u32)> = Vec::new();
+    let mut index = 0;
+    std::iter::from_fn(move || {
+        while index < tree.len() {
+            let node = tree.node(index);
+            while open.pop_if(|(end, _)| *end <= index).is_some() {}
+            let depth = open.last().map_or(0, |&(_, depth)| depth);
+            let kind = node.kind();
+            let end = node.subtree_end();
+            index = end;
+            if language.is_comment(node) {
+                continue;
             }
-            Normalized::Keep => {
-                let text = if node.first_child().is_none() {
-                    Cow::Borrowed(node.text())
-                } else {
-                    Cow::Owned(text_outside_children(node))
-                };
-                events.push(Event { depth, kind, text });
-                Some(depth + 1)
+            match language.normalize(node) {
+                Normalized::Skip => {}
+                Normalized::Unwrap => {
+                    open.push((end, depth));
+                    index = node.index() + 1;
+                }
+                Normalized::Text(text) => {
+                    return Some(Event {
+                        depth,
+                        kind: "",
+                        text,
+                    });
+                }
+                Normalized::Keep => {
+                    open.push((end, depth + 1));
+                    index = node.index() + 1;
+                    let text = if node.first_child().is_none() {
+                        Cow::Borrowed(node.text())
+                    } else {
+                        Cow::Owned(text_outside_children(node))
+                    };
+                    return Some(Event { depth, kind, text });
+                }
             }
-        });
-    }
-    events
+        }
+        None
+    })
 }
 
 /// The text that a grammar leaves outside every child. Its whitespace matters only in literals.

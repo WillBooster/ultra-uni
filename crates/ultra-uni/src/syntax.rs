@@ -6,13 +6,15 @@
 
 pub mod json;
 
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
 use tree_sitter::Tree;
 
 pub struct SyntaxTree<'t> {
     pub source: &'t str,
-    nodes: Vec<NodeData<'t>>,
+    nodes: Vec<NodeData>,
+    /// The distinct kinds and field names, which nodes refer to by position.
+    names: Vec<&'t str>,
     pub errors: Vec<SyntaxError>,
 }
 
@@ -24,20 +26,22 @@ pub struct SyntaxError {
     pub tolerated: bool,
 }
 
-struct NodeData<'t> {
-    kind: &'t str,
-    field: Option<&'t str>,
+/// Kept small, because data files have a node for every few bytes and a Worker has little memory.
+struct NodeData {
+    kind: u16,
+    field: u16,
     start: u32,
+    /// Its highest bit tells whether the node is named.
     end: u32,
+    /// Its highest bit tells whether the node is an extra.
     parent: u32,
-    previous: u32,
     /// The index after the last descendant.
     subtree_end: u32,
-    named: bool,
-    extra: bool,
 }
 
-const NONE: u32 = u32::MAX;
+const FLAG: u32 = 1 << 31;
+const NO_PARENT: u32 = FLAG - 1;
+const NO_FIELD: u16 = u16::MAX;
 
 #[derive(Clone, Copy)]
 pub struct Node<'t> {
@@ -53,9 +57,12 @@ impl<'t> SyntaxTree<'t> {
         loop {
             let node = cursor.node();
             builder.open_node(node.kind(), node.start_byte(), node.is_named());
-            let data = builder.tree.nodes.last_mut().expect("a node was opened");
-            data.field = cursor.field_name();
-            data.extra = node.is_extra();
+            if let Some(field) = cursor.field_name() {
+                builder.set_field(field);
+            }
+            if node.is_extra() {
+                builder.set_extra();
+            }
             if node.is_error() || node.is_missing() {
                 let message = if node.is_error() {
                     "Unexpected syntax".to_owned()
@@ -130,15 +137,19 @@ impl<'t> SyntaxTree<'t> {
 }
 
 impl<'t> Node<'t> {
-    fn data(self) -> &'t NodeData<'t> {
+    fn data(self) -> &'t NodeData {
         &self.tree.nodes[self.index as usize]
     }
 
-    fn at(self, index: u32) -> Option<Self> {
-        (index != NONE).then_some(Self {
+    fn at(self, index: u32) -> Self {
+        Self {
             tree: self.tree,
             index,
-        })
+        }
+    }
+
+    fn parent_index(self) -> u32 {
+        self.data().parent & !FLAG
     }
 
     /// The node's preorder position.
@@ -146,17 +157,22 @@ impl<'t> Node<'t> {
         self.index as usize
     }
 
+    /// The preorder position after the node's last descendant.
+    pub fn subtree_end(self) -> usize {
+        self.data().subtree_end as usize
+    }
+
     pub fn kind(self) -> &'t str {
-        self.data().kind
+        self.tree.names[usize::from(self.data().kind)]
     }
 
     pub fn is_named(self) -> bool {
-        self.data().named
+        self.data().end & FLAG != 0
     }
 
     /// Whether the grammar allows the node anywhere, as it does comments.
     pub fn is_extra(self) -> bool {
-        self.data().extra
+        self.data().parent & FLAG != 0
     }
 
     pub fn start(self) -> usize {
@@ -164,7 +180,7 @@ impl<'t> Node<'t> {
     }
 
     pub fn end(self) -> usize {
-        self.data().end as usize
+        (self.data().end & !FLAG) as usize
     }
 
     pub fn range(self) -> Range<usize> {
@@ -177,7 +193,7 @@ impl<'t> Node<'t> {
 
     /// The field of its parent that the node fills.
     pub fn field_name(self) -> Option<&'t str> {
-        self.data().field
+        self.tree.names.get(usize::from(self.data().field)).copied()
     }
 
     /// The first child that fills `field`.
@@ -187,7 +203,8 @@ impl<'t> Node<'t> {
     }
 
     pub fn parent(self) -> Option<Self> {
-        self.at(self.data().parent)
+        let parent = self.parent_index();
+        (parent != NO_PARENT).then(|| self.at(parent))
     }
 
     pub fn children(self) -> impl Iterator<Item = Self> {
@@ -201,41 +218,35 @@ impl<'t> Node<'t> {
     }
 
     pub fn first_child(self) -> Option<Self> {
-        (self.data().subtree_end > self.index + 1)
-            .then(|| self.at(self.index + 1))
-            .flatten()
+        (self.data().subtree_end > self.index + 1).then(|| self.at(self.index + 1))
     }
 
     pub fn next_sibling(self) -> Option<Self> {
         let next = self.data().subtree_end;
-        let data = self.tree.nodes.get(next as usize)?;
-        (data.parent == self.data().parent)
+        ((next as usize) < self.tree.len() && self.at(next).parent_index() == self.parent_index())
             .then(|| self.at(next))
-            .flatten()
-    }
-
-    pub fn previous_sibling(self) -> Option<Self> {
-        self.at(self.data().previous)
     }
 }
 
 /// Builds a tree in preorder: `open` a node, add its children, then `close` it.
 pub struct TreeBuilder<'t> {
     tree: SyntaxTree<'t>,
-    /// Open nodes, each with its latest child.
-    open: Vec<(u32, u32)>,
+    open: Vec<u32>,
+    names: HashMap<&'t str, u16>,
 }
 
 impl<'t> TreeBuilder<'t> {
     pub fn new(source: &'t str) -> Self {
-        assert!(u32::try_from(source.len()).is_ok(), "source over 4 GiB");
+        assert!(source.len() < FLAG as usize, "the source is under 2 GiB");
         Self {
             tree: SyntaxTree {
                 source,
                 nodes: Vec::new(),
+                names: Vec::new(),
                 errors: Vec::new(),
             },
             open: Vec::new(),
+            names: HashMap::new(),
         }
     }
 
@@ -245,29 +256,32 @@ impl<'t> TreeBuilder<'t> {
 
     fn open_node(&mut self, kind: &'t str, start: usize, named: bool) {
         let index = self.tree.nodes.len() as u32;
-        let (parent, previous) = match self.open.last_mut() {
-            Some((parent, latest)) => (*parent, std::mem::replace(latest, index)),
-            None => (NONE, NONE),
-        };
-        self.tree.nodes.push(NodeData {
+        let kind = self.name(kind);
+        let node = NodeData {
             kind,
-            field: None,
+            field: NO_FIELD,
             start: start as u32,
-            end: start as u32,
-            parent,
-            previous,
+            end: if named { FLAG } else { 0 },
+            parent: self.open.last().copied().unwrap_or(NO_PARENT),
             subtree_end: index + 1,
-            named,
-            extra: false,
-        });
-        self.open.push((index, NONE));
+        };
+        push(&mut self.tree.nodes, node);
+        self.open.push(index);
+    }
+
+    fn name(&mut self, name: &'t str) -> u16 {
+        *self.names.entry(name).or_insert_with(|| {
+            let position = self.tree.names.len() as u16;
+            self.tree.names.push(name);
+            position
+        })
     }
 
     pub fn close(&mut self, end: usize) {
-        let (index, _) = self.open.pop().expect("a node is open");
+        let index = self.open.pop().expect("a node is open");
         let subtree_end = self.tree.nodes.len() as u32;
         let data = &mut self.tree.nodes[index as usize];
-        data.end = end as u32;
+        data.end |= end as u32;
         data.subtree_end = subtree_end;
     }
 
@@ -278,8 +292,16 @@ impl<'t> TreeBuilder<'t> {
 
     /// Names the field that the latest node fills.
     pub fn set_field(&mut self, field: &'t str) {
-        let data = self.tree.nodes.last_mut().expect("a node was added");
-        data.field = Some(field);
+        let field = self.name(field);
+        self.latest().field = field;
+    }
+
+    fn set_extra(&mut self) {
+        self.latest().parent |= FLAG;
+    }
+
+    fn latest(&mut self) -> &mut NodeData {
+        self.tree.nodes.last_mut().expect("a node was added")
     }
 
     /// A token whose kind is its text, such as punctuation.
@@ -291,11 +313,7 @@ impl<'t> TreeBuilder<'t> {
 
     pub fn comment(&mut self, range: Range<usize>) {
         self.leaf("comment", range);
-        self.tree
-            .nodes
-            .last_mut()
-            .expect("a comment was added")
-            .extra = true;
+        self.set_extra();
     }
 
     pub fn error(&mut self, range: Range<usize>, message: String, tolerated: bool) {
@@ -310,4 +328,12 @@ impl<'t> TreeBuilder<'t> {
         debug_assert!(self.open.is_empty(), "every node is closed");
         self.tree
     }
+}
+
+/// Grows by half instead of doubling, which keeps the peak memory of large files low.
+pub(crate) fn push<T>(list: &mut Vec<T>, item: T) {
+    if list.len() == list.capacity() {
+        list.reserve_exact(list.len() / 2 + 16);
+    }
+    list.push(item);
 }

@@ -7,15 +7,24 @@
 use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
+    num::NonZeroU32,
     ops::Range,
 };
+
+use crate::syntax::push;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Doc(pub(super) u32);
 
 /// Names a group so that content outside it can depend on whether it broke.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct GroupId(pub(super) u32);
+pub struct GroupId(NonZeroU32);
+
+impl GroupId {
+    pub(super) fn position(self) -> usize {
+        self.0.get() as usize - 1
+    }
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Slice {
@@ -61,23 +70,49 @@ pub(super) enum Part<'a> {
     BreakParent,
 }
 
-pub(super) struct Stored<'a> {
-    pub part: Part<'a>,
-    /// Whether the part forces the groups around it to break.
-    pub breaks: bool,
-}
+/// Parts that every document shares, at their positions in `Docs::parts`.
+const EMPTY: Doc = Doc(0);
+const SPACE: Doc = Doc(1);
+const LINE: Doc = Doc(2);
+const SOFT_LINE: Doc = Doc(3);
+const HARD_LINE: Doc = Doc(4);
+const BREAK_PARENT: Doc = Doc(5);
 
-#[derive(Default)]
 pub struct Docs<'a> {
-    pub(super) parts: RefCell<Vec<Stored<'a>>>,
+    pub(super) parts: RefCell<Vec<Part<'a>>>,
+    /// Whether each part forces the groups around it to break.
+    pub(super) breaks: RefCell<Vec<bool>>,
+    /// The texts of one ASCII character, which repeat most.
+    characters: [Cell<Option<Doc>>; 128],
     pub(super) lists: RefCell<Vec<Doc>>,
     pub(super) groups: Cell<u32>,
 }
 
 impl<'a> Docs<'a> {
+    pub(super) fn new() -> Self {
+        let docs = Self {
+            parts: RefCell::default(),
+            breaks: RefCell::default(),
+            characters: [const { Cell::new(None) }; 128],
+            lists: RefCell::default(),
+            groups: Cell::new(0),
+        };
+        let shared = [
+            (docs.concat([]), EMPTY),
+            (docs.text(" "), SPACE),
+            (docs.add(Part::Line, false), LINE),
+            (docs.add(Part::SoftLine, false), SOFT_LINE),
+            (docs.add(Part::HardLine, true), HARD_LINE),
+            (docs.add(Part::BreakParent, true), BREAK_PARENT),
+        ];
+        debug_assert!(shared.iter().all(|(doc, position)| doc == position));
+        docs
+    }
+
     fn add(&self, part: Part<'a>, breaks: bool) -> Doc {
         let mut parts = self.parts.borrow_mut();
-        parts.push(Stored { part, breaks });
+        push(&mut parts, part);
+        push(&mut self.breaks.borrow_mut(), breaks);
         Doc(parts.len() as u32 - 1)
     }
 
@@ -87,18 +122,20 @@ impl<'a> Docs<'a> {
         let breaks = docs.iter().any(|&doc| self.forces_break(doc));
         let mut lists = self.lists.borrow_mut();
         let start = lists.len() as u32;
-        lists.extend(docs);
+        for doc in docs {
+            push(&mut lists, doc);
+        }
         let end = lists.len() as u32;
         (Slice { start, end }, breaks)
     }
 
     /// Whether `doc` makes the groups around it break, as a hard line does.
     pub fn forces_break(&self, doc: Doc) -> bool {
-        self.parts.borrow()[doc.0 as usize].breaks
+        self.breaks.borrow()[doc.0 as usize]
     }
 
     pub fn empty(&self) -> Doc {
-        self.concat([])
+        EMPTY
     }
 
     /// Text without line breaks. Text that has one is printed like [`Docs::literal`].
@@ -107,7 +144,18 @@ impl<'a> Docs<'a> {
         if text.contains('\n') {
             return self.literal(text);
         }
-        self.add(Part::Text(text), false)
+        let shared = match text.as_bytes() {
+            [byte] => self.characters.get(usize::from(*byte)),
+            _ => None,
+        };
+        if let Some(doc) = shared.and_then(Cell::get) {
+            return doc;
+        }
+        let doc = self.add(Part::Text(text), false);
+        if let Some(shared) = shared {
+            shared.set(Some(doc));
+        }
+        doc
     }
 
     /// Text printed exactly, such as a multi-line string. A line break in it breaks the groups
@@ -134,23 +182,23 @@ impl<'a> Docs<'a> {
     }
 
     pub fn space(&self) -> Doc {
-        self.text(" ")
+        SPACE
     }
 
     /// A space, or a line break when the group breaks.
     pub fn line(&self) -> Doc {
-        self.add(Part::Line, false)
+        LINE
     }
 
     /// Nothing, or a line break when the group breaks. Before another line it prints a blank
     /// line, but only in a broken group.
     pub fn soft_line(&self) -> Doc {
-        self.add(Part::SoftLine, false)
+        SOFT_LINE
     }
 
     /// A line break that also breaks the groups around it.
     pub fn hard_line(&self) -> Doc {
-        self.add(Part::HardLine, true)
+        HARD_LINE
     }
 
     pub fn concat(&self, docs: impl IntoIterator<Item = Doc>) -> Doc {
@@ -186,9 +234,9 @@ impl<'a> Docs<'a> {
     }
 
     pub fn group_id(&self) -> GroupId {
-        let id = self.groups.get();
-        self.groups.set(id + 1);
-        GroupId(id)
+        let count = self.groups.get() + 1;
+        self.groups.set(count);
+        GroupId(NonZeroU32::new(count).expect("a count is positive"))
     }
 
     pub fn group_with_id(&self, id: GroupId, content: Doc) -> Doc {
@@ -277,7 +325,7 @@ impl<'a> Docs<'a> {
 
     /// Breaks the groups around it without printing anything.
     pub fn break_parent(&self) -> Doc {
-        self.add(Part::BreakParent, true)
+        BREAK_PARENT
     }
 }
 

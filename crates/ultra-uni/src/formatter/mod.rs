@@ -92,6 +92,7 @@ use tree_sitter::Tree;
 use self::comments::{Attached, Comments};
 pub use self::comments::{CommentContext, Placement};
 pub use self::doc::{Doc, Docs, GroupId, Indent};
+use self::printer::Printed;
 pub use self::quotes::normalize_quotes;
 use crate::{
     parse,
@@ -114,6 +115,9 @@ pub const LINE_WIDTH: usize = 100;
 
 /// How deep [`Formatter::node`] can nest. The WebAssembly stack limits it.
 pub const MAX_DEPTH: u32 = 500;
+
+/// Stands for no document in less memory than an `Option`.
+const UNPRINTED: Doc = Doc(u32::MAX);
 
 const IGNORE_MARKERS: [&str; 3] = ["ultra-uni-ignore", "oxfmt-ignore", "prettier-ignore"];
 
@@ -252,14 +256,29 @@ fn format_tree(
     if !tree.is_formattable() {
         return Err(Rejection::SyntaxError);
     }
+    // The document is gone before the output is parsed, because large files take much memory.
+    let printed = print_tree(rules, tree)?;
+    with_syntax(language, &printed.text, |after| {
+        if !verify::same_code(rules, tree, after) {
+            return Err(Rejection::CodeChanged);
+        }
+        if !verify::same_comments(rules, tree, after) {
+            return Err(Rejection::CommentsChanged);
+        }
+        Ok(())
+    })?;
+    Ok((printed.text, printed.has_multiline_literal))
+}
+
+fn print_tree(rules: &dyn LanguageFormatter, tree: &SyntaxTree) -> Result<Printed, Rejection> {
     let formatter = Formatter {
-        docs: Docs::default(),
+        docs: Docs::new(),
         comments: Comments::new(rules, tree),
         tree,
         rules,
         depth: Cell::new(0),
         too_deep: Cell::new(false),
-        printed: RefCell::new(vec![None; tree.len()]),
+        printed: RefCell::new(vec![UNPRINTED; tree.len()]),
     };
     let root = formatter.node(tree.root());
     if formatter.too_deep.get() {
@@ -280,16 +299,7 @@ fn format_tree(
     if !printed.text.is_empty() && !printed.text.ends_with('\n') {
         printed.text.push('\n');
     }
-    with_syntax(language, &printed.text, |after| {
-        if !verify::same_code(rules, tree, after) {
-            return Err(Rejection::CodeChanged);
-        }
-        if !verify::same_comments(rules, tree, after) {
-            return Err(Rejection::CommentsChanged);
-        }
-        Ok(())
-    })?;
-    Ok((printed.text, printed.has_multiline_literal))
+    Ok(printed)
 }
 
 /// The state of formatting one file. It derefs to [`Docs`] for the document builders.
@@ -301,7 +311,7 @@ pub struct Formatter<'a> {
     depth: Cell<u32>,
     too_deep: Cell<bool>,
     /// The documents of the nodes printed so far.
-    printed: RefCell<Vec<Option<Doc>>>,
+    printed: RefCell<Vec<Doc>>,
 }
 
 impl<'a> Deref for Formatter<'a> {
@@ -319,8 +329,9 @@ impl<'a> Formatter<'a> {
 
     /// `node` with its leading and trailing comments.
     pub fn node(&self, node: Node<'a>) -> Doc {
-        if let Some(doc) = self.printed.borrow()[node.index()] {
-            return doc;
+        let printed = self.printed.borrow()[node.index()];
+        if printed != UNPRINTED {
+            return printed;
         }
         if self.depth.get() >= MAX_DEPTH {
             self.too_deep.set(true);
@@ -334,7 +345,7 @@ impl<'a> Formatter<'a> {
         };
         self.depth.set(self.depth.get() - 1);
         let doc = self.with_comments(node, content);
-        self.printed.borrow_mut()[node.index()] = Some(doc);
+        self.printed.borrow_mut()[node.index()] = doc;
         doc
     }
 

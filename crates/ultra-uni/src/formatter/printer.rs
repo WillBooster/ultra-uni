@@ -2,7 +2,7 @@
 
 use unicode_width::UnicodeWidthStr;
 
-use super::doc::{Doc, Docs, GroupId, Indent, Part, Slice, Stored};
+use super::doc::{Doc, Docs, GroupId, Indent, Part, Slice};
 
 pub(super) struct Printed {
     pub text: String,
@@ -43,7 +43,8 @@ struct Printer<'d> {
     source: &'d str,
     /// The start of each comment, in document order.
     comment_starts: &'d [usize],
-    parts: &'d [Stored<'d>],
+    parts: &'d [Part<'d>],
+    breaks: &'d [bool],
     lists: &'d [Doc],
     width: usize,
     indent: Indent,
@@ -67,11 +68,16 @@ pub(super) fn print(
     width: usize,
     indent: Indent,
 ) -> Printed {
-    let (parts, lists) = (docs.parts.borrow(), docs.lists.borrow());
+    let (parts, lists, breaks) = (
+        docs.parts.borrow(),
+        docs.lists.borrow(),
+        docs.breaks.borrow(),
+    );
     let mut printer = Printer {
         source,
         comment_starts,
         parts: &parts,
+        breaks: &breaks,
         lists: &lists,
         width,
         indent,
@@ -124,7 +130,7 @@ impl Printer<'_> {
     fn part(&mut self, command: Command, doc: Doc) {
         let mut inner = command;
         let parts = self.parts;
-        let content = match &parts[doc.0 as usize].part {
+        let content = match &parts[doc.0 as usize] {
             Part::Text(text) => return self.text(text),
             Part::Literal(text) => return self.literal(text),
             &Part::Source(start, end) => return self.source(start as usize, end as usize),
@@ -249,8 +255,8 @@ impl Printer<'_> {
             && (command.mode == Mode::Flat && !self.remeasures || self.fits(&[flat], true, false));
         let mode = if fits { Mode::Flat } else { Mode::Break };
         self.remeasures = false;
-        if let Some(GroupId(id)) = id {
-            self.group_modes[id as usize] = mode;
+        if let Some(id) = id {
+            self.group_modes[id.position()] = mode;
         }
         mode
     }
@@ -282,7 +288,7 @@ impl Printer<'_> {
     }
 
     fn mode_of(&self, group: Option<GroupId>, enclosing: Mode) -> Mode {
-        group.map_or(enclosing, |GroupId(id)| self.group_modes[id as usize])
+        group.map_or(enclosing, |id| self.group_modes[id.position()])
     }
 
     /// The side of an `IfBreak` that applies.
@@ -301,7 +307,7 @@ impl Printer<'_> {
             ..command
         };
         let first = state(states[0], Mode::Flat);
-        if !self.parts[states[0].0 as usize].breaks
+        if !self.breaks[states[0].0 as usize]
             && (command.mode == Mode::Flat && !self.remeasures || self.fits(&[first], true, false))
         {
             return first;
@@ -415,7 +421,7 @@ impl Printer<'_> {
     // code-gauge-allow functionNcss -- one arm per kind of part, each an expression
     fn measure(&self, doc: Doc, mode: Mode, has_suffix: bool, must_be_flat: bool) -> Measured {
         let contents = |doc| Measured::Contents(mode, Item::Doc(doc));
-        match &self.parts[doc.0 as usize].part {
+        match &self.parts[doc.0 as usize] {
             Part::Text(text) => Measured::Width(text_width(text)),
             Part::Literal(text) => measure_literal(text, must_be_flat),
             &Part::Source(start, end) => {
@@ -491,7 +497,7 @@ mod tests {
 
     /// Prints what `build` makes within 10 columns.
     fn printed(indent: Indent, build: impl FnOnce(&Docs<'static>) -> Doc) -> String {
-        let docs = Docs::default();
+        let docs = Docs::new();
         let root = build(&docs);
         print(&docs, root, "", &[], 10, indent).text
     }
