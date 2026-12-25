@@ -1,6 +1,8 @@
 use tree_sitter::Language;
 
-/// Identifiers follow Exercode's judge language IDs, plus `tsx`.
+use crate::syntax::{SyntaxTree, json};
+
+/// Identifiers follow Exercode's judge language IDs, plus `tsx` and the JSON family.
 pub const LANGUAGE_IDS: &[&str] = &[
     "c",
     "cpp",
@@ -11,6 +13,9 @@ pub const LANGUAGE_IDS: &[&str] = &[
     "html",
     "java",
     "javascript",
+    "json",
+    "json5",
+    "jsonc",
     "jsp",
     "kotlin",
     "php",
@@ -50,12 +55,17 @@ pub struct Profile {
     pub operator_node: Option<&'static str>,
 }
 
+pub type HandWrittenParser = for<'s> fn(&'s str) -> SyntaxTree<'s>;
+
 pub struct LanguageSpec {
     pub grammar: Option<Language>,
+    /// The hand-written parser of a language without a grammar.
+    pub parser: Option<HandWrittenParser>,
     /// `None` for languages without functions or control flow, such as markup and style sheets.
     pub profile: Option<&'static Profile>,
 }
 
+// code-gauge-allow functionNcss -- one arm per language
 pub fn resolve(id: &str) -> Option<LanguageSpec> {
     let (grammar, profile): (Option<Language>, Option<&'static Profile>) = match id {
         "c" => (Some(tree_sitter_c::LANGUAGE.into()), Some(&C)),
@@ -78,7 +88,7 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
         "python" => (Some(tree_sitter_python::LANGUAGE.into()), Some(&PYTHON)),
         "ruby" => (Some(tree_sitter_ruby::LANGUAGE.into()), Some(&RUBY)),
         "rust" => (Some(tree_sitter_rust::LANGUAGE.into()), Some(&RUST)),
-        "text" => (None, None),
+        "json" | "json5" | "jsonc" | "text" => (None, None),
         "tsx" => (
             Some(tree_sitter_typescript::LANGUAGE_TSX.into()),
             Some(&JAVASCRIPT),
@@ -90,7 +100,20 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
         "zig" => (Some(tree_sitter_zig::LANGUAGE.into()), Some(&ZIG)),
         _ => return None,
     };
-    Some(LanguageSpec { grammar, profile })
+    Some(LanguageSpec {
+        grammar,
+        parser: hand_written_parser(id),
+        profile,
+    })
+}
+
+fn hand_written_parser(id: &str) -> Option<HandWrittenParser> {
+    match id {
+        "json" => Some(json::parse_json),
+        "json5" => Some(json::parse_json5),
+        "jsonc" => Some(json::parse_jsonc),
+        _ => None,
+    }
 }
 
 const C_LIKE_LOGICAL_OPERATORS: &[&str] = &["&&", "||"];

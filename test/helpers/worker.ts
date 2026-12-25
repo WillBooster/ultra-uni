@@ -1,0 +1,37 @@
+import path from 'node:path';
+
+import { Miniflare } from 'miniflare';
+import { afterAll } from 'vitest';
+
+const miniflare = new Miniflare({
+  compatibilityDate: '2026-07-01',
+  modules: true,
+  modulesRules: [
+    { type: 'ESModule', include: ['**/*.js'] },
+    { type: 'CompiledWasm', include: ['**/*.wasm'] },
+  ],
+  scriptPath: path.resolve(import.meta.dirname, '..', 'fixtures', 'worker.js'),
+});
+
+afterAll(async () => {
+  await miniflare.dispose();
+});
+
+/** Calls a function of the package in a Cloudflare Worker. */
+export async function call(
+  operation: string,
+  language: string,
+  source: string,
+  options?: object
+): Promise<{ status: number; body: unknown }> {
+  const response = await miniflare.dispatchFetch('http://localhost', {
+    body: JSON.stringify({ language, operation, options, source }),
+    method: 'POST',
+  });
+  return { status: response.status, body: await response.json() };
+}
+
+export async function supportedLanguages(): Promise<unknown> {
+  const response = await miniflare.dispatchFetch('http://localhost');
+  return response.json();
+}

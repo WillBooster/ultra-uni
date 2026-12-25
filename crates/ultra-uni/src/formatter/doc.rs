@@ -1,0 +1,346 @@
+//! The document that a formatter builds.
+//!
+//! [`Docs`] owns every part of a document, and a [`Doc`] is a small copyable handle to one, so a
+//! document can appear in several alternatives of [`Docs::conditional_group`] at no cost.
+//! Builders take `&self`, so calls nest: `d.group(d.indent(d.text("a")))`.
+
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    num::NonZeroU32,
+    ops::Range,
+};
+
+use crate::syntax::push;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Doc(pub(super) u32);
+
+/// Names a group so that content outside it can depend on whether it broke.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct GroupId(NonZeroU32);
+
+impl GroupId {
+    pub(super) fn position(self) -> usize {
+        self.0.get() as usize - 1
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Slice {
+    pub start: u32,
+    pub end: u32,
+}
+
+#[derive(Clone)]
+pub(super) enum Part<'a> {
+    Text(Cow<'a, str>),
+    /// Text printed exactly, whose line breaks take no indentation.
+    Literal(Cow<'a, str>),
+    /// Source text, including the comments in it.
+    Source(u32, u32),
+    /// The comment with this index and its printed form.
+    Comment(u32, Doc),
+    /// A line break, or in a flat group a space.
+    Line,
+    /// A line break, or in a flat group nothing.
+    SoftLine,
+    HardLine,
+    Concat(Slice),
+    /// Alternates contents and separators.
+    Fill(Slice),
+    Group {
+        content: Doc,
+        id: Option<GroupId>,
+        broken: bool,
+    },
+    Conditional(Slice),
+    Indent(Doc),
+    Align(u32, Doc),
+    AlignHere(Doc),
+    DedentToRoot(Doc),
+    IfBreak {
+        group: Option<GroupId>,
+        broken: Doc,
+        flat: Doc,
+    },
+    IndentIfBreak(GroupId, Doc),
+    LineSuffix(Doc),
+    LineSuffixBoundary,
+    BreakParent,
+}
+
+/// Parts that every document shares, at their positions in `Docs::parts`.
+const EMPTY: Doc = Doc(0);
+const SPACE: Doc = Doc(1);
+const LINE: Doc = Doc(2);
+const SOFT_LINE: Doc = Doc(3);
+const HARD_LINE: Doc = Doc(4);
+const BREAK_PARENT: Doc = Doc(5);
+
+pub struct Docs<'a> {
+    pub(super) parts: RefCell<Vec<Part<'a>>>,
+    /// Whether each part forces the groups around it to break.
+    pub(super) breaks: RefCell<Vec<bool>>,
+    /// The texts of one ASCII character, which repeat most.
+    characters: [Cell<Option<Doc>>; 128],
+    pub(super) lists: RefCell<Vec<Doc>>,
+    pub(super) groups: Cell<u32>,
+}
+
+impl<'a> Docs<'a> {
+    pub(super) fn new() -> Self {
+        let docs = Self {
+            parts: RefCell::default(),
+            breaks: RefCell::default(),
+            characters: [const { Cell::new(None) }; 128],
+            lists: RefCell::default(),
+            groups: Cell::new(0),
+        };
+        let shared = [
+            (docs.concat([]), EMPTY),
+            (docs.text(" "), SPACE),
+            (docs.add(Part::Line, false), LINE),
+            (docs.add(Part::SoftLine, false), SOFT_LINE),
+            (docs.add(Part::HardLine, true), HARD_LINE),
+            (docs.add(Part::BreakParent, true), BREAK_PARENT),
+        ];
+        debug_assert!(shared.iter().all(|(doc, position)| doc == position));
+        docs
+    }
+
+    fn add(&self, part: Part<'a>, breaks: bool) -> Doc {
+        let mut parts = self.parts.borrow_mut();
+        push(&mut parts, part);
+        push(&mut self.breaks.borrow_mut(), breaks);
+        Doc(parts.len() as u32 - 1)
+    }
+
+    fn list(&self, docs: impl IntoIterator<Item = Doc>) -> (Slice, bool) {
+        // Collected first because the iterator may itself build documents.
+        let docs: Vec<Doc> = docs.into_iter().collect();
+        let breaks = docs.iter().any(|&doc| self.forces_break(doc));
+        let mut lists = self.lists.borrow_mut();
+        let start = lists.len() as u32;
+        for doc in docs {
+            push(&mut lists, doc);
+        }
+        let end = lists.len() as u32;
+        (Slice { start, end }, breaks)
+    }
+
+    /// Whether `doc` makes the groups around it break, as a hard line does.
+    pub fn forces_break(&self, doc: Doc) -> bool {
+        self.breaks.borrow()[doc.0 as usize]
+    }
+
+    pub fn empty(&self) -> Doc {
+        EMPTY
+    }
+
+    /// Text without line breaks. Text that has one is printed like [`Docs::literal`].
+    pub fn text(&self, text: impl Into<Cow<'a, str>>) -> Doc {
+        let text = text.into();
+        if text.contains('\n') {
+            return self.literal(text);
+        }
+        let shared = match text.as_bytes() {
+            [byte] => self.characters.get(usize::from(*byte)),
+            _ => None,
+        };
+        if let Some(doc) = shared.and_then(Cell::get) {
+            return doc;
+        }
+        let doc = self.add(Part::Text(text), false);
+        if let Some(shared) = shared {
+            shared.set(Some(doc));
+        }
+        doc
+    }
+
+    /// Text printed exactly, such as a multi-line string. A line break in it breaks the groups
+    /// around it.
+    pub fn literal(&self, text: impl Into<Cow<'a, str>>) -> Doc {
+        let text = text.into();
+        let breaks = text.contains('\n');
+        self.add(Part::Literal(text), breaks)
+    }
+
+    /// Like [`Docs::literal`], but the groups around it stay flat when its first line fits.
+    pub fn hugged_literal(&self, text: impl Into<Cow<'a, str>>) -> Doc {
+        self.add(Part::Literal(text.into()), false)
+    }
+
+    /// The source text of `range` as written. The comments in it count as printed.
+    pub(super) fn source(&self, range: Range<usize>, breaks: bool) -> Doc {
+        self.add(Part::Source(range.start as u32, range.end as u32), breaks)
+    }
+
+    pub(super) fn comment_mark(&self, index: usize, content: Doc) -> Doc {
+        let breaks = self.forces_break(content);
+        self.add(Part::Comment(index as u32, content), breaks)
+    }
+
+    pub fn space(&self) -> Doc {
+        SPACE
+    }
+
+    /// A space, or a line break when the group breaks.
+    pub fn line(&self) -> Doc {
+        LINE
+    }
+
+    /// Nothing, or a line break when the group breaks. Before another line it prints a blank
+    /// line, but only in a broken group.
+    pub fn soft_line(&self) -> Doc {
+        SOFT_LINE
+    }
+
+    /// A line break that also breaks the groups around it.
+    pub fn hard_line(&self) -> Doc {
+        HARD_LINE
+    }
+
+    pub fn concat(&self, docs: impl IntoIterator<Item = Doc>) -> Doc {
+        let (slice, breaks) = self.list(docs);
+        self.add(Part::Concat(slice), breaks)
+    }
+
+    pub fn join(&self, separator: Doc, docs: impl IntoIterator<Item = Doc>) -> Doc {
+        let mut parts = Vec::new();
+        for doc in docs {
+            if !parts.is_empty() {
+                parts.push(separator);
+            }
+            parts.push(doc);
+        }
+        self.concat(parts)
+    }
+
+    /// Puts as many contents on each line as fit. `docs` alternates contents and separators, and
+    /// each separator breaks only when the content after it does not fit. What follows the fill
+    /// on the same line has to fit too.
+    pub fn fill(&self, docs: impl IntoIterator<Item = Doc>) -> Doc {
+        let (slice, breaks) = self.list(docs);
+        self.add(Part::Fill(slice), breaks)
+    }
+
+    /// Prints flat if that fits, and otherwise breaks every line directly in it.
+    pub fn group(&self, content: Doc) -> Doc {
+        self.add_group(content, None, false)
+    }
+
+    pub fn broken_group(&self, content: Doc) -> Doc {
+        self.add_group(content, None, true)
+    }
+
+    pub fn group_id(&self) -> GroupId {
+        let count = self.groups.get() + 1;
+        self.groups.set(count);
+        GroupId(NonZeroU32::new(count).expect("a count is positive"))
+    }
+
+    pub fn group_with_id(&self, id: GroupId, content: Doc) -> Doc {
+        self.add_group(content, Some(id), false)
+    }
+
+    fn add_group(&self, content: Doc, id: Option<GroupId>, broken: bool) -> Doc {
+        let broken = broken || self.forces_break(content);
+        self.add(
+            Part::Group {
+                content,
+                id,
+                broken,
+            },
+            broken,
+        )
+    }
+
+    /// Prints the first of `states` that fits: the first one flat, the others with their own
+    /// lines broken but the groups in them flat where possible, and the last one regardless. A
+    /// forced break in a state does not break the groups around this one.
+    pub fn conditional_group(&self, states: impl IntoIterator<Item = Doc>) -> Doc {
+        let (slice, _) = self.list(states);
+        assert!(slice.start < slice.end, "a conditional group has a state");
+        self.add(Part::Conditional(slice), false)
+    }
+
+    pub fn indent(&self, content: Doc) -> Doc {
+        self.add(Part::Indent(content), self.forces_break(content))
+    }
+
+    /// Indents by `width` spaces, whatever the language's indentation is.
+    pub fn align(&self, width: usize, content: Doc) -> Doc {
+        let breaks = self.forces_break(content);
+        self.add(Part::Align(width as u32, content), breaks)
+    }
+
+    /// Indents to the column where `content` starts.
+    pub fn align_here(&self, content: Doc) -> Doc {
+        self.add(Part::AlignHere(content), self.forces_break(content))
+    }
+
+    pub fn dedent_to_root(&self, content: Doc) -> Doc {
+        self.add(Part::DedentToRoot(content), self.forces_break(content))
+    }
+
+    /// `broken` if the enclosing group breaks, `flat` otherwise. A hard line in either one
+    /// forces the break.
+    pub fn if_break(&self, broken: Doc, flat: Doc) -> Doc {
+        self.add_if_break(None, broken, flat)
+    }
+
+    /// Like [`Docs::if_break`] for the group `id`, which must be printed earlier.
+    pub fn if_group_breaks(&self, id: GroupId, broken: Doc, flat: Doc) -> Doc {
+        self.add_if_break(Some(id), broken, flat)
+    }
+
+    fn add_if_break(&self, group: Option<GroupId>, broken: Doc, flat: Doc) -> Doc {
+        let breaks = self.forces_break(broken) || self.forces_break(flat);
+        self.add(
+            Part::IfBreak {
+                group,
+                broken,
+                flat,
+            },
+            breaks,
+        )
+    }
+
+    /// Indents `content` if the group `id`, which must be printed earlier, breaks.
+    pub fn indent_if_group_breaks(&self, id: GroupId, content: Doc) -> Doc {
+        let breaks = self.forces_break(content);
+        self.add(Part::IndentIfBreak(id, content), breaks)
+    }
+
+    /// Holds `content` back until just before the next line break, as a comment at the end of a
+    /// line needs. It takes no width.
+    pub fn line_suffix(&self, content: Doc) -> Doc {
+        self.add(Part::LineSuffix(content), self.forces_break(content))
+    }
+
+    /// Breaks the line here if a line suffix is waiting.
+    pub fn line_suffix_boundary(&self) -> Doc {
+        self.add(Part::LineSuffixBoundary, false)
+    }
+
+    /// Breaks the groups around it without printing anything.
+    pub fn break_parent(&self) -> Doc {
+        BREAK_PARENT
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Indent {
+    Spaces(usize),
+    /// Tabs, each counted as this many columns.
+    Tabs(usize),
+}
+
+impl Indent {
+    pub(super) fn width(self) -> usize {
+        match self {
+            Self::Spaces(width) | Self::Tabs(width) => width,
+        }
+    }
+}

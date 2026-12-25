@@ -1,0 +1,223 @@
+//! Decides which node prints each comment.
+
+use std::collections::{HashMap, HashSet};
+
+use super::LanguageFormatter;
+use crate::syntax::{Node, SyntaxTree};
+
+#[derive(Clone, Copy)]
+pub enum Placement<'t> {
+    /// Printed before the node.
+    Leading(Node<'t>),
+    /// Printed after the node.
+    Trailing(Node<'t>),
+    /// Printed by the node itself, with `Formatter::dangling_comments`.
+    Dangling(Node<'t>),
+}
+
+/// A comment and the code around it.
+#[derive(Clone, Copy)]
+pub struct CommentContext<'t> {
+    pub comment: Node<'t>,
+    /// The node that has the comment as its child.
+    pub enclosing: Node<'t>,
+    /// The nearest siblings that `LanguageFormatter::is_attachable` accepts.
+    pub preceding: Option<Node<'t>>,
+    pub following: Option<Node<'t>>,
+    /// Whether a token such as a comma separates the comment from `following`.
+    pub precedes_token: bool,
+    /// Whether only whitespace and other comments precede the comment on its line.
+    pub starts_line: bool,
+    /// Whether only whitespace follows the comment on its line.
+    pub ends_line: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Attached {
+    pub leading: Vec<usize>,
+    pub trailing: Vec<usize>,
+    pub dangling: Vec<usize>,
+}
+
+/// What comes after a comment on its line.
+#[derive(Clone, Copy)]
+pub(super) struct LineEnd {
+    /// Whether no code can follow the comment, or none does in the source.
+    pub ends: bool,
+    pub only_comments_follow: bool,
+}
+
+pub(super) struct Comments<'t> {
+    pub nodes: Vec<Node<'t>>,
+    pub starts: Vec<usize>,
+    pub lines: Vec<LineEnd>,
+    pub attached: HashMap<usize, Attached>,
+}
+
+impl<'t> Comments<'t> {
+    pub fn new(language: &dyn LanguageFormatter, tree: &'t SyntaxTree<'t>) -> Self {
+        let nodes: Vec<Node> = tree
+            .nodes()
+            .filter(|&node| language.is_comment(node))
+            .collect();
+        let contexts = contexts(language, tree, &nodes);
+        let mut placements: Vec<Placement> = contexts
+            .iter()
+            .map(|context| {
+                language
+                    .place_comment(context)
+                    .unwrap_or_else(|| default_placement(context))
+            })
+            .collect();
+        let same = |a: Option<Node>, b: Option<Node>| a.map(Node::index) == b.map(Node::index);
+        // Whether a line comment came earlier in the same gap between two nodes.
+        let mut line_ended = false;
+        for (index, context) in contexts.iter().enumerate() {
+            line_ended &= index > 0 && same(contexts[index - 1].following, context.following);
+            // The comment gets a line of its own, where it describes the code below.
+            if line_ended
+                && let (Placement::Trailing(_), Some(following)) =
+                    (placements[index], context.following)
+            {
+                placements[index] = Placement::Leading(following);
+            }
+            line_ended |= !language.is_block_comment(context.comment.text());
+        }
+        // A comment before one that trails a node cannot wait for the next node, because the two
+        // would change places.
+        for index in (1..placements.len()).rev() {
+            if let (Placement::Leading(_), Placement::Trailing(node)) =
+                (placements[index - 1], placements[index])
+                && same(contexts[index - 1].preceding, Some(node))
+            {
+                placements[index - 1] = Placement::Trailing(node);
+            }
+        }
+        let mut attached: HashMap<usize, Attached> = HashMap::new();
+        for (index, placement) in placements.into_iter().enumerate() {
+            let (Placement::Leading(node) | Placement::Trailing(node) | Placement::Dangling(node)) =
+                placement;
+            let attached = attached.entry(node.index()).or_default();
+            match placement {
+                Placement::Leading(_) => attached.leading.push(index),
+                Placement::Trailing(_) => attached.trailing.push(index),
+                Placement::Dangling(_) => attached.dangling.push(index),
+            }
+        }
+        Self {
+            starts: nodes.iter().map(|node| node.start()).collect(),
+            lines: line_ends(language, tree, &contexts),
+            nodes,
+            attached,
+        }
+    }
+}
+
+fn line_ends(
+    language: &dyn LanguageFormatter,
+    tree: &SyntaxTree,
+    contexts: &[CommentContext],
+) -> Vec<LineEnd> {
+    let mut lines = Vec::with_capacity(contexts.len());
+    // The start of the next comment, if nothing but comments follows on its line.
+    let mut next = None;
+    for context in contexts.iter().rev() {
+        let comment = context.comment;
+        let ends = context.ends_line || !language.is_block_comment(comment.text());
+        let only_comments_follow =
+            ends || next.is_some_and(|next| tree.source[comment.end()..next].trim().is_empty());
+        next = only_comments_follow.then(|| comment.start());
+        lines.push(LineEnd {
+            ends,
+            only_comments_follow,
+        });
+    }
+    lines.reverse();
+    lines
+}
+
+/// The context of each of `comments`, which are in document order. Each parent's children are
+/// visited once, so a long run of comments takes linear time.
+fn contexts<'t>(
+    language: &dyn LanguageFormatter,
+    tree: &'t SyntaxTree<'t>,
+    comments: &[Node<'t>],
+) -> Vec<CommentContext<'t>> {
+    let neighbors = neighbors(language, comments);
+    // The end of the latest comment that starts its line.
+    let mut line_start = None;
+    comments
+        .iter()
+        .map(|&comment| {
+            let (preceding, following, precedes_token) =
+                neighbors.get(&comment.index()).copied().unwrap_or_default();
+            let before = tree.source[..comment.start()].trim_end_matches([' ', '\t']);
+            let after = tree.source[comment.end()..].trim_start_matches([' ', '\t']);
+            let starts_line =
+                before.is_empty() || before.ends_with('\n') || line_start == Some(before.len());
+            line_start = starts_line.then_some(comment.end());
+            CommentContext {
+                comment,
+                enclosing: comment.parent().unwrap_or(comment),
+                preceding,
+                following,
+                precedes_token,
+                starts_line,
+                ends_line: after.is_empty()
+                    || after.starts_with(['\n', '\r'])
+                    // Some grammars end a line comment after its line break.
+                    || comment.text().ends_with('\n'),
+            }
+        })
+        .collect()
+}
+
+/// The attachable nodes before and after a comment, and whether a token separates it from the
+/// latter.
+type Neighbors<'t> = (Option<Node<'t>>, Option<Node<'t>>, bool);
+
+fn neighbors<'t>(
+    language: &dyn LanguageFormatter,
+    comments: &[Node<'t>],
+) -> HashMap<usize, Neighbors<'t>> {
+    let mut neighbors = HashMap::with_capacity(comments.len());
+    let mut visited = HashSet::new();
+    for parent in comments.iter().filter_map(|comment| comment.parent()) {
+        if !visited.insert(parent.index()) {
+            continue;
+        }
+        let mut preceding = None;
+        // Comments whose following node is not known yet. A token came after the first ones.
+        let mut waiting: Vec<usize> = Vec::new();
+        let mut before_token = 0;
+        for child in parent.children() {
+            if language.is_comment(child) {
+                neighbors.insert(child.index(), (preceding, None, false));
+                waiting.push(child.index());
+            } else if language.is_attachable(child) {
+                for (position, index) in waiting.drain(..).enumerate() {
+                    let precedes_token = position < before_token;
+                    neighbors.insert(index, (preceding, Some(child), precedes_token));
+                }
+                before_token = 0;
+                preceding = Some(child);
+            } else {
+                before_token = waiting.len();
+            }
+        }
+    }
+    neighbors
+}
+
+/// A comment on its own line describes the code below it, and one at the end of a line the code
+/// before it. One in the middle of a line belongs to the code that it touches.
+fn default_placement<'t>(context: &CommentContext<'t>) -> Placement<'t> {
+    let leading = context.following.map(Placement::Leading);
+    let trailing = context.preceding.map(Placement::Trailing);
+    let preferred = if !context.starts_line && (context.ends_line || context.precedes_token) {
+        trailing.or(leading)
+    } else {
+        leading.or(trailing)
+    };
+    preferred.unwrap_or(Placement::Dangling(context.enclosing))
+}
