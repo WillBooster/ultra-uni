@@ -66,9 +66,9 @@ const LANGUAGES: &[Names] = &[
         ],
         &[
             ".babelrc",
+            ".babelrc.json",
             ".devcontainer.json",
             ".eslintrc.json",
-            ".jscsrc",
             ".jshintrc",
             ".jslintrc",
             ".oxfmtrc.json",
