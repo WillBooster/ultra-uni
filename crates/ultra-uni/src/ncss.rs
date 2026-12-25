@@ -9,7 +9,13 @@ use crate::tree::first_code_child;
 
 /// The statements that the node of `current` itself counts as. `path` holds its ancestors. An
 /// `else` counts where its token is scored.
-pub fn count(current: &Step, cursor: &TreeCursor, path: &[Step], profile: &Profile) -> u32 {
+pub fn count(
+    current: &Step,
+    cursor: &TreeCursor,
+    path: &[Step],
+    source: &str,
+    profile: &Profile,
+) -> u32 {
     let node = current.node;
     let kind = current.kind;
     // C#'s grammar makes every directive an extra.
@@ -19,10 +25,23 @@ pub fn count(current: &Step, cursor: &TreeCursor, path: &[Step], profile: &Profi
     }
     let counts = (profile.statements.contains(&kind) && declares(node, kind, path, profile))
         || is_statement_by_position(current, cursor, path, profile)
-        || is_statement_by_context(current, cursor, path);
+        || is_statement_by_context(current, cursor, path)
+        || is_directive_statement(node, source, profile);
     u32::from(counts)
         // Rust keeps the `if` of an `else if` in the clause of the `else`.
         + u32::from(kind == "else_clause" && node.child_by_field_name("condition").is_some())
+}
+
+/// Whether the node is an `#include` or a `#define`. The C++ grammar gives those in the
+/// body of a class or an enumeration the kind of an unknown directive.
+pub fn is_directive_statement(node: Node, source: &str, profile: &Profile) -> bool {
+    match node.kind() {
+        "preproc_call" => node.child_by_field_name("directive").is_some_and(|name| {
+            let name = source[name.byte_range()].trim_start_matches('#').trim();
+            matches!(name, "include" | "define")
+        }),
+        kind => kind.starts_with("preproc_") && profile.statements.contains(&kind),
+    }
 }
 
 /// Whether a node of a statement kind declares or does something of its own.

@@ -54,8 +54,7 @@ pub fn name_start(function: Node) -> usize {
     declared_name(function).map_or(function.start_byte(), |name| name.start)
 }
 
-/// Where the name a function declares is written, or its first name in the case of Dart's
-/// `Point.origin()`.
+/// Where the name a function declares is written.
 pub fn declared_name(function: Node) -> Option<Range<usize>> {
     let mut node = function;
     loop {
@@ -91,8 +90,7 @@ fn unwrapped(name: Node) -> Node {
         .unwrap_or(name)
 }
 
-/// The part of a declaration that holds its name: a declarator in C and C++, a signature in
-/// Dart.
+/// The part of a C or C++ declaration that holds its name.
 fn declarator(node: Node) -> Option<Node> {
     // C++ gives these no `declarator` field.
     if matches!(
@@ -101,9 +99,5 @@ fn declarator(node: Node) -> Option<Node> {
     ) {
         return first_code_child(node);
     }
-    let mut cursor = node.walk();
-    node.child_by_field_name("declarator").or_else(|| {
-        node.named_children(&mut cursor)
-            .find(|child| child.kind().ends_with("_signature"))
-    })
+    node.child_by_field_name("declarator")
 }

@@ -312,7 +312,7 @@ impl Scanner<'_> {
         let kind = current.kind;
         let profile = self.profile;
         let mut score = Score {
-            ncss: ncss::count(current, cursor, path, profile),
+            ncss: ncss::count(current, cursor, path, self.source, profile),
             ..Score::default()
         };
         let parent_kind = path.last().map(|parent| parent.kind);
@@ -707,7 +707,7 @@ fn is_jump(node: Node, kind: &str) -> bool {
             let mut children = node.named_children(&mut cursor);
             children.any(|child| match child.kind() {
                 "label" | "loop_label" => true,
-                "break_label" => last == Some(child),
+                "break_label" => kind == "continue_expression" || last == Some(child),
                 _ => false,
             }) || node.child_by_field_name("label").is_some()
         }
@@ -719,14 +719,19 @@ fn is_jump(node: Node, kind: &str) -> bool {
 /// and has the kind of the conditional owning that `else`, so a loop used as an unbraced `else`
 /// body is not one. Neither is an `if` in Ruby's `else`, which has an `end` of its own.
 fn continues_chain(kind: &str, path: &[Step], profile: &Profile) -> bool {
-    let holder = match path {
+    let (holder, follows_else) = match path {
         // C++'s `else [[likely]] if`.
-        [outer @ .., last] if last.kind == "attributed_statement" => outer,
-        _ => path,
+        [outer @ .., last] if last.kind == "attributed_statement" => (
+            outer,
+            outer.last().is_some_and(|step| step.kind == "else_clause"),
+        ),
+        _ => (
+            path,
+            path.last()
+                .is_some_and(|step| step.previous.is_some_and(|node| node.kind() == "else")),
+        ),
     };
-    holder
-        .last()
-        .is_some_and(|step| step.previous.is_some_and(|node| node.kind() == "else"))
+    follows_else
         && is_else_branch(holder, profile)
         && holder.last().is_some_and(|step| step.kind != "else")
         && else_owner(holder).is_some_and(|owner| owner.kind == kind)

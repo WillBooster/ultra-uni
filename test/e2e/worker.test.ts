@@ -994,11 +994,34 @@ test('counts a Haskell type signature, but not a type annotation, as a statement
   expect(body).toMatchObject({ result: { ncss: 3 } });
 });
 
-test('counts a guarded Rust case and one that names a constant, but not one that binds the rest, as paths', async () => {
-  const source =
-    'fn f(x: u8) -> u8 {\n    match x {\n        MAX => 1,\n        x if x > 1 => 1,\n        &mut ref other => *other,\n    }\n}\n';
+test.each([
+  {
+    construct: 'a guarded Rust case and one that names a constant, but not one that binds the rest,',
+    source: 'fn f(x: u8) -> u8 { match x { MAX => 1, x if x > 1 => 1, other => other } }\n',
+    cyclomaticComplexity: 3,
+  },
+  {
+    construct: 'no Rust case that binds the rest behind a reference',
+    source: 'fn f(x: &mut u8) -> u8 { match x { &mut ref other => *other } }\n',
+    cyclomaticComplexity: 1,
+  },
+])('counts $construct as a path', async ({ source, cyclomaticComplexity }) => {
   const { body } = await call('measure', 'rust', source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity } });
+});
+
+test('continues the chain of a C++ `else if` with an attribute', async () => {
+  const source =
+    'void f() {\n  if (a) {}\n  else [[likely]] if (b) {}\n  else [[unlikely]] if (c) {}\n  else [[likely]] while (d) {}\n}\n';
+  // Each `else` scores 1, and the loop nests in its branch.
+  expect(await call('measure', 'cpp', source)).toMatchObject({
+    body: { result: { cognitiveComplexity: 6, maxNestingDepth: 2 } },
+  });
+});
+
+test('scores each jump of a Zig state machine to its labeled switch', async () => {
+  const source = 'fn f() void {\n    s: switch (x) {\n        0 => continue :s 1,\n        else => {},\n    }\n}\n';
+  expect(await call('measure', 'zig', source)).toMatchObject({ body: { result: { cognitiveComplexity: 2 } } });
 });
 
 test('counts declarations and directives that take effect as statements', async () => {
@@ -1030,6 +1053,18 @@ test.each([
   { construct: 'a Haskell fixity', language: 'haskell', source: 'infixr 5 +++\n', ncss: 1 },
   { construct: 'a C# symbol definition', language: 'csharp', source: '#define A\n#undef B\n', ncss: 1 },
   { construct: 'a C++ module and its import', language: 'cpp', source: 'module m;\nimport std;\n', ncss: 2 },
+  {
+    construct: 'the C++ `#include` and `#define` lines among enumerators and their enumeration',
+    language: 'cpp',
+    source: 'enum A {\n#define B(x) x,\n#include "b.inc"\n#undef B\n};\n',
+    ncss: 3,
+  },
+  {
+    construct: 'the live C++ directives among enumerators and their enumeration',
+    language: 'cpp',
+    source: '#ifndef H\nenum A {\n#include "b.inc"\n#undef B\n};\n#endif\n',
+    ncss: 2,
+  },
   { construct: 'code before Ruby data', language: 'ruby', source: 'puts DATA.read\n__END__\nx\n', ncss: 1 },
 ])('counts only $construct as statements', async ({ language, source, ncss }) => {
   const { body } = await call('measure', language, source);
@@ -1275,9 +1310,9 @@ test('does not count a C# discard case as a path when a comment precedes its pat
   const { body } = await call(
     'measure',
     'csharp',
-    'class A { int F(int x) { switch (x) { case /*c*/ _: return 1; default: return 2; } } }\n'
+    'class A { int F(int x) { switch (x) { case 1: return 1; case /*c*/ var _: return 2; } } }\n'
   );
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 1 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 2 } });
 });
 
 test.each([

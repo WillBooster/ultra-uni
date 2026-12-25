@@ -11,6 +11,7 @@ use crate::functions::{function_body, is_function};
 use crate::language::Profile;
 use crate::merge::{Complexity, Merged};
 use crate::metrics::{self, Increment, Nesting, Origin, Score};
+use crate::ncss;
 use crate::preprocessor::{ArmDirective, Conditional, Coverage, Directives, Selection, Space};
 use crate::tree::walk;
 
@@ -102,7 +103,7 @@ pub fn complexity(
         }
     }
     let dead = dead_arms(directives, &searched, &selections);
-    record_directive_lines(&mut merged, written, &dead, profile);
+    record_directive_lines(&mut merged, source, written, &dead, profile);
     Ok(merged.complexity(source))
 }
 
@@ -110,6 +111,7 @@ pub fn complexity(
 /// as written although every view hides them.
 fn record_directive_lines(
     merged: &mut Merged,
+    source: &str,
     written: Node,
     dead: &[Range<usize>],
     profile: &Profile,
@@ -121,7 +123,7 @@ fn record_directive_lines(
         if dead.get(next).is_some_and(|arm| arm.start <= start) {
             return node.end_byte() > dead[next].end;
         }
-        if node.kind().starts_with("preproc_") && profile.statements.contains(&node.kind()) {
+        if ncss::is_directive_statement(node, source, profile) {
             hidden.push((start, node.kind_id()));
         }
         true
