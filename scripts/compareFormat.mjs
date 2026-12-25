@@ -1,33 +1,31 @@
-// Compares our formatters with an established one over a directory of real files. Format a copy of
-// the directory with the other formatter first. Both new directories have to be outside of it:
+// Compares our formatters with an established one over a directory of real files:
 //
-//   mkdir <reference> && cp -R <directory>/. <reference> && (cd <reference> && /path/to/oxfmt .)
-//   node scripts/compareFormat.mjs <directory> <reference> <output>
+//   work=$(mktemp -d)
+//   cp -R <directory>/. "$work/source"
+//   cp -R "$work/source" "$work/reference"
+//   (cd "$work/reference" && /path/to/oxfmt .)
+//   node scripts/compareFormat.mjs "$work"
 //
-// From the copy to the end of the script, edit neither directory, or the edits count as differences.
-// Our results are written to <output>, which must not exist yet.
+// Run the last line again after changing a formatter. Each run writes our results to a new directory
+// in "$work".
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const MAX_LISTED = 20;
 
-const [directory, reference, output] = process.argv.slice(2).map((argument) => path.resolve(argument));
-if (!directory || !reference || !output) {
-  console.error('Usage: node scripts/compareFormat.mjs <directory> <reference> <output>');
+const [workDir] = process.argv.slice(2).map((argument) => path.resolve(argument));
+if (!workDir) {
+  console.error('Usage: node scripts/compareFormat.mjs <work directory>');
   process.exit(1);
 }
-const realDirectory = fs.realpathSync.native(directory);
-for (const existing of [reference, path.dirname(output)]) {
-  if (!`${fs.realpathSync.native(existing)}${path.sep}`.startsWith(`${realDirectory}${path.sep}`)) continue;
-  console.error('<reference> and <output> must be outside <directory>, or their files would be compared too.');
-  process.exit(1);
-}
+const source = path.join(workDir, 'source');
+const reference = path.join(workDir, 'reference');
+const output = fs.mkdtempSync(path.join(workDir, 'ours-'));
 
-fs.mkdirSync(output);
 const problems = execFileSync(
   'cargo',
-  ['run', '--release', '--quiet', '--example', 'format_directory', '--', directory, output],
+  ['run', '--release', '--quiet', '--example', 'format_directory', '--', source, output],
   {
     cwd: path.resolve(import.meta.dirname, '..'),
     encoding: 'utf8',
@@ -50,7 +48,7 @@ for (const file of files) {
   const theirText = fs.readFileSync(theirs, 'utf8');
   lineCount += theirText.match(/[^\n]*\n|[^\n]+$/g)?.length ?? 0;
   if (fs.readFileSync(ours, 'utf8') === theirText) continue;
-  if (fs.readFileSync(path.join(directory, file), 'utf8') === theirText) untouchedCount++;
+  if (fs.readFileSync(path.join(source, file), 'utf8') === theirText) untouchedCount++;
   const { stdout } = spawnSync('git', ['diff', '--no-index', '--numstat', '-z', theirs, ours], { encoding: 'utf8' });
   const [added, removed] = stdout.split('\t').map(Number);
   // A long line that the other formatter breaks counts once for each of its parts.
@@ -69,7 +67,7 @@ ${problems.split('\n').filter((line) => line.startsWith('rejected')).length} fil
 ${problems.split('\n').filter((line) => line.startsWith('unstable')).length} files unstable
 ${identical} files identical (${percent(identical, files.length)})
 ${lineCount - differentLineCount} of ${lineCount} lines identical (${percent(lineCount - differentLineCount, lineCount)})
-${untouchedCount} of the different files are the same in <directory> and <reference>, so the other formatter may have skipped them
+${untouchedCount} of the different files are the same in source and reference, so the other formatter may have skipped them
 
 To read the differences:
-  git diff --no-index --diff-filter=M <reference> <output>`);
+  git diff --no-index --diff-filter=M ${reference} ${output}`);
