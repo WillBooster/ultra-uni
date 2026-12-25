@@ -77,8 +77,9 @@
 //!   because it is trimmed and indented.
 //! - It checks the output against the same configuration of the output, which the `reparse`
 //!   callback of `format_configurations` parses. [`format`] parses the text of all arms at once.
-//! - It changes only whitespace, because `agree` ignores a configuration that changes more. Make
-//!   other changes, such as adding braces, only in files without conditional directives.
+//! - It changes only whitespace. If one configuration changes more, `agree` keeps all whitespace
+//!   that it shows as written, whatever the others do. Make other changes, such as adding braces,
+//!   only in files without conditional directives.
 
 mod comments;
 mod doc;
