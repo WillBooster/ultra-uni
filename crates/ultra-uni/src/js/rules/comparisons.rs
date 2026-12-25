@@ -82,13 +82,14 @@ fn equality(operator: &str) -> bool {
 }
 
 /// Replaces an equality comparison with a call that returns the intended result.
-fn call_instead(ctx: &Ctx, id: Id, call: String) -> Option<Fix> {
+fn call_instead(ctx: &Ctx, id: Id, function: &str, value: Id, end: &str) -> Option<Fix> {
     let negation = if ctx.ast.operator(id).starts_with('!') {
         "!"
     } else {
         ""
     };
-    ctx.replace(false, ctx.ast.range(id), format!("{negation}{call}"))
+    let (range, kept) = (ctx.ast.range(id), ctx.ast.range(value));
+    ctx.surround(false, range, kept, format!("{negation}{function}("), end)
 }
 
 fn negative_zero(ctx: &mut Ctx, id: Id, value: Id, other: Id) {
@@ -103,7 +104,7 @@ fn negative_zero(ctx: &mut Ctx, id: Id, value: Id, other: Id) {
     }
     let operator = ast.operator(id);
     let fix = if equality(operator) {
-        call_instead(ctx, id, format!("Object.is({}, -0)", ast.text(other)))
+        call_instead(ctx, id, "Object.is", other, ", -0)")
     } else {
         ctx.replace(true, ast.range(value), "0")
     };
@@ -119,7 +120,7 @@ fn nan(ctx: &mut Ctx, id: Id, other: Id) {
     let ast = ctx.ast;
     let operator = ast.operator(id);
     let fix = equality(operator)
-        .then(|| call_instead(ctx, id, format!("Number.isNaN({})", ast.text(other))))
+        .then(|| call_instead(ctx, id, "Number.isNaN", other, ")"))
         .flatten();
     let result = operator.starts_with('!');
     ctx.report_fix(

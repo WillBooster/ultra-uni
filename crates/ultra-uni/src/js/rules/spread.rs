@@ -63,8 +63,8 @@ fn literal(ctx: &mut Ctx, id: Id) {
         .zip(last)
         .filter(|_| !holes)
         .and_then(|(first, last)| {
-            let text = &ast.src[ast.range(first).start..ast.range(last).end];
-            ctx.replace(true, ast.range(id), text)
+            let kept = ast.range(first).start..ast.range(last).end;
+            ctx.surround(true, ast.range(id), kept, "", "")
         });
     ctx.report_fix(
         "unicorn/no-useless-spread",

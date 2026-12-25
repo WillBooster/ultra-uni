@@ -206,8 +206,8 @@ pub fn member(ctx: &mut Ctx, id: Id) {
     if name == "length"
         && let Some(set) = copied_set(ctx, ast.peel(object))
     {
-        let text = ctx.operand(object, set);
-        let fix = ctx.replace(true, ast.range(id), format!("{text}.size"));
+        let (kept, open, close) = ctx.operand(object, set);
+        let fix = ctx.surround(true, ast.range(id), kept, open, format!("{close}.size"));
         ctx.report_fix(
             "unicorn/prefer-set-size",
             id,

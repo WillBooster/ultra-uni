@@ -1,5 +1,3 @@
-use std::collections::HashMap;
-
 use super::super::Ctx;
 use super::super::ast::{Ast, F, Id, K};
 use super::expressions::is_optional;
@@ -8,9 +6,7 @@ use super::literals::string_value;
 pub fn check(ctx: &mut Ctx, id: Id) {
     match ctx.ast.kind(id) {
         K::NonNull => non_null(ctx, id),
-        K::Enum => enum_values(ctx, id),
         K::Interface => interface(ctx, id),
-        K::ExportStatement => empty_export(ctx, id),
         K::TypeId => wrapper_type(ctx, id),
         K::AsExpr | K::TypeAssertion => literal_assertion(ctx, id),
         K::Module => namespace_keyword(ctx, id),
@@ -73,38 +69,6 @@ fn continues_chain(ast: &Ast, id: Id, value: Id) -> bool {
         && matches!(ast.field_of(id), F::Object | F::Function)
 }
 
-fn enum_values(ctx: &mut Ctx, id: Id) {
-    let ast = ctx.ast;
-    let mut seen: HashMap<String, Id> = HashMap::new();
-    // A declared enum repeats the values of an existing one.
-    let Some(body) = ast.field(id, F::Body).filter(|_| !ast.nodes[id].ambient) else {
-        return;
-    };
-    for member in ast
-        .children(body)
-        .filter(|&member| ast.kind(member) == K::EnumAssign)
-    {
-        let (Some(name), Some(value)) = (ast.field(member, F::Name), ast.field(member, F::Value))
-        else {
-            continue;
-        };
-        // Equal numbers are usually aliases.
-        let Some(key) = string_value(ast, value) else {
-            continue;
-        };
-        if let Some(&earlier) = seen.get(&key) {
-            let (name, earlier) = (ast.excerpt(name), ast.excerpt(earlier));
-            ctx.report(
-                "typescript/no-duplicate-enum-values",
-                value,
-                format!("`{name}` has the same value as `{earlier}`, so they cannot be told apart; change one"),
-            );
-        } else {
-            seen.insert(key, name);
-        }
-    }
-}
-
 fn interface(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let Some(body) = ast.field(id, F::Body) else {
@@ -122,39 +86,6 @@ fn interface(ctx: &mut Ctx, id: Id) {
                 "An interface cannot describe its own constructor; declare a class, or a separate constructor type",
             );
         }
-    }
-}
-
-fn empty_export(ctx: &mut Ctx, id: Id) {
-    let ast = ctx.ast;
-    let is_empty = |id: Id| {
-        ast.kind(id) == K::ExportStatement
-            && ast.field(id, F::Source).is_none()
-            && ast
-                .text(id)
-                .trim_end_matches(';')
-                .split_whitespace()
-                .collect::<String>()
-                == "export{}"
-    };
-    if !ctx.typescript || ast.parent_kind(id) != K::Program || !is_empty(id) {
-        return;
-    }
-    let is_module = ast.children(0).any(|statement| {
-        // Type-only statements disappear, so the empty export may be what keeps the file a module.
-        ast.is(statement, &[K::ImportStatement, K::ExportStatement])
-            && ast.token(statement, "type").is_none()
-            && !is_empty(statement)
-    });
-    // In a declaration file, the empty export keeps the other declarations private.
-    if is_module && !ctx.may_be_declarations {
-        let fix = ctx.delete_statement(true, id);
-        ctx.report_fix(
-            "typescript/no-useless-empty-export",
-            id,
-            "The file is a module without this empty export; remove it",
-            fix,
-        );
     }
 }
 

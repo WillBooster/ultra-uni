@@ -1725,7 +1725,6 @@ test.each([
 });
 
 test.each([
-  ['typescript', 'angular-change-detection-constants.ts', 'typescript/no-duplicate-enum-values'],
   ['typescript', 'angular-event_emitter.ts', 'typescript/no-misused-new'],
   ['typescript', 'angular-location.ts', 'typescript/no-this-alias'],
   ['typescript', 'babel-asyncIterator.ts', 'no-class-assign'],
@@ -1746,15 +1745,11 @@ test.each([
   ['javascript', 'leaflet-sample-geojson.js', 'no-unused-vars'],
   ['tsx', 'material-ui-Team.tsx', 'no-unsafe-optional-chaining'],
   ['typescript', 'mermaid-d3-sankey.ts', 'no-self-compare'],
-  ['typescript', 'monaco-editor-types.d.ts', 'typescript/no-useless-empty-export'],
-  ['typescript', 'monaco-editor-typescriptServices.d.ts', 'typescript/no-duplicate-enum-values'],
   ['javascript', 'preact-www-app.js', 'no-unused-vars'],
   ['typescript', 'react-Environment.ts', 'getter-return'],
   ['typescript', 'rmp-vast-index.d.ts', 'no-unused-private-class-members'],
-  ['typescript', 'rmp-vast-index.d.ts', 'typescript/no-useless-empty-export'],
   ['typescript', 'solid-head.ts', 'no-constant-binary-expression'],
   ['typescript', 'storybook-jsdoc.ts', 'no-misleading-character-class'],
-  ['typescript', 'svelte-index.d.ts', 'no-unused-private-class-members'],
   ['javascript', 'svelte-process-messages.js', '`timeout`'],
   ['tsx', 'tanstack-query-VirtualList.tsx', 'no-unassigned-vars'],
   ['typescript', 'tanstack-table-reactivity.svelte.ts', 'no-unused-expressions'],

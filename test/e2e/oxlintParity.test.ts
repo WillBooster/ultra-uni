@@ -106,14 +106,12 @@ export function* g() { return 1; }
 delete text;
 with (text) debugger;
 `,
-  'types.ts': `export enum E { A = 'a', B = 'a' }
-export interface I { constructor(): I }
+  'types.ts': `export interface I { constructor(): I }
 export const text: String = 'a' as 'a';
 export const deep = (a: any) => [a!!.b, a?.b!, a.c];
 export class P { constructor(private x: number) { this.x = x; } }
 module N { export const n = 1; }
 export { N };
-export {};
 `,
   'recursion.ts': `export const count = (n: number, unused: string): number => (n ? count(n - 1, unused) : 0);
 `,

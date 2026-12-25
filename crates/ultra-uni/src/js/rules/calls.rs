@@ -393,16 +393,18 @@ fn anchored_test(ctx: &mut Ctx, id: Id, regex: Id, value: Id) {
             K::This,
         ],
     );
-    let object = if simple {
-        ast.text(value).to_owned()
-    } else {
-        format!("({})", ast.text(value))
-    };
+    let (open, close) = if simple { ("", "") } else { ("(", ")") };
     let quoted = ctx.quoted(&text);
     let fix = if ast.kind(value) == K::Spread {
         None
     } else {
-        ctx.replace(false, ast.range(id), format!("{object}.{method}({quoted})"))
+        ctx.surround(
+            false,
+            ast.range(id),
+            ast.range(value),
+            open,
+            format!("{close}.{method}({quoted})"),
+        )
     };
     ctx.report_fix(
         "unicorn/prefer-string-starts-ends-with",

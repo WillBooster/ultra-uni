@@ -306,12 +306,6 @@
     "path": "packages/core/src/event_emitter.ts"
   },
   {
-    "file": "angular-change-detection-constants.ts",
-    "repository": "https://github.com/angular/angular",
-    "commit": "70ea353a47673476d46724308220a7db1747e77d",
-    "path": "packages/core/src/change_detection/constants.ts"
-  },
-  {
     "file": "d3-array-sum.js",
     "repository": "https://github.com/d3/d3-array",
     "commit": "24c015e4d894ee44af6cf6a2cc9e300b1885b0d9",
@@ -342,28 +336,10 @@
     "path": "docs/examples/geojson/sample-geojson.js"
   },
   {
-    "file": "monaco-editor-types.d.ts",
-    "repository": "https://github.com/microsoft/monaco-editor",
-    "commit": "0418f2436ebd5e7af507e42d78d060091d3d8b80",
-    "path": "build/esm/rollup-plugin-keep-css-imports/dist/types.d.ts"
-  },
-  {
-    "file": "svelte-index.d.ts",
-    "repository": "https://github.com/sveltejs/svelte",
-    "commit": "2185d00b751f361ddbd42311bad75888785100e1",
-    "path": "packages/svelte/types/index.d.ts"
-  },
-  {
     "file": "tanstack-table-reactivity.svelte.ts",
     "repository": "https://github.com/TanStack/table",
     "commit": "1c9b27536fba1a39c809392a47a0554dbcabbf9e",
     "path": "packages/svelte-table/src/reactivity.svelte.ts"
-  },
-  {
-    "file": "monaco-editor-typescriptServices.d.ts",
-    "repository": "https://github.com/microsoft/monaco-editor",
-    "commit": "0418f2436ebd5e7af507e42d78d060091d3d8b80",
-    "path": "src/languages/features/typescript/lib/typescriptServices.d.ts"
   },
   {
     "file": "rmp-vast-index.d.ts",

@@ -72,13 +72,14 @@ fn unused_private_members(ctx: &mut Ctx, id: Id) {
     let mut private: HashMap<&str, (Id, bool)> = HashMap::new();
     // Writing to an accessor runs code.
     let mut accessors: HashSet<&str> = HashSet::new();
+    // TypeScript declares the private members of a class as one field `#private`.
     for member in ast
         .children(id)
         .filter(|&member| ast.is(member, &[K::Method, K::Field]))
     {
         if let Some(name) = ast
             .field(member, F::Name)
-            .filter(|&name| ast.kind(name) == K::PrivateId)
+            .filter(|&name| ast.kind(name) == K::PrivateId && ast.text(name) != "#private")
         {
             private.entry(ast.text(name)).or_insert((name, false));
             if ast.token(member, "set").is_some() {
@@ -86,8 +87,7 @@ fn unused_private_members(ctx: &mut Ctx, id: Id) {
             }
         }
     }
-    // TypeScript writes `#private` into the declarations of a class with private members.
-    if private.is_empty() || ast.nodes[id].ambient || ctx.may_be_declarations {
+    if private.is_empty() {
         return;
     }
     for at in ast.subtree(id).filter(|&at| ast.kind(at) == K::PrivateId) {

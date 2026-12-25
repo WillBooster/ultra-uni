@@ -17,7 +17,7 @@ use tree_sitter::Node;
 pub use fix::apply;
 pub use rules::RULES;
 
-use ast::{Ast, F, Id, K};
+use ast::{Ast, Id, K};
 use flow::Flow;
 use scope::Scopes;
 
@@ -54,12 +54,8 @@ pub fn check(
         flow: &flow,
         typescript: language != "javascript",
         is_script: is_script(&ast, &scopes),
-        may_be_declarations: ast
-            .children(0)
-            .all(|statement| declares_only(&ast, statement)),
         quote: ast.quote(),
         findings: Vec::new(),
-        fix_bytes: 0,
     };
     rules::run(&mut ctx);
     let mut findings = ctx.findings;
@@ -84,37 +80,6 @@ fn is_script(ast: &Ast, scopes: &Scopes) -> bool {
     !is_module && !is_common_js()
 }
 
-fn declares_only(ast: &Ast, statement: Id) -> bool {
-    let kind = ast.kind(statement);
-    match kind {
-        K::ExportStatement => match ast.field(statement, F::Declaration) {
-            Some(declaration) => declares_only(ast, declaration),
-            None => ast
-                .field(statement, F::Value)
-                .is_none_or(|value| ast.kind(value) == K::Ident || declares_only(ast, value)),
-        },
-        K::Class | K::ClassDecl | K::AbstractClassDecl => {
-            ast.field(statement, F::Body).is_some_and(|body| {
-                ast.children(body).all(|member| {
-                    let implemented = [F::Body, F::Value]
-                        .iter()
-                        .any(|&field| ast.field(member, field).is_some());
-                    !implemented && ast.kind(member) != K::StaticBlock
-                })
-            })
-        }
-        _ => matches!(
-            kind,
-            K::Ambient
-                | K::Empty
-                | K::FunctionSig
-                | K::ImportStatement
-                | K::Interface
-                | K::TypeAlias
-        ),
-    }
-}
-
 /// Whether an `eslint-disable` or `oxlint-disable` comment covers a finding of a rule at a byte.
 pub fn suppressions(source: &str, root: Node) -> impl Fn(&str, usize) -> bool {
     let regions = directives::regions(source, root);
@@ -128,18 +93,10 @@ struct Ctx<'a, 'b> {
     typescript: bool,
     /// Whether other files may use the top-level names, because the file is no module or program.
     is_script: bool,
-    /// Whether the file has nothing that a TypeScript declaration file cannot hold.
-    may_be_declarations: bool,
     /// The quotation mark of the strings in the file.
     quote: char,
     findings: Vec<Finding>,
-    /// The size of the fixes in `findings`, at most the limit.
-    fix_bytes: usize,
 }
-
-/// How large the fixes of a file may be in relation to it. Fixes of nested expressions each hold a
-/// copy of the inner ones, which would exhaust the memory. The next round finds those left out.
-const MAX_FIX_RATIO: usize = 8;
 
 impl<'a> Ctx<'a, '_> {
     fn report(&mut self, rule: &'static str, id: Id, message: impl Into<String>) {
@@ -164,13 +121,6 @@ impl<'a> Ctx<'a, '_> {
         fix: Option<Fix>,
     ) {
         debug_assert!(RULES.contains(&rule), "{rule} is not registered");
-        let limit = MAX_FIX_RATIO.saturating_mul(self.ast.src.len().max(1000));
-        let fix = fix.filter(|fix| {
-            let size: usize = fix.edits.iter().map(|(_, text)| text.len()).sum();
-            let fits = size <= limit - self.fix_bytes;
-            self.fix_bytes += if fits { size } else { 0 };
-            fits
-        });
         self.findings.push(Finding {
             rule,
             range,
@@ -187,25 +137,35 @@ impl<'a> Ctx<'a, '_> {
         })
     }
 
+    /// Replaces what surrounds `kept` in `range`, unless that would lose a comment. The edits do not
+    /// copy `kept`: the copies of nested expressions would take quadratic memory.
+    fn surround(
+        &self,
+        safe: bool,
+        range: Range<usize>,
+        kept: Range<usize>,
+        before: impl Into<String>,
+        after: impl Into<String>,
+    ) -> Option<Fix> {
+        let edits = vec![
+            (range.start..kept.start, before.into()),
+            (kept.end..range.end, after.into()),
+        ];
+        let loses_comment = edits
+            .iter()
+            .any(|(range, _)| self.ast.has_comment(range.clone()));
+        (!loses_comment).then_some(Fix { safe, edits })
+    }
+
     /// Replaces the expression `outer` with its part `inner`, in parentheses if `outer` may bind
     /// tighter.
     fn unwrap(&self, safe: bool, outer: Id, inner: Id) -> Option<Fix> {
-        let range = self.ast.range(outer);
-        let kept = self.ast.range(inner);
-        if self.ast.has_comment(range.start..kept.start)
-            || self.ast.has_comment(kept.end..range.end)
-        {
-            return None;
-        }
-        Some(Fix {
-            safe,
-            edits: vec![(range, self.operand(outer, inner))],
-        })
+        let (kept, open, close) = self.operand(outer, inner);
+        self.surround(safe, self.ast.range(outer), kept, open, close)
     }
 
-    /// The text of `inner` to put in the place of the expression `outer`.
-    fn operand(&self, outer: Id, inner: Id) -> String {
-        use ast::K;
+    /// The range of `inner` to put in the place of the expression `outer`, and its parentheses.
+    fn operand(&self, outer: Id, inner: Id) -> (Range<usize>, &'static str, &'static str) {
         let ast = self.ast;
         let ends_expression = match ast.parent_kind(outer) {
             K::Assign | K::AugAssign => ast.field_of(outer) == ast::F::Right,
@@ -219,9 +179,8 @@ impl<'a> Ctx<'a, '_> {
         let closed =
             ast.parent_kind(outer) == K::Paren || ends_expression && ast.kind(bare) != K::Sequence;
         if closed && !ast.has_comment(ast.range(inner)) {
-            return ast.text(bare).to_owned();
+            return (ast.range(bare), "", "");
         }
-        let text = ast.text(inner);
         let loose = ast.is(
             inner,
             &[
@@ -245,15 +204,14 @@ impl<'a> Ctx<'a, '_> {
             ],
         );
         if loose && !closed {
-            format!("({text})")
+            (ast.range(inner), "(", ")")
         } else {
-            text.to_owned()
+            (ast.range(inner), "", "")
         }
     }
 
     /// Deletes a statement with the rest of its line if it has the line to itself.
     fn delete_statement(&self, safe: bool, id: Id) -> Option<Fix> {
-        use ast::K;
         let ast = self.ast;
         let in_list = matches!(
             ast.parent_kind(id),

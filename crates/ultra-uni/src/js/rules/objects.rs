@@ -148,7 +148,7 @@ pub fn rename(ctx: &mut Ctx, id: Id) {
         && ast.is(from, &[K::PropId, K::Str, K::Ident])
         && static_key(ast, from).as_deref().or(Some(ast.text(from))) == Some(ast.text(name));
     if same {
-        let fix = ctx.replace(true, ast.range(from).start..ast.range(to).end, ast.text(to));
+        let fix = ctx.replace(true, ast.range(from).start..ast.range(to).start, "");
         let text = ast.text(name);
         ctx.report_fix(
             "no-useless-rename",
