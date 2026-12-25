@@ -3,7 +3,10 @@
 use std::borrow::Cow;
 
 use super::{LanguageFormatter, Normalized};
-use crate::{format::is_literal_kind, syntax::SyntaxTree};
+use crate::{
+    format::is_literal_kind,
+    syntax::{Node, SyntaxTree},
+};
 
 /// Whether both trees have the same code after the language's normalizations.
 pub(super) fn same_code(
@@ -53,7 +56,6 @@ fn events<'t>(
             let node = tree.node(index);
             while open.pop_if(|(end, _)| *end <= index).is_some() {}
             let depth = open.last().map_or(0, |&(_, depth)| depth);
-            let kind = node.kind();
             let end = node.subtree_end();
             index = end;
             if language.is_comment(node) {
@@ -75,12 +77,11 @@ fn events<'t>(
                 Normalized::Keep => {
                     open.push((end, depth + 1));
                     index = node.index() + 1;
-                    let text = if node.first_child().is_none() {
-                        Cow::Borrowed(node.text())
-                    } else {
-                        Cow::Owned(text_outside_children(node))
-                    };
-                    return Some(Event { depth, kind, text });
+                    return Some(Event {
+                        depth,
+                        kind: node.kind(),
+                        text: text_outside_children(node),
+                    });
                 }
             }
         }
@@ -89,8 +90,11 @@ fn events<'t>(
 }
 
 /// The text that a grammar leaves outside every child. Its whitespace matters only in literals.
-fn text_outside_children(node: crate::syntax::Node) -> String {
+fn text_outside_children(node: Node) -> Cow<str> {
     let source = node.text();
+    if node.first_child().is_none() {
+        return Cow::Borrowed(source);
+    }
     let literal = node.is_named() && is_literal_kind("", node.kind());
     let mut text = String::new();
     let mut add = |gap: &str| {
@@ -110,5 +114,5 @@ fn text_outside_children(node: crate::syntax::Node) -> String {
     if end < node.end() {
         add(&source[end - node.start()..]);
     }
-    text
+    Cow::Owned(text)
 }

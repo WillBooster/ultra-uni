@@ -65,8 +65,9 @@
 //! A file with them still goes through `format_configurations`: it formats a covering set of
 //! configurations, and `whitespace::agree` keeps each whitespace change that every configuration
 //! showing that whitespace makes. To use a registered formatter there, `format_code` has to call
-//! it with the parser's text of one configuration and its `hidden` ranges, and the formatter has
-//! to meet two conditions:
+//! it with the tree of one configuration, the `hidden` ranges, and the original source. The tree
+//! comes from a view that masks hidden text with spaces, so a [`SyntaxTree`] with that view as its
+//! source would print the spaces. The formatter has to meet two conditions:
 //!
 //! - It prints hidden text (directive lines and inactive arms) exactly, starting at the original
 //!   column. Add the hidden ranges to the [`SyntaxTree`] as extra nodes, and `is_comment` makes

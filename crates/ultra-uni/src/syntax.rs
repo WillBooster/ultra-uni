@@ -56,21 +56,7 @@ impl<'t> SyntaxTree<'t> {
         let mut cursor = tree.walk();
         loop {
             let node = cursor.node();
-            builder.open_node(node.kind(), node.start_byte(), node.is_named());
-            if let Some(field) = cursor.field_name() {
-                builder.set_field(field);
-            }
-            if node.is_extra() {
-                builder.set_extra();
-            }
-            if node.is_error() || node.is_missing() {
-                let message = if node.is_error() {
-                    "Unexpected syntax".to_owned()
-                } else {
-                    format!("Missing {}", node.kind())
-                };
-                builder.error(node.byte_range(), message, false);
-            }
+            builder.open_grammar_node(node, cursor.field_name());
             if cursor.goto_first_child() {
                 continue;
             }
@@ -252,6 +238,23 @@ impl<'t> TreeBuilder<'t> {
 
     pub fn open(&mut self, kind: &'t str, start: usize) {
         self.open_node(kind, start, true);
+    }
+
+    fn open_grammar_node(&mut self, node: tree_sitter::Node<'t>, field: Option<&'t str>) {
+        self.open_node(node.kind(), node.start_byte(), node.is_named());
+        if let Some(field) = field {
+            self.set_field(field);
+        }
+        if node.is_extra() {
+            self.set_extra();
+        }
+        if node.is_error() {
+            let message = "Unexpected syntax".to_owned();
+            self.error(node.byte_range(), message, false);
+        } else if node.is_missing() {
+            let message = format!("Missing {}", node.kind());
+            self.error(node.byte_range(), message, false);
+        }
     }
 
     fn open_node(&mut self, kind: &'t str, start: usize, named: bool) {
