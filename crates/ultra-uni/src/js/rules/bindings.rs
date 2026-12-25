@@ -291,7 +291,7 @@ fn this_alias(ctx: &mut Ctx, symbol: &Symbol) {
             .is_some_and(|value| ast.kind(ast.peel(value)) == K::This);
     // The function whose `this` applies; arrow functions have none of their own.
     let owner = |id: Id| {
-        ast.ancestors(id).find(|&outer| {
+        ast.near_ancestors(id).find(|&outer| {
             ast.is_function(outer) && ast.kind(outer) != K::Arrow
                 || ast.is(outer, &[K::Field, K::StaticBlock])
         })

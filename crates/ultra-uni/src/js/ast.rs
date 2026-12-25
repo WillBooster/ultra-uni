@@ -396,6 +396,12 @@ impl<'a> Ast<'a> {
         std::iter::successors(self.parent(id), |&id| self.parent(id))
     }
 
+    /// The nearest ancestors, for questions asked for each name of a long `a + b + ...`, whose nodes
+    /// are nested as deeply as it is long.
+    pub fn near_ancestors(&self, id: Id) -> impl Iterator<Item = Id> {
+        self.ancestors(id).take(1_000)
+    }
+
     /// The last node of the subtree of `id`.
     pub fn last(&self, id: Id) -> Id {
         self.nodes[id].last as Id

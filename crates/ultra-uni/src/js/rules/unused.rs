@@ -159,7 +159,7 @@ fn is_use(ctx: &Ctx, id: SymbolId, symbol: &Symbol, reference: &Ref) -> bool {
 fn is_read_for_itself(ctx: &Ctx, id: SymbolId, at: Id) -> bool {
     let ast = ctx.ast;
     let mut child = at;
-    for outer in ast.ancestors(at) {
+    for outer in ast.near_ancestors(at) {
         match ast.kind(outer) {
             K::Assign if ast.field_of(child) == F::Right => {
                 let target = ast.field(outer, F::Left);
