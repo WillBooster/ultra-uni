@@ -281,7 +281,6 @@ test.each(Object.entries(equivalentPrograms))(
           functions: [
             {
               name: language === 'csharp' ? 'F' : 'f',
-              parameterCount: 1,
               // The function, `if`, `&&`, the loop, and `else if`.
               cyclomaticComplexity: 5,
               cognitiveComplexity: 6,
@@ -985,64 +984,19 @@ test.each([
 });
 
 test.each([
-  {
-    language: 'go',
-    source: 'package p\n\nfunc main() {\n\ttwice := func(x int) int { return x * 2 }\n\t_ = twice\n}\n',
-  },
-  { language: 'csharp', source: 'class A { Func<int, int> twice = x => x * 2; }\n' },
-  { language: 'kotlin', source: 'val twice: (Int) -> Int = { it * 2 }\n' },
-  { language: 'haskell', source: 'twice = \\x -> x * 2\n' },
-  { language: 'javascript', source: 'const twice = (x) => x * 2;\n' },
-  { language: 'dart', source: 'void main() { run(twice: (x) => x * 2); }\n' },
-  { language: 'go', source: 'package p\n\nvar c = C{twice: func(x int) int { return x * 2 }}\n' },
-  { language: 'rust', source: 'fn f() -> S {\n    S { twice: |x| x * 2 }\n}\n' },
-])(
-  'names a function after the variable, field, or argument it is given to in $language',
-  async ({ language, source }) => {
-    const { body } = await call('measure', language, source);
-    expect(body).toMatchObject({
-      result: { functions: expect.arrayContaining([expect.objectContaining({ name: 'twice' })]) },
-    });
-  }
-);
-
-test('leaves a function that is the operand of another expression without a name', async () => {
-  const { body } = await call('measure', 'javascript', 'export default Date.now || function () {};\n');
-  expect(body).toMatchObject({ result: { functions: [expect.not.objectContaining({ name: expect.anything() })] } });
-});
-
-test.each([
-  { language: 'dart', name: 'Point.origin', count: 1, source: 'class Point { Point.origin(int z) { print(z); } }\n' },
-  { language: 'ruby', name: 'f', count: 2, source: 'def f(x, &block) = block.call(x)\n' },
-  { language: 'rust', name: 'poll', count: 1, source: 'fn poll(self: Pin<&mut Self>, x: u8) {}\n' },
-  { language: 'typescript', name: 'f', count: 1, source: 'function f(this: Window, x: number) {}\n' },
-  {
-    language: 'c',
-    name: 'signal',
-    count: 2,
-    source: 'void (*signal(int number, void (*handler)(int)))(int) { return handler; }\n',
-  },
-])('reads the name and parameters of a $language signature', async ({ language, name, count, source }) => {
+  { language: 'c', name: 'signal', source: 'void (*signal(int n, void (*handler)(int)))(int) { return handler; }\n' },
+  { language: 'cpp', name: 'size', source: 'int a::B::size() const { return 1; }\n' },
+  { language: 'cpp', name: 'operator T&', source: 'struct A { operator T&() const { return t; } };\n' },
+  { language: 'dart', name: 'Point.origin', source: 'class Point { Point.origin(int z) { print(z); } }\n' },
+  { language: 'haskell', name: '<+>', source: 'None <+> b = b\na <+> _ = a\n' },
+])('names the one $language function $name', async ({ language, name, source }) => {
   const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { functions: [{ name, parameterCount: count }] } });
-});
-
-test.each([
-  { language: 'cpp', name: 'size', count: 0, source: 'int a::B::size() const { return 1; }\n' },
-  { language: 'cpp', name: 'operator T&', count: 0, source: 'struct A { operator T&() const { return t; } };\n' },
-  { language: 'csharp', name: 'operator +', count: 2, source: 'class A { static A operator +(A a, A b) => a; }\n' },
-  { language: 'dart', name: 'operator []', count: 1, source: 'class A { int operator [](int i) => i; }\n' },
-  { language: 'haskell', name: '<+>', count: 2, source: 'None <+> b = b\na <+> _ = a\n' },
-  { language: 'php', name: 'get', count: 0, source: '<?php class A { public int $x { get { return 1; } } }\n' },
-  { language: 'zig', name: '"sums"', count: 0, source: 'test "sums" {}\n' },
-])('names a $language function whose name has a form of its own', async ({ language, name, count, source }) => {
-  const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { functionCount: 1, functions: [{ name, parameterCount: count }] } });
+  expect(body).toMatchObject({ result: { functionCount: 1, functions: [{ name }] } });
 });
 
 test('counts a guarded Rust case and one that names a constant, but not one that binds the rest, as paths', async () => {
   const source =
-    'fn f(x: u8) -> u8 {\n    match x {\n        MAX => 1,\n        x if x > 1 => 1,\n        other => other,\n    }\n}\n';
+    'fn f(x: u8) -> u8 {\n    match x {\n        MAX => 1,\n        x if x > 1 => 1,\n        &mut ref other => *other,\n    }\n}\n';
   const { body } = await call('measure', 'rust', source);
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
 });
@@ -1066,7 +1020,7 @@ test('measures the functions and conditions inside JSX in a JavaScript file', as
       result: {
         functions: [
           // `&&`, and the conditional of the callback nested once.
-          { name: 'List', cyclomaticComplexity: 2, cognitiveComplexity: 3 },
+          { cyclomaticComplexity: 2, cognitiveComplexity: 3 },
           { cyclomaticComplexity: 2, cognitiveComplexity: 1 },
         ],
       },

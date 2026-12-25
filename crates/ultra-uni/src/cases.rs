@@ -3,7 +3,7 @@
 use tree_sitter::Node;
 
 use crate::language::Profile;
-use crate::tree::{first_code_child, next_code_sibling, walk};
+use crate::tree::{first_code_child, walk};
 
 /// Consecutive case labels that share the statements after them, as in `case 1: case 2: f();`,
 /// which are one path together, and none when one of them is the default.
@@ -52,9 +52,10 @@ fn is_label_only(case: Node, profile: &Profile) -> bool {
 }
 
 fn is_guarded(case: Node, profile: &Profile) -> bool {
+    // Ruby's `when` starts a case, and Dart's and C#'s follows a pattern.
     let is_guard = |node: Node| {
         profile.chained_branches.contains(&node.kind())
-            || (node.kind() == "when" && node.prev_sibling().is_some())
+            || (node.kind() == "when" && node.start_byte() > case.start_byte())
     };
     any_child(case, |child| {
         is_guard(child) || (child.kind() == "switch_label" && any_child(child, is_guard))
@@ -83,7 +84,11 @@ fn matches_anything(case: Node, source: &str, profile: &Profile) -> bool {
         pattern = pattern.child(0).unwrap_or(pattern);
     }
     // A comma after the pattern makes the label a sequence, as in Python's `case _,:`.
-    if next_code_sibling(pattern).is_some_and(|next| next.kind() == ",") {
+    let mut cursor = case.walk();
+    let next = (case.children(&mut cursor))
+        .skip_while(|child| child.start_byte() < pattern.end_byte())
+        .find(|child| !child.is_extra());
+    if next.is_some_and(|next| next.kind() == ",") {
         return false;
     }
     let tokens: Vec<_> = (first_tokens(pattern).into_iter())
@@ -96,20 +101,26 @@ fn matches_anything(case: Node, source: &str, profile: &Profile) -> bool {
         // Rust writes constants in upper case, which its compiler warns about otherwise.
         [(_, text)] if case.kind() == "match_arm" && text.starts_with(char::is_uppercase) => false,
         [(kind, _)] => Some(kind) == profile.binding,
-        // `var x` in C# and Dart, `ref x` and `mut x` in Rust.
-        [(_, "var" | "final" | "ref" | "mut"), ("identifier", _)] => true,
+        // C#'s and Dart's `var x`.
+        [(_, "var" | "final"), ("identifier", _)] => true,
         _ => false,
     }
 }
 
-/// The first tokens of `pattern`, up to three, without grouping parentheses.
+/// The first tokens of `pattern`, up to three, without grouping parentheses and the `&`, `ref`, and
+/// `mut` of Rust, which say how a value is borrowed and not which values match.
 fn first_tokens(pattern: Node) -> Vec<Node> {
     let mut tokens = Vec::new();
     walk(pattern, |node, _| {
         if tokens.len() > 2 || node.is_extra() {
             return false;
         }
-        if node.child_count() == 0 && !matches!(node.kind(), "(" | ")") {
+        if node.child_count() == 0
+            && !matches!(
+                node.kind(),
+                "(" | ")" | "&" | "&&" | "ref" | "mutable_specifier"
+            )
+        {
             tokens.push(node);
         }
         true

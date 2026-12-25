@@ -46,11 +46,10 @@ export interface Metrics {
 }
 
 export interface FunctionMetrics {
-  /** The declared name, or that of the variable, field, or key the function is the value of. */
+  /** The name the function is declared with, where the grammar marks one. */
   name?: string;
   start: Position;
   end: Position;
-  parameterCount: number;
   cyclomaticComplexity: number;
   cognitiveComplexity: number;
   ncss: number;

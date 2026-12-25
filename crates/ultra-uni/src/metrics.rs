@@ -10,7 +10,7 @@ use crate::functions::{self, is_function};
 use crate::language::{Profile, TopLevel};
 use crate::merge::{Complexity, Merged};
 use crate::ncss;
-use crate::tree::{first_code_child, next_code_sibling, walk_cursor};
+use crate::tree::{first_code_child, walk_cursor};
 
 /// The written code that causes an increment, by its byte offsets, which every view of a file
 /// shares with the file.
@@ -55,7 +55,6 @@ pub struct Function {
     pub name_start: usize,
     pub range: Range<usize>,
     pub name: Option<String>,
-    pub parameter_count: u32,
     /// Whether the function counts as a statement where it is written.
     pub is_statement: bool,
     /// The place of the function's own code.
@@ -433,14 +432,6 @@ impl Scanner<'_> {
             holder.equation = Some((name, index, false));
         }
         current.inner.function = Some(index);
-        // Haskell keeps the value of a binding in a `match`, and Go the value of a key in an
-        // element and that of a variable in a list, where a position is not looked up.
-        let wrapper = path.last().filter(|step| {
-            matches!(step.kind, "match" | "literal_element")
-                || step.kind == "expression_list" && step.node.named_child_count() == 1
-        });
-        let holder = path.iter().rev().nth(usize::from(wrapper.is_some()));
-        let value = wrapper.map_or(node, |wrapper| wrapper.node);
         let order = self
             .orders
             .entry((node.end_byte(), node.kind_id()))
@@ -456,8 +447,9 @@ impl Scanner<'_> {
             order: *order,
             name_start: functions::name_start(node),
             range: node.byte_range(),
-            name: functions::name(node, value, holder.map(|holder| holder.node), self.source),
-            parameter_count: functions::parameter_count(node, self.source),
+            name: functions::declared_name(node)
+                .map(|name| self.source[name].trim().to_owned())
+                .filter(|name| !name.is_empty()),
             is_statement: score.ncss > 0,
             place,
             parent,
@@ -672,7 +664,7 @@ fn is_guard(current: &Step, cursor: &TreeCursor, path: &[Step], profile: &Profil
         return false;
     };
     if !current.node.is_named() {
-        return current.kind == "when" && current.node.prev_sibling().is_some();
+        return current.kind == "when" && parent.previous.is_some();
     }
     match parent.kind {
         "guards" => false,
@@ -693,10 +685,15 @@ fn is_jump(node: Node, kind: &str) -> bool {
         "goto_statement" => true,
         "break_statement" | "continue_statement" => first_code_child(node).is_some(),
         "break_expression" | "continue_expression" => {
+            // The value can be a keyword, such as `true`, which is no named node.
+            let last = (node.children(&mut cursor))
+                .filter(|child| !child.is_extra())
+                .last();
+            let mut cursor = node.walk();
             let mut children = node.named_children(&mut cursor);
             children.any(|child| match child.kind() {
                 "label" | "loop_label" => true,
-                "break_label" => next_code_sibling(child).is_none(),
+                "break_label" => last == Some(child),
                 _ => false,
             }) || node.child_by_field_name("label").is_some()
         }
