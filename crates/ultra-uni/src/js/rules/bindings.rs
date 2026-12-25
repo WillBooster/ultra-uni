@@ -195,6 +195,7 @@ fn unassigned(ctx: &mut Ctx, symbol: &Symbol) {
     if !declared_only
         || is_definite
         || is_guard
+        || ctx.is_script && symbol.scope == 0
         || ast.nodes[decl.node].ambient
         || is_exported(ast, decl.node)
     {

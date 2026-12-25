@@ -268,21 +268,23 @@ impl<'a> Parser<'a> {
     /// Reads `n}`, `n,}`, or `n,m}` after `{`. Leaves the position alone if the text is no quantifier.
     fn braces(&mut self) -> Result<bool, String> {
         let rest = &self.pattern[self.at..];
-        let Some((body, _)) = rest.split_once('}') else {
-            return Ok(false);
+        let digits = |from: usize| {
+            let count = rest[from..].bytes().take_while(u8::is_ascii_digit).count();
+            &rest[from..from + count]
         };
-        let (low, high) = body
-            .split_once(',')
-            .map_or((body, None), |(low, high)| (low, Some(high)));
-        let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
-        if !digits(low) || high.is_some_and(|high| !high.is_empty() && !digits(high)) {
+        let low = digits(0);
+        let high = rest[low.len()..]
+            .starts_with(',')
+            .then(|| digits(low.len() + 1));
+        let length = low.len() + high.map_or(0, |high| high.len() + 1);
+        if low.is_empty() || !rest[length..].starts_with('}') {
             return Ok(false);
         }
-        self.at += body.len() + 1;
+        self.at += length + 1;
         let number = |text: &str| text.parse::<u64>().unwrap_or(u64::MAX);
         match high {
             Some(high) if !high.is_empty() && number(high) < number(low) => {
-                Err(format!("numbers out of order in `{{{body}}}`"))
+                Err(format!("numbers out of order in `{{{}}}`", &rest[..length]))
             }
             _ => Ok(true),
         }

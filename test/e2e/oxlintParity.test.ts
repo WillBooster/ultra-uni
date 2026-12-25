@@ -39,7 +39,7 @@ type V = string;
 export interface W<X> { y: V }
 const value = 1;
 export type Y = typeof value;
-{ const def = 1; def; }
+{ const def = 1; def + 1; }
 class Unused {}
 let never: string | undefined;
 export const read = () => never;

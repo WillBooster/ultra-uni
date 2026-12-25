@@ -145,7 +145,24 @@ fn empty_export(ctx: &mut Ctx, id: Id) {
             && ast.token(statement, "type").is_none()
             && !is_empty(statement)
     });
-    if is_module {
+    // In a declaration file, the empty export keeps the other declarations private.
+    let runs = ast.children(0).any(|statement| {
+        let declared = match ast.kind(statement) {
+            K::ExportStatement => ast.field(statement, F::Declaration),
+            _ => Some(statement),
+        };
+        declared.is_some_and(|declared| {
+            let is_type = [
+                K::Ambient,
+                K::Empty,
+                K::ImportStatement,
+                K::Interface,
+                K::TypeAlias,
+            ];
+            !ast.is(declared, &is_type)
+        })
+    });
+    if is_module && runs {
         let fix = ctx.delete_statement(true, id);
         ctx.report_fix(
             "typescript/no-useless-empty-export",

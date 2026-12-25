@@ -334,5 +334,29 @@
     "repository": "https://github.com/solidjs/solid",
     "commit": "793f3f6d3ceecfa7f519db3d34eac52297acd804",
     "path": "packages/web/src/head.ts"
+  },
+  {
+    "file": "leaflet-sample-geojson.js",
+    "repository": "https://github.com/Leaflet/Leaflet",
+    "commit": "462326d476a68b498a706c3567e362d3d96766d0",
+    "path": "docs/examples/geojson/sample-geojson.js"
+  },
+  {
+    "file": "monaco-editor-types.d.ts",
+    "repository": "https://github.com/microsoft/monaco-editor",
+    "commit": "0418f2436ebd5e7af507e42d78d060091d3d8b80",
+    "path": "build/esm/rollup-plugin-keep-css-imports/dist/types.d.ts"
+  },
+  {
+    "file": "svelte-index.d.ts",
+    "repository": "https://github.com/sveltejs/svelte",
+    "commit": "2185d00b751f361ddbd42311bad75888785100e1",
+    "path": "packages/svelte/types/index.d.ts"
+  },
+  {
+    "file": "tanstack-table-reactivity.svelte.ts",
+    "repository": "https://github.com/TanStack/table",
+    "commit": "1c9b27536fba1a39c809392a47a0554dbcabbf9e",
+    "path": "packages/svelte-table/src/reactivity.svelte.ts"
   }
 ]

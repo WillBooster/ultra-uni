@@ -17,7 +17,7 @@ use tree_sitter::Node;
 pub use fix::apply;
 pub use rules::RULES;
 
-use ast::{Ast, Id};
+use ast::{Ast, Id, K};
 use flow::Flow;
 use scope::Scopes;
 
@@ -53,6 +53,7 @@ pub fn check(
         scopes: &scopes,
         flow: &flow,
         typescript: language != "javascript",
+        is_script: is_script(&ast, &scopes),
         quote: ast.quote(),
         findings: Vec::new(),
         fix_bytes: 0,
@@ -62,6 +63,22 @@ pub fn check(
     findings.retain(|finding| enabled(finding.rule));
     findings.sort_by_key(|finding| (finding.range.start, finding.range.end));
     findings
+}
+
+fn is_script(ast: &Ast, scopes: &Scopes) -> bool {
+    let is_module = ast.children(0).any(|statement| {
+        ast.is(
+            statement,
+            &[K::ImportStatement, K::ExportStatement, K::HashBang],
+        )
+    });
+    let is_common_js = || {
+        scopes.refs.iter().any(|reference| {
+            reference.symbol.is_none()
+                && matches!(ast.text(reference.id), "exports" | "module" | "require")
+        })
+    };
+    !is_module && !is_common_js()
 }
 
 /// Whether an `eslint-disable` or `oxlint-disable` comment covers a finding of a rule at a byte.
@@ -75,6 +92,8 @@ struct Ctx<'a, 'b> {
     scopes: &'b Scopes<'a>,
     flow: &'b Flow,
     typescript: bool,
+    /// Whether other files may use the top-level names, because the file is no module or program.
+    is_script: bool,
     /// The quotation mark of the strings in the file.
     quote: char,
     findings: Vec<Finding>,
