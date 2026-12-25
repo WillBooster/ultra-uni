@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::ops::Range;
 
 use serde::Serialize;
 
@@ -180,6 +181,11 @@ impl Merged {
                 parent.nested += nested;
                 parent.ncss += ncss + own_statement;
             }
+        }
+        for (index, &root) in roots.iter().enumerate() {
+            let Range { start, end } = self.functions[index].range;
+            let range = &mut self.functions[root].range;
+            *range = range.start.min(start)..range.end.max(end);
         }
         let lines = LineIndex::new(source);
         let mut functions: Vec<_> = (self.functions.into_iter().zip(totals).enumerate())
