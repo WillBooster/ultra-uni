@@ -144,8 +144,8 @@ const fn names(
 
 /// The language of the file at `path`, judged by its name in any letter case.
 pub fn detect(path: &str) -> Option<&'static str> {
-    let path = path.to_lowercase();
-    let mut segments = path.rsplit(['/', '\\']);
+    let path = path.to_lowercase().replace('\\', "/");
+    let mut segments = path.rsplit('/');
     let file_name = segments.next()?;
     let named = LANGUAGES
         .iter()
@@ -154,7 +154,7 @@ pub fn detect(path: &str) -> Option<&'static str> {
         return Some(names.language);
     }
     let (_, extension) = file_name.rsplit_once('.')?;
-    if extension == "json" && allows_comments(file_name, segments.next(), segments.next()) {
+    if extension == "json" && allows_comments(&path, file_name, segments.next()) {
         return Some("jsonc");
     }
     LANGUAGES
@@ -164,10 +164,10 @@ pub fn detect(path: &str) -> Option<&'static str> {
 }
 
 /// Whether the tool that reads a `.json` file accepts comments in it.
-fn allows_comments(file_name: &str, directory: Option<&str>, parent: Option<&str>) -> bool {
-    matches!(directory, Some(".vscode" | "rush"))
-        // Rush: common/config/subspaces/<name>/*.json
-        || parent == Some("subspaces")
+fn allows_comments(path: &str, file_name: &str, directory: Option<&str>) -> bool {
+    path.contains("common/config/rush/")
+        || path.contains("common/config/subspaces/")
+        || directory == Some(".vscode")
         || file_name.starts_with("tsconfig")
         || file_name.starts_with("jsconfig")
         || file_name.ends_with(".tsconfig.json")
