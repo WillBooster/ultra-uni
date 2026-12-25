@@ -164,7 +164,7 @@ These default rules of oxlint are missing on purpose:
 
 An `eslint-disable` comment turns off all or the listed rules for the code after it, and `eslint-enable` turns them on again. `eslint-disable-line` and `eslint-disable-next-line` turn them off for one line. The same comments with `oxlint-` work too. They do not affect `syntax-error`.
 
-`fix` applies the fixes of the diagnostics with `fix: 'safe'`, which keep the behavior of the program. `fix(language, source, { unsafe: true })` also applies the fixes with `fix: 'unsafe'`, such as removing an unused variable; review the result. A fix never introduces a syntax error or drops a comment. Source with a syntax error and source in other languages is returned unchanged.
+`fix` applies the fixes of the diagnostics with `fix: 'safe'`, which keep the behavior of the program. `fix(language, source, { unsafe: true })` also applies the fixes with `fix: 'unsafe'`, such as removing an unused variable; review the result. Unsafe fixes can write syntax as new as ES2019, such as `catch {`; for older engines, start the name of an unused caught error with `_` instead. A fix never introduces a syntax error or drops a comment. Source with a syntax error and source in other languages is returned unchanged.
 
 ### Formatting
 
