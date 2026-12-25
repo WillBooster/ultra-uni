@@ -168,6 +168,7 @@ fn allows_comments(path: &str, file_name: &str, directory: Option<&str>) -> bool
     path.contains("common/config/rush/")
         || path.contains("common/config/subspaces/")
         || directory == Some(".vscode")
+        || file_name.starts_with("appsettings.")
         || file_name.starts_with("tsconfig")
         || file_name.starts_with("jsconfig")
         || file_name.ends_with(".tsconfig.json")
