@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use super::super::ast::{F, Id, K};
+use super::super::ast::{Ast, F, Id, K};
 use super::super::{Ctx, Fix};
 use super::literals::string_value;
 
@@ -23,18 +23,7 @@ pub fn binary(ctx: &mut Ctx, id: Id) {
 
 fn comparison(ctx: &mut Ctx, id: Id, operator: &str, left: Id, right: Id) {
     let ast = ctx.ast;
-    if ast.kind(left) == K::Binary {
-        let inner = ast.operator(left);
-        if matches!(inner, "==" | "===" | "!=" | "!==" | "<" | "<=" | ">" | ">=")
-            && equality(inner) == equality(operator)
-        {
-            ctx.report(
-                "oxc/bad-comparison-sequence",
-                id,
-                "This compares the boolean result of the first comparison; join two comparisons with `&&`",
-            );
-        }
-    }
+    sequence(ctx, id, left, right);
     let sides = [(left, right), (right, left)];
     for (side, other) in sides {
         let value = ast.peel_types(side);
@@ -79,6 +68,32 @@ fn comparison(ctx: &mut Ctx, id: Id, operator: &str, left: Id, right: Id) {
 
 fn equality(operator: &str) -> bool {
     operator.contains("==") || operator == "!="
+}
+
+/// Reports `a < b < c`.
+fn sequence(ctx: &mut Ctx, id: Id, left: Id, right: Id) {
+    let ast = ctx.ast;
+    let equal = equality(ast.operator(id));
+    let compares = ast.kind(left) == K::Binary && is_boolean(ast, left);
+    if compares && equality(ast.operator(left)) == equal && !(equal && is_boolean(ast, right)) {
+        ctx.report(
+            "oxc/bad-comparison-sequence",
+            id,
+            "This compares the boolean result of the first comparison; join two comparisons with `&&`",
+        );
+    }
+}
+
+/// Whether the expression is a boolean by its syntax, so comparing it with another one is on purpose.
+fn is_boolean(ast: &Ast, id: Id) -> bool {
+    let id = ast.peel(id);
+    let operator = ast.operator(id);
+    match ast.kind(id) {
+        K::True | K::False => true,
+        K::Unary => operator == "!",
+        K::Binary => equality(operator) || matches!(operator, "<" | "<=" | ">" | ">="),
+        _ => false,
+    }
 }
 
 /// Replaces an equality comparison with a call that returns the intended result.

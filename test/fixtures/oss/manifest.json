@@ -364,5 +364,11 @@
     "repository": "https://github.com/nalgeon/sqlime",
     "commit": "dba1b5d1126df51ffc84456e5822698186d945bb",
     "path": "js/components/copy-link.js"
+  },
+  {
+    "file": "babel-toPrimitive.js",
+    "repository": "https://github.com/babel/babel",
+    "commit": "47844bcdf682e78c2723cd3afa199577c97c4471",
+    "path": "packages/babel-runtime-corejs3/helpers/esm/toPrimitive.js"
   }
 ]
