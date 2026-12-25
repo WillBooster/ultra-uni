@@ -32,11 +32,12 @@ measure('python', 'def f(x):\n    return 1 if x else 2\n');
 // => { lines: { total: 2, code: 2, comment: 0, blank: 0 }, functionCount: 1,
 //      cyclomaticComplexity: 3, cognitiveComplexity: 1, maxNestingDepth: 1 }
 
-lint('javascript', 'const x = 1; \n');
-// => [{ rule: 'no-unused-vars', severity: 'warning', message: '`x` is never used; remove it',
-//       start: { line: 1, column: 7 }, end: { line: 1, column: 8 }, fix: 'unsafe' },
+lint('javascript', 'if (!!ready) start(); \n');
+// => [{ rule: 'no-extra-boolean-cast', severity: 'warning',
+//       message: 'The double negation is redundant because only the truthiness of the value counts here; remove it',
+//       start: { line: 1, column: 5 }, end: { line: 1, column: 12 }, fix: 'safe' },
 //     { rule: 'trailing-whitespace', severity: 'warning', message: 'Trailing whitespace',
-//       start: { line: 1, column: 13 }, end: { line: 1, column: 14 } }]
+//       start: { line: 1, column: 22 }, end: { line: 1, column: 23 } }]
 
 fix('javascript', 'if (!!ready) start();\n');
 // => 'if (ready) start();\n'
