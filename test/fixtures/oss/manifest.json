@@ -172,5 +172,11 @@
     "repository": "https://github.com/Aesthetikx/advent_of_code",
     "commit": "46ab73d1d62f070a35dadd8d6f3986446e8cc774",
     "path": "2023/2/a.rb"
+  },
+  {
+    "file": "zig-crypto-modes.zig",
+    "repository": "https://github.com/ziglang/zig",
+    "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
+    "path": "lib/std/crypto/modes.zig"
   }
 ]

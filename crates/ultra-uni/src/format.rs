@@ -109,30 +109,15 @@ fn php_template_ranges(source: &str, root: Node) -> Vec<Range<usize>> {
     ranges
 }
 
-pub fn php_halt_start(root: Node, source: &str) -> Option<usize> {
+pub fn php_halt_start(root: Node) -> Option<usize> {
     let mut offset = None;
     walk(root, |node, depth| {
-        if offset.is_none()
-            && node.kind() == "expression_statement"
-            && !node.has_error()
-            && first_code_child(node).is_some_and(|call| is_php_halt(call, source))
-        {
+        if offset.is_none() && node.kind() == "halt_compiler_statement" {
             offset = Some(node.start_byte());
         }
         offset.is_none() && (depth == 0 || node.is_error())
     });
     offset
-}
-
-fn is_php_halt(call: Node, source: &str) -> bool {
-    call.kind() == "function_call_expression"
-        && call.child_by_field_name("function").is_some_and(|name| {
-            name.kind() == "name"
-                && source[name.byte_range()].eq_ignore_ascii_case("__halt_compiler")
-        })
-        && call
-            .child_by_field_name("arguments")
-            .is_some_and(|args| first_code_child(args).is_none())
 }
 
 /// Byte ranges of whitespace before each line break or the end of `source`, excluding whitespace

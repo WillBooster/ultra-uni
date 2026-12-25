@@ -310,7 +310,7 @@ fn parse_code<'a>(
 ) -> Result<(&'a str, Option<Tree>), JsError> {
     if language == "php"
         && let Some(tree) = &tree
-        && let Some(offset) = format::php_halt_start(tree.root_node(), source)
+        && let Some(offset) = format::php_halt_start(tree.root_node())
     {
         let code = &source[..offset];
         let (_, prefix) = parse(language, code)?;

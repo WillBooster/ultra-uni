@@ -505,6 +505,10 @@ impl Layout<'_> {
             }
             return Some(block_gap(old, left, right, depth, self.indent).into());
         }
+        // Zig before 0.17 multiplies arrays with `**`, which the grammar reads as `*` and a pointer type.
+        if self.language == "zig" && old.is_empty() && left.kind() == "*" {
+            return None;
+        }
         inline_gap(kind, left, right, old).map(Cow::Borrowed)
     }
 
