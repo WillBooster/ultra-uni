@@ -70,8 +70,9 @@
 //! - It prints from the original source. Each tree comes from a view that masks hidden text
 //!   (directive lines and inactive arms) with spaces.
 //! - It prints each hidden range byte for byte, with its line endings and starting column, and
-//!   once. [`Docs::source`] prints text that way. An attached comment does not, because it is
-//!   trimmed and indented, and the comment check would not notice.
+//!   once. [`Docs::source`] copies the bytes, but the formatter itself has to end up in that
+//!   column and to print each range once: no check notices. An attached comment is no substitute,
+//!   because it is trimmed and indented.
 //! - It checks the output against the same configuration of the output, which the `reparse`
 //!   callback of `format_configurations` parses. [`format`] parses the text of all arms at once.
 //! - It changes only whitespace, because `agree` ignores a configuration that changes more. Make
