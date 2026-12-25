@@ -296,7 +296,7 @@ test.each([
   {
     construct: 'a guarded C# discard case',
     language: 'csharp',
-    source: 'class A { int F(int x) { switch (x) { case _ when x > 0: return 1; default: return 2; } } }\n',
+    source: 'class A { int F(int x) { switch (x) { case var _ when x > 0: return 1; default: return 2; } } }\n',
     cyclomaticComplexity: 2,
   },
   {
@@ -1005,6 +1005,19 @@ test('counts declarations and directives that take effect as statements', async 
   const source =
     'struct s;\nstruct s *p;\n#include <a.h>\n#if 0\n#define A 1\nint x;\n#endif\n#if 0\n#define B 1\n#endif\n#ifdef C\n#define D 1\n#endif\n';
   expect(await call('measure', 'c', source)).toMatchObject({ body: { result: { ncss: 4 } } });
+});
+
+test.each([
+  {
+    construct: 'a TypeScript import alias',
+    language: 'typescript',
+    source: 'import A = B.C;\nexport import D = B.D;\n',
+    ncss: 2,
+  },
+  { construct: 'code before Ruby data', language: 'ruby', source: 'puts DATA.read\n__END__\nx\n', ncss: 1 },
+])('counts only $construct as statements', async ({ language, source, ncss }) => {
+  const { body } = await call('measure', language, source);
+  expect(body).toMatchObject({ result: { ncss } });
 });
 
 test('measures the functions and conditions inside JSX in a JavaScript file', async () => {

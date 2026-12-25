@@ -102,7 +102,7 @@ fn matches_anything(case: Node, source: &str, profile: &Profile) -> bool {
         [(_, text)] if case.kind() == "match_arm" && text.starts_with(char::is_uppercase) => false,
         [(kind, _)] => Some(kind) == profile.binding,
         // C#'s and Dart's `var x`.
-        [(_, "var" | "final"), ("identifier", _)] => true,
+        [(_, "var" | "final"), ("identifier" | "_", _)] => true,
         _ => false,
     }
 }

@@ -604,6 +604,7 @@ const JAVASCRIPT: Profile = Profile {
     top_level: TopLevel::Runs,
     initializers: &["class_static_block"],
     statements: &[
+        "import_alias",
         "import_statement",
         "export_statement",
         "lexical_declaration",
@@ -880,6 +881,7 @@ const RUBY: Profile = Profile {
         "ensure",
     ],
     uncounted: &[
+        "uninterpreted",
         "heredoc_body",
         "parenthesized_statements",
         "empty_statement",
