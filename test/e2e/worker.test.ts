@@ -844,14 +844,10 @@ test('scores one sequence for a logical chain whose first operand is in an #if a
 test.each([
   { construct: 'parameter list', source: `void f(int a${', int a'.repeat(16_000)}) {}\n` },
   { construct: 'logical chain', source: `int x = a${' && a'.repeat(16_000)};\n` },
-])(
-  'measures a long C $construct in one pass',
-  async ({ source }) => {
-    const { status } = await call('measure', 'c', source);
-    expect(status).toBe(200);
-  },
-  60_000
-);
+])('measures a long C $construct within the default timeout', async ({ source }) => {
+  const { status } = await call('measure', 'c', source);
+  expect(status).toBe(200);
+});
 
 // Visiting each element from the first one would take minutes.
 test('measures a long initializer list in one pass', async () => {
