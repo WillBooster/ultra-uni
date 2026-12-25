@@ -287,7 +287,7 @@ pub fn try_statement(ctx: &mut Ctx, id: Id) {
 pub fn jump(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     if ast.kind(id) == K::Return
-        && ast.first(id).is_some()
+        && ast.first(id).is_some_and(|value| !ast.has_effects(value))
         && let Some(function) = ast.ancestors(id).find(|&outer| ast.is_function(outer))
         && accessor(ctx, function) == Some("set")
     {

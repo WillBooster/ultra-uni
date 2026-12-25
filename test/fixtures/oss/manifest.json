@@ -358,5 +358,11 @@
     "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
     "commit": "a690570ae7a9786bed6cab227f50fecb0122f7d0",
     "path": "types/selenium-webdriver/bidi/clipRectangle.d.ts"
+  },
+  {
+    "file": "sqlime-copy-link.js",
+    "repository": "https://github.com/nalgeon/sqlime",
+    "commit": "dba1b5d1126df51ffc84456e5822698186d945bb",
+    "path": "js/components/copy-link.js"
   }
 ]

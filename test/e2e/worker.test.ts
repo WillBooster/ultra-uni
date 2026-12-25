@@ -1751,6 +1751,7 @@ test.each([
   ['typescript', 'react-Environment.ts', 'getter-return'],
   ['javascript', 'react-eslint-plugin-react-hooks.js', 'no-constant-binary-expression'],
   ['typescript', 'solid-head.ts', 'no-constant-binary-expression'],
+  ['javascript', 'sqlime-copy-link.js', 'no-setter-return'],
   ['typescript', 'storybook-jsdoc.ts', 'no-misleading-character-class'],
   ['javascript', 'svelte-process-messages.js', '`timeout`'],
   ['tsx', 'tanstack-query-VirtualList.tsx', 'no-unassigned-vars'],
