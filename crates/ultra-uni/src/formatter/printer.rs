@@ -1,0 +1,576 @@
+//! The printer that fits a document into the line width.
+
+use unicode_width::UnicodeWidthStr;
+
+use super::doc::{Doc, Docs, GroupId, Indent, Part, Slice, Stored};
+
+pub(super) struct Printed {
+    pub text: String,
+    /// The comments in printing order.
+    pub comments: Vec<usize>,
+    pub has_multiline_literal: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Flat,
+    Break,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Indentation {
+    levels: usize,
+    align: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Item {
+    Doc(Doc),
+    /// The parts of a concatenation that remain.
+    Rest(Slice),
+    Fill(Slice),
+    Newline,
+}
+
+#[derive(Clone, Copy)]
+struct Command {
+    indentation: Indentation,
+    mode: Mode,
+    item: Item,
+}
+
+struct Printer<'d> {
+    source: &'d str,
+    /// The start of each comment, in document order.
+    comment_starts: &'d [usize],
+    parts: &'d [Stored<'d>],
+    lists: &'d [Doc],
+    width: usize,
+    indent: Indent,
+    group_modes: Vec<Mode>,
+    column: usize,
+    /// The end of the last literal, before which whitespace is not trimmed.
+    trim_limit: usize,
+    commands: Vec<Command>,
+    suffixes: Vec<Command>,
+    /// Whether a hard line in a flat group ended the line that the group was measured on.
+    remeasures: bool,
+    printed: Printed,
+}
+
+/// Prints `root` without recursion, so its depth is not limited.
+pub(super) fn print(
+    docs: &Docs,
+    root: Doc,
+    source: &str,
+    comment_starts: &[usize],
+    width: usize,
+    indent: Indent,
+) -> Printed {
+    let (parts, lists) = (docs.parts.borrow(), docs.lists.borrow());
+    let mut printer = Printer {
+        source,
+        comment_starts,
+        parts: &parts,
+        lists: &lists,
+        width,
+        indent,
+        group_modes: vec![Mode::Flat; docs.groups.get() as usize],
+        column: 0,
+        trim_limit: 0,
+        commands: vec![Command {
+            indentation: Indentation::default(),
+            mode: Mode::Break,
+            item: Item::Doc(root),
+        }],
+        suffixes: Vec::new(),
+        remeasures: false,
+        printed: Printed {
+            text: String::with_capacity(source.len()),
+            comments: Vec::new(),
+            has_multiline_literal: false,
+        },
+    };
+    printer.run();
+    printer.printed
+}
+
+impl Printer<'_> {
+    fn run(&mut self) {
+        loop {
+            let Some(command) = self.commands.pop() else {
+                if self.suffixes.is_empty() {
+                    return;
+                }
+                self.release_suffixes();
+                continue;
+            };
+            match command.item {
+                Item::Doc(doc) => self.part(command, doc),
+                Item::Rest(slice) => {
+                    let docs = &self.lists[slice.start as usize..slice.end as usize];
+                    self.commands.extend(docs.iter().rev().map(|&doc| Command {
+                        item: Item::Doc(doc),
+                        ..command
+                    }));
+                }
+                Item::Fill(slice) => self.fill(command, slice),
+                Item::Newline => self.newline(command.indentation),
+            }
+        }
+    }
+
+    // code-gauge-allow functionNcss -- one arm per kind of part, each a few lines
+    fn part(&mut self, command: Command, doc: Doc) {
+        let mut inner = command;
+        let parts = self.parts;
+        let content = match &parts[doc.0 as usize].part {
+            Part::Text(text) => return self.text(text),
+            Part::Literal(text) => return self.literal(text),
+            &Part::Source(start, end) => return self.source(start as usize, end as usize),
+            Part::Line => return self.line(command, " "),
+            Part::SoftLine => return self.line(command, ""),
+            Part::HardLine => {
+                self.remeasures |= command.mode == Mode::Flat;
+                return self.break_line(command);
+            }
+            &Part::Concat(slice) => {
+                return self.commands.push(Command {
+                    item: Item::Rest(slice),
+                    ..command
+                });
+            }
+            &Part::Fill(slice) => return self.fill(command, slice),
+            &Part::Conditional(slice) => {
+                let chosen = self.choose_state(command, slice);
+                self.remeasures = false;
+                return self.commands.push(chosen);
+            }
+            &Part::LineSuffix(content) => {
+                return self.suffixes.push(Command {
+                    item: Item::Doc(content),
+                    ..command
+                });
+            }
+            Part::LineSuffixBoundary if self.suffixes.is_empty() => return,
+            Part::LineSuffixBoundary => return self.break_line(command),
+            Part::BreakParent => return,
+            &Part::Group {
+                content,
+                id,
+                broken,
+            } => {
+                inner.mode = self.start_group(command, content, id, broken);
+                content
+            }
+            &Part::Comment(index, content) => {
+                self.printed.comments.push(index as usize);
+                content
+            }
+            &Part::Indent(content) => {
+                inner.indentation.levels += 1;
+                content
+            }
+            &Part::IndentIfBreak(id, content) => {
+                let breaks = self.mode_of(Some(id), command.mode) == Mode::Break;
+                inner.indentation.levels += usize::from(breaks);
+                content
+            }
+            &Part::Align(width, content) => {
+                inner.indentation.align += width as usize;
+                content
+            }
+            &Part::AlignHere(content) => {
+                let base = inner.indentation.levels * self.indent.width();
+                inner.indentation.align = self.column.saturating_sub(base);
+                content
+            }
+            &Part::DedentToRoot(content) => {
+                inner.indentation = Indentation::default();
+                content
+            }
+            &Part::IfBreak {
+                group,
+                broken,
+                flat,
+            } => self.branch(group, command.mode, broken, flat),
+        };
+        inner.item = Item::Doc(content);
+        self.commands.push(inner);
+    }
+
+    fn text(&mut self, text: &str) {
+        self.printed.text.push_str(text);
+        self.column += text_width(text);
+    }
+
+    fn source(&mut self, start: usize, end: usize) {
+        let first = self.comment_starts.partition_point(|&at| at < start);
+        let last = self.comment_starts.partition_point(|&at| at < end);
+        self.printed.comments.extend(first..last);
+        let source = self.source;
+        self.literal(&source[start..end]);
+    }
+
+    fn line(&mut self, command: Command, flat: &str) {
+        if command.mode == Mode::Break {
+            return self.break_line(command);
+        }
+        self.printed.text.push_str(flat);
+        self.column += flat.len();
+    }
+
+    /// Ends the line after the suffixes that wait for its end.
+    fn break_line(&mut self, command: Command) {
+        self.commands.push(Command {
+            item: Item::Newline,
+            ..command
+        });
+        self.release_suffixes();
+    }
+
+    fn release_suffixes(&mut self) {
+        self.commands.extend(self.suffixes.drain(..).rev());
+    }
+
+    fn start_group(
+        &mut self,
+        command: Command,
+        content: Doc,
+        id: Option<GroupId>,
+        broken: bool,
+    ) -> Mode {
+        let flat = Command {
+            mode: Mode::Flat,
+            item: Item::Doc(content),
+            ..command
+        };
+        let fits = !broken
+            && (command.mode == Mode::Flat && !self.remeasures || self.fits(&[flat], true, false));
+        let mode = if fits { Mode::Flat } else { Mode::Break };
+        self.remeasures = false;
+        if let Some(GroupId(id)) = id {
+            self.group_modes[id as usize] = mode;
+        }
+        mode
+    }
+
+    fn literal(&mut self, text: &str) {
+        self.printed.text.push_str(text);
+        self.trim_limit = self.printed.text.len();
+        match text.rsplit_once('\n') {
+            Some((_, last)) => {
+                self.printed.has_multiline_literal = true;
+                self.column = text_width(last);
+            }
+            None => self.column += text_width(text),
+        }
+    }
+
+    fn newline(&mut self, indentation: Indentation) {
+        let text = &mut self.printed.text;
+        let kept = text[self.trim_limit..].trim_end_matches([' ', '\t']).len();
+        text.truncate(self.trim_limit + kept);
+        text.push('\n');
+        let (unit, count) = match self.indent {
+            Indent::Spaces(width) => (' ', indentation.levels * width),
+            Indent::Tabs(_) => ('\t', indentation.levels),
+        };
+        text.extend(std::iter::repeat_n(unit, count));
+        text.extend(std::iter::repeat_n(' ', indentation.align));
+        self.column = indentation.levels * self.indent.width() + indentation.align;
+    }
+
+    fn mode_of(&self, group: Option<GroupId>, enclosing: Mode) -> Mode {
+        group.map_or(enclosing, |GroupId(id)| self.group_modes[id as usize])
+    }
+
+    /// The side of an `IfBreak` that applies.
+    fn branch(&self, group: Option<GroupId>, enclosing: Mode, broken: Doc, flat: Doc) -> Doc {
+        match self.mode_of(group, enclosing) {
+            Mode::Break => broken,
+            Mode::Flat => flat,
+        }
+    }
+
+    fn choose_state(&self, command: Command, slice: Slice) -> Command {
+        let states = &self.lists[slice.start as usize..slice.end as usize];
+        let state = |doc: Doc, mode| Command {
+            mode,
+            item: Item::Doc(doc),
+            ..command
+        };
+        let first = state(states[0], Mode::Flat);
+        if !self.parts[states[0].0 as usize].breaks
+            && (command.mode == Mode::Flat && !self.remeasures || self.fits(&[first], true, false))
+        {
+            return first;
+        }
+        let (last, others) = states
+            .split_last()
+            .expect("a conditional group has a state");
+        others
+            .iter()
+            .skip(1)
+            .map(|&doc| state(doc, Mode::Break))
+            .find(|&candidate| self.fits(&[candidate], true, false))
+            .unwrap_or(state(*last, Mode::Break))
+    }
+
+    fn fill(&mut self, command: Command, slice: Slice) {
+        let docs = &self.lists[slice.start as usize..slice.end as usize];
+        let Some(&content) = docs.first() else {
+            return;
+        };
+        let with = |doc: Doc, mode| Command {
+            mode,
+            item: Item::Doc(doc),
+            ..command
+        };
+        let content_mode = if self.fits(&[with(content, Mode::Flat)], false, true) {
+            Mode::Flat
+        } else {
+            Mode::Break
+        };
+        if let Some(&separator) = docs.get(1) {
+            let separator_mode = match docs.get(2) {
+                Some(&next) => {
+                    let pair = [next, separator, content].map(|doc| with(doc, Mode::Flat));
+                    if content_mode == Mode::Flat && self.fits(&pair, false, true) {
+                        Mode::Flat
+                    } else {
+                        Mode::Break
+                    }
+                }
+                None => content_mode,
+            };
+            self.commands.push(Command {
+                item: Item::Fill(Slice {
+                    start: (slice.start + 2).min(slice.end),
+                    ..slice
+                }),
+                ..command
+            });
+            self.commands.push(with(separator, separator_mode));
+        }
+        self.commands.push(with(content, content_mode));
+    }
+
+    /// Whether `next`, a stack whose last command comes first, fits in the rest of the line up
+    /// to the first line break after it. `with_rest` also measures what follows `next`, and
+    /// `must_be_flat` rejects anything that breaks.
+    // code-gauge-allow functionNcss -- one loop over a stack, whose state the arms share
+    fn fits(&self, next: &[Command], with_rest: bool, must_be_flat: bool) -> bool {
+        let Some(mut remaining) = self.width.checked_sub(self.column) else {
+            return false;
+        };
+        let mut has_suffix = !self.suffixes.is_empty();
+        let mut rest = if with_rest { self.commands.len() } else { 0 };
+        let mut stack: Vec<(Mode, Item)> = next
+            .iter()
+            .map(|command| (command.mode, command.item))
+            .collect();
+        loop {
+            let Some((mode, item)) = stack.pop() else {
+                if rest == 0 {
+                    return true;
+                }
+                rest -= 1;
+                stack.push((self.commands[rest].mode, self.commands[rest].item));
+                continue;
+            };
+            let doc = match item {
+                Item::Doc(doc) => doc,
+                Item::Rest(slice) | Item::Fill(slice) => {
+                    if slice.start < slice.end {
+                        // One at a time, because a long list rarely fits.
+                        let start = slice.start + 1;
+                        stack.push((mode, Item::Rest(Slice { start, ..slice })));
+                        stack.push((mode, Item::Doc(self.lists[slice.start as usize])));
+                    }
+                    continue;
+                }
+                Item::Newline => return true,
+            };
+            let used = match self.measure(doc, mode, has_suffix, must_be_flat) {
+                Measured::Width(width) => width,
+                Measured::LineEnd(width) => return width <= remaining,
+                Measured::Breaks => return false,
+                Measured::Suffix => {
+                    has_suffix = true;
+                    0
+                }
+                Measured::Contents(mode, item) => {
+                    stack.push((mode, item));
+                    0
+                }
+            };
+            let Some(left) = remaining.checked_sub(used) else {
+                return false;
+            };
+            remaining = left;
+        }
+    }
+
+    // code-gauge-allow functionNcss -- one arm per kind of part, each an expression
+    fn measure(&self, doc: Doc, mode: Mode, has_suffix: bool, must_be_flat: bool) -> Measured {
+        let contents = |doc| Measured::Contents(mode, Item::Doc(doc));
+        match &self.parts[doc.0 as usize].part {
+            Part::Text(text) => Measured::Width(text_width(text)),
+            Part::Literal(text) => measure_literal(text, must_be_flat),
+            &Part::Source(start, end) => {
+                measure_literal(&self.source[start as usize..end as usize], must_be_flat)
+            }
+            Part::HardLine if must_be_flat => Measured::Breaks,
+            Part::HardLine => Measured::LineEnd(0),
+            Part::Line | Part::SoftLine if mode == Mode::Break => Measured::LineEnd(0),
+            Part::LineSuffixBoundary if has_suffix => Measured::LineEnd(0),
+            Part::Line => Measured::Width(1),
+            Part::SoftLine | Part::BreakParent | Part::LineSuffixBoundary => Measured::Width(0),
+            Part::LineSuffix(_) => Measured::Suffix,
+            &Part::Concat(slice) | &Part::Fill(slice) => {
+                Measured::Contents(mode, Item::Rest(slice))
+            }
+            &Part::Group { broken: true, .. } if must_be_flat => Measured::Breaks,
+            &Part::Group {
+                content,
+                broken: true,
+                ..
+            } => Measured::Contents(Mode::Break, Item::Doc(content)),
+            &Part::Conditional(slice) => contents(match mode {
+                Mode::Flat => self.lists[slice.start as usize],
+                Mode::Break => self.lists[slice.end as usize - 1],
+            }),
+            &Part::IfBreak {
+                group,
+                broken,
+                flat,
+            } => contents(self.branch(group, mode, broken, flat)),
+            &(Part::Group { content, .. }
+            | Part::Comment(_, content)
+            | Part::Indent(content)
+            | Part::Align(_, content)
+            | Part::AlignHere(content)
+            | Part::DedentToRoot(content)
+            | Part::IndentIfBreak(_, content)) => contents(content),
+        }
+    }
+}
+
+/// What a part adds to the line that `Printer::fits` measures.
+enum Measured {
+    Width(usize),
+    /// The line ends after this width.
+    LineEnd(usize),
+    /// The part cannot be flat.
+    Breaks,
+    /// The part waits for the end of the line.
+    Suffix,
+    Contents(Mode, Item),
+}
+
+fn measure_literal(text: &str, must_be_flat: bool) -> Measured {
+    match text.split_once('\n') {
+        Some(_) if must_be_flat => Measured::Breaks,
+        Some((first, _)) => Measured::LineEnd(text_width(first)),
+        None => Measured::Width(text_width(text)),
+    }
+}
+
+fn text_width(text: &str) -> usize {
+    if text.is_ascii() {
+        text.len()
+    } else {
+        text.width()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Prints what `build` makes within 10 columns.
+    fn printed(indent: Indent, build: impl FnOnce(&Docs<'static>) -> Doc) -> String {
+        let docs = Docs::default();
+        let root = build(&docs);
+        print(&docs, root, "", &[], 10, indent).text
+    }
+
+    #[test]
+    fn conditional_group_takes_the_first_state_that_fits() {
+        let call = |name: &'static str| {
+            printed(Indent::Spaces(2), |d| {
+                let body = d.indent(d.concat([d.hard_line(), d.text("x")]));
+                let hugged = d.concat([
+                    d.text(name),
+                    d.text("({"),
+                    body,
+                    d.hard_line(),
+                    d.text("})"),
+                ]);
+                let expanded = d.concat([
+                    d.text(name),
+                    d.text("("),
+                    d.indent(d.concat([d.hard_line(), d.text("{ x }")])),
+                    d.hard_line(),
+                    d.text(")"),
+                ]);
+                let flat = d.concat([d.text(name), d.text("({ x })")]);
+                d.conditional_group([flat, hugged, expanded])
+            })
+        };
+        assert_eq!(call("abc"), "abc({ x })");
+        assert_eq!(call("abcdef"), "abcdef({\n  x\n})");
+        assert_eq!(call("abcdefghi"), "abcdefghi(\n  { x }\n)");
+    }
+
+    #[test]
+    fn alignment_follows_tabs() {
+        let text = printed(Indent::Tabs(4), |d| {
+            let arguments = d.concat([d.text("a,"), d.line(), d.text("b")]);
+            let call = d.concat([d.text("f("), d.align_here(arguments), d.text(")")]);
+            d.indent(d.concat([d.hard_line(), d.broken_group(call)]))
+        });
+        assert_eq!(text, "\n\tf(a,\n\t  b)");
+    }
+
+    #[test]
+    fn line_suffix_waits_for_the_line_break_and_takes_no_width() {
+        let text = printed(Indent::Spaces(2), |d| {
+            let comment = d.line_suffix(d.text(" // long comment"));
+            let list = d.concat([d.text("a"), comment, d.text(","), d.line(), d.text("b")]);
+            d.concat([d.group(list), d.line_suffix_boundary(), d.text("c")])
+        });
+        assert_eq!(text, "a, b // long comment\nc");
+    }
+
+    #[test]
+    fn literal_keeps_its_trailing_whitespace_and_wide_characters_take_two_columns() {
+        let text = printed(Indent::Spaces(2), |d| {
+            let words = ["日本", "語", "字"].map(|word| d.text(word));
+            let words = d.join(d.line(), words);
+            d.concat([
+                d.literal("`a \nb "),
+                d.hard_line(),
+                d.fill([words]),
+                d.hard_line(),
+            ])
+        });
+        assert_eq!(text, "`a \nb \n日本 語 字\n");
+        assert_eq!(text_width("日本語"), 6);
+    }
+
+    #[test]
+    fn group_ids_carry_the_mode_of_an_earlier_group() {
+        let text = |name: &'static str| {
+            printed(Indent::Spaces(2), |d| {
+                let id = d.group_id();
+                let head = d.group_with_id(id, d.concat([d.text(name), d.line(), d.text("=")]));
+                let body = d.concat([d.hard_line(), d.text("v")]);
+                d.concat([head, d.indent_if_group_breaks(id, body)])
+            })
+        };
+        assert_eq!(text("abc"), "abc =\nv");
+        assert_eq!(text("abcdefghi"), "abcdefghi\n=\n  v");
+    }
+}

@@ -253,7 +253,7 @@ fn is_preformatted_element(source: &str, node: Node) -> bool {
             })
 }
 
-fn is_literal_kind(language: &str, kind: &str) -> bool {
+pub fn is_literal_kind(language: &str, kind: &str) -> bool {
     [
         "string",
         "heredoc",

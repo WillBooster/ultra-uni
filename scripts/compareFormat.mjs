@@ -1,0 +1,73 @@
+// Compares our formatters with an established one over a directory of real files:
+//
+//   node scripts/compareFormat.mjs <directory> <command> [argument...]
+//
+// The command formats its working directory in place, such as `/path/to/oxfmt .`. It runs on a
+// copy, so the directory never changes.
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const MAX_LISTED = 20;
+
+const [corpus, command, ...args] = process.argv.slice(2);
+if (!corpus || !command) {
+  console.error('Usage: node scripts/compareFormat.mjs <directory> <command> [argument...]');
+  process.exit(1);
+}
+
+const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-uni-compare-'));
+const oursDir = path.join(workDir, 'ours');
+const theirsDir = path.join(workDir, 'theirs');
+fs.mkdirSync(oursDir);
+fs.cpSync(corpus, theirsDir, { recursive: true });
+
+const problems = execFileSync(
+  'cargo',
+  ['run', '--release', '--quiet', '--example', 'format_directory', '--', path.resolve(corpus), oursDir],
+  {
+    cwd: path.resolve(import.meta.dirname, '..'),
+    encoding: 'utf8',
+    maxBuffer: 2 ** 30,
+    stdio: ['ignore', 'pipe', 'inherit'],
+  }
+);
+// Formatters exit with an error when any file has a syntax error, and still format the others.
+const yardstick = spawnSync(command, args, { cwd: theirsDir, encoding: 'utf8', maxBuffer: 2 ** 30 });
+if (yardstick.error) throw yardstick.error;
+
+const files = fs
+  .readdirSync(oursDir, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => path.relative(oursDir, path.join(entry.parentPath, entry.name)));
+let lineCount = 0;
+let differentLineCount = 0;
+const differences = [];
+for (const file of files) {
+  const ours = path.join(oursDir, file);
+  const theirs = path.join(theirsDir, file);
+  lineCount += fs.readFileSync(theirs, 'utf8').split('\n').length - 1;
+  if (fs.readFileSync(ours).equals(fs.readFileSync(theirs))) continue;
+  const { stdout } = spawnSync('git', ['diff', '--no-index', '--numstat', '-z', theirs, ours], { encoding: 'utf8' });
+  const [added, removed] = stdout.split('\t').map(Number);
+  // A long line that the other formatter breaks counts once for each of its parts.
+  differentLineCount += removed;
+  differences.push({ file, changed: added + removed });
+}
+
+const percent = (part, whole) => `${((100 * part) / Math.max(whole, 1)).toFixed(1)}%`;
+const identical = files.length - differences.length;
+process.stdout.write(problems);
+differences.sort((a, b) => b.changed - a.changed);
+for (const { file, changed } of differences.slice(0, MAX_LISTED)) console.log(`different\t${file}\t${changed} lines`);
+console.log(`
+${files.length} files formatted
+${problems.split('\n').filter((line) => line.startsWith('rejected')).length} files rejected
+${problems.split('\n').filter((line) => line.startsWith('unstable')).length} files unstable
+${identical} files identical (${percent(identical, files.length)})
+${lineCount - differentLineCount} of ${lineCount} lines identical (${percent(lineCount - differentLineCount, lineCount)})
+
+To read the differences and then delete them:
+  git diff --no-index ${theirsDir} ${oursDir}
+  rm -r ${workDir}`);

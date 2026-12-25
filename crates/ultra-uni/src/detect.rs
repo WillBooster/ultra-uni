@@ -1,0 +1,156 @@
+struct Names {
+    language: &'static str,
+    /// Lowercase, without the leading dot.
+    extensions: &'static [&'static str],
+    /// Lowercase file names, which win over extensions.
+    file_names: &'static [&'static str],
+}
+
+const LANGUAGES: &[Names] = &[
+    names("c", &["c"], &[]),
+    // Only C++ can parse the headers of both languages.
+    names(
+        "cpp",
+        &["cc", "cpp", "cxx", "h", "hh", "hpp", "hxx", "inl", "ipp"],
+        &[],
+    ),
+    names("csharp", &["cs", "csx"], &[]),
+    names("css", &["css"], &[]),
+    names("dart", &["dart"], &[]),
+    names("haskell", &["hs"], &[]),
+    names("html", &["htm", "html", "xht", "xhtml"], &[]),
+    names("java", &["java"], &[]),
+    names("javascript", &["cjs", "js", "jsx", "mjs"], &["jakefile"]),
+    names(
+        "json",
+        &[
+            "avsc",
+            "geojson",
+            "gltf",
+            "har",
+            "importmap",
+            "json",
+            "mcmeta",
+            "sarif",
+            "tfstate",
+            "topojson",
+            "webapp",
+            "webmanifest",
+        ],
+        &[
+            ".all-contributorsrc",
+            ".arcconfig",
+            ".lintstagedrc",
+            ".nycrc",
+            ".prettierrc",
+            ".stylelintrc",
+            ".watchmanconfig",
+            "composer.lock",
+            "pipfile.lock",
+        ],
+    ),
+    names("json5", &["json5"], &[]),
+    names(
+        "jsonc",
+        &[
+            "code-snippets",
+            "code-workspace",
+            "jsonc",
+            "sublime-build",
+            "sublime-color-scheme",
+            "sublime-commands",
+            "sublime-completions",
+            "sublime-keymap",
+            "sublime-menu",
+            "sublime-mousemap",
+            "sublime-project",
+            "sublime-settings",
+            "sublime-theme",
+        ],
+        &[
+            ".babelrc",
+            ".devcontainer.json",
+            ".eslintrc",
+            ".eslintrc.json",
+            ".jscsrc",
+            ".jshintrc",
+            ".jslintrc",
+            ".oxfmtrc.json",
+            ".oxlintrc.json",
+            ".swcrc",
+            "api-extractor.json",
+            "bun.lock",
+            "devcontainer.json",
+            "language-configuration.json",
+            "tslint.json",
+        ],
+    ),
+    names("jsp", &["jsp", "jspf", "tag"], &[]),
+    names("kotlin", &["kt", "kts"], &[]),
+    names("php", &["php", "phtml"], &[".php_cs", ".php_cs.dist"]),
+    names(
+        "python",
+        &["py", "pyi", "pyw"],
+        &["sconscript", "sconstruct"],
+    ),
+    names(
+        "ruby",
+        &["gemspec", "podspec", "rake", "rb", "ru"],
+        &[
+            "brewfile",
+            "capfile",
+            "dangerfile",
+            "fastfile",
+            "gemfile",
+            "guardfile",
+            "podfile",
+            "rakefile",
+            "vagrantfile",
+        ],
+    ),
+    names("rust", &["rs"], &[]),
+    names("text", &["text", "txt"], &[]),
+    names("tsx", &["tsx"], &[]),
+    names("typescript", &["cts", "mts", "ts"], &[]),
+    names("zig", &["zig", "zon"], &[]),
+];
+
+const fn names(
+    language: &'static str,
+    extensions: &'static [&'static str],
+    file_names: &'static [&'static str],
+) -> Names {
+    Names {
+        language,
+        extensions,
+        file_names,
+    }
+}
+
+/// The language of the file at `path`, judged by its name in any letter case.
+pub fn detect(path: &str) -> Option<&'static str> {
+    let path = path.to_lowercase();
+    let mut segments = path.rsplit(['/', '\\']);
+    let file_name = segments.next()?;
+    let named = LANGUAGES
+        .iter()
+        .find(|names| names.file_names.contains(&file_name));
+    if let Some(names) = named {
+        return Some(names.language);
+    }
+    let (_, extension) = file_name.rsplit_once('.')?;
+    if extension == "json" && allows_comments(file_name, segments.next()) {
+        return Some("jsonc");
+    }
+    LANGUAGES
+        .iter()
+        .find(|names| names.extensions.contains(&extension))
+        .map(|names| names.language)
+}
+
+/// Whether the tool that reads a `.json` file accepts comments in it.
+fn allows_comments(file_name: &str, directory: Option<&str>) -> bool {
+    directory == Some(".vscode")
+        || file_name.starts_with("tsconfig")
+        || file_name.starts_with("jsconfig")
+}
