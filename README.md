@@ -120,8 +120,8 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 - An object in an array stays on one line if it fits, like a row of a table.
 - An array stays on one line if it fits, unless it has several non-empty objects or arrays, which each get a line.
 - Numbers fill each line, because one number per line hides their structure.
-- `json` and `jsonc` have no trailing commas, because many parsers that accept comments reject them. `json5` has them, so that adding an entry changes one line.
-- `json5` keys lose the quotes that they do not need, and strings use double quotes unless single quotes take fewer escapes.
+- `json` and `jsonc` have no trailing commas, because many parsers that accept comments reject them. `json5` has them where the brackets are on different lines, so that adding an entry changes one line.
+- `json5` keys that are plain ASCII names have no quotes, and strings use double quotes unless single quotes take fewer escapes.
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the entry after it as written.
 
 `lint` reports syntax that the language does not have as `syntax-error`: comments, trailing commas, and other JSON5 syntax in `json`, and JSON5 syntax other than comments and trailing commas in `jsonc`. `format` still accepts such files, and empty ones, and removes trailing commas.
