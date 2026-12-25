@@ -5,7 +5,7 @@ use std::ops::Range;
 use super::super::Ctx;
 use super::super::ast::{F, Id, K};
 use super::super::regex::{Look, Regex, Tok, parse};
-use super::literals::{string_value, useless_escape};
+use super::literals::string_value;
 
 /// Checks `RegExp("...")` and `new RegExp("...")`.
 pub fn constructor(ctx: &mut Ctx, id: Id) {
@@ -48,7 +48,6 @@ pub fn constructor(ctx: &mut Ctx, id: Id) {
     }
 }
 
-// code-gauge-allow functionNcss -- the checks share one parsed pattern
 pub fn literal(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let text = ast.text(id);
@@ -70,12 +69,9 @@ pub fn literal(ctx: &mut Ctx, id: Id) {
     let offset = ast.range(id).start + 1;
     let located = |range: &Range<usize>| offset + range.start..offset + range.end;
     backreferences(ctx, &regex, located);
-    let unicode = flags.contains(['u', 'v']);
-    let mut in_class = false;
     for (index, token) in regex.tokens.iter().enumerate() {
         match token.tok {
             Tok::ClassOpen { negated } => {
-                in_class = true;
                 let next = &regex.tokens[index + 1];
                 if !negated && next.tok == Tok::ClassClose {
                     ctx.report_range(
@@ -86,7 +82,6 @@ pub fn literal(ctx: &mut Ctx, id: Id) {
                     );
                 }
             }
-            Tok::ClassClose => in_class = false,
             Tok::Char {
                 code,
                 escaped: false,
@@ -97,18 +92,6 @@ pub fn literal(ctx: &mut Ctx, id: Id) {
                     format!("An invisible control character is in the pattern; write it as `\\x{code:02x}`"),
                     ctx.replace(true, located(&token.range), format!("\\x{code:02x}")),
                 );
-            }
-            Tok::Char { escaped: true, .. } if !unicode => {
-                let c = pattern[token.range.start + 1..]
-                    .chars()
-                    .next()
-                    .unwrap_or_default();
-                // Escaping punctuation is a common precaution, but a letter often had to mean something.
-                let harmless =
-                    !c.is_ascii_alphabetic() || "bcfnrtuvxk".contains(c) || c == 'B' && !in_class;
-                if !harmless {
-                    useless_escape(ctx, located(&token.range), c, "regular expression");
-                }
             }
             _ => {}
         }

@@ -233,8 +233,6 @@ pub struct Node {
     pub kind: K,
     pub field: F,
     pub named: bool,
-    /// Whether this node lies in, or is, a syntax error.
-    pub broken: bool,
     /// Whether the node is part of a `declare` statement.
     pub ambient: bool,
     pub start: u32,
@@ -323,7 +321,6 @@ impl<'a> Ast<'a> {
             kind,
             field: cursor.field_name().map_or(F::None, F::from_name),
             named: node.is_named(),
-            broken: node.is_missing(),
             ambient: kind == K::Ambient,
             start: node.start_byte() as u32,
             end: node.end_byte() as u32,
@@ -337,7 +334,6 @@ impl<'a> Ast<'a> {
             }
             *latest = id;
             new.parent = *parent as u32;
-            new.broken |= node.is_error() || self.nodes[*parent].broken;
             new.ambient |= self.nodes[*parent].ambient;
         }
         self.nodes.push(new);

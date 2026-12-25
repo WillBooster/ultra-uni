@@ -115,9 +115,6 @@ pub fn run(ctx: &mut Ctx) {
     recursion::check(ctx);
     literals::check_whitespace(ctx);
     for id in 0..ctx.ast.nodes.len() {
-        if ctx.ast.nodes[id].broken {
-            continue;
-        }
         match ctx.ast.kind(id) {
             K::Binary => {
                 comparisons::binary(ctx, id);

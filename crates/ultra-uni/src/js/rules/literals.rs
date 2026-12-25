@@ -112,17 +112,17 @@ pub fn string(ctx: &mut Ctx, id: Id) {
             _ => false,
         };
         if !needed {
-            useless_escape(ctx, range, c, "string");
+            useless_escape(ctx, range, c);
         }
     }
 }
 
-pub fn useless_escape(ctx: &mut Ctx, range: std::ops::Range<usize>, c: char, place: &str) {
+fn useless_escape(ctx: &mut Ctx, range: std::ops::Range<usize>, c: char) {
     let fix = ctx.replace(false, range.start..range.start + 1, "");
     ctx.report_range(
         "no-useless-escape",
         range,
-        format!("`\\{c}` means the same as `{c}` in a {place}; remove the backslash, or write `\\\\` if you want one"),
+        format!("`\\{c}` means the same as `{c}` in a string; remove the backslash, or write `\\\\` if you want one"),
         fix,
     );
 }

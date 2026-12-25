@@ -71,7 +71,7 @@ fn steps(ast: &Ast, assignment: Id) -> bool {
 fn constant_operand(ctx: &Ctx, id: Id) -> Option<(Id, &'static str)> {
     let left = ctx.ast.field(id, F::Left)?;
     // `(x = new X()) && use(x)` only puts the assignment first.
-    if ctx.ast.kind(ctx.ast.peel_types(left)) == K::Assign {
+    if ctx.ast.kind(ctx.ast.peel_types(left)) == K::Assign || names_exports(ctx, id) {
         return None;
     }
     let state = match ctx.ast.operator(id) {
@@ -86,6 +86,21 @@ fn constant_operand(ctx: &Ctx, id: Id) -> Option<(Id, &'static str)> {
         _ => return None,
     };
     Some((left, state))
+}
+
+/// Whether the expression is a hint such as `0 && (module.exports = { a })`, from which Node.js
+/// learns the names that a CommonJS module exports.
+fn names_exports(ctx: &Ctx, id: Id) -> bool {
+    let ast = ctx.ast;
+    let mut target = ast
+        .field(id, F::Right)
+        .map(|right| ast.peel(right))
+        .filter(|&right| ast.kind(right) == K::Assign)
+        .and_then(|assignment| ast.field(assignment, F::Left));
+    while let Some(object) = target.and_then(|target| ast.field(target, F::Object)) {
+        target = Some(object);
+    }
+    target.is_some_and(|root| ctx.global(root, "module") || ctx.global(root, "exports"))
 }
 
 // code-gauge-allow functionCognitiveComplexity -- the operand cases share the constant values of both sides

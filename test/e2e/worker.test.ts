@@ -1726,6 +1726,7 @@ test.each([
 
 test.each([
   ['typescript', 'angular-event_emitter.ts', 'typescript/no-misused-new'],
+  ['typescript', 'angular-inline-template.ts', 'no-useless-escape'],
   ['typescript', 'angular-location.ts', 'typescript/no-this-alias'],
   ['typescript', 'babel-asyncIterator.ts', 'no-class-assign'],
   ['typescript', 'babel-exponentiation-operator.ts', 'no-unused-vars'],
@@ -1747,6 +1748,7 @@ test.each([
   ['typescript', 'mermaid-d3-sankey.ts', 'no-self-compare'],
   ['javascript', 'preact-www-app.js', 'no-unused-vars'],
   ['typescript', 'react-Environment.ts', 'getter-return'],
+  ['javascript', 'react-eslint-plugin-react-hooks.js', 'no-constant-binary-expression'],
   ['typescript', 'rmp-vast-index.d.ts', 'no-unused-private-class-members'],
   ['typescript', 'solid-head.ts', 'no-constant-binary-expression'],
   ['typescript', 'storybook-jsdoc.ts', 'no-misleading-character-class'],
