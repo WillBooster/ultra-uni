@@ -31,6 +31,7 @@ fn parse(source: &str, dialect: Dialect) -> SyntaxTree<'_> {
         dialect,
         builder: TreeBuilder::new(source),
         containers: Vec::new(),
+        open_objects: 0,
         expected: Expected::Value,
         comma: None,
     };
@@ -67,6 +68,8 @@ struct Parser<'s> {
     builder: TreeBuilder<'s>,
     /// The closing punctuation of each open object and array.
     containers: Vec<u8>,
+    /// How many of the containers are objects.
+    open_objects: usize,
     expected: Expected,
     /// The latest comma, until a value or a key follows it.
     comma: Option<Range<usize>>,
@@ -116,6 +119,7 @@ impl<'s> Parser<'s> {
                 self.set_field();
                 self.builder.token(range);
                 self.containers.push(if is_object { b'}' } else { b']' });
+                self.open_objects += usize::from(is_object);
                 self.expected = if is_object {
                     Expected::Key
                 } else {
@@ -215,7 +219,12 @@ impl<'s> Parser<'s> {
     }
 
     fn close(&mut self, close: u8, range: Range<usize>) {
-        if !self.containers.contains(&close) {
+        let open_count = if close == b'}' {
+            self.open_objects
+        } else {
+            self.containers.len() - self.open_objects
+        };
+        if open_count == 0 {
             self.unexpected(range.clone());
             self.builder.token(range);
             return;
@@ -232,15 +241,17 @@ impl<'s> Parser<'s> {
         }
         let end = range.end;
         self.builder.token(range);
-        self.containers.pop();
-        self.builder.close(end);
-        self.end_value(end);
+        self.pop_container(end);
     }
 
     fn close_container(&mut self, end: usize) {
         self.end_member(end);
         self.comma = None;
-        self.containers.pop();
+        self.pop_container(end);
+    }
+
+    fn pop_container(&mut self, end: usize) {
+        self.open_objects -= usize::from(self.containers.pop() == Some(b'}'));
         self.builder.close(end);
         self.end_value(end);
     }
