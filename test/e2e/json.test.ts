@@ -117,7 +117,7 @@ test('keeps the numbers under a comment line together', async () => {
 
 test('leaves room for the comma after the last number of a line', async () => {
   const formattedMap = await format('json5', readOssFixture('doom-lite-demo.json5'));
-  expect(String(formattedMap).split('\n')).not.toContainEqual(expect.stringMatching(/^.{101,}$/));
+  expect(formattedMap).toEqual(expect.stringMatching(/^(.{0,100}\n)+$/));
 });
 
 test('counts the lines of JSON with comments', async () => {
