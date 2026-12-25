@@ -483,6 +483,7 @@ const HASKELL: Profile = Profile {
     operator_node: Some("operator"),
     binding: Some("variable"),
     statements: &[
+        "signature",
         "header",
         "import",
         "data_type",
@@ -1003,7 +1004,11 @@ mod tests {
                 profile.bare_bodies,
                 profile.uncounted,
             ];
-            for kind in named_kinds.concat() {
+            let top_level = match profile.top_level {
+                TopLevel::With(kinds) | TopLevel::WithoutOnly(kinds) => kinds,
+                TopLevel::Runs | TopLevel::Never => &[],
+            };
+            for kind in named_kinds.concat().iter().chain(top_level) {
                 // JavaScript shares the profile of TypeScript, whose grammar adds kinds.
                 let exists = is_node_kind(&grammar, kind, true)
                     || id == &"javascript"

@@ -433,10 +433,10 @@ impl Scanner<'_> {
             holder.equation = Some((name, index, false));
         }
         current.inner.function = Some(index);
-        // Haskell keeps the value of a binding in a `match`, and Go in a list, whose position among
-        // several values is not looked up.
+        // Haskell keeps the value of a binding in a `match`, and Go the value of a key in an
+        // element and that of a variable in a list, where a position is not looked up.
         let wrapper = path.last().filter(|step| {
-            step.kind == "match"
+            matches!(step.kind, "match" | "literal_element")
                 || step.kind == "expression_list" && step.node.named_child_count() == 1
         });
         let holder = path.iter().rev().nth(usize::from(wrapper.is_some()));

@@ -57,16 +57,29 @@ pub fn name_start(function: Node) -> usize {
 pub fn name(function: Node, value: Node, parent: Option<Node>, source: &str) -> Option<String> {
     let name = declared_name(function).or_else(|| {
         let parent = parent?;
+        let kind = parent.kind();
         let holds = |field| parent.child_by_field_name(field) == Some(value);
         // These have no field for the value.
         let is_declaration = matches!(
-            parent.kind(),
-            "bind" | "variable_declarator" | "property_declaration"
+            kind,
+            "argument" | "bind" | "variable_declarator" | "property_declaration"
         );
-        if !is_declaration && !holds("value") && !holds("right") {
+        // An expression such as `a || b` has a right side too.
+        let is_assigned =
+            (kind.contains("assignment") || kind == "short_var_declaration") && holds("right");
+        if matches!(
+            kind,
+            "array_element_initializer" | "named_argument" | "value_argument"
+        ) {
+            // These have no field for the key either.
+            let key = first_code_child(parent).filter(|&key| key != value)?;
+            let label = (key.kind() == "label").then(|| first_code_child(key));
+            return Some(label.flatten().unwrap_or(key).byte_range());
+        }
+        if !is_declaration && !is_assigned && !holds("value") {
             return None;
         }
-        ["name", "key", "left", "pattern", "declarator"]
+        ["name", "key", "field", "left", "pattern", "declarator"]
             .iter()
             .find_map(|field| parent.child_by_field_name(field))
             .or_else(|| {
@@ -97,7 +110,7 @@ pub fn declared_name(function: Node) -> Option<Range<usize>> {
         if let Some(first) = names.next() {
             match first.kind() {
                 // C++'s `A::B::f` nests the rest of the name.
-                "qualified_identifier" => {
+                "qualified_identifier" | "operator_cast" => {
                     node = first;
                     continue;
                 }
@@ -108,8 +121,14 @@ pub fn declared_name(function: Node) -> Option<Range<usize>> {
             return Some(first.start_byte()..names.last().unwrap_or(first).end_byte());
         }
         node = match node.kind() {
-            "identifier" | "field_identifier" | "destructor_name" | "operator_name"
-            | "operator_cast" => return Some(node.byte_range()),
+            "identifier" | "field_identifier" | "destructor_name" | "operator_name" => {
+                return Some(node.byte_range());
+            }
+            // C++'s `operator int() const` holds its own parameter list.
+            "operator_cast" => {
+                let end = parameter_list(node).map_or(node.end_byte(), |list| list.start_byte());
+                return Some(node.start_byte()..end);
+            }
             // Haskell's `a <> b` and ``a `op` b``.
             "function" => {
                 let operator = infix_head(node)?.child_by_field_name("operator")?;
@@ -150,7 +169,7 @@ fn declarator(node: Node) -> Option<Node> {
     // C++ gives these no `declarator` field.
     if matches!(
         node.kind(),
-        "reference_declarator" | "parenthesized_declarator"
+        "reference_declarator" | "abstract_reference_declarator" | "parenthesized_declarator"
     ) {
         return first_code_child(node);
     }
@@ -217,18 +236,17 @@ fn count_parameters(list: Node, source: &str) -> u32 {
             _ if locals.is_some_and(|local| local.start_byte() <= node.start_byte()) => 0,
             "self_parameter"
             | "receiver_parameter"
-            | "block_parameter"
             | "attribute_list"
             | "positional_separator"
             | "keyword_separator"
             | "parameter_modifiers" => 0,
-            // TypeScript's `this: T` types the receiver.
-            "required_parameter" => {
+            // TypeScript's `this: T` and Rust's `self: T` type the receiver.
+            "parameter" | "required_parameter" => {
                 let pattern = node.child_by_field_name("pattern");
-                u32::from(pattern.is_none_or(|pattern| pattern.kind() != "this"))
+                u32::from(pattern.is_none_or(|p| !matches!(p.kind(), "this" | "self")))
             }
             // Kotlin default values are siblings of their parameter.
-            kind if list.kind() == "function_value_parameters" => u32::from(kind == "parameter"),
+            _ if list.kind() == "function_value_parameters" => 0,
             "optional_formal_parameters" => {
                 let mut inner = node.walk();
                 let parameters = node.named_children(&mut inner);

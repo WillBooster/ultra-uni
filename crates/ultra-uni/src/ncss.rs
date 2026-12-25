@@ -129,8 +129,7 @@ fn is_statement_by_context(current: &Step, cursor: &TreeCursor, path: &[Step]) -
             | "construct_signature"
             | "call_signature",
         )
-        | ("class_body", "method_signature" | "index_signature")
-        | ("class_declarations", "signature") => true,
+        | ("class_body", "method_signature" | "index_signature") => true,
         ("match_arm", kind) => kind != "block" && cursor.field_name() == Some("value"),
         // Ruby's `def f(x) = x`.
         ("method" | "singleton_method", kind) => {

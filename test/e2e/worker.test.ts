@@ -862,17 +862,17 @@ test('scores one sequence for a logical chain whose first operand is in an #if a
   });
 }, 120_000);
 
-test('measures a long initializer list within the default timeout', async () => {
-  const source = `char data[] = {${'char(83),'.repeat(200_000)}};\n`;
-  expect(await complexities('cpp', source)).toEqual({ cyclomaticComplexity: 0, cognitiveComplexity: 0 });
-});
-
 test.each([
   { construct: 'parameter list', source: `void f(int a${', int a'.repeat(16_000)}) {}\n` },
   { construct: 'logical chain', source: `int x = a${' && a'.repeat(16_000)};\n` },
 ])('measures a long C $construct within the default timeout', async ({ source }) => {
   const { status } = await call('measure', 'c', source);
   expect(status).toBe(200);
+});
+
+test('measures a long initializer list within the default timeout', async () => {
+  const source = `char data[] = {${'char(83),'.repeat(200_000)}};\n`;
+  expect(await complexities('cpp', source)).toEqual({ cyclomaticComplexity: 0, cognitiveComplexity: 0 });
 });
 
 test('measures a long chain of alternating logical operators within the default timeout', async () => {
@@ -993,15 +993,28 @@ test.each([
   { language: 'kotlin', source: 'val twice: (Int) -> Int = { it * 2 }\n' },
   { language: 'haskell', source: 'twice = \\x -> x * 2\n' },
   { language: 'javascript', source: 'const twice = (x) => x * 2;\n' },
-])('names a function after the variable it is assigned to in $language', async ({ language, source }) => {
-  const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({
-    result: { functions: expect.arrayContaining([expect.objectContaining({ name: 'twice' })]) },
-  });
+  { language: 'dart', source: 'void main() { run(twice: (x) => x * 2); }\n' },
+  { language: 'go', source: 'package p\n\nvar c = C{twice: func(x int) int { return x * 2 }}\n' },
+  { language: 'rust', source: 'fn f() -> S {\n    S { twice: |x| x * 2 }\n}\n' },
+])(
+  'names a function after the variable, field, or argument it is given to in $language',
+  async ({ language, source }) => {
+    const { body } = await call('measure', language, source);
+    expect(body).toMatchObject({
+      result: { functions: expect.arrayContaining([expect.objectContaining({ name: 'twice' })]) },
+    });
+  }
+);
+
+test('leaves a function that is the operand of another expression without a name', async () => {
+  const { body } = await call('measure', 'javascript', 'export default Date.now || function () {};\n');
+  expect(body).toMatchObject({ result: { functions: [expect.not.objectContaining({ name: expect.anything() })] } });
 });
 
 test.each([
   { language: 'dart', name: 'Point.origin', count: 1, source: 'class Point { Point.origin(int z) { print(z); } }\n' },
+  { language: 'ruby', name: 'f', count: 2, source: 'def f(x, &block) = block.call(x)\n' },
+  { language: 'rust', name: 'poll', count: 1, source: 'fn poll(self: Pin<&mut Self>, x: u8) {}\n' },
   { language: 'typescript', name: 'f', count: 1, source: 'function f(this: Window, x: number) {}\n' },
   {
     language: 'c',
@@ -1016,6 +1029,7 @@ test.each([
 
 test.each([
   { language: 'cpp', name: 'size', count: 0, source: 'int a::B::size() const { return 1; }\n' },
+  { language: 'cpp', name: 'operator T&', count: 0, source: 'struct A { operator T&() const { return t; } };\n' },
   { language: 'csharp', name: 'operator +', count: 2, source: 'class A { static A operator +(A a, A b) => a; }\n' },
   { language: 'dart', name: 'operator []', count: 1, source: 'class A { int operator [](int i) => i; }\n' },
   { language: 'haskell', name: '<+>', count: 2, source: 'None <+> b = b\na <+> _ = a\n' },
@@ -1026,10 +1040,11 @@ test.each([
   expect(body).toMatchObject({ result: { functionCount: 1, functions: [{ name, parameterCount: count }] } });
 });
 
-test('counts a Rust case that names a constant, but not one that binds the remaining values, as a path', async () => {
-  const source = 'fn f(x: u8) -> u8 {\n    match x {\n        MAX => 1,\n        other => other,\n    }\n}\n';
+test('counts a guarded Rust case and one that names a constant, but not one that binds the rest, as paths', async () => {
+  const source =
+    'fn f(x: u8) -> u8 {\n    match x {\n        MAX => 1,\n        x if x > 1 => 1,\n        other => other,\n    }\n}\n';
   const { body } = await call('measure', 'rust', source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 2 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
 });
 
 test('counts declarations and directives that take effect as statements', async () => {

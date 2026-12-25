@@ -92,7 +92,7 @@ fn matches_anything(case: Node, source: &str, profile: &Profile) -> bool {
     match tokens[..] {
         // A name in a Haskell guard is a condition, not a pattern.
         [(_, text)] if case.kind() == "guards" => matches!(text, "otherwise" | "True"),
-        [(_, "_")] => true,
+        [(_, "_")] | [_, (_, "@"), (_, "_")] => true,
         // Rust writes constants in upper case, which its compiler warns about otherwise.
         [(_, text)] if case.kind() == "match_arm" && text.starts_with(char::is_uppercase) => false,
         [(kind, _)] => Some(kind) == profile.binding,
