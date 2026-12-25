@@ -1680,6 +1680,10 @@ test.each([
   ['javascript', 'for (const listener of [...listeners]) listener();'],
   ['javascript', 'const rows = new Array(size); fill(rows); schema({ if: a, then: b });'],
   ['javascript', 'function f() { const self = this; g(function () { self.h(); }); } f();'],
+  [
+    'javascript',
+    "import { h } from 'preact'; /** @jsx create */ import { create } from 'x'; export default () => <p />;",
+  ],
   ['typescript', 'function f(rows: Row | Row[]) { rows = rows as Row[]; return rows; } f(1);'],
   ['typescript', 'class A extends B { override run(input: string) {} } new A().go();'],
 ])('accepts deliberate %s: %s', async (language, source) => {

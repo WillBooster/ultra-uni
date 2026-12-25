@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use super::super::ast::{Ast, F, Id, K};
+use super::super::ast::{Ast, F, Id, K, Node};
 use super::super::scope::{Access, Ref, Symbol, SymbolId, flag};
 use super::super::{Ctx, Fix, whole_line};
 use super::bindings::is_exported;
@@ -17,10 +17,7 @@ pub fn check(ctx: &mut Ctx) {
         .iter()
         .filter_map(|symbol| symbol.name.strip_prefix('_'))
         .collect();
-    let jsx = ast
-        .nodes
-        .iter()
-        .any(|node| matches!(node.kind, K::JsxOpening | K::JsxSelfClosing));
+    let factories = jsx_factories(ctx);
     let used: Vec<bool> = scopes
         .symbols
         .iter()
@@ -49,7 +46,8 @@ pub fn check(ctx: &mut Ctx) {
         if *used
             || symbol.name.starts_with('_')
             || symbol.flags & (flag::SELF_NAME | flag::ENUM_MEMBER) != 0
-            || is_exempt(ctx, symbol, jsx, &last_used)
+            || symbol.scope == 0 && factories.contains(symbol.name)
+            || is_exempt(ctx, symbol, &last_used)
             || symbol.decls.iter().any(|decl| is_exported(ast, decl.node))
             || ast.nodes[decl.node].ambient
         {
@@ -79,6 +77,36 @@ pub fn check(ctx: &mut Ctx) {
             removal(ctx, symbol, written, &prefixed),
         );
     }
+}
+
+/// The module-level names that compiled JSX refers to although the source does not.
+fn jsx_factories<'a>(ctx: &Ctx<'a, '_>) -> HashSet<&'a str> {
+    let ast = ctx.ast;
+    let is_jsx = |node: &Node| matches!(node.kind, K::JsxOpening | K::JsxSelfClosing);
+    if !ast.nodes.iter().any(is_jsx) {
+        return HashSet::new();
+    }
+    // `h` and `Fragment` are the names that Preact and similar libraries document.
+    let mut factories = HashSet::from(["React", "h"]);
+    if ctx
+        .scopes
+        .symbols
+        .iter()
+        .any(|symbol| symbol.scope == 0 && symbol.name == "h")
+    {
+        factories.insert("Fragment");
+    }
+    for comment in &ast.comments {
+        let mut words = ast.src[comment.clone()].split_whitespace();
+        while let Some(word) = words.next() {
+            if matches!(word, "@jsx" | "@jsxFrag")
+                && let Some(name) = words.next()
+            {
+                factories.extend(name.split('.').next());
+            }
+        }
+    }
+    factories
 }
 
 fn is_use(ctx: &Ctx, id: SymbolId, symbol: &Symbol, reference: &Ref) -> bool {
@@ -161,13 +189,9 @@ pub fn is_value_unused(ast: &Ast, expression: Id) -> bool {
     false
 }
 
-fn is_exempt(ctx: &Ctx, symbol: &Symbol, jsx: bool, last_used: &HashMap<Id, Id>) -> bool {
+fn is_exempt(ctx: &Ctx, symbol: &Symbol, last_used: &HashMap<Id, Id>) -> bool {
     let ast = ctx.ast;
     symbol.decls.iter().any(|decl| match ast.kind(decl.node) {
-        // The classic JSX transform calls `React.createElement`.
-        K::ImportClause | K::NamespaceImport | K::ImportSpecifier | K::ImportRequire => {
-            jsx && symbol.name == "React"
-        }
         // A resource is declared for its disposal.
         K::Declarator => {
             ast.parent_kind(decl.node) == K::UsingDecl || omits_property(ast, decl.name)

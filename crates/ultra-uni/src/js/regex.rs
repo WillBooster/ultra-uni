@@ -83,7 +83,7 @@ pub fn parse(pattern: &str, flags: &str) -> Result<Regex, String> {
 const MAX_REUSE_GROUPS: usize = 200;
 
 /// The name, if any, of each capturing group in order.
-fn group_names(pattern: &str) -> Vec<Option<String>> {
+fn group_names(pattern: &str) -> Vec<Option<&str>> {
     let mut names = Vec::new();
     let mut in_class = false;
     let mut chars = pattern.char_indices();
@@ -101,13 +101,20 @@ fn group_names(pattern: &str) -> Vec<Option<String>> {
                 } else if let Some(rest) = rest.strip_prefix("?<")
                     && !rest.starts_with(['=', '!'])
                 {
-                    names.push(rest.split_once('>').map(|(name, _)| name.to_owned()));
+                    names.push(group_name(rest));
                 }
             }
             _ => {}
         }
     }
     names
+}
+
+/// The group name before the next `>`. Stops at a character that no name contains, so that a pattern
+/// with many unfinished names takes linear time.
+fn group_name(rest: &str) -> Option<&str> {
+    let end = rest.find(['>', ' ', '(', ')', '-'])?;
+    (end > 0 && rest[end..].starts_with('>')).then(|| &rest[..end])
 }
 
 struct Parser<'a> {
@@ -122,10 +129,10 @@ struct Parser<'a> {
     captures: usize,
     /// Whether to check that groups with the same name are in different alternatives.
     reuses_names: bool,
-    names: Vec<Option<String>>,
+    names: Vec<Option<&'a str>>,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     fn peek(&self) -> Option<char> {
         self.pattern[self.at..].chars().next()
     }
@@ -234,7 +241,7 @@ impl Parser<'_> {
         }
         if self.eat("?<") {
             let name = self.group_name()?;
-            if self.reuses_names && !names.current.insert(name.clone()) {
+            if self.reuses_names && !names.current.insert(name.to_owned()) {
                 return Err(format!("group name `{name}` is repeated"));
             }
         } else if self.eat("?") {
@@ -250,15 +257,11 @@ impl Parser<'_> {
         Ok((Look::None, Some(self.captures)))
     }
 
-    fn group_name(&mut self) -> Result<String, String> {
-        let rest = &self.pattern[self.at..];
-        match rest.split_once('>') {
-            Some((name, _)) if !name.is_empty() && !name.contains([' ', '(', ')', '-']) => {
-                self.at += name.len() + 1;
-                Ok(name.to_owned())
-            }
-            _ => Err("invalid group name".to_owned()),
-        }
+    fn group_name(&mut self) -> Result<&'a str, String> {
+        let pattern = self.pattern;
+        let name = group_name(&pattern[self.at..]).ok_or("invalid group name")?;
+        self.at += name.len() + 1;
+        Ok(name)
     }
 
     /// Reads `n}`, `n,}`, or `n,m}` after `{`. Leaves the position alone if the text is no quantifier.
@@ -417,7 +420,7 @@ impl Parser<'_> {
             .names
             .iter()
             .enumerate()
-            .filter(|(_, known)| known.as_ref() == Some(&name));
+            .filter(|(_, known)| **known == Some(name));
         let group = groups.next().map(|(index, _)| index);
         if groups.next().is_some() {
             // Whichever group took part in the match counts.
