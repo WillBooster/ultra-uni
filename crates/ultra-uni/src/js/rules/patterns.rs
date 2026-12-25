@@ -181,6 +181,9 @@ fn misleading_class(
     }
 }
 
+/// Each group and reference keeps its enclosing groups, so deep nesting would exhaust the memory.
+const MAX_NESTING: usize = 100;
+
 /// Reports references to groups that cannot have matched yet.
 // code-gauge-allow functionCognitiveComplexity -- one walk tracks the groups that are open or closed at each reference
 // code-gauge-allow functionNcss -- one walk tracks the groups that are open or closed at each reference
@@ -203,6 +206,9 @@ fn backreferences(ctx: &mut Ctx, regex: &Regex, located: impl Fn(&Range<usize>) 
                     groups.insert(capture, (index, path.clone()));
                 }
                 path.push((index, look, 0));
+                if path.len() > MAX_NESTING {
+                    return;
+                }
             }
             Tok::Close => {
                 path.pop();

@@ -1621,12 +1621,14 @@ let text = \`\${a}\`;
 if (!!(!!text)) f({ ...{ a }, ...(text || {}) });
 if (!text in a) f(/^x/.test(text)); // eslint-disable-line no-unsafe-negation
 try { f(); } catch (e) {}
+try { f(); } catch ({ message, code }) { f(code); }
 `;
   const safe = `import { a, b } from 'x';
 let text = \`\${a}\`;
 if (text) f({ a, ...text });
 if (!text in a) f(/^x/.test(text)); // eslint-disable-line no-unsafe-negation
 try { f(); } catch (e) {}
+try { f(); } catch ({ message, code }) { f(code); }
 `;
   expect(await call('fix', 'javascript', source)).toEqual({ status: 200, body: { result: safe } });
   const unsafe = safe

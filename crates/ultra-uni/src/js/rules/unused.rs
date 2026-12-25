@@ -61,7 +61,9 @@ pub fn check(ctx: &mut Ctx) {
         let name = symbol.name;
         let message = if symbol.flags & flag::PARAM != 0 {
             format!("The parameter `{name}` is never used; remove it or start its name with `_`")
-        } else if symbol.flags & flag::CATCH != 0 {
+        } else if ast.field(decl.node, F::Parameter) == Some(decl.name)
+            && ast.kind(decl.node) == K::Catch
+        {
             format!("The caught `{name}` is never used; write `catch {{` without it")
         } else if symbol.flags & flag::IMPORT != 0 {
             format!("The import `{name}` is never used; remove it")
@@ -318,7 +320,7 @@ fn removal(ctx: &Ctx, symbol: &Symbol, written: bool, prefixed: &HashSet<&str>) 
         K::FunctionDecl | K::GeneratorDecl | K::TypeAlias | K::Interface | K::Enum => {
             ctx.delete_statement(false, node)
         }
-        K::Catch => {
+        K::Catch if ast.field(node, F::Parameter) == Some(decl.name) => {
             let keyword = ast.token(node, "catch")?;
             let close = ast.token(node, ")")?;
             ctx.replace(false, ast.range(keyword).end..ast.range(close).end, "")

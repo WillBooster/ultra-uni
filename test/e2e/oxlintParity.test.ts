@@ -6,7 +6,12 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { z } from 'zod';
 
-import { lint } from '../../dist/node.js';
+const distribution = z.object({
+  lint: z.function({
+    input: [z.string(), z.string()],
+    output: z.array(z.object({ rule: z.string(), start: z.object({ line: z.number() }) })),
+  }),
+});
 
 const oxlintReport = z.object({
   diagnostics: z.array(
@@ -128,7 +133,9 @@ afterAll(() => {
   rmSync(directory, { force: true, recursive: true });
 });
 
-test('finds what the default rules of oxlint find', () => {
+test('finds what the default rules of oxlint find', async () => {
+  // `dist` does not exist yet when the repository is type-checked.
+  const { lint } = distribution.parse(await import(path.resolve(import.meta.dirname, '..', '..', 'dist', 'node.js')));
   const oxlint = path.resolve(import.meta.dirname, '..', '..', 'node_modules', '.bin', 'oxlint');
   const { stdout } = spawnSync(oxlint, ['--format', 'json', '.'], { cwd: directory, encoding: 'utf8' });
   const expected = oxlintReport.parse(JSON.parse(stdout)).diagnostics.map(({ code, filename, labels }) => {
