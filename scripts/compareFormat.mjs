@@ -27,8 +27,8 @@ let isReported = false;
 process.on('exit', () => {
   if (!isReported) fs.rmSync(workDir, { recursive: true, force: true });
 });
-// Without a handler, a signal ends the process without the `exit` event.
-for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(1));
+// A signal ends the process without the cleanup above.
+console.error(`Working in ${workDir}, which stays if this is interrupted`);
 fs.mkdirSync(oursDir);
 // A link in the copy would let the command write to the directory.
 fs.cpSync(fs.realpathSync(corpus), theirsDir, {
