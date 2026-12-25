@@ -67,7 +67,7 @@ The search for configurations has a fixed limit on the total work of each call, 
 ### Metrics
 
 - `lines`: a line is `blank` if it holds only whitespace, `comment` if all its tokens belong to comments, and `code` otherwise.
-- `functions`: one entry per function in source order: its half-open range and the metrics below. Functions, methods, constructors, property accessors, and lambdas count when they have a body, as do every Ruby block, every Haskell binding at the top level or in a class or instance, and every Zig test. `cognitiveComplexity` and `ncss` include the functions nested inside, with their code one nesting level deeper, while `cyclomaticComplexity` and `maxNestingDepth` describe the function's own control flow.
+- `functions`: one entry per function in source order: its half-open range and the metrics below. Functions, methods, constructors, property accessors, and lambdas count when they have a body, as do every Ruby block, every Haskell binding at the top level or in a class or instance (one whose value is a lambda is that lambda, with its range), and every Zig test. `cognitiveComplexity` and `ncss` include the functions nested inside, with their code one nesting level deeper, while `cyclomaticComplexity` and `maxNestingDepth` describe the function's own control flow.
 - `functionCount`: the length of `functions`.
 - `cyclomaticComplexity`: the sum of the McCabe complexities of the functions and of the code that runs outside them. A function, an initializer block, or top-level code starts at 1, and each conditional, loop, exception handler, guard (`case … when`), case, and short-circuit operator adds 1. Top-level code counts in JavaScript, TypeScript, Python, and Ruby, and elsewhere only when a file has statements outside every declaration (C#, Kotlin, and PHP).
 - `cognitiveComplexity`: [SonarSource cognitive complexity](https://www.sonarsource.com/resources/cognitive-complexity/): 1 plus the nesting level per conditional, loop, handler, and switch; 1 per `else`, chained branch (`elif`), guard, `goto`, or jump to a label; and 1 per sequence of the same `&&` or `||`. It has no point for recursion, which needs to know what a call refers to.
@@ -76,7 +76,7 @@ The search for configurations has a fixed limit on the total work of each call, 
 
 The definitions follow the effort of reading the code where the usual ones leave a choice:
 
-- Case labels that share a body are one path, because the reader follows one body. A default or catch-all pattern adds none, except for its guard. A bare lower-case name in a Rust `match` is such a pattern (`other => …`), while an upper-case one (`None`, `MAX`) names a variant or a constant and is a path; only the case, which `rustc` lints, tells them apart in the syntax.
+- Case labels that share a body are one path, because the reader follows one body. A default adds none, except for its guard: `default`, `else`, or a pattern that is only `_`, and Haskell's `otherwise` and `True` guards. A name that takes whatever is left (`other => …`) is a path, because the syntax often cannot tell it from a constant.
 - `??`, `?:`, `orelse`, `??=`, `&&=`, and `||=` add a path but no cognitive point: they branch, yet read as a value with a fallback, which is why SonarSource leaves out such shorthand.
 - Rust's `let … else` is a branch whose `else` scores, like the early return it replaces.
 - A C# exception filter (`catch … when`) scores like the guard of a case, because it is the same condition.

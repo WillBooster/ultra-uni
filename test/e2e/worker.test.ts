@@ -277,7 +277,7 @@ test.each([
   {
     construct: 'a guarded C# discard case',
     language: 'csharp',
-    source: 'class A { int F(int x) { switch (x) { case var _ when x > 0: return 1; default: return 2; } } }\n',
+    source: 'class A { int F(int x) { return x switch { _ when x > 0 => 1, _ => 2 }; } }\n',
     cyclomaticComplexity: 2,
   },
   {
@@ -1007,20 +1007,10 @@ test('counts a Haskell type signature, but not a type annotation, as a statement
   expect(body).toMatchObject({ result: { ncss: 3 } });
 });
 
-test.each([
-  {
-    construct: 'a guarded Rust case and one that names a constant, but not one that binds the rest,',
-    source: 'const MAX: u8 = 255;\nfn f(x: u8) -> u8 { match x { MAX => 1, x if x > 1 => 1, other => other } }\n',
-    cyclomaticComplexity: 3,
-  },
-  {
-    construct: 'no Rust case that binds the rest behind a reference',
-    source: 'fn f(x: &mut u8) -> u8 { match x { &mut ref other => *other } }\n',
-    cyclomaticComplexity: 1,
-  },
-])('counts $construct as a path', async ({ source, cyclomaticComplexity }) => {
+test('counts a case that names whatever is left as a path', async () => {
+  const source = 'fn f(x: u8) -> u8 { match x { 1 => 1, other => other } }\n';
   const { body } = await call('measure', 'rust', source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
 });
 
 test('continues the chain of a C++ `else if` with an attribute', async () => {
@@ -1078,6 +1068,26 @@ test.each([
     source: '#ifndef H\nenum A {\n#include "b.inc"\n#undef B\n};\n#endif\n',
     ncss: 2,
   },
+  {
+    construct: 'each type of a C++ class and its named members',
+    language: 'cpp',
+    source: 'class A {\n  enum { Q };\n  struct B { int x; };\n  struct { int y; } z;\n};\n',
+    ncss: 7,
+  },
+  { construct: 'a C loop without a body', language: 'c', source: 'void f(void) { while (g()) ; }\n', ncss: 2 },
+  {
+    construct: 'a Zig block that runs at compile time, a deferred statement, and their contents',
+    language: 'zig',
+    source: 'fn f() void {\n    comptime {\n        g();\n    }\n    defer h();\n}\n',
+    ncss: 4,
+  },
+  {
+    construct: 'each conditional body of a C# method',
+    language: 'csharp',
+    source: 'class A {\n  int F() =>\n#if B\n    1;\n#else\n    2;\n#endif\n}\n',
+    ncss: 4,
+  },
+  { construct: 'a deferred Go call', language: 'go', source: 'package p\n\nfunc f() { defer g() }\n', ncss: 3 },
   { construct: 'code before Ruby data', language: 'ruby', source: 'puts DATA.read\n__END__\nx\n', ncss: 1 },
 ])('counts only $construct as statements', async ({ language, source, ncss }) => {
   const { body } = await call('measure', language, source);
@@ -1290,12 +1300,7 @@ test.each([
     language: 'python',
     source: 'def f(x):\n    match x:\n        case 1:\n            pass\n        case _:\n            pass\n',
   },
-  {
-    language: 'python',
-    source: 'def f(x):\n    match x:\n        case 1:\n            pass\n        case _ as rest:\n            pass\n',
-  },
   { language: 'haskell', source: 'f x = case x of\n  1 -> 1\n  _ -> 0\n' },
-  { language: 'haskell', source: 'f x = case x of\n  1 -> 1\n  !y -> y\n' },
 ])('does not count a wildcard case as a path in $language', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
   expect(body).toMatchObject({ result: { functions: [{ cyclomaticComplexity: 2 }] } });
@@ -1323,7 +1328,7 @@ test('does not count a C# discard case as a path when a comment precedes its pat
   const { body } = await call(
     'measure',
     'csharp',
-    'class A { int F(int x) { switch (x) { case 1: return 1; case /*c*/ var _: return 2; } } }\n'
+    'class A { int F(int x) { return x switch { 1 => 1, /*c*/ _ => 2 }; } }\n'
   );
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 2 } });
 });
@@ -1344,11 +1349,6 @@ test.each([
   const source = `def f(x):\n    match x:\n        case 1:\n            pass\n        case ${pattern}:\n            pass\n`;
   const { body } = await call('measure', 'python', source);
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 4 } });
-});
-
-test('counts a Haskell as-pattern that takes a list apart as a path', async () => {
-  const { body } = await call('measure', 'haskell', 'f x = case x of\n  xs@(_:_) -> xs\n  ys@_ -> ys\n');
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 2 } });
 });
 
 test('counts a Java case labeled with a constant named otherwise as a path', async () => {

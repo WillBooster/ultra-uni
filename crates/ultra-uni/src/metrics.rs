@@ -470,7 +470,12 @@ impl Scanner<'_> {
         if score == Score::default() {
             return;
         }
-        let (start, kind) = (node.start_byte(), node.kind_id());
+        // C#'s `=>` can be shared by conditional bodies, each of which is a statement.
+        let written = (node.kind() == "arrow_expression_clause")
+            .then(|| first_code_child(node))
+            .flatten()
+            .unwrap_or(node);
+        let (start, kind) = (written.start_byte(), node.kind_id());
         let ordinal = self.ordinals.entry((start, kind)).or_default();
         self.found.increments.push(Increment {
             origin: Origin::Node {

@@ -55,9 +55,6 @@ pub struct Profile {
     /// Case kinds whose label is a pattern, where `_` (or Haskell's `otherwise` guard) matches
     /// anything; elsewhere a `_` label is an ordinary name.
     pub pattern_cases: &'static [&'static str],
-    /// The token kind of a name that, as a whole pattern, matches anything and binds it. `None`
-    /// where such a name can also refer to a constant that is spelled alike.
-    pub binding: Option<&'static str>,
     /// Operators that evaluate their right operand only for some values of the left one.
     pub logical_operators: &'static [&'static str],
     /// The named kind whose text is the operator, for grammars that do not give each operator a
@@ -110,7 +107,6 @@ const BASE: Profile = Profile {
     cases: &[],
     stacks_labels: false,
     pattern_cases: &[],
-    binding: None,
     logical_operators: &["&&", "||"],
     operator_node: None,
     statements: &[],
@@ -515,7 +511,6 @@ const HASKELL: Profile = Profile {
     cases: &["alternative", "guards"],
     pattern_cases: &["alternative", "guards"],
     operator_node: Some("operator"),
-    binding: Some("variable"),
     statements: &[
         "signature",
         "kind_signature",
@@ -854,7 +849,6 @@ const PYTHON: Profile = Profile {
     pattern_cases: &["case_clause"],
     logical_operators: &["and", "or"],
     top_level: TopLevel::Runs,
-    binding: Some("identifier"),
     statements: &[
         "import_statement",
         "import_from_statement",
@@ -909,7 +903,6 @@ const RUBY: Profile = Profile {
     pattern_cases: &["in_clause"],
     logical_operators: &["&&", "||", "and", "or", "&&=", "||="],
     top_level: TopLevel::Runs,
-    binding: Some("identifier"),
     statement_lists: &[
         "program",
         "body_statement",
@@ -942,7 +935,6 @@ const RUST: Profile = Profile {
     switches: &["match_expression"],
     cases: &["match_arm"],
     pattern_cases: &["match_arm"],
-    binding: Some("identifier"),
     statement_lists: &["block"],
     uncounted: &[
         "attribute_item",
@@ -1011,6 +1003,11 @@ const ZIG: Profile = Profile {
         "function_declaration",
         "test_declaration",
         "comptime_declaration",
+        "comptime_statement",
+        "nosuspend_statement",
+        "suspend_statement",
+        "defer_statement",
+        "errdefer_statement",
         "expression_statement",
         "if_statement",
         "for_statement",

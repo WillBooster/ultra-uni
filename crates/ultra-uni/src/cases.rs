@@ -64,16 +64,16 @@ fn is_guarded(case: Node, profile: &Profile) -> bool {
 }
 
 /// Whether the case is what remains when no other case matches: it is written `default` or `else`,
-/// or its pattern matches anything. A guard on it is a path of its own, scored apart.
+/// or its pattern is `_`. A guard on it is a path of its own, scored apart.
 fn is_default(case: Node, source: &str, profile: &Profile) -> bool {
     let is_keyword =
         |node: Node| !node.is_named() && matches!(node.kind(), "default" | "else" | "_");
     any_child(case, |child| {
         is_keyword(child) || (child.kind() == "switch_label" && any_child(child, is_keyword))
-    }) || (profile.pattern_cases.contains(&case.kind()) && matches_anything(case, source, profile))
+    }) || (profile.pattern_cases.contains(&case.kind()) && is_wildcard(case, source))
 }
 
-fn matches_anything(case: Node, source: &str, profile: &Profile) -> bool {
+fn is_wildcard(case: Node, source: &str) -> bool {
     let Some(mut pattern) = case
         .child_by_field_name("pattern")
         .or_else(|| first_code_child(case))
@@ -92,42 +92,30 @@ fn matches_anything(case: Node, source: &str, profile: &Profile) -> bool {
     if next.is_some_and(|next| next.kind() == ",") {
         return false;
     }
-    let tokens: Vec<_> = (first_tokens(pattern).into_iter())
-        .map(|token| (token.kind(), &source[token.byte_range()]))
-        .collect();
-    match tokens[..] {
+    match sole_token(pattern).map(|token| &source[token.byte_range()]) {
+        Some("_") => true,
         // A name in a Haskell guard is a condition, not a pattern.
-        [(_, text)] if case.kind() == "guards" => matches!(text, "otherwise" | "True"),
-        [(_, "_")] | [_, (_, "@"), (_, "_")] | [(_, "_"), (_, "as"), _] => true,
-        // Rust writes constants in upper case, which its compiler warns about otherwise.
-        [(_, text)] if case.kind() == "match_arm" && text.starts_with(char::is_uppercase) => false,
-        [(kind, _)] => Some(kind) == profile.binding,
-        // C#'s and Dart's `var x`.
-        [(_, "var" | "final"), ("identifier" | "_", _)] => true,
+        Some("otherwise" | "True") => case.kind() == "guards",
         _ => false,
     }
 }
 
-/// The first tokens of `pattern`, up to one more than a catch-all has. It leaves out grouping
-/// parentheses, the `&`, `ref`, and `mut` of Rust, and the `!` and `~` of Haskell, which say how a
-/// value is bound and not which values match.
-fn first_tokens(pattern: Node) -> Vec<Node> {
+/// The only token of `pattern` besides grouping parentheses.
+fn sole_token(pattern: Node) -> Option<Node> {
     let mut tokens = Vec::new();
     walk(pattern, |node, _| {
-        if tokens.len() > 3 || node.is_extra() {
+        if tokens.len() > 1 || node.is_extra() {
             return false;
         }
-        // The parenthesis of a class pattern such as Python's `A()` follows a name.
-        let is_prefix = matches!(node.kind(), "(" | "!" | "~") && tokens.is_empty();
-        if node.child_count() == 0
-            && !is_prefix
-            && !matches!(node.kind(), ")" | "&" | "&&" | "ref" | "mutable_specifier")
-        {
+        if node.child_count() == 0 && !matches!(node.kind(), "(" | ")") {
             tokens.push(node);
         }
         true
     });
-    tokens
+    match tokens[..] {
+        [token] => Some(token),
+        _ => None,
+    }
 }
 
 fn any_child(node: Node, matches: impl FnMut(Node) -> bool) -> bool {

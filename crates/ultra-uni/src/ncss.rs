@@ -80,9 +80,26 @@ fn declares(node: Node, kind: &str, path: &[Step], profile: &Profile) -> bool {
                     .last()
                     .is_some_and(|parent| parent.kind.starts_with("foreign_"))
         }
-        // `declare global { }`; any other `declare` precedes a declaration, which counts.
-        "ambient_declaration" => {
-            first_code_child(node).is_some_and(|child| child.kind() == "statement_block")
+        // `declare const x` and Zig's `defer f();` are the one statement they start, unlike
+        // `declare global { }` and `defer { }`.
+        "ambient_declaration"
+        | "comptime_statement"
+        | "nosuspend_statement"
+        | "suspend_statement"
+        | "defer_statement"
+        | "errdefer_statement" => {
+            let mut cursor = node.walk();
+            !node
+                .named_children(&mut cursor)
+                .any(|child| profile.statements.contains(&child.kind()))
+        }
+        // C's empty statement.
+        "expression_statement" => node.child(0).is_some_and(|child| child.kind() != ";"),
+        // `struct { int x; };` in a class is the declaration of that type alone.
+        "field_declaration" => {
+            node.child_by_field_name("declarator").is_some()
+                || (node.child_by_field_name("type"))
+                    .is_none_or(|kind| kind.child_by_field_name("body").is_none())
         }
         // `export const x = 1` is the one statement it exports.
         "export_statement" => node
