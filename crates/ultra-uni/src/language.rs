@@ -484,6 +484,8 @@ const HASKELL: Profile = Profile {
     binding: Some("variable"),
     statements: &[
         "signature",
+        "kind_signature",
+        "pattern_synonym",
         "header",
         "import",
         "data_type",

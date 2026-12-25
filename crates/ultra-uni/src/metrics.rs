@@ -54,7 +54,6 @@ pub struct Function {
     pub order: u32,
     pub name_start: usize,
     pub range: Range<usize>,
-    pub name: Option<String>,
     /// Whether the function counts as a statement where it is written.
     pub is_statement: bool,
     /// The place of the function's own code.
@@ -447,9 +446,6 @@ impl Scanner<'_> {
             order: *order,
             name_start: functions::name_start(node),
             range: node.byte_range(),
-            name: functions::declared_name(node)
-                .map(|name| self.source[name].trim().to_owned())
-                .filter(|name| !name.is_empty()),
             is_statement: score.ncss > 0,
             place,
             parent,

@@ -31,7 +31,7 @@ import { format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni
 measure('python', 'def f(x):\n    return 1 if x else 2\n');
 // => { lines: { total: 2, code: 2, comment: 0, blank: 0 }, functionCount: 1,
 //      cyclomaticComplexity: 3, cognitiveComplexity: 1, ncss: 2, maxNestingDepth: 1,
-//      functions: [{ name: 'f', start: { line: 1, column: 1 }, end: { line: 2, column: 25 },
+//      functions: [{ start: { line: 1, column: 1 }, end: { line: 2, column: 25 },
 //                    cyclomaticComplexity: 2, cognitiveComplexity: 1, ncss: 2, maxNestingDepth: 1 }] }
 
 lint('javascript', 'const x = 1; \n');
@@ -65,7 +65,7 @@ The search for configurations has a fixed limit on the total work of each call, 
 ### Metrics
 
 - `lines`: a line is `blank` if it holds only whitespace, `comment` if all its tokens belong to comments, and `code` otherwise.
-- `functions`: one entry per function in source order: its half-open range, the metrics below, and its `name` where the function is declared with one that the grammar marks. A lambda has none, even when it is assigned to a variable. Functions, methods, constructors, property accessors, and lambdas count when they have a body, as do every Ruby block, every top-level Haskell binding, and every Zig test. `cognitiveComplexity` and `ncss` include the functions nested inside, with their code one nesting level deeper, while `cyclomaticComplexity` and `maxNestingDepth` describe the function's own control flow.
+- `functions`: one entry per function in source order: its half-open range and the metrics below. Functions, methods, constructors, property accessors, and lambdas count when they have a body, as do every Ruby block, every top-level Haskell binding, and every Zig test. `cognitiveComplexity` and `ncss` include the functions nested inside, with their code one nesting level deeper, while `cyclomaticComplexity` and `maxNestingDepth` describe the function's own control flow.
 - `functionCount`: the length of `functions`.
 - `cyclomaticComplexity`: the sum of the McCabe complexities of the functions and of the code that runs outside them. A function, an initializer block, or top-level code starts at 1, and each conditional, loop, exception handler, guard (`case … when`), case, and short-circuit operator adds 1. Top-level code counts in JavaScript, TypeScript, Python, and Ruby, and elsewhere only when a file has statements outside every declaration (C#, Kotlin, and PHP).
 - `cognitiveComplexity`: [SonarSource cognitive complexity](https://www.sonarsource.com/resources/cognitive-complexity/): 1 plus the nesting level per conditional, loop, handler, and switch; 1 per `else`, chained branch (`elif`), guard, `goto`, or jump to a label; and 1 per sequence of the same `&&` or `||`. It has no point for recursion, which needs to know what a call refers to.

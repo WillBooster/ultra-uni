@@ -280,7 +280,6 @@ test.each(Object.entries(equivalentPrograms))(
           maxNestingDepth: 2,
           functions: [
             {
-              name: language === 'csharp' ? 'F' : 'f',
               // The function, `if`, `&&`, the loop, and `else if`.
               cyclomaticComplexity: 5,
               cognitiveComplexity: 6,
@@ -983,15 +982,15 @@ test.each([
   expect(await complexities(language, source)).toEqual({ cyclomaticComplexity: 3, cognitiveComplexity: 1 });
 });
 
-test.each([
-  { language: 'c', name: 'signal', source: 'void (*signal(int n, void (*handler)(int)))(int) { return handler; }\n' },
-  { language: 'cpp', name: 'size', source: 'int a::B::size() const { return 1; }\n' },
-  { language: 'cpp', name: 'operator T&', source: 'struct A { operator T&() const { return t; } };\n' },
-  { language: 'dart', name: 'Point.origin', source: 'class Point { Point.origin(int z) { print(z); } }\n' },
-  { language: 'haskell', name: '<+>', source: 'None <+> b = b\na <+> _ = a\n' },
-])('names the one $language function $name', async ({ language, name, source }) => {
-  const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { functionCount: 1, functions: [{ name }] } });
+test('counts the equations of one infix Haskell definition as one function', async () => {
+  const { body } = await call('measure', 'haskell', 'None <+> b = b\na <+> _ = a\nx `or` y = y\n');
+  expect(body).toMatchObject({ result: { functionCount: 2, cyclomaticComplexity: 3 } });
+});
+
+test('counts a Haskell type signature, but not a type annotation, as a statement', async () => {
+  const source = 'f :: Int -> Int\nf = \\(x :: Int) -> x\nforeign import ccall "sin" c_sin :: Double -> Double\n';
+  const { body } = await call('measure', 'haskell', source);
+  expect(body).toMatchObject({ result: { ncss: 3 } });
 });
 
 test('counts a guarded Rust case and one that names a constant, but not one that binds the rest, as paths', async () => {

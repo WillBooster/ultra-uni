@@ -24,8 +24,6 @@ pub struct Complexity {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FunctionMetrics {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
     pub start: Position,
     pub end: Position,
     pub cyclomatic_complexity: u32,
@@ -175,7 +173,6 @@ impl Merged {
             .map(|(_, (function, total))| {
                 let outside = total.nested * u64::from(function.place.cognitive);
                 FunctionMetrics {
-                    name: function.name,
                     start: lines.position(function.range.start),
                     end: lines.position(function.range.end),
                     cyclomatic_complexity: total.cyclomatic,

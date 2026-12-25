@@ -1,4 +1,4 @@
-//! Which nodes are functions, and their bodies and names.
+//! Which nodes are functions, and where their bodies and names are.
 
 use std::ops::Range;
 
@@ -52,49 +52,41 @@ pub fn name_start(function: Node) -> usize {
     declared_name(function).map_or(function.start_byte(), |name| name.start)
 }
 
-/// Where the name a function declares is written.
+/// Where the name a function declares is written, or its first name in the case of Dart's
+/// `Point.origin()`.
 pub fn declared_name(function: Node) -> Option<Range<usize>> {
     let mut node = function;
     loop {
-        // Dart's `Point.origin()` has two names.
-        let mut cursor = node.walk();
-        let mut names = node.children_by_field_name("name", &mut cursor);
-        if let Some(first) = names.next() {
-            match first.kind() {
-                // C++'s `A::B::f` nests the rest of the name.
-                "qualified_identifier" | "operator_cast" => {
-                    node = first;
-                    continue;
-                }
-                // Haskell's `(<>) a b`.
-                "prefix_id" => return Some(first_code_child(first)?.byte_range()),
-                _ => {}
-            }
-            return Some(first.start_byte()..names.last().unwrap_or(first).end_byte());
+        if let Some(name) = node.child_by_field_name("name") {
+            return Some(unwrapped(name).byte_range());
         }
-        node = match node.kind() {
-            "identifier" | "field_identifier" | "destructor_name" | "operator_name" => {
-                return Some(node.byte_range());
-            }
-            // C++'s `operator int() const` holds its own parameter list.
-            "operator_cast" => {
-                let parameters = std::iter::successors(Some(node), |&node| declarator(node))
-                    .find_map(|node| node.child_by_field_name("parameters"));
-                let end = parameters.map_or(node.end_byte(), |list| list.start_byte());
-                return Some(node.start_byte()..end);
-            }
-            // Haskell's `a <> b` and ``a `op` b``.
-            "function" => {
-                let operator =
-                    (node.child_by_field_name("head")?).child_by_field_name("operator")?;
-                let name = (operator.kind() == "infix_id")
-                    .then(|| first_code_child(operator))
-                    .flatten();
-                return Some(name.unwrap_or(operator).byte_range());
-            }
-            _ => declarator(node)?,
-        };
+        // Haskell's `a <> b`.
+        if let Some(operator) = node
+            .child_by_field_name("head")
+            .and_then(|head| head.child_by_field_name("operator"))
+        {
+            return Some(unwrapped(operator).byte_range());
+        }
+        if matches!(
+            node.kind(),
+            "identifier"
+                | "field_identifier"
+                | "destructor_name"
+                | "operator_name"
+                | "operator_cast"
+        ) {
+            return Some(node.byte_range());
+        }
+        node = declarator(node)?;
     }
+}
+
+/// The name in Haskell's `(<>)` and `` `op` ``.
+fn unwrapped(name: Node) -> Node {
+    matches!(name.kind(), "prefix_id" | "infix_id")
+        .then(|| first_code_child(name))
+        .flatten()
+        .unwrap_or(name)
 }
 
 /// The part of a declaration that holds its name: a declarator in C and C++, a signature in
@@ -103,7 +95,7 @@ fn declarator(node: Node) -> Option<Node> {
     // C++ gives these no `declarator` field.
     if matches!(
         node.kind(),
-        "reference_declarator" | "abstract_reference_declarator" | "parenthesized_declarator"
+        "reference_declarator" | "parenthesized_declarator"
     ) {
         return first_code_child(node);
     }

@@ -46,8 +46,6 @@ export interface Metrics {
 }
 
 export interface FunctionMetrics {
-  /** The name the function is declared with, where the grammar marks one. */
-  name?: string;
   start: Position;
   end: Position;
   cyclomaticComplexity: number;

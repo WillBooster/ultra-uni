@@ -50,6 +50,15 @@ fn declares(node: Node, kind: &str, path: &[Step], profile: &Profile) -> bool {
         }
         // Haskell's grammar names function types `function` as well as function declarations.
         "function" => node.child_by_field_name("result").is_none(),
+        // Haskell's grammar also uses the kind for `e :: T` in expressions, patterns, and kinds. A
+        // foreign declaration owns its signature.
+        "signature" => {
+            (node.child_by_field_name("name").is_some()
+                || node.child_by_field_name("names").is_some())
+                && !path
+                    .last()
+                    .is_some_and(|parent| parent.kind.starts_with("foreign_"))
+        }
         // `export const x = 1` is the one statement it exports.
         "export_statement" => node
             .child_by_field_name("declaration")
