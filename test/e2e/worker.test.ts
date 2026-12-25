@@ -1662,3 +1662,12 @@ test.each(['codewars-katas-sudoku.rb', 'advent-of-code-2023-2.rb'])(
     expect(status).toBe(200);
   }
 );
+
+test('keeps the array multiplication operator of Zig before 0.17 in one piece', async () => {
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'zig-crypto-modes.zig'),
+    'utf8'
+  );
+  const { body } = await call('format', 'zig', source);
+  expect(body).toEqual({ result: expect.stringContaining('[_]u8{0} ** block_length') });
+});
