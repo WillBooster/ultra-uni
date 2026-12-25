@@ -22,7 +22,11 @@ const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-uni-compare-'));
 const oursDir = path.join(workDir, 'ours');
 const theirsDir = path.join(workDir, 'theirs');
 fs.mkdirSync(oursDir);
-fs.cpSync(corpus, theirsDir, { recursive: true });
+// A link in the copy would let the command write to the directory.
+fs.cpSync(fs.realpathSync(corpus), theirsDir, {
+  recursive: true,
+  filter: (source) => !fs.lstatSync(source).isSymbolicLink(),
+});
 
 const problems = execFileSync(
   'cargo',
@@ -51,7 +55,7 @@ const differences = [];
 for (const file of files) {
   const ours = path.join(oursDir, file);
   const theirs = path.join(theirsDir, file);
-  lineCount += fs.readFileSync(theirs, 'utf8').split('\n').length - 1;
+  lineCount += fs.readFileSync(theirs, 'utf8').match(/[^\n]*\n|[^\n]+$/g)?.length ?? 0;
   if (fs.readFileSync(ours).equals(fs.readFileSync(theirs))) continue;
   const { stdout } = spawnSync('git', ['diff', '--no-index', '--numstat', '-z', theirs, ours], { encoding: 'utf8' });
   const [added, removed] = stdout.split('\t').map(Number);
