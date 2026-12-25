@@ -559,9 +559,11 @@ impl<'a> Ast<'a> {
         };
         // A string without a fragment node has only its quotes as leaves, so compare whole texts first.
         self.text(a) == self.text(b)
-            || leaves(a)
-                .map(|id| self.text(id))
-                .eq(leaves(b).map(|id| self.text(id)))
+            // The first leaf of a long `a || b || ...` is deep, so finding it for each operator is quadratic.
+            || self.last(a) - a == self.last(b) - b
+                && leaves(a)
+                    .map(|id| self.text(id))
+                    .eq(leaves(b).map(|id| self.text(id)))
     }
 
     /// The quotation mark of the first string.

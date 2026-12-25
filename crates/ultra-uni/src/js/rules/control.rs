@@ -37,7 +37,7 @@ fn duplicate_condition(ctx: &mut Ctx, id: Id) {
     for outer in
         std::iter::successors(earlier_branch(&id), earlier_branch).take(MAX_EARLIER_CONDITIONS)
     {
-        let Some(rest) = budget.checked_sub(nodes(outer) * size) else {
+        let Some(rest) = budget.checked_sub(nodes(outer).saturating_mul(size)) else {
             return;
         };
         budget = rest;
