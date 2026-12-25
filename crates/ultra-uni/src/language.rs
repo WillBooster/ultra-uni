@@ -242,6 +242,7 @@ const CPP: Profile = Profile {
         "namespace_definition",
         "using_declaration",
         "alias_declaration",
+        "template_instantiation",
         "namespace_alias_definition",
         "concept_definition",
         "static_assert_declaration",

@@ -38,6 +38,7 @@ fn declares(node: Node, kind: &str, path: &[Step], profile: &Profile) -> bool {
                                 | "compound_statement"
                                 | "declaration_list"
                                 | "linkage_specification"
+                                | "template_declaration"
                         )
                 })
         }
