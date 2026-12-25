@@ -30,7 +30,9 @@ import { format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni
 
 measure('python', 'def f(x):\n    return 1 if x else 2\n');
 // => { lines: { total: 2, code: 2, comment: 0, blank: 0 }, functionCount: 1,
-//      cyclomaticComplexity: 3, cognitiveComplexity: 1, maxNestingDepth: 1 }
+//      cyclomaticComplexity: 3, cognitiveComplexity: 1, ncss: 2, maxNestingDepth: 1,
+//      functions: [{ name: 'f', start: { line: 1, column: 1 }, end: { line: 2, column: 27 }, parameterCount: 1,
+//                    cyclomaticComplexity: 2, cognitiveComplexity: 1, ncss: 2, maxNestingDepth: 1 }] }
 
 lint('javascript', 'const x = 1; \n');
 // => [{ rule: 'trailing-whitespace', message: 'Trailing whitespace',
@@ -45,7 +47,7 @@ syntaxTree('typescript', 'const x = 1;');
 
 Every function throws on an unsupported language, and `syntaxTree` also throws for `text`, which has no grammar.
 
-Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `haskell`, `html`, `java`, `javascript`, `jsp`, `kotlin`, `php`, `python`, `ruby`, `rust`, `text`, `tsx`, `typescript`, and `zig`.
+Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `haskell`, `html`, `java`, `javascript`, `jsp`, `kotlin`, `php`, `python`, `ruby`, `rust`, `text`, `tsx`, `typescript`, and `zig`.
 
 Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax diagnostics, and formatting requires a successful parse.
 
@@ -53,20 +55,35 @@ Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax di
 
 C, C++, and C# files hold every build that their conditional directives (`#if`, `#ifdef`, `#ifndef`, `#elif`, `#elifdef`, `#elifndef`, `#else`, and `#endif`) can select, so `measure`, `lint`, and `format` analyze all of them instead of one configuration. A configuration is feasible when some definitions of the names its conditions read select it, after the file's own `#define` and `#undef` lines and without reaching an `#error`. When only `#error` leaves no configuration feasible, `#error` does not rule configurations out. The search treats every name that the file does not define, including `__has_include` and similar queries, as free. Included files are not read.
 
-- `measure`: describes the source as written, because that is what a reader has to understand. The code of every arm that some feasible configuration activates counts once, wherever several configurations show it; an arm that no feasible configuration activates counts like a comment. The code is parsed through a set of feasible configurations in which every arm that holds code, directly or in a nested group, and that some feasible configuration activates is active at least once, so code that does not parse as written, such as a signature split across arms, is still measured. Arms that hold only directives and comments, such as `#define` lines that detect a compiler, are searched only inside function bodies, where whether they can be active decides whether their group scores. A function is identified by its position in the file, so two complete definitions in different arms are two functions, while signatures in different arms that share one body are one function. `lines` covers the whole file as written. Conditional directives that do not pair up are repaired as `lint` repairs them.
+- `measure`: describes the source as written, because that is what a reader has to understand. The code of every arm that some feasible configuration activates counts once, wherever several configurations show it; an arm that no feasible configuration activates counts like a comment. The code is parsed through a set of feasible configurations in which every arm that holds code, directly or in a nested group, and that some feasible configuration activates is active at least once, so code that does not parse as written, such as a signature split across arms, is still measured. Arms that hold only directives and comments, such as `#define` lines that detect a compiler, are searched only inside function bodies, where whether they can be active decides whether their group scores. A function is identified by its position in the file, so two complete definitions in different arms are two functions, while signatures in different arms that share one body are one function. `lines` covers the whole file as written. Conditional directives that do not pair up are repaired as `lint` repairs them. Where `lint` would throw because the directives cannot be analyzed, `measure` still measures the text as written, scores no directive, and sets `directivesIgnored: true`.
   - A conditional group inside a function body scores like the control flow it expresses when at least two of its arms can be active, counting the empty `#else` of a group without one: the first such arm's directive like an `if`, each later `#elif`, `#elifdef`, or `#elifndef` like a chained branch (`elif`), and `#else` like an `else`, with the code inside the arms one nesting level deeper for `cognitiveComplexity` and `maxNestingDepth`. The logical operators in the conditions of those directives count as in the condition of an `if`, spelled as written. Groups outside function bodies, such as include guards, add no complexity; their code counts as usual.
 - `lint`: reports the diagnostics of a set of feasible configurations in which every arm that any feasible configuration activates is active at least once. Positions refer to the original file, and a diagnostic found in several configurations is reported once. Conditional directives that do not pair up are reported as `syntax-error` diagnostics, and the rest of the file is linted as a compiler reads it after those errors: a stray `#elif`, `#else`, or `#endif`, and an `#elif` or `#else` after `#else`, is skipped, and a group without `#endif` ends at the end of the file.
 - `format`: formats the code of every arm through the same set of configurations, throwing when any of them has a syntax error, and keeps a whitespace edit only when every configuration that shows that whitespace makes it, then checks that each configuration still parses to the same tree, and otherwise returns the file unchanged. Conditional directive lines, including their indentation and line endings, never change. When kept text retains CRLF in a uniformly CRLF file, the formatted file keeps that convention.
 
-The search for configurations has a fixed limit on the total work of each call, the same in every environment. A call throws when it reaches the limit, when the solver cannot decide which configurations are feasible, or when no configuration is feasible even though `#error` does not rule configurations out, as when every configuration evaluates an invalid condition such as `#if 1 / 0`. `format` also throws when the conditional directives do not pair up, such as on a missing `#endif`.
+The search for configurations has a fixed limit on the total work of each call, the same in every environment. `lint` and `format` throw when they reach the limit, when the solver cannot decide which configurations are feasible, or when no configuration is feasible even though `#error` does not rule configurations out, as when every configuration evaluates an invalid condition such as `#if 1 / 0`. `format` also throws when the conditional directives do not pair up, such as on a missing `#endif`.
 
 ### Metrics
 
 - `lines`: a line is `blank` if it holds only whitespace, `comment` if all its tokens belong to comments, and `code` otherwise.
-- `functionCount`: functions, methods, constructors, property accessors, and lambdas that have a body; every Ruby block counts as a lambda.
-- `cyclomaticComplexity`: McCabe complexity of the whole file: 1, plus 1 per function, plus 1 per conditional (including Rust's `let ... else`), loop, exception handler, chained branch (`elif`, `elsif`, `elseif`), guard (e.g., `case ... when`), case other than a default or an unguarded `_` wildcard (or Haskell's `otherwise` guard), and logical or coalescing operator (`&&`, `||`, `and`, `or`, `xor`, `??`, `?:`, `orelse`, and the short-circuit assignments `&&=`, `||=`, `??=`).
-- `cognitiveComplexity`: a simplified SonarSource cognitive complexity: 1 plus the nesting level per conditional, loop, handler, and switch (Rust's `let ... else` scores only through its `else`); 1 per `else` branch of a conditional, loop, or handler (not the `else` of a ternary expression or of a switch), chained branch (`elif`, `elsif`, `elseif`), or guard (e.g., `case ... when`); and 1 per sequence of the same logical operator (grouping parentheses start a new sequence). A function nested inside another function also raises the nesting level by 1. The `if` of an `else if` scores only through its `else`, without a point or nesting level of its own.
+- `functions`: one entry per function in source order: its name, half-open range, `parameterCount`, and the metrics below. Functions, methods, constructors, property accessors, and lambdas count when they have a body, as do every Ruby block, every top-level Haskell binding, and every Zig test. `cognitiveComplexity` and `ncss` include the functions nested inside, with their code one nesting level deeper, while `cyclomaticComplexity` and `maxNestingDepth` describe the function's own control flow.
+- `functionCount`: the length of `functions`.
+- `cyclomaticComplexity`: the sum of the McCabe complexities of the functions and of the code that runs outside them. A function, an initializer block, or top-level code starts at 1, and each conditional, loop, exception handler, guard (`case … when`), case, and short-circuit operator adds 1. Top-level code counts in JavaScript, TypeScript, Python, and Ruby, and elsewhere only when a file has statements outside every declaration (C#, Kotlin, and PHP).
+- `cognitiveComplexity`: [SonarSource cognitive complexity](https://www.sonarsource.com/resources/cognitive-complexity/): 1 plus the nesting level per conditional, loop, handler, and switch; 1 per `else`, chained branch (`elif`), guard, `goto`, or jump to a label; and 1 per sequence of the same `&&` or `||`. It has no point for recursion, which needs to know what a call refers to.
+- `ncss`: non-commenting source statements: 1 per import, declaration, statement, case label, and `else`, `catch`, or `finally` clause, and per `#include` and `#define`. Braces, `try` itself, annotations, and the parts of a `for` header count nothing of their own.
 - `maxNestingDepth`: the deepest nesting of conditionals, loops, handlers, and switches.
+
+The definitions follow the effort of reading the code where the usual ones leave a choice:
+
+- Case labels that share a body are one path, because the reader follows one body. A default or catch-all pattern adds none, except for its guard.
+- `??`, `?:`, `orelse`, `??=`, `&&=`, and `||=` add a path but no cognitive point: they branch, yet read as a value with a fallback, which is why SonarSource leaves out such shorthand.
+- Rust's `let … else` is a branch whose `else` scores, like the early return it replaces.
+- A C# exception filter (`catch … when`) scores like the guard of a case, because it is the same condition.
+- Comprehensions, generator expressions, and LINQ queries add nothing, because they state a result rather than a control flow.
+- Alternatives inside a pattern (`1 or 2`, `1 | 2`) add nothing, because they describe one value.
+- The further equations of a Haskell function score like the cases of one switch, which they are.
+- Grouping parentheses do not end a sequence of the same logical operator, because they do not change how it reads.
+- An accessor without a body (`get;`) is no statement, because it only completes its property.
+- Tokens inside a Rust macro call add nothing, because only the macro defines what they mean.
 
 CSS, HTML, JSP, and text have no functions or control flow, so their complexity metrics are omitted (`undefined`).
 

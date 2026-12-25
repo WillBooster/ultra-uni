@@ -1,10 +1,15 @@
+mod cases;
 mod conditional;
 mod csharp;
 mod format;
+mod functions;
 mod language;
 mod layout;
+mod lines;
 mod lint;
+mod merge;
 mod metrics;
+mod ncss;
 mod preprocessor;
 mod rules;
 mod tree;
@@ -22,16 +27,34 @@ use crate::preprocessor::Recovery;
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &str = r#"
 export type Language =
-  | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'haskell' | 'html' | 'java' | 'javascript' | 'jsp'
+  | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'go' | 'haskell' | 'html' | 'java' | 'javascript' | 'jsp'
   | 'kotlin' | 'php' | 'python' | 'ruby' | 'rust' | 'text' | 'tsx' | 'typescript' | 'zig';
 
 export interface Metrics {
   lines: { total: number; code: number; comment: number; blank: number };
-  /** The complexity metrics are omitted for languages without functions or control flow (CSS, HTML, JSP, and text). */
+  /** The metrics below are omitted for languages without functions or control flow (CSS, HTML, JSP, and text). */
   functionCount?: number;
   cyclomaticComplexity?: number;
   cognitiveComplexity?: number;
+  /** Non-commenting source statements. */
+  ncss?: number;
   maxNestingDepth?: number;
+  /** In the order they start. Nested functions are listed too. */
+  functions?: FunctionMetrics[];
+  /** Present when the conditional directives of a C, C++, or C# file could not be analyzed, so that they count as no branches. */
+  directivesIgnored?: true;
+}
+
+export interface FunctionMetrics {
+  /** The declared name, or that of the variable, field, or key the function is the value of. */
+  name?: string;
+  start: Position;
+  end: Position;
+  parameterCount: number;
+  cyclomaticComplexity: number;
+  cognitiveComplexity: number;
+  ncss: number;
+  maxNestingDepth: number;
 }
 
 export interface Position {
@@ -71,22 +94,44 @@ pub fn measure(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<JsValue, JsError> {
+    to_js(&measure_source(language, source)?)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Metrics {
+    lines: lines::LineMetrics,
+    #[serde(flatten)]
+    complexity: Option<merge::Complexity>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    directives_ignored: bool,
+}
+
+fn measure_source(language: &str, source: &str) -> Result<Metrics, JsError> {
     let (spec, tree) = parse(language, source)?;
-    // Line counts cover the whole written file, including directives and every arm.
-    let lines = metrics::measure_lines(source, tree.as_ref());
-    let (Some(directives), Some(profile)) = (
-        directives(language, source, tree.as_ref(), Recovery::Repair)?,
-        spec.profile,
-    ) else {
-        let complexity = tree
-            .as_ref()
-            .zip(spec.profile)
-            .map(|(tree, profile)| metrics::complexity(source, tree, profile));
-        return to_js(&metrics::Metrics::new(lines, complexity));
+    let mut metrics = Metrics {
+        // Line counts cover the whole written file, including directives and every arm.
+        lines: lines::measure_lines(source, tree.as_ref()),
+        complexity: None,
+        directives_ignored: false,
     };
-    let complexity =
-        conditional::complexity(language, source, &directives, profile).map_err(js_error)?;
-    to_js(&metrics::Metrics::new(lines, Some(complexity)))
+    let (Some(tree), Some(profile)) = (tree, spec.profile) else {
+        return Ok(metrics);
+    };
+    let root = tree.root_node();
+    let configured =
+        preprocessor::read(source, language, root, Recovery::Repair).and_then(|directives| {
+            directives
+                .map(|directives| {
+                    conditional::complexity(language, source, root, &directives, profile)
+                })
+                .transpose()
+        });
+    metrics.directives_ignored = configured.is_err();
+    metrics.complexity = Some(
+        (configured.ok().flatten()).unwrap_or_else(|| metrics::complexity(source, &tree, profile)),
+    );
+    Ok(metrics)
 }
 
 #[wasm_bindgen(unchecked_return_type = "Diagnostic[]")]

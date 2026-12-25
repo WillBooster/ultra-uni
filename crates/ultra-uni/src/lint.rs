@@ -148,13 +148,13 @@ fn collect_syntax_errors(
     });
 }
 
-struct LineIndex<'a> {
+pub struct LineIndex<'a> {
     source: &'a str,
     checkpoints: Vec<(usize, u32, u32)>,
 }
 
 impl<'a> LineIndex<'a> {
-    fn new(source: &'a str) -> Self {
+    pub fn new(source: &'a str) -> Self {
         let mut checkpoints = vec![(0, 1, 1)];
         let (mut line, mut column) = (1, 1);
         let mut checkpoint = 0;
@@ -177,7 +177,7 @@ impl<'a> LineIndex<'a> {
         }
     }
 
-    fn position(&self, byte: usize) -> Position {
+    pub fn position(&self, byte: usize) -> Position {
         let index = self
             .checkpoints
             .partition_point(|&(start, _, _)| start <= byte)

@@ -1,0 +1,167 @@
+//! Non-commenting source statements: one per declaration, statement, and clause.
+
+use tree_sitter::{Node, TreeCursor};
+
+use crate::functions::function_body;
+use crate::language::Profile;
+use crate::metrics::Step;
+use crate::tree::first_code_child;
+
+/// The statements that the node of `current` itself counts as. `path` holds its ancestors. An
+/// `else` counts where its token is scored.
+pub fn count(current: &Step, cursor: &TreeCursor, path: &[Step], profile: &Profile) -> u32 {
+    let node = current.node;
+    let kind = current.kind;
+    if !node.is_named() || node.is_extra() || is_for_header(cursor, path) {
+        return 0;
+    }
+    let counts = (profile.statements.contains(&kind) && declares(node, kind, profile))
+        || is_statement_by_position(current, cursor, path, profile)
+        || is_statement_by_context(current, cursor, path);
+    u32::from(counts)
+        // Rust keeps the `if` of an `else if` in the clause of the `else`.
+        + u32::from(kind == "else_clause" && node.child_by_field_name("condition").is_some())
+}
+
+/// Whether a node of a statement kind declares or does something of its own.
+fn declares(node: Node, kind: &str, profile: &Profile) -> bool {
+    match kind {
+        // A reference to a type, as in `struct S s;`.
+        "struct_specifier" | "enum_specifier" | "union_specifier" | "class_specifier" => {
+            node.child_by_field_name("body").is_some()
+        }
+        // `try (r)` closes a variable declared before.
+        "resource" => node.child_by_field_name("name").is_some(),
+        // `get;` and `private set` belong to the declaration of the property.
+        "accessor_declaration" | "getter" | "setter" | "property_hook" => {
+            function_body(node).is_some()
+        }
+        // Haskell's grammar names function types `function` as well as function declarations.
+        "function" => node.child_by_field_name("result").is_none(),
+        // `export const x = 1` is the one statement it exports.
+        "export_statement" => node
+            .child_by_field_name("declaration")
+            .is_none_or(|declaration| {
+                declaration.kind() != "ambient_declaration"
+                    && !profile.statements.contains(&declaration.kind())
+            }),
+        _ => true,
+    }
+}
+
+/// The parts of a `for` header belong to the loop, even where the grammar makes them statements.
+fn is_for_header(cursor: &TreeCursor, path: &[Step]) -> bool {
+    let Some(parent) = path.last() else {
+        return false;
+    };
+    match parent.kind {
+        "for_statement" | "for_clause" | "for_range_loop" => matches!(
+            cursor.field_name(),
+            Some("init" | "initializer" | "condition" | "update" | "increment")
+        ),
+        "init_statement" => path.len() > 1 && path[path.len() - 2].kind == "for_range_loop",
+        _ => false,
+    }
+}
+
+/// Whether the node is a statement because it stands where statements do, for grammars that give
+/// statements no kind of their own.
+fn is_statement_by_position(
+    current: &Step,
+    cursor: &TreeCursor,
+    path: &[Step],
+    profile: &Profile,
+) -> bool {
+    if profile.uncounted.contains(&current.kind)
+        // A Kotlin lambda holds statements, and is itself an expression.
+        || (profile.statement_lists.contains(&current.kind) && current.kind != "lambda_literal")
+    {
+        return false;
+    }
+    let holder = path.iter().rev().find(|step| {
+        !matches!(
+            step.kind,
+            "parenthesized_statements" | "attributed_declaration"
+        )
+    });
+    holder.is_some_and(|holder| profile.statement_lists.contains(&holder.kind))
+        // A body without braces is the one statement that braces would hold.
+        || path
+            .last()
+            .is_some_and(|parent| profile.bare_bodies.contains(&parent.kind))
+            && matches!(
+                cursor.field_name(),
+                Some("consequence" | "alternative" | "body")
+            )
+}
+
+// code-gauge-allow functionNcss -- one arm per place where a grammar gives a statement no kind of its own.
+fn is_statement_by_context(current: &Step, cursor: &TreeCursor, path: &[Step]) -> bool {
+    let node = current.node;
+    let Some(parent) = path.last() else {
+        return false;
+    };
+    let ancestor = |distance: usize| {
+        path.len()
+            .checked_sub(distance)
+            .map_or("", |index| path[index].kind)
+    };
+    match (parent.kind, current.kind) {
+        // Java's instance initializer.
+        ("class_body" | "enum_body_declarations", "block") => true,
+        (
+            "interface_body",
+            "property_signature"
+            | "method_signature"
+            | "index_signature"
+            | "construct_signature"
+            | "call_signature",
+        )
+        | ("class_body", "method_signature" | "index_signature")
+        | ("class_declarations", "signature") => true,
+        ("match_arm", kind) => kind != "block" && cursor.field_name() == Some("value"),
+        // Ruby's `def f(x) = x`.
+        ("method" | "singleton_method", kind) => {
+            kind != "body_statement" && cursor.field_name() == Some("body")
+        }
+        ("friend_declaration", _) => false,
+        (_, "friend_declaration") => first_code_child(node)
+            .is_none_or(|child| !matches!(child.kind(), "declaration" | "function_definition")),
+        (_, "macro_invocation") => {
+            let holder = if parent.kind == "attributed_declaration" {
+                ancestor(2)
+            } else {
+                parent.kind
+            };
+            matches!(holder, "source_file" | "declaration_list")
+        }
+        // The members of a Go type, and not those of a type written inside another declaration.
+        ("field_declaration_list", "field_declaration") => {
+            ancestor(2) == "struct_type" && matches!(ancestor(3), "type_spec" | "type_alias")
+        }
+        ("interface_type", "method_elem" | "type_elem") => {
+            matches!(ancestor(2), "type_spec" | "type_alias")
+        }
+        // The fields of a Zig container, and not the names of an enumeration.
+        (kind, "container_field") => kind != "enum_declaration",
+        // Dart's `int f() => 1`, whose expression is the one statement that braces would hold.
+        (
+            "function_declaration"
+            | "method_declaration"
+            | "getter_declaration"
+            | "setter_declaration"
+            | "local_function_declaration",
+            "function_body",
+        ) => node.child(0).is_some_and(|token| token.kind() == "=>"),
+        ("try_statement", "block") => is_dart_handler(cursor, parent),
+        _ => false,
+    }
+}
+
+/// Whether the node is the body of a Dart exception handler, whose `on` type and `catch` clause
+/// the grammar keeps as siblings of its block.
+pub fn is_dart_handler(cursor: &TreeCursor, parent: &Step) -> bool {
+    parent.kind == "try_statement"
+        && cursor.node().kind() == "block"
+        && cursor.field_name() != Some("body")
+}
