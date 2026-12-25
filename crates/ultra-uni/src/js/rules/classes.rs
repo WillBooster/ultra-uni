@@ -72,14 +72,13 @@ fn unused_private_members(ctx: &mut Ctx, id: Id) {
     let mut private: HashMap<&str, (Id, bool)> = HashMap::new();
     // Writing to an accessor runs code.
     let mut accessors: HashSet<&str> = HashSet::new();
-    // TypeScript declares the private members of a class as one field `#private`.
     for member in ast
         .children(id)
         .filter(|&member| ast.is(member, &[K::Method, K::Field]))
     {
         if let Some(name) = ast
             .field(member, F::Name)
-            .filter(|&name| ast.kind(name) == K::PrivateId && ast.text(name) != "#private")
+            .filter(|&name| ast.kind(name) == K::PrivateId)
         {
             private.entry(ast.text(name)).or_insert((name, false));
             if ast.token(member, "set").is_some() {
@@ -87,7 +86,7 @@ fn unused_private_members(ctx: &mut Ctx, id: Id) {
             }
         }
     }
-    if private.is_empty() {
+    if private.is_empty() || !has_code(ast, id) {
         return;
     }
     for at in ast.subtree(id).filter(|&at| ast.kind(at) == K::PrivateId) {
@@ -117,6 +116,12 @@ fn unused_private_members(ctx: &mut Ctx, id: Id) {
             format!("Nothing in the class reads `{text}`; remove it"),
         );
     }
+}
+
+/// Whether the class can read its members, unlike one in a declaration file.
+fn has_code(ast: &Ast, class: Id) -> bool {
+    ast.subtree(class)
+        .any(|id| ast.is_function(id) || ast.kind(id) == K::StaticBlock)
 }
 
 fn is_only_written(ast: &Ast, member: Id) -> bool {

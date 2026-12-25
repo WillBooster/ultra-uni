@@ -342,12 +342,6 @@
     "path": "packages/svelte-table/src/reactivity.svelte.ts"
   },
   {
-    "file": "rmp-vast-index.d.ts",
-    "repository": "https://github.com/radiantmediaplayer/rmp-vast",
-    "commit": "5975ead72b64dc221b8454e47f9a00c0626273cc",
-    "path": "types/js/index.d.ts"
-  },
-  {
     "file": "react-eslint-plugin-react-hooks.js",
     "repository": "https://github.com/facebook/react",
     "commit": "599f5cd016e136d27f191af4312be13d20284397",
@@ -358,5 +352,11 @@
     "repository": "https://github.com/angular/angular",
     "commit": "70ea353a47673476d46724308220a7db1747e77d",
     "path": "vscode-ng-language-service/syntaxes/src/inline-template.ts"
+  },
+  {
+    "file": "definitely-typed-clipRectangle.d.ts",
+    "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "commit": "a690570ae7a9786bed6cab227f50fecb0122f7d0",
+    "path": "types/selenium-webdriver/bidi/clipRectangle.d.ts"
   }
 ]
