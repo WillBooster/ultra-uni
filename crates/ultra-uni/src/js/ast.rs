@@ -249,7 +249,6 @@ pub struct Ast<'a> {
     pub src: &'a str,
     pub nodes: Vec<Node>,
     pub comments: Vec<Range<usize>>,
-    pub has_error: bool,
 }
 
 const NONE: u32 = u32::MAX;
@@ -280,7 +279,6 @@ impl<'a> Ast<'a> {
             src,
             nodes: Vec::new(),
             comments: Vec::new(),
-            has_error: root.has_error(),
         };
         let mut kinds: Vec<Option<K>> = Vec::new();
         let mut cursor = root.walk();

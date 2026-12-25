@@ -51,7 +51,7 @@ run = 2;
 import * as names from 'names';
 names.member = 1;
 undefined = 1;
-try { run(names, Kind); } catch (error) { error = 1; }
+try { run(names, Kind); } catch (error) { run(error); }
 `,
   'conditions.js': `export function f(a, b) {
   if (a = b) return 1;
@@ -80,7 +80,6 @@ export class C extends D { constructor() {} }
   'literals.js': `export const patterns = [/[]/, /[👍]/, new RegExp('('), /(a)|\\1b/, '\\d'];
 export const list = [1,,2];
 export const big = 9007199254740993;
-export const parity = list & 0;
 export const copy = { ...[...[1]], ...(patterns || {}) };
 export const { a: a } = list;
 `,
@@ -107,8 +106,8 @@ export function* g() { return 1; }
 delete text;
 with (text) debugger;
 `,
-  'types.ts': `export enum E { A = 1, B = 1 }
-export interface I { new (): I }
+  'types.ts': `export enum E { A = 'a', B = 'a' }
+export interface I { constructor(): I }
 export const text: String = 'a' as 'a';
 export const deep = (a: any) => [a!!.b, a?.b!, a.c];
 export class P { constructor(private x: number) { this.x = x; } }

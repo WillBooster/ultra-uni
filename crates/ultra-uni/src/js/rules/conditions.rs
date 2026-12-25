@@ -1,7 +1,7 @@
 //! Conditions and logical operators whose result does not depend on the program's state.
 
 use super::super::Ctx;
-use super::super::ast::{F, Id, K};
+use super::super::ast::{Ast, F, Id, K};
 
 /// Checks what an `if`, a loop, or a ternary tests.
 pub fn condition(ctx: &mut Ctx, id: Id) {
@@ -17,6 +17,9 @@ pub fn condition(ctx: &mut Ctx, id: Id) {
         Some(test)
     };
     if let Some(bare) = bare.filter(|&bare| ast.kind(bare) == K::Assign) {
+        if steps(ast, bare) {
+            return;
+        }
         ctx.report(
             "no-cond-assign",
             bare,
@@ -46,6 +49,22 @@ pub fn condition(ctx: &mut Ctx, id: Id) {
             format!("This condition is {result}; test something that varies, or remove the branch that never runs"),
         );
     }
+}
+
+/// Whether an assignment takes the next value, as in `while (item = items.next())` and
+/// `while (node = node.parent)`, which nobody writes for a comparison.
+fn steps(ast: &Ast, assignment: Id) -> bool {
+    let (Some(target), Some(value)) = (
+        ast.field(assignment, F::Left),
+        ast.field(assignment, F::Right),
+    ) else {
+        return false;
+    };
+    ast.has_effects(value)
+        || ast.kind(target) == K::Ident
+            && ast
+                .subtree(value)
+                .any(|id| ast.is_ident(id, ast.text(target)))
 }
 
 /// The left operand of `&&`, `||`, or `??` that decides the result alone, and how.
@@ -117,7 +136,8 @@ pub fn binary(ctx: &mut Ctx, id: Id) {
             && !ast.is(other, &[K::New]);
         let compares_boolean = strict
             && ast.is(side, &[K::True, K::False])
-            && matches!(ast.kind(other), K::Number | K::Str | K::Template | K::Null);
+            && matches!(ast.kind(other), K::Number | K::Str | K::Template | K::Null)
+            && !ctx.is_placeholder(other);
         if compares_nullish || compares_boolean {
             let text = ast.excerpt(side);
             ctx.report(

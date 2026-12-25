@@ -130,6 +130,7 @@ fn misleading_class(
     let unicode = flags.contains(['u', 'v']);
     let mut in_class = false;
     let mut previous: Option<u32> = None;
+    let mut before_joiner: Option<u32> = None;
     for token in &regex.tokens {
         let code = match token.tok {
             Tok::ClassOpen { .. } => {
@@ -156,9 +157,10 @@ fn misleading_class(
             previous != '-' as u32
                 && (combining
                     || (0x1F3FB..=0x1F3FF).contains(&code) && previous > 0xFFFF
-                    || code == 0x200D
+                    || previous == 0x200D && before_joiner.is_some_and(|before| before > 0x200D)
                     || flags.contains(&code) && flags.contains(&previous))
         });
+        before_joiner = previous;
         previous = Some(code);
         let splits = code > 0xFFFF && !unicode;
         if joins || splits {

@@ -240,12 +240,6 @@
     "path": "packages/query-devtools/src/VirtualList.tsx"
   },
   {
-    "file": "threejs-ColladaComposer.js",
-    "repository": "https://github.com/mrdoob/three.js",
-    "commit": "0fe7e6bb91025073059da5e532e569a2e0f377a0",
-    "path": "examples/jsm/loaders/collada/ColladaComposer.js"
-  },
-  {
     "file": "core-js-replace-all.js",
     "repository": "https://github.com/zloirock/core-js",
     "commit": "2e6fc52e4241f371b5bd880aea3a5fcf08e621ae",
@@ -286,5 +280,59 @@
     "repository": "https://github.com/jquery/jquery",
     "commit": "1bb74a971d615351d3b9af62ef8a0f0e4b1a6286",
     "path": "src/selector.js"
+  },
+  {
+    "file": "better-auth-bun-sqlite-dialect.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "7c1e9f9e669d0637004d2711d5866a10ab3d9916",
+    "path": "packages/kysely-adapter/src/bun-sqlite-dialect.ts"
+  },
+  {
+    "file": "material-ui-Team.tsx",
+    "repository": "https://github.com/mui/material-ui",
+    "commit": "048d5d49f7f98987dd3cf05bb71189ce456469a0",
+    "path": "docs/src/components/about/Team.tsx"
+  },
+  {
+    "file": "storybook-jsdoc.ts",
+    "repository": "https://github.com/storybookjs/storybook",
+    "commit": "6d462d75cebc8b5cd281d6315a50a397437de03e",
+    "path": "code/core/src/csf-tools/jsdoc.ts"
+  },
+  {
+    "file": "angular-event_emitter.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/core/src/event_emitter.ts"
+  },
+  {
+    "file": "angular-change-detection-constants.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/core/src/change_detection/constants.ts"
+  },
+  {
+    "file": "d3-array-sum.js",
+    "repository": "https://github.com/d3/d3-array",
+    "commit": "24c015e4d894ee44af6cf6a2cc9e300b1885b0d9",
+    "path": "src/sum.js"
+  },
+  {
+    "file": "react-ReactOwnerStackReset.js",
+    "repository": "https://github.com/facebook/react",
+    "commit": "599f5cd016e136d27f191af4312be13d20284397",
+    "path": "packages/shared/ReactOwnerStackReset.js"
+  },
+  {
+    "file": "core-js-pure-typed-array-from.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "2e6fc52e4241f371b5bd880aea3a5fcf08e621ae",
+    "path": "packages/core-js-pure/override/internals/typed-array-from.js"
+  },
+  {
+    "file": "solid-head.ts",
+    "repository": "https://github.com/solidjs/solid",
+    "commit": "793f3f6d3ceecfa7f519db3d34eac52297acd804",
+    "path": "packages/web/src/head.ts"
   }
 ]

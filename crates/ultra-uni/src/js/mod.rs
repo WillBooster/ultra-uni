@@ -60,10 +60,6 @@ pub fn check(
     rules::run(&mut ctx);
     let mut findings = ctx.findings;
     findings.retain(|finding| enabled(finding.rule));
-    if ast.has_error {
-        // Names and whole-file facts are unreliable when part of the file did not parse.
-        findings.retain(|finding| !rules::NEEDS_WHOLE_FILE.contains(&finding.rule));
-    }
     findings.sort_by_key(|finding| (finding.range.start, finding.range.end));
     findings
 }

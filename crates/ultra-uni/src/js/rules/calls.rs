@@ -315,7 +315,6 @@ fn is_only_matched(ctx: &Ctx, variable: Id) -> bool {
 }
 
 /// Reports `Math.min(Math.max(100, x), 0)`, whose bounds are in the wrong order.
-// code-gauge-allow functionNcss -- the check needs the bounds of both nested calls at once
 fn min_max(ctx: &mut Ctx, id: Id, name: &str) {
     let ast = ctx.ast;
     let limits = |id: Id, name: &str| -> Option<(f64, Option<Id>)> {

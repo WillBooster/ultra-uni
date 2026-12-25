@@ -79,9 +79,6 @@ pub fn object(ctx: &mut Ctx, id: Id) {
         if key == "__proto__" && ast.kind(property) == K::Pair {
             continue;
         }
-        if key == "then" {
-            thenable(ctx, property, name);
-        }
         if !seen.add(ast, property, false, &key) {
             ctx.report(
                 "no-dupe-keys",
@@ -91,33 +88,6 @@ pub fn object(ctx: &mut Ctx, id: Id) {
                 ),
             );
         }
-    }
-}
-
-/// Reports a `then` method that does not implement the promise protocol, so `await` never settles.
-fn thenable(ctx: &mut Ctx, property: Id, name: Id) {
-    let ast = ctx.ast;
-    let function = match ast.kind(property) {
-        K::Method => Some(property),
-        K::Pair => ast
-            .field(property, F::Value)
-            .filter(|&value| ast.is(value, &[K::Arrow, K::Function])),
-        _ => None,
-    };
-    let ignores_callbacks = function.is_some_and(|function| {
-        ast.field(function, F::Parameters)
-            .is_some_and(|list| ast.first(list).is_none())
-            && ast.token(function, "get").is_none()
-            && !ast
-                .subtree(function)
-                .any(|id| ast.is_ident(id, "arguments"))
-    });
-    if ignores_callbacks {
-        ctx.report(
-            "unicorn/no-thenable",
-            name,
-            "`await` calls a `then` method with callbacks and waits forever if it ignores them; rename the method",
-        );
     }
 }
 

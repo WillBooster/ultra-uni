@@ -17,7 +17,6 @@ pub fn binary(ctx: &mut Ctx, id: Id) {
         "==" | "===" | "!=" | "!==" | "<" | "<=" | ">" | ">=" => {
             comparison(ctx, id, operator, left, right)
         }
-        "&" => erasing(ctx, id, left, right),
         _ => {}
     }
 }
@@ -197,30 +196,6 @@ fn char_at(ctx: &mut Ctx, id: Id, side: Id, other: Id) {
             "`charAt` returns at most one character, so it never equals a longer string; use `startsWith` or `slice`",
         );
     }
-}
-
-fn erasing(ctx: &mut Ctx, id: Id, left: Id, right: Id) {
-    let ast = ctx.ast;
-    let zero = |id: Id| {
-        ast.kind(ast.peel(id)) == K::Number && ast.text(ast.peel(id)).parse::<f64>() == Ok(0.0)
-    };
-    let other = match (zero(left), zero(right)) {
-        (true, false) => right,
-        (false, true) => left,
-        _ => return,
-    };
-    if ast.kind(ast.peel(other)) == K::Number {
-        return;
-    }
-    let fix = (!ast.has_effects(other))
-        .then(|| ctx.replace(false, ast.range(id), "0"))
-        .flatten();
-    ctx.report_fix(
-        "oxc/erasing-op",
-        id,
-        "`&` with 0 always gives 0; correct the operand or write 0",
-        fix,
-    );
 }
 
 /// One comparison with the variable side on the left.

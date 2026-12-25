@@ -332,7 +332,8 @@ pub fn optional_chain(ctx: &mut Ctx, id: Id) {
             .field(id, F::Function)
             .filter(|&callee| ast.kind(callee) == K::Paren),
         K::New => ast.field(id, F::Constructor),
-        K::Spread if ast.parent_kind(id) != K::Object => ast.first(id),
+        // Spreading `undefined` into an object or JSX attributes adds nothing.
+        K::Spread if ast.is(ast.parent(id).unwrap_or(id), &[K::Array, K::Args]) => ast.first(id),
         K::Declarator
             if ast
                 .field(id, F::Name)

@@ -40,7 +40,6 @@ pub const RULES: &[&str] = &[
     "no-empty-pattern",
     "no-empty-static-block",
     "no-eval",
-    "no-ex-assign",
     "no-extra-boolean-cast",
     "no-func-assign",
     "no-global-assign",
@@ -84,7 +83,6 @@ pub const RULES: &[&str] = &[
     "oxc/bad-replace-all-arg",
     "oxc/const-comparisons",
     "oxc/double-comparisons",
-    "oxc/erasing-op",
     "oxc/missing-throw",
     "oxc/number-arg-out-of-range",
     "oxc/only-used-in-recursion",
@@ -105,31 +103,12 @@ pub const RULES: &[&str] = &[
     "unicorn/no-invalid-fetch-options",
     "unicorn/no-invalid-remove-event-listener",
     "unicorn/no-single-promise-in-promise-methods",
-    "unicorn/no-thenable",
     "unicorn/no-unnecessary-await",
     "unicorn/no-useless-fallback-in-spread",
     "unicorn/no-useless-length-check",
     "unicorn/no-useless-spread",
     "unicorn/prefer-set-size",
     "unicorn/prefer-string-starts-ends-with",
-];
-
-/// Rules that conclude something from the absence of code, which a syntax error may hide.
-pub const NEEDS_WHOLE_FILE: &[&str] = &[
-    "constructor-super",
-    "getter-return",
-    "no-shadow-restricted-names",
-    "no-unassigned-vars",
-    "no-unreachable",
-    "no-unused-expressions",
-    "no-unused-labels",
-    "no-unused-private-class-members",
-    "no-unused-vars",
-    "oxc/only-used-in-recursion",
-    "require-yield",
-    "typescript/no-this-alias",
-    "typescript/no-useless-empty-export",
-    "unicorn/no-empty-file",
 ];
 
 pub fn run(ctx: &mut Ctx) {

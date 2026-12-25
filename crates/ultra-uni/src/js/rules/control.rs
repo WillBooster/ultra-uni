@@ -359,7 +359,10 @@ pub fn function(ctx: &mut Ctx, id: Id) {
     let is_generator = ast.is(id, &[K::Generator, K::GeneratorDecl])
         || ast.kind(id) == K::Method && ast.token(id, "*").is_some();
     if is_generator
-        && ast.first(body).is_some()
+        // `async *stream() { throw new Error("not supported"); }` only fulfills an interface.
+        && ast
+            .first(body)
+            .is_some_and(|statement| ast.kind(statement) != K::Throw)
         && !own_nodes(ast, body).any(|node| ast.kind(node) == K::Yield)
     {
         ctx.report(

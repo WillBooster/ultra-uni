@@ -87,12 +87,9 @@ fn enum_values(ctx: &mut Ctx, id: Id) {
         else {
             continue;
         };
-        let key = match string_value(ast, value) {
-            Some(text) => format!("\"{text}"),
-            None => match ast.signed_number(value) {
-                Some(number) => number.to_string(),
-                None => continue,
-            },
+        // Equal numbers are usually aliases.
+        let Some(key) = string_value(ast, value) else {
+            continue;
         };
         if let Some(&earlier) = seen.get(&key) {
             let (name, earlier) = (ast.excerpt(name), ast.excerpt(earlier));
@@ -109,20 +106,14 @@ fn enum_values(ctx: &mut Ctx, id: Id) {
 
 fn interface(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
-    let (Some(name), Some(body)) = (ast.field(id, F::Name), ast.field(id, F::Body)) else {
+    let Some(body) = ast.field(id, F::Body) else {
         return;
     };
     for member in ast.children(body) {
-        let mistaken = match ast.kind(member) {
-            K::MethodSig => ast
+        let mistaken = ast.kind(member) == K::MethodSig
+            && ast
                 .field(member, F::Name)
-                .is_some_and(|name| ast.text(name) == "constructor"),
-            K::ConstructSig => ast
-                .field(member, F::Type)
-                .and_then(|annotation| ast.first(annotation))
-                .is_some_and(|returned| type_name(ast, returned) == ast.text(name)),
-            _ => false,
-        };
+                .is_some_and(|name| ast.text(name) == "constructor");
         if mistaken {
             ctx.report(
                 "typescript/no-misused-new",
@@ -130,14 +121,6 @@ fn interface(ctx: &mut Ctx, id: Id) {
                 "An interface cannot describe its own constructor; declare a class, or a separate constructor type",
             );
         }
-    }
-}
-
-/// The name of a type without its type arguments.
-fn type_name<'a>(ast: &Ast<'a>, id: Id) -> &'a str {
-    match ast.kind(id) {
-        K::GenericType => ast.field(id, F::Name).map_or("", |name| ast.text(name)),
-        _ => ast.text(id),
     }
 }
 
@@ -206,7 +189,8 @@ fn wrapper_type(ctx: &mut Ctx, id: Id) {
             format!(
                 "`{name}` is the type of the wrapper object, not of the primitive; use `{primitive}`"
             ),
-            ctx.replace(true, ast.range(id), primitive),
+            // Code that passes the narrower type elsewhere may stop compiling.
+            ctx.replace(false, ast.range(id), primitive),
         )
     };
     ctx.report_fix("typescript/no-wrapper-object-types", id, message, fix);

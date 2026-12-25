@@ -159,7 +159,8 @@ pub fn lint(
                 position(node.end_byte()),
             ));
         });
-        if js::supports(language) {
+        // Rules would misread the parts around a syntax error.
+        if js::supports(language) && !diagnostics.iter().any(|d| d.rule == "syntax-error") {
             let findings = js::check(language, code, tree.root_node(), |_| true);
             let findings = findings
                 .into_iter()

@@ -169,13 +169,8 @@ pub fn number(ctx: &mut Ctx, id: Id) {
 // code-gauge-allow functionCognitiveComplexity -- one scan skips the literals and comments that may hold such characters
 pub fn check_whitespace(ctx: &mut Ctx) {
     let ast = ctx.ast;
-    // `/// <reference types="vite/client" />` is all that some files are for.
-    let has_directive = ast.comments.iter().any(|comment| {
-        ast.src[comment.clone()]
-            .strip_prefix("///")
-            .is_some_and(|text| text.trim_start().starts_with('<'))
-    });
-    if !has_directive
+    // A comment such as `// empty` or `/// <reference types="vite/client" />` says what the file is for.
+    if ast.comments.is_empty()
         && !ast
             .nodes
             .iter()
@@ -185,7 +180,7 @@ pub fn check_whitespace(ctx: &mut Ctx) {
         ctx.report(
             "unicorn/no-empty-file",
             0,
-            "The file has no code; add some or delete the file",
+            "The file is empty; delete it, or say in a comment why it exists",
         );
     }
     if ast.src.is_ascii() {

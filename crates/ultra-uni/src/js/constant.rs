@@ -22,6 +22,17 @@ impl Ctx<'_, '_> {
         self.constant(id, MAX_DEPTH)
     }
 
+    /// Whether the string is a placeholder such as `"_DEV_"`, which a build replaces.
+    pub fn is_placeholder(&self, string: Id) -> bool {
+        let name = self.ast.text(string).trim_matches(['"', '\'']);
+        name.len() > 2
+            && name.starts_with('_')
+            && name.ends_with('_')
+            && name
+                .bytes()
+                .all(|b| b == b'_' || b.is_ascii_uppercase() || b.is_ascii_digit())
+    }
+
     /// Whether the expression creates an object that nothing else can be equal to.
     pub fn is_new_object(&self, id: Id) -> bool {
         let id = self.ast.peel_types(id);
@@ -79,6 +90,7 @@ impl Ctx<'_, '_> {
                 ast.text(id).bytes().any(|b| matches!(b, b'1'..=b'9'))
                     || is_radix_nonzero(ast.text(id)),
             ),
+            K::Str if self.is_placeholder(id) => None,
             K::Str => Some(ast.text(id).len() > 2),
             K::Template => {
                 let is_text = |part| ast.kind(part) != K::TemplateSub;
@@ -191,7 +203,8 @@ impl Ctx<'_, '_> {
                 .is_some_and(|side| self.constant(side, depth))
         };
         match ast.kind(id) {
-            K::True | K::False | K::Null | K::Number | K::Str => true,
+            K::Str => !self.is_placeholder(id),
+            K::True | K::False | K::Null | K::Number => true,
             K::Ident => self.is_undefined(id),
             K::Template => ast
                 .children(id)

@@ -130,14 +130,18 @@ fn write(ctx: &mut Ctx, symbol: &Symbol, id: Id) {
     } else if symbol.flags & flag::FUNCTION != 0
         && symbol.flags & (flag::VARIABLE | flag::PARAM) == 0
     {
+        // A function that replaces itself does its set-up only once.
+        let at = ctx.ast.range(id).start;
+        if symbol
+            .decls
+            .iter()
+            .any(|decl| ctx.ast.range(decl.node).contains(&at))
+        {
+            return;
+        }
         (
             "no-func-assign",
             format!("Assignment replaces the function `{name}`; use another variable"),
-        )
-    } else if symbol.flags & flag::CATCH != 0 {
-        (
-            "no-ex-assign",
-            format!("Assignment loses the caught error `{name}`; use another variable"),
         )
     } else {
         return;
@@ -240,7 +244,7 @@ fn restricted(ctx: &mut Ctx, symbol: &Symbol) {
     if symbol.flags & !types == 0
         || !matches!(
             symbol.name,
-            "undefined" | "NaN" | "Infinity" | "eval" | "arguments" | "globalThis"
+            "undefined" | "NaN" | "Infinity" | "eval" | "arguments"
         )
     {
         return;
@@ -254,7 +258,14 @@ fn restricted(ctx: &mut Ctx, symbol: &Symbol) {
             && ast.field(decl.node, F::Value).is_none();
         // `function (undefined) {}` is an old way to obtain `undefined`, which callers never pass.
         let parameter = symbol.name == "undefined" && !written && symbol.flags & flag::PARAM != 0;
-        if !harmless && !parameter && !ast.nodes[decl.node].ambient {
+        // The parameter names of a type or signature only document it.
+        let documents = ast
+            .ancestors(decl.node)
+            .find(|&outer| ast.field(outer, F::Parameters).is_some())
+            .is_some_and(|outer| {
+                symbol.flags & flag::PARAM != 0 && ast.field(outer, F::Body).is_none()
+            });
+        if !harmless && !parameter && !documents && !ast.nodes[decl.node].ambient {
             let name = symbol.name;
             ctx.report(
                 "no-shadow-restricted-names",
