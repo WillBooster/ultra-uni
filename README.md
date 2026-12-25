@@ -114,7 +114,7 @@ function add(a, b) {
 
 #### JSON, JSON with comments, and JSON5
 
-These formats are laid out within 100 columns. The result does not depend on the layout of the input, except for blank lines, of which one stays, and the lines that comments are on.
+These formats are laid out for 100 columns, which only text that cannot be split, such as a long string or a comment, exceeds. The result does not depend on the layout of the input, except for blank lines, of which one stays, and the lines that comments are on.
 
 - An object that is a member's value or the whole file has one member per line. Such objects grow, and each edit then changes only its own line.
 - An object in an array stays on one line if it fits, like a row of a table.
