@@ -1739,7 +1739,6 @@ test.each([
   ['typescript', 'monaco-editor-types.d.ts', 'typescript/no-useless-empty-export'],
   ['javascript', 'preact-www-app.js', 'no-unused-vars'],
   ['typescript', 'react-Environment.ts', 'getter-return'],
-  ['javascript', 'react-ReactOwnerStackReset.js', 'no-const-assign'],
   ['typescript', 'solid-head.ts', 'no-constant-binary-expression'],
   ['typescript', 'storybook-jsdoc.ts', 'no-misleading-character-class'],
   ['typescript', 'svelte-index.d.ts', 'no-unused-private-class-members'],
@@ -1753,7 +1752,19 @@ test.each([
   const { body } = await call('lint', language, source);
   const { result } = z.object({ result: z.array(z.object({ rule: z.string(), message: z.string() })) }).parse(body);
   const reports = result.map(({ rule, message }) => `${rule}: ${message}`);
+  // The rules do not run on code with a syntax error.
+  expect(reports).not.toContainEqual(expect.stringContaining('syntax-error'));
   expect(reports).not.toContainEqual(expect.stringContaining(ruleOrName));
+});
+
+test('reports only syntax errors in code that does not parse', async () => {
+  const flow = readFileSync(
+    path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'react-ReactOwnerStackReset.js'),
+    'utf8'
+  );
+  const { body } = await call('lint', 'javascript', flow);
+  const { result } = z.object({ result: z.array(z.object({ rule: z.string() })) }).parse(body);
+  expect(new Set(result.map(({ rule }) => rule))).toEqual(new Set(['syntax-error']));
 });
 
 test.each([';return [1,2];\r\n@binary\0  ', '?><?php invalid(', ';port=8080\nhost=localhost\n'])(
