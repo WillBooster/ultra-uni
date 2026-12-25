@@ -50,12 +50,12 @@ pub fn name_start(function: Node) -> usize {
     declared_name(function).unwrap_or(function).start_byte()
 }
 
-/// The name a function declares, or else the name of the variable, field, or key that it is the
-/// value of in `parent`.
-pub fn name(function: Node, parent: Option<Node>, source: &str) -> Option<String> {
+/// The name a function declares, or else the name of the variable, field, or key whose `value` in
+/// `parent` is the function, possibly wrapped.
+pub fn name(function: Node, value: Node, parent: Option<Node>, source: &str) -> Option<String> {
     let name = declared_name(function).or_else(|| {
         let parent = parent?;
-        let holds = |field| parent.child_by_field_name(field) == Some(function);
+        let holds = |field| parent.child_by_field_name(field) == Some(value);
         if !holds("value") && !holds("right") && parent.kind() != "bind" {
             return None;
         }

@@ -411,8 +411,14 @@ impl Scanner<'_> {
             holder.equation = Some((name.byte_range(), index, false));
         }
         current.inner.function = Some(index);
-        // Haskell keeps the value of a binding in a `match`.
-        let holder = path.iter().rev().find(|step| step.kind != "match");
+        // Haskell keeps the value of a binding in a `match`, and Go in a list, whose position among
+        // several values is not looked up.
+        let wrapper = path.last().filter(|step| {
+            step.kind == "match"
+                || step.kind == "expression_list" && step.node.named_child_count() == 1
+        });
+        let holder = path.iter().rev().nth(usize::from(wrapper.is_some()));
+        let value = wrapper.map_or(node, |wrapper| wrapper.node);
         let order = self
             .orders
             .entry((node.end_byte(), node.kind_id()))
@@ -428,7 +434,7 @@ impl Scanner<'_> {
             order: *order,
             name_start: functions::name_start(node),
             range: node.byte_range(),
-            name: functions::name(node, holder.map(|holder| holder.node), self.source),
+            name: functions::name(node, value, holder.map(|holder| holder.node), self.source),
             parameter_count: functions::parameter_count(node, self.source),
             is_statement: score.ncss > 0,
             place,

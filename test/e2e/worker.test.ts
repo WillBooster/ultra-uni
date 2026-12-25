@@ -976,6 +976,20 @@ test.each([
   expect(await complexities(language, source)).toEqual({ cyclomaticComplexity: 3, cognitiveComplexity: 1 });
 });
 
+test.each([
+  {
+    language: 'go',
+    source: 'package p\n\nfunc main() {\n\tdouble := func(x int) int { return x * 2 }\n\t_ = double\n}\n',
+  },
+  { language: 'haskell', source: 'double = \\x -> x * 2\n' },
+  { language: 'javascript', source: 'const double = (x) => x * 2;\n' },
+])('names a function after the variable it is assigned to in $language', async ({ language, source }) => {
+  const { body } = await call('measure', language, source);
+  expect(body).toMatchObject({
+    result: { functions: expect.arrayContaining([expect.objectContaining({ name: 'double' })]) },
+  });
+});
+
 test('measures the functions and conditions inside JSX in a JavaScript file', async () => {
   const source = `const List = ({ items, open }) => (
   <ul>
