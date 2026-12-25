@@ -125,6 +125,7 @@ impl Json {
 
     /// As many numbers on each line as fit. Comment lines separate runs of numbers, each of which
     /// fills its own lines.
+    // code-gauge-allow functionNcss -- one pass that carries the open run and the next comments
     fn numbers<'a>(&self, f: &Formatter<'a>, nodes: &[Node<'a>]) -> Doc {
         let comma = f.text(",");
         let comments_of = |node| {

@@ -1,49 +1,26 @@
-// Compares our formatters with an established one over a directory of real files:
+// Compares our formatters with an established one over a directory of real files. Format a copy of
+// the directory with the other formatter first:
 //
-//   node scripts/compareFormat.mjs <directory> <command> [argument...]
+//   cp -R <directory> <reference> && (cd <reference> && /path/to/oxfmt .)
+//   node scripts/compareFormat.mjs <directory> <reference> <output>
 //
-// The command formats its working directory in place, such as `/path/to/oxfmt .`. It runs on a
-// copy, so the directory never changes.
+// Our results are written to <output>, which must not exist yet.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 const MAX_LISTED = 20;
-const MAX_DIAGNOSTIC_LENGTH = 4000;
-// Every formatter removes blank lines at the end of a file, so a file that keeps these was not formatted.
-const UNFORMATTED_END = '\n\n\n\n';
 
-const [corpus, command, ...args] = process.argv.slice(2);
-if (!corpus || !command) {
-  console.error('Usage: node scripts/compareFormat.mjs <directory> <command> [argument...]');
+const [directory, reference, output] = process.argv.slice(2).map((argument) => path.resolve(argument));
+if (!directory || !reference || !output) {
+  console.error('Usage: node scripts/compareFormat.mjs <directory> <reference> <output>');
   process.exit(1);
 }
 
-const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ultra-uni-compare-'));
-const oursDir = path.join(workDir, 'ours');
-const theirsDir = path.join(workDir, 'theirs');
-let isReported = false;
-process.on('exit', () => {
-  if (!isReported) fs.rmSync(workDir, { recursive: true, force: true });
-});
-// A signal ends the process without the cleanup above.
-console.error(`Working in ${workDir}, which stays if this is interrupted`);
-fs.mkdirSync(oursDir);
-// A link in the copy would let the command write to the directory.
-fs.cpSync(fs.realpathSync(corpus), theirsDir, {
-  recursive: true,
-  filter: (source) => !fs.lstatSync(source).isSymbolicLink(),
-});
-// The copy keeps the modes of the directory, which may forbid writing.
-for (const entry of ['', ...fs.readdirSync(theirsDir, { recursive: true })]) {
-  const copied = path.join(theirsDir, entry);
-  fs.chmodSync(copied, fs.statSync(copied).mode | 0o200);
-}
-
+fs.mkdirSync(output);
 const problems = execFileSync(
   'cargo',
-  ['run', '--release', '--quiet', '--example', 'format_directory', '--', theirsDir, oursDir],
+  ['run', '--release', '--quiet', '--example', 'format_directory', '--', directory, output],
   {
     cwd: path.resolve(import.meta.dirname, '..'),
     encoding: 'utf8',
@@ -51,32 +28,22 @@ const problems = execFileSync(
     stdio: ['ignore', 'pipe', 'inherit'],
   }
 );
-const formattedFiles = listFiles(oursDir);
-for (const file of formattedFiles) fs.appendFileSync(path.join(theirsDir, file), UNFORMATTED_END);
-const yardstick = spawnSync(command, args, {
-  cwd: theirsDir,
-  encoding: 'utf8',
-  maxBuffer: 2 ** 30,
-  stdio: ['ignore', 'ignore', 'pipe'],
-});
-if (yardstick.error) throw yardstick.error;
 
-const files = formattedFiles.filter(
-  (file) => !fs.readFileSync(path.join(theirsDir, file), 'utf8').endsWith(UNFORMATTED_END)
-);
-// Only the compared files are left, so that a diff of both directories shows no others.
-const compared = new Set(files);
-for (const directory of [oursDir, theirsDir]) {
-  for (const file of listFiles(directory)) if (!compared.has(file)) fs.rmSync(path.join(directory, file));
-}
+const files = fs
+  .readdirSync(output, { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => path.relative(output, path.join(entry.parentPath, entry.name)));
 let lineCount = 0;
 let differentLineCount = 0;
+let untouchedCount = 0;
 const differences = [];
 for (const file of files) {
-  const ours = path.join(oursDir, file);
-  const theirs = path.join(theirsDir, file);
-  lineCount += fs.readFileSync(theirs, 'utf8').match(/[^\n]*\n|[^\n]+$/g)?.length ?? 0;
-  if (fs.readFileSync(ours).equals(fs.readFileSync(theirs))) continue;
+  const ours = path.join(output, file);
+  const theirs = path.join(reference, file);
+  const theirText = fs.readFileSync(theirs, 'utf8');
+  lineCount += theirText.match(/[^\n]*\n|[^\n]+$/g)?.length ?? 0;
+  if (fs.readFileSync(ours, 'utf8') === theirText) continue;
+  if (fs.readFileSync(path.join(directory, file), 'utf8') === theirText) untouchedCount++;
   const { stdout } = spawnSync('git', ['diff', '--no-index', '--numstat', '-z', theirs, ours], { encoding: 'utf8' });
   const [added, removed] = stdout.split('\t').map(Number);
   // A long line that the other formatter breaks counts once for each of its parts.
@@ -90,33 +57,12 @@ process.stdout.write(problems);
 differences.sort((a, b) => b.changed - a.changed);
 for (const { file, changed } of differences.slice(0, MAX_LISTED)) console.log(`different\t${file}\t${changed} lines`);
 console.log(`
-${formattedFiles.length} files formatted
+${files.length} files formatted
 ${problems.split('\n').filter((line) => line.startsWith('rejected')).length} files rejected
 ${problems.split('\n').filter((line) => line.startsWith('unstable')).length} files unstable
-${formattedFiles.length - files.length} files not formatted by the other formatter and not compared
 ${identical} files identical (${percent(identical, files.length)})
 ${lineCount - differentLineCount} of ${lineCount} lines identical (${percent(lineCount - differentLineCount, lineCount)})
+${untouchedCount} of the different files are the same in <directory> and <reference>, so the other formatter may have skipped them
 
-To read the differences and then delete them:
-  git diff --no-index ${quote(theirsDir)} ${quote(oursDir)}
-  rm -r ${quote(workDir)}`);
-isReported = true;
-
-// Formatters fail when any file has a syntax error and still format the others.
-if (yardstick.status !== 0) {
-  console.error(`
-The other formatter ended with ${yardstick.signal ?? `status ${yardstick.status}`}:
-${yardstick.stderr.trim().slice(-MAX_DIAGNOSTIC_LENGTH)}`);
-  process.exitCode = 1;
-}
-
-function quote(argument) {
-  return `'${argument.replaceAll("'", String.raw`'\''`)}'`;
-}
-
-function listFiles(directory) {
-  return fs
-    .readdirSync(directory, { recursive: true, withFileTypes: true })
-    .filter((entry) => !entry.isDirectory())
-    .map((entry) => path.relative(directory, path.join(entry.parentPath, entry.name)));
-}
+To read the differences:
+  git diff --no-index --diff-filter=M <reference> <output>`);
