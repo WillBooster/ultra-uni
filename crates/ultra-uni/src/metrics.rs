@@ -25,6 +25,8 @@ pub enum Origin {
     },
     /// A conditional directive, by the index of its header.
     Directive(usize),
+    /// An `#include` or `#define`, by where it starts.
+    DirectiveLine(usize),
     /// The code that runs outside every declaration.
     TopLevel,
 }

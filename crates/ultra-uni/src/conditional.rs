@@ -103,7 +103,7 @@ pub fn complexity(
         }
     }
     let dead = dead_arms(directives, &searched, &selections);
-    record_directive_lines(&mut merged, source, written, &dead, profile);
+    record_directive_lines(&mut merged, source, directives, written, &dead, profile);
     Ok(merged.complexity(source))
 }
 
@@ -112,30 +112,34 @@ pub fn complexity(
 fn record_directive_lines(
     merged: &mut Merged,
     source: &str,
+    directives: &Directives,
     written: Node,
     dead: &[Range<usize>],
     profile: &Profile,
 ) {
-    let mut hidden = Vec::new();
+    let definitions: Vec<_> = directives.definitions().collect();
+    let mut starts = Vec::new();
     walk(written, |node, _| {
         let start = node.start_byte();
-        let next = dead.partition_point(|arm| arm.end <= start);
-        if dead.get(next).is_some_and(|arm| arm.start <= start) {
-            return node.end_byte() > dead[next].end;
+        if let Some(arm) = arm_around(dead, start) {
+            return node.end_byte() > arm.end;
         }
-        if ncss::is_directive_statement(node, source, profile) {
-            hidden.push((start, node.kind_id()));
+        // C#'s grammar keeps an arm that it takes for inactive as text.
+        if node.kind() == "preproc_inactive" {
+            let first = definitions.partition_point(|&definition| definition < start);
+            starts.extend(
+                (definitions[first..].iter().copied())
+                    .take_while(|&definition| definition < node.end_byte())
+                    .filter(|&definition| arm_around(dead, definition).is_none()),
+            );
+        } else if ncss::is_directive_statement(node, source, profile) {
+            starts.push(start);
         }
         true
     });
-    let starts: Vec<_> = hidden.iter().map(|&(start, _)| start).collect();
-    for ((start, kind), function) in hidden.into_iter().zip(merged.functions_at(&starts)) {
+    for (&start, function) in starts.iter().zip(merged.functions_at(&starts)) {
         merged.record(Increment {
-            origin: Origin::Node {
-                start,
-                kind,
-                ordinal: 0,
-            },
+            origin: Origin::DirectiveLine(start),
             place: Nesting {
                 function,
                 ..Nesting::default()
@@ -146,6 +150,11 @@ fn record_directive_lines(
             },
         });
     }
+}
+
+fn arm_around(arms: &[Range<usize>], offset: usize) -> Option<&Range<usize>> {
+    arms.get(arms.partition_point(|arm| arm.end <= offset))
+        .filter(|arm| arm.start <= offset)
 }
 
 /// The code of the arms that no configuration activates, in document order and disjoint. Whether

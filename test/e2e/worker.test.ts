@@ -1069,6 +1069,18 @@ test.each([
     source: 'declare global {\n  const x: number;\n}\n',
     ncss: 2,
   },
+  {
+    construct: 'a TypeScript type alias and its members',
+    language: 'typescript',
+    source: 'type A = {\n  x: number;\n  f(): void;\n};\nlet a: { y: number };\n',
+    ncss: 4,
+  },
+  {
+    construct: 'the C# symbol definition of each arm and a class',
+    language: 'csharp',
+    source: '#if A\n#define B\n#else\n#define C\n#endif\nclass D {}\n',
+    ncss: 3,
+  },
   { construct: 'a Haskell fixity', language: 'haskell', source: 'infixr 5 +++\n', ncss: 1 },
   { construct: 'a C# symbol definition', language: 'csharp', source: '#define A\n#undef B\n', ncss: 1 },
   { construct: 'a C++ module and its import', language: 'cpp', source: 'module m;\nimport std;\n', ncss: 2 },

@@ -184,6 +184,15 @@ fn is_statement_by_context(current: &Step, cursor: &TreeCursor, path: &[Step]) -
             | "call_signature",
         )
         | ("class_body", "method_signature" | "index_signature") => true,
+        // `type A = { x: number }` declares what an interface does.
+        (
+            "object_type",
+            "property_signature"
+            | "method_signature"
+            | "index_signature"
+            | "construct_signature"
+            | "call_signature",
+        ) => ancestor(2) == "type_alias_declaration",
         ("match_arm", kind) => kind != "block" && cursor.field_name() == Some("value"),
         // Ruby's `def f(x) = x`.
         ("method" | "singleton_method", kind) => {
