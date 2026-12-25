@@ -58,7 +58,8 @@ pub fn supported_languages() -> Vec<String> {
     LANGUAGE_IDS.iter().map(|&id| id.to_owned()).collect()
 }
 
-/// The language of the file at `path`, judged by its name alone.
+/// The language of the file at `path`, judged by the path alone. Include its directories, because
+/// some of them decide too.
 #[wasm_bindgen(js_name = detectLanguage, unchecked_return_type = "Language | undefined")]
 pub fn detect_language(path: &str) -> Option<String> {
     detect::detect(path).map(str::to_owned)
