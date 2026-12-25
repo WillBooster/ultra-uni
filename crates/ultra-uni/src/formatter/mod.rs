@@ -64,17 +64,16 @@
 //! `format` in `lib.rs` uses a registered formatter for a file without conditional directives.
 //! A file with them still goes through `format_configurations`: it formats a covering set of
 //! configurations, and `whitespace::agree` keeps each whitespace change that every configuration
-//! showing that whitespace makes. To use a registered formatter there, `format_code` has to call
-//! it with the tree of one configuration, the `hidden` ranges, and the original source. The tree
-//! comes from a view that masks hidden text with spaces, so a [`SyntaxTree`] with that view as its
-//! source would print the spaces. The output has to be
-//! checked against the same configuration of the output, which the `reparse` callback of
-//! `format_configurations` parses: `with_syntax` parses the text of every arm at once. The formatter
-//! has to meet two conditions:
+//! showing that whitespace makes. No registered formatter takes part in that yet. One that does,
+//! called from `format_code`, has to meet these conditions:
 //!
-//! - It prints hidden text (directive lines and inactive arms) exactly, starting at the original
-//!   column. Add the hidden ranges to the [`SyntaxTree`] as extra nodes, and `is_comment` makes
-//!   them comments on lines of their own, so attachment and the exactly-once check cover them.
+//! - It prints from the original source. Each tree comes from a view that masks hidden text
+//!   (directive lines and inactive arms) with spaces.
+//! - It prints each hidden range byte for byte, with its line endings and starting column, and
+//!   once. [`Docs::source`] prints text that way. An attached comment does not, because it is
+//!   trimmed and indented, and the comment check would not notice.
+//! - It checks the output against the same configuration of the output, which the `reparse`
+//!   callback of `format_configurations` parses. [`format`] parses the text of all arms at once.
 //! - It changes only whitespace, because `agree` ignores a configuration that changes more. Make
 //!   other changes, such as adding braces, only in files without conditional directives.
 
