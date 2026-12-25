@@ -64,6 +64,12 @@ pub fn check(ctx: &mut Ctx) {
             format!("The import `{name}` is never used; remove it")
         } else if symbol.written {
             format!("`{name}` is assigned but its value is never read; remove it")
+        } else if ast.kind(decl.node) == K::Declarator
+            && ast
+                .field(decl.node, F::Value)
+                .is_some_and(|value| ast.has_effects(value))
+        {
+            format!("`{name}` is never used; remove it, but keep its value if that has an effect")
         } else {
             format!("`{name}` is never used; remove it")
         };
