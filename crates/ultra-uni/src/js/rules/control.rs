@@ -359,8 +359,11 @@ pub fn function(ctx: &mut Ctx, id: Id) {
     };
     let name = ast.field(id, F::Name).unwrap_or(id);
     if accessor(ctx, id) == Some("get") {
-        let returns_nothing = own_nodes(ast, body)
-            .any(|node| ast.kind(node) == K::Return && ast.first(node).is_none());
+        // A bare `return` beside one with a value says that there is no value.
+        let returns_value = own_nodes(ast, body)
+            .any(|node| ast.kind(node) == K::Return && ast.first(node).is_some());
+        let returns_nothing =
+            !returns_value && own_nodes(ast, body).any(|node| ast.kind(node) == K::Return);
         if returns_nothing || falls_through(ctx, body) {
             ctx.report(
                 "getter-return",

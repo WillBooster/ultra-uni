@@ -1726,6 +1726,7 @@ test.each([
   ['tsx', 'material-ui-Team.tsx', 'no-unsafe-optional-chaining'],
   ['typescript', 'mermaid-d3-sankey.ts', 'no-self-compare'],
   ['typescript', 'mermaid-pre-push.ts', 'unicorn/no-useless-spread'],
+  ['tsx', 'opencode-region.tsx', 'getter-return'],
   ['javascript', 'preact-www-app.js', 'no-unused-vars'],
   ['typescript', 'react-Environment.ts', 'getter-return'],
   ['javascript', 'react-eslint-plugin-react-hooks.js', 'no-constant-binary-expression'],
