@@ -31,7 +31,8 @@
 //! [`LanguageFormatter::format_node`] turns a node into a [`Doc`] with the builders of [`Docs`],
 //! which [`Formatter`] derefs to. Print each child with [`Formatter::node`], never by calling
 //! `format_node`: it adds the child's comments, keeps ignored code as written, and stops
-//! recursion that is too deep. It also remembers its result, so asking twice is free.
+//! recursion that is too deep. It remembers its result except for leading comments, which it builds
+//! again, so keep the returned `Doc` when you need it twice.
 //!
 //! - Recursion must go through [`Formatter::node`]. Past [`MAX_DEPTH`] the file is not
 //!   formatted, so flatten in a loop what real code nests deeply: chains of binary operators,
