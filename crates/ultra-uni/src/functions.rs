@@ -20,11 +20,13 @@ pub fn is_function(node: Node, kind: &str, parent: Option<&str>, profile: &Profi
             // action such as `main`; one inside another definition is a local variable, and one of
             // a lambda is no function besides that lambda.
             "bind" => {
-                parent == Some("declarations")
-                    && node
-                        .child_by_field_name("match")
-                        .and_then(|equation| equation.child_by_field_name("expression"))
-                        .is_none_or(|value| !profile.functions.contains(&value.kind()))
+                matches!(
+                    parent,
+                    Some("declarations" | "class_declarations" | "instance_declarations")
+                ) && node
+                    .child_by_field_name("match")
+                    .and_then(|equation| equation.child_by_field_name("expression"))
+                    .is_none_or(|value| !profile.functions.contains(&value.kind()))
             }
             _ => true,
         }

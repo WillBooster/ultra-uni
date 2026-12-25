@@ -990,6 +990,18 @@ test.each([
   expect(await complexities(language, source)).toEqual({ cyclomaticComplexity: 3, cognitiveComplexity: 1 });
 });
 
+test('counts a point-free Haskell method as a function, but not a local variable', async () => {
+  const source = 'instance Semigroup T where\n  (<>) = union\n\nf x = y\n  where\n    y = x\n';
+  const { body } = await call('measure', 'haskell', source);
+  expect(body).toMatchObject({ result: { functionCount: 2, cyclomaticComplexity: 2 } });
+});
+
+test('counts a switch expression arm whose value is a keyword as a path', async () => {
+  const source = 'class A { A F(int x) => x switch { 1 => this, 2 => this, _ => new A() }; }\n';
+  const { body } = await call('measure', 'csharp', source);
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
+});
+
 test('counts the equations of one infix Haskell definition as one function', async () => {
   const { body } = await call('measure', 'haskell', 'None <+> b = b\na <+> _ = a\nx `or` y = y\n');
   expect(body).toMatchObject({ result: { functionCount: 2, cyclomaticComplexity: 3 } });
@@ -1223,7 +1235,12 @@ test.each([
     language: 'python',
     source: 'def f(x):\n    match x:\n        case 1:\n            pass\n        case _:\n            pass\n',
   },
+  {
+    language: 'python',
+    source: 'def f(x):\n    match x:\n        case 1:\n            pass\n        case _ as rest:\n            pass\n',
+  },
   { language: 'haskell', source: 'f x = case x of\n  1 -> 1\n  _ -> 0\n' },
+  { language: 'haskell', source: 'f x = case x of\n  1 -> 1\n  !y -> y\n' },
 ])('does not count a wildcard case as a path in $language', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
   expect(body).toMatchObject({ result: { functions: [{ cyclomaticComplexity: 2 }] } });

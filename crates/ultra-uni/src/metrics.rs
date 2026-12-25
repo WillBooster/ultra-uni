@@ -112,6 +112,8 @@ impl Nesting {
 pub struct Step<'t> {
     pub node: Node<'t>,
     pub kind: &'t str,
+    /// The kind of the nearest node, from this one outward, that does not only group statements.
+    pub holder: &'t str,
     /// The syntactic nesting the node gives its children.
     inner: Nesting,
     /// Whether the node is the `if` of an `else if`.
@@ -177,9 +179,13 @@ pub fn scan(
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
         let node = cursor.node();
+        let kind = node.kind();
+        let holder =
+            (path.last().filter(|_| ncss::is_transparent(kind))).map_or(kind, |p| p.holder);
         let mut current = Step {
             node,
-            kind: node.kind(),
+            kind,
+            holder,
             inner: Nesting::default(),
             continues_chain: false,
             previous: None,

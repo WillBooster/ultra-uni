@@ -37,7 +37,8 @@ fn is_label_only(case: Node, profile: &Profile) -> bool {
     while more {
         let node = cursor.node();
         let kind = node.kind();
-        let is_label = !node.is_named()
+        // The arm of a switch expression has a value, which can be a keyword such as `this`.
+        let is_label = (!node.is_named() && kind != "=>")
             || node.is_extra()
             || matches!(cursor.field_name(), Some("value" | "end_value"))
             || kind.ends_with("pattern")
@@ -97,7 +98,7 @@ fn matches_anything(case: Node, source: &str, profile: &Profile) -> bool {
     match tokens[..] {
         // A name in a Haskell guard is a condition, not a pattern.
         [(_, text)] if case.kind() == "guards" => matches!(text, "otherwise" | "True"),
-        [(_, "_")] | [_, (_, "@"), (_, "_")] => true,
+        [(_, "_")] | [_, (_, "@"), (_, "_")] | [(_, "_"), (_, "as"), _] => true,
         // Rust writes constants in upper case, which its compiler warns about otherwise.
         [(_, text)] if case.kind() == "match_arm" && text.starts_with(char::is_uppercase) => false,
         [(kind, _)] => Some(kind) == profile.binding,
@@ -108,8 +109,8 @@ fn matches_anything(case: Node, source: &str, profile: &Profile) -> bool {
 }
 
 /// The first tokens of `pattern`, up to one more than a catch-all has. It leaves out grouping
-/// parentheses and the `&`, `ref`, and `mut` of Rust, which say how a value is borrowed and not
-/// which values match.
+/// parentheses, the `&`, `ref`, and `mut` of Rust, and the `!` and `~` of Haskell, which say how a
+/// value is bound and not which values match.
 fn first_tokens(pattern: Node) -> Vec<Node> {
     let mut tokens = Vec::new();
     walk(pattern, |node, _| {
@@ -117,9 +118,9 @@ fn first_tokens(pattern: Node) -> Vec<Node> {
             return false;
         }
         // The parenthesis of a class pattern such as Python's `A()` follows a name.
-        let is_grouping = node.kind() == "(" && tokens.is_empty();
+        let is_prefix = matches!(node.kind(), "(" | "!" | "~") && tokens.is_empty();
         if node.child_count() == 0
-            && !is_grouping
+            && !is_prefix
             && !matches!(node.kind(), ")" | "&" | "&&" | "ref" | "mutable_specifier")
         {
             tokens.push(node);

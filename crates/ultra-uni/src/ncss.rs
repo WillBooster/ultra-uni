@@ -99,13 +99,8 @@ fn is_statement_by_position(
     {
         return false;
     }
-    let holder = path.iter().rev().find(|step| {
-        !matches!(
-            step.kind,
-            "parenthesized_statements" | "attributed_declaration"
-        )
-    });
-    holder.is_some_and(|holder| profile.statement_lists.contains(&holder.kind))
+    path.last()
+        .is_some_and(|parent| profile.statement_lists.contains(&parent.holder))
         // A body without braces is the one statement that braces would hold.
         || path
             .last()
@@ -114,6 +109,11 @@ fn is_statement_by_position(
                 cursor.field_name(),
                 Some("consequence" | "alternative" | "body")
             )
+}
+
+/// Whether a node of `kind` holds statements in the place of the list around it.
+pub fn is_transparent(kind: &str) -> bool {
+    matches!(kind, "parenthesized_statements" | "attributed_declaration")
 }
 
 // code-gauge-allow functionNcss -- one arm per place where a grammar gives a statement no kind of its own.
