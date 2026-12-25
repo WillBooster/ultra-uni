@@ -91,8 +91,8 @@ ${identical} files identical (${percent(identical, files.length)})
 ${lineCount - differentLineCount} of ${lineCount} lines identical (${percent(lineCount - differentLineCount, lineCount)})
 
 To read the differences and then delete them:
-  git diff --no-index ${theirsDir} ${oursDir}
-  rm -r ${workDir}`);
+  git diff --no-index ${quote(theirsDir)} ${quote(oursDir)}
+  rm -r ${quote(workDir)}`);
 isReported = true;
 
 // Formatters fail when any file has a syntax error and still format the others.
@@ -101,6 +101,10 @@ if (yardstick.status !== 0) {
 The other formatter ended with ${yardstick.signal ?? `status ${yardstick.status}`}:
 ${yardstick.stderr.trim().slice(-MAX_DIAGNOSTIC_LENGTH)}`);
   process.exitCode = 1;
+}
+
+function quote(argument) {
+  return `'${argument.replaceAll("'", String.raw`'\''`)}'`;
 }
 
 function listFiles(directory) {
