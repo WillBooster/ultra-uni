@@ -2,6 +2,7 @@
 //
 //   work=$(mktemp -d)
 //   cp -R <directory>/. "$work/source"
+//   chmod -R u+w "$work"
 //   cp -R "$work/source" "$work/reference"
 //   (cd "$work/reference" && /path/to/oxfmt .)
 //   node scripts/compareFormat.mjs "$work"
@@ -57,6 +58,7 @@ for (const file of files) {
 }
 
 const percent = (part, whole) => `${((100 * part) / Math.max(whole, 1)).toFixed(1)}%`;
+const quote = (text) => `'${text.replaceAll("'", String.raw`'\''`)}'`;
 const identical = files.length - differences.length;
 process.stdout.write(problems);
 differences.sort((a, b) => b.changed - a.changed);
@@ -70,4 +72,4 @@ ${lineCount - differentLineCount} of ${lineCount} lines identical (${percent(lin
 ${untouchedCount} of the different files are the same in source and reference, so the other formatter may have skipped them
 
 To read the differences:
-  git diff --no-index --diff-filter=M ${reference} ${output}`);
+  git diff --no-index --diff-filter=M ${quote(reference)} ${quote(output)}`);
