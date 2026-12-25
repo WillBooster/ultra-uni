@@ -2,11 +2,9 @@ use super::super::Ctx;
 use super::super::ast::{F, Id, K};
 
 pub fn check(ctx: &mut Ctx, id: Id) {
-    if ctx.ast.kind(id) == K::Spread {
-        fallback(ctx, id);
-        literal(ctx, id);
-        copy(ctx, id);
-    }
+    fallback(ctx, id);
+    literal(ctx, id);
+    copy(ctx, id);
 }
 
 /// Reports `{ ...(a || {}) }`, because spreading `undefined` into an object adds nothing.

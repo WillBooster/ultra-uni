@@ -149,7 +149,7 @@ pub fn run(ctx: &mut Ctx) {
                 control::branch(ctx, id);
             }
             K::Switch => control::switch(ctx, id),
-            K::Declarator | K::ForIn | K::Spread => {
+            K::Spread => {
                 expressions::optional_chain(ctx, id);
                 spread::check(ctx, id);
             }
@@ -178,19 +178,18 @@ pub fn run(ctx: &mut Ctx) {
             }
             K::ClassBody => classes::body(ctx, id),
             K::StaticBlock => classes::static_block(ctx, id),
-            K::ClassHeritage => expressions::optional_chain(ctx, id),
+            K::Declarator | K::ForIn | K::ClassHeritage => {
+                expressions::optional_chain(ctx, id);
+            }
             K::Await => calls::await_expression(ctx, id),
             K::Str | K::Template => literals::string(ctx, id),
             K::Number => literals::number(ctx, id),
             K::Regex => patterns::literal(ctx, id),
-            K::NonNull
-            | K::Enum
-            | K::Interface
-            | K::ExportStatement
-            | K::TypeId
-            | K::AsExpr
-            | K::TypeAssertion
-            | K::Module => typescript::check(ctx, id),
+            K::NonNull => typescript::non_null(ctx, id),
+            K::Interface => typescript::interface(ctx, id),
+            K::TypeId => typescript::wrapper_type(ctx, id),
+            K::AsExpr | K::TypeAssertion => typescript::literal_assertion(ctx, id),
+            K::Module => typescript::namespace_keyword(ctx, id),
             _ => {}
         }
     }

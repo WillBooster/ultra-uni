@@ -3,18 +3,7 @@ use super::super::ast::{Ast, F, Id, K};
 use super::expressions::is_optional;
 use super::literals::string_value;
 
-pub fn check(ctx: &mut Ctx, id: Id) {
-    match ctx.ast.kind(id) {
-        K::NonNull => non_null(ctx, id),
-        K::Interface => interface(ctx, id),
-        K::TypeId => wrapper_type(ctx, id),
-        K::AsExpr | K::TypeAssertion => literal_assertion(ctx, id),
-        K::Module => namespace_keyword(ctx, id),
-        _ => {}
-    }
-}
-
-fn non_null(ctx: &mut Ctx, id: Id) {
+pub fn non_null(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let Some(value) = ast.first(id) else {
         return;
@@ -69,7 +58,7 @@ fn continues_chain(ast: &Ast, id: Id, value: Id) -> bool {
         && matches!(ast.field_of(id), F::Object | F::Function)
 }
 
-fn interface(ctx: &mut Ctx, id: Id) {
+pub fn interface(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let Some(body) = ast.field(id, F::Body) else {
         return;
@@ -90,7 +79,7 @@ fn interface(ctx: &mut Ctx, id: Id) {
 }
 
 // code-gauge-allow functionNcss -- the table of wrappers and its one exception belong together
-fn wrapper_type(ctx: &mut Ctx, id: Id) {
+pub fn wrapper_type(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let name = ast.text(id);
     let primitive = match name {
@@ -129,7 +118,7 @@ fn wrapper_type(ctx: &mut Ctx, id: Id) {
     ctx.report_fix("typescript/no-wrapper-object-types", id, message, fix);
 }
 
-fn literal_assertion(ctx: &mut Ctx, id: Id) {
+pub fn literal_assertion(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let mut parts = ast.children(id);
     let (Some(first), Some(second)) = (parts.next(), parts.next()) else {
@@ -164,7 +153,7 @@ fn literal_assertion(ctx: &mut Ctx, id: Id) {
     }
 }
 
-fn namespace_keyword(ctx: &mut Ctx, id: Id) {
+pub fn namespace_keyword(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let named = ast
         .field(id, F::Name)
