@@ -103,10 +103,9 @@ pub fn literal(ctx: &mut Ctx, id: Id) {
                     .chars()
                     .next()
                     .unwrap_or_default();
-                // Escaped punctuation with a meaning somewhere in a pattern is a common precaution.
-                let harmless = c.is_ascii_digit()
-                    || "\\/^$.*+?()[]{}|-bcfnrtuvxk&!,:=<>\"'`".contains(c)
-                    || c == 'B' && !in_class;
+                // Escaping punctuation is a common precaution, but a letter often had to mean something.
+                let harmless =
+                    !c.is_ascii_alphabetic() || "bcfnrtuvxk".contains(c) || c == 'B' && !in_class;
                 if !harmless {
                     useless_escape(ctx, located(&token.range), c, "regular expression");
                 }

@@ -18,6 +18,12 @@ pub fn check(ctx: &mut Ctx) {
         .filter_map(|symbol| symbol.name.strip_prefix('_'))
         .collect();
     let factories = jsx_factories(ctx);
+    // Other files see the top-level types of a script.
+    let is_script = ctx.typescript
+        && !ast
+            .children(0)
+            .any(|child| ast.is(child, &[K::ImportStatement, K::ExportStatement]));
+    let types = flag::INTERFACE | flag::TYPE_ALIAS | flag::ENUM | flag::NAMESPACE;
     let used: Vec<bool> = scopes
         .symbols
         .iter()
@@ -47,6 +53,7 @@ pub fn check(ctx: &mut Ctx) {
             || symbol.name.starts_with('_')
             || symbol.flags & (flag::SELF_NAME | flag::ENUM_MEMBER) != 0
             || symbol.scope == 0 && factories.contains(symbol.name)
+            || is_script && symbol.scope == 0 && symbol.flags & types != 0
             || is_exempt(ctx, symbol, &last_used)
             || symbol.decls.iter().any(|decl| is_exported(ast, decl.node))
             || ast.nodes[decl.node].ambient
@@ -139,7 +146,11 @@ fn is_use(ctx: &Ctx, id: SymbolId, symbol: &Symbol, reference: &Ref) -> bool {
         Access::ReadWrite => ast
             .ancestors(at)
             .find(|&outer| ast.is(outer, &[K::AugAssign, K::Update]))
-            .is_none_or(|update| !is_value_unused(ast, update)),
+            .is_none_or(|update| {
+                // The value decides whether `done ||= start()` runs the right side.
+                matches!(ast.operator(update), "&&=" | "||=" | "??=")
+                    || !is_value_unused(ast, update)
+            }),
         Access::Read => !is_read_for_itself(ctx, id, at),
         _ => true,
     }

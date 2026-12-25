@@ -51,6 +51,10 @@ pub fn condition(ctx: &mut Ctx, id: Id) {
 /// The left operand of `&&`, `||`, or `??` that decides the result alone, and how.
 fn constant_operand(ctx: &Ctx, id: Id) -> Option<(Id, &'static str)> {
     let left = ctx.ast.field(id, F::Left)?;
+    // `(x = new X()) && use(x)` only puts the assignment first.
+    if ctx.ast.kind(ctx.ast.peel_types(left)) == K::Assign {
+        return None;
+    }
     let state = match ctx.ast.operator(id) {
         "&&" | "||" => match ctx.truthiness(left)? {
             true => "always truthy",

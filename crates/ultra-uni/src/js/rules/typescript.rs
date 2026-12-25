@@ -49,7 +49,8 @@ fn non_null(ctx: &mut Ctx, id: Id) {
             "The `!` has no effect before another `!` or `?.`; remove it",
             fix,
         );
-    } else if ast.is(ast.peel(value), &[K::Member, K::Subscript, K::Call])
+    } else if !continues_chain(ast, id, value)
+        && ast.is(ast.peel(value), &[K::Member, K::Subscript, K::Call])
         && is_optional(ast, ast.peel(value))
     {
         let fix = ctx.replace(false, mark, "");
@@ -60,6 +61,16 @@ fn non_null(ctx: &mut Ctx, id: Id) {
             fix,
         );
     }
+}
+
+/// Whether the optional chain goes on after the `!`, as in `a?.b!.c`, which then stops with it.
+fn continues_chain(ast: &Ast, id: Id, value: Id) -> bool {
+    ast.kind(value) != K::Paren
+        && ast.is(
+            ast.parent(id).unwrap_or(id),
+            &[K::Member, K::Subscript, K::Call],
+        )
+        && matches!(ast.field_of(id), F::Object | F::Function)
 }
 
 fn enum_values(ctx: &mut Ctx, id: Id) {
@@ -169,9 +180,9 @@ fn wrapper_type(ctx: &mut Ctx, id: Id) {
         "BigInt" => "bigint",
         "Boolean" => "boolean",
         "Number" => "number",
-        "Object" => "object",
         "String" => "string",
         "Symbol" => "symbol",
+        "Object" => "",
         _ => return,
     };
     // A class can implement and an interface can extend only the object type.
@@ -181,6 +192,14 @@ fn wrapper_type(ctx: &mut Ctx, id: Id) {
         _ => false,
     };
     if is_supertype || !ctx.scopes.is_unresolved(id) {
+        return;
+    }
+    if name == "Object" {
+        ctx.report(
+            "typescript/no-wrapper-object-types",
+            id,
+            "`Object` also accepts primitive values such as strings; use `object` to exclude them, or `unknown` for any value",
+        );
         return;
     }
     let fix = ctx.replace(true, ast.range(id), primitive);

@@ -1699,6 +1699,14 @@ test.each([
   ['javascript', 'export let set = (o, p) => { set = Object.setPrototypeOf || fallback; return set(o, p); };'],
   ['javascript', 'const probe = /a/; probe[Symbol.match] = false; f("a".replaceAll(probe, ""));'],
   ['javascript', 'for (const key in style) style[key];'],
+  ['javascript', 'export const send = (request, body) => fetch(request, { body });'],
+  ['javascript', 'if (next()) f(1); else if (next()) f(2);'],
+  ['javascript', 'let done; export const init = () => { done ||= start(); };'],
+  ['javascript', 'export const isFinite = (x) => x * 0 === 0 && x >= x;'],
+  ['javascript', String.raw`let pattern; f((pattern = new RegExp(text)) && pattern.test("a"), /\%\@/);`],
+  ['typescript', 'export const f = (kind: "a") => { kind satisfies never; return kind?.b![0]; };'],
+  ['typescript', 'interface ImportMeta { readonly env: ImportMetaEnv } interface ImportMetaEnv { a: string }'],
+  ['tsx', 'export const List = () => { let list!: HTMLElement; f(() => list); return <ul ref={list} />; };'],
 ])('accepts deliberate %s: %s', async (language, source) => {
   expect(await call('lint', language, source)).toEqual({ status: 200, body: { result: [] } });
 });

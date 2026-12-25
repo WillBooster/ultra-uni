@@ -62,8 +62,8 @@ fn comparison(ctx: &mut Ctx, id: Id, operator: &str, left: Id, right: Id) {
             "An empty literal is a new object that equals no other object; check the length or the number of keys",
         );
     }
-    // `x !== x` is the traditional test for NaN.
-    let same = !equality(operator)
+    // `x !== x` and `x >= x` are traditional tests for NaN.
+    let same = matches!(operator, "<" | ">")
         && ast.same(left, right)
         && !ast.has_effects(left)
         && ast
@@ -73,7 +73,7 @@ fn comparison(ctx: &mut Ctx, id: Id, operator: &str, left: Id, right: Id) {
         ctx.report(
             "no-self-compare",
             id,
-            "Both sides are the same, so the result is fixed; correct one side",
+            "Both sides are the same, so the result is always false; correct one side",
         );
     }
 }
@@ -212,6 +212,15 @@ fn erasing(ctx: &mut Ctx, id: Id, operator: &str, left: Id, right: Id) {
         return;
     };
     debug_assert!(zero(left));
+    let outer = ast.unpeel(id);
+    // `x * 0 === 0` tests for a finite number.
+    if operator == "*"
+        && ast
+            .parent(outer)
+            .is_some_and(|parent| ast.kind(parent) == K::Binary && equality(ast.operator(parent)))
+    {
+        return;
+    }
     if ast.kind(ast.peel(right)) == K::Number {
         return;
     }

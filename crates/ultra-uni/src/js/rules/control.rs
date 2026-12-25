@@ -40,7 +40,15 @@ fn duplicate_condition(ctx: &mut Ctx, id: Id) {
             ast.subtree(part).any(|part| {
                 ast.is(
                     part,
-                    &[K::Assign, K::AugAssign, K::Update, K::Await, K::Yield],
+                    &[
+                        K::Assign,
+                        K::AugAssign,
+                        K::Update,
+                        K::Await,
+                        K::Yield,
+                        K::Call,
+                        K::New,
+                    ],
                 )
             })
         });

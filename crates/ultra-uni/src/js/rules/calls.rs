@@ -164,7 +164,17 @@ fn fetch_options(ctx: &mut Ctx, args: &[Id]) {
         return;
     };
     let mut body = None;
-    let mut method = Some("GET".to_owned());
+    // A `Request` as the first argument brings its own method.
+    let is_url = args.first().is_some_and(|&url| {
+        let url = ast.peel_types(url);
+        let url = ctx.scopes.constant_value(ast, url).unwrap_or(url);
+        ast.is(url, &[K::Str, K::Template])
+            || ast.kind(url) == K::New
+                && ast
+                    .callee(url)
+                    .is_some_and(|callee| ctx.global(callee, "URL"))
+    });
+    let mut method = is_url.then(|| "GET".to_owned());
     for property in ast.children(options) {
         let key = match ast.kind(property) {
             K::Pair => ast.field(property, F::Key),

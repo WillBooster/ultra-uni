@@ -41,7 +41,7 @@ pub fn statement(ctx: &mut Ctx, id: Id) {
                                 .is_some_and(|value| ast.kind(value) == K::Str)
                     })
         });
-    if directive || is_assertion(ast, value) {
+    if directive || is_assertion(ast, value) || is_type_check(ast, value) {
         return;
     }
     let mut pending = vec![value];
@@ -85,6 +85,18 @@ pub fn statement(ctx: &mut Ctx, id: Id) {
             id,
             "This expression has no effect; use its value, call it, or remove it",
         );
+    }
+}
+
+/// Whether the statement only makes the compiler check a type, as in `kind satisfies never`.
+fn is_type_check(ast: &Ast, value: Id) -> bool {
+    let value = ast.peel(value);
+    match ast.kind(value) {
+        K::Satisfies => true,
+        K::AsExpr | K::TypeAssertion => ast
+            .children(value)
+            .any(|part| matches!(ast.text(part), "never" | "<never>")),
+        _ => false,
     }
 }
 

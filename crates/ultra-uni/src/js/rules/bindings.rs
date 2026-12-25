@@ -175,13 +175,18 @@ fn unassigned(ctx: &mut Ctx, symbol: &Symbol) {
     let declared_only = symbol.flags & (flag::LET | flag::VAR) != 0
         && ast.kind(decl.node) == K::Declarator
         && ast.field(decl.node, F::Value).is_none();
-    if !declared_only || ast.nodes[decl.node].ambient || is_exported(ast, decl.node) {
+    // `let x!: T` states that something else assigns the variable.
+    let is_definite = ast.token(decl.node, "!").is_some();
+    if !declared_only || is_definite || ast.nodes[decl.node].ambient || is_exported(ast, decl.node)
+    {
         return;
     }
     let mut read = false;
     for reference in ctx.scopes.refs_of(symbol) {
         match reference.access {
             Access::Write | Access::ReadWrite | Access::Any => return,
+            // Solid assigns the element to the variable in `ref={x}`.
+            Access::Read if is_jsx_ref(ast, reference.id) => return,
             Access::Read => read = true,
             Access::Type => {}
         }
@@ -202,6 +207,16 @@ fn unassigned(ctx: &mut Ctx, symbol: &Symbol) {
             format!("`{name}` is always `undefined` because nothing assigns to it; assign a value or remove it"),
         );
     }
+}
+
+fn is_jsx_ref(ast: &Ast, id: Id) -> bool {
+    ast.parent_kind(id) == K::JsxExpression
+        && ast.ancestors(id).nth(1).is_some_and(|attribute| {
+            ast.kind(attribute) == K::JsxAttribute
+                && ast
+                    .first(attribute)
+                    .is_some_and(|name| ast.text(name) == "ref")
+        })
 }
 
 fn restricted(ctx: &mut Ctx, symbol: &Symbol) {
