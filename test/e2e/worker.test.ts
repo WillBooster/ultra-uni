@@ -1777,6 +1777,19 @@ test.each([
   { language: 'c', source: 'void f(int x){switch(x){case 1:break;case 1:break;}}', rule: 'duplicate-case', token: '1' },
   { language: 'java', source: 'class C { void f(boolean ok){if(ok); run();} }', rule: 'empty-conditional', token: ';' },
   {
+    language: 'javascript',
+    source: 'switch (x) { case 1: break; case 2: work(); break; cleanup(); default: notify(); }',
+    rule: 'no-unreachable',
+    token: 'cleanup();',
+  },
+  {
+    language: 'typescript',
+    source:
+      'export function read() { return parse("7"); function parse(s: string): number; function parse(s: string) { return +s; } work(); }',
+    rule: 'no-unreachable',
+    token: 'work();',
+  },
+  {
     language: 'python',
     source: 'def read():\n    return\n    result: str\n    work()\n',
     rule: 'unreachable-code',
