@@ -17,7 +17,7 @@ use tree_sitter::Node;
 pub use fix::apply;
 pub use rules::RULES;
 
-use ast::{Ast, Id, K};
+use ast::{Ast, F, Id, K};
 use flow::Flow;
 use scope::Scopes;
 
@@ -54,6 +54,9 @@ pub fn check(
         flow: &flow,
         typescript: language != "javascript",
         is_script: is_script(&ast, &scopes),
+        may_be_declarations: ast
+            .children(0)
+            .all(|statement| declares_only(&ast, statement)),
         quote: ast.quote(),
         findings: Vec::new(),
         fix_bytes: 0,
@@ -81,6 +84,37 @@ fn is_script(ast: &Ast, scopes: &Scopes) -> bool {
     !is_module && !is_common_js()
 }
 
+fn declares_only(ast: &Ast, statement: Id) -> bool {
+    let kind = ast.kind(statement);
+    match kind {
+        K::ExportStatement => match ast.field(statement, F::Declaration) {
+            Some(declaration) => declares_only(ast, declaration),
+            None => ast
+                .field(statement, F::Value)
+                .is_none_or(|value| ast.kind(value) == K::Ident || declares_only(ast, value)),
+        },
+        K::Class | K::ClassDecl | K::AbstractClassDecl => {
+            ast.field(statement, F::Body).is_some_and(|body| {
+                ast.children(body).all(|member| {
+                    let implemented = [F::Body, F::Value]
+                        .iter()
+                        .any(|&field| ast.field(member, field).is_some());
+                    !implemented && ast.kind(member) != K::StaticBlock
+                })
+            })
+        }
+        _ => matches!(
+            kind,
+            K::Ambient
+                | K::Empty
+                | K::FunctionSig
+                | K::ImportStatement
+                | K::Interface
+                | K::TypeAlias
+        ),
+    }
+}
+
 /// Whether an `eslint-disable` or `oxlint-disable` comment covers a finding of a rule at a byte.
 pub fn suppressions(source: &str, root: Node) -> impl Fn(&str, usize) -> bool {
     let regions = directives::regions(source, root);
@@ -94,6 +128,8 @@ struct Ctx<'a, 'b> {
     typescript: bool,
     /// Whether other files may use the top-level names, because the file is no module or program.
     is_script: bool,
+    /// Whether the file has nothing that a TypeScript declaration file cannot hold.
+    may_be_declarations: bool,
     /// The quotation mark of the strings in the file.
     quote: char,
     findings: Vec<Finding>,

@@ -1660,6 +1660,10 @@ eval(3); debugger;
 eval(4);
 /* eslint-disable */
 eval(5); debugger;
+/* eslint-enable no-eval */
+eval(6); debugger;
+/* eslint-disable */
+eval(7);
 `;
   const { body } = await call('lint', 'javascript', source);
   expect(body).toMatchObject({
@@ -1667,6 +1671,7 @@ eval(5); debugger;
       { rule: 'no-eval', start: { line: 3 } },
       { rule: 'no-debugger', start: { line: 5 } },
       { rule: 'no-eval', start: { line: 7 } },
+      { rule: 'no-eval', start: { line: 11 } },
     ],
   });
 });
@@ -1705,6 +1710,11 @@ test.each([
   ],
   ['javascript', 'var state; const colors = {}; function paint() { state.draw(); }'],
   ['typescript', 'import type { A } from "a"; interface B { a: A } export type C = B; export {};'],
+  [
+    'typescript',
+    'interface A { a: 1 } export default class B { #private; constructor(a: A); } export function f(): A; export {};',
+  ],
+  ['typescript', 'export declare enum Target { ESNext = "esnext", Latest = "esnext" }'],
   ['typescript', 'let count!: number; export const total = () => { count; return count; };'],
   ['typescript', 'export interface Calls { f(...arguments): void } if ("_DEV_") g("_DEV_" === true);'],
   ['javascript', 'export const count = (rows) => f(...(rows || [])?.filter(Boolean));'],
@@ -1737,8 +1747,11 @@ test.each([
   ['tsx', 'material-ui-Team.tsx', 'no-unsafe-optional-chaining'],
   ['typescript', 'mermaid-d3-sankey.ts', 'no-self-compare'],
   ['typescript', 'monaco-editor-types.d.ts', 'typescript/no-useless-empty-export'],
+  ['typescript', 'monaco-editor-typescriptServices.d.ts', 'typescript/no-duplicate-enum-values'],
   ['javascript', 'preact-www-app.js', 'no-unused-vars'],
   ['typescript', 'react-Environment.ts', 'getter-return'],
+  ['typescript', 'rmp-vast-index.d.ts', 'no-unused-private-class-members'],
+  ['typescript', 'rmp-vast-index.d.ts', 'typescript/no-useless-empty-export'],
   ['typescript', 'solid-head.ts', 'no-constant-binary-expression'],
   ['typescript', 'storybook-jsdoc.ts', 'no-misleading-character-class'],
   ['typescript', 'svelte-index.d.ts', 'no-unused-private-class-members'],

@@ -76,7 +76,8 @@ fn continues_chain(ast: &Ast, id: Id, value: Id) -> bool {
 fn enum_values(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let mut seen: HashMap<String, Id> = HashMap::new();
-    let Some(body) = ast.field(id, F::Body) else {
+    // A declared enum repeats the values of an existing one.
+    let Some(body) = ast.field(id, F::Body).filter(|_| !ast.nodes[id].ambient) else {
         return;
     };
     for member in ast
@@ -146,23 +147,7 @@ fn empty_export(ctx: &mut Ctx, id: Id) {
             && !is_empty(statement)
     });
     // In a declaration file, the empty export keeps the other declarations private.
-    let runs = ast.children(0).any(|statement| {
-        let declared = match ast.kind(statement) {
-            K::ExportStatement => ast.field(statement, F::Declaration),
-            _ => Some(statement),
-        };
-        declared.is_some_and(|declared| {
-            let is_type = [
-                K::Ambient,
-                K::Empty,
-                K::ImportStatement,
-                K::Interface,
-                K::TypeAlias,
-            ];
-            !ast.is(declared, &is_type)
-        })
-    });
-    if is_module && runs {
+    if is_module && !ctx.may_be_declarations {
         let fix = ctx.delete_statement(true, id);
         ctx.report_fix(
             "typescript/no-useless-empty-export",

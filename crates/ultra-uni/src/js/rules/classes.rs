@@ -87,7 +87,7 @@ fn unused_private_members(ctx: &mut Ctx, id: Id) {
         }
     }
     // TypeScript writes `#private` into the declarations of a class with private members.
-    if private.is_empty() || ast.nodes[id].ambient {
+    if private.is_empty() || ast.nodes[id].ambient || ctx.may_be_declarations {
         return;
     }
     for at in ast.subtree(id).filter(|&at| ast.kind(at) == K::PrivateId) {

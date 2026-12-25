@@ -358,5 +358,17 @@
     "repository": "https://github.com/TanStack/table",
     "commit": "1c9b27536fba1a39c809392a47a0554dbcabbf9e",
     "path": "packages/svelte-table/src/reactivity.svelte.ts"
+  },
+  {
+    "file": "monaco-editor-typescriptServices.d.ts",
+    "repository": "https://github.com/microsoft/monaco-editor",
+    "commit": "0418f2436ebd5e7af507e42d78d060091d3d8b80",
+    "path": "src/languages/features/typescript/lib/typescriptServices.d.ts"
+  },
+  {
+    "file": "rmp-vast-index.d.ts",
+    "repository": "https://github.com/radiantmediaplayer/rmp-vast",
+    "commit": "5975ead72b64dc221b8454e47f9a00c0626273cc",
+    "path": "types/js/index.d.ts"
   }
 ]

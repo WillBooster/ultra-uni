@@ -7,13 +7,15 @@ use tree_sitter::Node;
 
 use crate::tree::walk;
 
+/// The positions in source order where each rule is turned off (`true`) or on. `None` is every rule.
+type Switches<'a> = HashMap<Option<&'a str>, Vec<(usize, bool)>>;
+
 pub struct Regions<'a> {
-    /// The disjoint byte ranges in source order in which each rule is off. `None` is every rule.
-    regions: HashMap<Option<&'a str>, Vec<Range<usize>>>,
+    switches: Switches<'a>,
+    /// The disjoint lines in source order in which each rule is off.
+    lines: HashMap<Option<&'a str>, Vec<Range<usize>>>,
 }
 
-// code-gauge-allow functionCognitiveComplexity -- each comment opens or closes regions of the same ordered list
-// code-gauge-allow functionNcss -- each comment opens or closes regions of the same ordered list
 pub fn regions<'a>(source: &'a str, root: Node) -> Regions<'a> {
     let mut comments = Vec::new();
     walk(root, |node, _| {
@@ -22,61 +24,39 @@ pub fn regions<'a>(source: &'a str, root: Node) -> Regions<'a> {
         }
         true
     });
-    let mut regions: HashMap<Option<&str>, Vec<Range<usize>>> = HashMap::new();
-    let mut open: HashMap<Option<&str>, usize> = HashMap::new();
+    let mut switches = Switches::new();
+    let mut lines: HashMap<Option<&str>, Vec<Range<usize>>> = HashMap::new();
     let mut line = 0..0;
     for comment in comments {
         let Some((name, rules)) = parse(&source[comment.clone()]) else {
             continue;
         };
         match name {
-            "disable-line" => {
-                line = line_of(source, comment.start, line);
-                for rule in rules {
-                    regions.entry(rule).or_default().push(line.clone());
-                }
-            }
+            "disable-line" => line = line_of(source, comment.start, line),
             "disable-next-line" => {
                 line = line_of(source, comment.end, line);
                 line = line_of(source, (line.end + 1).min(source.len()), line);
+            }
+            "disable" | "enable" => {
                 for rule in rules {
-                    regions.entry(rule).or_default().push(line.clone());
+                    switches
+                        .entry(rule)
+                        .or_default()
+                        .push((comment.start, name == "disable"));
                 }
+                continue;
             }
-            "disable" => {
-                for rule in rules {
-                    open.entry(rule).or_insert(comment.start);
-                }
-            }
-            "enable" => {
-                let ended = if rules.contains(&None) {
-                    open.keys().copied().collect()
-                } else {
-                    rules
-                };
-                for rule in ended {
-                    if let Some(start) = open.remove(&rule) {
-                        regions.entry(rule).or_default().push(start..comment.start);
-                    }
-                }
-            }
-            _ => {}
+            _ => continue,
+        }
+        for rule in rules {
+            lines.entry(rule).or_default().push(line.clone());
         }
     }
-    for (rule, start) in open {
-        regions.entry(rule).or_default().push(start..usize::MAX);
-    }
-    for ranges in regions.values_mut() {
+    for ranges in lines.values_mut() {
         ranges.sort_by_key(|range| range.start);
-        ranges.dedup_by(|next, kept| {
-            let joined = next.start <= kept.end;
-            if joined {
-                kept.end = kept.end.max(next.end);
-            }
-            joined
-        });
+        ranges.dedup();
     }
-    Regions { regions }
+    Regions { switches, lines }
 }
 
 /// The part of a comment after `eslint-` or `oxlint-`, and the rules it lists.
@@ -105,15 +85,26 @@ fn parse(comment: &str) -> Option<(&str, Vec<Option<&str>>)> {
 
 impl Regions<'_> {
     pub fn disables(&self, rule: &str, start: usize) -> bool {
-        [None, Some(base_name(rule))]
+        let keys = [None, Some(base_name(rule))];
+        let on_line = keys
             .iter()
-            .filter_map(|rule| self.regions.get(rule))
-            .any(|ranges| {
-                let after = ranges.partition_point(|range| range.start <= start);
+            .filter_map(|key| self.lines.get(key))
+            .any(|lines| {
+                let after = lines.partition_point(|line| line.start <= start);
                 after
                     .checked_sub(1)
-                    .is_some_and(|index| start < ranges[index].end)
+                    .is_some_and(|index| start < lines[index].end)
+            });
+        // The latest comment decides, whether it lists the rule or means every rule.
+        let latest = keys
+            .iter()
+            .filter_map(|key| self.switches.get(key))
+            .filter_map(|switches| {
+                let after = switches.partition_point(|(at, _)| *at <= start);
+                switches[..after].last()
             })
+            .max();
+        on_line || latest.is_some_and(|(_, off)| *off)
     }
 }
 
