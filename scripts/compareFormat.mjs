@@ -18,8 +18,8 @@ if (!directory || !reference || !output) {
   process.exit(1);
 }
 const realDirectory = fs.realpathSync.native(directory);
-for (const parent of [reference, output].map((created) => fs.realpathSync.native(path.dirname(created)))) {
-  if (!`${parent}${path.sep}`.startsWith(`${realDirectory}${path.sep}`)) continue;
+for (const existing of [reference, path.dirname(output)]) {
+  if (!`${fs.realpathSync.native(existing)}${path.sep}`.startsWith(`${realDirectory}${path.sep}`)) continue;
   console.error('<reference> and <output> must be outside <directory>, or their files would be compared too.');
   process.exit(1);
 }
