@@ -19,9 +19,14 @@ afterAll(async () => {
   await miniflare.dispose();
 });
 
-async function call(operation: string, language: string, source: string): Promise<{ status: number; body: unknown }> {
+async function call(
+  operation: string,
+  language: string,
+  source: string,
+  options?: object
+): Promise<{ status: number; body: unknown }> {
   const response = await miniflare.dispatchFetch('http://localhost', {
-    body: JSON.stringify({ language, operation, source }),
+    body: JSON.stringify({ language, operation, options, source }),
     method: 'POST',
   });
   return { status: response.status, body: await response.json() };
@@ -1205,12 +1210,14 @@ test('reports syntax errors and trailing whitespace outside literals', async () 
     result: [
       {
         rule: 'trailing-whitespace',
+        severity: 'warning',
         message: 'Trailing whitespace',
         start: { line: 2, column: 4 },
         end: { line: 2, column: 6 },
       },
       {
         rule: 'syntax-error',
+        severity: 'error',
         message: 'Missing identifier',
         start: { line: 3, column: 10 },
         end: { line: 3, column: 10 },
@@ -1225,6 +1232,7 @@ test('does not report CRLF line endings as trailing whitespace', async () => {
     result: [
       {
         rule: 'trailing-whitespace',
+        severity: 'warning',
         message: 'Trailing whitespace',
         start: { line: 2, column: 2 },
         end: { line: 2, column: 3 },
@@ -1239,6 +1247,7 @@ test('counts columns in UTF-16 code units', async () => {
     result: [
       {
         rule: 'trailing-whitespace',
+        severity: 'warning',
         message: 'Trailing whitespace',
         start: { line: 1, column: 4 },
         end: { line: 1, column: 5 },
@@ -1556,27 +1565,123 @@ test.each([
   }
 );
 
-test('locates overwritten keys, debugger statements and unreachable code in source order', async () => {
+test('locates JavaScript problems in source order with their severity and kind of fix', async () => {
   const source =
-    'const o = { emoji: "😀", id: 1, "id": 2, child: { id: 3 } };\nfunction f(ok) {\n  if (ok) return;\n  debugger;\n  return 1;\n  function g() {}\n  g();\n}';
+    'const o = { emoji: "😀", id: 1, "id": 2 };\nfunction f(ok) {\n  if (!!ok) return;\n  return new Set([...o]);\n  f();\n}\nif (!o in f) f();\n';
+  expect(await call('lint', 'javascript', source, { rules: { 'no-unreachable': 'error' } })).toEqual({
+    status: 200,
+    body: {
+      result: [
+        {
+          rule: 'no-dupe-keys',
+          severity: 'warning',
+          message: expect.any(String),
+          start: { line: 1, column: 33 },
+          end: { line: 1, column: 37 },
+        },
+        {
+          rule: 'no-extra-boolean-cast',
+          severity: 'warning',
+          message: expect.any(String),
+          start: { line: 3, column: 7 },
+          end: { line: 3, column: 11 },
+          fix: 'safe',
+        },
+        {
+          rule: 'unicorn/no-useless-spread',
+          severity: 'warning',
+          message: expect.any(String),
+          start: { line: 4, column: 18 },
+          end: { line: 4, column: 24 },
+          fix: 'safe',
+        },
+        {
+          rule: 'no-unreachable',
+          severity: 'error',
+          message: expect.any(String),
+          start: { line: 5, column: 3 },
+          end: { line: 5, column: 7 },
+        },
+        {
+          rule: 'no-unsafe-negation',
+          severity: 'warning',
+          message: expect.any(String),
+          start: { line: 7, column: 5 },
+          end: { line: 7, column: 7 },
+          fix: 'unsafe',
+        },
+      ],
+    },
+  });
+});
+
+test('applies safe fixes, and unsafe ones only on request', async () => {
+  const source = `import { a, b } from 'x';
+let text = \`\${a}\`;
+if (!!(!!text)) f({ ...{ a }, ...(text || {}) });
+if (!text in a) f(/^x/.test(text)); // eslint-disable-line no-unsafe-negation
+try { f(); } catch (e) {}
+`;
+  const safe = `import { a, b } from 'x';
+let text = \`\${a}\`;
+if (text) f({ a, ...text });
+if (!text in a) f(/^x/.test(text)); // eslint-disable-line no-unsafe-negation
+try { f(); } catch (e) {}
+`;
+  expect(await call('fix', 'javascript', source)).toEqual({ status: 200, body: { result: safe } });
+  const unsafe = safe
+    .replace('{ a, b }', '{ a }')
+    .replace('/^x/.test(text)', "text.startsWith('x')")
+    .replace('catch (e)', 'catch');
+  expect(await call('fix', 'javascript', source, { unsafe: true })).toEqual({ status: 200, body: { result: unsafe } });
+  const options = { rules: { 'no-extra-boolean-cast': 'off', 'unicorn/no-useless-fallback-in-spread': 'off' } };
+  expect(await call('fix', 'javascript', source, options)).toEqual({
+    status: 200,
+    body: { result: source.replace('...{ a }', 'a') },
+  });
+});
+
+test('honors disable comments for their lines, ranges, and rules', async () => {
+  const source = `eval(1); // eslint-disable-line no-eval
+// oxlint-disable-next-line no-debugger -- wanted
+debugger; eval(2);
+/* eslint-disable @typescript-eslint/no-this-alias, no-eval */
+eval(3); debugger;
+/* eslint-enable no-eval */
+eval(4);
+/* eslint-disable */
+eval(5); debugger;
+`;
   const { body } = await call('lint', 'javascript', source);
-  expect(body).toEqual({
+  expect(body).toMatchObject({
     result: [
-      {
-        rule: 'duplicate-key',
-        message: expect.any(String),
-        start: { line: 1, column: 33 },
-        end: { line: 1, column: 37 },
-      },
-      { rule: 'debugger', message: expect.any(String), start: { line: 4, column: 3 }, end: { line: 4, column: 12 } },
-      {
-        rule: 'unreachable-code',
-        message: expect.any(String),
-        start: { line: 7, column: 3 },
-        end: { line: 7, column: 7 },
-      },
+      { rule: 'no-eval', start: { line: 3 } },
+      { rule: 'no-debugger', start: { line: 5 } },
+      { rule: 'no-eval', start: { line: 7 } },
     ],
   });
+});
+
+test('rejects an unknown rule', async () => {
+  expect(await call('lint', 'javascript', '', { rules: { 'no-such-rule': 'off' } })).toEqual({
+    status: 400,
+    body: { error: 'Unknown rule: no-such-rule' },
+  });
+});
+
+// Idioms that other linters report although they are written on purpose.
+test.each([
+  ['javascript', 'ok && run(); ok ? run() : undefined; expect(ok).to.be.true;'],
+  ['javascript', 'const { password, ...user } = row; send(user);'],
+  ['javascript', 'app.use((err, req, res, next) => { res.end(); });'],
+  ['javascript', String.raw`const isNaN = (x) => x !== x; isNaN(/[\x00-\x1f\-\/]/);`],
+  ['javascript', 'for (const listener of [...listeners]) listener();'],
+  ['javascript', 'const rows = new Array(size); fill(rows); schema({ if: a, then: b });'],
+  ['javascript', 'function f() { const self = this; g(function () { self.h(); }); } f();'],
+  ['typescript', 'function f(rows: Row | Row[]) { rows = rows as Row[]; return rows; } f(1);'],
+  ['typescript', 'class A extends B { override run(input: string) {} } new A().go();'],
+])('accepts deliberate %s: %s', async (language, source) => {
+  expect(await call('lint', language, source)).toEqual({ status: 200, body: { result: [] } });
 });
 
 test.each([';return [1,2];\r\n@binary\0  ', '?><?php invalid(', ';port=8080\nhost=localhost\n'])(
@@ -1591,42 +1696,17 @@ test.each([';return [1,2];\r\n@binary\0  ', '?><?php invalid(', ';port=8080\nhos
 );
 
 test.each([
-  { language: 'tsx', source: '<C Id="a" id="b" {...rest} Id />', rule: 'duplicate-attribute', token: 'Id' },
-  {
-    language: 'javascript',
-    source: 'const xs = [/* omitted */ , y,]; const [,,x] = xs;',
-    rule: 'sparse-array',
-    token: ',',
-  },
+  { language: 'tsx', source: 'f(<C Id="a" id="b" {...rest} Id />)', rule: 'duplicate-attribute', token: 'Id' },
   { language: 'html', source: '<p ID="a" id="b"></p><p id="a"></p>', rule: 'duplicate-attribute', token: 'id' },
   { language: 'html', source: '<img src="a" SRC="b">', rule: 'duplicate-attribute', token: 'SRC' },
   { language: 'kotlin', source: 'fun f(ok: Boolean) { if (ok); else work() }', rule: 'empty-conditional', token: ';' },
   { language: 'c', source: 'void f(int x){switch(x){case 1:break;case 1:break;}}', rule: 'duplicate-case', token: '1' },
   { language: 'java', source: 'class C { void f(boolean ok){if(ok); run();} }', rule: 'empty-conditional', token: ';' },
   {
-    language: 'javascript',
-    source: 'switch (x) { case 1: break; case 2: work(); break; cleanup(); default: notify(); }',
-    rule: 'unreachable-code',
-    token: 'cleanup();',
-  },
-  {
     language: 'python',
     source: 'def read():\n    return\n    result: str\n    work()\n',
     rule: 'unreachable-code',
     token: 'work()',
-  },
-  {
-    language: 'javascript',
-    source: 'const o = { get status() {}, set status(v) {}, 200() {}, "200": 1 };',
-    rule: 'duplicate-key',
-    token: '"200"',
-  },
-  {
-    language: 'typescript',
-    source:
-      'function read() { return parse("7"); function parse(s: string): number; function parse(s: string) { return +s; } work(); }',
-    rule: 'unreachable-code',
-    token: 'work();',
   },
   {
     language: 'python',
@@ -1646,6 +1726,7 @@ test.each([
     result: [
       {
         rule,
+        severity: 'warning',
         message: expect.any(String),
         start: { line: lines.length, column },
         end: { line: lines.length, column: column + token.length },

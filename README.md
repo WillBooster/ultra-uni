@@ -26,15 +26,20 @@ On Node.js, the package reads its WebAssembly binary from beside its own module,
 The Next.js Edge runtime is not supported. In a vinext app built with the Cloudflare Vite plugin whose server code imports the package, leave build-time prerendering (`vinext({ prerender: true })`, off by default) off: it runs the Worker bundle on Node.js, which cannot load the package's WebAssembly import.
 
 ```ts
-import { format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni';
+import { fix, format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni';
 
 measure('python', 'def f(x):\n    return 1 if x else 2\n');
 // => { lines: { total: 2, code: 2, comment: 0, blank: 0 }, functionCount: 1,
 //      cyclomaticComplexity: 3, cognitiveComplexity: 1, maxNestingDepth: 1 }
 
 lint('javascript', 'const x = 1; \n');
-// => [{ rule: 'trailing-whitespace', message: 'Trailing whitespace',
+// => [{ rule: 'no-unused-vars', severity: 'warning', message: '`x` is never used; remove it',
+//       start: { line: 1, column: 7 }, end: { line: 1, column: 8 }, fix: 'unsafe' },
+//     { rule: 'trailing-whitespace', severity: 'warning', message: 'Trailing whitespace',
 //       start: { line: 1, column: 13 }, end: { line: 1, column: 14 } }]
+
+fix('javascript', 'if (!!ready) start();\n');
+// => 'if (ready) start();\n'
 
 format('javascript', 'const x = 1; \n\n');
 // => 'const x = 1;\n'
@@ -76,21 +81,72 @@ PHP analysis uses the grammar for `short_open_tag=Off`. Use `<?php` or `<?=` to 
 
 Each diagnostic has a stable rule ID and a half-open range. Lines and columns start at 1. Columns count UTF-16 code units, so subtracting 1 gives a JavaScript string index within the line.
 
-| Rule                  | What it reports                                                                                                                                 |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `syntax-error`        | Unexpected or missing syntax that the grammar of a parsed language detects                                                                      |
-| `trailing-whitespace` | Spaces or tabs at the end of a line outside protected values                                                                                    |
-| `unreachable-code`    | The first unreachable statement after a direct return, throw, raise, break, or continue in a JavaScript, TypeScript, TSX, Java, or Python block |
-| `empty-conditional`   | A semicolon serving as the entire body of an `if`                                                                                               |
-| `duplicate-case`      | A repeated literal with the same spelling among the direct cases of a C, C++, JavaScript, TypeScript, TSX, or PHP switch                        |
-| `duplicate-key`       | Overwritten named properties in JavaScript, TypeScript, and TSX objects, or repeated simple quoted keys in Python dictionaries                  |
-| `duplicate-attribute` | Repeated HTML attributes (case-insensitive) or JSX attributes (case-sensitive)                                                                  |
-| `debugger`            | A JavaScript, TypeScript, or TSX debugger statement                                                                                             |
-| `sparse-array`        | An empty slot in a JavaScript, TypeScript, or TSX array literal                                                                                 |
-| `with-statement`      | A JavaScript, TypeScript, or TSX `with` statement                                                                                               |
-| `bare-except`         | A Python exception handler with no exception type                                                                                               |
+| Rule                  | What it reports                                                                                                   |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `syntax-error`        | Unexpected or missing syntax that the grammar of a parsed language detects                                        |
+| `trailing-whitespace` | Spaces or tabs at the end of a line outside protected values                                                      |
+| `unreachable-code`    | The first unreachable statement after a direct return, throw, raise, break, or continue in a Java or Python block |
+| `empty-conditional`   | A semicolon serving as the entire body of an `if`                                                                 |
+| `duplicate-case`      | A repeated literal with the same spelling among the direct cases of a C, C++, or PHP switch                       |
+| `duplicate-key`       | A repeated simple quoted key in a Python dictionary                                                               |
+| `duplicate-attribute` | Repeated HTML attributes (case-insensitive) or JSX attributes (case-sensitive)                                    |
+| `bare-except`         | A Python exception handler with no exception type                                                                 |
 
-For JavaScript object properties and methods, `duplicate-key` compares unescaped identifiers, unescaped quoted names, and plain decimal integers from 0 through `Number.MAX_SAFE_INTEGER`. A getter and setter may share a name.
+`syntax-error` has the severity `error`, and every other rule `warning`. The `rules` option of `lint` and `fix` changes the severity of a rule or turns it off:
+
+```ts
+lint('javascript', source, { rules: { 'no-debugger': 'error', 'no-unused-vars': 'off' } });
+```
+
+### JavaScript and TypeScript rules
+
+JavaScript, TypeScript, and TSX also have the rules below, which are all on by default. They keep the names and the usual meaning they have in ESLint and its plugins.
+
+- ESLint: `constructor-super`, `for-direction`, `getter-return`, `no-async-promise-executor`, `no-caller`, `no-class-assign`, `no-compare-neg-zero`, `no-cond-assign`, `no-const-assign`, `no-constant-binary-expression`, `no-constant-condition`, `no-control-regex`, `no-debugger`, `no-delete-var`, `no-dupe-class-members`, `no-dupe-else-if`, `no-dupe-keys`, `no-duplicate-case`, `no-empty-character-class`, `no-empty-pattern`, `no-empty-static-block`, `no-eval`, `no-ex-assign`, `no-extra-boolean-cast`, `no-func-assign`, `no-global-assign`, `no-import-assign`, `no-invalid-regexp`, `no-irregular-whitespace`, `no-loss-of-precision`, `no-misleading-character-class`, `no-new-native-nonconstructor`, `no-nonoctal-decimal-escape`, `no-obj-calls`, `no-self-assign`, `no-self-compare`, `no-setter-return`, `no-shadow-restricted-names`, `no-sparse-arrays`, `no-this-before-super`, `no-unassigned-vars`, `no-unreachable`, `no-unsafe-finally`, `no-unsafe-negation`, `no-unsafe-optional-chaining`, `no-unused-expressions`, `no-unused-labels`, `no-unused-private-class-members`, `no-unused-vars`, `no-useless-backreference`, `no-useless-catch`, `no-useless-escape`, `no-useless-rename`, `no-with`, `require-yield`, `use-isnan`, `valid-typeof`
+- `oxc`: `oxc/bad-array-method-on-arguments`, `oxc/bad-char-at-comparison`, `oxc/bad-comparison-sequence`, `oxc/bad-match-all-arg`, `oxc/bad-min-max-func`, `oxc/bad-object-literal-comparison`, `oxc/bad-replace-all-arg`, `oxc/const-comparisons`, `oxc/double-comparisons`, `oxc/erasing-op`, `oxc/missing-throw`, `oxc/number-arg-out-of-range`, `oxc/only-used-in-recursion`, `oxc/uninvoked-array-callback`
+- `typescript`: `typescript/no-duplicate-enum-values`, `typescript/no-extra-non-null-assertion`, `typescript/no-misused-new`, `typescript/no-non-null-asserted-optional-chain`, `typescript/no-this-alias`, `typescript/no-unnecessary-parameter-property-assignment`, `typescript/no-unsafe-declaration-merging`, `typescript/no-useless-empty-export`, `typescript/no-wrapper-object-types`, `typescript/prefer-as-const`, `typescript/prefer-namespace-keyword`
+- `unicorn`: `unicorn/no-await-in-promise-methods`, `unicorn/no-empty-file`, `unicorn/no-invalid-fetch-options`, `unicorn/no-invalid-remove-event-listener`, `unicorn/no-single-promise-in-promise-methods`, `unicorn/no-thenable`, `unicorn/no-unnecessary-await`, `unicorn/no-useless-fallback-in-spread`, `unicorn/no-useless-length-check`, `unicorn/no-useless-spread`, `unicorn/prefer-set-size`, `unicorn/prefer-string-starts-ends-with`
+
+The rules see one file and no types. Rules that need type information, such as `typescript/no-floating-promises`, `typescript/await-thenable`, and `typescript/unbound-method`, do not exist here; use typescript-eslint or tsgolint for them. In code with a syntax error, rules that depend on the whole file, such as `no-unused-vars`, report nothing.
+
+A finding should mean that the code needs a change, so some rules differ from their originals:
+
+| Rule                                                                            | Difference                                                                                                                                                                                             | Reason                                                                                |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| `no-unused-vars`                                                                | Accepts names that start with `_`, properties left out of a rest (`const { a, ...rest } = b`), Express error handlers with four parameters, parameters of `override` methods, and ambient declarations | The name is needed although nothing reads it                                          |
+| `no-unused-expressions`                                                         | Accepts `a && f()`, `a ? f() : g()`, and assertions such as `expect(x).to.be.true`; reports unfinished assertions such as `expect(x).not`                                                              | The accepted forms act, while an unfinished assertion checks nothing                  |
+| `no-useless-escape`                                                             | Accepts escaped quotes and escaped punctuation in regular expressions                                                                                                                                  | These escapes are harmless and often clearer; an escaped letter often hides a mistake |
+| `no-control-regex`                                                              | Reports only control characters written as themselves                                                                                                                                                  | `\x00-\x1f` is how code that sanitizes input names them                               |
+| `no-dupe-keys`, `no-dupe-class-members`, `no-duplicate-case`, `no-dupe-else-if` | Point at the later duplicate                                                                                                                                                                           | That is the one to rename or remove                                                   |
+| `no-dupe-else-if`                                                               | Accepts repeated conditions with calls                                                                                                                                                                 | A call can return another value the second time                                       |
+| `no-unreachable`                                                                | Reports adjacent statements once and accepts a `break` after a `return`                                                                                                                                | One mistake needs one finding                                                         |
+| `no-constant-condition`                                                         | Accepts literal conditions of loops such as `while (true)`                                                                                                                                             | They are deliberate                                                                   |
+| `no-self-compare`                                                               | Accepts `===`, `!==`, `==`, and `!=`                                                                                                                                                                   | `x !== x` is the traditional test for NaN                                             |
+| `no-loss-of-precision`                                                          | Reports only integers and overflow                                                                                                                                                                     | Extra decimals round harmlessly                                                       |
+| `no-shadow-restricted-names`                                                    | Accepts an `undefined` parameter or a `var undefined` without a value                                                                                                                                  | It holds `undefined` anyway                                                           |
+| `no-unsafe-optional-chaining`                                                   | Leaves `(a?.b)!.c` to `typescript/no-non-null-asserted-optional-chain`                                                                                                                                 | One mistake needs one finding                                                         |
+| `oxc/const-comparisons`                                                         | Also reports `x === 1 && x === 2` and `x !== 1 \|\| x !== 2`                                                                                                                                           | The result is as constant as that of a range                                          |
+| `oxc/double-comparisons`                                                        | Accepts `a < b \|\| a > b`                                                                                                                                                                             | It differs from `a !== b` for dates and NaN                                           |
+| `oxc/erasing-op`                                                                | Accepts products of two number literals such as `4 * 0`                                                                                                                                                | They spell out a layout or an offset on purpose                                       |
+| `oxc/only-used-in-recursion`                                                    | Skips methods                                                                                                                                                                                          | Another class may fix their parameters                                                |
+| `typescript/no-this-alias`                                                      | Reports an alias only when `this` is available at each use, also in JavaScript                                                                                                                         | Elsewhere the alias is necessary or walks a chain of objects                          |
+| `typescript/no-unsafe-declaration-merging`                                      | Reports each pair once                                                                                                                                                                                 | One mistake needs one finding                                                         |
+| `typescript/prefer-as-const`                                                    | Accepts annotations such as `const a: 'x' = 'x'`                                                                                                                                                       | Isolated declarations need them                                                       |
+| `unicorn/no-thenable`                                                           | Reports only `then` functions without parameters                                                                                                                                                       | A real thenable takes callbacks, and `then` data such as in JSON Schema is harmless   |
+| `unicorn/no-useless-spread`                                                     | Accepts `for (const x of [...xs])`                                                                                                                                                                     | The copy protects the loop from changes to `xs`                                       |
+| `unicorn/no-useless-length-check`                                               | Reports only checks beside the call that repeats them                                                                                                                                                  | A check around a whole loop can make its intent clearer                               |
+
+These default rules of oxlint are missing on purpose:
+
+- `no-iterator`: no current code uses `__iterator__`.
+- `typescript/triple-slash-reference`: some type packages can be loaded only this way.
+- `unicorn/no-new-array`: `new Array(size)` is the usual way to allocate an array; `oxc/uninvoked-array-callback` reports the mistake that it causes.
+
+`eslint-disable`, `eslint-enable`, `eslint-disable-line`, and `eslint-disable-next-line` comments, and the same with `oxlint-`, turn off all or the listed rules. They do not affect `syntax-error`.
+
+`fix` applies the fixes of the diagnostics with `fix: 'safe'`, which keep the behavior of the program. `fix(language, source, { unsafe: true })` also applies the fixes with `fix: 'unsafe'`, such as removing an unused variable; review the result. A fix never introduces a syntax error or drops a comment. Source with a syntax error and source in other languages is returned unchanged.
+
+### Formatting
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
 
