@@ -267,9 +267,7 @@ struct Scanner<'a> {
 }
 
 impl Scanner<'_> {
-    /// Scores the node of `current` and sets the nesting it gives its children. The field name of
-    /// `cursor` takes time linear in the position among siblings, so ask for it only under
-    /// parents that cannot hold long lists.
+    /// Scores the node of `current` and sets the nesting it gives its children.
     fn visit<'t>(
         &mut self,
         current: &mut Step<'t>,
