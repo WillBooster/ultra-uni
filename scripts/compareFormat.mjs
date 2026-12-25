@@ -1,5 +1,5 @@
 // Compares our formatters with an established one over a directory of real files. Format a copy of
-// the directory with the other formatter first:
+// the directory with the other formatter first. Both new directories have to be outside of it:
 //
 //   mkdir <reference> && cp -R <directory>/. <reference> && (cd <reference> && /path/to/oxfmt .)
 //   node scripts/compareFormat.mjs <directory> <reference> <output>
@@ -17,9 +17,10 @@ if (!directory || !reference || !output) {
   console.error('Usage: node scripts/compareFormat.mjs <directory> <reference> <output>');
   process.exit(1);
 }
-const realOutputParent = fs.realpathSync.native(path.dirname(output));
-if (`${realOutputParent}${path.sep}`.startsWith(`${fs.realpathSync.native(directory)}${path.sep}`)) {
-  console.error('<output> must be outside <directory>, or our results would be compared too.');
+const realDirectory = fs.realpathSync.native(directory);
+for (const parent of [reference, output].map((created) => fs.realpathSync.native(path.dirname(created)))) {
+  if (!`${parent}${path.sep}`.startsWith(`${realDirectory}${path.sep}`)) continue;
+  console.error('<reference> and <output> must be outside <directory>, or their files would be compared too.');
   process.exit(1);
 }
 
