@@ -12,7 +12,9 @@ use crate::tree::first_code_child;
 pub fn count(current: &Step, cursor: &TreeCursor, path: &[Step], profile: &Profile) -> u32 {
     let node = current.node;
     let kind = current.kind;
-    if !node.is_named() || node.is_extra() || is_for_header(cursor, path) {
+    // C#'s grammar makes every directive an extra.
+    let is_extra = node.is_extra() && kind != "preproc_define";
+    if !node.is_named() || is_extra || is_for_header(cursor, path) {
         return 0;
     }
     let counts = (profile.statements.contains(&kind) && declares(node, kind, path, profile))
@@ -58,6 +60,10 @@ fn declares(node: Node, kind: &str, path: &[Step], profile: &Profile) -> bool {
                 && !path
                     .last()
                     .is_some_and(|parent| parent.kind.starts_with("foreign_"))
+        }
+        // `declare global { }`; any other `declare` precedes a declaration, which counts.
+        "ambient_declaration" => {
+            first_code_child(node).is_some_and(|child| child.kind() == "statement_block")
         }
         // `export const x = 1` is the one statement it exports.
         "export_statement" => node

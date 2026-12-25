@@ -1,6 +1,6 @@
-import { format, lint, measure, supportedLanguages, syntaxTree } from '../../dist/workerd.js';
+import { detectLanguage, format, lint, measure, supportedLanguages, syntaxTree } from '../../dist/workerd.js';
 
-const operations = { format, lint, measure, syntaxTree };
+const operations = { detectLanguage, format, lint, measure, syntaxTree };
 
 export default {
   async fetch(request) {

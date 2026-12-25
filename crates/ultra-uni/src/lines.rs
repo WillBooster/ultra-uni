@@ -1,6 +1,7 @@
 use serde::Serialize;
 use tree_sitter::{Node, Tree};
 
+use crate::syntax::SyntaxTree;
 use crate::tree::walk;
 
 #[derive(Serialize)]
@@ -63,6 +64,46 @@ pub fn measure_lines(source: &str, tree: Option<&Tree>) -> LineMetrics {
         }
     }
     metrics
+}
+
+/// The lines of a file whose tree a hand-written parser built.
+pub fn measure_syntax_lines(tree: &SyntaxTree) -> LineMetrics {
+    let mut lines = LineMetrics {
+        total: 0,
+        code: 0,
+        comment: 0,
+        blank: 0,
+    };
+    let mut leaves = tree
+        .nodes()
+        .filter(|node| node.first_child().is_none())
+        .peekable();
+    let mut start = 0;
+    for line in tree.source.split_inclusive('\n') {
+        let end = start + line.len();
+        while leaves.next_if(|leaf| leaf.end() <= start).is_some() {}
+        let mut has_comment = false;
+        let mut has_code = false;
+        // A leaf that reaches the next line stays for it.
+        while let Some(leaf) = leaves.peek().filter(|leaf| leaf.start() < end) {
+            has_comment |= leaf.is_extra();
+            has_code |= !leaf.is_extra();
+            if leaf.end() > end {
+                break;
+            }
+            leaves.next();
+        }
+        lines.total += 1;
+        if line.trim().is_empty() {
+            lines.blank += 1;
+        } else if has_comment && !has_code {
+            lines.comment += 1;
+        } else {
+            lines.code += 1;
+        }
+        start = end;
+    }
+    lines
 }
 
 fn mark_lines(source: &str, root: Node, kinds: &mut [LineKind], expand_inactive: bool) {

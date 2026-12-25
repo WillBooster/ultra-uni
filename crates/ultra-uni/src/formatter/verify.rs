@@ -1,0 +1,118 @@
+//! Checks that formatted code still says what the source said.
+
+use std::borrow::Cow;
+
+use super::{LanguageFormatter, Normalized};
+use crate::{
+    format::is_literal_kind,
+    syntax::{Node, SyntaxTree},
+};
+
+/// Whether both trees have the same code after the language's normalizations.
+pub(super) fn same_code(
+    language: &dyn LanguageFormatter,
+    before: &SyntaxTree,
+    after: &SyntaxTree,
+) -> bool {
+    events(language, before).eq(events(language, after))
+}
+
+/// Whether both trees have the same comments in the same order.
+pub(super) fn same_comments(
+    language: &dyn LanguageFormatter,
+    before: &SyntaxTree,
+    after: &SyntaxTree,
+) -> bool {
+    comments(language, before).eq(comments(language, after))
+}
+
+fn comments<'t>(
+    language: &dyn LanguageFormatter,
+    tree: &'t SyntaxTree<'t>,
+) -> impl Iterator<Item = String> {
+    tree.nodes()
+        .filter(|&node| language.is_comment(node))
+        .map(|node| language.normalize_comment(node.text()))
+}
+
+#[derive(PartialEq)]
+struct Event<'t> {
+    depth: u32,
+    kind: &'t str,
+    text: Cow<'t, str>,
+}
+
+/// Made one by one, because a list for each tree would take more memory than the trees.
+fn events<'t>(
+    language: &dyn LanguageFormatter,
+    tree: &'t SyntaxTree<'t>,
+) -> impl Iterator<Item = Event<'t>> {
+    // Each open node that has children to compare, as where it ends and the depth that it gives
+    // them.
+    let mut open: Vec<(usize, u32)> = Vec::new();
+    let mut index = 0;
+    std::iter::from_fn(move || {
+        while index < tree.len() {
+            let node = tree.node(index);
+            while open.pop_if(|(end, _)| *end <= index).is_some() {}
+            let depth = open.last().map_or(0, |&(_, depth)| depth);
+            let end = node.subtree_end();
+            index = end;
+            if language.is_comment(node) {
+                continue;
+            }
+            match language.normalize(node) {
+                Normalized::Skip => {}
+                Normalized::Unwrap => {
+                    open.push((end, depth));
+                    index = node.index() + 1;
+                }
+                Normalized::Text(text) => {
+                    return Some(Event {
+                        depth,
+                        kind: "",
+                        text,
+                    });
+                }
+                Normalized::Keep => {
+                    open.push((end, depth + 1));
+                    index = node.index() + 1;
+                    return Some(Event {
+                        depth,
+                        kind: node.kind(),
+                        text: text_outside_children(node),
+                    });
+                }
+            }
+        }
+        None
+    })
+}
+
+/// The text that a grammar leaves outside every child. Its whitespace matters only in literals.
+fn text_outside_children(node: Node) -> Cow<str> {
+    let source = node.text();
+    if node.first_child().is_none() {
+        return Cow::Borrowed(source);
+    }
+    let literal = node.is_named() && is_literal_kind("", node.kind());
+    let mut text = String::new();
+    let mut add = |gap: &str| {
+        if literal {
+            text.push_str(gap);
+        } else {
+            text.extend(gap.split_whitespace());
+        }
+    };
+    let mut end = node.start();
+    for child in node.children() {
+        if end < child.start() {
+            add(&source[end - node.start()..child.start() - node.start()]);
+        }
+        end = end.max(child.end());
+    }
+    if end < node.end() {
+        add(&source[end - node.start()..]);
+    }
+    Cow::Owned(text)
+}

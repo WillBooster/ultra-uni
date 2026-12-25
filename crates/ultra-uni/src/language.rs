@@ -1,6 +1,8 @@
 use tree_sitter::{Language, Node};
 
-/// Identifiers follow Exercode's judge language IDs, plus `tsx`.
+use crate::syntax::{SyntaxTree, json};
+
+/// Identifiers follow Exercode's judge language IDs, plus `tsx` and the JSON family.
 pub const LANGUAGE_IDS: &[&str] = &[
     "c",
     "cpp",
@@ -12,6 +14,9 @@ pub const LANGUAGE_IDS: &[&str] = &[
     "html",
     "java",
     "javascript",
+    "json",
+    "json5",
+    "jsonc",
     "jsp",
     "kotlin",
     "php",
@@ -114,8 +119,12 @@ const BASE: Profile = Profile {
     uncounted: &[],
 };
 
+pub type HandWrittenParser = for<'s> fn(&'s str) -> SyntaxTree<'s>;
+
 pub struct LanguageSpec {
     pub grammar: Option<Language>,
+    /// The hand-written parser of a language without a grammar.
+    pub parser: Option<HandWrittenParser>,
     /// `None` for languages without functions or control flow, such as markup and style sheets.
     pub profile: Option<&'static Profile>,
 }
@@ -144,7 +153,7 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
         "python" => (Some(tree_sitter_python::LANGUAGE.into()), Some(&PYTHON)),
         "ruby" => (Some(tree_sitter_ruby::LANGUAGE.into()), Some(&RUBY)),
         "rust" => (Some(tree_sitter_rust::LANGUAGE.into()), Some(&RUST)),
-        "text" => (None, None),
+        "json" | "json5" | "jsonc" | "text" => (None, None),
         "tsx" => (
             Some(tree_sitter_typescript::LANGUAGE_TSX.into()),
             Some(&JAVASCRIPT),
@@ -156,7 +165,20 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
         "zig" => (Some(tree_sitter_zig::LANGUAGE.into()), Some(&ZIG)),
         _ => return None,
     };
-    Some(LanguageSpec { grammar, profile })
+    Some(LanguageSpec {
+        grammar,
+        parser: hand_written_parser(id),
+        profile,
+    })
+}
+
+fn hand_written_parser(id: &str) -> Option<HandWrittenParser> {
+    match id {
+        "json" => Some(json::parse_json),
+        "json5" => Some(json::parse_json5),
+        "jsonc" => Some(json::parse_jsonc),
+        _ => None,
+    }
 }
 
 const C: Profile = Profile {
@@ -167,6 +189,7 @@ const C: Profile = Profile {
         "while_statement",
         "do_statement",
         "conditional_expression",
+        "seh_except_clause",
     ],
     switches: &["switch_statement"],
     cases: &["case_statement"],
@@ -195,6 +218,9 @@ const C: Profile = Profile {
         "continue_statement",
         "goto_statement",
         "labeled_statement",
+        "seh_except_clause",
+        "seh_finally_clause",
+        "seh_leave_statement",
     ],
     ..BASE
 };
@@ -210,6 +236,7 @@ const CPP: Profile = Profile {
         "do_statement",
         "conditional_expression",
         "catch_clause",
+        "seh_except_clause",
     ],
     switches: &["switch_statement"],
     cases: &["case_statement"],
@@ -238,7 +265,12 @@ const CPP: Profile = Profile {
         "continue_statement",
         "goto_statement",
         "labeled_statement",
+        "seh_except_clause",
+        "seh_finally_clause",
+        "seh_leave_statement",
         "class_specifier",
+        "module_declaration",
+        "import_declaration",
         "namespace_definition",
         "using_declaration",
         "alias_declaration",
@@ -295,6 +327,7 @@ const CSHARP: Profile = Profile {
     stacks_labels: true,
     top_level: TopLevel::With(&["global_statement"]),
     statements: &[
+        "preproc_define",
         "extern_alias_directive",
         "using_directive",
         "namespace_declaration",
@@ -486,6 +519,10 @@ const HASKELL: Profile = Profile {
     statements: &[
         "signature",
         "kind_signature",
+        "fixity",
+        "role_annotation",
+        "default_types",
+        "top_splice",
         "pattern_synonym",
         "header",
         "import",
@@ -616,6 +653,7 @@ const JAVASCRIPT: Profile = Profile {
         "generator_function_declaration",
         "class_declaration",
         "abstract_class_declaration",
+        "ambient_declaration",
         "module",
         "internal_module",
         "method_definition",
@@ -777,6 +815,7 @@ const PHP: Profile = Profile {
         "expression_statement",
         "echo_statement",
         "unset_statement",
+        "void_cast_statement",
         "if_statement",
         "else_if_clause",
         "switch_statement",

@@ -26,7 +26,7 @@ On Node.js, the package reads its WebAssembly binary from beside its own module,
 The Next.js Edge runtime is not supported. In a vinext app built with the Cloudflare Vite plugin whose server code imports the package, leave build-time prerendering (`vinext({ prerender: true })`, off by default) off: it runs the Worker bundle on Node.js, which cannot load the package's WebAssembly import.
 
 ```ts
-import { format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni';
+import { detectLanguage, format, lint, measure, supportedLanguages, syntaxTree } from 'ultra-uni';
 
 measure('python', 'def f(x):\n    return 1 if x else 2\n');
 // => { lines: { total: 2, code: 2, comment: 0, blank: 0 }, functionCount: 1,
@@ -47,7 +47,9 @@ syntaxTree('typescript', 'const x = 1;');
 
 Every function throws on an unsupported language, and `syntaxTree` also throws for `text`, which has no grammar.
 
-Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `haskell`, `html`, `java`, `javascript`, `jsp`, `kotlin`, `php`, `python`, `ruby`, `rust`, `text`, `tsx`, `typescript`, and `zig`.
+Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `php`, `python`, `ruby`, `rust`, `text`, `tsx`, `typescript`, and `zig`.
+
+`detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise.
 
 Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax diagnostics, and formatting requires a successful parse.
 
@@ -85,7 +87,7 @@ The definitions follow the effort of reading the code where the usual ones leave
 - An accessor without a body (`get;`) is no statement, because it only completes its property.
 - Tokens inside a Rust macro call add nothing, because only the macro defines what they mean.
 
-CSS, HTML, JSP, and text have no functions or control flow, so their complexity metrics are omitted (`undefined`).
+CSS, HTML, JSON, JSP, and text have no functions or control flow, so their complexity metrics are omitted (`undefined`).
 
 ### Linting and formatting
 
@@ -127,8 +129,24 @@ function add(a, b) {
 }
 ```
 
+#### JSON, JSON with comments, and JSON5
+
+The layout aims for lines of at most 100 columns; a long string, for example, still takes more. The result does not depend on the layout of the input, except for blank lines, of which one stays between entries on different lines, and the lines that comments are on.
+
+- An object that is a member's value or the whole file has one member per line. Such objects grow, and each edit then changes only its own line.
+- An object in an array stays on one line if it fits, like a row of a table.
+- An array stays on one line if it fits, unless it has several non-empty objects or arrays, which each get a line.
+- Numbers fill each line, because one number per line hides their structure.
+- `json` and `jsonc` have no trailing commas, because many parsers that accept comments reject them. `json5` has them where the brackets are on different lines, so that adding an entry changes one line.
+- `json5` keys that are plain ASCII names have no quotes, and strings use double quotes unless single quotes take fewer escapes.
+- A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the entry after it as written.
+
+`lint` reports syntax that the language does not have as `syntax-error`: comments, trailing commas, and other JSON5 syntax in `json`, and JSON5 syntax other than comments and trailing commas in `jsonc`. `format` still accepts such files, and files without a value, and removes trailing commas.
+
 Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
 
 ## Development
 
 Tools are pinned in `mise.toml` (including zig and wasm-bindgen) and the Rust toolchain in `rust-toolchain.toml`, which mise also reads; run `mise install`, then `bun install` and `bun run test`.
+
+The module documentation of `crates/ultra-uni/src/formatter/mod.rs` explains how to write a formatter.

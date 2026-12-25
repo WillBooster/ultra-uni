@@ -1,31 +1,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { Miniflare } from 'miniflare';
-import { afterAll, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 
-const miniflare = new Miniflare({
-  compatibilityDate: '2026-07-01',
-  modules: true,
-  modulesRules: [
-    { type: 'ESModule', include: ['**/*.js'] },
-    { type: 'CompiledWasm', include: ['**/*.wasm'] },
-  ],
-  scriptPath: path.resolve(import.meta.dirname, '..', 'fixtures', 'worker.js'),
-});
-
-afterAll(async () => {
-  await miniflare.dispose();
-});
-
-async function call(operation: string, language: string, source: string): Promise<{ status: number; body: unknown }> {
-  const response = await miniflare.dispatchFetch('http://localhost', {
-    body: JSON.stringify({ language, operation, source }),
-    method: 'POST',
-  });
-  return { status: response.status, body: await response.json() };
-}
+import { call, supportedLanguages } from '../helpers/worker';
 
 async function complexities(
   language: string,
@@ -229,9 +208,8 @@ fn f(x: i32) i32 {
 `,
 };
 
-test('lists every Exercode language plus tsx', async () => {
-  const response = await miniflare.dispatchFetch('http://localhost');
-  expect(await response.json()).toEqual({
+test('lists every Exercode language plus tsx and the JSON family', async () => {
+  expect(await supportedLanguages()).toEqual({
     languages: [
       'c',
       'cpp',
@@ -243,6 +221,9 @@ test('lists every Exercode language plus tsx', async () => {
       'html',
       'java',
       'javascript',
+      'json',
+      'json5',
+      'jsonc',
       'jsp',
       'kotlin',
       'php',
@@ -1040,6 +1021,15 @@ test.each([
     source: 'package p\n\nfunc f() {\n\tselect {\n\tcase v := <-a:\n\tcase b <- 1:\n\t}\n}\n',
     ncss: 7,
   },
+  {
+    construct: 'an augmented global scope and its members',
+    language: 'typescript',
+    source: 'declare global {\n  const x: number;\n}\n',
+    ncss: 2,
+  },
+  { construct: 'a Haskell fixity', language: 'haskell', source: 'infixr 5 +++\n', ncss: 1 },
+  { construct: 'a C# symbol definition', language: 'csharp', source: '#define A\n#undef B\n', ncss: 1 },
+  { construct: 'a C++ module and its import', language: 'cpp', source: 'module m;\nimport std;\n', ncss: 2 },
   { construct: 'code before Ruby data', language: 'ruby', source: 'puts DATA.read\n__END__\nx\n', ncss: 1 },
 ])('counts only $construct as statements', async ({ language, source, ncss }) => {
   const { body } = await call('measure', language, source);
@@ -1063,6 +1053,17 @@ test('measures the functions and conditions inside JSX in a JavaScript file', as
         ],
       },
     },
+  });
+});
+
+test.each(['c', 'cpp'])('scores a structured exception handler in %s like a catch clause', async (language) => {
+  const source = `void f(void) {
+  __try { __leave; } __except (a) { if (b) g(); }
+  __try { g(); } __finally { h(); }
+}
+`;
+  expect(await call('measure', language, source)).toMatchObject({
+    body: { result: { cyclomaticComplexity: 3, cognitiveComplexity: 3, ncss: 8, maxNestingDepth: 2 } },
   });
 });
 
