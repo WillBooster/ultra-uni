@@ -70,6 +70,7 @@ const LANGUAGES: &[Names] = &[
         &[
             ".babelrc",
             ".babelrc.json",
+            ".cspell.config.json",
             ".cspell.json",
             ".devcontainer.json",
             ".ember-cli",
@@ -85,6 +86,8 @@ const LANGUAGES: &[Names] = &[
             "api-extractor.json",
             "babel.config.json",
             "bun.lock",
+            "common-versions.json",
+            "cspell.config.json",
             "cspell.json",
             "deno.json",
             "devcontainer.json",
@@ -163,7 +166,7 @@ pub fn detect(path: &str) -> Option<&'static str> {
 
 /// Whether the tool that reads a `.json` file accepts comments in it.
 fn allows_comments(file_name: &str, directory: Option<&str>) -> bool {
-    directory == Some(".vscode")
+    matches!(directory, Some(".vscode" | "rush"))
         || file_name.starts_with("tsconfig")
         || file_name.starts_with("jsconfig")
         || file_name.ends_with(".tsconfig.json")
