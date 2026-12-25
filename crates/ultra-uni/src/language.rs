@@ -450,6 +450,7 @@ const GO: Profile = Profile {
         "short_var_declaration",
         "expression_statement",
         "send_statement",
+        "receive_statement",
         "inc_statement",
         "dec_statement",
         "assignment_statement",

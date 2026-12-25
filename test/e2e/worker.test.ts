@@ -1034,6 +1034,12 @@ test.each([
     source: 'import A = B.C;\nexport import D = B.D;\n',
     ncss: 2,
   },
+  {
+    construct: 'each case of a Go select and its communication',
+    language: 'go',
+    source: 'package p\n\nfunc f() {\n\tselect {\n\tcase v := <-a:\n\tcase b <- 1:\n\t}\n}\n',
+    ncss: 7,
+  },
   { construct: 'code before Ruby data', language: 'ruby', source: 'puts DATA.read\n__END__\nx\n', ncss: 1 },
 ])('counts only $construct as statements', async ({ language, source, ncss }) => {
   const { body } = await call('measure', language, source);
