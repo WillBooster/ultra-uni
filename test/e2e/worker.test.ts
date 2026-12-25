@@ -867,6 +867,14 @@ test('measures a long initializer list within the default timeout', async () => 
   expect(await complexities('cpp', source)).toEqual({ cyclomaticComplexity: 0, cognitiveComplexity: 0 });
 });
 
+test.each([
+  { construct: 'parameter list', source: `void f(int a${', int a'.repeat(16_000)}) {}\n` },
+  { construct: 'logical chain', source: `int x = a${' && a'.repeat(16_000)};\n` },
+])('measures a long C $construct within the default timeout', async ({ source }) => {
+  const { status } = await call('measure', 'c', source);
+  expect(status).toBe(200);
+});
+
 test('measures a long chain of alternating logical operators within the default timeout', async () => {
   const chain = Array.from({ length: 1000 }, (_, i) => `a${i} && b${i}`).join(' || ');
   expect(await complexities('haskell', `f = ${chain}\n`)).toEqual({
@@ -1006,6 +1014,24 @@ test.each([
   expect(body).toMatchObject({ result: { functions: [{ name, parameterCount: count }] } });
 });
 
+test.each([
+  { language: 'cpp', name: 'size', count: 0, source: 'int a::B::size() const { return 1; }\n' },
+  { language: 'csharp', name: 'operator +', count: 2, source: 'class A { static A operator +(A a, A b) => a; }\n' },
+  { language: 'dart', name: 'operator []', count: 1, source: 'class A { int operator [](int i) => i; }\n' },
+  { language: 'haskell', name: '<+>', count: 2, source: 'None <+> b = b\na <+> _ = a\n' },
+  { language: 'php', name: 'get', count: 0, source: '<?php class A { public int $x { get { return 1; } } }\n' },
+  { language: 'zig', name: '"sums"', count: 0, source: 'test "sums" {}\n' },
+])('names a $language function whose name has a form of its own', async ({ language, name, count, source }) => {
+  const { body } = await call('measure', language, source);
+  expect(body).toMatchObject({ result: { functionCount: 1, functions: [{ name, parameterCount: count }] } });
+});
+
+test('counts a Rust case that names a constant, but not one that binds the remaining values, as a path', async () => {
+  const source = 'fn f(x: u8) -> u8 {\n    match x {\n        MAX => 1,\n        other => other,\n    }\n}\n';
+  const { body } = await call('measure', 'rust', source);
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 2 } });
+});
+
 test('counts declarations and directives that take effect as statements', async () => {
   // The forward declaration, the variable, and the two live directives.
   const source =
@@ -1104,6 +1130,15 @@ test.each([
 ])('continues a logical-operator sequence inside grouping parentheses in $language', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
   expect(body).toMatchObject({ result: { cognitiveComplexity: 1 } });
+});
+
+test.each([
+  { language: 'haskell', source: 'f = a || b && c || d\n' },
+  { language: 'javascript', source: 'const f = () => a || b && c || d;\n' },
+  { language: 'python', source: 'x = a or (b and c) or d\n' },
+])('starts a sequence at each change of the logical operator in $language', async ({ language, source }) => {
+  const { body } = await call('measure', language, source);
+  expect(body).toMatchObject({ result: { cognitiveComplexity: 3 } });
 });
 
 test.each([

@@ -86,21 +86,62 @@ fn child_of_kind<'t>(node: Node<'t>, kind: &str) -> Option<Node<'t>> {
         .find(|child| child.kind() == kind)
 }
 
-fn declared_name(function: Node) -> Option<Range<usize>> {
+/// Where the name a function declares is written.
+// code-gauge-allow functionNcss -- one arm per way a grammar writes a name.
+pub fn declared_name(function: Node) -> Option<Range<usize>> {
     let mut node = function;
     loop {
         // Dart's `Point.origin()` has two names.
         let mut cursor = node.walk();
         let mut names = node.children_by_field_name("name", &mut cursor);
         if let Some(first) = names.next() {
+            match first.kind() {
+                // C++'s `A::B::f` nests the rest of the name.
+                "qualified_identifier" => {
+                    node = first;
+                    continue;
+                }
+                // Haskell's `(<>) a b`.
+                "prefix_id" => return Some(first_code_child(first)?.byte_range()),
+                _ => {}
+            }
             return Some(first.start_byte()..names.last().unwrap_or(first).end_byte());
         }
         node = match node.kind() {
             "identifier" | "field_identifier" | "destructor_name" | "operator_name"
             | "operator_cast" => return Some(node.byte_range()),
+            // Haskell's `a <> b` and ``a `op` b``.
+            "function" => {
+                let operator = infix_head(node)?.child_by_field_name("operator")?;
+                let name = (operator.kind() == "infix_id")
+                    .then(|| first_code_child(operator))
+                    .flatten();
+                return Some(name.unwrap_or(operator).byte_range());
+            }
+            // Dart and C#, which name no part of `operator []` and `operator int`.
+            "operator_signature" | "operator_declaration" | "conversion_operator_declaration" => {
+                let mut cursor = node.walk();
+                let keyword = (node.children(&mut cursor)).find(|c| c.kind() == "operator")?;
+                let parameters = node.child_by_field_name("parameters")?;
+                return Some(keyword.start_byte()..parameters.start_byte());
+            }
+            // Zig's `test name { }` and `test "name" { }`.
+            "test_declaration" => {
+                return first_code_child(node)
+                    .filter(|child| child.kind() != "block")
+                    .map(|name| name.byte_range());
+            }
+            "property_hook" => return child_of_kind(node, "name").map(|name| name.byte_range()),
             _ => declarator(node)?,
         };
     }
+}
+
+/// The left side of a Haskell equation that defines an operator between its first two parameters.
+fn infix_head(function: Node) -> Option<Node> {
+    function
+        .child_by_field_name("head")
+        .filter(|head| head.kind() == "infix")
 }
 
 /// The part of a declaration that holds its name and parameters: a declarator in C and C++, a
@@ -127,7 +168,8 @@ pub fn parameter_count(function: Node, source: &str) -> u32 {
     if function.child_by_field_name("parameter").is_some() || function.kind() == "setter" {
         return 1;
     }
-    parameter_list(function).map_or(0, |list| count_parameters(list, source))
+    let operands = if infix_head(function).is_some() { 2 } else { 0 };
+    operands + parameter_list(function).map_or(0, |list| count_parameters(list, source))
 }
 
 fn parameter_list(function: Node) -> Option<Node> {
@@ -160,35 +202,34 @@ fn count_parameters(list: Node, source: &str) -> u32 {
         let is_bare_name = list.child_count() < 2 && list.child(0).is_none_or(|c| c.kind() != "||");
         return u32::from(is_bare_name);
     }
+    // C# spells a `params` array out as fields of the list itself.
+    let array_type = list.child_by_field_name("type");
+    // Ruby's `|a; b|` ends with local variables.
+    let locals = list.child_by_field_name("locals");
     let mut cursor = list.walk();
     let mut count = 0;
     let mut more = cursor.goto_first_child();
     while more {
         let node = cursor.node();
-        count += match (node.kind(), cursor.field_name()) {
+        count += match node.kind() {
             _ if !node.is_named() || node.is_extra() => 0,
-            // C# spells a `params` array out as fields of the list itself.
-            (_, Some("type")) | (_, Some("locals")) => 0,
-            (
-                "self_parameter"
-                | "receiver_parameter"
-                | "block_parameter"
-                | "attribute_list"
-                | "positional_separator"
-                | "keyword_separator"
-                | "parameter_modifiers",
-                _,
-            ) => 0,
+            _ if Some(node) == array_type => 0,
+            _ if locals.is_some_and(|local| local.start_byte() <= node.start_byte()) => 0,
+            "self_parameter"
+            | "receiver_parameter"
+            | "block_parameter"
+            | "attribute_list"
+            | "positional_separator"
+            | "keyword_separator"
+            | "parameter_modifiers" => 0,
             // TypeScript's `this: T` types the receiver.
-            ("required_parameter", _) => {
+            "required_parameter" => {
                 let pattern = node.child_by_field_name("pattern");
                 u32::from(pattern.is_none_or(|pattern| pattern.kind() != "this"))
             }
             // Kotlin default values are siblings of their parameter.
-            (kind, _) if list.kind() == "function_value_parameters" => {
-                u32::from(kind == "parameter")
-            }
-            ("optional_formal_parameters", _) => {
+            kind if list.kind() == "function_value_parameters" => u32::from(kind == "parameter"),
+            "optional_formal_parameters" => {
                 let mut inner = node.walk();
                 let parameters = node.named_children(&mut inner);
                 parameters
@@ -196,7 +237,7 @@ fn count_parameters(list: Node, source: &str) -> u32 {
                     .count() as u32
             }
             // C's `f(void)` declares none, and Go's `a, b int` declares two.
-            ("parameter_declaration", _) => {
+            "parameter_declaration" => {
                 let mut inner = node.walk();
                 let names = node.children_by_field_name("name", &mut inner).count() as u32;
                 let is_void = names == 0

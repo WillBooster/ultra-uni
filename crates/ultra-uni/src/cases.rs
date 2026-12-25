@@ -93,9 +93,11 @@ fn matches_anything(case: Node, source: &str, profile: &Profile) -> bool {
         // A name in a Haskell guard is a condition, not a pattern.
         [(_, text)] if case.kind() == "guards" => matches!(text, "otherwise" | "True"),
         [(_, "_")] => true,
+        // Rust writes constants in upper case, which its compiler warns about otherwise.
+        [(_, text)] if case.kind() == "match_arm" && text.starts_with(char::is_uppercase) => false,
         [(kind, _)] => Some(kind) == profile.binding,
-        // C#'s and Dart's `var x`.
-        [(_, "var" | "final"), ("identifier", _)] => true,
+        // `var x` in C# and Dart, `ref x` and `mut x` in Rust.
+        [(_, "var" | "final" | "ref" | "mut"), ("identifier", _)] => true,
         _ => false,
     }
 }

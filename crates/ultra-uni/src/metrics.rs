@@ -10,7 +10,7 @@ use crate::functions::{self, is_function};
 use crate::language::{Profile, TopLevel};
 use crate::merge::{Complexity, Merged};
 use crate::ncss;
-use crate::tree::{first_code_child, next_code_sibling, prev_code_sibling, walk_cursor};
+use crate::tree::{first_code_child, next_code_sibling, walk_cursor};
 
 /// The written code that causes an increment, by its byte offsets, which every view of a file
 /// shares with the file.
@@ -119,12 +119,26 @@ pub struct Step<'t> {
     /// Whether the node is the `if` of an `else if`.
     continues_chain: bool,
     /// The child last visited that is not an extra such as a comment.
-    previous: Option<&'t str>,
+    previous: Option<Node<'t>>,
+    /// The logical operator last visited, until its right operand is.
+    pending: Option<LogicalOperator<'t>>,
+    /// The connective that last joined children of the node, with where it starts.
+    joined: Option<SequencePart>,
     /// The cases last visited whose statements are those of the next case.
     labels: Labels,
     /// The function that the last child was an equation of, with where its name is written and
     /// whether it is a further equation.
     equation: Option<(Range<usize>, usize, bool)>,
+}
+
+/// A logical operator token whose left operand is `left`.
+struct LogicalOperator<'t> {
+    token: Node<'t>,
+    text: &'static str,
+    left: Node<'t>,
+    /// Whether the grammar marks the token as the operator of an expression.
+    is_marked: bool,
+    place: Nesting,
 }
 
 /// The complexity of `tree`, parsed from `source`.
@@ -171,6 +185,8 @@ pub fn scan(
             inner: Nesting::default(),
             continues_chain: false,
             previous: None,
+            pending: None,
+            joined: None,
             labels: Labels::default(),
             equation: None,
         };
@@ -181,7 +197,7 @@ pub fn scan(
         if !node.is_extra()
             && let Some(parent) = path.last_mut()
         {
-            parent.previous = Some(current.kind);
+            parent.previous = Some(node);
         }
         path.push(current);
         if let Some(indices) = waiting.get_mut(&node.start_byte()) {
@@ -244,7 +260,12 @@ impl Scanner<'_> {
     /// Scores the node of `current` and sets the nesting it gives its children. The field name of
     /// `cursor` takes time linear in the position among siblings, so ask for it only under
     /// parents that cannot hold long lists.
-    fn visit(&mut self, current: &mut Step, cursor: &TreeCursor, path: &mut [Step]) {
+    fn visit<'t>(
+        &mut self,
+        current: &mut Step<'t>,
+        cursor: &TreeCursor<'t>,
+        path: &mut [Step<'t>],
+    ) {
         let outer = path
             .last()
             .map_or_else(Nesting::default, |parent| parent.inner);
@@ -253,16 +274,15 @@ impl Scanner<'_> {
         current.inner = place;
         current.inner.is_member = false;
         let mut score = Score::default();
-        if let Some(operator) = self.logical_operator(cursor, path) {
-            score.cyclomatic = 1;
-            // An operator that supplies a missing value is shorthand that spares the reader an `if`.
-            if let Some(operator) = connective(operator) {
-                self.found.operators.push(Operator {
-                    parts: self.operator_parts(current.node, operator),
-                    place,
-                });
+        if let Some(parent) = path.last_mut()
+            && !current.node.is_extra()
+        {
+            if let Some(operator) = parent.pending.take() {
+                self.score_operator(operator, current.node, parent);
             }
-        } else if current.node.is_named() {
+            parent.pending = self.logical_operator(cursor, parent, place);
+        }
+        if current.node.is_named() {
             (score, place) = self.visit_named(current, cursor, path, outer.is_member);
         } else if current.kind == "else" {
             score = self.score_else(path);
@@ -273,7 +293,7 @@ impl Scanner<'_> {
         }
         current.inner.cognitive -= arms;
         current.inner.control -= arms;
-        self.record(current, place, score);
+        self.record(current.node, place, score);
     }
 
     /// Returns the score and where it counts, which is inside a function for the function itself.
@@ -395,11 +415,11 @@ impl Scanner<'_> {
         // Haskell writes one function as several equations, which choose among themselves like the
         // cases of a switch.
         let name = (current.kind == "function")
-            .then(|| node.child_by_field_name("name"))
+            .then(|| functions::declared_name(node))
             .flatten();
-        if let (Some(name), Some(holder)) = (name, path.last_mut())
+        if let (Some(name), Some(holder)) = (&name, path.last_mut())
             && let Some((previous, index, is_further)) = &mut holder.equation
-            && self.source[previous.clone()] == self.source[name.byte_range()]
+            && self.source[previous.clone()] == self.source[name.clone()]
         {
             let function = &mut self.found.functions[*index];
             score.cyclomatic += 1;
@@ -410,7 +430,7 @@ impl Scanner<'_> {
         }
         let index = self.found.functions.len();
         if let (Some(name), Some(holder)) = (name, path.last_mut()) {
-            holder.equation = Some((name.byte_range(), index, false));
+            holder.equation = Some((name, index, false));
         }
         current.inner.function = Some(index);
         // Haskell keeps the value of a binding in a `match`, and Go in a list, whose position among
@@ -456,11 +476,11 @@ impl Scanner<'_> {
         }
     }
 
-    fn record(&mut self, current: &Step, place: Nesting, score: Score) {
+    fn record(&mut self, node: Node, place: Nesting, score: Score) {
         if score == Score::default() {
             return;
         }
-        let (start, kind) = (current.node.start_byte(), current.node.kind_id());
+        let (start, kind) = (node.start_byte(), node.kind_id());
         let ordinal = self.ordinals.entry((start, kind)).or_default();
         self.found.increments.push(Increment {
             origin: Origin::Node {
@@ -485,21 +505,24 @@ impl Scanner<'_> {
         });
     }
 
-    /// Returns the operator of a binary logical expression, excluding the same token used
-    /// otherwise, such as C++'s rvalue reference `T&&`, Haskell's operator section `(&&)`, and the
-    /// `||` that joins patterns in Dart, which reads as one test like `1 | 2` in other languages.
-    fn logical_operator(&self, cursor: &TreeCursor, path: &[Step]) -> Option<&'static str> {
-        let node = cursor.node();
-        let operator = self.operator_of(node)?;
-        let parent = path.last()?;
+    /// Returns the token under `cursor` if it is the operator of a binary logical expression as far
+    /// as the code up to it tells, excluding the same token used otherwise, such as C++'s rvalue
+    /// reference `T&&`, Haskell's operator section `(&&)`, and the `||` that joins patterns in
+    /// Dart, which reads as one test like `1 | 2` in other languages.
+    fn logical_operator<'t>(
+        &self,
+        cursor: &TreeCursor<'t>,
+        parent: &Step<'t>,
+        place: Nesting,
+    ) -> Option<LogicalOperator<'t>> {
+        let token = cursor.node();
+        let text = self.operator_of(token)?;
+        let left = parent.previous?;
         // An operand can be an anonymous keyword such as Zig's `unreachable`, so the parent's
         // `operator` field decides where the grammar provides one.
-        if cursor.field_name() == Some("operator")
+        let is_marked = cursor.field_name() == Some("operator")
             && parent.node.child_by_field_name("left").is_some()
-            && parent.node.child_by_field_name("right").is_some()
-        {
-            return Some(operator);
-        }
+            && parent.node.child_by_field_name("right").is_some();
         let profile = self.profile;
         // The tokens of a Rust macro call are not parsed, so nothing else in them scores either.
         let joins_no_conditions = parent.kind == "token_tree"
@@ -507,13 +530,42 @@ impl Scanner<'_> {
             || profile.cases.contains(&parent.kind)
             || profile.branches.contains(&parent.kind)
             || profile.switches.contains(&parent.kind);
-        let is_operand = |sibling: Option<Node>| {
-            sibling.is_some_and(|node| node.is_named() && !node.kind().ends_with("pattern"))
+        (is_marked || !joins_no_conditions && is_operand(left)).then_some(LogicalOperator {
+            token,
+            text,
+            left,
+            is_marked,
+            place,
+        })
+    }
+
+    /// Scores `operator`, a child of `parent`, now that its right operand is known.
+    fn score_operator(&mut self, operator: LogicalOperator, right: Node, parent: &mut Step) {
+        let LogicalOperator { token, place, .. } = operator;
+        if !operator.is_marked && !is_operand(right) {
+            return;
+        }
+        let path = Score {
+            cyclomatic: 1,
+            ..Score::default()
         };
-        (!joins_no_conditions
-            && is_operand(prev_code_sibling(node))
-            && is_operand(next_code_sibling(node)))
-        .then_some(operator)
+        self.record(token, place, path);
+        // An operator that supplies a missing value is shorthand that spares the reader an `if`.
+        let Some(connective) = connective(operator.text) else {
+            return;
+        };
+        let (left_start, before) = self.operand_edge(operator.left, true);
+        let (right_start, after) = self.operand_edge(right, false);
+        let own = (connective, token.start_byte());
+        let neighbors = [before.or(parent.joined), after];
+        // Operators share the operand between them, which joins those in different arms.
+        let parts = [own, (connective, left_start), (connective, right_start)]
+            .into_iter()
+            .chain(neighbors.into_iter().flatten())
+            .filter(|part| part.0 == connective)
+            .collect();
+        self.found.operators.push(Operator { parts, place });
+        parent.joined = Some(own);
     }
 
     fn operator_of(&self, node: Node) -> Option<&'static str> {
@@ -529,37 +581,50 @@ impl Scanner<'_> {
             .copied()
     }
 
-    /// The parts that the token of `operator` touches. Grouping parentheses around an operand of
-    /// the same operator do not interrupt a sequence, as in `a && (b && c)`.
-    fn operator_parts(&self, token: Node, operator: &'static str) -> Vec<SequencePart> {
-        let start = |operand: Node| {
-            let mut inner = operand;
+    /// Where the innermost operand next to a logical operator starts, and the connective beyond
+    /// it, as in `a && (b || c)`, whose first operator is next to `b` and `||`. `operand` is what
+    /// the grammar gives the operator, which it follows if `is_left`.
+    fn operand_edge(&self, operand: Node, is_left: bool) -> (usize, Option<SequencePart>) {
+        let mut edge = operand;
+        let mut neighbor = None;
+        loop {
+            let mut inner = edge;
             while matches!(
                 inner.kind(),
                 "parenthesized_expression" | "parenthesized_statements" | "parens"
-            ) {
-                let Some(child) = first_code_child(inner) else {
-                    break;
-                };
+            ) && let Some(child) = first_code_child(inner)
+            {
                 inner = child;
             }
             let mut cursor = inner.walk();
-            let continues = inner
-                .children(&mut cursor)
-                .any(|child| self.operator_of(child).and_then(connective) == Some(operator));
-            if continues { inner } else { operand }.start_byte()
-        };
-        let operands = [prev_code_sibling(token), next_code_sibling(token)];
-        // Haskell's grammar lists all operands and operators of an expression in one node.
-        let earlier = std::iter::successors(token.prev_sibling(), Node::prev_sibling)
-            .find_map(|node| Some((node, connective(self.operator_of(node)?)?)))
-            .filter(|(_, earlier)| *earlier == operator);
-        std::iter::once(token.start_byte())
-            .chain(operands.into_iter().flatten().map(start))
-            .chain(earlier.map(|(node, _)| node.start_byte()))
-            .map(|start| (operator, start))
-            .collect()
+            let mut children: Vec<_> = (inner.children(&mut cursor))
+                .filter(|child| !child.is_extra())
+                .collect();
+            if is_left {
+                children.reverse();
+            }
+            let part = |child: &Node| {
+                let connective = connective(self.operator_of(*child)?)?;
+                Some((connective, child.start_byte()))
+            };
+            let found = (children.iter().enumerate().skip(1))
+                .find_map(|(position, child)| Some((position, part(child)?)));
+            let Some((position, part)) = found else {
+                return (edge.start_byte(), neighbor);
+            };
+            neighbor = Some(part);
+            edge = children[0];
+            // Haskell's grammar lists `a == b && c` in one node.
+            if position > 1 {
+                return (edge.start_byte(), neighbor);
+            }
+        }
     }
+}
+
+/// Whether the node can be an operand of a logical operator.
+fn is_operand(node: Node) -> bool {
+    node.is_named() && !node.kind().ends_with("pattern")
 }
 
 /// The spelling that `operator` shares with the other operators of its meaning, or `None` when it
@@ -650,7 +715,7 @@ fn continues_chain(kind: &str, path: &[Step], profile: &Profile) -> bool {
     };
     holder
         .last()
-        .is_some_and(|step| step.previous == Some("else"))
+        .is_some_and(|step| step.previous.is_some_and(|node| node.kind() == "else"))
         && is_else_branch(holder, profile)
         && holder.last().is_some_and(|step| step.kind != "else")
         && else_owner(holder).is_some_and(|owner| owner.kind == kind)

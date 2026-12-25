@@ -81,7 +81,7 @@ The definitions follow the effort of reading the code where the usual ones leave
 - Comprehensions, generator expressions, and LINQ queries add nothing, because they state a result rather than a control flow.
 - Alternatives inside a pattern (`1 or 2`, `1 | 2`) add nothing, because they describe one value.
 - The further equations of a Haskell function score like the cases of one switch, which they are.
-- Grouping parentheses do not end a sequence of the same logical operator, because they do not change how it reads.
+- Grouping parentheses do not end a sequence of the same logical operator, because they do not change how it reads. A different operator does, so `a || b && c || d` has three sequences.
 - An accessor without a body (`get;`) is no statement, because it only completes its property.
 - Tokens inside a Rust macro call add nothing, because only the macro defines what they mean.
 

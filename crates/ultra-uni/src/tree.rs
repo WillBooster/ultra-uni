@@ -32,12 +32,6 @@ pub fn walk_cursor<'tree>(
     }
 }
 
-/// The nearest earlier sibling that is not an extra such as a comment, which is not code.
-pub fn prev_code_sibling(node: Node) -> Option<Node> {
-    std::iter::successors(node.prev_sibling(), Node::prev_sibling)
-        .find(|sibling| !sibling.is_extra())
-}
-
 /// The nearest later sibling that is not an extra such as a comment, which is not code.
 pub fn next_code_sibling(node: Node) -> Option<Node> {
     std::iter::successors(node.next_sibling(), Node::next_sibling)

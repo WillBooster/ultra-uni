@@ -51,7 +51,7 @@ pub struct Profile {
     /// anything; elsewhere a `_` label is an ordinary name.
     pub pattern_cases: &'static [&'static str],
     /// The token kind of a name that, as a whole pattern, matches anything and binds it. `None`
-    /// where such a name can also refer to a constant.
+    /// where such a name can also refer to a constant that is spelled alike.
     pub binding: Option<&'static str>,
     /// Operators that evaluate their right operand only for some values of the left one.
     pub logical_operators: &'static [&'static str],
@@ -897,6 +897,7 @@ const RUST: Profile = Profile {
     switches: &["match_expression"],
     cases: &["match_arm"],
     pattern_cases: &["match_arm"],
+    binding: Some("identifier"),
     statement_lists: &["block"],
     uncounted: &[
         "attribute_item",
