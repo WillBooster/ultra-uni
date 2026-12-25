@@ -429,6 +429,7 @@ impl Scanner<'_> {
             score.cyclomatic += 1;
             score.flat += u32::from(!std::mem::replace(is_further, true));
             function.range.end = node.end_byte();
+            function.order = next_order(&mut self.orders, node);
             current.inner.function = Some(*index);
             return;
         }
@@ -437,10 +438,6 @@ impl Scanner<'_> {
             holder.equation = Some((name, index, false));
         }
         current.inner.function = Some(index);
-        let order = self
-            .orders
-            .entry((node.end_byte(), node.kind_id()))
-            .or_default();
         // A function whose ends lie in different arms is not inside either.
         let arms = (self.arm_depth)(node.start_byte());
         let around = arms.min((self.arm_depth)(node.end_byte().saturating_sub(1)));
@@ -449,14 +446,13 @@ impl Scanner<'_> {
         place.control -= arms - around;
         self.found.functions.push(Function {
             kind: node.kind_id(),
-            order: *order,
+            order: next_order(&mut self.orders, node),
             name_start: functions::name_start(node),
             range: node.byte_range(),
             is_statement: score.ncss > 0,
             place,
             parent,
         });
-        *order += 1;
     }
 
     fn score_else(&self, path: &[Step]) -> Score {
@@ -661,6 +657,13 @@ fn is_fallback(node: Node, kind: &str) -> bool {
 fn is_initializer(kind: &str, parent: Option<&str>, profile: &Profile) -> bool {
     profile.initializers.contains(&kind)
         && (kind != "block" || matches!(parent, Some("class_body" | "enum_body_declarations")))
+}
+
+/// The next `order` of a function that ends with `node`.
+fn next_order(orders: &mut HashMap<(usize, u16), u32>, node: Node) -> u32 {
+    let next = orders.entry((node.end_byte(), node.kind_id())).or_default();
+    *next += 1;
+    *next - 1
 }
 
 /// Constructs whose `else` token already scores their cognitive point: Rust's `else if`

@@ -983,6 +983,19 @@ test('counts a switch expression arm whose value is a keyword as a path', async 
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
 });
 
+test('keeps nested Haskell functions of several equations apart when they end together', async () => {
+  const source =
+    'k xs = go xs\n  where\n    go 0 = 1\n    go n = h n\n      where\n        h 1 = 1\n        h 2 = 2\n        h m = m\n';
+  expect(await call('measure', 'haskell', source)).toMatchObject({
+    body: {
+      result: {
+        cyclomaticComplexity: 6,
+        functions: [{ cyclomaticComplexity: 1 }, { cyclomaticComplexity: 2 }, { cyclomaticComplexity: 3 }],
+      },
+    },
+  });
+});
+
 test('counts the equations of one infix Haskell definition as one function', async () => {
   const { body } = await call('measure', 'haskell', 'None <+> b = b\na <+> _ = a\nx `or` y = y\n');
   expect(body).toMatchObject({ result: { functionCount: 2, cyclomaticComplexity: 3 } });
