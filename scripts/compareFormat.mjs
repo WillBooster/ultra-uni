@@ -4,7 +4,8 @@
 //   cp -R <directory> <reference> && (cd <reference> && /path/to/oxfmt .)
 //   node scripts/compareFormat.mjs <directory> <reference> <output>
 //
-// Our results are written to <output>, which must not exist yet.
+// Do not edit <directory> in between, or the edits count as differences. Our results are written to
+// <output>, which must not exist yet.
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
