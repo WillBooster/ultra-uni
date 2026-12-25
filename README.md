@@ -47,7 +47,7 @@ Every function throws on an unsupported language, and `syntaxTree` also throws f
 
 Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `php`, `python`, `ruby`, `rust`, `text`, `tsx`, `typescript`, and `zig`.
 
-`detectLanguage(path)` returns the language of a file judged by its name alone, or `undefined`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its name is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise.
+`detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise.
 
 Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax diagnostics, and formatting requires a successful parse.
 

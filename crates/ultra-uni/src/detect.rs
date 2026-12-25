@@ -142,7 +142,7 @@ const fn names(
     }
 }
 
-/// The language of the file at `path`, judged by its name in any letter case.
+/// The language of the file at `path`, judged by the path in any letter case.
 pub fn detect(path: &str) -> Option<&'static str> {
     let path = path.to_lowercase().replace('\\', "/");
     let mut segments = path.rsplit('/');
