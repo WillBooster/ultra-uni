@@ -961,7 +961,9 @@ test('gives no path to declarations around functions, and one to code that runs 
     cyclomaticComplexity: 3,
     cognitiveComplexity: 1,
   });
-  expect(await complexities('php', '<?php\nnamespace A { f(); g(); }\nnamespace B { h(); }\n')).toEqual({
+  expect(
+    await complexities('php', '<?php\nnamespace A { class B { } }\nnamespace { f(); g(); }\nnamespace C { h(); }\n')
+  ).toEqual({
     cyclomaticComplexity: 1,
     cognitiveComplexity: 0,
   });
