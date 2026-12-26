@@ -253,7 +253,7 @@ The layout aims for lines of at most 100 columns with an indentation of four spa
 - A body has lines of its own, even without braces, because a debugger and a diff show lines. Empty bodies are `{}`.
 - Annotations of types, methods, and fields have a line each, so that the declarations below each other line up. Annotations of parameters, and of fields if they only tell whether the value can be null, stay beside them, because they read as a part of the type.
 - A blank line surrounds each member with a body, but not the first and the last one. After a type header of several lines, one follows, because the members have the same indentation as the header.
-- Each enum constant has its own line and a comma after it. The rows of a two-dimensional array have a line each. Other short values fill the lines, and keep their rows if all rows have the same length and fit.
+- Each enum constant has its own line, and a comma follows the last one unless members do. The rows of a two-dimensional array have a line each, unless one is empty. More than 32 rows of short values and other short values fill the lines, and keep their rows if all rows have the same length and fit.
 - Array initializers have no spaces inside their braces, as in `{1, 2}`, because most Java projects write them so.
 - The lines of a text block are indented one level deeper than the line it starts on, but only by the whitespace that the compiler removes, so the value stays the same. A text block whose value could change stays as written.
 - A comment in the middle of code that has to stay on one line moves before that code.

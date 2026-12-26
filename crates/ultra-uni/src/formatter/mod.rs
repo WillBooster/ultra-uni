@@ -102,7 +102,7 @@ use std::{
 use tree_sitter::Tree;
 
 use self::comments::{Attached, Comments};
-pub use self::comments::{CommentContext, Placement, default_placement};
+pub use self::comments::{CommentContext, Placement};
 pub use self::doc::{Doc, Docs, GroupId, Indent};
 use self::printer::Printed;
 pub use self::quotes::normalize_quotes;
