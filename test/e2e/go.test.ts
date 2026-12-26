@@ -313,6 +313,12 @@ test.each(['//lint:ignore SA1019 no other way', '// #nosec G107'])('keeps the li
   expect(await format(source)).toBe(source);
 });
 
+test('breaks the line below documentation with a colon in a word', async () => {
+  const names = ['a', 'b'].map((name) => name.repeat(60));
+  const before = 'package p\n\n// localhost:8080 or a host name.\nvar x = f(';
+  expect(await format(`${before}${names.join(', ')})\n`)).toBe(`${before}\n\t${names.join(',\n\t')},\n)\n`);
+});
+
 test('breaks a long call after a short sum', async () => {
   const names = ['a', 'b'].map((name) => name.repeat(60));
   expect(await format(`package p\n\nvar x, y = a + 1, f(${names.join(', ')})\n`)).toBe(

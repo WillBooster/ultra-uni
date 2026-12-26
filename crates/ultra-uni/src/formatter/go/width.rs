@@ -93,10 +93,12 @@ fn comment_of<'t>(tree: &'t SyntaxTree<'t>, line: &str, range: Range<usize>) -> 
         .find(|text| text.starts_with("//") && line.ends_with(text))
 }
 
-/// Whether a comment is an instruction to a linter about the line that it is on.
+/// Whether a comment is an instruction to a linter about the line that it is on. Like Go, linters
+/// take a space after the slashes for the start of prose, except before these two words.
 fn is_about_line(comment: &str) -> bool {
-    let text = comment.trim_start_matches(['/', ' ', '#']);
-    is_directive(text) || text.starts_with("nolint") || text.starts_with("nosec")
+    let text = comment.trim_start_matches('/');
+    let word = text.trim_start_matches([' ', '#']);
+    is_directive(text) || word.starts_with("nolint") || word.starts_with("nosec")
 }
 
 /// Whether a comment right above the line at `start` is an instruction to a linter, such as
