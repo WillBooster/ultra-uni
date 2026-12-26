@@ -79,11 +79,6 @@ fn place_in_line<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     if is_before_end && context.following.is_none() && !context.starts_line {
         return Some(Placement::Trailing(enclosing));
     }
-    if (is_before_end && context.following.is_none() || is_inside_line(context))
-        && let Some(start) = start_of_line(context)
-    {
-        return Some(Placement::Leading(start));
-    }
     None
 }
 
@@ -149,122 +144,6 @@ fn body_of_constants<'a>(context: &CommentContext<'a>) -> Option<Node<'a>> {
         && (members.code_children().next().is_none()
             || context.preceding.is_none() && !context.starts_line && ends_line(context));
     members.parent().filter(|_| is_after_constants)
-}
-
-/// Whether the parts around a comment are on one line, however long that is.
-fn is_inside_line(context: &CommentContext) -> bool {
-    let follows = |kind: &str| context.preceding.is_some_and(|node| node.kind() == kind);
-    match context.enclosing.kind() {
-        "variable_declarator" | "resource" => context.precedes_token,
-        "enhanced_for_statement" => {
-            (context.following).is_some_and(|node| node.field_name() != Some("body"))
-        }
-        "class_declaration"
-        | "interface_declaration"
-        | "record_declaration"
-        | "enum_declaration"
-        | "annotation_type_declaration" => {
-            let is_before_types =
-                (context.following).is_some_and(|node| node.kind() == "type_parameters");
-            context.preceding.is_none() || follows("modifiers") || is_before_types
-        }
-        "switch_rule" => context.precedes_token,
-        "modifiers" => {
-            !declarations::is_above(context.enclosing)
-                || follows("visibility")
-                || follows("modifier")
-        }
-        // Each variable can have a line of its own.
-        "local_variable_declaration" | "field_declaration" | "constant_declaration" => {
-            !follows("variable_declarator")
-        }
-        kind => is_line(kind),
-    }
-}
-
-fn is_line(kind: &str) -> bool {
-    matches!(
-        kind,
-        "method_declaration"
-            | "constructor_declaration"
-            | "compact_constructor_declaration"
-            | "annotation_type_element_declaration"
-            | "field_declaration"
-            | "constant_declaration"
-            | "local_variable_declaration"
-            | "formal_parameter"
-            | "spread_parameter"
-            | "catch_formal_parameter"
-            | "record_component"
-            | "type_parameter"
-            | "wildcard"
-            | "cast_expression"
-            | "requires_module_directive"
-            | "variable_declarator"
-            | "import_declaration"
-            | "package_declaration"
-            | "array_type"
-            | "generic_type"
-            | "dimensions"
-            | "scoped_identifier"
-            | "scoped_type_identifier"
-            | "method_reference"
-            | "object_creation_expression"
-            | "array_creation_expression"
-            | "annotation"
-            | "marker_annotation"
-            | "array_access"
-            | "instanceof_expression"
-            | "inferred_parameters"
-            | "type_bound"
-            | "update_expression"
-    )
-}
-
-/// The node that starts the line which a comment is in the middle of. If another comment is between
-/// them, it is the first value in the line without one, because comments keep their order.
-fn start_of_line<'a>(context: &CommentContext<'a>) -> Option<Node<'a>> {
-    let mut starts = vec![context.enclosing];
-    let mut start = context.enclosing;
-    while let Some(parent) = start.parent()
-        && (is_line(parent.kind())
-            || matches!(start.kind(), "modifiers" | "inferred_parameters")
-            || parent.kind() == "enhanced_for_statement"
-            || super::calls::object(parent).is_some_and(|it| it.index() == start.index()))
-    {
-        start = parent;
-        starts.push(start);
-    }
-    while let Some(parent) = start.parent()
-        && parent.start() == start.start()
-        && parent.parent().is_some()
-    {
-        start = parent;
-        starts.push(start);
-    }
-    let has_line = |start: &Node<'a>| {
-        start.parent().is_none_or(|parent| {
-            !is_line(parent.kind())
-                || parent.kind() == "variable_declarator" && start.field_name() == Some("value")
-        })
-    };
-    let is_first = |start: &Node<'a>| first_comment(*start) == Some(context.comment.index());
-    let mut starts = starts.into_iter().rev();
-    starts.find(|start| has_line(start) && is_first(start))
-}
-
-/// The position of the first comment in `node`.
-fn first_comment(node: Node) -> Option<usize> {
-    let mut stack: Vec<Node> = vec![node];
-    while let Some(node) = stack.pop() {
-        if node.is_extra() {
-            return Some(node.index());
-        }
-        let first = stack.len();
-        stack.extend(node.children());
-        stack[first..].reverse();
-    }
-    None
 }
 
 fn is_braced(node: Node) -> bool {

@@ -256,7 +256,7 @@ The layout aims for lines of at most 100 columns with an indentation of four spa
 - Each enum constant has its own line, and a comma follows the last one unless members do. The rows of a two-dimensional array have a line each, unless one is empty. More than 32 rows of short values and other short values fill the lines, and keep their rows if all rows have the same length and fit.
 - Array initializers have no spaces inside their braces, as in `{1, 2}`, because most Java projects write them so.
 - The lines of a text block are indented one level deeper than the line it starts on, but only by the whitespace that the compiler removes, so the value stays the same. A text block whose value could change stays as written.
-- A comment in the middle of code that has to stay on one line moves before that code.
+- A comment at the end of a line that the layout joins with the next one moves to the end of the joined line.
 
 These stay as written: a statement or member after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, and those between `// @formatter:off` and `// @formatter:on`, which other formatters know too. Every statement or member that such a pair touches stays as written, from the one with the first marker to the one with the second. Without a second marker, all of them until the end of the file do. The comments and blank lines around them get the usual indentation. Code nested deeper than 500 levels gets only the indentation and spacing of the table above for C#.
 

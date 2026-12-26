@@ -171,6 +171,7 @@ impl Printer<'_> {
             }
             Part::Comment(..) if !self.suffixes.is_empty() => {
                 // The comments that wait for the end of the line come first.
+                self.trim();
                 self.commands.push(command);
                 return self.break_line(command);
             }
@@ -282,10 +283,16 @@ impl Printer<'_> {
         }
     }
 
-    fn newline(&mut self, indentation: Indentation) {
+    /// Removes the spaces at the end of the text.
+    fn trim(&mut self) {
         let text = &mut self.printed.text;
         let kept = text[self.trim_limit..].trim_end_matches([' ', '\t']).len();
         text.truncate(self.trim_limit + kept);
+    }
+
+    fn newline(&mut self, indentation: Indentation) {
+        self.trim();
+        let text = &mut self.printed.text;
         text.push('\n');
         let (unit, count) = match self.indent {
             Indent::Spaces(width) => (' ', indentation.levels * width),

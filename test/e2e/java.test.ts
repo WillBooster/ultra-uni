@@ -289,8 +289,7 @@ class  C { }
     }
 
     boolean g = h == 1 /* r */ || i == 2 /* s */ || i == 3;
-    // t
-    @Nullable String t;
+    @Nullable String t; // t
     int u, // u
         v; // v
 
