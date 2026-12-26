@@ -8,6 +8,16 @@ import { format } from '../helpers/worker';
 test('omits the comma after a Rust variadic function type parameter', async () => {
   const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'jni-sys-lib.rs');
   expect(await format('rust', readFileSync(file, 'utf8'))).not.toContain('...,');
+  const source =
+    'type Report=unsafe extern "C" fn(context:*mut Context,category:Category,format:*const c_char,code:u32,...)->i32;';
+  expect(await format('rust', source)).toBe(`type Report = unsafe extern "C" fn(
+    context: *mut Context,
+    category: Category,
+    format: *const c_char,
+    code: u32,
+    ...
+) -> i32;
+`);
 });
 
 test('bounds retries when nested Rust attributes have both inline and indented layouts', async () => {
