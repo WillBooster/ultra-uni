@@ -217,13 +217,17 @@ pub fn lambda<'a>(f: &Formatter<'a>, node: Node<'a>, is_hugged: bool) -> Doc {
     let is_inline = body.kind() == "block"
         || ends_with_braces(body)
         || body.kind() == "lambda_expression"
-        // Breaking before a call that has lines in its parentheses would only move it to the right.
-        || f.forces_break(content)
-            && chain_layout(std::iter::successors(Some(body), |link| object(*link))) == ChainLayout::Single;
+        || f.forces_break(content) && wraps_arguments(body);
     if is_inline && !starts_with_comment_line(f, body) {
         return f.concat([head, f.space(), content]);
     }
     let edge = if is_hugged { f.soft_line() } else { f.empty() };
     let below = f.indent(f.concat([f.line(), content]));
     f.concat([head, f.group(f.concat([below, edge]))])
+}
+
+fn wraps_arguments(body: Node) -> bool {
+    body.kind() == "object_creation_expression"
+        || chain_layout(std::iter::successors(Some(body), |link| object(*link)))
+            == ChainLayout::Single
 }

@@ -154,6 +154,11 @@ test('keeps a trailing nullability qualifier with its field after another annota
   expect(result).toContain('@SuppressWarnings("rawtypes")\n    @Nullable private Class<? extends Set> targetSetClass;');
 });
 
+test('keeps a constructor beside the lambda arrow when its arguments take several lines', async () => {
+  const result = await formatFixture('guava-CollectCollectors.java');
+  expect(result).toContain('() -> new EnumMapAccumulator<K, V>((v1, v2) -> {');
+});
+
 test('wraps long lambda parameter lists without explicit types', async () => {
   const result = await formatFixture('kafka-AsyncKafkaConsumerTest.java');
   expect(result).toContain('asyncConsumerMetrics\n            ) -> applicationEventHandler');

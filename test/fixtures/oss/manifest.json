@@ -688,5 +688,11 @@
     "repository": "https://github.com/apache/kafka",
     "commit": "56f70ed34ca882c8fc4ea68b4c83851630dc5686",
     "path": "clients/src/test/java/org/apache/kafka/clients/consumer/internals/AsyncKafkaConsumerTest.java"
+  },
+  {
+    "file": "guava-CollectCollectors.java",
+    "repository": "https://github.com/google/guava",
+    "commit": "8828ed0cfa6f7c2b396982d87648854f5e8fc7a1",
+    "path": "guava/src/com/google/common/collect/CollectCollectors.java"
   }
 ]
