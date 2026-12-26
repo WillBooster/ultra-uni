@@ -108,7 +108,7 @@ pub fn with_outer_comments<'a>(
 }
 
 /// The parentheses around `inner` up to `node`, the innermost first.
-fn outer<'a>(node: Node<'a>, inner: Node<'a>) -> impl Iterator<Item = Node<'a>> {
+pub fn outer<'a>(node: Node<'a>, inner: Node<'a>) -> impl Iterator<Item = Node<'a>> {
     let is_inside =
         move |current: &Node<'a>| (current.index() != node.index()).then(|| current.parent())?;
     std::iter::successors(Some(inner), is_inside).skip(1)
@@ -355,7 +355,7 @@ pub fn if_broken(f: &Formatter, content: Doc) -> Doc {
     ])
 }
 
-fn has_comments<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+pub fn has_comments<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     f.has_leading_comments(node) || f.has_trailing_comments(node)
 }
 

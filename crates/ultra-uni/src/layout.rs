@@ -647,7 +647,6 @@ fn is_delimited_list(kind: &str) -> bool {
             | "formal_parameters"
             | "parameters"
             | "array"
-            | "list"
             | "parenthesized_expression"
     )
 }

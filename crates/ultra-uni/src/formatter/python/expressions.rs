@@ -409,8 +409,9 @@ fn chain<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
         links.push(base);
         // Redundant parentheses around the value hold a part of the same chain.
         let inner = parentheses::unwrapped(f, value);
-        let is_commented =
-            f.has_trailing_comments(value) || !f.comments_in(value.range()).is_empty();
+        let is_commented = parentheses::outer(value, inner)
+            .any(|node| parentheses::has_comments(f, node))
+            || f.has_leading_comments(inner);
         if inner.index() != value.index() && !is_commented {
             base = inner;
         } else {
