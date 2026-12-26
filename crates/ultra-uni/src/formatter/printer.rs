@@ -148,8 +148,11 @@ impl Printer<'_> {
     // code-gauge-allow functionNcss -- one arm per kind of part, each a few lines
     fn part(&mut self, command: Command, doc: Doc) {
         let mut inner = command;
-        let parts = self.parts;
-        let content = match &parts[doc.0 as usize] {
+        let part = &self.parts[doc.0 as usize];
+        if self.line_comment_end.is_some() && starts_text(part) {
+            self.end_line_comment(command.indentation);
+        }
+        let content = match part {
             Part::Text(text) => return self.text(text),
             Part::Literal(text) => return self.literal(text),
             &Part::Source {
@@ -159,7 +162,8 @@ impl Printer<'_> {
             } => return self.source(start as usize, end as usize, keep_indent),
             Part::Line => return self.line(command, " "),
             Part::SoftLine => return self.line(command, ""),
-            Part::HardLine => {
+            &Part::HardLine { literal } => {
+                self.printed.has_multiline_literal |= literal;
                 self.remeasures |= command.mode == Mode::Flat;
                 return self.break_line(command);
             }
@@ -181,16 +185,13 @@ impl Printer<'_> {
                 head,
                 with_rest,
                 below,
-                otherwise,
-            } => {
-                if self.fits_below(head, command.indentation, with_rest)
-                    && !self.fits_at(self.column + 1, head, command.indentation, with_rest)
-                {
-                    below
-                } else {
-                    otherwise
-                }
+                ..
+            } if self.fits_below(head, command.indentation, with_rest)
+                && !self.fits_at(self.column + 1, head, command.indentation, with_rest) =>
+            {
+                below
             }
+            &Part::MoveBelow { otherwise, .. } => otherwise,
             &Part::Flat(content) => {
                 inner.mode = Mode::Flat;
                 self.remeasures = false;
@@ -202,8 +203,9 @@ impl Printer<'_> {
                     ..command
                 });
             }
+            Part::FreshLine if self.suffixes.is_empty() && self.is_at_start() => return,
             Part::LineSuffixBoundary if self.suffixes.is_empty() => return,
-            Part::LineSuffixBoundary => return self.break_line(command),
+            Part::FreshLine | Part::LineSuffixBoundary => return self.break_line(command),
             &Part::AfterLine(content) => return self.hold_until_line_end(content),
             Part::Margin => return self.margin(),
             Part::BreakParent => return,
@@ -230,7 +232,7 @@ impl Printer<'_> {
             | Part::AlignHere(content)
             | Part::HangingIndent(content)
             | Part::DedentToRoot(content)) => {
-                self.indent(&mut inner.indentation, command.mode, &parts[doc.0 as usize]);
+                self.indent(&mut inner.indentation, command.mode, part);
                 content
             }
         };
@@ -305,8 +307,7 @@ impl Printer<'_> {
     /// code already. The documents around can have levels that no line shows. What starts on the
     /// last line of something that hangs is as deep as that, so that several in a row line up.
     fn hanging_indentation(&self, surrounding: Indentation) -> Indentation {
-        let text = self.printed.text.trim_end_matches([' ', '\t']);
-        let mut indentation = if text.is_empty() || text.ends_with('\n') {
+        let mut indentation = if self.is_at_start() {
             surrounding
         } else {
             let line = self.line;
@@ -317,6 +318,11 @@ impl Printer<'_> {
         };
         indentation.hangs = true;
         indentation
+    }
+
+    fn is_at_start(&self) -> bool {
+        let text = self.printed.text.trim_end_matches([' ', '\t']);
+        text.is_empty() || text.ends_with('\n')
     }
 
     fn text(&mut self, text: &str) {
@@ -349,7 +355,7 @@ impl Printer<'_> {
         self.column += flat.len();
     }
 
-    /// Starts a line for a comment if another one reaches the end of this line.
+    /// Starts a line for code or a comment if a comment reaches the end of this line.
     fn end_line_comment(&mut self, indentation: Indentation) {
         let end = self.line_comment_end.take();
         if end.is_some_and(|end| !self.printed.text[end..].contains('\n')) {
@@ -623,8 +629,8 @@ impl Printer<'_> {
             &Part::Source { start, end, .. } => {
                 measure_literal(&self.source[start as usize..end as usize], must_be_flat)
             }
-            Part::HardLine if must_be_flat => Measured::Breaks,
-            Part::HardLine => Measured::LineEnd(0),
+            Part::HardLine { .. } | Part::FreshLine if must_be_flat => Measured::Breaks,
+            Part::HardLine { .. } | Part::FreshLine => Measured::LineEnd(0),
             Part::Line | Part::SoftLine if mode == Mode::Break => Measured::LineEnd(0),
             Part::LineSuffixBoundary if has_suffix => Measured::LineEnd(0),
             Part::Line => Measured::Width(1),
@@ -665,6 +671,13 @@ impl Printer<'_> {
             | Part::HangingIndent(content)
             | Part::IndentIfBreak(_, content)) => contents(content),
         }
+    }
+}
+
+fn starts_text(part: &Part) -> bool {
+    match part {
+        Part::Text(text) | Part::Literal(text) => !text.is_empty(),
+        part => matches!(part, Part::Source { .. }),
     }
 }
 

@@ -4,7 +4,8 @@ use super::{child, has_comments, parts, pieces, starts_with_comment_line, texts}
 use crate::{
     formatter::{
         Doc, Formatter,
-        layouts::{self, Chain, ChainLayout, Link},
+        layouts::{self, ChainLayout, Link},
+        nodes::ChainRules,
     },
     syntax::Node,
 };
@@ -16,74 +17,16 @@ const MAX_ARGUMENTS_BESIDE_TEXT: usize = 2;
 /// can.
 const SHORT_LAMBDA: usize = 70;
 
-/// `a.b(c)[d].e()`, or a call without an object.
+const CHAIN: ChainRules = ChainRules {
+    call_kind: "method_invocation",
+    object,
+    is_function: |value| matches!(value.kind(), "lambda_expression" | "method_reference"),
+};
+
 pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let mut nodes = Vec::new();
-    let mut head = node;
-    while let Some(object) = object(head) {
-        nodes.push(head);
-        head = object;
-    }
-    if nodes.is_empty() {
-        return pieces(f, node);
-    }
-    nodes.reverse();
-    let links = nodes.iter().map(|&link_node| {
-        // `Formatter::node` adds the comments after the whole chain.
-        let trailing = if link_node.index() == node.index() {
-            f.empty()
-        } else {
-            f.trailing_comments(link_node)
-        };
-        link(f, link_node, trailing)
-    });
-    let receiver = f.node(head);
-    let chain = layouts::chain(
-        f,
-        Chain {
-            head: receiver,
-            head_is_call: is_call(head),
-            layout: chain_layout(std::iter::once(head).chain(nodes.iter().copied())),
-            head_ends_line: f.forces_break(f.trailing_comments(head)),
-            links: links.collect(),
-        },
-    );
-    if is_call(node) && (is_call(head) || head.kind() == "object_creation_expression") {
-        f.concat_with_head([chain], Some(receiver))
-    } else {
-        chain
-    }
-}
-
-fn chain_layout<'a>(path: impl Iterator<Item = Node<'a>>) -> ChainLayout {
-    let mut calls = 0;
-    let mut with_arguments = 0;
-    let mut has_function = false;
-    for call in path.filter(|node| is_call(*node)) {
-        calls += 1;
-        let Some(arguments) = child(call, "arguments") else {
-            continue;
-        };
-        let mut values = arguments.code_children().peekable();
-        if values.peek().is_none() {
-            continue;
-        }
-        with_arguments += 1;
-        has_function = has_function
-            || values.any(|value| matches!(value.kind(), "lambda_expression" | "method_reference"));
-        if has_function && with_arguments > 2 {
-            return ChainLayout::Pipeline;
-        }
-    }
-    if calls == 1 {
-        ChainLayout::Single
-    } else {
-        ChainLayout::Wrap
-    }
-}
-
-fn is_call(node: Node) -> bool {
-    node.kind() == "method_invocation"
+    CHAIN
+        .print(f, node, link)
+        .unwrap_or_else(|| pieces(f, node))
 }
 
 /// What `node` is a member, an element, or a call of.
@@ -117,7 +60,7 @@ fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
     docs.push(trailing);
     Link {
         doc: f.concat(docs),
-        is_call: is_call(node),
+        is_call: CHAIN.is_call(node),
         sticks,
         comments,
         ends_line: f.forces_break(trailing),
@@ -144,7 +87,7 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         };
         (index, doc)
     });
-    layouts::arguments(f, docs, alternative)
+    layouts::arguments(f, ["(", ")"], docs, alternative)
 }
 
 /// Whether the last argument can stay next to the parentheses of the call.
@@ -238,6 +181,6 @@ pub fn lambda<'a>(f: &Formatter<'a>, node: Node<'a>, is_hugged: bool) -> Doc {
 
 fn wraps_arguments(body: Node) -> bool {
     body.kind() == "object_creation_expression"
-        || chain_layout(std::iter::successors(Some(body), |link| object(*link)))
+        || CHAIN.layout(std::iter::successors(Some(body), |link| object(*link)))
             == ChainLayout::Single
 }

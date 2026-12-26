@@ -193,11 +193,11 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 Formatting throws on syntax errors. Tree-based formatters reparse layout changes and keep the previous layout when the syntax tree would change. The [C and C++](#c-and-c) formatter compares tokens, including comments, because conditional directives can split a statement across branches. Rust macro token trees keep their inline layout.
 
-| Language           | Additional formatting                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| Dart               | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| C#, PHP, Rust, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin             | Inline spacing for operators, parameters, and argument lists                                                        |
+| Language       | Additional formatting                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Dart           | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
+| PHP, Rust, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Kotlin         | Inline spacing for operators, parameters, and argument lists                                                        |
 
 For example, `format('javascript', 'function add(a,b){return a+b;}')` returns:
 
@@ -321,6 +321,26 @@ The layout aims for lines of at most 100 columns with an indentation of four spa
 A statement or member after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` stays as written. So does every statement or member touched by a region between `// @formatter:off` and `// @formatter:on`. Without a second marker the region extends to the end of the file. The comments and blank lines around these regions get the usual indentation.
 
 If formatting requires more than 500 nested formatter calls, the entire file gets basic indentation and spacing. A method invocation and its argument list each use a level. A long sequence of additions can still wrap because the formatter walks the sequence in a loop.
+
+#### C#
+
+Like Java, C# uses four spaces per level and aims for 100 columns. It keeps the return type beside the method name so readers can scan the signature together, even when that line exceeds the target. A long parameter list wraps inside the parentheses. The formatter preserves braces, parentheses, and the order of usings and modifiers.
+
+- Braces have lines of their own, and so do `else`, `catch`, `finally`, and the `while` of a `do` loop, because the conventions of Microsoft ask for it. An empty body is `{ }` behind its header.
+- The accessors `{ get; set; }` stay on one line. In a property in which every accessor has one short statement, each accessor has one line. Otherwise all accessors have their braces on lines of their own, so that they look the same.
+- Attributes of types and members have a line each. Those of parameters stay beside them if the parameter fits.
+- A single `where` clause stays on the last line of the header if it fits. Multiple `where` clauses get a line each, with the constraints of each clause together. Long lists of base types get one line per type.
+- A constructor's `base` or `this` call starts on its own line to distinguish it from the signature. After wrapped parameters it follows the closing parenthesis, which already starts a new line.
+- An object initializer of more than 50 columns has a line for each member, because it reads like a list of assignments. Braces with short content have spaces inside, as in `{ 1, 2 }`, which is common in C#.
+- A comma follows the last element of an initializer, an enum, or a `switch` expression on several lines, so that adding one changes one line. Files with `#if` and other conditional directives keep their commas, because an arm can end the list.
+- A query has a line for each clause if it has more than three or does not fit, because each clause is a step.
+- `using` and `fixed` statements directly inside each other have the same indentation, because they are one list of resources.
+- A call chain that fits stays beside `=>`. A longer chain starts below the header so that the calls line up with their start.
+- The lines of a raw string move with its closing quotes, which keeps its value. All other strings, and the text between the braces of an interpolated string, stay as written.
+- `#region` and `#endregion` have the indentation of the code around them. Conditional directive lines stay as written. Other directives start at the first column so they stand out from the code. A blank line before a directive stays, except after an opening bracket.
+- Each active arm of `#if` gets the same layout as code outside. An arm that can never be active stays as written. When the configurations disagree on the layout between two directives, that segment stays as written.
+
+The comments that keep code as written are the same as for Java.
 
 #### Python
 

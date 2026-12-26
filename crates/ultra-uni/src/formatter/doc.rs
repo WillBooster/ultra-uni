@@ -50,7 +50,9 @@ pub(super) enum Part<'a> {
     Line,
     /// A line break, or in a flat group nothing.
     SoftLine,
-    HardLine,
+    HardLine {
+        literal: bool,
+    },
     // EMPTY keeps the variant at three words on wasm32 even when no head is needed.
     Concat(Slice, Doc),
     /// Alternates contents and separators.
@@ -93,6 +95,7 @@ pub(super) enum Part<'a> {
     LineSuffixBoundary,
     AfterLine(Doc),
     Margin,
+    FreshLine,
     /// The end of a comment that nothing can follow on its line.
     LineCommentEnd,
     BreakParent,
@@ -130,7 +133,7 @@ impl<'a> Docs<'a> {
             (docs.text(" "), SPACE),
             (docs.add(Part::Line, false), LINE),
             (docs.add(Part::SoftLine, false), SOFT_LINE),
-            (docs.add(Part::HardLine, true), HARD_LINE),
+            (docs.add(Part::HardLine { literal: false }, true), HARD_LINE),
             (docs.add(Part::BreakParent, true), BREAK_PARENT),
         ];
         debug_assert!(shared.iter().all(|(doc, position)| doc == position));
@@ -209,7 +212,8 @@ impl<'a> Docs<'a> {
                     0
                 }
                 Part::SoftLine
-                | Part::HardLine
+                | Part::HardLine { .. }
+                | Part::FreshLine
                 | Part::AfterLine(_)
                 | Part::Margin
                 | Part::LineSuffixBoundary
@@ -304,6 +308,11 @@ impl<'a> Docs<'a> {
     /// A line break that also breaks the groups around it.
     pub fn hard_line(&self) -> Doc {
         HARD_LINE
+    }
+
+    /// A hard line whose line ending contributes to a literal's value.
+    pub fn literal_line(&self) -> Doc {
+        self.add(Part::HardLine { literal: true }, true)
     }
 
     pub fn concat(&self, docs: impl IntoIterator<Item = Doc>) -> Doc {
@@ -499,6 +508,11 @@ impl<'a> Docs<'a> {
     /// Removes the indentation before it.
     pub fn margin(&self) -> Doc {
         self.add(Part::Margin, false)
+    }
+
+    /// Breaks the line here unless it is at its start, and the groups around it.
+    pub fn fresh_line(&self) -> Doc {
+        self.add(Part::FreshLine, true)
     }
 
     /// Breaks the line here if a line suffix is waiting.

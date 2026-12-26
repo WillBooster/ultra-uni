@@ -8,7 +8,11 @@ mod statements;
 mod texts;
 
 use super::{
-    CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, layouts,
+    CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement,
+    nodes::{
+        child, empty_list, has_comments, is_field, join_parts, next_part, optional, part, parts,
+        starts_with_comment_line,
+    },
 };
 use crate::syntax::Node;
 
@@ -79,68 +83,13 @@ fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .unwrap_or_else(|| pieces(f, node))
 }
 
-fn is_field(node: Node, name: &str) -> bool {
-    node.field_name() == Some(name)
-}
-
-/// The first named child in `field`.
-fn child<'a>(node: Node<'a>, field: &str) -> Option<Node<'a>> {
-    node.code_children().find(|child| is_field(*child, field))
-}
-
-fn has_comments<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    f.has_leading_comments(node) || f.has_trailing_comments(node) || f.has_dangling_comments(node)
-}
-
-/// Whether `node`, or the code that starts it, has a comment before it that ends its line.
-fn starts_with_comment_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    std::iter::successors(Some(node), |node| {
-        node.first_child()
-            .filter(|first| first.is_named() && first.start() == node.start())
-    })
-    .any(|node| f.has_comment_line_before(node))
-}
-
-fn optional<'a>(f: &Formatter<'a>, node: Option<Node<'a>>) -> Doc {
-    node.map_or(f.empty(), |node| f.node(node))
-}
-
-/// The document of a child, which is a token if it is not named.
-fn part<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    if node.is_named() {
-        f.node(node)
-    } else {
-        f.text(node.text())
-    }
-}
-
-/// The sibling after `node` other than comments.
-fn next_part<'a>(node: Node<'a>) -> Option<Node<'a>> {
-    std::iter::successors(node.next_sibling(), |next| next.next_sibling())
-        .find(|next| !next.is_extra())
-}
-
-/// The children of `node` other than comments.
-fn parts<'a>(node: Node<'a>) -> impl Iterator<Item = Node<'a>> {
-    node.children().filter(|child| !child.is_extra())
-}
-
 /// The children of `node` on one line, with the usual spaces between them.
 fn pieces<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     join_pieces(f, parts(node))
 }
 
 fn join_pieces<'a>(f: &Formatter<'a>, children: impl IntoIterator<Item = Node<'a>>) -> Doc {
-    let mut docs = Vec::new();
-    let mut previous: Option<Node> = None;
-    for child in children {
-        if previous.is_some_and(|previous| !sticks(previous, child)) {
-            docs.push(f.space());
-        }
-        docs.push(part(f, child));
-        previous = Some(child);
-    }
-    f.concat(docs)
+    join_parts(f, children, sticks)
 }
 
 /// Whether no space separates two parts of a node.
@@ -182,18 +131,4 @@ fn is_labeled(node: Node) -> bool {
 fn has_leading_annotation(node: Node) -> bool {
     node.first_child()
         .is_some_and(|child| child.kind().ends_with("annotation"))
-}
-
-/// Brackets with nothing but comments in them.
-fn empty_list<'a>(
-    f: &Formatter<'a>,
-    node: Node<'a>,
-    open: &'static str,
-    close: &'static str,
-) -> Doc {
-    if !f.has_dangling_comments(node) {
-        return f.concat([f.text(open), f.text(close)]);
-    }
-    let comments = f.dangling_comments(node);
-    f.group(layouts::bracketed(f, f.text(open), comments, f.text(close)))
 }

@@ -63,7 +63,12 @@ pub fn enclosed(
     }
 }
 
-pub fn arguments(f: &Formatter, docs: Vec<Doc>, hugged: Option<(usize, Doc)>) -> Doc {
+pub fn arguments(
+    f: &Formatter,
+    [open, close]: [&'static str; 2],
+    docs: Vec<Doc>,
+    hugged: Option<(usize, Doc)>,
+) -> Doc {
     let hugging = hugged
         .filter(|(position, _)| {
             let mut others = docs.iter().enumerate();
@@ -77,13 +82,13 @@ pub fn arguments(f: &Formatter, docs: Vec<Doc>, hugged: Option<(usize, Doc)>) ->
                     f.flat(doc)
                 }
             });
-            f.concat([f.text("("), f.join(f.text(", "), items), f.text(")")])
+            f.concat([f.text(open), f.join(f.text(", "), items), f.text(close)])
         });
     let list = list(
         f,
         List {
-            open: "(",
-            close: ")",
+            open,
+            close,
             items: docs,
             trailing_comma: false,
             is_broken: hugging.is_some(),
