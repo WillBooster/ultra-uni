@@ -42,26 +42,20 @@ fn table_cells(source: &str) -> usize {
     if !source.contains('|') {
         return 0;
     }
-    // GFM fills omitted cells before yielding events. Ask the parser
-    // about header pairs alone so the probe never expands body rows.
-    let (mut previous, mut start) = (0, 0);
+    // GFM fills omitted cells before yielding events. A detached header
+    // loses its list or quote context, so estimate potential expansion by
+    // treating every pipe as a separator until the next blank line.
     let (mut columns, mut cells) = (0, 0usize);
-    for line in source.split_inclusive('\n') {
-        let end = start + line.len();
-        if line.trim().is_empty() {
+    for line in source.lines().flat_map(|line| line.split('\r')) {
+        if line.trim_ascii().is_empty() {
             columns = 0;
-        } else if line.contains('-') && line.contains('|') {
-            let mut pair = Parser::new_ext(&source[previous..end], Options::ENABLE_TABLES);
-            if let Some(width) = pair.find_map(|event| match event {
-                Event::Start(Tag::Table(alignments)) => Some(alignments.len()),
-                _ => None,
-            }) {
-                columns = width;
-            }
+            continue;
+        }
+        let separators = line.matches('|').count();
+        if separators > 0 {
+            columns = columns.max(separators + 1);
         }
         cells = cells.saturating_add(columns);
-        previous = start;
-        start = end;
     }
     cells
 }

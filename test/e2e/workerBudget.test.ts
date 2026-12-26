@@ -129,6 +129,8 @@ test('the Worker checks Markdown density before the first event', async () => {
 test('the Worker counts table cells even when rows omit trailing columns', async () => {
   const table = `|${'x|'.repeat(32)}\n|${'---|'.repeat(32)}\n${'|x|\n'.repeat(3000)}\n`;
   expect(await call('format', 'markdown', table.repeat(24))).toEqual(overBudget);
+  const nested = '100. item\r\r     ' + table.trimEnd().replaceAll('\n', '\r     ') + '\r\r';
+  expect(await call('measure', 'markdown', nested.repeat(24))).toEqual(overBudget);
   expect(await call('format', 'markdown', table)).toMatchObject({ status: 200 });
 });
 
