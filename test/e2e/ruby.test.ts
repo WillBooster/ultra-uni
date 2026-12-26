@@ -289,12 +289,6 @@ test('keeps the RDoc yield modifier with the final parameter of a multiline meth
   );
 });
 
-test('keeps RDoc attribute paragraphs separate in a comment-only class', async () => {
-  const output = await formatFixture('nokogiri-notation.rb');
-  expect(output).toContain('# The name for the element.\n\n      # :attr: public_id');
-  expect(output).toContain('# The URI corresponding to the public identifier\n\n      # :attr: system_id');
-});
-
 test('separates a comment introducing the next case from the previous branch', async () => {
   expect(await formatFixture('rubygems-specification.rb')).toContain(
     'when Gem::Platform\n      @new_platform = platform\n\n    # legacy constants'

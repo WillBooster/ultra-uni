@@ -821,6 +821,23 @@ fn count_newlines(text: impl Iterator<Item = char>) -> usize {
 mod tests {
     use super::*;
 
+    #[test]
+    fn keeps_rdoc_attribute_paragraphs_separate_in_a_comment_only_class() {
+        let source = include_str!("../../../../test/fixtures/oss/nokogiri-notation.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains("# The name for the element.\n\n      # :attr: public_id"));
+        assert!(output.contains(
+            "# The URI corresponding to the public identifier\n\n      # :attr: system_id"
+        ));
+    }
+
+    #[test]
+    fn keeps_a_comprehension_in_a_single_line_f_string_on_one_physical_line() {
+        let source = include_str!("../../../../test/fixtures/oss/pytest-approx.py");
+        let output = format("python", source, None).unwrap().unwrap();
+        assert!(output.contains(r#"return f"approx({ ({k: self._approx_scalar(v) for k, v in self.expected.items()})!r})""#));
+    }
+
     /// A formatter of JavaScript arrays with the bugs that `format_tree` has to catch.
     struct Arrays {
         drops_comments: bool,
