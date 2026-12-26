@@ -90,7 +90,8 @@ fn is_annotation(node: Node) -> bool {
     matches!(node.kind(), "annotation" | "marker_annotation")
 }
 
-fn is_above(modifiers: Node) -> bool {
+/// Whether the annotations before a declaration have lines of their own.
+pub fn is_above(modifiers: Node) -> bool {
     let annotations = || {
         modifiers
             .code_children()
@@ -273,7 +274,7 @@ fn enum_body_after<'a>(f: &Formatter<'a>, node: Node<'a>, gap: Doc) -> Doc {
     let rest = node
         .code_children()
         .find(|part| part.kind() == "enum_body_declarations")
-        .filter(|rest| rest.code_children().next().is_some() || super::has_comments(f, *rest));
+        .filter(|rest| rest.code_children().next().is_some());
     if let Some(rest) = rest {
         docs.extend([f.text(";"), f.hard_line(), f.hard_line(), f.node(rest)]);
     } else if has_constants {

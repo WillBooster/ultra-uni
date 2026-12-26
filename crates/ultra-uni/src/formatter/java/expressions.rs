@@ -77,6 +77,7 @@ pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let starts_line = previous.is_some_and(|previous| {
             is_string(previous)
                 && (previous.text().ends_with("\\n\"") || right.is_some_and(is_string))
+                || f.forces_break(f.trailing_comments_of(previous))
         });
         previous = right;
         let mark = f.text(operator(operation));

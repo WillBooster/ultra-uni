@@ -476,7 +476,9 @@ pub fn lines<'a>(
                 f.verbatim(node.start()..last.end()),
                 f.trailing_comments_of(last),
             ]);
-        } else if f.has_comment_in_line(node, |text| text.contains("@formatter:off")) {
+        } else if f.has_comment_in_line(node, |text| {
+            formatter_marker(text).is_some_and(|marker| marker.starts_with("@formatter:off"))
+        }) {
             parts.extend([
                 f.leading_comments(node),
                 f.verbatim(node.range()),
@@ -491,7 +493,13 @@ pub fn lines<'a>(
 
 fn has_marker<'a>(f: &Formatter<'a>, node: Node<'a>, marker: &str) -> bool {
     f.leading_comment_texts(node)
-        .filter(|text| text.contains("@formatter:"))
+        .filter_map(formatter_marker)
         .last()
-        .is_some_and(|text| text.contains(marker))
+        .is_some_and(|text| text.starts_with(marker))
+}
+
+/// The text of a comment that starts with a marker for formatters. Documentation can quote them.
+fn formatter_marker(comment: &str) -> Option<&str> {
+    let text = comment.trim_start_matches(['/', '*', ' ', '\t']);
+    (text.starts_with("@formatter:") && !comment.starts_with("/**")).then_some(text)
 }

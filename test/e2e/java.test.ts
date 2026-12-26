@@ -181,6 +181,11 @@ int[]  n = {
       // @formatter:off
       1,0
 }; }
+@A(1) @B // o
+String s = "a" + b // p
++ c;
+enum E { C, D; // q
+}
 }
 // l`;
   const expected = `/* a */ class A { // b
@@ -215,6 +220,17 @@ int[]  n = {
       // @formatter:off
       1,0
 };
+    }
+
+    @A(1)
+    @B // o
+    String s =
+        "a" + b // p
+        + c;
+
+    enum E {
+        C,
+        D, // q
     }
 }
 // l

@@ -1,6 +1,6 @@
 //! Where comments go.
 
-use super::child;
+use super::{child, declarations};
 use crate::{
     formatter::{CommentContext, Placement},
     syntax::Node,
@@ -28,7 +28,7 @@ fn place_in_header<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     }
     if let Some(preceding) = context.preceding
         && preceding.kind() == "modifiers"
-        && context.starts_line
+        && (context.starts_line || ends_line && declarations::is_above(preceding))
         && preceding
             .code_children()
             .all(|part| part.kind().ends_with("annotation"))
@@ -45,7 +45,16 @@ fn place_in_header<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         if is_after_header && !context.precedes_token && ends_line {
             return Some(Placement::Leading(following));
         }
-        if matches!(following.kind(), "catch_clause" | "finally_clause") && ends_line {
+        let has_line = matches!(
+            following.kind(),
+            "catch_clause"
+                | "finally_clause"
+                | "superclass"
+                | "super_interfaces"
+                | "extends_interfaces"
+                | "permits"
+        );
+        if has_line && ends_line {
             return Some(Placement::Leading(following));
         }
     }
@@ -81,6 +90,15 @@ fn place_in_line<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
 /// A comment in a node that needs a rule of its own.
 fn place_in_kind<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let enclosing = context.enclosing;
+    if let Some(body) = body_of_constants(context) {
+        let constants = body
+            .code_children()
+            .filter(|it| it.kind() == "enum_constant");
+        return Some(match constants.last() {
+            Some(last) => Placement::Trailing(last),
+            None => Placement::Dangling(body),
+        });
+    }
     if context.preceding.is_none()
         && context.following.is_none()
         && !super::prints_dangling_comments(enclosing)
@@ -114,6 +132,16 @@ fn place_in_kind<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         "switch_block" | "switch_block_statement_group" => place_in_switch(context),
         _ => None,
     }
+}
+
+/// The body of an enum if the comment is beside the semicolon after its constants, or if no member
+/// follows, because that semicolon goes away.
+fn body_of_constants<'a>(context: &CommentContext<'a>) -> Option<Node<'a>> {
+    let members = context.preceding.unwrap_or(context.enclosing);
+    let is_after_constants = members.kind() == "enum_body_declarations"
+        && (members.code_children().next().is_none()
+            || context.preceding.is_none() && !context.starts_line && ends_line(context));
+    members.parent().filter(|_| is_after_constants)
 }
 
 /// Whether the parts around a comment are on one line, however long that is.
@@ -178,9 +206,10 @@ fn is_line(kind: &str) -> bool {
     )
 }
 
-/// The node that starts the line which a comment is in the middle of, if no other comment is
-/// between them, because comments keep their order.
+/// The node that starts the line which a comment is in the middle of. If another comment is between
+/// them, it is the first value in the line without one, because comments keep their order.
 fn start_of_line<'a>(context: &CommentContext<'a>) -> Option<Node<'a>> {
+    let mut starts = vec![context.enclosing];
     let mut start = context.enclosing;
     while let Some(parent) = start.parent()
         && (is_line(parent.kind())
@@ -189,17 +218,32 @@ fn start_of_line<'a>(context: &CommentContext<'a>) -> Option<Node<'a>> {
             || super::calls::object(parent).is_some_and(|it| it.index() == start.index()))
     {
         start = parent;
+        starts.push(start);
     }
     while let Some(parent) = start.parent()
         && parent.start() == start.start()
         && parent.parent().is_some()
     {
         start = parent;
+        starts.push(start);
     }
-    let mut stack: Vec<Node> = vec![start];
+    let has_line = |start: &Node<'a>| {
+        start.parent().is_none_or(|parent| {
+            !is_line(parent.kind())
+                || parent.kind() == "variable_declarator" && start.field_name() == Some("value")
+        })
+    };
+    let is_first = |start: &Node<'a>| first_comment(*start) == Some(context.comment.index());
+    let mut starts = starts.into_iter().rev();
+    starts.find(|start| has_line(start) && is_first(start))
+}
+
+/// The position of the first comment in `node`.
+fn first_comment(node: Node) -> Option<usize> {
+    let mut stack: Vec<Node> = vec![node];
     while let Some(node) = stack.pop() {
         if node.is_extra() {
-            return (node.index() == context.comment.index()).then_some(start);
+            return Some(node.index());
         }
         let first = stack.len();
         stack.extend(node.children());
@@ -261,6 +305,9 @@ fn place_in_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         && column(owner, context.comment) <= column(owner, next)
     {
         return Some(Placement::Leading(next));
+    }
+    if group.kind() == "switch_rule" {
+        return Some(Placement::Trailing(group));
     }
     let last = group.code_children().last()?;
     Some(if last.kind() == "switch_label" {
