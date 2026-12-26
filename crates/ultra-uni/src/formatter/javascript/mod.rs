@@ -214,6 +214,9 @@ fn starts_on_covered_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
 
 /// Whether `node` has to stay on the line of the code before it, because a comment covers it.
 fn follows_covered_code<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    if !has_covered_lines(f) {
+        return false;
+    }
     let is_first = |token: Node| {
         !token.is_named() && !matches!(token.kind(), "(" | "[" | "{" | "<") && starts_line(token)
     };
@@ -241,6 +244,9 @@ fn starts_line(node: Node) -> bool {
 /// Whether `node` is on the line that a comment such as `@ts-expect-error` or
 /// `eslint-disable-next-line` covers, from which nothing may move.
 fn is_covered_by_comment<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    if !has_covered_lines(f) {
+        return false;
+    }
     let has_break = |start: usize, end: usize| f.source()[start..end].contains('\n');
     let is_on_line = node.first_answer("is_covered_by_comment", Node::previous, |node| {
         if jsx::follows_directive(node) {
@@ -260,6 +266,19 @@ fn is_covered_by_comment<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
         }
     });
     is_on_line && !node.text().contains('\n')
+}
+
+/// Whether the file may have a comment that covers a line. Without one, no node needs an answer of
+/// its own, which would take memory for each.
+fn has_covered_lines(f: &Formatter) -> bool {
+    f.tree.root().first_answer(
+        "has_covered_lines",
+        |_| None,
+        |root| {
+            let source = root.source();
+            Some(source.contains("-disable-next-line") || source.contains("@ts-"))
+        },
+    )
 }
 
 /// Whether `node` gets a line of its own if it is not the first code on its line, because what it
