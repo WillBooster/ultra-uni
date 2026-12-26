@@ -189,7 +189,7 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
 
-Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
+Formatting throws on syntax errors. Tree-based formatters reparse layout changes and keep the previous layout when the syntax tree would change. The [C and C++](#c-and-c) formatter compares tokens, including comments, because conditional directives can split a statement across branches. Rust macro token trees keep their inline layout.
 
 | Language                          | Additional formatting                                                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |

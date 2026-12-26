@@ -343,8 +343,9 @@ fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsErr
 /// and `jsonc`, even where `lint` reports them. Syntax-aware layout edits must preserve the parse
 /// tree. In C and C++ they preserve the tokens instead, and comments can move behind an operator or
 /// brace. There, a syntax error of the grammar throws only if the code also looks incomplete at the
-/// same place without it, because macros can make valid code look broken. Brackets and conditional
-/// directives that do not pair up always throw.
+/// same place without it, because macros can make valid code look broken. Conditional directives
+/// must pair up. The token layout needs balanced brackets in at least one view of the code and
+/// skips unbalanced code in `#if 0`.
 /// HTML whitespace cleanup may add a trailing text node for the final newline.
 #[wasm_bindgen]
 pub fn format(
