@@ -383,6 +383,16 @@ test.each([
     code: 'TS2345',
     line: 56,
   },
+  {
+    paths: {
+      'src/constructFrom/index.ts': 'datefns-constructFrom.ts',
+      'lib.es5.d.ts': 'typescript-es5.d.ts',
+      'lib.es2015.core.d.ts': 'typescript-es2015.core.d.ts',
+    },
+    file: 'src/constructFrom/index.ts',
+    code: 'TS2769',
+    line: 40,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [

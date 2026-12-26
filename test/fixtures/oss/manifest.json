@@ -1450,5 +1450,11 @@
     "repository": "https://github.com/microsoft/TypeScript",
     "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
     "path": "src/lib/es2015.core.d.ts"
+  },
+  {
+    "file": "datefns-constructFrom.ts",
+    "repository": "https://github.com/date-fns/date-fns",
+    "commit": "ddb34e0833f55020d90a1e6ccb682df3265337d6",
+    "path": "src/constructFrom/index.ts"
   }
 ]

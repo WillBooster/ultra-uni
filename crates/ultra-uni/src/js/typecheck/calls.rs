@@ -163,23 +163,13 @@ impl<'a> Project<'a> {
     pub(super) fn callable(&self, ty: &Type<'a>) -> Option<Site> {
         match ty {
             Function(function) => Some(*function),
-            Shape(decl) | Applied(decl, _) => {
-                let ast = self.ast(*decl);
-                let body = ast.field(decl.id, F::Body).unwrap_or(decl.id);
-                ast.children(body)
-                    .find(|&id| ast.kind(id) == K::CallSig)
-                    .map(|id| decl.at(id))
-            }
+            Shape(decl) | Applied(decl, _) => self.signatures(*decl, K::CallSig, None).next(),
             _ => None,
         }
     }
 
     fn constructor(&self, decl: Site) -> Option<Site> {
-        let ast = self.ast(decl);
-        let body = ast.field(decl.id, F::Body).unwrap_or(decl.id);
-        ast.children(body)
-            .find(|&id| ast.kind(id) == K::ConstructSig || self.class_constructor(decl.at(id)))
-            .map(|id| decl.at(id))
+        self.signatures(decl, K::ConstructSig, None).next()
     }
 
     fn resolved_signature(&self, site: Site, function: Site) -> Site {
@@ -223,21 +213,8 @@ impl<'a> Project<'a> {
     // code-gauge-allow functionNcss -- keep both directions of one overload search together
     fn overloads(&self, function: Site) -> Vec<Site> {
         let ast = self.ast(function);
-        if ast.kind(function.id) == K::MethodSig
-            && let Some(owner) = ast.ancestors(function.id).nth(1)
-            && ast.kind(owner) == K::Interface
-            && let Some(name) = self.member_name(function)
-        {
-            return self.interface_overloads(function.at(owner), name);
-        }
-        if ast.is(function.id, &[K::CallSig, K::ConstructSig])
-            && let Some(owner) = ast.parent(function.id)
-        {
-            return ast
-                .children(owner)
-                .filter(|&id| ast.kind(id) == ast.kind(function.id))
-                .map(|id| function.at(id))
-                .collect();
+        if let Some(signatures) = self.member_signatures(function) {
+            return signatures;
         }
         if !ast.is(
             function.id,
@@ -290,21 +267,39 @@ impl<'a> Project<'a> {
         results
     }
 
-    fn interface_overloads(&self, owner: Site, name: &str) -> Vec<Site> {
-        let mut signatures = Vec::new();
-        for fragment in self.fragments(owner) {
+    fn member_signatures(&self, function: Site) -> Option<Vec<Site>> {
+        let ast = self.ast(function);
+        let body = ast.parent(function.id)?;
+        let owner = ast.parent(body).filter(|&id| ast.kind(id) == K::Interface);
+        let kind = ast.kind(function.id);
+        let name = match kind {
+            K::MethodSig if owner.is_some() => Some(self.member_name(function)?),
+            K::CallSig | K::ConstructSig => None,
+            _ => return None,
+        };
+        Some(
+            self.signatures(function.at(owner.unwrap_or(body)), kind, name)
+                .collect(),
+        )
+    }
+
+    fn signatures(
+        &self,
+        owner: Site,
+        kind: K,
+        name: Option<&'a str>,
+    ) -> impl Iterator<Item = Site> + '_ {
+        self.fragments(owner).flat_map(move |fragment| {
             let ast = self.ast(fragment);
-            let Some(body) = ast.field(fragment.id, F::Body) else {
-                continue;
-            };
-            signatures.extend(
-                ast.children(body)
-                    .filter(|&id| ast.kind(id) == K::MethodSig)
-                    .map(|id| fragment.at(id))
-                    .filter(|&site| self.member_name(site) == Some(name)),
-            );
-        }
-        signatures
+            let body = ast.field(fragment.id, F::Body).unwrap_or(fragment.id);
+            ast.children(body)
+                .map(move |id| fragment.at(id))
+                .filter(move |&member| {
+                    (ast.kind(member.id) == kind
+                        && name.is_none_or(|key| self.member_name(member) == Some(key)))
+                        || kind == K::ConstructSig && self.class_constructor(member)
+                })
+        })
     }
 
     fn check_arguments(&self, site: Site, function: Site, args: &[usize]) -> Option<Issue> {
