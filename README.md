@@ -266,7 +266,7 @@ Python 2 code such as `print "a"` also works.
 
 Lines aim for at most 100 columns, in the middle of the 80 to 120 that Ruby style guides ask for. A comment at the end of a line does not count, and a long string or a statement that stays as written can be longer. The result does not depend on the layout of the input, except for blank lines, `do…end`, and the lines that comments are on.
 
-- Indentation is two spaces, one statement per line, without semicolons.
+- Indentation is two spaces, one statement per line. An empty definition such as `class Failure < StandardError; end` and a short group of statements in parentheses use semicolons to fit on one line.
 - `do…end` always takes several lines, because it announces a body. A short block in braces stays on one line, and a longer one becomes `do…end` where both belong to the same call. A lambda keeps its delimiters.
 - A chain of calls stays on one line if it fits, or if only its last block needs more. Otherwise each call with arguments or a block starts a line with its period, because the order of the steps is what a reader looks for. Names before the first such call stay with it.
 - `expect(value).to eq(other)` breaks before `.to`, where the sentence has its pause.
@@ -278,7 +278,7 @@ Lines aim for at most 100 columns, in the middle of the 80 to 120 that Ruby styl
 - An operator ends its line, because a line that starts with one would be a new statement. In a condition, the following lines are indented twice to stand apart from the body.
 - `if`, `case`, and similar values of an assignment start on the next line, so that `else` and `end` align with their keyword and not with the name.
 - `when 1 then "one"` stays on one line if every clause of the `case` is that short, like a table.
-- Strings use double quotes unless single quotes take fewer escapes, and only if the value stays the same: `'\d'` and `'#{x}'` keep their quotes. Hash keys stay as written, because `:a => 1` and `a: 1` can be a deliberate difference.
+- Strings use double quotes unless single quotes take fewer escapes, and only if the value stays the same: `'\d'` and `'#{x}'` keep their quotes. The same quote rule applies to hash keys. Label and rocket notation stay distinct because `:a => 1` and `a: 1` can be a deliberate choice.
 - The body of a `<<~` heredoc is indented by one level from the line that names it, because Ruby ignores that indentation. `<<-` and `<<` heredocs keep their text.
 - A definition with a body has a blank line around it, and so does `private` on its own line, because it changes the meaning of everything after it. Elsewhere, one blank line stays.
 - Code on the line of a comment such as `# rubocop:disable`, `# standard:disable`, or `# steep:ignore` stays on that line, however long it is, because the checker looks for the comment there.

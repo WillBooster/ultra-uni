@@ -37,8 +37,7 @@ struct Link<'a> {
     name: Doc,
     arguments: Option<Node<'a>>,
     block: Option<Node<'a>>,
-    /// The first value of an argument that continues the chain, and the trailing comments.
-    rest: Doc,
+    trailing: Doc,
 }
 
 impl Link<'_> {
@@ -79,21 +78,6 @@ fn does_work(node: Node) -> bool {
                 .is_some_and(|arguments| arguments.code_children().next().is_some()))
 }
 
-/// The links of the only argument of `node` if it reads as a part of the same chain:
-/// `a.b c.d e` is `a.b(c.d(e))`.
-fn continuation<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Node<'a>> {
-    if !is_command(node) || node.field("receiver").is_none() || node.field("block").is_some() {
-        return None;
-    }
-    let mut arguments = node.field("arguments")?.children();
-    let (argument, None) = (arguments.next()?, arguments.next()) else {
-        return None;
-    };
-    let is_chain = argument.kind() == "call" && argument.field("receiver").is_some();
-    let is_commented = f.has_leading_comments(argument) || f.has_trailing_comments(argument);
-    (is_chain && !is_commented).then_some(argument)
-}
-
 /// The links of `node` from the first one, and the value before them if it is no call.
 fn links_of<'a>(f: &Formatter<'a>, node: Node<'a>) -> (Option<Node<'a>>, Vec<Node<'a>>) {
     let mut nodes = vec![node];
@@ -120,26 +104,12 @@ struct Chain<'a> {
 }
 
 impl<'a> Chain<'a> {
-    /// The chain that ends with `node`, together with those that continue it.
     fn new(f: &Formatter<'a>, node: Node<'a>) -> Self {
-        let link = |&link: &Node<'a>| self::link(f, link, node);
         let (base, nodes) = links_of(f, node);
-        let mut links: Vec<Link> = nodes.iter().map(link).collect();
-        let mut last = node;
-        while let Some(argument) = continuation(f, last) {
-            let (base, nodes) = links_of(f, argument);
-            let mut inner = nodes.iter().map(link);
-            let value = match base {
-                Some(base) => Some(f.node(base)),
-                None => inner.next().map(|first| printed(f, &first)),
-            };
-            if let Some(link) = links.last_mut() {
-                link.arguments = None;
-                link.rest = f.concat([f.space(), value.unwrap_or(f.empty()), link.rest]);
-            }
-            links.extend(inner);
-            last = argument;
-        }
+        let links = nodes
+            .into_iter()
+            .map(|link| self::link(f, link, node))
+            .collect();
         Self { base, links }
     }
 
@@ -274,7 +244,7 @@ fn link<'a>(f: &Formatter<'a>, node: Node<'a>, whole: Node<'a>) -> Link<'a> {
         name: f.concat(name),
         arguments: node.field("arguments"),
         block: node.field("block"),
-        rest: if node.index() == whole.index() {
+        trailing: if node.index() == whole.index() {
             f.empty()
         } else {
             f.trailing_comments(node)
@@ -314,7 +284,7 @@ fn with_block<'a>(f: &Formatter<'a>, link: &Link<'a>, block: Option<Doc>) -> Doc
         }
     });
     let block = block.map_or(f.empty(), |block| f.concat([f.space(), block]));
-    f.concat([link.name, arguments, block, link.rest])
+    f.concat([link.name, arguments, block, link.trailing])
 }
 
 /// The arguments of a call, with or without parentheses.
@@ -417,7 +387,7 @@ pub fn block_forms<'a>(f: &Formatter<'a>, node: Node<'a>) -> (Option<Doc>, Doc) 
         .field("parameters")
         .map(|parameters| f.concat([f.space(), f.node(parameters)]));
     let parameters = parameters.unwrap_or(f.empty());
-    let body = node.field("body");
+    let body = suites::body(node);
     let statements = body.map_or(0, |body| body.code_children().count());
     let is_do = node.kind() == "do_block";
     let is_apart =

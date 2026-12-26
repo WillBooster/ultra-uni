@@ -150,7 +150,7 @@ fn program<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// A class, a module, or a method, on one line if it is empty, because a second line would show
 /// nothing.
 fn definition<'a>(f: &Formatter<'a>, node: Node<'a>, header: Doc) -> Doc {
-    let body = node.field("body");
+    let body = suites::body(node);
     if body.is_none() && !f.has_dangling_comments(node) {
         return f.concat([header, f.text("; end")]);
     }
@@ -292,7 +292,6 @@ pub fn condition_first<'a>(
 
 /// A clause of a `case`. Clauses that are all short and written with `then` stay on one line each,
 /// like the rows of a table.
-// code-gauge-allow functionNcss -- one part of the clause after the other
 fn clause<'a>(f: &Formatter<'a>, node: Node<'a>, is_row: bool) -> Option<Doc> {
     let mut header = match node.kind() {
         "when" => {
@@ -314,18 +313,14 @@ fn clause<'a>(f: &Formatter<'a>, node: Node<'a>, is_row: bool) -> Option<Doc> {
         header.extend([f.text(keyword), condition]);
     }
     let is_else = node.kind() == "else";
-    let body = if is_else {
-        Some(node)
-    } else {
-        node.field("body")
-    };
-    let statement = body.and_then(|body| body.code_children().next());
+    let body = node.field("body").unwrap_or(node);
+    let statement = body.code_children().next();
     if let Some(statement) = statement.filter(|_| is_row) {
         header.push(f.text(if is_else { " " } else { " then " }));
         header.push(f.node(statement));
         return Some(f.concat(header));
     }
-    Some(section(f, node, f.concat(header), body))
+    Some(section(f, node, f.concat(header), Some(body)))
 }
 
 /// The longest row of a table of clauses.

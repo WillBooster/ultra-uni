@@ -211,7 +211,11 @@ pub fn assigned<'a>(f: &Formatter<'a>, assignment: Node<'a>, value: Node<'a>) ->
         return f.indent(f.concat([comments, f.hard_line(), f.node(value)]));
     }
     match inner.kind() {
-        _ if starts_with_keyword(inner) => f.indent(f.concat([f.hard_line(), f.node(value)])),
+        _ if starts_with_keyword(inner)
+            && !suites::is_checked(f, assignment.start()..value.end()) =>
+        {
+            f.indent(f.concat([f.hard_line(), f.node(value)]))
+        }
         "binary" => {
             let content = |continuation| {
                 f.concat([
@@ -399,7 +403,28 @@ fn modifier<'a>(
     keyword: &'static str,
     condition: Node<'a>,
 ) -> Option<Doc> {
-    let body = f.node(node.field("body")?);
+    let body = node.field("body")?;
+    // In `return (a ? b : c) if d` the parentheses separate the two conditions.
+    let argument = body.code_children().next().filter(|arguments| {
+        matches!(body.kind(), "return" | "break" | "next")
+            && arguments.kind() == "argument_list"
+            && arguments.children().nth(1).is_none()
+    });
+    let value = argument.and_then(|arguments| arguments.first_child());
+    let body = match value {
+        Some(value)
+            if value.kind() == "parenthesized_statements"
+                && parentheses::unwrapped(value).kind() == "conditional" =>
+        {
+            f.concat([
+                f.text(body.kind()),
+                f.text(" ("),
+                f.node(value),
+                f.text(")"),
+            ])
+        }
+        _ => f.node(body),
+    };
     let condition = self::condition(f, condition, Continuation::Indent);
     Some(f.concat([body, f.space(), f.text(keyword), f.space(), condition]))
 }

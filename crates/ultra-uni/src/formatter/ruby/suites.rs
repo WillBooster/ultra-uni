@@ -41,6 +41,20 @@ fn column(node: Node) -> usize {
     source[line_start..node.start()].chars().count()
 }
 
+/// Whether `suite` has no statements.
+pub fn is_empty(suite: Node) -> bool {
+    suite
+        .code_children()
+        .all(|child| child.kind() == "empty_statement")
+}
+
+/// The suite of `owner` unless nothing in it is printed.
+pub fn body(owner: Node) -> Option<Node> {
+    owner
+        .field("body")
+        .filter(|&body| !is_empty(body) || body.children().any(Node::is_extra))
+}
+
 /// The suite in `container` up to `end`, where the clause `next` can follow.
 pub fn suite<'a>(
     f: &Formatter<'a>,
@@ -66,9 +80,10 @@ pub fn suite<'a>(
         });
     };
     let statements = container.code_children().filter(|child| {
-        range.contains(&child.start())
+        !matches!(container.kind(), "when" | "in_clause")
+            && range.contains(&child.start())
             && child.kind() != "uninterpreted"
-            && !(child.kind() == "empty_statement")
+            && child.kind() != "empty_statement"
     });
     for statement in statements {
         while let Some((node, doc)) = comments.next_if(|(node, _)| node.start() < statement.start())
@@ -106,7 +121,7 @@ fn start_of_next(items: &[Item], next: Node) -> usize {
 }
 
 /// The clause that follows `suite` on the same level.
-pub fn next_clause<'a>(suite: Node<'a>) -> Option<Node<'a>> {
+fn next_clause<'a>(suite: Node<'a>) -> Option<Node<'a>> {
     let mut node = suite;
     loop {
         let mut siblings = std::iter::successors(node.next_sibling(), |node| node.next_sibling());
@@ -165,7 +180,7 @@ fn needs_blank_line(container: Node, items: &[Item], index: usize) -> bool {
 fn is_definition(node: Node) -> bool {
     match node.kind() {
         "class" | "module" | "method" | "singleton_method" | "singleton_class" => {
-            node.field("body").is_some() && !node.children().any(|child| child.kind() == "=")
+            body(node).is_some() && !node.children().any(|child| child.kind() == "=")
         }
         // `private def f`
         "call" => {
@@ -231,6 +246,37 @@ pub fn has_line_directive<'a>(f: &Formatter<'a>, owner: Node<'a>, start: usize) 
         is_line_directive(comment.text())
             && !comment.source()[start..comment.start()].contains('\n')
     })
+}
+
+/// Whether the first line of `range` ends with a directive in the range.
+pub fn is_checked(f: &Formatter, range: Range<usize>) -> bool {
+    let first = f.comments_in(range.clone()).first();
+    first.is_some_and(|comment| {
+        is_line_directive(comment.text())
+            && !comment.source()[range.start..comment.start()].contains('\n')
+    })
+}
+
+/// The first statement of the suite in `container` if a directive applies to it together with the
+/// header of `owner`, which is on its line.
+fn checked_with_header<'a>(
+    f: &Formatter<'a>,
+    owner: Node<'a>,
+    container: Node<'a>,
+) -> Option<Node<'a>> {
+    if matches!(
+        owner.kind(),
+        "block" | "do_block" | "parenthesized_statements"
+    ) || matches!(container.kind(), "when" | "in_clause")
+    {
+        return None;
+    }
+    let statement = container.code_children().next()?;
+    let line = owner.start()..statement.end();
+    let is_whole = f.comments_in(line.clone()).is_empty() && !owner.source()[line].contains('\n');
+    let after = owner.start()..owner.source().len();
+    let is_trailed = || f.has_trailing_comments(statement) && is_checked(f, after);
+    (is_whole && is_trailed()).then_some(statement)
 }
 
 /// Whether `comment` tells a tool to accept what it finds on its line.
@@ -306,8 +352,9 @@ fn has_place(parent: Node, comment: Node) -> bool {
         "argument_list" | "array" | "hash" | "method_parameters" | "exceptions" => true,
         "binary" | "conditional" => next().is_none_or(|next| next.is_named()),
         "call" => next().is_some_and(|next| next.field_name() == Some("operator")),
-        "assignment" => next().is_some_and(|next| next.field_name() == Some("right")),
-        "operator_assignment" => next().is_some_and(|next| next.field_name() == Some("right")),
+        "assignment" | "operator_assignment" => {
+            next().is_some_and(|next| next.field_name() == Some("right"))
+        }
         _ => false,
     }
 }
@@ -360,11 +407,15 @@ pub fn section<'a>(
     } else {
         Vec::new()
     };
-    let end = clauses
-        .first()
-        .map_or(container.end(), |clause| clause.start());
+    let end = clauses.first().map_or(usize::MAX, |clause| clause.start());
     let next = clauses.first().copied().or_else(|| next_clause(container));
-    let suite = suite(f, container, 0..end, next);
+    let mut start = 0;
+    if let Some(statement) = checked_with_header(f, owner, container) {
+        start = statement.end();
+        let line = f.docs.source(owner.start()..start, false);
+        parts = vec![line, f.trailing_comments(statement)];
+    }
+    let suite = suite(f, container, start..end, next);
     parts.extend(suite.header.into_iter().map(|doc| header_comment(f, doc)));
     lines.extend(suite.lines);
     if !lines.is_empty() {

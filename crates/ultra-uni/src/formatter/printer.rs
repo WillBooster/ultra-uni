@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- the printer and its width simulation must handle the same document parts
 //! The printer that fits a document into the line width.
 
 use unicode_width::UnicodeWidthStr;
@@ -166,11 +167,8 @@ impl Printer<'_> {
                 content,
                 wrapped,
                 otherwise,
-            } => {
-                let choice;
-                (inner.mode, choice) = self.wrap_if_fits(command, [content, wrapped, otherwise]);
-                choice
-            }
+                must_be_flat,
+            } => self.wrap_if_fits(&mut inner, [content, wrapped, otherwise], must_be_flat),
             &Part::Flat(content) => {
                 inner.mode = Mode::Flat;
                 self.remeasures = false;
@@ -223,22 +221,17 @@ impl Printer<'_> {
 
     fn wrap_if_fits(
         &self,
-        command: Command,
+        command: &mut Command,
         [content, wrapped, otherwise]: [Doc; 3],
-    ) -> (Mode, Doc) {
-        let flat = Command {
-            mode: Mode::Flat,
-            item: Item::Doc(content),
-            ..command
-        };
-        // Lines that `next_line_if_fits` has to keep need their own layout.
-        let is_flat = content != otherwise || self.fits(&[flat], true, true);
-        if is_flat && self.fits_flat(command, content) {
-            (Mode::Flat, content)
+        must_be_flat: bool,
+    ) -> Doc {
+        if self.fits_flat(*command, content, must_be_flat) {
+            command.mode = Mode::Flat;
+            content
         } else if self.fits_alone(content, command.indentation) {
-            (command.mode, wrapped)
+            wrapped
         } else {
-            (command.mode, otherwise)
+            otherwise
         }
     }
 
@@ -323,7 +316,7 @@ impl Printer<'_> {
         id: Option<GroupId>,
         broken: bool,
     ) -> Mode {
-        let fits = !broken && self.fits_flat(command, content);
+        let fits = !broken && self.fits_flat(command, content, false);
         let mode = if fits { Mode::Flat } else { Mode::Break };
         self.remeasures = false;
         if let Some(id) = id {
@@ -385,7 +378,7 @@ impl Printer<'_> {
             item: Item::Doc(doc),
             ..command
         };
-        if !self.breaks[states[0].0 as usize] && self.fits_flat(command, states[0]) {
+        if !self.breaks[states[0].0 as usize] && self.fits_flat(command, states[0], false) {
             return state(states[0], Mode::Flat);
         }
         let (last, others) = states
@@ -448,13 +441,13 @@ impl Printer<'_> {
     }
 
     /// Whether `content` of `command` fits here without line breaks.
-    fn fits_flat(&self, command: Command, content: Doc) -> bool {
+    fn fits_flat(&self, command: Command, content: Doc, must_be_flat: bool) -> bool {
         let flat = Command {
             mode: Mode::Flat,
             item: Item::Doc(content),
             ..command
         };
-        command.mode == Mode::Flat && !self.remeasures || self.fits(&[flat], true, false)
+        command.mode == Mode::Flat && !self.remeasures || self.fits(&[flat], true, must_be_flat)
     }
 
     /// Whether `content` fits on a line of its own, one level deeper than `indentation`.
@@ -516,6 +509,7 @@ impl Printer<'_> {
                     content,
                     wrapped,
                     otherwise,
+                    ..
                 } = self.parts[doc.0 as usize]
             {
                 let wraps = self.fits_alone(content, indentation.unwrap_or_default());

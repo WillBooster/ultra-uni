@@ -237,8 +237,7 @@ test('moves a condition to the front only where no variable depends on its place
 });
 
 test('formats a real program of a beginner', async () => {
-  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'codewars-katas-sudoku.rb');
-  expect(await format(readFileSync(file, 'utf8'))).toContain(`
+  expect(await formatFixture('codewars-katas-sudoku.rb')).toContain(`
   puzzle.each { |r| fail("invalid puzzle") if invalid_row(r) }
   (0..9).each { |i| fail("invalid puzzle") if invalid_row(col_arr(puzzle, i)) }
   (0..3).each do |i|
@@ -246,3 +245,36 @@ test('formats a real program of a beginner', async () => {
   end
 `);
 });
+
+test('keeps comments inside empty clauses', async () => {
+  expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
+  expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');
+});
+
+test('keeps the code covered by a checker directive together', async () => {
+  expect(await formatFixture('bundler-rubygems_ext.rb')).toContain(
+    '@bundler_extension_dir ||= if source.respond_to?(:extension_dir_name) # rubocop:disable'
+  );
+  expect(await formatFixture('puppet-resource.rb')).toContain(
+    'else  raise ArgumentError, _("No title provided and %{type} is not a valid resource reference") % { type: argtype.inspect } # rubocop:disable Lint/ElseLayout'
+  );
+});
+
+test('keeps an interpolated call flat and breaks the argument of a command under its own receiver', async () => {
+  const output = await formatFixture('rubygems-installer_uninstaller_utils.rb');
+  expect(output).toContain('#{Pathname.new(plugin).relative_path_from(Pathname.new(plugins_dir))}');
+  expect(output).toContain('FileUtils.rm_f Gem::Util.glob_files_in_dir(\n');
+});
+
+test('formats a rescue with only a semicolon', async () => {
+  expect(await formatFixture('net-protocol.rb')).toContain('rescue EOFError\n      end');
+});
+
+test('keeps parentheses needed by a negated command and removes them from a new block statement', async () => {
+  expect(await formatFixture('eri-tasks.rb')).toContain('.is_vented = (');
+  expect(await formatFixture('redmine-search_helper.rb')).toContain('unless links.empty?\n      "<ul>".html_safe +');
+});
+
+async function formatFixture(file: string): Promise<unknown> {
+  return format(readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8'));
+}

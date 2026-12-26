@@ -35,20 +35,22 @@ pub fn is_dropped(node: Node) -> bool {
         }
         ("assignment" | "operator_assignment", Some("right")) => is_value(inner),
         // A brace at the start of a statement would open a block.
-        (kind, _) if is_suite(kind) && kind != "parenthesized_statements" => {
+        (kind, field)
+            if is_suite(kind) && kind != "parenthesized_statements"
+                || matches!(
+                    (kind, field),
+                    ("if_modifier" | "unless_modifier", Some("body"))
+                ) =>
+        {
             matches!(inner.kind(), "binary" | "conditional")
                 && is_value(inner)
                 && !inner.text().starts_with('{')
         }
         ("argument_list", _) => {
-            let is_alone = |statement: Node| {
-                let outer = statement.parent().map_or("", Node::kind);
-                // `return a ? b : c if d` would be hard to read.
-                inner.kind() != "conditional" || !outer.ends_with("_modifier")
-            };
-            parent.parent().is_some_and(|statement| {
-                matches!(statement.kind(), "return" | "break" | "next") && is_alone(statement)
-            }) && parent.children().nth(1).is_none()
+            parent
+                .parent()
+                .is_some_and(|statement| matches!(statement.kind(), "return" | "break" | "next"))
+                && parent.children().nth(1).is_none()
                 && is_value(inner)
         }
         _ => false,
@@ -88,6 +90,15 @@ fn is_condition(node: Node) -> bool {
 
 /// Whether `node` binds more tightly than an assignment.
 fn is_value(node: Node) -> bool {
+    // Ruby rejects `a = !b c`, although the grammar accepts it.
+    let last = std::iter::successors(Some(node), |node| match node.kind() {
+        "unary" | "binary" | "conditional" | "range" => node.code_children().last(),
+        _ => None,
+    })
+    .last();
+    if last.is_some_and(super::calls::is_command) {
+        return false;
+    }
     match node.kind() {
         "binary" => node
             .field("operator")
@@ -96,8 +107,8 @@ fn is_value(node: Node) -> bool {
             .field("operator")
             .is_some_and(|operator| operator.kind() != "not"),
         "range" => node.field("end").is_some(),
-        "call" => !super::calls::is_command(node),
-        "conditional"
+        "call"
+        | "conditional"
         | "element_reference"
         | "scope_resolution"
         | "identifier"

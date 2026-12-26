@@ -61,9 +61,9 @@ impl LanguageFormatter for Ruby {
         self.comment_text(text.trim_end()).into_owned()
     }
 
-    fn ends_in_data(&self, tree: &SyntaxTree) -> bool {
-        let last = tree.root().children().last();
-        last.is_some_and(|node| node.kind() == "uninterpreted")
+    fn data<'a>(&self, tree: &'a SyntaxTree<'a>) -> Option<&'a str> {
+        let last = tree.root().children().last()?;
+        (last.kind() == "uninterpreted").then(|| last.text())
     }
 
     fn is_ignore_comment(&self, text: &str) -> bool {
@@ -136,13 +136,23 @@ fn place_comment<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         ..
     } = *context;
     let kind = enclosing.kind();
+    // Empty clauses can end at their keyword, leaving their comments in the enclosing node.
+    if following.is_none()
+        && let Some(ensure) = preceding.and_then(empty_ensure)
+    {
+        return Some(Placement::Dangling(ensure));
+    }
     if is_suite(kind) {
         return (starts_line || preceding.is_none()).then_some(Placement::Dangling(enclosing));
     }
-    let clause = preceding.filter(|node| is_clause(node.kind()));
-    if let (Some(clause), "case" | "case_match") = (clause, kind) {
-        // An empty clause, as in `when 1; # nothing`.
+    if let (Some(clause), "case" | "case_match") = (preceding, kind)
+        && is_clause(clause.kind())
+    {
+        let body = clause.field("body");
         return match following {
+            _ if body.is_none_or(suites::is_empty) => {
+                Some(Placement::Dangling(body.unwrap_or(clause)))
+            }
             _ if !starts_line => Some(Placement::Trailing(clause)),
             None => Some(Placement::Dangling(enclosing)),
             Some(_) => None,
@@ -177,6 +187,15 @@ fn place_comment<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     }
 }
 
+fn empty_ensure(node: Node) -> Option<Node> {
+    let last = if node.kind() == "body_statement" {
+        node.at_index(node.subtree_end() - 1).parent()?
+    } else {
+        node
+    };
+    (last.kind() == "ensure" && suites::is_empty(last)).then_some(last)
+}
+
 // code-gauge-allow functionCognitiveComplexity -- one arm per kind of node
 // code-gauge-allow functionNcss -- one arm per kind of node
 fn normalize<'a>(node: Node<'a>) -> Normalized<'a> {
@@ -200,11 +219,10 @@ fn normalize<'a>(node: Node<'a>) -> Normalized<'a> {
     }
     match kind {
         "empty_statement" | "heredoc_body" => Normalized::Skip,
-        "then" | "method_parameters" | "lambda_parameters"
-            if node.code_children().next().is_none() =>
-        {
+        "method_parameters" | "lambda_parameters" if node.code_children().next().is_none() => {
             Normalized::Skip
         }
+        "then" | "body_statement" | "block_body" if suites::is_empty(node) => Normalized::Skip,
         "parenthesized_statements" if parentheses::is_dropped(node) => Normalized::Unwrap,
         "if" | "unless" | "if_modifier" | "unless_modifier" => {
             match compounds::condition_and_statement(node) {

@@ -82,6 +82,7 @@
 //!   that it shows as written, whatever the others do. Make other changes, such as adding braces,
 //!   only in files without conditional directives.
 
+// code-gauge-allow-file fileNcss -- keep the shared formatter API and its checked entry points together
 mod comments;
 mod css;
 mod doc;
@@ -181,9 +182,9 @@ pub trait LanguageFormatter: Sync {
         false
     }
 
-    /// Whether the text at the end of `tree` is data, to which a final line break would add.
-    fn ends_in_data(&self, _tree: &SyntaxTree) -> bool {
-        false
+    /// The end of the marker line and the data that the program reads verbatim below it.
+    fn data<'a>(&self, _tree: &'a SyntaxTree<'a>) -> Option<&'a str> {
+        None
     }
 
     /// Whether the code after a comment always goes on the next line, even if a block comment is on
@@ -272,26 +273,25 @@ pub fn format(
         None => ("", source),
     };
     let result = match tree {
-        Some(tree) if mark.is_empty() && !text.contains("\r\n") => {
-            format_tree(rules, language, &SyntaxTree::from_tree_sitter(text, tree))
-        }
+        Some(tree) if mark.is_empty() && !text.contains("\r\n") => format_tree(
+            rules,
+            language,
+            &SyntaxTree::from_tree_sitter(text, tree),
+            text,
+        ),
         _ => {
             let normalized = text.replace("\r\n", "\n");
             with_syntax(language, &normalized, |tree| {
-                format_tree(rules, language, tree)
+                format_tree(rules, language, tree, text)
             })
         }
     };
-    Some(result.and_then(|(formatted, has_multiline_literal)| {
-        let breaks = text.matches('\n').count();
-        let crlf = text.matches("\r\n").count();
-        if crlf == 0 || !has_multiline_literal || !rules.keeps_crlf_in_literals() {
-            return Ok(format!("{mark}{formatted}"));
+    Some(result.map(|formatted| {
+        if mark.is_empty() {
+            formatted
+        } else {
+            format!("{mark}{formatted}")
         }
-        if crlf < breaks {
-            return Err(Rejection::MixedLineEndings);
-        }
-        Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
     }))
 }
 
@@ -347,16 +347,37 @@ fn with_syntax<R>(
     .map_err(Rejection::ParseFailed)?
 }
 
-/// The formatted text and whether it has a literal with a line break.
 fn format_tree(
     rules: &dyn LanguageFormatter,
     language: &str,
     tree: &SyntaxTree,
-) -> Result<(String, bool), Rejection> {
-    let printed = format_part(rules, tree, 0, |text, check| {
+    original: &str,
+) -> Result<String, Rejection> {
+    let mut printed = format_part(rules, tree, 0, |text, check| {
         with_syntax(language, text, check)
     })?;
-    Ok((printed.text, printed.has_multiline_literal))
+    if !printed.has_multiline_literal || tree.source.len() == original.len() {
+        return Ok(printed.text);
+    }
+    if let Some((_, data)) = rules.data(tree).and_then(|data| data.split_once('\n')) {
+        // Formatting can move the marker, but the data below it has the same line count.
+        let (start, _) = original
+            .rmatch_indices('\n')
+            .nth(data.matches('\n').count())
+            .ok_or(Rejection::CodeChanged)?;
+        let code = printed
+            .text
+            .strip_suffix(data)
+            .ok_or(Rejection::CodeChanged)?;
+        printed.text.truncate(code.len());
+        printed.text.push_str(&original[start + 1..]);
+    } else if rules.keeps_crlf_in_literals() {
+        if original.matches("\r\n").count() < original.matches('\n').count() {
+            return Err(Rejection::MixedLineEndings);
+        }
+        return Ok(printed.text.replace('\n', "\r\n"));
+    }
+    Ok(printed.text)
 }
 
 /// Prints `tree` with its lines after the first one indented by `levels`, and checks the result
@@ -429,7 +450,7 @@ fn print_tree(
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
         return Err(Rejection::CommentsChanged);
     }
-    if !printed.text.is_empty() && !printed.text.ends_with('\n') && !rules.ends_in_data(tree) {
+    if !printed.text.is_empty() && !printed.text.ends_with('\n') && rules.data(tree).is_none() {
         printed.text.push('\n');
     }
     Ok(printed)
@@ -837,9 +858,8 @@ mod tests {
 
     fn format_arrays(rules: &Arrays, source: &str) -> Result<String, Rejection> {
         with_syntax("javascript", source, |tree| {
-            format_tree(rules, "javascript", tree)
+            format_tree(rules, "javascript", tree, source)
         })
-        .map(|(text, _)| text)
     }
 
     #[test]
