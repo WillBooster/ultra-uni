@@ -108,6 +108,7 @@ mod printer;
 mod python;
 mod quotes;
 mod regions;
+mod ruby;
 mod rust;
 mod verify;
 mod yaml;
@@ -155,6 +156,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         },
         "php" => &php::Php,
         "python" => &python::Python,
+        "ruby" => &ruby::Ruby,
         _ => return None,
     })
 }
@@ -220,6 +222,16 @@ pub trait LanguageFormatter: Sync {
     /// How to print the text of a comment on one line.
     fn comment_text<'a>(&self, text: &'a str) -> Cow<'a, str> {
         Cow::Borrowed(text)
+    }
+
+    /// Whether a comment must start in the first column.
+    fn starts_at_margin(&self, _text: &str) -> bool {
+        false
+    }
+
+    /// The end of the marker line and the data that the program reads verbatim below it.
+    fn data<'a>(&self, _tree: &'a SyntaxTree<'a>) -> Option<&'a str> {
+        None
     }
 
     /// Whether the code after a comment always goes on the next line, even if a block comment is on
@@ -324,6 +336,9 @@ pub enum Normalized<'a> {
     Unwrap,
     /// Compare this kind and its children, as for a tuple with or without parentheses.
     As(&'static str),
+    /// Compare this kind and these descendants in this order, as for a condition that can come
+    /// before or after what depends on it.
+    Parts(&'static str, Vec<Node<'a>>),
     /// Compare only this text, not its kind or its children.
     Text(Cow<'a, str>),
 }
@@ -417,12 +432,10 @@ fn format_with_rules(
     let (mark, text) = source
         .strip_prefix('\u{feff}')
         .map_or(("", source), |text| ("\u{feff}", text));
-    let result = match tree {
-        Some(tree) if mark.is_empty() && !text.contains("\r\n") => {
-            format_text(rules, language, text, Some((tree, directives)))
-        }
-        _ => format_text(rules, language, &text.replace("\r\n", "\n"), None),
-    };
+    let prepared = tree
+        .filter(|_| mark.is_empty() && !text.contains("\r\n"))
+        .map(|tree| (tree, directives));
+    let result = format_text(rules, language, text, prepared);
     let result = result.and_then(|output| {
         if !output.is_draft {
             return Ok(output);
@@ -469,13 +482,19 @@ fn format_go(source: &str, tree: Option<&Tree>) -> Result<String, Rejection> {
     with_syntax("go", &text, |tree| go::format(tree, &reparse))
 }
 
-/// Formats `source`, which has no carriage returns before its line breaks.
 fn format_text(
     rules: &dyn LanguageFormatter,
     language: &str,
-    source: &str,
+    original: &str,
     prepared: Option<(&Tree, Option<&preprocessor::Directives>)>,
 ) -> Result<Output, Rejection> {
+    let normalized;
+    let source = if prepared.is_none() && original.contains("\r\n") {
+        normalized = original.replace("\r\n", "\n");
+        &normalized
+    } else {
+        original
+    };
     let parsed;
     let scanned;
     let (tree, directives) = match prepared {
@@ -491,7 +510,8 @@ fn format_text(
         }
         None => {
             return with_syntax(language, source, |tree| {
-                format_syntax(rules, language, tree)
+                let printed = format_syntax(rules, language, tree)?;
+                restore_data(rules, tree, original, printed)
             });
         }
     };
@@ -685,6 +705,31 @@ fn format_syntax(
     })
 }
 
+fn restore_data(
+    rules: &dyn LanguageFormatter,
+    tree: &SyntaxTree,
+    original: &str,
+    mut printed: Output,
+) -> Result<Output, Rejection> {
+    if !printed.has_multiline_literal || tree.source.len() == original.len() {
+        return Ok(printed);
+    }
+    if let Some((_, data)) = rules.data(tree).and_then(|data| data.split_once('\n')) {
+        // Formatting can move the marker, but the data below it has the same line count.
+        let (start, _) = original
+            .rmatch_indices('\n')
+            .nth(data.matches('\n').count())
+            .ok_or(Rejection::CodeChanged)?;
+        let code = printed
+            .text
+            .strip_suffix(data)
+            .ok_or(Rejection::CodeChanged)?;
+        printed.text.truncate(code.len());
+        printed.text.push_str(&original[start + 1..]);
+    }
+    Ok(printed)
+}
+
 /// Prints `root`, which has all comments of `tree` in it, with its lines after the first one
 /// indented by `levels`, and checks the result with `reparse`, which runs a check on the tree of a
 /// text.
@@ -801,7 +846,11 @@ fn print_node<'t>(
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
         return Err(Rejection::CommentsChanged);
     }
-    if !printed.text.is_empty() && !printed.text.ends_with('\n') && !rules.preserves_ending(node) {
+    if !printed.text.is_empty()
+        && !printed.text.ends_with('\n')
+        && !rules.preserves_ending(node)
+        && rules.data(tree).is_none()
+    {
         printed.text.push('\n');
     }
     Ok(printed)
@@ -946,6 +995,67 @@ impl<'a> Formatter<'a> {
         self.docs.source_range(range, breaks, keep_indent)
     }
 
+    /// The source text of `range`, which starts with `first`, moved to the current indentation.
+    /// Lines that start in a node for which `is_literal` holds stay where they are.
+    pub fn moved(
+        &self,
+        first: Node<'a>,
+        range: Range<usize>,
+        is_literal: impl Fn(Node<'a>) -> bool,
+    ) -> Doc {
+        let source = self.source();
+        let line_start = source[..first.start()].rfind('\n').map_or(0, |at| at + 1);
+        let line = &source[line_start..first.start()];
+        let indentation = &line[..line.len() - line.trim_start().len()];
+        let mut parts = Vec::new();
+        let mut start = range.start;
+        let mut literals = self
+            .nodes_from(range.start)
+            .take_while(|node| node.start() < range.end)
+            .filter(|&node| node.text().contains('\n') && is_literal(node))
+            .peekable();
+        for (at, _) in source[range.clone()].match_indices('\n') {
+            let at = range.start + at;
+            while literals.next_if(|literal| literal.end() <= at).is_some() {}
+            if literals.peek().is_some_and(|literal| literal.start() <= at) {
+                continue;
+            }
+            let next = &source[at + 1..range.end];
+            let line = next.split('\n').next().unwrap_or_default();
+            let removed = if line.trim().is_empty() {
+                line.len()
+            } else if next.starts_with(indentation) {
+                indentation.len()
+            } else {
+                continue;
+            };
+            if start < at {
+                parts.push(self.docs.source(start..at, true));
+            }
+            parts.push(self.hard_line());
+            start = at + 1 + removed;
+        }
+        if start < range.end {
+            parts.push(self.docs.source(start..range.end, true));
+        }
+        self.concat(parts)
+    }
+
+    /// The nodes that start at `offset` or later.
+    fn nodes_from(&self, offset: usize) -> impl Iterator<Item = Node<'a>> {
+        let tree = self.tree;
+        let (mut low, mut high) = (0, tree.len());
+        while low < high {
+            let middle = low.midpoint(high);
+            if tree.node(middle).start() < offset {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        (low..tree.len()).map(|index| tree.node(index))
+    }
+
     /// Whether a comment asks to keep `node` as written.
     pub fn is_ignored(&self, node: Node<'a>) -> bool {
         self.attached(node, |attached| &attached.leading)
@@ -1047,7 +1157,7 @@ impl<'a> Formatter<'a> {
     /// The comments that `node` has to print itself, each on its own line, without a line break
     /// at either end.
     pub fn dangling_comments(&self, node: Node<'a>) -> Doc {
-        self.comment_lines(self.attached(node, |attached| &attached.dangling))
+        self.comment_lines(self.dangling(node))
     }
 
     /// The dangling comments of `node` that are on the line of its opening bracket, each after a
@@ -1081,22 +1191,23 @@ impl<'a> Formatter<'a> {
         });
         let beside = std::iter::once(self.line_suffix_boundary()).chain(beside);
         let beside = self.concat(beside.collect::<Vec<_>>());
-        let below = (!below.is_empty()).then(|| self.comment_lines(below));
+        let below = (!below.is_empty()).then(|| {
+            self.comment_lines(
+                below
+                    .iter()
+                    .map(|&index| (self.comments.nodes[index], self.comment(index))),
+            )
+        });
         (beside, below)
     }
 
-    // code-gauge-allow duplicateLines -- the comments before a node end their lines differently
-    fn comment_lines(&self, comments: &[usize]) -> Doc {
+    fn comment_lines(&self, comments: impl IntoIterator<Item = (Node<'a>, Doc)>) -> Doc {
         let mut parts = Vec::new();
-        for &index in comments {
-            let comment = self.comments.nodes[index];
+        for (comment, doc) in comments {
             if !parts.is_empty() {
-                parts.push(self.hard_line());
-                if self.newlines_before(comment.start()) > 1 {
-                    parts.push(self.hard_line());
-                }
+                parts.push(self.line_gap(self.newlines_before(comment.start()) > 1));
             }
-            parts.push(self.comment(index));
+            parts.push(doc);
             if !self.rules.is_block_comment(comment.text()) {
                 parts.push(self.break_parent());
             }
@@ -1168,10 +1279,8 @@ impl<'a> Formatter<'a> {
                 parts.push(self.space());
                 continue;
             }
-            parts.push(self.hard_line());
-            if self.newlines_after(comment.end()) > 1 {
-                parts.push(self.hard_line());
-            }
+            let end = comment.start() + comment.text().trim_end().len();
+            parts.push(self.line_gap(self.newlines_after(end) > 1));
         }
         self.concat(parts)
     }
@@ -1238,8 +1347,7 @@ impl<'a> Formatter<'a> {
     fn comment_separator(&self, breaks: usize) -> Doc {
         match breaks {
             0 => self.text(self.rules.comment_gap()),
-            1 => self.hard_line(),
-            _ => self.concat([self.hard_line(), self.hard_line()]),
+            _ => self.line_gap(breaks > 1),
         }
     }
 
@@ -1257,12 +1365,25 @@ impl<'a> Formatter<'a> {
         } else {
             self.literal(self.rules.comment_text(text))
         };
+        let content = if self.rules.starts_at_margin(text) {
+            self.concat([self.margin(), content])
+        } else {
+            content
+        };
         let content = if self.rules.is_block_comment(text) {
             content
         } else {
             self.concat([content, self.line_comment_end()])
         };
         self.comment_mark(index, content)
+    }
+
+    fn line_gap(&self, has_blank_line: bool) -> Doc {
+        if has_blank_line {
+            self.concat([self.hard_line(), self.hard_line()])
+        } else {
+            self.hard_line()
+        }
     }
 
     fn newlines_before(&self, offset: usize) -> usize {
@@ -1285,6 +1406,76 @@ fn count_newlines(text: impl Iterator<Item = char>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_the_first_line_of_a_heredoc_after_a_ruby_line_comment() {
+        let source = include_str!("../../../../test/fixtures/oss/sinatra-show_exceptions.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains("<<-HTML # :nodoc:\n<!DOCTYPE html>"));
+    }
+
+    #[test]
+    fn keeps_then_after_an_endless_range_in_an_expanded_when_clause() {
+        let source = include_str!("../../../../test/fixtures/oss/rails-enumerable.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains("when 2.. then\n      raise"));
+    }
+
+    #[test]
+    fn keeps_rdoc_comments_with_their_class_or_method_after_a_superclass_call() {
+        for (source, expected) in [
+            (
+                include_str!("../../../../test/fixtures/oss/rbs-prototype.rb"),
+                "Struct.new(:module_function, :singleton, :namespace, :in_def, keyword_init: true)\n        # @implements Context",
+            ),
+            (
+                include_str!("../../../../test/fixtures/oss/net-imap-vanished_data.rb"),
+                "Data.define(:uids, :earlier)\n\n      # Returns a new VanishedData object.",
+            ),
+        ] {
+            let output = format("ruby", source, None).unwrap().unwrap();
+            assert!(output.contains(expected), "{expected}");
+        }
+    }
+
+    #[test]
+    fn keeps_explicit_empty_parameters_on_endless_methods_for_rdoc() {
+        let source = include_str!("../../../../test/fixtures/oss/repl-types.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains("def transform() = yield(self)"));
+        assert!(output.contains("def methods() = @module_or_class.methods"));
+    }
+
+    #[test]
+    fn keeps_rdoc_next_to_a_conditional_method_definition() {
+        let source = include_str!("../../../../test/fixtures/oss/securerandom.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains("after dropping to support Ruby 3.2\n    def alphanumeric("));
+    }
+
+    #[test]
+    fn keeps_the_end_of_an_attribute_list_readable_by_rdoc() {
+        let source = include_str!("../../../../test/fixtures/oss/bundler-definition.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains(":gemfiles,\n      :sources\n    )"));
+    }
+
+    #[test]
+    fn keeps_rdoc_attribute_paragraphs_separate_in_a_comment_only_class() {
+        let source = include_str!("../../../../test/fixtures/oss/nokogiri-notation.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains("# The name for the element.\n\n      # :attr: public_id"));
+        assert!(output.contains(
+            "# The URI corresponding to the public identifier\n\n      # :attr: system_id"
+        ));
+    }
+
+    #[test]
+    fn keeps_a_comprehension_in_a_single_line_f_string_on_one_physical_line() {
+        let source = include_str!("../../../../test/fixtures/oss/pytest-approx.py");
+        let output = format("python", source, None).unwrap().unwrap();
+        assert!(output.contains(r#"return f"approx({ ({k: self._approx_scalar(v) for k, v in self.expected.items()})!r})""#));
+    }
 
     /// A formatter of JavaScript arrays with the bugs that `format_tree` has to catch.
     struct Arrays {
