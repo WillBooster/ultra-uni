@@ -9,20 +9,23 @@ pub(super) fn conditions(file: &File, id: Id, stable: bool) -> Vec<(Id, bool)> {
         if ast.is_function(parent) && !stable || guards.len() >= 32 {
             break;
         }
-        if ast.is(parent, &[K::Case, K::Default]) {
-            guards.push((parent, true));
-        } else if ast.is(parent, &[K::Block, K::Program]) {
+        if statement_list(ast.kind(parent)) {
             if stable {
                 stable_guards(file, parent, current, &mut guards);
             } else if previous_guards(ast, current, id, &mut guards) {
                 break;
             }
-        } else if let Some(guard) = controlling_test(ast, parent, current) {
+        }
+        if let Some(guard) = controlling_test(ast, parent, current) {
             guards.push(guard);
         }
         current = parent;
     }
     guards
+}
+
+pub(super) fn statement_list(kind: K) -> bool {
+    matches!(kind, K::Case | K::Default | K::Block | K::Program)
 }
 
 fn stable_guards(file: &File, parent: Id, current: Id, guards: &mut Vec<(Id, bool)>) {
@@ -39,6 +42,9 @@ fn stable_guards(file: &File, parent: Id, current: Id, guards: &mut Vec<(Id, boo
 }
 
 fn controlling_test(ast: &Ast, parent: Id, current: Id) -> Option<(Id, bool)> {
+    if ast.is(parent, &[K::Case, K::Default]) && ast.field_of(current) != F::Value {
+        return Some((parent, true));
+    }
     if ast.kind(parent) == K::ForIn
         && ast.field_of(current) == F::Body
         && ast.token(parent, "of").is_some()

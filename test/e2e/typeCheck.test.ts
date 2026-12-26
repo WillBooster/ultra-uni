@@ -420,6 +420,12 @@ test.each([
     code: 'TS2339',
     line: 38,
   },
+  {
+    paths: { 'core/compile.ts': 'zod-compile.ts', 'core/schemas.ts': 'zod-schemas.ts' },
+    file: 'core/compile.ts',
+    code: 'TS2345',
+    line: 1465,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [

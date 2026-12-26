@@ -583,7 +583,7 @@ pub(super) fn exit_tests(ast: &Ast) -> std::collections::HashMap<Id, Vec<Id>> {
     for (id, node) in ast.nodes.iter().enumerate() {
         if node.kind == K::If
             && let Some(block) = ast.parent(id)
-            && ast.is(block, &[K::Program, K::Block])
+            && conditions::statement_list(ast.kind(block))
             && exits(ast, id)
             && let Some(condition) = ast.field(id, F::Condition)
         {
