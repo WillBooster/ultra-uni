@@ -28,7 +28,7 @@ pub fn token<'a>(node: Node<'a>) -> Cow<'a, str> {
         "filter" => single_spaced(text),
         "string" => Cow::Owned(normalize_quotes(text)),
         "url" => {
-            let (name, rest) = text.split_at("url(".len());
+            let (name, rest) = text.split_at(text.find('(').map_or(0, |open| open + 1));
             let inner = &rest[..rest.len() - 1];
             Cow::Owned(format!(
                 "{}{})",
