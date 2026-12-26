@@ -1276,5 +1276,11 @@
     "repository": "https://github.com/excalidraw/excalidraw",
     "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
     "path": "packages/excalidraw/components/TTDDialog/Chat/ChatMessage.tsx"
+  },
+  {
+    "file": "tauri-dialog.ts",
+    "repository": "https://github.com/tauri-apps/plugins-workspace",
+    "commit": "014cb2ce80d121d8517f71aec1ad446ee1aaa088",
+    "path": "plugins/dialog/guest-js/index.ts"
   }
 ]

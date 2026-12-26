@@ -20,6 +20,11 @@ impl<'a> Project<'a> {
 
     fn normalizes_to(&self, actual: &Type<'a>, target: &Type<'a>) -> bool {
         let Shape(literal) = actual else { return false };
+        if let Union(options) = target {
+            return options
+                .iter()
+                .any(|option| self.normalizes_to(actual, option));
+        }
         let ast = self.ast(*literal);
         if ast.kind(literal.id) != K::Object {
             return false;
