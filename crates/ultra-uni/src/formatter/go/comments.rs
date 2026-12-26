@@ -36,13 +36,11 @@ impl Comments {
                 continue;
             }
             groups.push(index..index + 1);
-            let before = &source[..comment.start];
-            let line = before.rfind('\n').map_or(before, |at| &before[at + 1..]);
             let is_apart = previous.is_some_and(|previous| {
-                previous.end > comment.start - line.len()
-                    && source[previous.end..comment.start].trim().is_empty()
+                let between = &source[previous.end..comment.start];
+                between.trim().is_empty() && !between.contains('\n')
             });
-            follows_code = !line.trim().is_empty() && !is_apart;
+            follows_code = !starts_line(source, comment.start) && !is_apart;
         }
         Self { list, groups }
     }
@@ -78,11 +76,16 @@ impl Comments {
         };
         let group = self.group(index).expect("the group exists");
         let (first, end) = (group[0].start, group[group.len() - 1].end);
-        let line = source[..first].rfind('\n').map_or(0, |at| at + 1);
         source[end..start].trim().is_empty()
             && lines.line(end - 1) + 1 == lines.line(start)
-            && source[line..first].trim().is_empty()
+            && starts_line(source, first)
     }
+}
+
+/// Whether only whitespace is before `offset` on its line.
+fn starts_line(source: &str, offset: usize) -> bool {
+    let before = source[..offset].trim_end_matches(|c: char| c.is_whitespace() && c != '\n');
+    before.is_empty() || before.ends_with('\n')
 }
 
 /// The lines of a comment without trailing whitespace. The indentation that all lines after the

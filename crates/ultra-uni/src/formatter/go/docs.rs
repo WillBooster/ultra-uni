@@ -1,7 +1,7 @@
 //! Documentation comments, whose text has a syntax with paragraphs, headings, lists, code, and
 //! links: <https://go.dev/doc/comment>.
 
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
 
 enum Block<'a> {
     Paragraph(String),
@@ -26,7 +26,6 @@ struct Item<'a> {
 struct Link<'a> {
     text: &'a str,
     url: &'a str,
-    is_used: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -130,13 +129,14 @@ fn format_text(lines: &[&str]) -> Vec<String> {
     let lines = unindent(lines);
     let mut links = Vec::new();
     let blocks = read_blocks(&lines, &mut links);
+    let mut names = HashSet::new();
     for block in &blocks {
         match block {
-            Block::Paragraph(text) => mark_used_links(text, &mut links),
+            Block::Paragraph(text) => collect_names(text, &mut names),
             Block::List { items, .. } => items
                 .iter()
                 .flat_map(|item| &item.paragraphs)
-                .for_each(|text| mark_used_links(text, &mut links)),
+                .for_each(|text| collect_names(text, &mut names)),
             Block::Heading(_) | Block::Code(_) => {}
         }
     }
@@ -154,15 +154,17 @@ fn format_text(lines: &[&str]) -> Vec<String> {
         print_block(block, &mut output);
     }
     // Unused links come last, which makes them easy to notice.
-    for is_used in [true, false] {
-        let mut links = links
-            .iter()
-            .filter(|link| link.is_used == is_used)
-            .peekable();
-        if links.peek().is_some() {
+    // Only the first definition of a name counts.
+    let (used, unused): (Vec<Link>, Vec<Link>) =
+        links.into_iter().partition(|link| names.remove(link.text));
+    for links in [used, unused] {
+        if !links.is_empty() {
             output.push(String::new());
         }
-        output.extend(links.map(|link| format!("[{}]: {}", link.text, link.url)));
+        let lines = links
+            .iter()
+            .map(|link| format!("[{}]: {}", link.text, link.url));
+        output.extend(lines);
     }
     output
 }
@@ -359,11 +361,7 @@ fn read_link(line: &str) -> Option<Link<'_>> {
     }
     let url = url[1..].trim();
     let (scheme, _) = url.split_once("://")?;
-    is_scheme(scheme).then_some(Link {
-        text,
-        url,
-        is_used: false,
-    })
+    is_scheme(scheme).then_some(Link { text, url })
 }
 
 fn read_list<'a>(lines: &[&'a str], is_apart: bool, links: &mut Vec<Link<'a>>) -> Block<'a> {
@@ -467,19 +465,13 @@ fn trim_blank<'l, 'a>(mut lines: &'l [&'a str]) -> &'l [&'a str] {
     lines
 }
 
-fn mark_used_links(text: &str, links: &mut [Link]) {
+/// Adds what is in square brackets, which can be the names of links.
+fn collect_names(text: &str, names: &mut HashSet<String>) {
     let mut name: Option<String> = None;
     for c in text.chars() {
         match c {
             '[' => name = Some(name.take().unwrap_or_default()),
-            ']' => {
-                let used = name
-                    .take()
-                    .and_then(|name| links.iter_mut().find(|link| link.text == name));
-                if let Some(link) = used {
-                    link.is_used = true;
-                }
-            }
+            ']' => names.extend(name.take()),
             _ => {
                 if let Some(name) = &mut name {
                     name.push(if matches!(c, '\n' | '\t') { ' ' } else { c });

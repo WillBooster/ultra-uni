@@ -16,6 +16,7 @@ pub fn normalize(tree: &SyntaxTree, lines: &mut Lines) {
     let source = tree.source;
     let mut joined = Vec::new();
     let mut breaks = Vec::new();
+    let mut covered = None;
     for node in tree.nodes() {
         match node.kind() {
             "{" | "(" | ":" if opens_block(node, lines) => {
@@ -34,9 +35,9 @@ pub fn normalize(tree: &SyntaxTree, lines: &mut Lines) {
                         joined.extend(is_empty.then_some(node.start() + 1..close + 1));
                     }
                     [first, _, ..] => {
+                        let start = node.start() + 1 - lines.column(node.start());
                         let is_one_line = lines.line(node.start()) == lines.line(close)
-                            && !precedes_instruction(source, node.end())
-                            && !follows_instruction(source, start_of_line(source, node.start()));
+                            && !is_covered(source, start, &mut covered);
                         breaks.extend(is_one_line.then_some([first.start(), close]));
                     }
                     [_] => {}
@@ -51,8 +52,15 @@ pub fn normalize(tree: &SyntaxTree, lines: &mut Lines) {
     lines.break_at(breaks.into_iter().flatten());
 }
 
-fn start_of_line(source: &str, offset: usize) -> usize {
-    source[..offset].rfind('\n').map_or(0, |at| at + 1)
+/// Whether an instruction to a linter covers the line that starts at `start`. `latest` has the
+/// answer for the latest line, because many functions can be on one.
+fn is_covered(source: &str, start: usize, latest: &mut Option<(usize, bool)>) -> bool {
+    if let Some((_, is_covered)) = latest.filter(|latest| latest.0 == start) {
+        return is_covered;
+    }
+    let is_covered = precedes_instruction(source, start) || follows_instruction(source, start);
+    *latest = Some((start, is_covered));
+    is_covered
 }
 
 fn is_function_body(block: Node) -> bool {

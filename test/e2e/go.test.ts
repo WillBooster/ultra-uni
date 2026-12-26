@@ -371,4 +371,8 @@ test('takes linear time for long comments and constraints', { timeout: 60_000 },
   ]) {
     expect(await format(`${comment}package p\n`)).toBe(`${comment}package p\n`);
   }
+  const line = `package p\n\nfunc f() { a(); b() }${' // a'.repeat(100_000)}\n`;
+  expect(await format(line)).toBe(line.replace('{ a(); b() }', '{\n\ta()\n\tb()\n}'));
+  expect(await format(`package p\n\nvar x = f(${'/*c*/a, '.repeat(50_000)}b)\n`)).toContain('/*c*/ a,\n');
+  expect(await format(`package p\n\nvar x = ${'/*c*/a+'.repeat(50_000)}b\n`)).toContain('/*c*/ a +\n\t/*c*/ a');
 });

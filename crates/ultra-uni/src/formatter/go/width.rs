@@ -29,6 +29,7 @@ const LONG_LIST: usize = 40;
 struct Search<'a, 't> {
     tree: &'t SyntaxTree<'t>,
     lines: &'a Lines,
+    in_lists: &'a [u32],
     /// The source of the line.
     range: Range<usize>,
     /// The width of the indentation of the line.
@@ -48,6 +49,7 @@ pub fn find_breaks(
     starts: &[(i32, usize)],
 ) -> Vec<usize> {
     let mut breaks = Vec::new();
+    let in_lists = std::cell::OnceCell::new();
     let mut starts = starts.iter().peekable();
     for (index, line) in text.lines().enumerate() {
         let number = index as i32 + 1;
@@ -73,6 +75,7 @@ pub fn find_breaks(
         let search = Search {
             tree,
             lines,
+            in_lists: in_lists.get_or_init(|| nodes_in_lists(tree)),
             range: start..end,
             indentation,
             excess,
@@ -81,6 +84,28 @@ pub fn find_breaks(
         breaks.extend(search.breaks().unwrap_or_default());
     }
     breaks
+}
+
+/// For each node, the closest one among it and its ancestors that is directly in a list or `case`,
+/// or the root. Going up node by node would take quadratic time for the lines of a long sum.
+fn nodes_in_lists(tree: &SyntaxTree) -> Vec<u32> {
+    let mut result: Vec<u32> = Vec::with_capacity(tree.len());
+    for (index, node) in tree.nodes().enumerate() {
+        let parent = node.parent().filter(|parent| !holds_items(*parent));
+        result.push(parent.map_or(index as u32, |parent| result[parent.index()]));
+    }
+    result
+}
+
+fn holds_items(node: Node) -> bool {
+    is_list(node) || matches!(node.kind(), "expression_case" | "type_case")
+}
+
+fn is_list(node: Node) -> bool {
+    matches!(
+        node.kind(),
+        "argument_list" | "literal_value" | "parameter_list"
+    )
 }
 
 /// The line comment at the end of `line`, whose code is in `range` of the source.
@@ -119,11 +144,11 @@ pub fn follows_instruction(source: &str, start: usize) -> bool {
             })
 }
 
-/// Whether an instruction to a linter is at the end of the line that has `offset`.
-pub fn precedes_instruction(source: &str, offset: usize) -> bool {
-    let rest = source[offset..].lines().next().unwrap_or_default();
-    rest.match_indices(" //")
-        .any(|(at, _)| is_about_line(&rest[at + 1..]))
+/// Whether an instruction to a linter is at the end of the line that starts at `start`, possibly
+/// after another comment.
+pub fn precedes_instruction(source: &str, start: usize) -> bool {
+    let line = source[start..].lines().next().unwrap_or_default();
+    line.split(" //").skip(1).any(is_about_line)
 }
 
 fn width(text: &str) -> usize {
@@ -148,19 +173,16 @@ impl<'t> Search<'_, 't> {
 
     /// Gives the items of a list that starts on an earlier line a line each.
     fn breaks_between_items(&self) -> Option<Vec<usize>> {
-        let mut child = self.tree.node(self.tree.first_node_at(self.range.start));
+        let in_list = |node: Node| self.tree.node(self.in_lists[node.index()] as usize);
+        let mut child = in_list(self.tree.node(self.tree.first_node_at(self.range.start)));
         let mut breaks = None;
         while let Some(parent) = child.parent() {
-            let is_list = matches!(
-                parent.kind(),
-                "argument_list" | "literal_value" | "parameter_list"
-            );
             let continues = parent.start() < self.range.start;
-            if continues && matches!(parent.kind(), "expression_case" | "type_case") {
+            if continues && !is_list(parent) {
                 let starts = self.case_breaks(parent).filter(|starts| !starts.is_empty());
                 breaks = starts.or(breaks);
             }
-            if is_list && continues && child.is_named() {
+            if is_list(parent) && continues && child.is_named() {
                 let start = self.start_with_comments(child.start());
                 let before = self.tree.source.get(self.range.start..start);
                 let is_first = before.is_none_or(|before| before.trim().is_empty());
@@ -179,7 +201,7 @@ impl<'t> Search<'_, 't> {
                 let starts: Vec<usize> = starts.collect();
                 breaks = (!starts.is_empty()).then_some(starts).or(breaks);
             }
-            child = parent;
+            child = in_list(parent);
         }
         breaks
     }
@@ -328,7 +350,8 @@ impl<'t> Search<'_, 't> {
         }
         let mut operands = Vec::new();
         loop {
-            operands.push(binary.right.start()..binary.right.end());
+            let start = self.start_with_comments(binary.right.start());
+            operands.push(start..binary.right.end());
             match binary.left.binary() {
                 Some(left) if precedence(left.operator) == level => binary = left,
                 _ => break,
