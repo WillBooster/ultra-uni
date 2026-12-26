@@ -28,6 +28,13 @@ pub struct ArmDirective {
 }
 
 impl Directives<'_> {
+    /// Where each `#define` starts, in order.
+    pub fn definitions(&self) -> impl Iterator<Item = usize> {
+        (self.headers.iter())
+            .filter(|header| matches!(header.directive, Directive::Define(_)))
+            .map(|header| header.range.start)
+    }
+
     /// For each header, whether it opens an arm that holds code, directly or in a nested arm
     /// that does. Arms that hold only directives and comments are not.
     pub fn arms_with_code(&self) -> Vec<bool> {

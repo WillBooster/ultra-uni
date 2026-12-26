@@ -85,6 +85,7 @@ fs.writeFileSync(
   `${exports}export type {
   Diagnostic,
   FixOptions,
+  FunctionMetrics,
   Language,
   LintOptions,
   Metrics,
