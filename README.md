@@ -452,6 +452,29 @@ The layout is close to the one that Black and Ruff made common, and lines aim fo
 
 The formatter also handles some Python 2 syntax, including `print "a"`. The underlying Python grammar targets Python 3, so `syntaxTree` and `lint` can report errors on Python 2 code.
 
+#### Ruby
+
+Lines aim for at most 100 columns, in the middle of the 80 to 120 that Ruby style guides ask for. A comment at the end of a line does not count, and a long string or a statement that stays as written can be longer. Layout depends on width, with exceptions for blank lines, block delimiters, final commas in calls, and the lines that comments are on.
+
+- Above 240,000 syntax nodes, WebAssembly builds limit formatting to whitespace cleanup. This leaves room for the parser on large files such as generated tables. Native Rust builds still apply the full layout.
+- Indentation is two spaces, one statement per line. An empty definition such as `class Failure < StandardError; end` and a short group of statements in parentheses use semicolons to fit on one line.
+- Blocks keep their delimiters because changing them can change which call owns the block or which class RDoc associates with a method. `do…end` always takes several lines, and a block in braces fits on one line only if it is short.
+- A chain of calls stays on one line if it fits, or if only its last block needs more. Otherwise each call with arguments or a block starts a line with its period, because the order of the steps is what a reader looks for. Names before the first such call stay with it.
+- A long expectation such as `expect(value).to eq(other)` breaks before `.to`, where the sentence pauses, if the matcher fits on the next line. Otherwise the break can come inside the matcher.
+- Elements, arguments, and parameters that do not fit have a line each. Collections get a trailing comma where Ruby allows one so adding an entry changes one line. Calls keep the original choice of final comma because adding one can hide the next method from RDoc. A final array, hash, or lambda can open on the line of the call if the opening fits. A comma after that argument keeps the regular argument layout. Numbers and the words of `%w[…]` fill each line.
+- Calls keep or omit their parentheses as written, because a DSL such as `validates :name, presence: true` reads differently from a function call. Method parameters use parentheses unless a directive protects their layout. Adding parentheses around a `:nodoc:` modifier can make RDoc publish the method.
+- The arguments of a call without parentheses start on its line. If all of them have the same form, they form a column, and otherwise the rest are indented by one level.
+- An `if` or `unless` modifier stays if its statement fits on one line. Otherwise the condition moves to the front of a block, because a reader must not miss it at the end. The modifier stays where a move could change which local variables exist or separate a definition from its documentation.
+- Redundant parentheses go away around conditions, assigned and returned values, and whole statements. A condition can lose its outer parentheses even with `and`, `or`, or `not`. Around an assigned or returned value with these operators, parentheses stay to show the grouping. Parentheses around an assignment in a condition stay to signal intent.
+- An operator ends its line, because a line that starts with one would be a new statement. In a condition, the following lines are indented twice to stand apart from the body.
+- `if`, `case`, and similar values of an assignment start on the next line, so that `else` and `end` align with their keyword and not with the name.
+- A `case` can keep compact rows such as `when 1 then "one"` only if every row fits on one line, each clause has one short statement and each clause except `else` uses an explicit `then`. A comment after `then` or a multiline statement such as a `do…end` call can expand all the rows.
+- Strings use double quotes unless single quotes take fewer escapes, and only if the value stays the same: `'\d'` and `'#{x}'` keep their quotes. The same quote rule applies to hash keys. Label and rocket notation stay distinct because `:a => 1` and `a: 1` can be a deliberate choice.
+- A `<<~` heredoc body is indented one level from the line that names it unless it contains a tab, an escaped newline or an interpolation spanning several lines. In those cases the body keeps its indentation to preserve the value. `<<-` and `<<` heredocs keep their text.
+- A definition with a body has a blank line around it, and so does `private` on its own line, because it changes the meaning of everything after it. Elsewhere, one blank line stays.
+- Code on the line of a comment such as `# rubocop:disable`, `# standard:disable`, or `# steep:ignore` stays on that line, however long it is, because the checker looks for the comment there.
+- `ultra-uni-ignore` keeps the statement after it as written. A statement with a comment in an unusual place stays as written too.
+
 ## Development
 
 Tools are pinned in `mise.toml` (including zig and wasm-bindgen) and the Rust toolchain in `rust-toolchain.toml`, which mise also reads; run `mise install`, then `bun install` and `bun run test`.
