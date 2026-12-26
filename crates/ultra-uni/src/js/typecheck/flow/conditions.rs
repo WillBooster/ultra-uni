@@ -1,4 +1,4 @@
-use super::{Ast, F, Id, K, Project, Site, Type, exits, same_value};
+use super::{Ast, F, Id, K, Project, Site, Type, exits};
 
 pub(super) fn conditions(ast: &Ast, id: Id, stable: bool) -> Vec<(Id, bool)> {
     let mut guards = Vec::new();
@@ -190,4 +190,38 @@ impl<'a> Project<'a> {
             (Some(yes), Some(no)) => Some(Type::union([yes, no])),
         }
     }
+}
+
+pub(super) fn accesses(ast: &Ast, mut expr: Id, value: Id) -> bool {
+    for _ in 0..16 {
+        if same_value(ast, expr, value) {
+            return true;
+        }
+        let Some(object) = ast.field(expr, F::Object) else {
+            return false;
+        };
+        expr = object;
+    }
+    false
+}
+
+pub(super) fn same_value(ast: &Ast, mut a: Id, mut b: Id) -> bool {
+    for _ in 0..16 {
+        a = ast.peel_types(a);
+        b = ast.peel_types(b);
+        if ast.same(a, b) {
+            return true;
+        }
+        let Some(key) = ast.property_name(a) else {
+            return false;
+        };
+        if ast.property_name(b) != Some(key) {
+            return false;
+        }
+        let Some(pair) = ast.field(a, F::Object).zip(ast.field(b, F::Object)) else {
+            return false;
+        };
+        (a, b) = pair;
+    }
+    false
 }

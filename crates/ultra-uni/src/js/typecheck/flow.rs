@@ -3,7 +3,7 @@ mod discriminants;
 
 use super::{Access, Ast, F, Id, K, Project, Site, Type, infer::primitive};
 use Type::*;
-use conditions::conditions;
+use conditions::{accesses, conditions, same_value};
 
 enum Guard<'a> {
     Check(Id, bool),
@@ -589,28 +589,6 @@ fn expand_boolean<'a>(
     true
 }
 
-fn accesses(ast: &Ast, mut expr: Id, value: Id) -> bool {
-    for _ in 0..16 {
-        if same_value(ast, expr, value) {
-            return true;
-        }
-        let Some(object) = ast.field(expr, F::Object) else {
-            return false;
-        };
-        expr = object;
-    }
-    false
-}
-
-fn same_value(ast: &Ast, a: Id, b: Id) -> bool {
-    ast.same(a, b)
-        || ast.property_name(a).is_some()
-            && ast.property_name(a) == ast.property_name(b)
-            && ast
-                .field(a, F::Object)
-                .zip(ast.field(b, F::Object))
-                .is_some_and(|(x, y)| ast.same(x, y))
-}
 pub(super) fn exits(ast: &Ast, statement: Id) -> bool {
     let field = if ast.kind(statement) == K::Catch {
         F::Body

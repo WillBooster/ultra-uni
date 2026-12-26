@@ -375,6 +375,16 @@ test.each([
     code: 'TS1205',
     line: 16,
   },
+  {
+    paths: {
+      'src/core/immerClass.ts': 'immer-immerClass.ts',
+      'src/internal.ts': 'immer-internal.ts',
+      'src/utils/common.ts': 'immer-common.ts',
+    },
+    file: 'src/core/immerClass.ts',
+    code: 'TS2345',
+    line: 56,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [

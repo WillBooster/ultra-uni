@@ -1402,5 +1402,17 @@
     "repository": "https://github.com/immerjs/immer",
     "commit": "06364d1444eb72619418154391762dc589c65890",
     "path": "src/core/immerClass.ts"
+  },
+  {
+    "file": "immer-internal.ts",
+    "repository": "https://github.com/immerjs/immer",
+    "commit": "06364d1444eb72619418154391762dc589c65890",
+    "path": "src/internal.ts"
+  },
+  {
+    "file": "immer-common.ts",
+    "repository": "https://github.com/immerjs/immer",
+    "commit": "06364d1444eb72619418154391762dc589c65890",
+    "path": "src/utils/common.ts"
   }
 ]
