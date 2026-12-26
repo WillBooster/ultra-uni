@@ -43,7 +43,7 @@ impl<'t> Layout<'t> {
             "enum_item" => self.enumeration(node, shape),
             "impl_item" => self.implementation(node, shape),
             "trait_item" => self.trait_item(node, shape),
-            "mod_item" | "foreign_mod_item" => self.module(node, shape),
+            "mod_item" | "foreign_mod_item" => Some(self.module(node, shape)),
             "const_item" | "static_item" => self.constant(node, shape),
             "type_item" | "associated_type" => self.type_alias(node, shape),
             "extern_crate_declaration" => {
@@ -328,7 +328,7 @@ impl<'t> Layout<'t> {
         if is_empty && is_multi_line(&result) {
             return Some(format!("{result}{brace}{{{}}}", shape.line_break()));
         }
-        Some(result + &brace + &self.item_block(body, shape)?)
+        Some(result + &brace + &self.item_block(body, shape))
     }
 
     fn implementation_head(
@@ -415,19 +415,19 @@ impl<'t> Layout<'t> {
     }
 
     /// `{` and the items of an `impl`, a trait, or a module.
-    fn item_block(&self, body: Node<'t>, shape: Shape) -> Option<String> {
+    fn item_block(&self, body: Node<'t>, shape: Shape) -> String {
         let mut children: Vec<Node> = body.children().collect();
         children.pop();
         let nested = shape.whole_line().nested();
         let text = self.lines(&children[1..], nested, true);
         if text.is_empty() {
-            return Some("{}".to_owned());
+            return "{}".to_owned();
         }
-        Some(format!(
+        format!(
             "{{{}{text}{}}}",
             nested.line_break(),
             shape.whole_line().line_break()
-        ))
+        )
     }
 
     fn trait_item(&self, node: Node<'t>, shape: Shape) -> Option<String> {
@@ -452,13 +452,13 @@ impl<'t> Layout<'t> {
         let used = width(last_line(&result)) + 2;
         is_below |= used + shape.indentation() > LINE_WIDTH;
         if !is_below {
-            return Some(format!("{result} {}", self.item_block(body, shape)?));
+            return Some(format!("{result} {}", self.item_block(body, shape)));
         }
         let line_break = shape.line_break();
         if is_empty {
             return Some(format!("{result}{line_break}{{{line_break}}}"));
         }
-        Some(result + &line_break + &self.item_block(body, shape)?)
+        Some(result + &line_break + &self.item_block(body, shape))
     }
 
     /// `Name: A + B`, or the bounds on the next line. rustfmt counts the words before the name twice.
@@ -479,13 +479,13 @@ impl<'t> Layout<'t> {
         Some(format!("{before}:{}{text}", nested.line_break()))
     }
 
-    fn module(&self, node: Node<'t>, shape: Shape) -> Option<String> {
+    fn module(&self, node: Node<'t>, shape: Shape) -> String {
         let body = node.field("body");
         let end = body.map_or(node.end(), Node::start);
         let words = self.words(node, end).join(" ");
         match body {
-            Some(body) => Some(format!("{words} {}", self.item_block(body, shape)?)),
-            None => Some(words.replace(" ;", ";")),
+            Some(body) => format!("{words} {}", self.item_block(body, shape)),
+            None => words.replace(" ;", ";"),
         }
     }
 
