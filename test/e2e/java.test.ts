@@ -100,6 +100,10 @@ public final class OrderService<K extends Comparable<K> & Cloneable, V>
         for (
             Map.Entry<Customer, List<Order>> entry : groupedOrdersOfEveryKnownCustomer.entrySet()
         ) {}
+        for (
+            Map.Entry<Customer, List<Order>> entry :
+                groupedOrdersOfEveryKnownCustomer.withoutCancelledOrders().entrySet()
+        ) {}
         try (Reader in = open(name); Writer out = create(name)) {
             in.transferTo(out);
         } catch (IOException | IllegalStateException e) {
@@ -189,6 +193,7 @@ b(); }
 int[]  n = {
       // @formatter:off
       1,0
+      // @formatter:on
 }; }
 @A(1) @B // o
 String s = "a" + b // p
@@ -236,6 +241,7 @@ i == 2 /* s */;
         int[]  n = {
       // @formatter:off
       1,0
+      // @formatter:on
 };
     }
 

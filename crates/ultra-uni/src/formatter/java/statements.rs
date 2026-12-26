@@ -137,7 +137,18 @@ fn header_of<'a>(f: &Formatter<'a>, parts: Vec<Node<'a>>) -> Doc {
     let (Some(open), Some(")")) = (position, parts.last().map(|part| part.kind())) else {
         return join_pieces(f, parts);
     };
-    let content = join_pieces(f, parts[open + 1..parts.len() - 1].iter().copied());
+    let content = &parts[open + 1..parts.len() - 1];
+    let content = match content.iter().position(|part| part.kind() == ":") {
+        Some(colon) => {
+            let (variable, collection) = content.split_at(colon + 1);
+            let collection = join_pieces(f, collection.iter().copied());
+            f.group(f.concat([
+                join_pieces(f, variable.iter().copied()),
+                f.indent(f.concat([f.line(), collection])),
+            ]))
+        }
+        None => join_pieces(f, content.iter().copied()),
+    };
     f.concat([
         join_pieces(f, parts[..open].iter().copied()),
         f.space(),
