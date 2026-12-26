@@ -130,6 +130,9 @@ fn is_syntax(node: Node) -> bool {
 
 /// Whether a JSDoc comment gives the parenthesized expression `node` a type.
 fn is_cast(node: Node) -> bool {
+    if node.kind() != "parenthesized_expression" {
+        return false;
+    }
     let mut previous = node.previous();
     while let Some(before) = previous {
         if before.is_extra() {

@@ -301,6 +301,10 @@ test.each([
     kept: /from "[^]+new Strength\(strengthEl, \{ \/\/ eslint-disable-line no-new/,
   },
   {
+    file: 'leaflet-Path.js',
+    kept: /return \(\n[^;]+\+\s+\(\/\*\* @type \{Partial<CanvasOptions>\} \*\/ \(this\._renderer\.options\)\.tolerance \|\| 0\)/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },

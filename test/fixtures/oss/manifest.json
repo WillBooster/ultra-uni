@@ -706,5 +706,11 @@
     "repository": "https://github.com/twbs/bootstrap",
     "commit": "1ad03a13b2e7d34cee40289282ddbfe941108d06",
     "path": "js/tests/unit/strength.spec.js"
+  },
+  {
+    "file": "leaflet-Path.js",
+    "repository": "https://github.com/Leaflet/Leaflet",
+    "commit": "462326d476a68b498a706c3567e362d3d96766d0",
+    "path": "src/layer/vector/Path.js"
   }
 ]
