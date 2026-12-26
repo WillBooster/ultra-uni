@@ -79,6 +79,8 @@ export interface Diagnostic {
 }
 
 export interface LintOptions {
+  /** Check top-level JavaScript, TypeScript and TSX bindings as module-local even without imports or exports. Defaults to 'auto'. */
+  sourceType?: 'auto' | 'module';
   /** Turns rules off or sets their severity. Every rule is on by default. */
   rules?: Partial<Record<Rule, Severity | 'off'>>;
 }
@@ -272,7 +274,7 @@ pub fn lint(
     #[wasm_bindgen(unchecked_optional_param_type = "LintOptions")] options: JsValue,
 ) -> Result<JsValue, JsError> {
     let options = read_options(&options)?;
-    let mut diagnostics = diagnose(language, source)?;
+    let mut diagnostics = diagnose(language, source, options.source_type)?;
     options.apply(&mut diagnostics);
     to_js(&diagnostics)
 }
@@ -302,7 +304,11 @@ fn read_options(options: &JsValue) -> Result<lint::Options, JsError> {
     Ok(options)
 }
 
-fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsError> {
+fn diagnose(
+    language: &str,
+    source: &str,
+    source_type: js::SourceType,
+) -> Result<Vec<lint::Diagnostic>, JsError> {
     if let Some(tree) = parse::custom_syntax(language, source) {
         let hidden: Vec<_> = if language == "graphql" {
             tree.nodes()
@@ -317,13 +323,27 @@ fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsErr
         let errors = tree.errors.into_iter();
         let mut diagnostics =
             lint::syntax_errors(source, errors.map(|error| (error.range, error.message)));
-        diagnostics.extend(lint::lint(language, source, source, &hidden, None));
+        diagnostics.extend(lint::lint(
+            language,
+            source,
+            source,
+            &hidden,
+            None,
+            source_type,
+        ));
         return Ok(lint::sorted(diagnostics));
     }
     let (_, written) = parse(language, source)?;
     let Some(directives) = directives(language, source, written.as_ref(), Recovery::Repair)? else {
         let (code, tree) = parse_code(language, source, written)?;
-        return Ok(lint::lint(language, source, code, &[], tree.as_ref()));
+        return Ok(lint::lint(
+            language,
+            source,
+            code,
+            &[],
+            tree.as_ref(),
+            source_type,
+        ));
     };
     let nodes = written.map_or(0, |tree| tree.root_node().descendant_count());
     directives.diagnose(nodes).map_err(js_error)

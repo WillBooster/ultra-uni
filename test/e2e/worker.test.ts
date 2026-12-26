@@ -1909,6 +1909,28 @@ test('reports a missing quote after a multibyte property name', async () => {
   });
 });
 
+test.each(['javascript', 'typescript', 'tsx'])(
+  'checks top-level bindings in %s when the caller selects module mode',
+  async (language) => {
+    const shared = 'let value;\nconsume(value);\n';
+    const source = 'const unused = 1;\n' + shared;
+    const options = { sourceType: 'module' };
+    expect(await call('lint', language, source)).toMatchObject({ body: { result: [] } });
+    expect(await call('lint', language, source, options)).toMatchObject({
+      body: {
+        result: [
+          { rule: 'no-unused-vars', severity: 'warning', start: { line: 1, column: 7 }, fix: 'unsafe' },
+          { rule: 'no-unassigned-vars', start: { line: 2, column: 5 } },
+        ],
+      },
+    });
+    expect(await call('fix', language, source, options)).toMatchObject({ body: { result: source } });
+    expect(await call('fix', language, source, { ...options, unsafe: true })).toMatchObject({
+      body: { result: shared },
+    });
+  }
+);
+
 test('applies safe fixes, and unsafe ones only on request', async () => {
   const source = `import { a, b } from 'x';
 let text = \`\${a}\`;

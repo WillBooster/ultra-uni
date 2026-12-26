@@ -13,6 +13,7 @@ mod scope;
 
 use std::ops::Range;
 
+use serde::Deserialize;
 use tree_sitter::Node;
 
 pub use fix::apply;
@@ -22,6 +23,14 @@ use ast::{Ast, Id, K};
 use flow::Flow;
 use guards::Guards;
 use scope::Scopes;
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SourceType {
+    #[default]
+    Auto,
+    Module,
+}
 
 pub struct Fix {
     /// Whether the fix keeps the behavior of the program.
@@ -45,6 +54,7 @@ pub fn check(
     language: &str,
     source: &str,
     root: Node,
+    source_type: SourceType,
     enabled: impl Fn(&str) -> bool,
 ) -> Vec<Finding> {
     let ast = Ast::new(source, root);
@@ -57,7 +67,7 @@ pub fn check(
         flow: &flow,
         guards: &guards,
         typescript: language != "javascript",
-        is_script: is_script(&ast, &scopes),
+        is_script: matches!(source_type, SourceType::Auto) && is_script(&ast, &scopes),
         quote: ast.quote(),
         findings: Vec::new(),
     };
