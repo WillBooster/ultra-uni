@@ -374,6 +374,10 @@ test.each([
     kept: /-next-line no-unused-vars .+\nmodule\.exports = \{ try: function \(callbackfn/,
   },
   {
+    file: 'hotshots-originDetection.js',
+    kept: /platform !== "linux"[^]+const id = readContainerIDFromCgroup\(d\.readFileSync\) \|\| \/\/ eslint-disable-line no-sync\n {6}readContainerIDFromMountInfo/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },

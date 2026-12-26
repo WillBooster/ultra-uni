@@ -838,5 +838,11 @@
     "repository": "https://github.com/zloirock/core-js",
     "commit": "be62cf60113d99c87464c4ddbe695be56d31cb2c",
     "path": "packages/core-js/es/promise/try.js"
+  },
+  {
+    "file": "hotshots-originDetection.js",
+    "repository": "https://github.com/bdeitte/hot-shots",
+    "commit": "6ecf6cfe87b1e8c154564722fa0d6e98c03f885a",
+    "path": "lib/originDetection.js"
   }
 ]
