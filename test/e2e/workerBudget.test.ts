@@ -122,7 +122,9 @@ test('the Worker skips disabled whitespace diagnostics on long exports', async (
 });
 
 test('the Worker can reject a large text rewrite and keep serving', { timeout: 30_000 }, async () => {
-  expect(await call('format', 'text', '1234567890\n'.repeat(4_000_000))).toEqual(overBudget);
+  const rows = '1234567890\n'.repeat(4_000_000);
+  expect(await call('format', 'text', rows)).toEqual(overBudget);
+  expect(await call('format', 'text', '\uFEFF' + rows)).toEqual(overBudget);
   expect(await call('format', 'text', 'next')).toEqual({ status: 200, body: { result: 'next\n' } });
 });
 

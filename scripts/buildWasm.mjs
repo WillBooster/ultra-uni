@@ -51,14 +51,41 @@ execFileSync(
 
 // Each entry point loads the one wasm binary the way its runtime allows, and `package.json`
 // selects the entry point with export conditions.
-const exports = `export { detectLanguage, fix, format, lint, measure, supportedLanguages, syntaxTree } from './ultra_uni.js';\n`;
+const inputs = ['detectLanguage', 'fix', 'format', 'lint', 'measure', 'syntaxTree'];
+const exports = `export { ${inputs.join(', ')}, supportedLanguages } from './ultra_uni.js';\n`;
 const entryPoints = {
   // Wrangler turns a `.wasm` import into a compiled WebAssembly.Module.
   'workerd.js': `import wasmModule from './ultra_uni_bg.wasm';
-import { enable_worker_budget, initSync } from './ultra_uni.js';
+import * as api from './ultra_uni.js';
 
-initSync({ module: wasmModule });
-enable_worker_budget();
+api.initSync({ module: wasmModule });
+const limit = api.enable_worker_budget();
+export const supportedLanguages = api.supportedLanguages;
+${inputs.map((name) => `export const ${name} = checked(api.${name});`).join('\n')}
+
+function checked(operation) {
+    return (...args) => {
+        let length = 0;
+        for (const value of args) if (typeof value === 'string') length += value.length;
+        if (length * 6 > limit) {
+            let bytes = 0;
+            for (const value of args) if (typeof value === 'string') bytes += conversionBytes(value);
+            if (bytes > limit) throw new Error('Worker memory budget exceeded');
+        }
+        return operation(...args);
+    };
+}
+
+// wasm-bindgen starts with one byte per code unit, then requests three
+// per remaining unit on encountering non-ASCII. Both allocations can
+// coexist with a two-byte JS string.
+function conversionBytes(value) {
+    const n = value.length;
+    for (let i = 0; i < n; i++) {
+        if (value.charCodeAt(i) > 127) return 3 * n + i + 3 * (n - i);
+    }
+    return 2 * n;
+}
 `,
   // Reads the binary synchronously so that `require('ultra-uni')` works. The path avoids
   // `new URL(<literal>, import.meta.url)`, which bundlers such as Next.js replace with an asset
@@ -79,7 +106,7 @@ await init({ module_or_path: new URL('./ultra_uni_bg.wasm', import.meta.url) });
 `,
 };
 for (const [fileName, setup] of Object.entries(entryPoints)) {
-  fs.writeFileSync(path.join(distDir, fileName), `${setup}\n${exports}`);
+  fs.writeFileSync(path.join(distDir, fileName), fileName === 'workerd.js' ? setup : `${setup}\n${exports}`);
 }
 fs.writeFileSync(
   path.join(distDir, 'index.d.ts'),

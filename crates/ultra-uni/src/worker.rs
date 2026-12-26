@@ -21,8 +21,9 @@ const HEAP_LIMIT: usize = 104 * 1024 * 1024;
 
 #[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(skip_typescript)]
-pub fn enable_worker_budget() {
+pub fn enable_worker_budget() -> usize {
     allocation::enable();
+    HEAP_LIMIT
 }
 
 pub fn text(operation: impl FnOnce() -> Result<String, JsError>) -> Result<String, JsError> {
