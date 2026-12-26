@@ -2013,7 +2013,7 @@ test.each([
   ['javascript', 'angularjs-Angular.js', 'no-unused-vars at 1336:'],
   ['typescript', 'babel-asyncIterator.ts', 'no-class-assign'],
   ['typescript', 'eslint-index.d.ts', 'no-unused-vars at 114:'],
-  ['typescript', 'supabase-advanced_rpc.test.ts', 'no-unassigned-vars at 65:'],
+  ['typescript', 'supabase-advanced_rpc.ts', 'no-unassigned-vars at 65:'],
   ['typescript', 'supabase-parser.ts', 'no-unused-vars at 40:'],
   ['typescript', 'babel-exponentiation-operator.ts', 'no-unused-vars'],
   ['typescript', 'babel-setPrototypeOf.ts', 'oxc/only-used-in-recursion'],
