@@ -171,21 +171,22 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
     let groups = call_groups(&links[start..]);
     let has_calls = links.iter().any(|link| link.arguments.is_some());
     let is_simple = !has_calls || groups.is_empty() || groups.len() == 1 && !last.has_arguments;
+    let first_member = f.concat([chain.head, link_docs(f, &links[..members])]);
     if is_simple && !has_comments {
-        if !has_calls || !chain.head_is_long_string {
+        let can_break = chain.head_can_break || links.iter().any(|link| link.has_arguments);
+        if !has_calls || can_break && !chain.head_is_long_string {
             return one_line;
         }
-        let below = f.indent(f.concat([f.hard_line(), link_docs(f, links)]));
-        return f.conditional_group([one_line, f.concat([chain.head, below])]);
+        let below = f.indent(f.concat([f.hard_line(), link_docs(f, &links[members..])]));
+        return f.conditional_group([one_line, f.concat([first_member, below])]);
     }
-    let first_member = f.concat([chain.head, link_docs(f, &links[..members])]);
     let first_call = link_docs(f, &links[members..start]);
     let lines = group_lines(f, &groups);
     let mut expanded = f.concat([first_member, first_call, lines]);
-    if links[members..start].iter().any(|link| link.has_arguments) {
-        // If the arguments of the first call need lines, the call starts its own.
+    let own_line = f.indent(f.concat([f.hard_line(), first_call]));
+    if members < start {
+        // If the first call does not fit on the line of the head, it starts its own.
         let merged = f.concat([first_member, f.flat(first_call), lines]);
-        let own_line = f.indent(f.concat([f.hard_line(), first_call]));
         let separate = f.concat([first_member, own_line, lines]);
         let chosen = f.conditional_group([merged, merged, separate]);
         expanded = f.concat([f.break_parent(), chosen]);
@@ -209,12 +210,17 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
         let broken = f.concat([f.flat(before), last.arguments.unwrap_or(f.empty())]);
         if keeps_beside && chain.head_can_break {
             let below = f.concat([f.flat(f.concat([first_member, first_call])), lines]);
-            let last_resort = if chain.head_is_long_string {
+            let separate = if members < start {
+                f.concat([f.flat(first_member), own_line, lines])
+            } else {
                 below
+            };
+            let last_resort = if chain.head_is_long_string {
+                separate
             } else {
                 one_line
             };
-            f.conditional_group([one_line, broken, below, last_resort])
+            f.conditional_group([one_line, broken, below, separate, last_resort])
         } else if links.iter().filter(|link| link.arguments.is_some()).count() == 1 {
             return one_line;
         } else {

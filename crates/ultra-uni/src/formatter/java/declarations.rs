@@ -171,13 +171,16 @@ fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         } else {
             part.code_children().collect()
         };
-        for modifier in modifiers {
+        let is_keyword = |modifier: &Node| !is_annotation(*modifier);
+        let first_keyword = modifiers.iter().position(is_keyword);
+        for (index, &modifier) in modifiers.iter().enumerate() {
             docs.push(f.node(modifier));
             docs.push(if f.has_comment_line_after(modifier) {
                 f.hard_line()
-            } else if is_annotation(modifier) {
+            } else if first_keyword.is_none_or(|keyword| index < keyword) {
                 f.line()
             } else {
+                // An annotation after a keyword belongs to the type.
                 f.space()
             });
         }

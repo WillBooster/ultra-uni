@@ -249,7 +249,7 @@ int[]  m = { 1,0,
 // ultra-uni-ignore
 int  z  = 1;
 void e(@Alias("o") // o
-@Name("p") int p, @Q("${'q'.repeat(50)}") @R final String ${'r'.repeat(30)}) {}
+@Name("p") int p, @Q("${'q'.repeat(50)}") @R final @S String ${'r'.repeat(30)}) {}
 void f(/* f */) { if (a) b(); // g
 // h
 else c(/* i */ 1, // j
@@ -333,7 +333,7 @@ class  C { }
         int p,
         @Q("${'q'.repeat(50)}")
         @R
-        final String ${'r'.repeat(30)}
+        final @S String ${'r'.repeat(30)}
     ) {}
 
     void f(/* f */) {
