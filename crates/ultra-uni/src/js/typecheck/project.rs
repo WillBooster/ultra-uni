@@ -333,6 +333,13 @@ impl<'a> Project<'a> {
             if let Some(site) = file.exports.lookup(name, type_name) {
                 return Some(site);
             }
+            if type_name
+                && let Some(assigned) = self.assigned_export(item)
+                && self.ast(assigned).kind(assigned.id) == K::Namespace
+                && let Some(member) = self.ambient_member(assigned, name)
+            {
+                return Some(member);
+            }
             if name != "default" && visited.insert(item.file) {
                 modules.extend(
                     file.exports
@@ -348,12 +355,16 @@ impl<'a> Project<'a> {
 
     pub(super) fn assigned_export(&self, module: Site) -> Option<Site> {
         let ast = self.ast(module);
-        if ast.kind(module.id) != K::Module {
-            return None;
-        }
-        let assigned = self.exported(module, "default")?;
+        let assigned = match ast.kind(module.id) {
+            K::Program => self.files[module.file].exports.lookup("default", false)?,
+            K::Module => self.ambient_member(module, "default")?,
+            _ => return None,
+        };
         ast.token(ast.parent(assigned.id)?, "=")?;
-        if ast.kind(assigned.id) == K::Ident {
+        if ast.kind(assigned.id) != K::Ident {
+            return Some(assigned);
+        }
+        if module.id != 0 {
             let name = self.text(assigned);
             let body = ast.field(module.id, F::Body)?;
             for (candidate, id) in ast.children(body).flat_map(|id| declarations(ast, id)) {
@@ -362,7 +373,7 @@ impl<'a> Project<'a> {
                 }
             }
         }
-        Some(assigned)
+        self.declaration(assigned)
     }
 
     pub(super) fn merged_value(&self, site: Site, name: &str) -> Option<Site> {

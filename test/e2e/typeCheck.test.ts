@@ -419,26 +419,47 @@ test('narrows an optional receiver after matching a required ID in a supplied de
   });
 });
 
-test('ambient export assignments expose the assigned value to a namespace import', async () => {
-  const files = {
-    'npmPackage.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-npmPackage.ts'), 'utf8'),
-    'path.d.ts': `declare module 'path' {
+test.each([
+  {
+    file: 'vscode-npmPackage.ts',
+    dependency: 'path.d.ts',
+    declaration: `declare module 'path' {
       namespace path { interface PlatformPath { join(...paths: string[]): string; dirname(path: string): string } }
       const path: path.PlatformPath;
       export = path;
     }`,
-  };
-  const { body } = await checkProject(files);
-  for (const line of [32, 37]) {
-    expect(body).toMatchObject({
-      result: {
-        'npmPackage.ts': expect.not.arrayContaining([
-          expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) }),
-        ]),
-      },
-    });
+    lines: [32, 37],
+  },
+  {
+    file: 'babylon-pathTransform.ts',
+    dependency: 'node_modules/typescript/index.d.ts',
+    declaration: `declare namespace ts {
+      function isSourceFile(node: unknown): boolean
+      function isCallExpression(node: unknown): boolean
+      enum SyntaxKind { ImportKeyword }
+    }
+    export = ts`,
+    lines: [139, 144],
+  },
+])(
+  'exposes the assigned value of $dependency to a namespace import',
+  async ({ file, dependency, declaration, lines }) => {
+    const files = {
+      [file]: readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8'),
+      [dependency]: declaration,
+    };
+    const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+    for (const line of lines) {
+      expect(body).toMatchObject({
+        result: {
+          [file]: expect.not.arrayContaining([
+            expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) }),
+          ]),
+        },
+      });
+    }
   }
-});
+);
 
 test('a bare arrow parameter shadows a global declaration when checking its body', async () => {
   const files = {
