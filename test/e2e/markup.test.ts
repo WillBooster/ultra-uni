@@ -57,14 +57,12 @@ test('keeps an interpolation with a less-than comparison inside the Vue template
   expect(await format('vue', source)).toContain("{{ notifications < 10 ? notifications : '•' }}");
 });
 
-test('does not break a string in a template directive into separate HTML elements', async () => {
+test('keeps the entire HTML file when a directive spans markup nodes', async () => {
   const source = readFileSync(
     path.resolve(import.meta.dirname, '../fixtures/oss/flask-admin-row_actions.html'),
     'utf8'
   );
-  expect(await format('html', source)).toContain(
-    `content='<span class="fa fa-eye glyphicon glyphicon-eye-open"></span>'`
-  );
+  expect(await format('html', source)).toEqual(source);
 });
 
 test('preserves adjacent inline Vue children without introducing a visible space', async () => {
