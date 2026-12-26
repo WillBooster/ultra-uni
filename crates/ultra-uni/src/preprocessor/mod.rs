@@ -71,7 +71,7 @@ struct Arm {
 }
 
 /// The code one configuration compiles, as decisions about the directives of its file.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Selection {
     /// Whether the code after each directive, up to the next one, is active.
     regions: Vec<bool>,

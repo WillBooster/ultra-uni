@@ -24,6 +24,12 @@
     "path": "examples/SharedMemory/plugins/eglPlugin/eglRendererPlugin.cpp"
   },
   {
+    "file": "opencv-registry.impl.hpp",
+    "repository": "https://github.com/opencv/opencv",
+    "commit": "49486f61fb25722cbcf586b7f4320921d46fb38e",
+    "path": "modules/highgui/src/registry.impl.hpp"
+  },
+  {
     "file": "curl-curl_setup.h",
     "repository": "https://github.com/curl/curl",
     "commit": "83bedbd730d62b83744cc26fa0433d3f6e2e4cd6",

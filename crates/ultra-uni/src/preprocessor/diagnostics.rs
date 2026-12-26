@@ -4,7 +4,7 @@ use crate::{
     parse::parse,
     view,
 };
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 use tree_sitter::Node;
 
 impl Directives<'_> {
@@ -18,37 +18,52 @@ impl Directives<'_> {
         // All directive lines, even those hidden in every view, get this whitespace check.
         let outside = self.outside_directive_lines();
         diagnostics.extend(lint::lint(self.language, source, source, &outside, None));
-        let mut searched = vec![true; self.headers.len()];
+        let mut verified = HashMap::new();
+        let selections = self.lint_selections(&mut verified)?;
+        for selection in selections {
+            if let Some(checked) = verified.remove(&selection) {
+                diagnostics.extend(checked);
+            } else {
+                diagnostics.extend(
+                    self.check_view(&selection, &[])?
+                        .expect("an individual view needs no validation"),
+                );
+            }
+        }
+        Ok(lint::sorted(diagnostics))
+    }
+
+    fn lint_selections(
+        &self,
+        verified: &mut HashMap<Selection, Vec<Diagnostic>>,
+    ) -> Result<Vec<Selection>, String> {
         // C binds macro names for later declarations. The C++ grammar binds
         // enclosing class names only.
-        if self.language == "cpp" {
-            self.group_definitions(&mut searched);
+        if self.language != "cpp" {
+            return Ok(self.coverage()?.selections);
         }
-        let mut coverage = self.coverage_of(&searched)?;
+        let mut searched = vec![true; self.headers.len()];
+        self.group_definitions(&mut searched);
+        let (mut coverage, mut answers) = self.cover_with_answers(&searched)?;
         let missing = self
             .arm_indices()
             .any(|i| !searched[i] && !coverage.selections.iter().any(|s| s.active(i)));
-        let mut checked = 0;
-        if missing {
-            let together = self.grouped_definitions(&searched);
-            self.remove_redundant(&mut coverage.selections, &searched);
-            checked = self.check_views(&coverage.selections, &together, &mut diagnostics)?;
-            if checked == coverage.selections.len() {
-                return Ok(lint::sorted(diagnostics));
-            }
-            // A definition inside a statement needs the individual views. Search
-            // only the remaining arms, using the same solver and work budget.
-            for arm in &mut searched {
-                *arm = !*arm;
-            }
-            self.extend_coverage(&mut coverage, &searched)?;
+        if !missing {
+            return Ok(coverage.selections);
         }
-        let selections = coverage.selections;
-        drop(coverage.space);
-        // Coverage extension only appends. Earlier views already established
-        // that every added definition in their own parse stands alone.
-        self.check_views(&selections[checked..], &[], &mut diagnostics)?;
-        Ok(lint::sorted(diagnostics))
+        let together = self.grouped_definitions(&searched);
+        self.remove_redundant(&mut coverage.selections, &searched);
+        for selection in &coverage.selections {
+            let Some(checked) = self.check_view(selection, &together)? else {
+                // Pack all arms in source order. Appending separate selections
+                // changes which independent arms appear in the same parse.
+                searched.fill(true);
+                self.pack_arms(&mut coverage, &searched, &mut answers)?;
+                break;
+            };
+            verified.insert(selection.clone(), checked);
+        }
+        Ok(coverage.selections)
     }
 
     fn grouped_definitions(&self, searched: &[bool]) -> Vec<(usize, Range<usize>)> {
@@ -101,43 +116,39 @@ impl Directives<'_> {
         }
     }
 
-    fn check_views(
+    fn check_view(
         &self,
-        selections: &[Selection],
+        selection: &Selection,
         together: &[(usize, Range<usize>)],
-        diagnostics: &mut Vec<Diagnostic>,
-    ) -> Result<usize, String> {
+    ) -> Result<Option<Vec<Diagnostic>>, String> {
         let source = self.source.code;
-        for (index, selection) in selections.iter().enumerate() {
-            let mut union;
-            let selection = if together.is_empty() {
-                selection
-            } else {
-                union = selection.clone();
-                for (i, _) in together {
-                    union.kept[*i] = true;
-                }
-                &union
-            };
-            let input = view(source, self.excluded(selection))?;
-            let (_, tree) = parse(self.language, input.code())?;
-            if !together.is_empty()
-                && !tree
-                    .as_ref()
-                    .is_some_and(|t| standalone(t.root_node(), together))
-            {
-                return Ok(index);
+        let mut union;
+        let selection = if together.is_empty() {
+            selection
+        } else {
+            union = selection.clone();
+            for (i, _) in together {
+                union.kept[*i] = true;
             }
-            let hidden = self.hidden(selection);
-            diagnostics.extend(lint::lint(
-                self.language,
-                source,
-                input.code(),
-                &hidden,
-                tree.as_ref(),
-            ));
+            &union
+        };
+        let input = view(source, self.excluded(selection))?;
+        let (_, tree) = parse(self.language, input.code())?;
+        if !together.is_empty()
+            && !tree
+                .as_ref()
+                .is_some_and(|t| standalone(t.root_node(), together))
+        {
+            return Ok(None);
         }
-        Ok(selections.len())
+        let hidden = self.hidden(selection);
+        Ok(Some(lint::lint(
+            self.language,
+            source,
+            input.code(),
+            &hidden,
+            tree.as_ref(),
+        )))
     }
 
     fn remove_redundant(&self, selections: &mut Vec<Selection>, searched: &[bool]) {

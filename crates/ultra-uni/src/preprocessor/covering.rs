@@ -11,7 +11,11 @@ use super::{
     dependencies,
 };
 use smtlite::{Model, Solution};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
+
+// An infeasible arm is an answer too. Retrying that search would charge
+// the same solver work twice when a grouped parse needs individual views.
+pub(super) type Answers = BTreeMap<usize, Option<(Model, Selection)>>;
 
 /// Feasible configurations in which every arm that any feasible configuration activates is active
 /// at least once, among the arms searched, with the space they were chosen in. Each independent
@@ -33,38 +37,44 @@ impl<'a> Directives<'a> {
 
     /// The coverage of every arm.
     pub fn coverage(&'a self) -> Result<Coverage<'a>, String> {
-        self.feasible(|| self.cover(&vec![true; self.headers.len()]))
+        self.coverage_of(&vec![true; self.headers.len()])
     }
 
     /// The coverage of the arms whose opening header `searched` marks; another arm is active in
     /// a configuration only when the search for a marked arm makes it so.
     pub fn coverage_of(&'a self, searched: &[bool]) -> Result<Coverage<'a>, String> {
-        self.feasible(|| self.cover(searched))
+        self.cover_with_answers(searched)
+            .map(|(coverage, _)| coverage)
     }
 
-    fn cover(&'a self, searched: &[bool]) -> Result<Coverage<'a>, String> {
-        let mut space = Space::new(self)?;
-        let base = space.base_selection()?;
-        let mut coverage = Coverage {
-            selections: vec![base],
-            space,
-        };
-        self.extend_coverage(&mut coverage, searched)?;
-        Ok(coverage)
+    pub(super) fn cover_with_answers(
+        &'a self,
+        searched: &[bool],
+    ) -> Result<(Coverage<'a>, Answers), String> {
+        self.feasible(|| {
+            let mut space = Space::new(self)?;
+            let base = space.base_selection()?;
+            let mut coverage = Coverage {
+                selections: vec![base],
+                space,
+            };
+            let mut answers = Answers::new();
+            self.pack_arms(&mut coverage, searched, &mut answers)?;
+            Ok((coverage, answers))
+        })
     }
 
-    pub(super) fn extend_coverage(
+    pub(super) fn pack_arms(
         &self,
         coverage: &mut Coverage,
         searched: &[bool],
+        answers: &mut Answers,
     ) -> Result<(), String> {
         let count = self.headers.len();
         let Coverage { selections, space } = coverage;
-        let mut covered = vec![false; count];
-        for selection in selections.iter() {
-            record(&mut covered, selection);
-        }
-        let mut chosen: BTreeMap<usize, Vec<(Model, Selection)>> = BTreeMap::new();
+        selections.truncate(1);
+        let mut covered = selections[0].regions.clone();
+        let mut chosen: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
         for arm in self.arm_indices() {
             if covered[arm]
                 || !searched[arm]
@@ -72,18 +82,20 @@ impl<'a> Directives<'a> {
             {
                 continue;
             }
-            let mut fixed = vec![None; count];
-            fixed[arm] = Some(true);
-            let Some((model, selection)) = space.configuration(Query::Arm(arm), &fixed)? else {
-                continue;
+            let answer = match answers.entry(arm) {
+                Entry::Occupied(found) => found.into_mut(),
+                Entry::Vacant(vacant) => {
+                    let mut fixed = vec![None; count];
+                    fixed[arm] = Some(true);
+                    vacant.insert(space.configuration(Query::Arm(arm), &fixed)?)
+                }
             };
-            record(&mut covered, &selection);
-            chosen
-                .entry(space.owners[arm])
-                .or_default()
-                .push((model, selection));
+            if let Some((_, selection)) = answer {
+                record(&mut covered, selection);
+                chosen.entry(space.owners[arm]).or_default().push(arm);
+            }
         }
-        combine_selections(space, chosen, selections)
+        combine_selections(space, chosen, answers, selections)
     }
 
     pub(super) fn arm_indices(&self) -> impl Iterator<Item = usize> {
@@ -123,13 +135,16 @@ fn record(covered: &mut [bool], selection: &Selection) {
 
 fn combine_selections(
     space: &mut Space<'_>,
-    chosen: BTreeMap<usize, Vec<(Model, Selection)>>,
+    chosen: BTreeMap<usize, Vec<usize>>,
+    answers: &Answers,
     selections: &mut Vec<Selection>,
 ) -> Result<(), String> {
+    let witness = |arm: usize| answers[&arm].as_ref().expect("a chosen arm has a witness");
     if chosen.len() == 1 {
-        for (_, selection) in chosen.into_values().flatten() {
-            if !selections.contains(&selection) {
-                selections.push(selection);
+        for arm in chosen.into_values().flatten() {
+            let (_, selection) = witness(arm);
+            if !selections.contains(selection) {
+                selections.push(selection.clone());
             }
         }
         return Ok(());
@@ -142,8 +157,8 @@ fn combine_selections(
             .map(|&owner| {
                 chosen
                     .get(&owner)
-                    .and_then(|models| models.get(round))
-                    .map_or(&space.baselines[owner], |(model, _)| model)
+                    .and_then(|arms| arms.get(round))
+                    .map_or(&space.baselines[owner], |&arm| &witness(arm).0)
             })
             .collect();
         let selection = space
