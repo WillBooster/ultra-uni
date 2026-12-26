@@ -65,7 +65,14 @@ pub fn check(ctx: &mut Ctx) {
         }
         let name = symbol.name;
         let message = if symbol.flags & flag::PARAM != 0 {
-            format!("The parameter `{name}` is never used; remove it or start its name with `_`")
+            let tag = if is_documented(ast, decl.node) {
+                ", here and in its `@param` tag"
+            } else {
+                ""
+            };
+            format!(
+                "The parameter `{name}` is never used; remove it or start its name with `_`{tag}"
+            )
         } else if ast.field(decl.node, F::Parameter) == Some(decl.name)
             && ast.kind(decl.node) == K::Catch
         {

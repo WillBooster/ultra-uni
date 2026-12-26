@@ -2087,6 +2087,20 @@ test('applies safe and unsafe fixes without renaming the parameters that JSDoc d
   expect(z.object({ result: z.string() }).parse(body).result).toContain('rangeOf(part, n = S._walkNode) {');
 });
 
+test('tells to rename an unused parameter in its JSDoc too', async () => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'webpack-syntax-core.js');
+  const { body } = await call('lint', 'javascript', readFileSync(file, 'utf8'));
+  expect(body).toMatchObject({
+    result: expect.arrayContaining([
+      expect.objectContaining({
+        rule: 'no-unused-vars',
+        message: expect.stringContaining('in its `@param` tag'),
+        start: expect.objectContaining({ line: 3628 }),
+      }),
+    ]),
+  });
+});
+
 test('reports only syntax errors in code that does not parse', async () => {
   const flow = readFileSync(
     path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'react-ReactOwnerStackReset.js'),

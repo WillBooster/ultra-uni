@@ -297,7 +297,7 @@ pub fn assignment(ctx: &mut Ctx, id: Id) {
     }
 }
 
-/// Whether the target is `a[0]`; code writes such an element back to notify a reactive array.
+/// Whether the target is `a[0]`; a reactive array can observe the write, and tests check whether it does.
 fn is_element(ast: &Ast, target: Id) -> bool {
     ast.field(target, F::Index)
         .is_some_and(|index| ast.kind(index) == K::Number)
