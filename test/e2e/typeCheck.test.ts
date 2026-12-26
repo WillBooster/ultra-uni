@@ -250,6 +250,8 @@ test.each([
   { file: 'typescript-moduleNameResolver.ts', code: 'TS2345', line: 1011 },
   { file: 'typescript-moduleNameResolver.ts', code: 'TS2345', line: 1016 },
   { file: 'typescript-moduleNameResolver.ts', code: 'TS2345', line: 1019 },
+  { file: 'opencode-region.tsx', code: 'TS18047', line: 123 },
+  { file: 'opencode-region.tsx', code: 'TS18047', line: 129 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

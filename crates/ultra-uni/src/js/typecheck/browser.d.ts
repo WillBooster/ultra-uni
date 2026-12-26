@@ -33,6 +33,11 @@ interface Document {
   createElement(tag: string): HTMLElement;
 }
 
+declare const HTMLElement: {
+  readonly prototype: HTMLElement;
+  new (): HTMLElement;
+};
+
 interface HTMLElement {
   id: string;
   className: string;
