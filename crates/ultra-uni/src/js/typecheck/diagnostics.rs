@@ -126,22 +126,6 @@ impl<'a> Project<'a> {
                 format!("Relative ECMAScript imports require an explicit file extension.{suffix}"),
             ));
         }
-        if module.is_some()
-            && specifier.starts_with('.')
-            && matches!(
-                specifier.rsplit_once('.').map(|(_, ext)| ext),
-                Some("ts" | "tsx" | "cts" | "mts")
-            )
-            && ast.token(site.id, "type").is_none()
-            && !self.permits_ts_extensions(site)
-        {
-            return Some(issue(
-                ast,
-                source,
-                5097,
-                "Import a JavaScript path instead of a TypeScript source extension.".into(),
-            ));
-        }
         if module.is_some() {
             return None;
         }

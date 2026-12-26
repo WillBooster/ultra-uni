@@ -7,7 +7,7 @@ import { call, checkProject } from '../helpers/worker';
 
 test('resolves generic types, re-exports, declarations and JS imports in a Worker', async () => {
   const files = {
-    'app.ts': `import { pick, type Cell } from './public.js'
+    'app.ts': `import { pick, type Cell } from './public.ts'
 import { banner } from './settings.js'
 import { draw } from 'renderer'
 const cell: Cell<number> = { value: 4 }
@@ -240,16 +240,6 @@ test.each([
 
 test.each([
   {
-    paths: {
-      'tsconfig.json': 'yaml-tsconfig.json',
-      'src/doc/anchors.ts': 'yaml-anchors.ts',
-      'src/nodes/Alias.ts': 'yaml-Alias.ts',
-    },
-    file: 'src/nodes/Alias.ts',
-    code: 'TS5097',
-    line: 1,
-  },
-  {
     paths: { 'src/parse/cst-stringify.ts': 'yaml-cst-stringify.ts', 'src/parse/cst.ts': 'yaml-cst.ts' },
     file: 'src/parse/cst-stringify.ts',
     code: 'TS2339',
@@ -274,34 +264,10 @@ test.each([
     line: 37,
   },
   {
-    paths: {
-      'tsconfig.json': 'better-auth-root-tsconfig.json',
-      'tsconfig.base.json': 'better-auth-tsconfig.base.json',
-      'packages/release-tooling/tsconfig.json': 'better-auth-release-tsconfig.json',
-      'packages/release-tooling/src/commands/release-notes.ts': 'better-auth-release-notes.ts',
-      'packages/release-tooling/src/command.ts': 'better-auth-command.ts',
-    },
-    file: 'packages/release-tooling/src/commands/release-notes.ts',
-    code: 'TS5097',
-    line: 3,
-  },
-  {
     paths: { 'fiber.ts': 'cordis-fiber.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
     file: 'fiber.ts',
     code: 'TS2339',
     line: 163,
-  },
-  {
-    paths: {
-      'tsconfig.json': 'pi-tsconfig.json',
-      'tsconfig.base.json': 'pi-tsconfig.base.json',
-      'packages/client/src/unix.ts': 'pi-unix.ts',
-      'packages/client/src/client.ts': 'pi-client.ts',
-      'packages/client/src/errors.ts': 'pi-errors.ts',
-    },
-    file: 'packages/client/src/unix.ts',
-    code: 'TS5097',
-    line: 10,
   },
   {
     paths: { 'dependencies.ts': 'playwright-dependencies.ts', 'index.ts': 'playwright-registry.ts' },

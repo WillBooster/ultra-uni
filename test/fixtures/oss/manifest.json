@@ -1122,12 +1122,6 @@
     "path": "src/ProjectTemplates/Web.ItemTemplates/content/ApiController/ValueController.cs"
   },
   {
-    "file": "yaml-tsconfig.json",
-    "repository": "https://github.com/eemeli/yaml",
-    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
-    "path": "tsconfig.json"
-  },
-  {
     "file": "yaml-anchors.ts",
     "repository": "https://github.com/eemeli/yaml",
     "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
@@ -1182,36 +1176,6 @@
     "path": "src/compose/resolve-props.ts"
   },
   {
-    "file": "better-auth-root-tsconfig.json",
-    "repository": "https://github.com/better-auth/better-auth",
-    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
-    "path": "tsconfig.json"
-  },
-  {
-    "file": "better-auth-tsconfig.base.json",
-    "repository": "https://github.com/better-auth/better-auth",
-    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
-    "path": "tsconfig.base.json"
-  },
-  {
-    "file": "better-auth-release-tsconfig.json",
-    "repository": "https://github.com/better-auth/better-auth",
-    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
-    "path": "packages/release-tooling/tsconfig.json"
-  },
-  {
-    "file": "better-auth-release-notes.ts",
-    "repository": "https://github.com/better-auth/better-auth",
-    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
-    "path": "packages/release-tooling/src/commands/release-notes.ts"
-  },
-  {
-    "file": "better-auth-command.ts",
-    "repository": "https://github.com/better-auth/better-auth",
-    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
-    "path": "packages/release-tooling/src/command.ts"
-  },
-  {
     "file": "cordis-fiber.ts",
     "repository": "https://github.com/deepseek-ai/deepseek-harness",
     "commit": "0d1f50007f9bca3f52b06e1c3074fa14d5fb0720",
@@ -1222,36 +1186,6 @@
     "repository": "https://github.com/microsoft/TypeScript",
     "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
     "path": "src/lib/es5.d.ts"
-  },
-  {
-    "file": "pi-tsconfig.json",
-    "repository": "https://github.com/earendil-works/pi",
-    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
-    "path": "tsconfig.json"
-  },
-  {
-    "file": "pi-tsconfig.base.json",
-    "repository": "https://github.com/earendil-works/pi",
-    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
-    "path": "tsconfig.base.json"
-  },
-  {
-    "file": "pi-unix.ts",
-    "repository": "https://github.com/earendil-works/pi",
-    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
-    "path": "packages/client/src/unix.ts"
-  },
-  {
-    "file": "pi-client.ts",
-    "repository": "https://github.com/earendil-works/pi",
-    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
-    "path": "packages/client/src/client.ts"
-  },
-  {
-    "file": "pi-errors.ts",
-    "repository": "https://github.com/earendil-works/pi",
-    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
-    "path": "packages/client/src/errors.ts"
   },
   {
     "file": "better-auth-api-key-package.json",

@@ -1,5 +1,3 @@
-mod extensions;
-
 use super::*;
 
 impl<'a> Project<'a> {
@@ -14,7 +12,6 @@ impl<'a> Project<'a> {
             augmentations: HashMap::new(),
             ambient: BTreeMap::new(),
             options,
-            extension_policies: HashMap::new(),
             types: RefCell::default(),
             depth: Cell::new(0),
             height: Cell::new(0),
@@ -30,7 +27,7 @@ impl<'a> Project<'a> {
         if options.browser {
             project.add_file("", include_str!("browser.d.ts"), "typescript", false, false)?;
         }
-        let mut paths = HashMap::new();
+        let mut paths = HashSet::new();
         let mut packages = HashMap::new();
         for (path, source) in files {
             let key = normalize(path)?;
@@ -39,11 +36,10 @@ impl<'a> Project<'a> {
                     .is_ok_and(|json| json["type"] == "module");
                 packages.insert(directory(&key).to_owned(), module);
             }
-            if paths.insert(key.clone(), source.as_str()).is_some() {
+            if !paths.insert(key.clone()) {
                 return Err(format!("More than one file resolves to {key}"));
             }
         }
-        project.extension_policies = extensions::extension_policies(&paths);
         for (path, source) in files {
             if let Some((language, checked)) = language(path) {
                 let key = normalize(path)?;
@@ -204,11 +200,6 @@ impl<'a> Project<'a> {
             }
         }
         None
-    }
-
-    pub(super) fn permits_ts_extensions(&self, site: Site) -> bool {
-        normalize(self.files[site.file].path)
-            .is_ok_and(|path| nearest_setting(&path, &self.extension_policies))
     }
 
     pub(super) fn module(&self, site: Site, specifier: &str) -> Option<Site> {
