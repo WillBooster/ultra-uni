@@ -328,6 +328,12 @@ impl Printer<'_> {
     }
 
     fn fill(&mut self, command: Command, slice: Slice) {
+        if command.mode == Mode::Flat {
+            return self.commands.push(Command {
+                item: Item::Rest(slice),
+                ..command
+            });
+        }
         let docs = &self.lists[slice.start as usize..slice.end as usize];
         let Some(&content) = docs.first() else {
             return;

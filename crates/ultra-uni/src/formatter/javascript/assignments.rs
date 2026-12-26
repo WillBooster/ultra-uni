@@ -136,6 +136,9 @@ pub fn assign<'a>(
 // code-gauge-allow functionCognitiveComplexity -- one arm per kind of value
 fn layout<'a>(f: &Formatter<'a>, right: Node<'a>, has_short_left: bool) -> Layout {
     let value = bare(f, right);
+    if super::starts_on_covered_line(f, right) {
+        return Layout::Inline;
+    }
     // A text that is as long as a line does not fit on the next one either.
     if matches!(value.kind(), "string" | "template_string")
         && !f.is_within(f.node(value), LINE_WIDTH - 4)

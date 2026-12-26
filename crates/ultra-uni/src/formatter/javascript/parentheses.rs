@@ -79,22 +79,33 @@ pub fn wrap<'a>(f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> Doc {
 pub fn adds(node: Node) -> bool {
     node.kind() != "parenthesized_expression"
         && level_of(node).is_some()
-        && !node.parent().is_some_and(is_ordinary)
+        && !is_doubled(node)
         && need(node) != Redundant
 }
 
 /// Whether the parentheses `node` are in the output.
 pub fn is_printed(node: Node) -> bool {
-    is_syntax(node)
-        || is_cast(node)
-        || !node.parent().is_some_and(is_ordinary) && need(innermost(node)) != Redundant
+    is_syntax(node) || is_cast(node) || !is_doubled(node) && need(innermost(node)) != Redundant
 }
 
 /// Whether the safety check compares the parentheses `node`.
 pub fn is_kept(node: Node) -> bool {
-    is_syntax(node)
-        || is_cast(node)
-        || !node.parent().is_some_and(is_ordinary) && need(innermost(node)) == Meaningful
+    is_syntax(node) || is_cast(node) || !is_doubled(node) && need(innermost(node)) == Meaningful
+}
+
+/// Whether `node` is in parentheses that make its own ones superfluous.
+fn is_doubled(node: Node) -> bool {
+    // ESLint's `no-sequences` takes the second pair in `() => ((a, b))` as a sign of intent, because
+    // the syntax needs the first one.
+    let is_intended = |parentheses: Node| {
+        is_ordinary(node)
+            && innermost(node).kind() == "sequence_expression"
+            && parentheses
+                .parent()
+                .is_some_and(|owner| owner.kind() == "arrow_function")
+    };
+    node.parent()
+        .is_some_and(|parent| is_ordinary(parent) && !is_intended(parent))
 }
 
 /// Parentheses that are only for grouping.
@@ -186,9 +197,12 @@ fn need(node: Node) -> Parentheses {
             Redundant
         }
     };
-    let is_assignment = level < level::TERNARY && !is_arrow_or_yield(kind);
+    let is_sequence = level == level::SEQUENCE;
+    // `if ((a = b))` tells readers and linters that the assignment is not a mistyped comparison, and
+    // `return (a, b)` that the comma is intended. Adding such parentheses would hide mistakes.
+    let states_intent = is_sequence || level == level::ASSIGNMENT && !is_arrow_or_yield(kind);
     match parent.kind() {
-        "expression_statement" if kind == "string" => keep(is_parenthesized),
+        "expression_statement" if kind == "string" || is_sequence => keep(is_parenthesized),
         "expression_statement" => Redundant,
         "binary_expression" => in_binary(node, child, parent, level),
         "unary_expression" => helpful(
@@ -214,9 +228,7 @@ fn need(node: Node) -> Parentheses {
         "ternary_expression" if is_field(child, "condition") => {
             helpful(level <= level::TERNARY || is_type_operation(kind))
         }
-        "for_in_statement" | "for_in_clause" => {
-            kept(is_field(child, "left") || level == level::SEQUENCE)
-        }
+        "for_in_statement" | "for_in_clause" => kept(is_field(child, "left") || is_sequence),
         "class_heritage" | "extends_clause" => {
             // `extends B<T>` has the arguments in the clause, not in an expression.
             kept(
@@ -230,17 +242,18 @@ fn need(node: Node) -> Parentheses {
         "assignment_expression" | "augmented_assignment_expression" if is_field(child, "left") => {
             keep(is_parenthesized)
         }
-        "assignment_expression" | "augmented_assignment_expression" => {
-            helpful(level == level::SEQUENCE)
-        }
         "for_statement" | "for_clause" if !is_field(child, "condition") => Redundant,
-        "sequence_expression" | "template_substitution" => Redundant,
-        "for_statement" | "for_clause" | "parenthesized_expression" => {
-            helpful(is_assignment && level != level::SEQUENCE)
-        }
-        // `conditional` and `arrow` print the parentheses of a ternary themselves.
-        "ternary_expression" | "arrow_function" => helpful(is_assignment),
-        "subscript_expression"
+        "sequence_expression" if is_sequence => Redundant,
+        "assignment_expression"
+        | "augmented_assignment_expression"
+        | "sequence_expression"
+        | "template_substitution"
+        | "for_statement"
+        | "for_clause"
+        | "parenthesized_expression"
+        | "ternary_expression"
+        | "arrow_function"
+        | "subscript_expression"
         | "return_statement"
         | "throw_statement"
         | "arguments"
@@ -255,9 +268,8 @@ fn need(node: Node) -> Parentheses {
         | "enum_assignment"
         | "computed_property_name"
         | "yield_expression"
-        // TypeScript rejects `{a, b}` in JSX.
         | "jsx_expression"
-        | "export_statement" => helpful(is_assignment),
+        | "export_statement" => kept(states_intent),
         _ => keep(is_parenthesized),
     }
 }
@@ -363,6 +375,9 @@ fn in_binary(node: Node, child: Node, parent: Node, level: u8) -> Parentheses {
     let outer = operator(parent);
     let is_left = is_field(child, "left");
     let kind = node.kind();
+    if is_left && is_marked_operand(node, outer) {
+        return keep(child.index() != node.index());
+    }
     if kind != "binary_expression" {
         return if outer == "**" && is_left && level == level::UNARY {
             Meaningful
@@ -391,6 +406,26 @@ fn in_binary(node: Node, child: Node, parent: Node, level: u8) -> Parentheses {
             || inner == "%" && matches!(outer, "+" | "-")
     };
     if is_helpful { Helpful } else { Redundant }
+}
+
+/// Whether parentheses around `node`, the left operand of `outer`, tell readers and linters that it
+/// is not a mistake, as in `(a < b) < c`, `(!a) in b`, and `(a!) == b`.
+fn is_marked_operand(node: Node, outer: &str) -> bool {
+    let is_equality = |operator: &str| precedence(operator) == precedence("==");
+    let is_relation = |operator: &str| precedence(operator) == precedence("<");
+    if !is_equality(outer) && !is_relation(outer) {
+        return false;
+    }
+    let is_like_outer = match node.kind() {
+        "binary_expression" => {
+            let inner = operator(node);
+            is_equality(outer) && is_equality(inner) || is_relation(outer) && is_relation(inner)
+        }
+        "unary_expression" => operator(node) == "!",
+        _ => false,
+    };
+    is_like_outer
+        || node.text().ends_with('!') && matches!(outer, "==" | "===" | "in" | "instanceof")
 }
 
 /// Whether `node` is what its parent calls, constructs, or takes a member of.

@@ -127,6 +127,9 @@ fn hug<'a>(
     }
     parts.push(f.text(")"));
     let hugging = f.concat(parts);
+    if super::starts_on_covered_line(f, hugged) {
+        return hugging;
+    }
     propagate_break(f, hugging, f.conditional_group([hugging, hugging, broken]))
 }
 
@@ -278,8 +281,7 @@ fn is_tagged_template(node: Node) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LinkKind {
     Member,
-    /// `[0]` or `["a"]`, which belongs to what is before it.
-    Constant,
+    /// `[a]`, which belongs to what is before it, because at the start of a line it reads as an array.
     Index,
     NonNull,
     Call,
@@ -379,7 +381,7 @@ fn first_group_length(links: &[Link]) -> usize {
         .take_while(|link| {
             matches!(
                 link.kind,
-                LinkKind::Call | LinkKind::Constant | LinkKind::NonNull
+                LinkKind::Call | LinkKind::Index | LinkKind::NonNull
             ) && link.comments.is_none()
         })
         .count();
@@ -390,10 +392,10 @@ fn first_group_length(links: &[Link]) -> usize {
         .windows(2)
         .take_while(|pair| pair[0].is_member() && pair[1].is_member() && pair[0].comments.is_none())
         .count();
-    // `!` cannot start a line.
+    // `!` and `[a]` cannot start a line.
     links[..links.len().min(members + 1)]
         .iter()
-        .rposition(|link| link.kind != LinkKind::NonNull)
+        .rposition(|link| !matches!(link.kind, LinkKind::NonNull | LinkKind::Index))
         .unwrap_or(0)
 }
 
@@ -463,13 +465,16 @@ fn links<'a>(f: &Formatter<'a>, node: Node<'a>) -> (Node<'a>, Vec<Link<'a>>) {
                     break;
                 };
                 let (open, close) = (f.text("["), f.text("]"));
-                let (kind, index) = if matches!(bare(f, index).kind(), "number" | "string") {
-                    (LinkKind::Constant, f.concat([open, f.node(index), close]))
+                let index = if matches!(bare(f, index).kind(), "number" | "string") {
+                    f.concat([open, f.node(index), close])
                 } else {
-                    let index = lists::bracketed(f, open, f.node(index), close);
-                    (LinkKind::Index, f.group(index))
+                    f.group(lists::bracketed(f, open, f.node(index), close))
                 };
-                (kind, child(current, "object"), f.concat([chain, index]))
+                (
+                    LinkKind::Index,
+                    child(current, "object"),
+                    f.concat([chain, index]),
+                )
             }
             "non_null_expression" => (
                 LinkKind::NonNull,

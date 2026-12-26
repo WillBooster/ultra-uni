@@ -102,16 +102,71 @@ call(wrong)
   const formatted = `"use strict";
 const a = b;
 [1].map(f);
-a = b, c;
+(a = b, c);
 x = (a?.b).c + (-1) ** 2 + (function () {})();
 y = new (f()).A(), z = (a && b) || c;
-w = /** @type {A} */ (v), { u } = t;
+w = /** @type {A} */ (v), ({ u } = t);
 for (const k of (p, q));
 if ((m = n)) throw new E();
 // @ts-expect-error
 call(wrong);
 `;
   expect(await format('javascript', source)).toBe(formatted);
+});
+
+test('neither adds nor removes the parentheses that mark code as intended', async () => {
+  const intended = `if ((a = b)) f();
+while ((a = b)) f();
+do {
+  f();
+} while ((a = b));
+for (; (a = b);) f();
+x = (a = b) ? 1 : 2;
+g = () => (a = b);
+h = () => ((a, b));
+if ((a, b)) f((a = b));
+x = [(a < b) < c, (a == b) == c, (!a) in b, (a!) == b];
+`;
+  const mistaken = `if (a = b) f();
+while (a = b) f();
+do {
+  f();
+} while (a = b);
+for (; a = b;) f();
+g = () => a = b;
+h = () => (a, b);
+if (a, b) f(a = b);
+x = [a < b < c, a == b == c, !a in b, a! == b];
+`;
+  expect(await format('typescript', intended)).toBe(intended);
+  expect(await format('typescript', mistaken)).toBe(mistaken);
+});
+
+test('keeps long code on the line that a lint comment covers', async () => {
+  const numbers = Array.from({ length: 40 }, () => '1000').join(', ');
+  const source = `// eslint-disable-next-line some-rule
+const table = [${numbers}];
+
+// eslint-disable-next-line some-rule
+const refresh = async (refreshFunction: () => any, appSlug: string, userId: number | null, id: string) => {
+  refreshFunction();
+};
+
+// eslint-disable-next-line some-rule
+test.skip("can update the email of a user (verification enabled)", async ({ page, users, prisma, features }) => {
+  await page.goto("/");
+});
+`;
+  expect(await format('typescript', source)).toBe(source);
+});
+
+test('starts no line of a chain with a bracket', async () => {
+  const source = `fromValues(1, 2, 3)[count]().subscribe({
+  next: (value) => many.push(value),
+  complete: () => many.push("complete"),
+});
+`;
+  expect(await format('typescript', source)).toBe(source);
 });
 
 test('keeps the children of JSX elements and the code that a comment protects', async () => {
@@ -178,7 +233,7 @@ test.each([
   },
   {
     file: 'ti-broish-me.controller.ts',
-    kept: /import \{ [^]+\n {2}\/\/ @UseGuards\(PoliciesGuard\)\n {2}\/\/ @CheckPolicies\(.*\n {2}async delete\(/,
+    kept: /from "[^]+\n {2}\/\/ @UseGuards\(PoliciesGuard\)\n {2}\/\/ @CheckPolicies\(.*\n {2}async delete\(/,
   },
   {
     file: 'chartjs-scale.time.js',

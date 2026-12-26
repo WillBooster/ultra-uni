@@ -200,6 +200,13 @@ impl LanguageFormatter for JavaScript {
     }
 }
 
+/// Whether `node` starts on the line that a comment covers, where it may go on below that line.
+fn starts_on_covered_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    node.previous().is_some_and(|token| {
+        is_covered_by_comment(f, token) && !f.source()[token.end()..node.start()].contains('\n')
+    })
+}
+
 /// Whether `node` is on the line that a comment such as `@ts-expect-error` or
 /// `eslint-disable-next-line` covers, from which nothing may move.
 fn is_covered_by_comment<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
