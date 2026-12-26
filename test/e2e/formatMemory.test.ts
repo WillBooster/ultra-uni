@@ -4,15 +4,17 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
+const timeout = 30_000;
+
 test.each([
   ['typescript', 'vinext-shims.ts'],
   ['go', 'kubernetes-generated.pb.go'],
-])('formats a large %s file within the Worker memory budget', { timeout: 30_000 }, (language, file) => {
+])('formats a large %s file within the Worker memory budget', { timeout }, (language, file) => {
   const input = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file));
   checkMemory('format(process.argv[1], readFileSync(0, "utf8"));', [language], input);
 });
 
-test('lays out wide JSON and minified CSS in one Worker memory budget', { timeout: 30_000 }, () => {
+test('lays out wide JSON and minified CSS in one Worker memory budget', { timeout }, () => {
   checkMemory(String.raw`
     const rows = '[\n' + '{"k":0},\n'.repeat(149999) + '{"k":0}\n]\n';
     const css = '.row{display:block;color:red}'.repeat(90000);
@@ -30,6 +32,11 @@ function checkMemory(commands: string, args: string[] = [], input?: Buffer): voi
     ${commands}
     process.stdout.write(String(memory.buffer.byteLength));
   `;
-  const bytes = execFileSync('node', ['--input-type=module', '--eval', script, ...args], { input, encoding: 'utf8' });
+  const bytes = execFileSync('node', ['--input-type=module', '--eval', script, ...args], {
+    input,
+    encoding: 'utf8',
+    timeout,
+    killSignal: 'SIGKILL',
+  });
   expect(Number(bytes)).toBeLessThan(128 * 1024 * 1024);
 }
