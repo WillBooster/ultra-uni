@@ -424,5 +424,17 @@
     "repository": "https://github.com/supabase/supabase-js",
     "commit": "1da566e46d0b8ce442c17ae16b88c1afbb805cfb",
     "path": "packages/core/postgrest-js/src/select-query-parser/parser.ts"
+  },
+  {
+    "file": "sveltekit-shared.js",
+    "repository": "https://github.com/sveltejs/kit",
+    "commit": "6e0ebfaf9af1d66c4cab07596514b0175162a75c",
+    "path": "packages/kit/src/runtime/app/server/remote/shared.js"
+  },
+  {
+    "file": "type-fest-tsconfig-json.d.ts",
+    "repository": "https://github.com/sindresorhus/type-fest",
+    "commit": "3e079170b4a928a045d02d10af7a1c5c8c044f2c",
+    "path": "source/tsconfig-json.d.ts"
   }
 ]

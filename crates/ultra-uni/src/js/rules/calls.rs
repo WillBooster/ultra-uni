@@ -574,7 +574,12 @@ pub fn await_expression(ctx: &mut Ctx, id: Id) {
         return;
     };
     let kind = ast.peel_types(value);
-    // `await null` and `await undefined` are ways to wait for one microtask.
+    // `await null`, `await undefined`, and `await 0;` are ways to wait for one microtask.
+    if ast.parent_kind(id) == K::ExpressionStatement
+        && ast.is(kind, &[K::Number, K::Str, K::True, K::False])
+    {
+        return;
+    }
     let plain = match ast.kind(kind) {
         K::Array
         | K::Object

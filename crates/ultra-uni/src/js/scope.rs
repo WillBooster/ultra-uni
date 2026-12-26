@@ -44,7 +44,7 @@ pub mod flag {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Access {
     Read,
     Write,
@@ -552,57 +552,68 @@ impl<'a> Builder<'a, '_> {
         self.symbols[id].decls.push(Decl { name, node });
     }
 
-    // code-gauge-allow functionNcss -- the references resolve against scopes in the order of the finished tree
+    /// Resolves the references of each name and access in the order of their scopes, with the
+    /// declarations around the current one on a stack, so that none looks at a closed scope.
     fn finish(mut self) -> Scopes<'a> {
-        // For each name, its symbols in scope order with the nearest enclosing one of each, so that
-        // resolving a reference does not walk every scope around it.
-        let mut by_name: HashMap<&str, Vec<SymbolId>> = HashMap::new();
+        let mut declared: HashMap<&str, Vec<SymbolId>> = HashMap::new();
         for (id, symbol) in self.symbols.iter().enumerate() {
-            by_name.entry(symbol.name).or_default().push(id);
+            declared.entry(symbol.name).or_default().push(id);
         }
-        let mut chains: HashMap<&str, Vec<(SymbolId, Option<usize>)>> = HashMap::new();
-        for (name, mut ids) in by_name {
+        for ids in declared.values_mut() {
             ids.sort_by_key(|&id| self.symbols[id].scope);
-            let mut chain: Vec<(SymbolId, Option<usize>)> = Vec::with_capacity(ids.len());
-            let mut open: Vec<usize> = Vec::new();
-            for id in ids {
-                let scope = self.symbols[id].scope;
-                while let Some(&top) = open.last()
-                    && self.scopes[self.symbols[chain[top].0].scope as usize].last < scope
-                {
-                    open.pop();
-                }
-                chain.push((id, open.last().copied()));
-                open.push(chain.len() - 1);
-            }
-            chains.insert(name, chain);
         }
-        let mut ref_at = HashMap::with_capacity(self.refs.len());
-        for (index, reference) in self.refs.iter_mut().enumerate() {
-            ref_at.insert(reference.id, index);
-            let Some(chain) = chains.get(self.ast.text(reference.id)) else {
-                continue;
-            };
-            let after = chain.partition_point(|&(id, _)| self.symbols[id].scope <= reference.scope);
-            let mut candidate = after.checked_sub(1);
-            while let Some(position) = candidate {
-                let (id, outer) = chain[position];
-                let symbol = &mut self.symbols[id];
-                if self.scopes[symbol.scope as usize].last >= reference.scope
-                    && flag::visible(symbol.flags, reference.access)
-                {
-                    symbol.refs.push(index);
-                    symbol.written |= matches!(reference.access, Access::Write | Access::ReadWrite);
-                    reference.symbol = Some(id);
-                    break;
-                }
-                candidate = outer;
+        let mut uses: HashMap<(&str, Access), Vec<usize>> = HashMap::new();
+        for (index, reference) in self.refs.iter().enumerate() {
+            let name = self.ast.text(reference.id);
+            if declared.contains_key(name) {
+                uses.entry((name, reference.access))
+                    .or_default()
+                    .push(index);
             }
         }
+        for ((name, access), mut indexes) in uses {
+            indexes.sort_by_key(|&index| self.refs[index].scope);
+            let mut visible = declared[name]
+                .iter()
+                .copied()
+                .filter(|&id| flag::visible(self.symbols[id].flags, access))
+                .collect::<Vec<_>>()
+                .into_iter()
+                .peekable();
+            let mut open: Vec<SymbolId> = Vec::new();
+            for index in indexes {
+                let scope = self.refs[index].scope;
+                while let Some(id) = visible.next_if(|&id| self.symbols[id].scope <= scope) {
+                    self.close_before(&mut open, self.symbols[id].scope);
+                    open.push(id);
+                }
+                self.close_before(&mut open, scope);
+                if let Some(&id) = open.last() {
+                    self.symbols[id].refs.push(index);
+                    self.symbols[id].written |= matches!(access, Access::Write | Access::ReadWrite);
+                    self.refs[index].symbol = Some(id);
+                }
+            }
+        }
+        for symbol in &mut self.symbols {
+            symbol.refs.sort_unstable();
+        }
+        let refs = self.refs.iter().enumerate();
         Scopes {
+            ref_at: refs
+                .map(|(index, reference)| (reference.id, index))
+                .collect(),
             symbols: self.symbols,
             refs: self.refs,
-            ref_at,
+        }
+    }
+
+    fn close_before(&self, open: &mut Vec<SymbolId>, scope: u32) {
+        while open
+            .last()
+            .is_some_and(|&id| self.scopes[self.symbols[id].scope as usize].last < scope)
+        {
+            open.pop();
         }
     }
 }

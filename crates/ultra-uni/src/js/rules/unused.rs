@@ -6,6 +6,7 @@ use super::super::ast::{Ast, F, Id, K, Node};
 use super::super::scope::{Access, MAX_DECLARATIONS, Ref, Symbol, SymbolId, flag};
 use super::super::{Ctx, Fix, whole_line};
 use super::bindings::is_exported;
+use super::expressions::jsdoc_before;
 
 // code-gauge-allow functionCognitiveComplexity -- the exemptions apply in order to one binding
 // code-gauge-allow functionNcss -- the exemptions apply in order to one binding
@@ -101,10 +102,17 @@ fn export_lists(ast: &Ast) -> HashSet<Id> {
 }
 
 /// Whether a namespace of a declaration file exports the declaration although it has no `export`.
-/// Such a file looks like any other, so this accepts every declaration without code.
+/// Such a file looks like any other, so this accepts every declaration without code, and nested
+/// namespaces whatever they contain.
 fn is_implicit_export(ast: &Ast, node: Id, export_lists: &HashSet<Id>) -> bool {
     let (statement, has_code) = match ast.kind(node) {
-        K::Interface | K::TypeAlias | K::FunctionSig => (node, false),
+        K::Interface | K::TypeAlias | K::FunctionSig | K::Enum | K::Module => (node, false),
+        // The grammar reads some of these as an expression.
+        K::Namespace => {
+            let parent = ast.parent(node);
+            let statement = parent.filter(|&id| ast.kind(id) == K::ExpressionStatement);
+            (statement.unwrap_or(node), false)
+        }
         K::ClassDecl | K::AbstractClassDecl => (node, super::classes::has_code(ast, node)),
         K::Declarator => (
             ast.parent(node).unwrap_or(node),
@@ -435,13 +443,30 @@ fn removal(ctx: &Ctx, symbol: &Symbol, prefixed: &HashSet<&str>) -> Option<Fix> 
         }
         _ if symbol.flags & flag::PARAM != 0 && ast.kind(decl.name) == K::Ident => {
             let start = ast.range(decl.name).start;
-            (!prefixed.contains(symbol.name)).then(|| Fix {
+            (!prefixed.contains(symbol.name) && !is_documented(ast, node)).then(|| Fix {
                 safe: false,
                 edits: vec![(start..start, "_".to_owned())],
             })
         }
         _ => None,
     }
+}
+
+/// Whether a JSDoc comment describes the parameters of the function around the parameter, so that
+/// renaming one would leave its description and its type behind.
+fn is_documented(ast: &Ast, parameter: Id) -> bool {
+    let mut in_function = false;
+    for outer in ast.near_ancestors(parameter) {
+        if in_function && (ast.is_function(outer) || ast.is(outer, &[K::Block, K::ClassBody])) {
+            return false;
+        }
+        in_function |= ast.is_function(outer);
+        if in_function && jsdoc_before(ast, outer).is_some_and(|comment| comment.contains("@param"))
+        {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether evaluating the expression may call a getter.

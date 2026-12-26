@@ -447,8 +447,10 @@ fn accessor(ctx: &Ctx, function: Id) -> Option<&'static str> {
     let descriptor = ast
         .parent(property)
         .filter(|&object| ast.kind(object) == K::Object)?;
-    let call = ast.parent(ast.parent(descriptor)?)?;
-    let callee = ast.callee(call).filter(|_| ast.kind(call) == K::Call)?;
+    let call = ast
+        .parent(ast.parent(descriptor)?)
+        .filter(|&call| ast.kind(call) == K::Call)?;
+    let callee = ast.callee(call)?;
     if !["Object", "Reflect"]
         .iter()
         .any(|object| ctx.global_member(callee, object, "defineProperty"))

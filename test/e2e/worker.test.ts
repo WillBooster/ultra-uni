@@ -2043,8 +2043,10 @@ test.each([
   ['javascript', 'sqlime-copy-link.js', 'no-setter-return'],
   ['typescript', 'storybook-jsdoc.ts', 'no-misleading-character-class'],
   ['javascript', 'svelte-process-messages.js', 'no-unused-vars at 117:'],
+  ['javascript', 'sveltekit-shared.js', 'unicorn/no-unnecessary-await'],
   ['tsx', 'tanstack-query-VirtualList.tsx', 'no-unassigned-vars'],
   ['typescript', 'tanstack-table-reactivity.svelte.ts', 'no-unused-expressions'],
+  ['typescript', 'type-fest-tsconfig-json.d.ts', 'no-unused-vars'],
   ['typescript', 'vinext-cache.ts', 'no-unused-expressions'],
   ['typescript', 'vue-computed.bench.ts', 'no-unused-expressions'],
   ['javascript', 'webpack-syntax-core.js', 'typescript/no-this-alias'],
@@ -2057,6 +2059,12 @@ test.each([
   // The rules do not run on code with a syntax error.
   expect(reports).not.toContainEqual(expect.stringContaining('syntax-error'));
   expect(reports).not.toContainEqual(expect.stringContaining(report));
+});
+
+test('applies safe and unsafe fixes without renaming the parameters that JSDoc describes', async () => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'webpack-syntax-core.js');
+  const { body } = await call('fix', 'javascript', readFileSync(file, 'utf8'), { unsafe: true });
+  expect(z.object({ result: z.string() }).parse(body).result).toContain('rangeOf(part, n = S._walkNode) {');
 });
 
 test('reports only syntax errors in code that does not parse', async () => {
