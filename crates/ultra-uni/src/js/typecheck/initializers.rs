@@ -14,8 +14,30 @@ impl<'a> Project<'a> {
         } else if self.normalizes_to(&no, &yes) {
             yes
         } else {
-            Type::union([yes, no])
+            Type::alternatives([yes, no])
         }
+    }
+
+    pub(super) fn logical_result(
+        &self,
+        op: &str,
+        left: Type<'a>,
+        right: Type<'a>,
+        declared: &Type<'a>,
+    ) -> Type<'a> {
+        let kept = match op {
+            "&&" | "&&=" => left.when(false),
+            "||" | "||=" => left.when(true),
+            _ => left.without_null(),
+        };
+        let target = declared.clone().without_null();
+        if matches!(target, Shape(_) | Applied(_, _))
+            && self.normalizes_to(&right, &target)
+            && !matches!(op, "&&" | "&&=")
+        {
+            return target;
+        }
+        Type::alternatives([kept, right])
     }
 
     fn normalizes_to(&self, actual: &Type<'a>, target: &Type<'a>) -> bool {
@@ -35,9 +57,6 @@ impl<'a> Project<'a> {
                 return false;
             };
             keys.insert(key);
-        }
-        if keys.is_empty() {
-            return false;
         }
         let (Shape(owner) | Applied(owner, _)) = target else {
             return false;
@@ -142,7 +161,7 @@ impl<'a> Project<'a> {
         let id = ast.peel(site.id);
         match ast.kind(id) {
             K::AsExpr | K::TypeAssertion => ty,
-            K::Ternary if depth < 32 => Type::union(ast.children(id).skip(1).map(|item| {
+            K::Ternary if depth < 32 => Type::alternatives(ast.children(id).skip(1).map(|item| {
                 let branch = site.at(item);
                 self.mutable_initializer(branch, self.infer(branch), depth + 1)
             })),

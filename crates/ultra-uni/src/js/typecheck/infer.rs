@@ -405,9 +405,10 @@ impl<'a> Project<'a> {
                 (left, right) => numeric_result(op, left, right),
             },
             _ if is_arithmetic(op) => numeric_result(op, get(F::Left).wide(), get(F::Right).wide()),
-            "||" => Type::union([get(F::Left).when(true), get(F::Right)]),
-            "??" => Type::union([get(F::Left).without_null(), get(F::Right)]),
-            "&&" => Type::union([get(F::Left).when(false), get(F::Right)]),
+            "||" | "??" | "&&" => {
+                let left = get(F::Left);
+                self.logical_result(op, left.clone(), get(F::Right), &left)
+            }
             _ => Opaque,
         }
     }

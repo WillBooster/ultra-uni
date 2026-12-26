@@ -1,6 +1,7 @@
 //! Type checking over an in-memory project. The syntax trees and name binding are
 //! shared with the JavaScript linter. Type information is requested lazily.
 
+mod alternatives;
 mod calls;
 mod diagnostics;
 mod flow;

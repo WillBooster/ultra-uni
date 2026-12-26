@@ -46,13 +46,7 @@ impl<'a> Project<'a> {
                     terms.extend([Join(ty), Check(right, truth)]);
                     ty = original;
                 }
-                Some(Join(left)) => {
-                    ty = if unrestricted(&left) || unrestricted(&ty) {
-                        Opaque
-                    } else {
-                        Type::union([left, ty])
-                    };
-                }
+                Some(Join(left)) => ty = Type::alternatives([left, ty]),
                 Some(Check(condition, truth)) => {
                     let test = ast.peel(condition);
                     if ast.kind(test) == K::Ident
@@ -144,7 +138,7 @@ impl<'a> Project<'a> {
             }
             label = previous;
         }
-        Type::union(choices)
+        Type::alternatives(choices)
     }
 
     fn switch_default(&self, site: Site, default: Id, ty: Type<'a>) -> Type<'a> {
@@ -259,15 +253,9 @@ impl<'a> Project<'a> {
             return ty;
         };
         let rhs = self.infer(site.at(right));
-        if matches!(ast.operator(test), "??=" | "||=") {
-            let target = declared.clone().without_null();
-            if ast.kind(ast.peel(right)) == K::Object
-                && matches!(target, Opaque | Shape(_) | Applied(_, _))
-                && self.compatible(&rhs, &target)
-            {
-                return target;
-            }
-            return Type::union([ty.without_null(), rhs]);
+        let op = ast.operator(test);
+        if matches!(op, "??=" | "||=" | "&&=") {
+            return self.logical_result(op, ty, rhs, declared);
         }
         if ast.kind(test) == K::Assign && self.compatible(&rhs, declared) {
             return rhs;
@@ -398,14 +386,6 @@ impl<'a> Project<'a> {
             });
         }
         ty
-    }
-}
-
-fn unrestricted(ty: &Type) -> bool {
-    match ty {
-        Union(parts) => parts.iter().all(|part| matches!(part, Opaque)),
-        Opaque => true,
-        _ => false,
     }
 }
 

@@ -50,105 +50,10 @@ impl<'a> Type<'a> {
         }
     }
 
-    fn absent(&self) -> bool {
-        matches!(self, Self::Atom("null" | "undefined" | "void"))
-    }
-
-    pub(super) fn without_null(self) -> Self {
-        self.map_alternatives(|item| {
-            if item.absent() {
-                Self::Atom("never")
-            } else {
-                item
-            }
-        })
-    }
-
-    pub(super) fn when(self, truth: bool) -> Self {
-        use Type::*;
-        self.map_alternatives(|item| match (item, truth) {
-            (Atom("string"), false) => Literal("string", ""),
-            (Atom("number"), false) => Literal("number", "0"),
-            (Atom("boolean"), false) => Literal("boolean", "false"),
-            (value, _) if value.truth().is_some_and(|known| known != truth) => Atom("never"),
-            (value, _) => value,
-        })
-    }
-
-    fn map_alternatives(self, project: impl Fn(Self) -> Self) -> Self {
-        match self {
-            Self::Union(items) => Self::union(items.iter().cloned().map(project)),
-            other => project(other),
-        }
-    }
-
-    pub(super) fn truth(&self) -> Option<bool> {
-        use Type::*;
-        match self {
-            Literal("boolean", text) => Some(*text == "true"),
-            Literal("string", text) => Some(!text.is_empty()),
-            Literal("number", text) => text.parse::<f64>().ok().map(|n| n != 0.0),
-            Shape(_)
-            | Class(_)
-            | Applied(_, _)
-            | Function(_)
-            | Module(_)
-            | Array(_)
-            | Tuple(_)
-            | Promise(_)
-            | Generator(_)
-            | Iteration(_)
-            | Window
-            | Atom("object" | "symbol") => Some(true),
-            item if item.absent() => Some(false),
-            _ => None,
-        }
-    }
-
     pub(super) fn wide(&self) -> Self {
         match self {
             Self::Literal(kind, _) => Self::Atom(kind),
             _ => self.clone(),
-        }
-    }
-
-    pub(super) fn can_be_null(&self) -> bool {
-        match self {
-            Self::Union(items) => items.iter().any(Self::absent),
-            item => item.absent(),
-        }
-    }
-
-    pub(super) fn accepts_void(&self) -> bool {
-        match self {
-            Self::Union(parts) => parts.iter().any(|part| matches!(part, Self::Atom("void"))),
-            Self::Atom("void") => true,
-            _ => false,
-        }
-    }
-
-    pub(super) fn optional(self) -> Self {
-        Self::union([self, Self::Atom("undefined")])
-    }
-
-    pub(super) fn union(types: impl IntoIterator<Item = Self>) -> Self {
-        let mut combined = Vec::new();
-        for ty in types {
-            match ty {
-                Self::Atom("any") => return Self::Atom("any"),
-                Self::Atom("never") => continue,
-                Self::Union(choices) => combined.extend(choices.iter().cloned()),
-                other => combined.push(other),
-            }
-            // A sequence of conditional expressions can double the number of paths at each step.
-            if combined.len() > 128 {
-                return Self::Opaque;
-            }
-        }
-        match combined.len() {
-            0 => Self::Atom("never"),
-            1 => combined.pop().unwrap_or(Self::Opaque),
-            _ => Self::Union(combined.into()),
         }
     }
 

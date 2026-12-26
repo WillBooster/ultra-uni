@@ -281,6 +281,8 @@ test.each([
   { file: 'hono-jsx-base.ts', code: 'TS2339', line: 442 },
   { file: 'hono-jsx-base.ts', code: 'TS2339', line: 420 },
   { file: 'hono-jsx-base.ts', code: 'TS2339', line: 422 },
+  { file: 'vinext-shims.ts', code: 'TS2339', line: 15_945 },
+  { file: 'vinext-shims.ts', code: 'TS2339', line: 15_947 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

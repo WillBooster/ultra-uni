@@ -157,7 +157,9 @@ impl<'a> Project<'a> {
                 }
                 let alternatives =
                     writes.map(|write| self.after_write(site, write, ty.clone(), declared));
-                Some(Type::union(std::iter::once(ty.clone()).chain(alternatives)))
+                Some(Type::alternatives(
+                    std::iter::once(ty.clone()).chain(alternatives),
+                ))
             }
         }
     }
@@ -187,7 +189,7 @@ impl<'a> Project<'a> {
         };
         match (branch(F::Consequence), branch(F::Alternative)) {
             (None, other) | (other, None) => other,
-            (Some(yes), Some(no)) => Some(Type::union([yes, no])),
+            (Some(yes), Some(no)) => Some(Type::alternatives([yes, no])),
         }
     }
 }
