@@ -217,6 +217,8 @@ test.each([
   { file: 'yaml-tags.ts', code: 'TS2741', line: 74 },
   { file: 'yaml-lexer.ts', code: 'TS2345', line: 250 },
   { file: 'yaml-lexer.ts', code: 'TS2345', line: 341 },
+  { file: 'yaml-Document.ts', code: 'TS2339', line: 138 },
+  { file: 'yaml-Document.ts', code: 'TS2339', line: 139 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });
@@ -243,6 +245,12 @@ test.each([
     file: 'src/parse/cst-stringify.ts',
     code: 'TS2339',
     line: 16,
+  },
+  {
+    paths: { 'src/doc/anchors.ts': 'yaml-anchors.ts', 'src/rawjson.d.ts': 'yaml-rawjson.d.ts' },
+    file: 'src/doc/anchors.ts',
+    code: 'TS2339',
+    line: 12,
   },
 ])('checks YAML source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(

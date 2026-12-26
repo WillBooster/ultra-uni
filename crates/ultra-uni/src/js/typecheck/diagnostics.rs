@@ -582,7 +582,7 @@ pub(super) fn issue(ast: &Ast, id: Id, code: u32, message: String) -> Issue {
     }
 }
 
-fn is_builtin(name: &str, browser: bool) -> bool {
+pub(super) fn is_builtin(name: &str, browser: bool) -> bool {
     matches!(
         name,
         "NoInfer"

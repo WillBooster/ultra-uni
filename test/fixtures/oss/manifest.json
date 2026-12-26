@@ -1144,5 +1144,17 @@
     "repository": "https://github.com/eemeli/yaml",
     "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
     "path": "src/parse/cst.ts"
+  },
+  {
+    "file": "yaml-rawjson.d.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/rawjson.d.ts"
+  },
+  {
+    "file": "yaml-Document.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/doc/Document.ts"
   }
 ]

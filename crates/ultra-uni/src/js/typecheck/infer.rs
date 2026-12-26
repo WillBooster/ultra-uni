@@ -315,6 +315,12 @@ impl<'a> Project<'a> {
             "undefined" => Atom("undefined"),
             "window" if self.options.browser => Window,
             "NaN" | "Infinity" => Atom("number"),
+            name if super::diagnostics::is_builtin(name, self.options.browser) => self
+                .globals
+                .types
+                .get(name)
+                .copied()
+                .map_or(Opaque, Augmented),
             _ => Opaque,
         }
     }
@@ -417,7 +423,7 @@ impl<'a> Project<'a> {
             }
             if ast.is_ident(object.id, "globalThis")
                 && self.declaration(object).is_none()
-                && let Some(site) = self.globals.lookup(name, false)
+                && let Some(&site) = self.globals.values.get(name)
             {
                 return self.infer(site);
             }

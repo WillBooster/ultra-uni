@@ -77,7 +77,7 @@ impl<'a> Project<'a> {
             esm,
             module: false,
             exports: Exports::default(),
-            names: HashMap::new(),
+            names: Exports::default(),
         };
         self.index(file, &mut input);
         self.files.push(input);
@@ -100,7 +100,7 @@ impl<'a> Project<'a> {
                 if input.ast.kind(id) == K::Module {
                     self.ambient.insert(name, site);
                 } else {
-                    input.names.insert(name, site);
+                    input.names.add(name, site, input.ast.kind(id));
                 }
                 if export {
                     input.exports.add(name, site, input.ast.kind(id));
@@ -112,7 +112,7 @@ impl<'a> Project<'a> {
 
     fn index_script(&mut self, input: &File<'a>) {
         if !input.module {
-            for (&name, &site) in &input.names {
+            for (&name, &site) in input.names.types.iter().chain(input.names.values.iter()) {
                 self.add_global(name, site, input.ast.kind(site.id));
             }
         }
@@ -148,11 +148,21 @@ impl<'a> Project<'a> {
             && let Some(symbol) = scopes.resolve(site.id)
         {
             let decls = &scopes.symbols[symbol].decls;
-            let type_name = file.ast.kind(site.id) == K::TypeId;
+            let kind = |id| file.ast.kind(id);
+            let type_name = kind(site.id) == K::TypeId;
+            let namespace = file.ast.is(
+                file.ast.parent(site.id).unwrap_or(site.id),
+                &[K::NestedTypeId, K::NestedId],
+            );
             return decls
                 .iter()
-                .find(|decl| file.ast.is(decl.node, &[K::TypeAlias, K::Interface]) == type_name)
-                .or_else(|| decls.first())
+                .min_by_key(|decl| match kind(decl.node) {
+                    K::Namespace if namespace => 0,
+                    K::ClassDecl | K::AbstractClassDecl | K::Enum => 1,
+                    K::Namespace => 3,
+                    K::Interface | K::TypeAlias if !type_name => 4,
+                    _ => 2,
+                })
                 .map(|decl| site.at(decl.node));
         }
         let name = self.text(site);
@@ -161,10 +171,11 @@ impl<'a> Project<'a> {
         {
             return Some(target);
         }
-        file.names.get(name).copied().or_else(|| {
-            self.globals
-                .lookup(name, file.ast.kind(site.id) == K::TypeId)
-        })
+        let type_name = file.ast.kind(site.id) == K::TypeId;
+        let namespace = matches!(file.ast.parent_kind(site.id), K::NestedTypeId | K::NestedId);
+        file.names
+            .reference(name, type_name, namespace)
+            .or_else(|| self.globals.reference(name, type_name, namespace))
     }
 
     fn enclosing_declaration(&self, site: Site, name: &str) -> Option<Site> {
@@ -317,6 +328,16 @@ impl<'a> Project<'a> {
 }
 
 impl<'a> Exports<'a> {
+    fn reference(&self, name: &str, type_name: bool, namespace: bool) -> Option<Site> {
+        if namespace && let Some(owner) = self.namespaces.get(name) {
+            return Some(*owner);
+        }
+        if type_name {
+            return self.lookup(name, true);
+        }
+        self.values.get(name).copied()
+    }
+
     pub(super) fn lookup(&self, name: &str, type_name: bool) -> Option<Site> {
         let (preferred, fallback) = if type_name {
             (&self.types, &self.values)
@@ -327,6 +348,11 @@ impl<'a> Exports<'a> {
     }
 
     fn add(&mut self, name: &'a str, site: Site, kind: K) {
+        if kind == K::Namespace {
+            self.namespaces.insert(name, site);
+            self.values.entry(name).or_insert(site);
+            return;
+        }
         let entries = match kind {
             K::Interface | K::TypeAlias => &mut self.types,
             _ => &mut self.values,

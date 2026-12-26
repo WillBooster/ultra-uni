@@ -79,6 +79,7 @@ impl Site {
 struct Exports<'a> {
     types: HashMap<&'a str, Site>,
     values: HashMap<&'a str, Site>,
+    namespaces: HashMap<&'a str, Site>,
     stars: Vec<&'a str>,
 }
 
@@ -87,7 +88,7 @@ struct File<'a> {
     ast: Ast<'a>,
     scopes: Option<Scopes<'a>>,
     exports: Exports<'a>,
-    names: HashMap<&'a str, Site>,
+    names: Exports<'a>,
     module: bool,
     checked: bool,
     esm: bool,

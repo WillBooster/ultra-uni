@@ -23,6 +23,7 @@ pub(super) enum Type<'a> {
     Generator(Rc<[Self; 2]>),
     Iteration(Rc<[Self; 2]>),
     Window,
+    Augmented(Site),
 }
 
 impl<'a> Type<'a> {
@@ -124,7 +125,10 @@ impl<'a> Type<'a> {
                 .join(" | "),
             Self::Intersection(_) => "intersection".into(),
             Self::Conditional(_) => "conditional".into(),
-            Self::Shape(site) | Self::Applied(site, _) | Self::Parameter(site) => project
+            Self::Shape(site)
+            | Self::Augmented(site)
+            | Self::Applied(site, _)
+            | Self::Parameter(site) => project
                 .field(*site, F::Name)
                 .map_or_else(|| "object".to_owned(), |name| project.text(name).to_owned()),
             Self::Opaque | Self::Evolving => "any".into(),
@@ -259,6 +263,7 @@ impl<'a> Project<'a> {
         use Type::*;
         match ty {
             Shape(site) => self.member(*site, key),
+            Augmented(site) => self.member(*site, key).or(Some(Opaque)),
             Applied(site, args) => {
                 let value = self.member(*site, key)?;
                 Some(value.substitute(|param| {
