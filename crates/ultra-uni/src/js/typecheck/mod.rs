@@ -131,6 +131,7 @@ pub fn check(
         let mut diagnostics = Vec::new();
         if let Some(&file) = project.paths.get(&project::normalize(path)?)
             && project.files[file].checked
+            && check_enabled(&project.files[file].ast)
         {
             let mut issues = project.diagnose(file);
             let lines = LineIndex::new(source);
@@ -150,6 +151,35 @@ pub fn check(
         results.insert(path.clone(), diagnostics);
     }
     Ok(results)
+}
+
+fn check_enabled(ast: &Ast) -> bool {
+    let first_statement = ast
+        .children(0)
+        .find(|&id| ast.kind(id) != K::HashBang)
+        .map_or(ast.src.len(), |id| ast.range(id).start);
+    let mut enabled = true;
+    for range in &ast.comments {
+        if range.start >= first_statement {
+            break;
+        }
+        let Some(line) = ast.src[range.clone()].strip_prefix("//") else {
+            continue;
+        };
+        let text = line.strip_prefix('/').unwrap_or(line).trim_start();
+        if let Some(directive) = text.strip_prefix('@') {
+            let name = directive
+                .split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '-' | '_'))
+                .next()
+                .unwrap_or("");
+            if name.eq_ignore_ascii_case("ts-nocheck") {
+                enabled = false;
+            } else if name.eq_ignore_ascii_case("ts-check") {
+                enabled = true;
+            }
+        }
+    }
+    enabled
 }
 
 fn apply_directives(ast: &Ast, lines: &LineIndex, issues: &mut Vec<Issue>) {

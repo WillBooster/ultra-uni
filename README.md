@@ -135,7 +135,7 @@ const errors = typeCheck({
 // errors['app.ts'][0].code === 'TS2345'
 ```
 
-Every input path has an entry. Each diagnostic has a TypeScript code, an error severity, a message, and a half-open range in the same one-based UTF-16 coordinates as `lint`. Call `lint` separately for syntax errors and lint rules. Rust callers can use `typecheck::check`.
+Every input path has an entry. A leading `// @ts-nocheck` skips diagnostics for that file while preserving its exports for other files. Each diagnostic has a TypeScript code, an error severity, a message, and a half-open range in the same one-based UTF-16 coordinates as `lint`. Call `lint` separately for syntax errors and lint rules. Rust callers can use `typecheck::check`.
 
 The optional second argument accepts these settings.
 

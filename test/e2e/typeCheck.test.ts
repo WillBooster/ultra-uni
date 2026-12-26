@@ -323,3 +323,9 @@ test.each([
     },
   });
 });
+
+test('returns an empty entry for an opted-out module', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/solid-head.ts'), 'utf8');
+  const { body } = await checkProject({ 'head.ts': source });
+  expect(body).toEqual({ result: { 'head.ts': [] } });
+});
