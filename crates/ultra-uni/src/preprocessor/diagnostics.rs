@@ -25,16 +25,11 @@ impl Directives<'_> {
             self.group_definitions(&mut searched);
         }
         let mut coverage = self.coverage_of(&searched)?;
-        let together: Vec<_> = self
-            .headers
-            .iter()
-            .enumerate()
-            .filter(|(i, h)| {
-                !searched[*i] && matches!(h.directive, Directive::Define(_) | Directive::Undef(_))
-            })
-            .map(|(i, h)| (i, h.range.clone()))
-            .collect();
-        if !together.is_empty() {
+        let missing = self
+            .arm_indices()
+            .any(|i| !searched[i] && !coverage.selections.iter().any(|s| s.active(i)));
+        if missing {
+            let together = self.grouped_definitions(&searched);
             self.remove_redundant(&mut coverage.selections, &searched);
             if let Some(checked) = self.check_views(&coverage.selections, &together)? {
                 diagnostics.extend(checked);
@@ -51,6 +46,17 @@ impl Directives<'_> {
         drop(coverage.space);
         diagnostics.extend(self.check_views(&selections, &[])?.unwrap());
         Ok(lint::sorted(diagnostics))
+    }
+
+    fn grouped_definitions(&self, searched: &[bool]) -> Vec<(usize, Range<usize>)> {
+        self.headers
+            .iter()
+            .enumerate()
+            .filter(|(i, h)| {
+                !searched[*i] && matches!(h.directive, Directive::Define(_) | Directive::Undef(_))
+            })
+            .map(|(i, h)| (i, h.range.clone()))
+            .collect()
     }
 
     // The parser can see all the lines of a group holding only definitions at
@@ -132,19 +138,7 @@ impl Directives<'_> {
     }
 
     fn remove_redundant(&self, selections: &mut Vec<Selection>, searched: &[bool]) {
-        let arms: Vec<_> = self
-            .headers
-            .iter()
-            .enumerate()
-            .filter(|(i, h)| {
-                searched[*i]
-                    && matches!(
-                        h.directive,
-                        Directive::If(_) | Directive::Elif(_) | Directive::Else
-                    )
-            })
-            .map(|(i, _)| i)
-            .collect();
+        let arms: Vec<_> = self.arm_indices().filter(|&i| searched[i]).collect();
         let mut counts = vec![0; self.headers.len()];
         for s in selections.iter() {
             for &i in &arms {

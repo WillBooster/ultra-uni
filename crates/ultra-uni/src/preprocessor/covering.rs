@@ -65,13 +65,8 @@ impl<'a> Directives<'a> {
             record(&mut covered, selection);
         }
         let mut chosen: BTreeMap<usize, Vec<(Model, Selection)>> = BTreeMap::new();
-        for (arm, header) in self.headers.iter().enumerate() {
-            let opens = matches!(
-                header.directive,
-                Directive::If(_) | Directive::Elif(_) | Directive::Else
-            );
+        for arm in self.arm_indices() {
             if covered[arm]
-                || !opens
                 || !searched[arm]
                 || self.errors_rule_out.get() && self.reaches_error(arm)
             {
@@ -89,6 +84,16 @@ impl<'a> Directives<'a> {
                 .push((model, selection));
         }
         combine_selections(space, chosen, selections)
+    }
+
+    pub(super) fn arm_indices(&self) -> impl Iterator<Item = usize> {
+        self.headers.iter().enumerate().filter_map(|(i, h)| {
+            matches!(
+                h.directive,
+                Directive::If(_) | Directive::Elif(_) | Directive::Else
+            )
+            .then_some(i)
+        })
     }
 
     /// Whether the arm opened by header `arm` holds an `#error` outside its nested groups, so
