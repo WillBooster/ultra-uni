@@ -512,7 +512,7 @@ test('formats a large TypeScript file within the Worker memory budget', { timeou
     import { format, initSync } from "./dist/ultra_uni.js";
     const { memory } = initSync({ module: readFileSync("./dist/ultra_uni_bg.wasm") });
     format("typescript", readFileSync(0, "utf8"));
-    console.log(memory.buffer.byteLength);
+    process.stdout.write(String(memory.buffer.byteLength));
   `;
   const bytes = execFileSync('node', ['--input-type=module', '--eval', script], { input, encoding: 'utf8' });
   expect(Number(bytes)).toBeLessThan(128 * 1024 * 1024);
