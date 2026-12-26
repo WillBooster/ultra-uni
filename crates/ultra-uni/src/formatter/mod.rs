@@ -104,6 +104,7 @@ mod printer;
 mod python;
 mod quotes;
 mod regions;
+mod rust;
 mod verify;
 
 use std::{
@@ -371,12 +372,20 @@ pub(super) fn format_prepared(
     tree: Option<&Tree>,
     directives: Option<&preprocessor::Directives>,
 ) -> Option<Result<String, Rejection>> {
-    if language == "go" {
-        return Some(format_go(source, tree));
+    match language {
+        "go" => Some(format_go(source, tree)),
+        "html" | "vue" => Some(markup::format(language, source, tree)),
+        "rust" => Some(rust::format(source, tree)),
+        _ => format_with_rules(language, source, tree, directives),
     }
-    if matches!(language, "html" | "vue") {
-        return Some(markup::format(language, source, tree));
-    }
+}
+
+fn format_with_rules(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+    directives: Option<&preprocessor::Directives>,
+) -> Option<Result<String, Rejection>> {
     let rules = resolve(language)?;
     if tree.is_some_and(|tree| {
         layout_too_large(rules.wasm_node_limit(), tree.root_node().descendant_count())
