@@ -5,6 +5,7 @@ mod detect;
 mod format;
 pub mod formatter;
 mod functions;
+mod js;
 mod language;
 mod layout;
 mod lines;
@@ -65,13 +66,124 @@ export interface Position {
   column: number;
 }
 
+export type Severity = 'error' | 'warning';
+
 export interface Diagnostic {
-  rule: 'syntax-error' | 'trailing-whitespace' | 'unreachable-code' | 'debugger' | 'bare-except'
-    | 'duplicate-case' | 'duplicate-key' | 'duplicate-attribute' | 'empty-conditional' | 'with-statement' | 'sparse-array';
+  rule: Rule;
+  severity: Severity;
   message: string;
   start: Position;
   end: Position;
+  /** Set when `fix` can correct the problem. An `unsafe` fix may change what the program does. */
+  fix?: 'safe' | 'unsafe';
 }
+
+export interface LintOptions {
+  /** Turns rules off or sets their severity. Every rule is on by default. */
+  rules?: Partial<Record<Rule, Severity | 'off'>>;
+}
+
+export interface FixOptions extends LintOptions {
+  /** Also applies the fixes that may change what the program does. */
+  unsafe?: boolean;
+}
+
+export type Rule =
+  | 'bare-except'
+  | 'duplicate-attribute'
+  | 'duplicate-case'
+  | 'duplicate-key'
+  | 'empty-conditional'
+  | 'syntax-error'
+  | 'trailing-whitespace'
+  | 'unreachable-code'
+  | 'constructor-super'
+  | 'for-direction'
+  | 'getter-return'
+  | 'no-async-promise-executor'
+  | 'no-caller'
+  | 'no-class-assign'
+  | 'no-compare-neg-zero'
+  | 'no-cond-assign'
+  | 'no-const-assign'
+  | 'no-constant-binary-expression'
+  | 'no-constant-condition'
+  | 'no-control-regex'
+  | 'no-debugger'
+  | 'no-delete-var'
+  | 'no-dupe-class-members'
+  | 'no-dupe-else-if'
+  | 'no-dupe-keys'
+  | 'no-duplicate-case'
+  | 'no-empty-character-class'
+  | 'no-empty-pattern'
+  | 'no-empty-static-block'
+  | 'no-eval'
+  | 'no-extra-boolean-cast'
+  | 'no-func-assign'
+  | 'no-global-assign'
+  | 'no-import-assign'
+  | 'no-invalid-regexp'
+  | 'no-irregular-whitespace'
+  | 'no-loss-of-precision'
+  | 'no-misleading-character-class'
+  | 'no-new-native-nonconstructor'
+  | 'no-nonoctal-decimal-escape'
+  | 'no-obj-calls'
+  | 'no-self-assign'
+  | 'no-self-compare'
+  | 'no-setter-return'
+  | 'no-shadow-restricted-names'
+  | 'no-sparse-arrays'
+  | 'no-this-before-super'
+  | 'no-unassigned-vars'
+  | 'no-unreachable'
+  | 'no-unsafe-finally'
+  | 'no-unsafe-negation'
+  | 'no-unsafe-optional-chaining'
+  | 'no-unused-expressions'
+  | 'no-unused-labels'
+  | 'no-unused-private-class-members'
+  | 'no-unused-vars'
+  | 'no-useless-backreference'
+  | 'no-useless-catch'
+  | 'no-useless-escape'
+  | 'no-useless-rename'
+  | 'no-with'
+  | 'use-isnan'
+  | 'valid-typeof'
+  | 'oxc/bad-array-method-on-arguments'
+  | 'oxc/bad-char-at-comparison'
+  | 'oxc/bad-comparison-sequence'
+  | 'oxc/bad-match-all-arg'
+  | 'oxc/bad-min-max-func'
+  | 'oxc/bad-object-literal-comparison'
+  | 'oxc/bad-replace-all-arg'
+  | 'oxc/const-comparisons'
+  | 'oxc/double-comparisons'
+  | 'oxc/missing-throw'
+  | 'oxc/number-arg-out-of-range'
+  | 'oxc/only-used-in-recursion'
+  | 'oxc/uninvoked-array-callback'
+  | 'typescript/no-extra-non-null-assertion'
+  | 'typescript/no-misused-new'
+  | 'typescript/no-non-null-asserted-optional-chain'
+  | 'typescript/no-this-alias'
+  | 'typescript/no-unnecessary-parameter-property-assignment'
+  | 'typescript/no-wrapper-object-types'
+  | 'typescript/prefer-as-const'
+  | 'typescript/prefer-namespace-keyword'
+  | 'unicorn/no-await-in-promise-methods'
+  | 'unicorn/no-empty-file'
+  | 'unicorn/no-invalid-fetch-options'
+  | 'unicorn/no-invalid-remove-event-listener'
+  | 'unicorn/no-single-promise-in-promise-methods'
+  | 'unicorn/no-unnecessary-await'
+  | 'unicorn/no-useless-fallback-in-spread'
+  | 'unicorn/no-useless-length-check'
+  | 'unicorn/no-useless-spread'
+  | 'unicorn/prefer-set-size'
+  | 'unicorn/prefer-string-starts-ends-with';
 "#;
 
 #[wasm_bindgen(js_name = supportedLanguages, unchecked_return_type = "Language[]")]
@@ -157,18 +269,51 @@ fn measure_source(language: &str, source: &str) -> Result<Metrics, JsError> {
 pub fn lint(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
+    #[wasm_bindgen(unchecked_optional_param_type = "LintOptions")] options: JsValue,
 ) -> Result<JsValue, JsError> {
+    let options = read_options(&options)?;
+    let mut diagnostics = diagnose(language, source)?;
+    options.apply(&mut diagnostics);
+    to_js(&diagnostics)
+}
+
+/// Applies the fixes that `lint` marks as safe, and with `unsafe: true` the others too. Returns
+/// code with syntax errors, and code of languages without fixes, unchanged.
+#[wasm_bindgen]
+pub fn fix(
+    #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
+    source: &str,
+    #[wasm_bindgen(unchecked_optional_param_type = "FixOptions")] options: JsValue,
+) -> Result<String, JsError> {
+    let options = read_options(&options)?;
+    // Reports an unsupported language, so that the parser below cannot fail for that reason.
+    parse(language, "")?;
+    Ok(lint::fix(source, language, &options, |text| {
+        parse(language, text).ok()?.1
+    }))
+}
+
+fn read_options(options: &JsValue) -> Result<lint::Options, JsError> {
+    let options: lint::Options = match stringify_json(options) {
+        Some(json) => serde_json::from_str(&json)?,
+        None => lint::Options::default(),
+    };
+    options.validate().map_err(js_error)?;
+    Ok(options)
+}
+
+fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsError> {
     if let Some(tree) = parse::by_hand(language, source) {
         let errors = tree.errors.into_iter();
         let mut diagnostics =
             lint::syntax_errors(source, errors.map(|error| (error.range, error.message)));
         diagnostics.extend(lint::lint(language, source, source, &[], None));
-        return to_js(&lint::sorted(diagnostics));
+        return Ok(lint::sorted(diagnostics));
     }
     let (_, written) = parse(language, source)?;
     let Some(directives) = directives(language, source, written.as_ref(), Recovery::Repair)? else {
         let (code, tree) = parse_code(language, source, written)?;
-        return to_js(&lint::lint(language, source, code, &[], tree.as_ref()));
+        return Ok(lint::lint(language, source, code, &[], tree.as_ref()));
     };
     let problems = directives.problems.iter();
     let mut diagnostics = lint::syntax_errors(
@@ -191,7 +336,7 @@ pub fn lint(
             tree.as_ref(),
         ));
     }
-    to_js(&lint::sorted(diagnostics))
+    Ok(lint::sorted(diagnostics))
 }
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
@@ -418,6 +563,9 @@ fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>), J
 extern "C" {
     #[wasm_bindgen(js_namespace = JSON, js_name = parse)]
     fn parse_json(json: &str) -> JsValue;
+
+    #[wasm_bindgen(js_namespace = JSON, js_name = stringify)]
+    fn stringify_json(value: &JsValue) -> Option<String>;
 }
 
 fn to_js(value: &impl Serialize) -> Result<JsValue, JsError> {
