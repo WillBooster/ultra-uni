@@ -27,7 +27,7 @@ module Shop
     validates :name, presence: true
     scope :open, -> { where(closed: false) }
 
-    def initialize(lines, customer:, rate: RATES[:standard], *rest, **options, &block)
+    def initialize(lines, *rest, customer:, rate: RATES[:standard], **options, &block)
       @lines = lines
       @customer = customer
       raise ArgumentError, "no lines" if lines.empty?
