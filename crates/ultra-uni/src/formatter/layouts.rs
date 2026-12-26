@@ -173,11 +173,10 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
         return continue_line(f, receiver, f.soft_line(), link_docs(f, only));
     }
     let lines = groups.iter().map(|group| {
-        let comments = group.iter().filter_map(|link| link.comments);
-        let comments = f.concat(comments.collect::<Vec<_>>());
+        let comments = f.concat(group.iter().filter_map(|link| link.comments));
         f.concat([f.soft_line(), comments, link_docs(f, group)])
     });
-    let suffix = f.indent(f.concat(lines.collect::<Vec<_>>()));
+    let suffix = f.indent(f.concat(lines));
     let calls = if has_comments || chain.is_pipeline() {
         f.broken_group(suffix)
     } else {
@@ -200,7 +199,7 @@ fn link_docs(f: &Formatter, links: &[Link]) -> Doc {
         .iter()
         .flat_map(|link| [Some(link.name), link.arguments])
         .flatten();
-    f.concat(docs.collect::<Vec<_>>())
+    f.concat(docs)
 }
 
 /// The links of each call, with the members before it.
@@ -236,7 +235,6 @@ pub fn operands(f: &Formatter, first: Doc, rest: impl IntoIterator<Item = (Doc, 
     let rest = rest
         .into_iter()
         .map(|(operator, operand)| f.concat([f.line(), operator, f.space(), operand]));
-    let rest = rest.collect::<Vec<_>>();
     f.concat([first].into_iter().chain(rest))
 }
 
@@ -287,8 +285,7 @@ pub fn conditional(f: &Formatter, cases: Vec<(Doc, Doc)>, last: Doc, is_indented
         let case = f.group(f.concat([condition, result]));
         f.concat([f.line(), f.text(": "), case])
     });
-    let rest = rest.chain([marked(": ", last)]).collect::<Vec<_>>();
-    let rest = f.concat(rest);
+    let rest = f.concat(rest.chain([marked(": ", last)]));
     f.concat([first, if is_indented { rest } else { f.indent(rest) }])
 }
 
@@ -340,7 +337,7 @@ pub fn cells(f: &Formatter, values: &[(Doc, bool)], width: usize) -> Doc {
             .all(|(row, &start)| start == row * length)
         && values.chunks(length).all(|row| {
             let row = row.iter().flat_map(|(value, _)| [*value, f.text(", ")]);
-            f.is_within(f.concat(row.collect::<Vec<_>>()), width)
+            f.is_within(f.concat(row), width)
         });
     let mut parts = Vec::new();
     for (index, &(value, _)) in values.iter().enumerate() {
@@ -369,16 +366,15 @@ pub fn block<'a>(
     close: Doc,
 ) -> Doc {
     let (beside, below) = f.bracket_comments(node);
-    let lines: Vec<Doc> = below.into_iter().chain(lines).collect();
-    let end = if lines.is_empty() && !f.has_dangling_comments(node) {
+    let end = if below.is_none() && lines.is_none() && !f.has_dangling_comments(node) {
         f.empty()
     } else {
         f.hard_line()
     };
-    let lines = lines
+    let lines = below
         .into_iter()
-        .map(|line| f.concat([f.hard_line(), line]))
-        .collect::<Vec<_>>();
+        .chain(lines)
+        .map(|line| f.concat([f.hard_line(), line]));
     f.concat([open, beside, f.indent(f.concat(lines)), end, close])
 }
 
