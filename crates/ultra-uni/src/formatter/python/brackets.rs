@@ -21,12 +21,16 @@ pub fn collection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let content = f.concat([expressions::element(f, element), f.text(",")]);
         return enclosed(f, node, brackets, content);
     }
+    if elements.is_empty() {
+        return enclosed(f, node, brackets, f.empty());
+    }
     let is_number = |node: &Node| {
+        let node = &expressions::without_parentheses(*node);
         let value = node.field("argument").unwrap_or(*node);
         matches!(value.kind(), "integer" | "float")
             && matches!(node.kind(), "integer" | "float" | "unary_operator")
     };
-    if !elements.is_empty() && elements.iter().all(is_number) {
+    if elements.iter().all(is_number) {
         let content = f.concat([
             json::numbers(f, &elements),
             f.if_break(f.text(","), f.empty()),
@@ -174,7 +178,7 @@ fn hugged<'a>(f: &Formatter<'a>, node: Node<'a>, element: Node<'a>) -> Option<Do
     let is_commented = f.has_dangling_comments(node)
         || f.has_leading_comments(inner)
         || f.has_trailing_comments(inner)
-        || inner.index() != element.index() && !f.comments_in(element.range()).is_empty();
+        || parentheses::outer(element, inner).any(|node| parentheses::has_comments(f, node));
     (is_hugged && !is_commented).then(|| f.node(inner))
 }
 
@@ -250,8 +254,10 @@ pub fn has_simple_index(node: Node) -> bool {
     let mut indices = node.children().skip(1).filter(is_part);
     let is_short = |index: Node| {
         let index = expressions::without_parentheses(index);
+        let is_on_line = |string: Node| !string.is_extra() && !string.text().contains('\n');
         expressions::is_simple(index, true)
-            || index.kind() == "string" && !index.text().contains('\n')
+            || index.kind() == "string" && is_on_line(index)
+            || index.kind() == "concatenated_string" && index.children().all(is_on_line)
             || index.kind() == "slice"
                 && index
                     .code_children()

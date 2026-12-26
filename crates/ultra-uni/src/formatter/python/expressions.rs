@@ -360,6 +360,7 @@ fn power<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
 pub fn is_simple(node: Node, attributes: bool) -> bool {
     let mut node = node;
     loop {
+        node = without_parentheses(node);
         node = match node.kind() {
             "identifier" | "integer" | "float" | "true" | "false" | "none" | "ellipsis" => {
                 return true;
@@ -369,7 +370,9 @@ pub fn is_simple(node: Node, attributes: bool) -> bool {
                 None => return false,
             },
             "unary_operator" => match node.field("argument") {
-                Some(argument) if argument.kind() != "unary_operator" => argument,
+                Some(argument) if without_parentheses(argument).kind() != "unary_operator" => {
+                    argument
+                }
                 _ => return false,
             },
             _ => return false,
@@ -400,28 +403,34 @@ pub fn without_parentheses(node: Node) -> Node {
 // code-gauge-allow functionNcss -- one pass over the links of a chain
 // code-gauge-allow functionCognitiveComplexity -- one pass over the links of a chain
 fn chain<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
+    // With the comments at the end of the parentheses around each.
     let mut links = Vec::new();
     let mut base = node;
+    let mut comments = Vec::new();
     while let "attribute" | "call" | "subscript" | "generic_type" | "member_type" = base.kind() {
         let Some(value) = base.first_child() else {
             break;
         };
-        links.push(base);
+        links.push((base, std::mem::take(&mut comments)));
         // Redundant parentheses around the value hold a part of the same chain.
         let inner = parentheses::unwrapped(f, value);
         let is_commented = parentheses::outer(value, inner)
-            .any(|node| parentheses::has_comments(f, node))
-            || f.has_leading_comments(inner);
+            .chain([inner])
+            .any(|node| f.has_leading_comments(node));
         if inner.index() != value.index() && !is_commented {
             base = inner;
+            comments = parentheses::outer(value, inner)
+                .flat_map(|node| f.trailing(node))
+                .collect();
         } else {
             base = value;
         }
     }
-    let mut line_ended = f.has_trailing_comments(base);
-    let is_long = links.iter().filter(|&&link| follows_call(link)).count() > 1;
-    let mut parts = vec![piece(f, base, lines)];
-    for (index, &link) in links.iter().rev().enumerate() {
+    let mut line_ended = f.has_trailing_comments(base) || !comments.is_empty();
+    let is_long = links.iter().filter(|(link, _)| follows_call(*link)).count() > 1;
+    let mut parts = vec![piece(f, base, lines), f.comments_after(&comments)];
+    for (index, (link, comments)) in links.iter().rev().enumerate() {
+        let link = *link;
         match link.kind() {
             "attribute" | "member_type" => {
                 let breaks = lines == Lines::Break && is_long && follows_call(link);
@@ -447,9 +456,9 @@ fn chain<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
             }
         }
         if index + 1 < links.len() {
-            parts.push(f.trailing_comments(link));
+            parts.extend([f.trailing_comments(link), f.comments_after(comments)]);
         }
-        line_ended = f.has_trailing_comments(link);
+        line_ended = f.has_trailing_comments(link) || !comments.is_empty();
     }
     lines.group(f, f.concat(parts))
 }

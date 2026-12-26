@@ -532,13 +532,17 @@ impl<'a> Formatter<'a> {
     /// The trailing comments of `node`, for callers that print its parts without
     /// [`Formatter::node`].
     pub fn trailing_comments(&self, node: Node<'a>) -> Doc {
+        self.comments_after(&self.trailing(node))
+    }
+
+    /// The same for some of the comments that [`Self::trailing`] returns.
+    pub fn comments_after(&self, comments: &[(Node<'a>, Doc)]) -> Doc {
         let mut parts = Vec::new();
         // After a comment that waits for the line break, the later ones have to wait too, and
         // after one that reaches it, they need a line of their own.
         let mut waiting = false;
         let mut line_ended = false;
-        for &index in self.attached(node, |attached| &attached.trailing) {
-            let comment = self.comments.nodes[index];
+        for &(comment, doc) in comments {
             let text = comment.text();
             let breaks = self
                 .newlines_before(comment.start())
@@ -548,9 +552,10 @@ impl<'a> Formatter<'a> {
                 1 => self.hard_line(),
                 _ => self.concat([self.hard_line(), self.hard_line()]),
             };
-            let separated = self.concat([separator, self.comment(index)]);
+            let separated = self.concat([separator, doc]);
+            let index = self.comments.starts.binary_search(&comment.start());
             let ends_line = breaks > 0
-                || self.comments.lines[index].only_comments_follow
+                || index.is_ok_and(|index| self.comments.lines[index].only_comments_follow)
                 || text.contains('\n');
             line_ended = !self.rules.is_block_comment(text);
             if ends_line {

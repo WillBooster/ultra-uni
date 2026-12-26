@@ -169,6 +169,7 @@ impl Printer<'_> {
             }
             &Part::Flat(content) => {
                 inner.mode = Mode::Flat;
+                self.remeasures = false;
                 content
             }
             &Part::LineSuffix(content) => {
@@ -364,7 +365,9 @@ impl Printer<'_> {
             item: Item::Doc(doc),
             ..command
         };
-        let content_mode = if self.fits(&[with(content, Mode::Flat)], docs.len() == 1, true) {
+        let is_flat = command.mode == Mode::Flat && !self.remeasures;
+        let fits = |next: &[Command], with_rest| is_flat || self.fits(next, with_rest, true);
+        let content_mode = if fits(&[with(content, Mode::Flat)], docs.len() == 1) {
             Mode::Flat
         } else {
             Mode::Break
@@ -373,7 +376,7 @@ impl Printer<'_> {
             let separator_mode = match docs.get(2) {
                 Some(&next) => {
                     let pair = [next, separator, content].map(|doc| with(doc, Mode::Flat));
-                    if content_mode == Mode::Flat && self.fits(&pair, docs.len() == 3, true) {
+                    if content_mode == Mode::Flat && fits(&pair, docs.len() == 3) {
                         Mode::Flat
                     } else {
                         Mode::Break

@@ -135,7 +135,10 @@ fn compound_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             let children = node.code_children().map(|child| f.node(child));
             f.join(f.hard_line(), children)
         }
-        "decorator" if blocks::keeps_code(f, node.range()) => {
+        "decorator"
+            if blocks::keeps_code(f, node.range())
+                || parentheses::has_comments_outside_brackets(f, node.code_children().next()?) =>
+        {
             blocks::as_written(f, node, node.range())
         }
         "decorator" => f.concat([

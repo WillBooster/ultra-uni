@@ -158,7 +158,7 @@ pub fn is_group(node: Node) -> bool {
     node.kind() == "tuple_pattern"
         && node
             .parent()
-            .is_some_and(|parent| parent.kind() == "case_pattern")
+            .is_some_and(|parent| matches!(parent.kind(), "case_pattern" | "keyword_pattern"))
         && node
             .code_children()
             .next()

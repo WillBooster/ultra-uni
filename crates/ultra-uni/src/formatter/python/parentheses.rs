@@ -162,9 +162,24 @@ fn is_redundant(node: Node, child: Node) -> bool {
             kind,
             "yield" | "named_expression" | "lambda" | "conditional_expression"
         ),
+        // The tree has other nodes for a type that starts with a name.
+        "attribute" | "subscript" if starts_type(parent) => false,
         "attribute" => is_value(kind) && !matches!(kind, "integer" | "float"),
         _ => is_value(kind),
     }
+}
+
+/// Whether `node`, an attribute or a subscript, is a type or starts one.
+fn starts_type(node: Node) -> bool {
+    let mut parents = std::iter::successors(Some(node), |node| node.parent());
+    parents
+        .find(|node| {
+            !matches!(
+                node.kind(),
+                "attribute" | "subscript" | "parenthesized_expression"
+            )
+        })
+        .is_some_and(|node| node.kind() == "type")
 }
 
 fn is_value(kind: &str) -> bool {
@@ -183,6 +198,11 @@ fn is_value(kind: &str) -> bool {
             | "call"
             | "subscript"
     ) || is_display(kind)
+}
+
+/// Whether comments end lines of `node` outside its brackets.
+pub fn has_comments_outside_brackets<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    Spine::new(f, node).has_comments || has_comments(f, node)
 }
 
 /// Whether nodes of this kind start and end with brackets.
@@ -245,33 +265,25 @@ pub fn optional_element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 // code-gauge-allow functionNcss -- the layouts share the comments
 fn without_leading_comments<'a>(f: &Formatter<'a>, node: Node<'a>, inner: Node<'a>) -> Doc {
     let spine = Spine::new(f, inner);
-    let trailing: Vec<(Node, Doc)> =
-        outer(node, inner).fold(f.trailing(inner), |mut comments, node| {
-            comments.extend(f.trailing(node));
-            comments
-        });
+    let trailing: Vec<(Node, Doc)> = std::iter::once(inner)
+        .chain(outer(node, inner))
+        .flat_map(|node| f.trailing(node))
+        .collect();
     let is_line = |(comment, _): &(Node, Doc)| f.newlines_before(comment.start()) > 0;
-    // Without the parentheses, a second comment would be on the same line.
-    let is_followed = trailing.last().is_some_and(|(comment, _)| {
-        let start = node.end().max(comment.end());
-        let rest = &f.tree.source[start..];
-        let length = rest.find('\n').unwrap_or(rest.len());
-        !f.comments_in(start..start + length).is_empty()
-    });
-    if spine.has_comments || is_followed || trailing.iter().any(is_line) {
-        let content = f.node_without_leading_comments(inner);
-        let content = outer(node, inner).fold(content, |doc, node| {
-            f.concat([doc, f.trailing_comments(node)])
-        });
-        return enclosed(f, content);
+    let inside = trailing.partition_point(|(comment, _)| comment.start() < node.end());
+    let (inside, outside) = trailing.split_at(inside);
+    if spine.has_comments || is_followed(f, node, inside) || inside.iter().any(is_line) {
+        let content = expressions::bare(f, inner, Lines::Break);
+        let content = f.concat([content, f.comments_after(inside)]);
+        return f.concat([enclosed(f, content), f.comments_after(outside)]);
     }
     // An element beside it has to stay on another line.
-    let line_end = if !trailing.is_empty() && is_between_brackets(node) {
+    let line_end = if !inside.is_empty() && is_between_brackets(node) {
         f.break_parent()
     } else {
         f.empty()
     };
-    let suffix = f.concat(trailing.into_iter().map(|(_, comment)| {
+    let suffix = f.concat(inside.iter().map(|&(_, comment)| {
         let separated = f.concat([f.text("  "), comment]);
         f.line_suffix(separated)
     }));
@@ -288,7 +300,21 @@ fn without_leading_comments<'a>(f: &Formatter<'a>, node: Node<'a>, inner: Node<'
             f.group(f.concat([content, f.if_break(f.empty(), suffix)]))
         }
     };
-    f.concat([content, line_end])
+    f.concat([content, line_end, f.comments_after(outside)])
+}
+
+/// Whether the last of `comments`, which are in the redundant parentheses `node`, would be on the
+/// line of a comment after `node` without them.
+fn is_followed<'a>(f: &Formatter<'a>, node: Node<'a>, comments: &[(Node<'a>, Doc)]) -> bool {
+    if comments.is_empty() {
+        return false;
+    }
+    let rest = &f.source()[node.end()..];
+    let line = node.end()..node.end() + rest.find('\n').unwrap_or(rest.len());
+    f.comments_in(line).first().is_some_and(|comment| {
+        let between = f.source()[node.end()..comment.start()].trim();
+        !is_between_brackets(node) || matches!(between, "" | ",")
+    })
 }
 
 fn is_between_brackets(node: Node) -> bool {

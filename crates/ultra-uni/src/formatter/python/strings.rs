@@ -491,7 +491,9 @@ fn unescape_quotes(text: &str) -> String {
 /// Whether `node` is the string that documents its module, class, or function.
 fn is_docstring(node: Node) -> bool {
     node.kind() == "string"
-        && node.parent().is_some_and(is_docstring_statement)
+        && std::iter::successors(node.parent(), |node| node.parent())
+            .find(|node| node.kind() != "parenthesized_expression")
+            .is_some_and(is_docstring_statement)
         && !Literal::new(node).has('b')
         && !Literal::new(node).has('f')
 }
@@ -511,7 +513,7 @@ pub fn is_docstring_statement(statement: Node) -> bool {
         && suite.code_children().next().map(Node::index) == Some(statement.index())
         && statement
             .first_child()
-            .is_some_and(|value| value.kind() == "string")
+            .is_some_and(|value| expressions::without_parentheses(value).kind() == "string")
         && statement.children().nth(1).is_none()
 }
 

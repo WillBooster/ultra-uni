@@ -185,3 +185,8 @@ test('keeps the expressions that Python 2 has in backticks', async () => {
     expect(await format(source)).toBe(source);
   }
 });
+
+test('adds no line breaks to a replacement field, which Python before 3.12 rejects', async () => {
+  const source = `message = f"${'long '.repeat(16)}{table[True, [0, 1]]}"\n`;
+  expect(await format(source)).toBe(source);
+});
