@@ -300,6 +300,12 @@ test.each([
     code: 'TS5097',
     line: 10,
   },
+  {
+    paths: { 'dependencies.ts': 'playwright-dependencies.ts', 'index.ts': 'playwright-registry.ts' },
+    file: 'dependencies.ts',
+    code: 'TS2307',
+    line: 29,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [

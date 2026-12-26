@@ -234,7 +234,7 @@ impl<'a> Project<'a> {
         } else {
             format!("node_modules/{specifier}")
         };
-        let path = normalize(&joined).ok()?;
+        let path = normalize_path(&joined).ok()?;
         let stem = [".js", ".jsx", ".mjs", ".cjs"]
             .iter()
             .find_map(|suffix| path.strip_suffix(suffix))
@@ -256,7 +256,12 @@ impl<'a> Project<'a> {
         };
         let resolved = extensions
             .iter()
-            .find_map(|suffix| self.paths.get(&format!("{stem}{suffix}")))
+            .find_map(|suffix| {
+                if stem.is_empty() {
+                    return self.paths.get(suffix.strip_prefix('/')?);
+                }
+                self.paths.get(&format!("{stem}{suffix}"))
+            })
             .or_else(|| self.paths.get(&path))?;
         Some(Site {
             file: *resolved,
@@ -390,6 +395,14 @@ impl<'a> Exports<'a> {
 }
 
 pub(super) fn normalize(path: &str) -> Result<String, String> {
+    let key = normalize_path(path)?;
+    if key.is_empty() {
+        return Err(format!("Expected a file path: {path}"));
+    }
+    Ok(key)
+}
+
+fn normalize_path(path: &str) -> Result<String, String> {
     if path.starts_with(['/', '\\']) {
         return Err(format!("Expected a project-relative path: {path}"));
     }
@@ -409,9 +422,6 @@ pub(super) fn normalize(path: &str) -> Result<String, String> {
             }
             _ => parts.push(part),
         }
-    }
-    if parts.is_empty() {
-        return Err("Expected a file path".into());
     }
     Ok(parts.join("/"))
 }
