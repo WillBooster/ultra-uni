@@ -172,8 +172,13 @@ test('moves a lambda parameter list together when it fits below the assignment',
 test('keeps the first call of a wrapped chain together below the assignment', async () => {
   const result = await formatFixture('guava-FilteredCollectionsTestUtil.java');
   expect(result).toContain(
-    'subsetFilter =\n                                    filter(createUnfiltered(contents), EVEN)\n                                    .subSet(i, fromInclusive, j, toInclusive);'
+    'subsetFilter =\n                                    filter(createUnfiltered(contents), EVEN)\n                                        .subSet(i, fromInclusive, j, toInclusive);'
   );
+});
+
+test('indents a wrapped argument relative to the constructor below the assignment', async () => {
+  const result = await formatFixture('kafka-RequestResponseTest.java');
+  expect(result).toContain('new UnregisterControllerRequestData()).build(\n                (short) 0\n            );');
 });
 
 test('wraps a call in place when it cannot fit on the next indented line either', async () => {

@@ -273,20 +273,18 @@ pub enum ValueLayout {
 pub fn assign(f: &Formatter, left: Doc, value: Doc, layout: ValueLayout) -> Doc {
     let below = || f.indent(f.concat([f.line(), value]));
     let fluid = || continue_line(f, f.empty(), f.line(), f.group(value));
+    let by_head = |head| f.move_below(head, false, below(), fluid());
     let next = match layout {
         ValueLayout::Below => f.group(below()),
         ValueLayout::PreferBelow(first) => {
-            let wrapped = first.map_or_else(fluid, |head| {
-                let aligned = f.concat([f.indent(f.line()), value]);
-                f.move_below(head, false, aligned, fluid())
-            });
+            let wrapped = first.map_or_else(fluid, by_head);
             if f.forces_break(value) {
                 wrapped
             } else {
                 f.move_below(value, true, below(), wrapped)
             }
         }
-        ValueLayout::Head(head) => f.move_below(head, false, below(), fluid()),
+        ValueLayout::Head(head) => by_head(head),
         ValueLayout::Fluid => fluid(),
         ValueLayout::Separate => f.indent(f.concat([f.hard_line(), value])),
     };
