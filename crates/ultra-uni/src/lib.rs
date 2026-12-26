@@ -315,8 +315,8 @@ fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsErr
         let (code, tree) = parse_code(language, source, written)?;
         return Ok(lint::lint(language, source, code, &[], tree.as_ref()));
     };
-    drop(written);
-    directives.diagnose().map_err(js_error)
+    let nodes = written.map_or(0, |tree| tree.root_node().descendant_count());
+    directives.diagnose(nodes).map_err(js_error)
 }
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`

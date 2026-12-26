@@ -7,12 +7,13 @@ use crate::{
 use std::{collections::HashMap, ops::Range};
 use tree_sitter::Node;
 
-// Solving conditions dominates smaller inputs. Preserve source order for
-// those, while still grouping the 86 KB compiler-detection header in the fixtures.
-const MIN_GROUPED_BYTES: usize = 64 * 1024;
+// Each solver projection visits every header. Reordering the search paid
+// off at nine parse nodes per header (OpenCV cvdef.h), but cost more at
+// five (libc++ __config). A long comment does not add work to the solver.
+const MIN_NODES_PER_HEADER: usize = 8;
 
 impl Directives<'_> {
-    pub fn diagnose(&self) -> Result<Vec<Diagnostic>, String> {
+    pub fn diagnose(&self, nodes: usize) -> Result<Vec<Diagnostic>, String> {
         let source = self.source.code;
         let problems = self.problems.iter();
         let mut diagnostics = lint::syntax_errors(
@@ -23,7 +24,7 @@ impl Directives<'_> {
         let outside = self.outside_directive_lines();
         diagnostics.extend(lint::lint(self.language, source, source, &outside, None));
         let mut verified = HashMap::new();
-        let selections = self.lint_selections(&mut verified)?;
+        let selections = self.lint_selections(nodes, &mut verified)?;
         for selection in selections {
             if let Some(checked) = verified.remove(&selection) {
                 diagnostics.extend(checked);
@@ -39,11 +40,12 @@ impl Directives<'_> {
 
     fn lint_selections(
         &self,
+        nodes: usize,
         verified: &mut HashMap<Selection, Vec<Diagnostic>>,
     ) -> Result<Vec<Selection>, String> {
         // C binds macro names for later declarations. The C++ grammar binds
         // enclosing class names only.
-        if self.language != "cpp" || self.source.code.len() < MIN_GROUPED_BYTES {
+        if self.language != "cpp" || nodes / MIN_NODES_PER_HEADER < self.headers.len() {
             return Ok(self.coverage()?.selections);
         }
         let mut searched = vec![true; self.headers.len()];
