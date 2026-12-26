@@ -1,8 +1,8 @@
 use tree_sitter::{Language, Node};
 
-use crate::syntax::{SyntaxTree, css, graphql, json};
+use crate::syntax::{SyntaxTree, css, graphql, json, yaml};
 
-/// Identifiers follow Exercode's judge language IDs, plus `graphql`, `less`, `scss`, `tsx`, `vue`, and the JSON family.
+/// Identifiers follow Exercode's judge language IDs, plus `graphql`, `less`, `scss`, `tsx`, `vue`, `yaml`, and the JSON family.
 pub const LANGUAGE_IDS: &[&str] = &[
     "c",
     "cpp",
@@ -30,6 +30,7 @@ pub const LANGUAGE_IDS: &[&str] = &[
     "tsx",
     "typescript",
     "vue",
+    "yaml",
     "zig",
 ];
 
@@ -151,7 +152,9 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
         "python" => (Some(tree_sitter_python::LANGUAGE.into()), Some(&PYTHON)),
         "ruby" => (Some(tree_sitter_ruby::LANGUAGE.into()), Some(&RUBY)),
         "rust" => (Some(tree_sitter_rust::LANGUAGE.into()), Some(&RUST)),
-        "css" | "graphql" | "json" | "json5" | "jsonc" | "less" | "scss" | "text" => (None, None),
+        "css" | "graphql" | "json" | "json5" | "jsonc" | "less" | "scss" | "text" | "yaml" => {
+            (None, None)
+        }
         "tsx" => (
             Some(tree_sitter_typescript::LANGUAGE_TSX.into()),
             Some(&JAVASCRIPT),
@@ -179,6 +182,7 @@ fn syntax_parser(id: &str) -> Option<SyntaxParser> {
         "jsonc" => Some(json::parse_jsonc),
         "less" => Some(css::parse_less),
         "scss" => Some(css::parse_scss),
+        "yaml" => Some(yaml::parse),
         _ => None,
     }
 }

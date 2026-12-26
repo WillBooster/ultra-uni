@@ -237,6 +237,7 @@ test('lists the supported languages in identifier order', async () => {
       'tsx',
       'typescript',
       'vue',
+      'yaml',
       'zig',
     ],
   });

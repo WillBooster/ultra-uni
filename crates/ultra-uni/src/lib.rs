@@ -36,11 +36,11 @@ const TYPES: &str = r#"
 export type Language =
   | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'go' | 'graphql' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
   | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
-  | 'typescript' | 'vue' | 'zig';
+  | 'typescript' | 'vue' | 'yaml' | 'zig';
 
 export interface Metrics {
   lines: { total: number; code: number; comment: number; blank: number };
-  /** The metrics below are omitted for CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Vue, and text, in which no functions or control flow are read. */
+  /** The metrics below are omitted for CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Vue, YAML, and text, in which no functions or control flow are read. */
   functionCount?: number;
   cyclomaticComplexity?: number;
   cognitiveComplexity?: number;
@@ -345,6 +345,8 @@ fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsErr
                 .filter(|node| node.kind() == "string")
                 .map(|node| node.range())
                 .collect()
+        } else if language == "yaml" {
+            syntax::yaml::literal_ranges(&tree)
         } else {
             Vec::new()
         };

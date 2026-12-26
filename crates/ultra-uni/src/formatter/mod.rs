@@ -109,6 +109,7 @@ mod quotes;
 mod regions;
 mod rust;
 mod verify;
+mod yaml;
 
 use std::{
     borrow::Cow,
@@ -386,6 +387,7 @@ pub(super) fn format_prepared(
         "go" => Some(format_go(source, tree)),
         "html" | "vue" => Some(markup::format(language, source, tree)),
         "rust" => Some(rust::format(source, tree)),
+        "yaml" => Some(yaml::format(source)),
         _ => format_with_rules(language, source, tree, directives),
     }
 }
