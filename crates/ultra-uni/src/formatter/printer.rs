@@ -286,13 +286,7 @@ impl Printer<'_> {
         id: Option<GroupId>,
         broken: bool,
     ) -> Mode {
-        let flat = Command {
-            mode: Mode::Flat,
-            item: Item::Doc(content),
-            ..command
-        };
-        let fits = !broken
-            && (command.mode == Mode::Flat && !self.remeasures || self.fits(&[flat], true, false));
+        let fits = !broken && self.fits_flat(command, content);
         let mode = if fits { Mode::Flat } else { Mode::Break };
         self.remeasures = false;
         if let Some(id) = id {
