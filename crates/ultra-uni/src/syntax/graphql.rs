@@ -54,6 +54,9 @@ fn atom(kind: SyntaxKind) -> Option<&'static str> {
         STRING_VALUE | STRING => "string",
         INT_VALUE | INT => "integer",
         FLOAT_VALUE | FLOAT => "float",
+        BOOLEAN_VALUE => "boolean",
+        NULL_VALUE => "null",
+        DIRECTIVE_LOCATION => "directive_location",
         _ => return None,
     })
 }

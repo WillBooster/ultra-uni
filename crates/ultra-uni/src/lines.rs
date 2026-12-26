@@ -66,7 +66,7 @@ pub fn measure_lines(source: &str, tree: Option<&Tree>) -> LineMetrics {
     metrics
 }
 
-/// The lines of a file whose tree a hand-written parser built.
+/// Line counts for a file parsed directly into the shared syntax tree.
 pub fn measure_syntax_lines(tree: &SyntaxTree) -> LineMetrics {
     let mut lines = LineMetrics {
         total: 0,

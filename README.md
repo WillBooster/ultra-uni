@@ -53,9 +53,9 @@ syntaxTree('typescript', 'const x = 1;');
 
 Every function throws on an unsupported language, and `syntaxTree` also throws for `text`, which has no grammar.
 
-Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, and `zig`.
+Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, and `zig`.
 
-`detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise.
+`detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise. The extensions `.graphql`, `.graphqls` and `.gql` select `graphql`.
 
 Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax diagnostics, and formatting requires a successful parse.
 
@@ -96,7 +96,7 @@ The definitions follow the effort of reading the code where the usual ones leave
 - An accessor without a body (`get;`) is no statement, because it only completes its property.
 - Tokens inside a Rust macro call add nothing, because only the macro defines what they mean.
 
-`measure` reads no functions or control flow in CSS, SCSS, LESS, HTML, JSON, JSP, and text, so their complexity metrics are omitted (`undefined`).
+`measure` reads no functions or control flow in CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, and text, so their complexity metrics are omitted (`undefined`).
 
 ### Linting and formatting
 
@@ -244,6 +244,14 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the entry after it as written.
 
 `lint` reports syntax that the language does not have as `syntax-error`: comments, trailing commas, and other JSON5 syntax in `json`, and JSON5 syntax other than comments and trailing commas in `jsonc`. `format` still accepts such files, and files without a value, and removes trailing commas.
+
+#### GraphQL
+
+GraphQL operations, fragments and schema definitions use two spaces per level and aim for 100 columns. A blank line separates definitions, and each selected field, schema field and enum member has its own line. Descriptions stay above the definitions they describe. String contents, including the whitespace inside a block string, stay intact.
+
+- A short list of arguments, variables or input values uses commas to make the boundaries visible. In a long list, each entry gets a line instead. GraphQL treats both line breaks and commas as separators.
+- Long directives can start a new line beneath their field. A line protected by `# eslint-disable-next-line` or `# eslint-disable-line` can stay wider to avoid changing the code it covers.
+- The parser checks document syntax without loading a schema or resolving imports. Its recursion limit can reject extremely deep nesting. Above 300,000 syntax nodes in WebAssembly the formatter keeps the original document to leave memory for the caller.
 
 #### C and C++
 

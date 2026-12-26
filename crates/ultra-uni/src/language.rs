@@ -117,12 +117,12 @@ const BASE: Profile = Profile {
     uncounted: &[],
 };
 
-pub type HandWrittenParser = for<'s> fn(&'s str) -> SyntaxTree<'s>;
+pub type SyntaxParser = for<'s> fn(&'s str) -> SyntaxTree<'s>;
 
 pub struct LanguageSpec {
     pub grammar: Option<Language>,
-    /// The hand-written parser of a language without a grammar.
-    pub parser: Option<HandWrittenParser>,
+    /// A parser that builds our syntax tree without Tree-sitter.
+    pub parser: Option<SyntaxParser>,
     /// `None` for languages without functions or control flow, such as markup and style sheets.
     pub profile: Option<&'static Profile>,
 }
@@ -164,12 +164,12 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
     };
     Some(LanguageSpec {
         grammar,
-        parser: hand_written_parser(id),
+        parser: syntax_parser(id),
         profile,
     })
 }
 
-fn hand_written_parser(id: &str) -> Option<HandWrittenParser> {
+fn syntax_parser(id: &str) -> Option<SyntaxParser> {
     match id {
         "css" => Some(css::parse_css),
         "graphql" => Some(graphql::parse),

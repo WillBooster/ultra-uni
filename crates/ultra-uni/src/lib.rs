@@ -205,7 +205,7 @@ pub fn syntax_tree(
     #[wasm_bindgen(unchecked_param_type = "Language | (string & {})")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
-    if let Some(tree) = parse::by_hand(language, source) {
+    if let Some(tree) = parse::custom_syntax(language, source) {
         return Ok(tree.to_sexp());
     }
     let (_, tree) = parse(language, source)?;
@@ -232,7 +232,7 @@ struct Metrics {
 }
 
 fn measure_source(language: &str, source: &str) -> Result<Metrics, JsError> {
-    if let Some(tree) = parse::by_hand(language, source) {
+    if let Some(tree) = parse::custom_syntax(language, source) {
         return Ok(Metrics {
             lines: lines::measure_syntax_lines(&tree),
             complexity: None,
@@ -303,7 +303,7 @@ fn read_options(options: &JsValue) -> Result<lint::Options, JsError> {
 }
 
 fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsError> {
-    if let Some(tree) = parse::by_hand(language, source) {
+    if let Some(tree) = parse::custom_syntax(language, source) {
         let hidden: Vec<_> = if language == "graphql" {
             tree.nodes()
                 .filter(|node| node.kind() == "string")

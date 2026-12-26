@@ -1,5 +1,7 @@
-use super::{Doc, Formatter, Indent, LanguageFormatter, Normalized, layouts};
-use crate::syntax::Node;
+use super::{
+    Doc, Formatter, Indent, LanguageFormatter, Normalized, Preserved, directives, layouts,
+};
+use crate::syntax::{Node, SyntaxTree};
 
 pub struct Graphql;
 
@@ -37,6 +39,10 @@ impl LanguageFormatter for Graphql {
             }
             "list_value" => list(f, node, ["[", "]"]),
             "object_value" => list(f, node, ["{", "}"]),
+            "directives" => f.join(
+                f.line(),
+                node.code_children().map(|directive| f.node(directive)),
+            ),
             "schema_definition" | "schema_extension" => schema(f, node),
             "union_member_types" | "implements_interfaces" | "directive_locations" => {
                 alternatives(f, node)
@@ -68,7 +74,18 @@ impl LanguageFormatter for Graphql {
         true
     }
 
-    fn is_sound(&self, tree: &crate::syntax::SyntaxTree, _is_output: bool) -> bool {
+    fn changed_coverage(&self, before: &SyntaxTree, after: &SyntaxTree) -> Vec<Preserved> {
+        if !before.source.contains("-disable-") {
+            return Vec::new();
+        }
+        directives::changed_coverage(self, before, after, |comment| {
+            let text = comment.text().strip_prefix('#')?.trim_start();
+            let next = crate::layout::is_about_next_line(text);
+            (next || crate::layout::is_about_same_line(text)).then_some(next)
+        })
+    }
+
+    fn is_sound(&self, tree: &SyntaxTree, _is_output: bool) -> bool {
         tree.is_formattable()
     }
 }
