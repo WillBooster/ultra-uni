@@ -1,8 +1,8 @@
 //! One syntax tree for every formatter, whichever parser produced it: a tree-sitter grammar or a
 //! hand-written parser for a language without one.
 //!
-//! Nodes are stored in preorder, so following a parent or a sibling takes constant time, unlike
-//! `tree_sitter::Node`, which searches from the root.
+//! Parent and next-sibling lookups take constant time. Finding the previous sibling takes one
+//! step per edge up from its last descendant in preorder.
 
 pub mod css;
 pub mod json;
