@@ -477,7 +477,7 @@ impl Scanner<'_> {
     }
 
     fn record(&mut self, node: Node, place: Nesting, score: Score) {
-        if score == Score::default() {
+        if score == Score::default() || !crate::worker::can_collect(&self.found.increments) {
             return;
         }
         // C#'s `=>` can be shared by conditional bodies, each of which is a statement.

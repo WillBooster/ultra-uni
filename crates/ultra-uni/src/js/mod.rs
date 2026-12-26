@@ -89,6 +89,9 @@ pub fn check(
         findings: Vec::new(),
     };
     rules::run(&mut ctx);
+    if !crate::worker::has_room(0) {
+        return Vec::new();
+    }
     let mut findings = ctx.findings;
     findings.retain(|finding| enabled(finding.rule));
     findings.sort_by_key(|finding| (finding.range.start, finding.range.end));
@@ -153,6 +156,9 @@ impl<'a> Ctx<'a, '_> {
         fix: Option<Fix>,
     ) {
         debug_assert!(RULES.contains(&rule), "{rule} is not registered");
+        if !crate::worker::can_collect(&self.findings) {
+            return;
+        }
         self.findings.push(Finding {
             rule,
             range,

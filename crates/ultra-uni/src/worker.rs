@@ -110,6 +110,13 @@ pub fn enabled() -> bool {
     false
 }
 
+pub fn can_collect<T>(records: &Vec<T>) -> bool {
+    // At a capacity boundary allow a doubled vector and scratch space
+    // for the index or ordering of its records.
+    records.len() < records.capacity()
+        || has_room(std::mem::size_of_val(records.as_slice()).saturating_mul(3))
+}
+
 pub fn has_room(additional: usize) -> bool {
     #[cfg(target_arch = "wasm32")]
     return allocation::allows(additional);
