@@ -42,30 +42,25 @@ pub fn is_mark(comment: &str) -> bool {
 /// The line of a directive.
 struct Directive<'a> {
     line: Range<usize>,
+    name: &'a str,
     text: &'a str,
 }
 
 impl Directive<'_> {
-    fn words(&self) -> impl Iterator<Item = &str> {
-        self.text
-            .strip_prefix('#')
-            .unwrap_or(self.text)
-            .split_whitespace()
-    }
-
     /// Whether it belongs to the code before it.
     fn ends_arm(&self) -> bool {
-        let mut words = self.words();
-        match words.next().unwrap_or_default() {
+        match self.name {
             "elif" | "else" | "endif" | "endregion" => true,
-            "pragma" => words.nth(1) == Some("restore"),
+            "pragma" => {
+                self.text.trim_start_matches('#').split_whitespace().nth(2) == Some("restore")
+            }
             _ => false,
         }
     }
 
     /// A region is a part of the code. The other directives stand out at the start of the line.
     fn is_indented(&self) -> bool {
-        matches!(self.words().next(), Some("region" | "endregion"))
+        matches!(self.name, "region" | "endregion")
     }
 
     fn mark(&self, index: usize) -> String {
@@ -101,9 +96,10 @@ pub fn format(source: &str, tree: &Tree) -> Option<Result<Output, Rejection>> {
     if source.contains('\u{e000}') {
         return Some(Err(Rejection::CodeChanged));
     }
-    let directives = lines.into_iter().map(|line| Directive {
+    let directives = lines.into_iter().map(|(line, name)| Directive {
         text: source[line.clone()].trim(),
         line,
+        name,
     });
     let file = File {
         source,
@@ -113,8 +109,8 @@ pub fn format(source: &str, tree: &Tree) -> Option<Result<Output, Rejection>> {
 }
 
 /// The lines of the directives in a file without conditional ones.
-fn directive_lines(source: &str, tree: &Tree) -> Vec<Range<usize>> {
-    let mut lines: Vec<Range<usize>> = Vec::new();
+fn directive_lines<'a>(source: &str, tree: &'a Tree) -> Vec<(Range<usize>, &'a str)> {
+    let mut lines: Vec<(Range<usize>, &str)> = Vec::new();
     crate::tree::walk(tree.root_node(), |node, _| {
         let is_directive = node.is_extra()
             && (node.kind().starts_with("preproc_") || node.kind() == "file_directive");
@@ -125,8 +121,9 @@ fn directive_lines(source: &str, tree: &Tree) -> Vec<Range<usize>> {
             let end = source[node.start_byte()..]
                 .find('\n')
                 .map_or(source.len(), |at| node.start_byte() + at + 1);
-            if lines.last().is_none_or(|last| last.end <= start) {
-                lines.push(start..end);
+            if lines.last().is_none_or(|(last, _)| last.end <= start) {
+                let name = node.kind().strip_prefix("preproc_").unwrap_or(node.kind());
+                lines.push((start..end, name));
             }
         }
         !is_directive
@@ -312,8 +309,8 @@ impl File<'_> {
             {
                 text.push_str(&layout.indentation);
             }
-            let line = match directive.words().next() {
-                Some("if" | "else" | "elif" | "endif") => {
+            let line = match directive.name {
+                "if" | "else" | "elif" | "endif" => {
                     self.source[directive.line.clone()].trim_end_matches('\n')
                 }
                 _ => directive.text,

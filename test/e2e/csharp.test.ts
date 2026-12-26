@@ -201,6 +201,14 @@ class A
   expect(await format(expected)).toBe(expected);
 });
 
+test('preserves indentation when the conditional starts with a parenthesis', async () => {
+  const source = readFileSync(
+    path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'aspnetcore-ValueController.cs'),
+    'utf8'
+  );
+  expect(await format(source)).toContain('\n        #if(actions)\n');
+});
+
 test('reports a syntax error on a line starting with a multibyte token inside a region', async () => {
   const source = '#region R\nclass C { void M() {\né if (false) return;\n} }\n#endregion\n';
   expect(await format(source)).toEqual({ error: 'Cannot format code with syntax errors' });

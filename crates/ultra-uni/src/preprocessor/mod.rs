@@ -295,8 +295,9 @@ impl Directives<'_> {
     }
 
     /// Every directive line with its indentation and line terminator.
-    pub fn lines(&self) -> impl Iterator<Item = Range<usize>> {
-        (self.source.directives().iter()).map(|line| line.line_start..line.range.end)
+    pub fn lines(&self) -> impl Iterator<Item = (Range<usize>, &str)> {
+        (self.source.directives().iter())
+            .map(|line| (line.line_start..line.range.end, line.name.as_str()))
     }
 
     /// The text outside every directive line, in document order.
