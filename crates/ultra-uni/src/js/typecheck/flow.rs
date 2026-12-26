@@ -1,4 +1,4 @@
-use super::{Ast, F, Id, K, Project, Site, Type, infer::primitive};
+use super::{Access, Ast, F, Id, K, Project, Site, Type, infer::primitive};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -11,7 +11,10 @@ impl<'a> Project<'a> {
         });
         let guards = conditions(ast, site.id, stable);
         for (test, positive) in guards.into_iter().rev() {
-            ty = self.assume(site, ty, test, positive);
+            ty = match ast.kind(test) {
+                K::ForIn => self.assigned_element(site, test).unwrap_or(ty),
+                _ => self.assume(site, ty, test, positive),
+            };
         }
         ty
     }
@@ -49,6 +52,32 @@ impl<'a> Project<'a> {
             }
         }
         ty
+    }
+
+    fn assigned_element(&self, site: Site, loop_id: Id) -> Option<Type<'a>> {
+        let ast = self.ast(site);
+        let left = ast.field(loop_id, F::Left)?;
+        if ast.kind(site.id) != K::Ident || !same_value(ast, left, site.id) {
+            return None;
+        }
+        let scopes = self.files[site.file].scopes.as_ref()?;
+        let symbol = scopes.resolve(site.id)?;
+        if scopes.resolve(left) != Some(symbol) {
+            return None;
+        }
+        let body = ast.field(loop_id, F::Body)?;
+        if scopes.symbols[symbol].refs.iter().any(|&index| {
+            let reference = &scopes.refs[index];
+            (body..site.id).contains(&reference.id)
+                && matches!(reference.access, Access::Write | Access::ReadWrite)
+        }) {
+            return None;
+        }
+        match self.infer(site.at(ast.field(loop_id, F::Right)?)) {
+            Array(item) => Some((*item).clone()),
+            Tuple(items) => Some(Type::union(items.iter().cloned())),
+            _ => None,
+        }
     }
 
     fn case_type(&self, site: Site, case: Id, ty: Type<'a>) -> Type<'a> {
@@ -377,6 +406,12 @@ fn conditions(ast: &Ast, id: Id, stable: bool) -> Vec<(Id, bool)> {
 }
 
 fn controlling_test(ast: &Ast, parent: Id, current: Id) -> Option<(Id, bool)> {
+    if ast.kind(parent) == K::ForIn
+        && ast.field_of(current) == F::Body
+        && ast.token(parent, "of").is_some()
+    {
+        return Some((parent, true));
+    }
     if let Some(condition) = ast.field(parent, F::Condition) {
         return match ast.field_of(current) {
             F::Consequence | F::Body => Some((condition, true)),

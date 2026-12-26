@@ -252,6 +252,12 @@ test.each([
     code: 'TS2339',
     line: 12,
   },
+  {
+    paths: { 'src/compose/resolve-props.ts': 'yaml-resolve-props.ts', 'src/parse/cst.ts': 'yaml-cst.ts' },
+    file: 'src/compose/resolve-props.ts',
+    code: 'TS18048',
+    line: 55,
+  },
 ])('checks YAML source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [
