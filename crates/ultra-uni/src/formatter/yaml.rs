@@ -116,7 +116,7 @@ impl<'t> Writer<'t> {
             self.flow.push(split);
             self.broken += usize::from(split);
         }
-        self.text(node, indent);
+        self.text(node);
         self.through = node.end();
         self.last = kind;
         if !node.is_extra() {
@@ -147,14 +147,15 @@ impl<'t> Writer<'t> {
         Some(())
     }
 
-    fn text(&mut self, node: Node, indent: usize) {
+    fn text(&mut self, node: Node) {
         let kind = node.kind();
         let text = node.text();
         if kind == "block_scalar"
             || text.contains('\n') && matches!(kind, "quoted_scalar" | "plain_scalar")
         {
             let original = self.blocks.last().map_or(0, |b| b.column);
-            self.multiline(text, indent as isize - original as isize);
+            let block_indent = self.blocks.len().saturating_sub(1) * STEP;
+            self.multiline(text, block_indent as isize - original as isize);
         } else {
             self.out.push_str(text);
         }

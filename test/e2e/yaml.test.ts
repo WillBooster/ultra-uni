@@ -35,6 +35,13 @@ test('aligns YAML headings with the keys that follow a sequence', async () => {
   expect(formatted).toContain('\n  ## configurations common for all above endpoints:\n  endpointsCommonConfig:');
 });
 
+test('keeps multiline YAML scalars stable inside broken flow mappings', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'cloud-custodian-namespace.yaml');
+  const formatted = await format('yaml', readFileSync(file, 'utf8'));
+  if (typeof formatted !== 'string') throw new Error('Expected formatted YAML');
+  expect(await format('yaml', formatted)).toBe(formatted);
+});
+
 test('keeps whitespace and hash signs inside YAML block scalars', async () => {
   const source = 'job:\n    script: |-\n      # input  \n      run\n    # configuration\n    retry:  yes\n';
   expect(await format('yaml', source)).toBe(
