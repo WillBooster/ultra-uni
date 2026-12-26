@@ -218,6 +218,9 @@ fn is_covered_by_comment<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
         if jsx::follows_directive(node) {
             return Some(true);
         }
+        if moves_to_next_line(node) && !starts_line(first_comment_before(node)) {
+            return Some(false);
+        }
         match node.previous() {
             Some(comment) if comment.is_extra() => {
                 if is_about_next_line(comment.text()) {
@@ -229,6 +232,45 @@ fn is_covered_by_comment<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
         }
     });
     is_on_line && !node.text().contains('\n')
+}
+
+/// Whether `node` gets a line of its own if it is not the first code on its line, because what it
+/// is in goes on above or below that line.
+fn moves_to_next_line(node: Node) -> bool {
+    let is_candidate = match node.kind() {
+        "}" | ")" | "]" => true,
+        "{" | "," | ";" => false,
+        _ => node.parent().is_some_and(|parent| {
+            matches!(
+                parent.kind(),
+                "program"
+                    | "statement_block"
+                    | "class_body"
+                    | "switch_body"
+                    | "switch_case"
+                    | "switch_default"
+                    | "object"
+                    | "object_pattern"
+                    | "object_type"
+                    | "interface_body"
+                    | "enum_body"
+            )
+        }),
+    };
+    is_candidate
+        && node.parent().is_some_and(|parent| {
+            parent.first_answer("has_break", |_| None, |it| Some(it.text().contains('\n')))
+        })
+}
+
+/// The first of the comments right before `node` on its line, or `node`.
+fn first_comment_before(mut node: Node) -> Node {
+    while let Some(comment) = node.previous().filter(|it| it.is_extra())
+        && !node.source()[comment.start()..node.start()].contains('\n')
+    {
+        node = comment;
+    }
+    node
 }
 
 fn skip_if(condition: bool) -> Normalized<'static> {

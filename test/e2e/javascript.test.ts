@@ -160,6 +160,23 @@ test.skip("can update the email of a user (verification enabled)", async ({ page
   expect(await format('typescript', source)).toBe(source);
 });
 
+test('lays out code that shares a line with the code that a comment covers', async () => {
+  const source = `{
+  // @ts-expect-error
+  f(input); const { a,b } = input } if (a) { g({ a,b }) }
+`;
+  const formatted = `{
+  // @ts-expect-error
+  f(input);
+  const { a, b } = input;
+}
+if (a) {
+  g({ a, b });
+}
+`;
+  expect(await format('typescript', source)).toBe(formatted);
+});
+
 test('starts no line of a chain with a bracket', async () => {
   const source = `fromValues(1, 2, 3)[count]().subscribe({
   next: (value) => many.push(value),

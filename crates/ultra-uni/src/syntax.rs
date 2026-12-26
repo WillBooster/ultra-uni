@@ -161,10 +161,13 @@ impl<'t> Node<'t> {
                 .borrow()
                 .get(&(question, node.index))
                 .copied();
-            if let Some(answer) = known.or_else(|| own_answer(node)) {
+            if let Some(answer) = known {
                 break answer;
             }
             path.push(node.index);
+            if let Some(answer) = own_answer(node) {
+                break answer;
+            }
             current = next(node);
         };
         let answers = path.into_iter().map(|index| ((question, index), answer));
