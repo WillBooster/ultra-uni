@@ -185,11 +185,12 @@ impl<'t> Search<'_, 't> {
         self.breaks_between_items()
             .or_else(|| self.find(0..self.tree.len()))
             .or_else(|| {
-                let least = LONG_LIST.min(self.excess);
-                let range = self.range.clone();
+                if self.least <= LONG_LIST {
+                    return None;
+                }
                 let search = Search {
-                    range,
-                    least,
+                    range: self.range.clone(),
+                    least: LONG_LIST,
                     ..*self
                 };
                 search.find(0..self.tree.len())
