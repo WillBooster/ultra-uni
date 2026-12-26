@@ -1,10 +1,19 @@
-use apollo_parser::{Parser, SyntaxKind, cst::CstNode};
+use apollo_parser::{Lexer, Parser, SyntaxKind, cst::CstNode};
 
 use super::{SyntaxTree, TreeBuilder};
 
 pub fn parse(source: &str) -> SyntaxTree<'_> {
-    let parsed = Parser::new(source).parse();
     let mut builder = TreeBuilder::new(source);
+    if crate::worker::enabled() {
+        // Apollo builds its whole CST before the syntax builder can check
+        // memory. A run of invalid tokens can cost over 250 bytes per token.
+        let tokens = Lexer::new(source).count();
+        if !crate::worker::has_room(tokens.saturating_mul(320).saturating_add(source.len())) {
+            builder.cancelled = true;
+            return builder.finish();
+        }
+    }
+    let parsed = Parser::new(source).parse();
     for error in parsed.errors() {
         let start = error.index();
         builder.error(

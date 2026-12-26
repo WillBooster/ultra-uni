@@ -50,6 +50,15 @@ test('the Worker budgets the diagnostics that the caller will receive', { timeou
   });
 });
 
+test('the Worker checks GraphQL token density before allocating the full tree', async () => {
+  const fields = `{${'field\n'.repeat(2_000_000)}}`;
+  expect(await call('measure', 'graphql', fields)).toEqual(overBudget);
+  expect(await call('measure', 'graphql', `{field} #${'x'.repeat(fields.length)}`)).toMatchObject({
+    status: 200,
+    body: { result: { lines: { code: 1 } } },
+  });
+});
+
 const stressList = initializerList(200_000);
 const zeroComplexity = { cyclomaticComplexity: 0, cognitiveComplexity: 0 };
 

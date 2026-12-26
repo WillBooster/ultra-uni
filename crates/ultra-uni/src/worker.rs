@@ -103,7 +103,7 @@ pub fn response(js_bytes: usize) -> Result<(), JsError> {
     Ok(())
 }
 
-fn enabled() -> bool {
+pub fn enabled() -> bool {
     #[cfg(target_arch = "wasm32")]
     return allocation::enabled();
     #[cfg(not(target_arch = "wasm32"))]
