@@ -246,6 +246,10 @@ test('formats a real program of a beginner', async () => {
 `);
 });
 
+test('keeps the Rack options marker on the config line', async () => {
+  expect(await formatFixture('microkube-config.ru')).toContain('#\\ -s Puma --host 0.0.0.0 -p 1337 -E production\n');
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');

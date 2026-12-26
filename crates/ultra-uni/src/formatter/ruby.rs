@@ -42,10 +42,10 @@ impl LanguageFormatter for Ruby {
 
     fn comment_text<'a>(&self, text: &'a str) -> Cow<'a, str> {
         match text.strip_prefix('#') {
-            // `#!` starts a script, `#--` and `#++` switch RDoc, and `#:` is a signature of RBS or
-            // a directive such as `#:nodoc:`.
+            // Rack 2 reads server options from `#\`. RDoc uses `#--` and `#++`, and RBS uses `#:`.
             Some(rest)
-                if !rest.is_empty() && !rest.starts_with(['#', '!', ':', '-', '+', ' ', '\t']) =>
+                if !rest.is_empty()
+                    && !rest.starts_with(['#', '!', '\\', ':', '-', '+', ' ', '\t']) =>
             {
                 Cow::Owned(format!("# {rest}"))
             }

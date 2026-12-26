@@ -658,5 +658,11 @@
     "repository": "https://github.com/chef/chef",
     "commit": "2a4916b7f01940d1199c35645c1b2172f5bd74b2",
     "path": "lib/chef/chef_fs/data_handler/container_data_handler.rb"
+  },
+  {
+    "file": "microkube-config.ru",
+    "repository": "https://github.com/rubykube/microkube",
+    "commit": "cf6ce90b0c35adaa0643004544f26e0d576adb0c",
+    "path": "config.ru"
   }
 ]
