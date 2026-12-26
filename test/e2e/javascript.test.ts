@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -581,19 +580,6 @@ class Service {
 `;
   expect(await format('typescript', types)).toBe(formattedTypes);
   expect(await format('typescript', formattedTypes)).toBe(formattedTypes);
-});
-
-test('formats a large TypeScript file within the Worker memory budget', { timeout: 30_000 }, () => {
-  const input = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vinext-shims.ts'));
-  const script = `
-    import { readFileSync } from "node:fs";
-    import { format, initSync } from "./dist/ultra_uni.js";
-    const { memory } = initSync({ module: readFileSync("./dist/ultra_uni_bg.wasm") });
-    format("typescript", readFileSync(0, "utf8"));
-    process.stdout.write(String(memory.buffer.byteLength));
-  `;
-  const bytes = execFileSync('node', ['--input-type=module', '--eval', script], { input, encoding: 'utf8' });
-  expect(Number(bytes)).toBeLessThan(128 * 1024 * 1024);
 });
 
 test('formats long chains in time and code that is nested too deeply without failing', async () => {

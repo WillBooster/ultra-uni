@@ -1104,6 +1104,36 @@
     "path": "lib/util.js"
   },
   {
+    "file": "nlog-MruCache.cs",
+    "repository": "https://github.com/NLog/NLog",
+    "commit": "4314494f797bc89f5f0446bed3e67c32236cf9a1",
+    "path": "src/NLog/Internal/MruCache.cs"
+  },
+  {
+    "file": "powertoys-DocumentationGeneration.cs",
+    "repository": "https://github.com/microsoft/PowerToys",
+    "commit": "bc4e1883ba70751c937d0da3dc10166436ded72b",
+    "path": "src/dsc/PowerToys.Settings.DSC.Schema.Generator/DocumentationGeneration.cs"
+  },
+  {
+    "file": "aspnetcore-ValueController.cs",
+    "repository": "https://github.com/dotnet/aspnetcore",
+    "commit": "62f6ef6d113884f6d3362c15f1270e97d99f4667",
+    "path": "src/ProjectTemplates/Web.ItemTemplates/content/ApiController/ValueController.cs"
+  },
+  {
+    "file": "media-sort-search.go",
+    "repository": "https://github.com/jpillora/media-sort",
+    "commit": "0d13a8a0d3418b3726eaa6b0d87c69b7ac3e592c",
+    "path": "search/search.go"
+  },
+  {
+    "file": "kubernetes-generated.pb.go",
+    "repository": "https://github.com/kubernetes/api",
+    "commit": "04391d92e2153a9d05f4c2d158e66be42b732f44",
+    "path": "core/v1/generated.pb.go"
+  },
+  {
     "file": "elk-Notification.vue",
     "repository": "https://github.com/elk-zone/elk",
     "commit": "8b6ffc779891afa4282fd50545e90719a5e575b7",
