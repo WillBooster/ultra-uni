@@ -89,6 +89,8 @@ pub(super) enum Part<'a> {
         content: Doc,
         wrapped: Doc,
         otherwise: Doc,
+        /// The value without its inline gap, for a move to the next line without parentheses.
+        next_line: Option<Doc>,
     },
     MoveBelow {
         head: Doc,
@@ -111,6 +113,8 @@ pub(super) enum Part<'a> {
     IndentIfBreak(GroupId, Doc),
     LineSuffix(Doc),
     LineSuffixBoundary,
+    AfterLine(Doc),
+    Margin,
     FreshLine,
     /// The end of a comment that nothing can follow on its line.
     LineCommentEnd,
@@ -229,6 +233,8 @@ impl<'a> Docs<'a> {
                 Part::SoftLine
                 | Part::HardLine { .. }
                 | Part::FreshLine
+                | Part::AfterLine(_)
+                | Part::Margin
                 | Part::LineSuffixBoundary
                 | Part::LineCommentEnd
                 | Part::BreakParent => 0,
@@ -423,6 +429,20 @@ impl<'a> Docs<'a> {
             content,
             wrapped,
             otherwise,
+            next_line: None,
+        };
+        self.add(part, self.forces_break(content))
+    }
+
+    /// `content` after `gap` if it fits here, and otherwise on the next line one level deeper if it
+    /// fits there.
+    pub fn next_line_if_fits(&self, gap: Doc, content: Doc) -> Doc {
+        let here = self.concat([gap, content]);
+        let part = Part::WrapIfFits {
+            content: here,
+            wrapped: self.indent(self.concat([HARD_LINE, content])),
+            otherwise: here,
+            next_line: Some(content),
         };
         self.add(part, self.forces_break(content))
     }
@@ -496,6 +516,17 @@ impl<'a> Docs<'a> {
     /// line needs. It takes no width.
     pub fn line_suffix(&self, content: Doc) -> Doc {
         self.add(Part::LineSuffix(content), self.forces_break(content))
+    }
+
+    /// Holds `content`, which starts with a line break, back until the current line ends, after its
+    /// line suffixes, as the body of a heredoc needs. It is indented like the current line.
+    pub fn after_line(&self, content: Doc) -> Doc {
+        self.add(Part::AfterLine(content), false)
+    }
+
+    /// Removes the indentation before it.
+    pub fn margin(&self) -> Doc {
+        self.add(Part::Margin, false)
     }
 
     /// Breaks the line here unless it is at its start, and the groups around it.
