@@ -58,8 +58,7 @@ pub fn object(node: Node) -> Option<Node> {
         "conditional_access_expression" => node.field("condition"),
         "postfix_unary_expression" => {
             let operand = node.first_child()?;
-            let is_chain = operand.is_named() && object(operand).is_some();
-            (node.text().ends_with('!') && is_chain).then_some(operand)
+            (operand.is_named() && node.text().ends_with('!')).then_some(operand)
         }
         _ => None,
     }
