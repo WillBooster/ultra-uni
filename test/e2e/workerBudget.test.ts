@@ -136,6 +136,13 @@ test('cancelled JSON does not keep pushing nested array frames', async () => {
   expect(await call('measure', 'json', '[0]')).toMatchObject({ status: 200 });
 });
 
+test('the Worker checks output growth from indentation', { timeout: 30_000 }, async () => {
+  const row = `[${'0,'.repeat(500_000)}0]`;
+  const nested = '['.repeat(64) + row + ']'.repeat(64);
+  expect(await call('format', 'json', nested)).toEqual(overBudget);
+  expect(await call('format', 'json', row)).toMatchObject({ status: 200 });
+});
+
 test('the Worker budgets JSON diagnostics independently of the parsed values', async () => {
   const bytes = `[${'0xff,'.repeat(1_100_000)}0]`;
   expect(await call('measure', 'json', bytes)).toEqual(overBudget);

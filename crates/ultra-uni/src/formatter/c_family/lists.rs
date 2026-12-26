@@ -233,7 +233,11 @@ impl<'a> Parser<'_, 'a> {
         self.failed |= parser.failed;
         self.notes.append(parser.notes);
         let width = LINE_WIDTH.saturating_sub(2 * self.v.depth(tokens.start));
-        Ok(printer::print(&docs, doc, "", &[], width, INDENT).text)
+        let Some(output) = printer::print(&docs, doc, "", &[], width, INDENT) else {
+            self.failed = true;
+            return Err(self.d.empty());
+        };
+        Ok(output.text)
     }
 
     fn lines(&self, printed: Result<String, Doc>) -> Doc {

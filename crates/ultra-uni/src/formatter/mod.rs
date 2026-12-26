@@ -793,7 +793,11 @@ fn print_node<'t>(
         &comments.starts,
         rules.line_width(),
         rules.indent(),
-    );
+    )
+    .ok_or(Rejection::TooLarge)?;
+    if !crate::worker::has_room(printed.text.len().saturating_mul(2)) {
+        return Err(Rejection::TooLarge);
+    }
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
         return Err(Rejection::CommentsChanged);
     }
