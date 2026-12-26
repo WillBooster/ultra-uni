@@ -48,6 +48,12 @@ pub fn format(tree: &SyntaxTree, reparse: Reparse) -> Result<String, Rejection> 
         return Err(Rejection::SyntaxError);
     }
     let mut text = lay_out(tree)?;
+    if text == tree.source {
+        let Some(sorted) = imports::sort(tree) else {
+            return Ok(text);
+        };
+        text = sorted;
+    }
     for _ in 0..STABLE_PASSES {
         let mut next = None;
         reparse(&text, &mut |after| {
