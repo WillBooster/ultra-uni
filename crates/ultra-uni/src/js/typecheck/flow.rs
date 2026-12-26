@@ -13,6 +13,7 @@ impl<'a> Project<'a> {
         for (test, positive) in guards.into_iter().rev() {
             ty = match ast.kind(test) {
                 K::ForIn => self.assigned_element(site, test).unwrap_or(ty),
+                K::Default => self.switch_default(site, test, ty),
                 _ => self.assume(site, ty, test, positive),
             };
         }
@@ -111,6 +112,34 @@ impl<'a> Project<'a> {
             label = previous;
         }
         Type::union(choices)
+    }
+
+    fn switch_default(&self, site: Site, default: Id, ty: Type<'a>) -> Type<'a> {
+        let ast = self.ast(site);
+        let Some(body) = ast.parent(default) else {
+            return ty;
+        };
+        let Some(subject) = ast.parent(body).and_then(|id| ast.field(id, F::Value)) else {
+            return ty;
+        };
+        let subject = ast.peel(subject);
+        if !accesses(ast, subject, site.id) {
+            return ty;
+        }
+        let labels = excluded_labels(ast, body, default);
+        if same_value(ast, subject, site.id) {
+            return filter(ty, false, |part| string_matches(part, &labels));
+        }
+        if ast
+            .field(subject, F::Object)
+            .is_some_and(|object| same_value(ast, object, site.id))
+            && let Some(key) = ast.property_name(subject)
+        {
+            return filter(ty, false, |part| {
+                string_matches(&self.property(part, key)?, &labels)
+            });
+        }
+        ty
     }
 
     pub(super) fn yielded(&self, site: Site, object: Site) -> bool {
@@ -293,7 +322,7 @@ impl<'a> Project<'a> {
             return if equal {
                 Literal("string", value)
             } else {
-                filter(ty, false, |part| string_match(part, value))
+                filter(ty, false, |part| string_matches(part, &[value]))
             };
         }
         let ty = if equal && accesses(ast, subject, site.id) {
@@ -307,14 +336,48 @@ impl<'a> Project<'a> {
             && let Some(key) = ast.property_name(subject)
         {
             return filter(ty, equal, |part| {
-                string_match(&self.property(part, key)?, value)
+                string_matches(&self.property(part, key)?, &[value])
             });
         }
         ty
     }
 }
 
-fn string_match(ty: &Type, value: &str) -> Option<bool> {
+fn excluded_labels<'a>(ast: &Ast<'a>, body: Id, default: Id) -> Vec<&'a str> {
+    let mut labels = Vec::new();
+    let mut fallthrough_start = 0;
+    for item in ast.children(body) {
+        if item == default {
+            labels.truncate(fallthrough_start);
+            continue;
+        }
+        let Some(literal) = ast
+            .field(item, F::Value)
+            .and_then(|id| ast.plain_string(id))
+        else {
+            continue;
+        };
+        labels.push(literal);
+        if labels.len() >= 128 {
+            break;
+        }
+        let Some(mut last) = ast.children(item).last() else {
+            continue;
+        };
+        if ast.kind(last) == K::Block {
+            let Some(tail) = ast.children(last).last() else {
+                continue;
+            };
+            last = tail;
+        }
+        if ast.is(last, &[K::Return, K::Throw, K::Break, K::Continue]) {
+            fallthrough_start = labels.len()
+        }
+    }
+    labels
+}
+
+fn string_matches(ty: &Type, values: &[&str]) -> Option<bool> {
     let choices = match ty {
         Union(items) => items.as_ref(),
         other => std::slice::from_ref(other),
@@ -324,7 +387,7 @@ fn string_match(ty: &Type, value: &str) -> Option<bool> {
         let Literal("string", text) = choice else {
             return None;
         };
-        let equal = *text == value;
+        let equal = values.contains(text);
         if result.is_some_and(|prev| prev != equal) {
             return None;
         }
@@ -391,7 +454,7 @@ fn conditions(ast: &Ast, id: Id, stable: bool) -> Vec<(Id, bool)> {
         if ast.is_function(parent) && !stable || guards.len() >= 32 {
             break;
         }
-        if ast.kind(parent) == K::Case {
+        if ast.is(parent, &[K::Case, K::Default]) {
             guards.push((parent, true));
         } else if ast.is(parent, &[K::Block, K::Program]) {
             if previous_guards(ast, current, id, &mut guards) {

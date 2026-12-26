@@ -260,6 +260,12 @@ test.each([
     code: 'TS18048',
     line: 55,
   },
+  {
+    paths: { 'src/parse/cst-stringify.ts': 'yaml-cst-stringify.ts', 'src/parse/cst.ts': 'yaml-cst.ts' },
+    file: 'src/parse/cst-stringify.ts',
+    code: 'TS2339',
+    line: 37,
+  },
 ])('checks YAML source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [
