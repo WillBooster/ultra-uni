@@ -25,7 +25,7 @@ pub(super) fn format(source: &str) -> Result<String, Rejection> {
 }
 
 fn render(tree: &SyntaxTree) -> Option<String> {
-    let mut writer = Writer::new(tree.source);
+    let mut writer = Writer::new(tree);
     let widths = flow_widths(tree);
     for node in tree.nodes() {
         while writer.blocks.last().is_some_and(|b| b.end <= node.index()) {
@@ -55,18 +55,16 @@ impl Block {
             .children()
             .find(|child| !matches!(child.kind(), "comment" | "anchor" | "tag"));
         let start = first.map_or(node.start(), Node::start);
-        let line = source[..start]
-            .rsplit(['\r', '\n'])
-            .next()
-            .unwrap_or_default();
         Self {
             end: node.subtree_end(),
-            column: line.len(),
+            column: column(source, start),
         }
     }
 }
 
 struct Writer<'t> {
+    tree: &'t SyntaxTree<'t>,
+    next_entry: usize,
     source: &'t str,
     out: String,
     through: usize,
@@ -79,13 +77,16 @@ struct Writer<'t> {
 }
 
 impl<'t> Writer<'t> {
-    fn new(source: &'t str) -> Self {
+    fn new(tree: &'t SyntaxTree<'t>) -> Self {
+        let source = tree.source;
         let prefix = if source.starts_with('\u{feff}') {
             "\u{feff}"
         } else {
             ""
         };
         Self {
+            tree,
+            next_entry: 0,
             source,
             out: prefix.to_owned(),
             through: prefix.len(),
@@ -179,37 +180,50 @@ impl<'t> Writer<'t> {
         breaks > 0 && !(self.last == "-" && breaks == 1)
     }
 
-    fn line_indent(&self, node: Node, indent: usize) -> usize {
+    fn line_indent(&mut self, node: Node, indent: usize) -> usize {
         if !self.flow.is_empty() {
             return indent;
         }
         if !node.is_extra() {
             if matches!(self.previous_code, ":" | "anchor" | "tag")
                 && let Some(block) = self.blocks.last()
-                && self.source[..node.start()]
-                    .rsplit(['\r', '\n'])
-                    .next()
-                    .unwrap_or_default()
-                    .len()
-                    > block.column
+                && column(self.source, node.start()) > block.column
             {
                 return indent + STEP;
             }
             return indent;
         }
-        let column = self.source[..node.start()]
-            .rsplit(['\r', '\n'])
-            .next()
-            .unwrap_or_default()
-            .len();
+        let original = column(self.source, node.start());
+        if let Some(entry) = self.following_entry(node)
+            && column(self.source, entry.start()) == original
+        {
+            let depth = std::iter::successors(entry.parent(), |n| n.parent())
+                .filter(|n| matches!(n.kind(), "block_mapping" | "block_sequence"))
+                .count();
+            return depth.saturating_sub(1) * STEP;
+        }
         self.blocks
             .iter()
             .enumerate()
             .rev()
-            .find(|(_, block)| block.column <= column)
-            .map_or(column, |(depth, block)| {
-                depth * STEP + column - block.column
+            .find(|(_, block)| block.column <= original)
+            .map_or(original, |(depth, block)| {
+                depth * STEP + original - block.column
             })
+    }
+
+    fn following_entry(&mut self, comment: Node) -> Option<Node<'t>> {
+        // A sequence can stay open through comments that introduce the
+        // following key. Share the lookahead across the whole comment group.
+        self.next_entry = self.next_entry.max(comment.index() + 1);
+        while self.next_entry < self.tree.len() {
+            let next = self.tree.node(self.next_entry);
+            if !next.is_extra() && next.first_child().is_none() {
+                return Some(next);
+            }
+            self.next_entry += 1;
+        }
+        None
     }
 
     fn line_break(&mut self, breaks: usize, indent: usize) {
@@ -238,6 +252,14 @@ impl<'t> Writer<'t> {
             self.out.push_str(content);
         }
     }
+}
+
+fn column(source: &str, start: usize) -> usize {
+    source[..start]
+        .rsplit(['\r', '\n'])
+        .next()
+        .unwrap_or_default()
+        .len()
 }
 
 fn needs_space(previous: &str, kind: &str) -> bool {

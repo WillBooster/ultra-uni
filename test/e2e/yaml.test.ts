@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call, format } from '../helpers/worker';
@@ -23,6 +26,13 @@ services:
 `;
   expect(await format('yaml', source)).toBe(expected);
   expect(await format('yaml', expected)).toBe(expected);
+});
+
+test('aligns YAML headings with the keys that follow a sequence', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'helm-charts-modbus-values.yaml');
+  const formatted = await format('yaml', readFileSync(file, 'utf8'));
+  expect(formatted).toContain('\n## The prometheus operator serviceMonitor for modbus\nserviceMonitor:');
+  expect(formatted).toContain('\n  ## configurations common for all above endpoints:\n  endpointsCommonConfig:');
 });
 
 test('keeps whitespace and hash signs inside YAML block scalars', async () => {

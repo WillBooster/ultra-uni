@@ -1276,5 +1276,11 @@
     "repository": "https://github.com/doctrine/orm",
     "commit": "2153ccb10d3891fb2d8c25fab5c625b7621717bb",
     "path": "src/UnitOfWork.php"
+  },
+  {
+    "file": "helm-charts-modbus-values.yaml",
+    "repository": "https://github.com/prometheus-community/helm-charts",
+    "commit": "fbc1d736086848c15c4527424aa35f2542389485",
+    "path": "charts/prometheus-modbus-exporter/values.yaml"
   }
 ]
