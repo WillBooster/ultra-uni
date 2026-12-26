@@ -336,19 +336,23 @@ impl<'a> Project<'a> {
             if class_value && let Some(member) = self.merged_value(owner, key) {
                 return Some(self.infer(member));
             }
-            if let Some(value) = self.own_member(owner, key, class_value) {
+            let static_members = class_value
+                && self
+                    .ast(owner)
+                    .is(owner.id, &[K::Class, K::ClassDecl, K::AbstractClassDecl]);
+            if let Some(value) = self.own_member(owner, key, static_members) {
                 return Some(value);
             }
             if let Some(extra) = self.augmentations.get(&owner) {
                 pending.extend(extra);
             }
             partial |= self.files[owner.file].path.is_empty();
-            partial |= self.add_bases(owner, &mut pending);
+            partial |= self.add_bases(owner, &mut pending, class_value);
         }
         partial.then_some(Type::Opaque)
     }
 
-    fn add_bases(&self, site: Site, pending: &mut Vec<Site>) -> bool {
+    fn add_bases(&self, site: Site, pending: &mut Vec<Site>, class_value: bool) -> bool {
         let ast = self.ast(site);
         if !ast.is(
             site.id,
@@ -358,11 +362,19 @@ impl<'a> Project<'a> {
         }
         let mut partial = false;
         for clause in ast.children(site.id) {
-            let mut add = |id| match self.infer(site.at(id)) {
-                Type::Applied(base, _) | Type::Shape(base) | Type::Class(base) => {
-                    pending.push(base)
+            let mut add = |id| {
+                let ty = self.infer(site.at(id));
+                let base = if ast.kind(clause) == K::ClassHeritage && !class_value {
+                    self.instance(ty, None)
+                } else {
+                    Some(ty)
+                };
+                match base {
+                    Some(Type::Applied(base, _) | Type::Shape(base) | Type::Class(base)) => {
+                        pending.push(base)
+                    }
+                    _ => partial = true,
                 }
-                _ => partial = true,
             };
             match ast.kind(clause) {
                 K::ExtendsType => ast.children(clause).for_each(add),
