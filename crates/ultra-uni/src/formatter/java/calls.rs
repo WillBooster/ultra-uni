@@ -80,7 +80,7 @@ fn is_call(node: Node) -> bool {
     node.kind() == "method_invocation"
 }
 
-pub fn assigned_head<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<ValueLayout> {
+pub fn assigned_head<'a>(f: &Formatter<'a>, prefix: Doc, node: Node<'a>) -> Option<ValueLayout> {
     if node.kind() == "lambda_expression" {
         let parameters = f.node(child(node, "parameters")?);
         let arrow = if child(node, "body")?.kind() == "block" {
@@ -88,14 +88,18 @@ pub fn assigned_head<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<ValueLayou
         } else {
             " ->"
         };
-        return Some(ValueLayout::Head(f.concat([parameters, f.text(arrow)])));
+        return Some(ValueLayout::Head(f.concat([
+            prefix,
+            parameters,
+            f.text(arrow),
+        ])));
     }
     if !is_call(node) {
         return None;
     }
     let first = std::iter::successors(object(node), |link| object(*link)).last()?;
     (is_call(first) || first.kind() == "object_creation_expression")
-        .then(|| ValueLayout::PreferBelow(Some(f.node(first))))
+        .then(|| ValueLayout::PreferBelow(Some(f.concat([prefix, f.node(first)]))))
 }
 
 /// What `node` is a member, an element, or a call of.

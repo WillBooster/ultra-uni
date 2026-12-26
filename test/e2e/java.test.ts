@@ -169,6 +169,11 @@ test('moves a lambda parameter list together when it fits below the assignment',
   expect(result).toContain('STANDBY_CANDIDATE_ORDER =\n        (candidate1, candidate2) -> {');
 });
 
+test('counts a cast with the parameters when moving a lambda below the assignment', async () => {
+  const result = await formatFixture('kafka-Printed.java');
+  expect(result).toContain('mapper =\n        (KeyValueMapper<K, V, String>) (key, value) -> String.format(');
+});
+
 test('keeps the first call of a wrapped chain together below the assignment', async () => {
   const result = await formatFixture('guava-FilteredCollectionsTestUtil.java');
   expect(result).toContain(

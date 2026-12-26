@@ -1,6 +1,9 @@
 //! Operators, assignments, and arrays.
 
-use super::{calls, child, has_comments, optional, pieces, starts_with_comment_line, texts};
+use super::{
+    calls, child, has_comments, join_pieces, optional, parts, pieces, starts_with_comment_line,
+    texts,
+};
 use crate::{
     formatter::{
         Doc, Formatter, LINE_WIDTH,
@@ -37,6 +40,10 @@ pub fn unary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let (Some(operator), Some(operand)) = (node.field("operator"), child(node, "operand")) else {
         return pieces(f, node);
     };
+    f.concat([unary_prefix(f, operator, operand), f.node(operand)])
+}
+
+fn unary_prefix<'a>(f: &Formatter<'a>, operator: Node<'a>, operand: Node<'a>) -> Doc {
     // `- -a` is not `--a`.
     let is_doubled = operand.text().starts_with(operator.text());
     let space = if is_doubled && operator.kind() != "!" && operator.kind() != "~" {
@@ -44,7 +51,7 @@ pub fn unary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     } else {
         f.empty()
     };
-    f.concat([f.text(operator.text()), space, f.node(operand)])
+    f.concat([f.text(operator.text()), space])
 }
 
 pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -202,17 +209,12 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
     if starts_with_comment_line(f, value) {
         return ValueLayout::Separate;
     }
-    if let Some(layout) = calls::assigned_head(f, value) {
+    let (prefix, core) = value_parts(f, value);
+    if let Some(layout) = calls::assigned_head(f, prefix, core) {
         return layout;
     }
-    let mut core = value;
-    while matches!(core.kind(), "cast_expression" | "unary_expression")
-        && let Some(inner) = child(core, "value").or_else(|| child(core, "operand"))
-    {
-        core = inner;
-    }
     match core.kind() {
-        "lambda_expression" | "assignment_expression" => ValueLayout::Fluid,
+        "assignment_expression" => ValueLayout::Fluid,
         _ if calls::ends_with_braces(core) || texts::starts_with_text_block(core) => {
             ValueLayout::Fluid
         }
@@ -231,6 +233,27 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
         }
         "parenthesized_expression" | "array_creation_expression" => ValueLayout::Fluid,
         _ => ValueLayout::Below,
+    }
+}
+
+fn value_parts<'a>(f: &Formatter<'a>, mut value: Node<'a>) -> (Doc, Node<'a>) {
+    let mut prefix = f.empty();
+    loop {
+        match value.kind() {
+            "cast_expression" if let Some(inner) = child(value, "value") => {
+                let cast = parts(value).take_while(|part| part.index() != inner.index());
+                prefix = f.concat([prefix, join_pieces(f, cast), f.space()]);
+                value = inner;
+            }
+            "unary_expression"
+                if let (Some(operator), Some(inner)) =
+                    (value.field("operator"), child(value, "operand")) =>
+            {
+                prefix = f.concat([prefix, unary_prefix(f, operator, inner)]);
+                value = inner;
+            }
+            _ => return (prefix, value),
+        }
     }
 }
 
