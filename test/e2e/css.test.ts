@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call } from '../helpers/worker';
@@ -195,3 +198,14 @@ test.each([
 ])('survives a statement that ends in the middle of a token: $source', async ({ language, source }) => {
   expect(await call('format', language, source)).toMatchObject({ status: 400 });
 });
+
+test('keeps the class names of @apply, which whitespace separates', async () => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'shadcn-ui-style-mira.css');
+  const source = readFileSync(file, 'utf8');
+  const formatted = (await format('css', source)) as string;
+  expect(classNames(formatted)).toEqual(classNames(source));
+});
+
+function classNames(code: string): string[][] {
+  return [...code.matchAll(/@apply ([^;}]*)/g)].map(([, names]) => (names as string).trim().split(/\s+/));
+}

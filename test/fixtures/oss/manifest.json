@@ -184,5 +184,11 @@
     "repository": "https://github.com/benc-uk/doom-lite",
     "commit": "c83d248ff4d82fd8144674945c8435c9445612bd",
     "path": "levels/demo.json5"
+  },
+  {
+    "file": "shadcn-ui-style-mira.css",
+    "repository": "https://github.com/shadcn-ui/ui",
+    "commit": "7d685c2bd1f478c9227ccf762c5724d98d15bbcd",
+    "path": "apps/v4/registry/styles/style-mira.css"
   }
 ]

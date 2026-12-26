@@ -85,6 +85,8 @@ enum Prelude {
     /// The name of a mixin or a function, whose arguments can follow after whitespace.
     Call,
     Selectors,
+    /// Names between whitespace.
+    Utilities,
 }
 
 impl<'s> Parser<'s> {
@@ -480,6 +482,7 @@ impl<'s> Parser<'s> {
         self.gap();
         let syntax = match name {
             "extend" | "nest" => Prelude::Selectors,
+            "apply" => Prelude::Utilities,
             "at-root" if self.scan.byte(start) != Some(b'(') => Prelude::Selectors,
             "media" | "supports" | "container" | "custom-media" | "layer" | "import"
             | "at-root" => Prelude::Values(Mode::Query),
@@ -507,6 +510,7 @@ impl<'s> Parser<'s> {
                 }
             }
             Prelude::Selectors => self.selectors(end, None),
+            Prelude::Utilities => self.utilities(end),
         }
         self.skip_to(end);
         self.builder.close(self.at);

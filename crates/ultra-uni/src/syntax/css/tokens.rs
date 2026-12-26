@@ -1,12 +1,38 @@
-//! Parses the tokens of values: strings, numbers, and words.
+//! Parses the tokens of values, and the names after `@apply`.
 
 use std::ops::Range;
 
-use super::scan::is_name;
+use super::scan::{is_name, is_space};
 use super::values::{Left, Mode};
 use super::{Dialect, Parser};
 
 impl Parser<'_> {
+    /// The class names after `@apply`. Tailwind splits them only at whitespace, so a space in a name
+    /// such as `p-2!` or `transition-[color,opacity]` would break it.
+    pub fn utilities(&mut self, end: usize) {
+        self.builder.open("item", self.at);
+        while self.at < end {
+            let start = self.at;
+            let mut at = start;
+            while at < end
+                && !self.scan.byte(at).is_some_and(is_space)
+                && !self.scan.starts_with(at, "/*")
+            {
+                let is_nested = matches!(self.scan.byte(at), Some(b'"' | b'\''))
+                    || self.scan.is_interpolation(at);
+                at = if is_nested {
+                    self.scan.nested_end(at).unwrap_or_else(|end| end)
+                } else {
+                    self.scan.next(at)
+                };
+            }
+            self.leaf("name", start..at.min(end));
+            let (next, has_space) = self.scan.gap_end(self.at);
+            self.gap_in_item(has_space && next < end);
+        }
+        self.builder.close(self.at);
+    }
+
     pub fn string(&mut self, limit: usize, is_glued: bool, mode: Mode) {
         let start = self.at;
         match self.scan.nested_end(start) {
