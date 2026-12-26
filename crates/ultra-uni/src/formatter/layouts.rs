@@ -304,7 +304,7 @@ pub fn assign(f: &Formatter, left: Doc, value: Doc, layout: ValueLayout) -> Doc 
     }
 }
 
-fn continue_line(f: &Formatter, prefix: Doc, separator: Doc, rest: Doc) -> Doc {
+pub fn continue_line(f: &Formatter, prefix: Doc, separator: Doc, rest: Doc) -> Doc {
     let id = f.group_id();
     let line = f.group_with_id(id, f.indent(separator));
     f.concat([prefix, line, f.indent_if_group_breaks(id, rest)])

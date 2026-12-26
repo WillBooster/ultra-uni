@@ -664,5 +664,17 @@
     "repository": "https://github.com/jenkinsci/jenkins",
     "commit": "3c5028769c2469b47475ba71dd0f9b9ccbd64c41",
     "path": "test/src/test/java/jenkins/widgets/HistoryPageFilterCaseSensitiveSearchTest.java"
+  },
+  {
+    "file": "vertx-DefaultConnectionPool.java",
+    "repository": "https://github.com/eclipse-vertx/vert.x",
+    "commit": "78be7bcc6f9de327b7507fa7cb4b68702af957ab",
+    "path": "vertx-core/src/main/java/io/vertx/core/internal/pool/DefaultConnectionPool.java"
+  },
+  {
+    "file": "spring-ai-SseWebClientWebFluxServerIT.java",
+    "repository": "https://github.com/spring-projects/spring-ai",
+    "commit": "5108ce58ca0295e3c0d6bf77ec6f5e5b26a850fc",
+    "path": "auto-configurations/mcp/spring-ai-autoconfigure-mcp-server-webflux/src/test/java/org/springframework/ai/mcp/server/webflux/autoconfigure/SseWebClientWebFluxServerIT.java"
   }
 ]

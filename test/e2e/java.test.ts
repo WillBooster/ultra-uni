@@ -154,6 +154,18 @@ test('keeps a trailing nullability qualifier with its field after another annota
   expect(result).toContain('@SuppressWarnings("rawtypes")\n    @Nullable private Class<? extends Set> targetSetClass;');
 });
 
+test('moves a lambda below the assignment when its parameters do not fit', async () => {
+  const result = await formatFixture('spring-ai-SseWebClientWebFluxServerIT.java');
+  expect(result).toContain('samplingHandler =\n                    llmRequest -> {');
+});
+
+test('keeps a lambda assignment within the width after a long generic type', async () => {
+  const result = await formatFixture('vertx-DefaultConnectionPool.java');
+  expect(result).toContain(
+    'List<PoolConnection>, PoolConnection>\n        SAME_EVENT_LOOP_SELECTOR = (waiter, list) -> {'
+  );
+});
+
 test('keeps a short return type beside a name that would move farther right on a new line', async () => {
   const result = await formatFixture('jenkins-HistoryPageFilterCaseSensitiveSearchTest.java');
   expect(result).toContain(

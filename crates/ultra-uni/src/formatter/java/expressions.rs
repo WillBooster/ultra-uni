@@ -208,14 +208,15 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
     {
         core = inner;
     }
-    if calls::ends_with_braces(core) && core.kind() != "object_creation_expression" {
-        return ValueLayout::Inline;
-    }
     match core.kind() {
+        "lambda_expression" => ValueLayout::Fluid,
+        kind if kind != "object_creation_expression" && calls::ends_with_braces(core) => {
+            ValueLayout::Inline
+        }
         _ if texts::starts_with_text_block(core) => ValueLayout::Inline,
         // A text that is as long as a line does not fit on the next one either.
         "string_literal" if core.text().len() > LINE_WIDTH - 4 => ValueLayout::Inline,
-        "assignment_expression" | "lambda_expression" => ValueLayout::Inline,
+        "assignment_expression" => ValueLayout::Inline,
         "ternary_expression" => {
             let is_simple = child(core, "condition")
                 .is_some_and(|it| it.kind() != "binary_expression")
