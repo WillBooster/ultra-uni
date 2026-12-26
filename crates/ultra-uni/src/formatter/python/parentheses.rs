@@ -50,7 +50,8 @@ pub fn place_first_comment<'a>(node: Node<'a>, child: Node<'a>) -> Option<Placem
             | "conditional_expression"
                 if !is_first() =>
             {
-                return previous_operand(parent, node).map(Placement::Trailing);
+                let previous = previous_operand(parent, node);
+                return Some(previous.map_or(Placement::Leading(enclosing), Placement::Trailing));
             }
             _ => {
                 expressions::rank(parent).is_some()
@@ -92,16 +93,16 @@ pub fn place_last_comment<'a>(node: Node<'a>, child: Node<'a>) -> Option<Placeme
     Some(Placement::Trailing(node))
 }
 
-/// The operand of `parent` before `node`, found from its end because a comparison can be long.
+/// The operand of `parent` before `node` if it is near, found from its end because a comparison can
+/// have many operands.
 fn previous_operand<'a>(parent: Node<'a>, node: Node<'a>) -> Option<Node<'a>> {
     let is_child = |node: &Node| node.parent().map(Node::index) == Some(parent.index());
     let previous = |node: &Node<'a>| {
         let last = node.at_index(node.index() - 1);
-        std::iter::successors(Some(last), |node| node.parent())
-            .take_while(|node| node.index() != parent.index())
-            .find(is_child)
+        std::iter::once(last).chain(ancestors(last)).find(is_child)
     };
     std::iter::successors(previous(&node), previous)
+        .take(MAX_ANCESTORS)
         .find(|node| node.is_named() && !node.is_extra())
 }
 
