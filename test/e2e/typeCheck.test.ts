@@ -279,6 +279,8 @@ test.each([
   { file: 'hono-mount.ts', code: 'TS2322', line: 85 },
   { file: 'hono-etag-digest.ts', code: 'TS18048', line: 77 },
   { file: 'hono-jsx-base.ts', code: 'TS2339', line: 442 },
+  { file: 'hono-jsx-base.ts', code: 'TS2339', line: 420 },
+  { file: 'hono-jsx-base.ts', code: 'TS2339', line: 422 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

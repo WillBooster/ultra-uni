@@ -46,7 +46,13 @@ impl<'a> Project<'a> {
                     terms.extend([Join(ty), Check(right, truth)]);
                     ty = original;
                 }
-                Some(Join(left)) => ty = Type::union([left, ty]),
+                Some(Join(left)) => {
+                    ty = if unrestricted(&left) || unrestricted(&ty) {
+                        Opaque
+                    } else {
+                        Type::union([left, ty])
+                    };
+                }
                 Some(Check(condition, truth)) => {
                     let test = ast.peel(condition);
                     if ast.kind(test) == K::Ident
@@ -392,6 +398,14 @@ impl<'a> Project<'a> {
             });
         }
         ty
+    }
+}
+
+fn unrestricted(ty: &Type) -> bool {
+    match ty {
+        Union(parts) => parts.iter().all(|part| matches!(part, Opaque)),
+        Opaque => true,
+        _ => false,
     }
 }
 
