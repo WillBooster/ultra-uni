@@ -464,8 +464,9 @@ impl<'a> Project<'a> {
             .children(body)
             .filter(|&id| class_value == ast.token(id, "static").is_some())
         {
-            if ast.kind(member) == K::CallSig && matches!(key, "call" | "bind" | "apply") {
-                return Some(Type::Opaque);
+            if ast.is(member, &[K::CallSig, K::ConstructSig]) {
+                // Function.prototype is any in the standard library. An explicit member can be more precise.
+                incomplete |= matches!(key, "call" | "bind" | "apply" | "prototype");
             }
             if ast.is(member, &[K::IndexSig, K::Spread]) {
                 incomplete = true;

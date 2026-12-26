@@ -333,6 +333,15 @@ test.each([
     code: 'TS2339',
     line: 295,
   },
+  {
+    paths: {
+      'packages/rxjs/src/buffer-time.ts': 'rxjs-buffer-time.ts',
+      'node_modules/@rxjs/observable-polyfill/index.ts': 'rxjs-observable-polyfill.ts',
+    },
+    file: 'packages/rxjs/src/buffer-time.ts',
+    code: 'TS2339',
+    line: 17,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [

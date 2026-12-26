@@ -1246,5 +1246,17 @@
     "repository": "https://github.com/cloudflare/vinext",
     "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
     "path": "packages/vinext/src/shims/internal/hybrid-client-route-owner-direct.ts"
+  },
+  {
+    "file": "rxjs-buffer-time.ts",
+    "repository": "https://github.com/ReactiveX/rxjs",
+    "commit": "aa809af2ec0a51475253c9be17aeb42e1206215e",
+    "path": "packages/rxjs/src/buffer-time.ts"
+  },
+  {
+    "file": "rxjs-observable-polyfill.ts",
+    "repository": "https://github.com/ReactiveX/rxjs",
+    "commit": "aa809af2ec0a51475253c9be17aeb42e1206215e",
+    "path": "packages/observable-polyfill/src/index.ts"
   }
 ]
