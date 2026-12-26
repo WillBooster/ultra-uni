@@ -1288,5 +1288,11 @@
     "repository": "https://github.com/ruby/rbs",
     "commit": "d95a129516dcd32c29b409dd692b39cb123e21f7",
     "path": "lib/rbs/prototype/rb.rb"
+  },
+  {
+    "file": "rails-enumerable.rb",
+    "repository": "https://github.com/rails/rails",
+    "commit": "3235827585d87661942c91bc81f64f56d710f0b2",
+    "path": "activesupport/lib/active_support/core_ext/enumerable.rb"
   }
 ]

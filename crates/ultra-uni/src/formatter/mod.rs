@@ -1238,6 +1238,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keeps_then_after_an_endless_range_in_an_expanded_when_clause() {
+        let source = include_str!("../../../../test/fixtures/oss/rails-enumerable.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains("when 2.. then\n      raise"));
+    }
+
+    #[test]
     fn keeps_rdoc_comments_with_their_class_or_method_after_a_superclass_call() {
         for (source, expected) in [
             (

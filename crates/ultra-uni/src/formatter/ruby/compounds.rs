@@ -298,11 +298,7 @@ pub fn condition_first<'a>(
 /// like the rows of a table.
 fn clause<'a>(f: &Formatter<'a>, node: Node<'a>, is_row: bool) -> Option<Doc> {
     let mut header = match node.kind() {
-        "when" => {
-            let is_value = |child: &Node| child.field_name() == Some("pattern") && child.is_named();
-            let patterns: Vec<Node> = node.children().filter(is_value).collect();
-            vec![f.text("when "), lists::aligned(f, &patterns)]
-        }
+        "when" => when_header(f, node, is_row)?,
         "in_clause" => vec![f.text("in "), f.node(node.field("pattern")?)],
         _ => vec![f.text("else")],
     };
@@ -325,6 +321,17 @@ fn clause<'a>(f: &Formatter<'a>, node: Node<'a>, is_row: bool) -> Option<Doc> {
         return Some(f.concat(header));
     }
     Some(section(f, node, f.concat(header), Some(body)))
+}
+
+fn when_header<'a>(f: &Formatter<'a>, node: Node<'a>, is_row: bool) -> Option<Vec<Doc>> {
+    let is_value = |child: &Node| child.field_name() == Some("pattern") && child.is_named();
+    let patterns: Vec<Node> = node.children().filter(is_value).collect();
+    let mut header = vec![f.text("when "), lists::aligned(f, &patterns)];
+    let last = patterns.last()?.code_children().next()?;
+    if !is_row && last.kind() == "range" && last.field("end").is_none() {
+        header.push(f.text(" then"));
+    }
+    Some(header)
 }
 
 /// The longest row of a table of clauses.
