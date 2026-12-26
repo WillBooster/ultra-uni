@@ -168,17 +168,6 @@ fn is_line_comment(comment: Node) -> bool {
     !comment.text().starts_with("/*")
 }
 
-/// Whether a token, such as `export`, is right before the comments that `context` is one of.
-fn follows_token(context: &CommentContext) -> bool {
-    context
-        .enclosing
-        .children()
-        .take_while(|child| child.start() < context.comment.start())
-        .filter(|child| !child.is_extra())
-        .last()
-        .is_some_and(|child| !child.is_named())
-}
-
 /// Whether `body` is a block that `owner` runs, such as the body of a function or a loop.
 fn is_controlled_body(owner: Node, body: Node) -> bool {
     match body.kind() {
@@ -214,7 +203,7 @@ fn place_after_decorator<'a>(
     decorator: Node<'a>,
     following: Node<'a>,
 ) -> Option<Placement<'a>> {
-    if follows_token(context) {
+    if context.follows_token {
         // `classes::class` prints the comments of the name before `export`.
         return (is_field(following, "name") && !context.ends_line)
             .then_some(Placement::Leading(following));
