@@ -28,11 +28,12 @@ impl Directives<'_> {
         let missing = self
             .arm_indices()
             .any(|i| !searched[i] && !coverage.selections.iter().any(|s| s.active(i)));
+        let mut checked = 0;
         if missing {
             let together = self.grouped_definitions(&searched);
             self.remove_redundant(&mut coverage.selections, &searched);
-            if let Some(checked) = self.check_views(&coverage.selections, &together)? {
-                diagnostics.extend(checked);
+            checked = self.check_views(&coverage.selections, &together, &mut diagnostics)?;
+            if checked == coverage.selections.len() {
                 return Ok(lint::sorted(diagnostics));
             }
             // A definition inside a statement needs the individual views. Search
@@ -44,7 +45,9 @@ impl Directives<'_> {
         }
         let selections = coverage.selections;
         drop(coverage.space);
-        diagnostics.extend(self.check_views(&selections, &[])?.unwrap());
+        // Coverage extension only appends. Earlier views already established
+        // that every added definition in their own parse stands alone.
+        self.check_views(&selections[checked..], &[], &mut diagnostics)?;
         Ok(lint::sorted(diagnostics))
     }
 
@@ -102,10 +105,10 @@ impl Directives<'_> {
         &self,
         selections: &[Selection],
         together: &[(usize, Range<usize>)],
-    ) -> Result<Option<Vec<Diagnostic>>, String> {
+        diagnostics: &mut Vec<Diagnostic>,
+    ) -> Result<usize, String> {
         let source = self.source.code;
-        let mut diagnostics = Vec::new();
-        for selection in selections {
+        for (index, selection) in selections.iter().enumerate() {
             let mut union;
             let selection = if together.is_empty() {
                 selection
@@ -123,7 +126,7 @@ impl Directives<'_> {
                     .as_ref()
                     .is_some_and(|t| standalone(t.root_node(), together))
             {
-                return Ok(None);
+                return Ok(index);
             }
             let hidden = self.hidden(selection);
             diagnostics.extend(lint::lint(
@@ -134,7 +137,7 @@ impl Directives<'_> {
                 tree.as_ref(),
             ));
         }
-        Ok(Some(diagnostics))
+        Ok(selections.len())
     }
 
     fn remove_redundant(&self, selections: &mut Vec<Selection>, searched: &[bool]) {
