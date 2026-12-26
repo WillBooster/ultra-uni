@@ -168,6 +168,7 @@ names! {
         ExportClause "export_clause",
         InferType "infer_type",
         TypeQuery "type_query",
+        TypePredicate "type_predicate",
         AccessModifier "accessibility_modifier",
         OverrideModifier "override_modifier",
         HashBang "hash_bang_line",

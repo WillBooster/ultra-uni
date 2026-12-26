@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::super::Ctx;
 use super::super::ast::{Ast, F, Id, K};
@@ -89,13 +89,13 @@ pub fn unused_private_members(ctx: &mut Ctx) {
     // A class in a declaration file has no code that could read its members.
     let mut last_code = None;
     let mut type_query_end = 0;
-    let mut unused: Vec<Id> = Vec::new();
+    let mut unused = Vec::new();
     for id in 0..=ast.nodes.len() {
         while let Some(class) = open.pop_if(|class| ast.last(class.body) < id) {
             for (name, member) in class.members {
                 declaring.get_mut(name).and_then(Vec::pop);
                 if !member.used && last_code > Some(class.body) {
-                    unused.push(member.name);
+                    unused.push((class.body, member.name));
                 }
             }
         }
@@ -121,14 +121,83 @@ pub fn unused_private_members(ctx: &mut Ctx) {
             member.used |= member.is_accessor || !is_only_written(ast, access);
         }
     }
-    for name in unused {
+    report_unused(ctx, unused);
+}
+
+fn report_unused(ctx: &mut Ctx, unused: Vec<(Id, Id)>) {
+    let ast = ctx.ast;
+    let reads = if unused
+        .iter()
+        .any(|&(_, name)| ast.kind(name) != K::PrivateId)
+    {
+        typed_reads(ast)
+    } else {
+        HashSet::new()
+    };
+    for (body, name) in unused {
+        if ast.kind(name) != K::PrivateId
+            && let Some(class) = ast.parent(body).and_then(|id| ast.field(id, F::Name))
+            && reads.contains(&(ast.text(class), ast.text(name)))
+        {
+            continue;
+        }
         let text = ast.text(name);
         ctx.report(
             "no-unused-private-class-members",
             name,
-            format!("Nothing in the class reads `{text}`; remove it"),
+            format!("No runtime read of the private member `{text}` was found"),
         );
     }
+}
+
+/// A companion type guard can read a private tag through an untyped parameter.
+fn typed_reads<'a>(ast: &Ast<'a>) -> HashSet<(&'a str, &'a str)> {
+    let mut reads = HashSet::new();
+    let mut functions = Vec::new();
+    let mut query_end = 0;
+    for id in 0..ast.nodes.len() {
+        while functions.pop_if(|(end, _)| *end < id).is_some() {}
+        if ast.kind(id) == K::TypeQuery {
+            query_end = ast.last(id);
+        } else if ast.is_function(id) {
+            functions.push((ast.last(id), parameter_types(ast, id)));
+        } else if id > query_end
+            && ast.is(id, &[K::Member, K::Subscript])
+            && let Some((_, types)) = functions.last()
+            && let Some(object) = ast.field(id, F::Object)
+            && ast.kind(object) == K::Ident
+            && let Some(&class) = types.get(ast.text(object))
+            && let Some(name) = ast.property_name(id)
+            && !is_only_written(ast, id)
+        {
+            reads.insert((class, name));
+        }
+    }
+    reads
+}
+
+fn parameter_types<'a>(ast: &Ast<'a>, function: Id) -> HashMap<&'a str, &'a str> {
+    let mut types = HashMap::new();
+    if let Some(params) = ast.field(function, F::Parameters) {
+        for param in ast.children(params) {
+            if let Some(name) = ast.field(param, F::Pattern)
+                && let Some(ty) = ast.field(param, F::Type).and_then(|id| ast.first(id))
+                && ast.kind(ty) == K::TypeId
+            {
+                types.insert(ast.text(name), ast.text(ty));
+            }
+        }
+    }
+    for part in ast.children(function) {
+        if let Some(predicate) = ast.first(part)
+            && ast.kind(predicate) == K::TypePredicate
+            && let Some(name) = ast.field(predicate, F::Name)
+            && let Some(ty) = ast.field(predicate, F::Type)
+        {
+            types.insert(ast.text(name), ast.text(ty));
+        }
+    }
+    types
 }
 
 fn private_access<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'a str, Id)> {
@@ -190,7 +259,11 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMembe
         } else if ast.kind(name) == K::PrivateId
             || (ast.kind(name) == K::PropId
                 && is_ts_private(ast, member)
-                && !is_brand(ast, member, name))
+                && !is_brand(ast, member, name)
+                && !ast.children(member).any(|id| ast.kind(id) == K::Decorator)
+                && !ast
+                    .previous(member)
+                    .is_some_and(|id| ast.kind(id) == K::Decorator))
         {
             let entry = members.entry(ast.text(name)).or_insert(PrivateMember {
                 name,
@@ -204,7 +277,7 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMembe
 }
 
 fn is_brand(ast: &Ast, member: Id, name: Id) -> bool {
-    if ast.kind(member) != K::Field || !matches!(ast.text(name), "_brand" | "__brand") {
+    if ast.kind(member) != K::Field || !matches!(ast.text(name), "brand" | "_brand" | "__brand") {
         return false;
     }
     if let Some(value) = ast.field(member, F::Value) {
@@ -212,7 +285,10 @@ fn is_brand(ast: &Ast, member: Id, name: Id) -> bool {
     }
     ast.field(member, F::Type)
         .and_then(|annotation| ast.first(annotation))
-        .is_some_and(|ty| matches!(ast.text(ty), "never" | "undefined" | "void"))
+        .is_some_and(|ty| {
+            matches!(ast.text(ty), "never" | "undefined" | "void")
+                || (ast.kind(ty) == K::FunctionType && ast.token(member, "!").is_some())
+        })
 }
 
 /// Whether the class can read its members, unlike one in a declaration file.
@@ -228,7 +304,9 @@ fn is_only_written(ast: &Ast, member: Id) -> bool {
     match ast.kind(parent) {
         K::Assign => ast.field_of(member) == F::Left,
         K::AugAssign => {
-            ast.field_of(member) == F::Left && super::unused::is_value_unused(ast, parent)
+            ast.field_of(member) == F::Left
+                && !matches!(ast.operator(parent), "??=" | "||=" | "&&=")
+                && super::unused::is_value_unused(ast, parent)
         }
         K::Update => super::unused::is_value_unused(ast, parent),
         _ => false,

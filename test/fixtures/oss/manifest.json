@@ -628,5 +628,29 @@
     "repository": "https://github.com/prisma/orm",
     "commit": "2708915d16ce977bc629ab6d2f923948c70c20dc",
     "path": "packages/2-sql-family/2-authoring/contract-ts/test/enum-type.member-defaults.test.ts"
+  },
+  {
+    "file": "vscode-editorWindowAgentFeedback.contribution.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "src/vs/workbench/contrib/sessions/browser/agentFeedback/editorWindowAgentFeedback.contribution.ts"
+  },
+  {
+    "file": "angular-source_file_utils.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/localize/tools/src/source_file_utils.ts"
+  },
+  {
+    "file": "jchat-image-viewer.component.ts",
+    "repository": "https://github.com/jpush/jchat-web",
+    "commit": "6ec256524f167abb7df559414e809bdbe6074e50",
+    "path": "src/app/components/image-viewer/image-viewer.component.ts"
+  },
+  {
+    "file": "angular-metadata.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/forms/signals/src/api/rules/metadata.ts"
   }
 ]

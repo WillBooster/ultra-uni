@@ -2036,6 +2036,11 @@ test.each([
   ['javascript', 'core-js-replace-all.js', 'no-shadow-restricted-names'],
   ['javascript', 'core-js-to-fixed.js', 'oxc/number-arg-out-of-range at 74:'],
   ['javascript', 'd3-array-sum.js', 'no-cond-assign'],
+  ['typescript', 'angular-source_file_utils.ts', 'no-unused-private-class-members at 445:'],
+  ['typescript', 'vscode-editorWindowAgentFeedback.contribution.ts', 'no-unused-private-class-members at 63:'],
+  ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 109:'],
+  ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 112:'],
+  ['typescript', 'angular-metadata.ts', 'no-unused-private-class-members at 182:'],
   ['typescript', 'angular-resource-api.ts', 'no-unused-private-class-members at 30:'],
   ['typescript', 'angular-validation_errors.ts', 'no-unused-private-class-members at 434:'],
   ['typescript', 'definitely-typed-clipRectangle.d.ts', 'no-unused-private-class-members'],
@@ -2091,6 +2096,7 @@ test.each([
     result: expect.arrayContaining([
       expect.objectContaining({
         rule: 'no-unused-private-class-members',
+        message: expect.stringMatching(/^No runtime read of the private member `.+` was found$/u),
         start: expect.objectContaining({ line }),
       }),
     ]),
