@@ -355,9 +355,9 @@ dependencies = [
 
 [[package]]
 name = "willbooster-tree-sitter"
-version = "58.0.4"
+version = "59.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "452273e6da95e14c9bb5c677fd1b91fa26bc03ff6e20f5ef216d80379876789c"
+checksum = "a2f301d2d21311df8988c764c9422dd7282af5effc2fffda6d841a34fcfec206"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -365,9 +365,9 @@ dependencies = [
 
 [[package]]
 name = "willbooster-tree-sitter-c"
-version = "95.0.0"
+version = "96.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ac8eb15b7ead734f0d200cbcbd3deb59420cc9176f8bea9b816409287916378"
+checksum = "0bc9a296aa33c4f5ec05d67214bc3c55e33e7b52c619942565f9719f3ee1aa1c"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -376,9 +376,9 @@ dependencies = [
 
 [[package]]
 name = "willbooster-tree-sitter-c-sharp"
-version = "57.0.0"
+version = "57.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b91167a765aaa1472213870551c49a5369296134a9cfc0356f803eabc6b59aaf"
+checksum = "7d4955fd36a13a30d3598f897c34748a10bf16f3db25653b120a29dd7b68c57e"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -388,9 +388,9 @@ dependencies = [
 
 [[package]]
 name = "willbooster-tree-sitter-cpp"
-version = "76.0.2"
+version = "76.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "be6d0d080b338a8e3947a263a57cb40fff5788acbe82a08e9953fc34e8218ad5"
+checksum = "2f200e1483a3183aa6c1b4217ac2cfcd39a597ce47f12d0da34174e9f24654f4"
 dependencies = [
  "cc",
  "tree-sitter-language",
