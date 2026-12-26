@@ -100,6 +100,7 @@ mod java;
 mod javascript;
 mod json;
 mod layouts;
+mod markup;
 mod nodes;
 mod php;
 mod printer;
@@ -381,12 +382,20 @@ pub(super) fn format_prepared(
     tree: Option<&Tree>,
     directives: Option<&preprocessor::Directives>,
 ) -> Option<Result<String, Rejection>> {
-    if language == "go" {
-        return Some(format_go(source, tree));
+    match language {
+        "go" => Some(format_go(source, tree)),
+        "html" | "vue" => Some(markup::format(language, source, tree)),
+        "rust" => Some(rust::format(source, tree)),
+        _ => format_with_rules(language, source, tree, directives),
     }
-    if language == "rust" {
-        return Some(rust::format(source, tree));
-    }
+}
+
+fn format_with_rules(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+    directives: Option<&preprocessor::Directives>,
+) -> Option<Result<String, Rejection>> {
     let rules = resolve(language)?;
     if language == "php"
         && let Some(cleaned) = php::keep_line_offsets(source, tree)
