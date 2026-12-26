@@ -1594,5 +1594,11 @@
     "repository": "https://github.com/honojs/hono",
     "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
     "path": "src/middleware/etag/digest.ts"
+  },
+  {
+    "file": "zod-util.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/util.ts"
   }
 ]

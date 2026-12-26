@@ -198,8 +198,16 @@ impl<'a> Project<'a> {
         let Some(callee) = ast.callee(test) else {
             return ty;
         };
-        let args = ast.args(test);
-        let Some(index) = args.iter().position(|&arg| same_value(ast, arg, site.id)) else {
+        let ty = if truth && accesses(ast, callee, site.id) && optional_call(ast, test, callee) {
+            ty.without_null()
+        } else {
+            ty
+        };
+        let Some(index) = ast
+            .args(test)
+            .iter()
+            .position(|&arg| same_value(ast, arg, site.id))
+        else {
             return ty;
         };
         if ast.property_name(callee) == Some("isArray")
@@ -387,6 +395,13 @@ impl<'a> Project<'a> {
         }
         ty
     }
+}
+
+fn optional_call(ast: &Ast, test: Id, callee: Id) -> bool {
+    ast.field(test, F::OptionalChain).is_some()
+        || std::iter::successors(Some(callee), |&id| ast.field(id, F::Object))
+            .take(16)
+            .any(|id| ast.field(id, F::OptionalChain).is_some())
 }
 
 fn definitely_present(ty: &Type) -> bool {
