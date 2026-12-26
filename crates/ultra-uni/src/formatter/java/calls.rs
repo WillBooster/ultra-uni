@@ -54,6 +54,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             head_ends_line: f.forces_break(f.trailing_comments(head)),
             head_can_break: head.first_child().is_some(),
             head_is_long_string: is_long_string(head),
+            head_has_lines: texts::is_text_block(head),
             links: links.collect(),
         },
     )
@@ -148,7 +149,7 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         && values
             .iter()
             .enumerate()
-            .any(|(index, value)| Some(index) != hugged && value.text().contains("\"\"\""));
+            .any(|(index, value)| Some(index) != hugged && texts::holds_text_block(*value));
     let hugged = hugged.filter(|_| !has_text);
     let arguments = values.iter().enumerate().map(|(index, &value)| Argument {
         doc: f.node(value),

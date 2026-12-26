@@ -249,7 +249,7 @@ int[]  m = { 1,0,
 // ultra-uni-ignore
 int  z  = 1;
 void e(@Alias("o") // o
-@Name("p") int p, @Q("${'q'.repeat(50)}") @R final @S String ${'r'.repeat(30)}) {}
+@Name("p") int p, @Q("${'q'.repeat(50)}") @R final @S(1) @T String ${'r'.repeat(75)}) {}
 void f(/* f */) { if (a) b(); // g
 // h
 else c(/* i */ 1, // j
@@ -279,6 +279,7 @@ int[]  n = {
 }; }
 @A(1) @B // o
 String p = "${'p'.repeat(90)}".strip();
+String q = this.${'q'.repeat(86)}.r(1);
 String s = "a" + b // p
 + c;
 enum E { C, D; // q
@@ -333,7 +334,8 @@ class  C { }
         int p,
         @Q("${'q'.repeat(50)}")
         @R
-        final @S String ${'r'.repeat(30)}
+        final @S(1)
+        @T String ${'r'.repeat(75)}
     ) {}
 
     void f(/* f */) {
@@ -386,6 +388,9 @@ class  C { }
     String p =
         "${'p'.repeat(90)}"
             .strip();
+    String q =
+        this.${'q'.repeat(86)}
+            .r(1);
     String s =
         "a" + b // p
         + c;

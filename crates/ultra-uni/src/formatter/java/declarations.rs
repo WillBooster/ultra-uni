@@ -156,42 +156,50 @@ pub fn modified<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.concat([annotations, rest])
 }
 
-/// A parameter whose annotations have a line each if they do not fit beside the type.
+/// A parameter whose annotations have a line each if they do not fit beside the type. Those after a
+/// keyword belong to the type, so only the ones with arguments can end a line.
 fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let mut docs = Vec::new();
-    let parts: Vec<Node> = parts(node).collect();
-    let has_text = texts::separates(&parts);
-    let mut parts = parts.into_iter().peekable();
+    let mut parts = parts(node).peekable();
+    let mut modifiers = Vec::new();
     // The components of records have their annotations without a node around them.
     while let Some(part) = parts.next_if(|part| {
         is_annotation(*part) || part.kind() == "modifiers" && !super::has_comments(f, *part)
     }) {
-        let modifiers: Vec<Node> = if is_annotation(part) {
-            vec![part]
+        if is_annotation(part) {
+            modifiers.push(part);
         } else {
-            part.code_children().collect()
-        };
-        let is_keyword = |modifier: &Node| !is_annotation(*modifier);
-        let first_keyword = modifiers.iter().position(is_keyword);
-        for (index, &modifier) in modifiers.iter().enumerate() {
-            docs.push(f.node(modifier));
-            docs.push(if f.has_comment_line_after(modifier) {
-                f.hard_line()
-            } else if first_keyword.is_none_or(|keyword| index < keyword) {
-                f.line()
-            } else {
-                // An annotation after a keyword belongs to the type.
-                f.space()
-            });
+            modifiers.extend(part.code_children());
         }
     }
+    let has_text = modifiers.iter().any(|part| texts::holds_text_block(*part));
+    let keyword = modifiers.iter().position(|part| !is_annotation(*part));
+    let (above, beside) = modifiers.split_at(keyword.unwrap_or(modifiers.len()));
+    let separated = |modifier: Node<'a>, breaks: bool| {
+        let separator = if f.has_comment_line_after(modifier) {
+            f.hard_line()
+        } else if breaks {
+            f.line()
+        } else {
+            f.space()
+        };
+        f.concat([f.node(modifier), separator])
+    };
+    let group = |content: Doc| {
+        if has_text {
+            f.broken_group(content)
+        } else {
+            f.group(content)
+        }
+    };
+    let mut docs: Vec<Doc> = beside
+        .iter()
+        .map(|part| separated(*part, part.kind() == "annotation"))
+        .collect();
     docs.push(declaration_parts(f, parts));
-    let content = f.concat(docs);
-    if has_text {
-        f.broken_group(content)
-    } else {
-        f.group(content)
-    }
+    let declaration = group(f.concat(docs));
+    let mut docs: Vec<Doc> = above.iter().map(|part| separated(*part, true)).collect();
+    docs.push(declaration);
+    group(f.concat(docs))
 }
 
 /// `provides A with B, C;`

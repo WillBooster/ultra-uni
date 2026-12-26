@@ -40,10 +40,11 @@ fn is_text(node: Node) -> bool {
 /// Whether the elements of a list need a line each because one of them holds a text block: behind
 /// the end of a text, the start of the next element is hard to see.
 pub fn separates(elements: &[Node]) -> bool {
-    elements.len() > 1
-        && elements
-            .iter()
-            .any(|element| element.text().contains("\"\"\""))
+    elements.len() > 1 && elements.iter().any(|element| holds_text_block(*element))
+}
+
+pub fn holds_text_block(node: Node) -> bool {
+    node.text().contains("\"\"\"")
 }
 
 /// Whether `node` is a text block or calls on one.
