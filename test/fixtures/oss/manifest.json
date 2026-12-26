@@ -946,5 +946,17 @@
     "repository": "https://github.com/BabylonJS/Babylon.js",
     "commit": "60b26813abbabfa6033b79b63d588a2a852b8e5d",
     "path": "packages/dev/core/src/Materials/Node/nodeMaterialBlock.ts"
+  },
+  {
+    "file": "babylon-liteTranscoder.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "60b26813abbabfa6033b79b63d588a2a852b8e5d",
+    "path": "packages/tools/ktx2Decoder/src/Transcoders/liteTranscoder.ts"
+  },
+  {
+    "file": "typescript-moduleNameResolver.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
+    "path": "src/compiler/moduleNameResolver.ts"
   }
 ]

@@ -40,6 +40,10 @@ pub(super) fn changed_coverage(
                         "statement_block" | "class_body" | "switch_body" | "interface_body"
                     )
                     && body.index() > node.index()
+                    // A nested callback on a continuation line has the source's indentation,
+                    // while its body would have the indentation of the outer statement.
+                    && (body.end() == node.end()
+                        || !before.source[node.start()..body.start()].contains('\n'))
                     && (body.code_children().next().is_some()
                         || last.next_sibling().is_some_and(|next| {
                             before.source[last.end()..next.start()].contains('\n')

@@ -417,6 +417,14 @@ test.each([
     kept: /\n {2}public updateUniformsAndSamples\(.+ \{\n {4}\/\/ Do nothing\n {2}\}/,
   },
   {
+    file: 'babylon-liteTranscoder.ts',
+    kept: /\n {4}this\._modulePromise =\n[^]+\.then\(async \(wasmBinary\) => \{\n {16}return await this\._instantiateWebAssemblyAsync\(wasmBinary\);\n {12}\}\);/,
+  },
+  {
+    file: 'typescript-moduleNameResolver.ts',
+    kept: /^import \{\n {2}append,[^]+\n +else if \(typeof target === "object".+ \/\/ eslint-disable-line no-restricted-syntax\n[^]+\n +else if \(target === null\) \{ \/\/ eslint-disable-line no-restricted-syntax\n/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /\n {2}outermostContext,[^]+-next-line eqeqeq\n +if \( isIE && preferredDoc != document &&\n/,
   },
