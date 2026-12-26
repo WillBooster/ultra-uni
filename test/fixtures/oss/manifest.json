@@ -598,5 +598,17 @@
     "repository": "https://github.com/prisma/orm",
     "commit": "2708915d16ce977bc629ab6d2f923948c70c20dc",
     "path": "packages/2-sql-family/2-authoring/contract-ts/test/enum-type.member-defaults.test.ts"
+  },
+  {
+    "file": "spring-ai-AsyncMcpProgressMethodCallbackTests.java",
+    "repository": "https://github.com/spring-projects/spring-ai",
+    "commit": "5108ce58ca0295e3c0d6bf77ec6f5e5b26a850fc",
+    "path": "mcp/mcp-annotations/src/test/java/org/springframework/ai/mcp/annotation/method/progress/AsyncMcpProgressMethodCallbackTests.java"
+  },
+  {
+    "file": "spring-framework-JsonContentTests.java",
+    "repository": "https://github.com/spring-projects/spring-framework",
+    "commit": "e10abffd4398bfd17280ced2a992d348c8f0de8a",
+    "path": "spring-test/src/test/java/org/springframework/test/web/servlet/client/samples/JsonContentTests.java"
   }
 ]

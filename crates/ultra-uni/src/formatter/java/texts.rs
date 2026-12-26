@@ -20,13 +20,11 @@ pub fn string<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         }
     });
     let lines = lines.collect::<Vec<_>>();
-    let block = f.concat([
+    f.concat([
         // A comment that waits for the end of the line would go into the text.
         f.line_suffix_boundary(),
         f.hanging_indent(f.concat([f.text("\"\"\""), f.concat(lines)])),
-    ]);
-    // Its line breaks do not make the code around it take more lines.
-    f.conditional_group([block])
+    ])
 }
 
 pub fn is_text_block(node: Node) -> bool {
@@ -35,16 +33,6 @@ pub fn is_text_block(node: Node) -> bool {
 
 fn is_text(node: Node) -> bool {
     node.text().starts_with("\"\"\"")
-}
-
-/// Whether the elements of a list need a line each because one of them holds a text block: behind
-/// the end of a text, the start of the next element is hard to see.
-pub fn separates(elements: &[Node]) -> bool {
-    elements.len() > 1 && elements.iter().any(|element| holds_text_block(*element))
-}
-
-pub fn holds_text_block(node: Node) -> bool {
-    node.text().contains("\"\"\"")
 }
 
 /// Whether `node` is a text block or calls on one.

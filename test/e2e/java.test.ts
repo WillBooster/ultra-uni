@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call } from '../helpers/worker';
@@ -145,6 +148,20 @@ test('formats Java the same however it was laid out', async () => {
   }
 });
 
+test('moves a builder call with its type when the pair does not fit after the assignment', async () => {
+  const result = await formatFixture('spring-ai-AsyncMcpProgressMethodCallbackTests.java');
+  expect(result).toContain('callback =\n            AsyncMcpProgressMethodCallback.builder()');
+});
+
+test('starts new lines for chained calls following a text block argument', async () => {
+  const result = await formatFixture('spring-framework-JsonContentTests.java');
+  expect(result).toContain('""")\n            .exchange()\n            .expectStatus()');
+});
+
+function formatFixture(file: string): Promise<unknown> {
+  return format(readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8'));
+}
+
 test('indents a text block only as far as its value allows', async () => {
   const quotes = '"""';
   const source = `class A {
@@ -227,13 +244,15 @@ test('indents a text block only as far as its value allows', async () => {
     @Q(${quotes}
         c
         ${quotes})
-    String d = e ? ${quotes}
-        f
-        ${quotes} : ${quotes}
-        g
-          g${quotes}.h(${quotes}
-        i
-        ${quotes});
+    String d = e
+        ? ${quotes}
+            f
+            ${quotes}
+        : ${quotes}
+            g
+              g${quotes}.h(${quotes}
+            i
+            ${quotes});
 }
 `);
 });

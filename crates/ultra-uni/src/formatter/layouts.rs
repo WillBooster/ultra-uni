@@ -79,8 +79,7 @@ pub struct Argument {
     pub hugged: Option<Doc>,
 }
 
-/// `is_broken` tells whether they get a line each even if they fit, unless one is hugged.
-pub fn arguments(f: &Formatter, arguments: Vec<Argument>, is_broken: bool) -> Doc {
+pub fn arguments(f: &Formatter, arguments: Vec<Argument>) -> Doc {
     let docs: Vec<Doc> = arguments.iter().map(|argument| argument.doc).collect();
     let hugged = arguments
         .iter()
@@ -104,7 +103,7 @@ pub fn arguments(f: &Formatter, arguments: Vec<Argument>, is_broken: bool) -> Do
         )
     };
     let Some((position, hugged)) = hugged else {
-        return list(is_broken);
+        return list(false);
     };
     let others = |docs: &[Doc]| docs.iter().map(|&doc| f.flat(doc)).collect::<Vec<_>>();
     let mut items = others(&docs[..position]);
@@ -157,10 +156,15 @@ pub struct Chain {
     pub links: Vec<Link>,
 }
 
-/// A chain of members and calls: on one line, with a line for each call, or with only the last
-/// arguments on lines of their own.
-// code-gauge-allow functionNcss -- the layouts of a chain and the conditions that choose one
-// code-gauge-allow functionCognitiveComplexity -- the choice reads best in one place
+struct CallLines {
+    receiver: Doc,
+    first: Doc,
+    separate: Doc,
+    rest: Doc,
+}
+
+// code-gauge-allow functionNcss -- chooses between a single line, a line per call and a split argument list
+// code-gauge-allow functionCognitiveComplexity -- each guard rules out layouts for the remaining cases
 pub fn chain(f: &Formatter, chain: Chain) -> Doc {
     if chain.head_has_lines && !chain.head_ends_line {
         // The room for the calls is what the last line of the head leaves.
@@ -181,42 +185,38 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
     let (last, before) = links.split_last().expect("a chain has a link");
     let (members, start) = first_line(&chain, has_comments);
     let groups = call_groups(&links[start..]);
-    let has_calls = links.iter().any(|link| link.arguments.is_some());
-    let is_simple = !has_calls || groups.is_empty() || groups.len() == 1 && !last.has_arguments;
-    let first_member = f.concat([chain.head, link_docs(f, &links[..members])]);
+    let calls = links.iter().filter(|link| link.arguments.is_some()).count();
+    if calls == 0 && !has_comments {
+        return one_line;
+    }
+    let receiver = f.concat([chain.head, link_docs(f, &links[..members])]);
     // The name of the last call beside the rest, even if its arguments have lines.
     let named = f.flat(f.concat([chain.head, link_docs(f, before), last.name]));
     let broken = f.concat([named, last.arguments.unwrap_or(f.empty())]);
-    if is_simple && !has_comments {
-        if !has_calls {
-            return one_line;
-        }
-        let broken = if before.iter().any(|link| link.has_arguments) {
+    let keeps_beside = groups.len() == 1;
+    if !has_comments && (groups.is_empty() || keeps_beside && !last.has_arguments) {
+        let has_earlier_arguments = before.iter().any(|link| link.has_arguments);
+        let broken = if has_earlier_arguments {
             one_line
         } else {
             broken
         };
         let below = group_lines(f, &call_groups(&links[members..]));
-        let separate = f.concat([f.flat(first_member), below]);
-        let last_resort = if chain.head_is_long_string {
-            separate
+        let separate = f.concat([f.flat(receiver), below]);
+        return chain.wrap(f, one_line, broken, None, separate);
+    }
+    let first = link_docs(f, &links[members..start]);
+    let lines = CallLines {
+        receiver,
+        first,
+        separate: if members < start {
+            f.indent(f.concat([f.hard_line(), first]))
         } else {
-            one_line
-        };
-        let chosen = f.conditional_group([one_line, broken, separate, last_resort]);
-        return propagate_break(f, one_line, chosen);
-    }
-    let first_call = link_docs(f, &links[members..start]);
-    let lines = group_lines(f, &groups);
-    let mut expanded = f.concat([first_member, first_call, lines]);
-    let own_line = f.indent(f.concat([f.hard_line(), first_call]));
-    if members < start {
-        // If the first call does not fit on the line of the head, it starts its own.
-        let merged = f.concat([first_member, f.flat(first_call), lines]);
-        let separate = f.concat([first_member, own_line, lines]);
-        let chosen = f.conditional_group([merged, merged, separate]);
-        expanded = f.concat([f.break_parent(), chosen]);
-    }
+            f.empty()
+        },
+        rest: group_lines(f, &groups),
+    };
+    let expanded = lines.expanded(f, &chain, links[members..start].first());
     let full_calls = links.iter().filter(|link| link.has_arguments).count();
     let is_pipeline = full_calls > 2 && links.iter().any(|link| link.takes_function);
     if has_comments || is_pipeline {
@@ -227,35 +227,59 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
             .iter()
             .any(|link| link.arguments.is_some_and(|it| f.forces_break(it)));
     // After a closing bracket on a line of its own, a single call needs no line.
-    let keeps_beside = groups.len() == 1;
     if breaks_early {
         return if keeps_beside { one_line } else { expanded };
     }
-    let chosen = if full_calls == 1 && last.has_arguments {
-        if keeps_beside && chain.head_can_break {
-            let below = f.concat([f.flat(f.concat([first_member, first_call])), lines]);
-            let separate = if members < start {
-                f.concat([f.flat(first_member), own_line, lines])
-            } else {
-                below
-            };
-            let last_resort = if chain.head_is_long_string {
-                separate
-            } else {
-                one_line
-            };
-            f.conditional_group([one_line, broken, below, separate, last_resort])
-        } else if links.iter().filter(|link| link.arguments.is_some()).count() == 1 {
-            f.conditional_group([one_line, broken, expanded, one_line])
-        } else {
-            f.conditional_group([one_line, broken, expanded])
-        }
-    } else if last.hugs {
-        f.conditional_group([one_line, f.flat(one_line), expanded])
-    } else {
-        f.conditional_group([one_line, expanded])
+    let only_last_has_arguments = full_calls == 1 && last.has_arguments;
+    if only_last_has_arguments && keeps_beside && chain.head_can_break {
+        let below = f.concat([f.flat(f.concat([receiver, first])), lines.rest]);
+        let separate = f.concat([f.flat(receiver), lines.separate, lines.rest]);
+        return chain.wrap(f, one_line, broken, Some(below), separate);
+    }
+    let chosen = match (only_last_has_arguments, calls) {
+        (true, 1) => f.conditional_group([one_line, broken, expanded, one_line]),
+        (true, _) => f.conditional_group([one_line, broken, expanded]),
+        _ if last.hugs => f.conditional_group([one_line, f.flat(one_line), expanded]),
+        _ => f.conditional_group([one_line, expanded]),
     };
     propagate_break(f, one_line, chosen)
+}
+
+impl Chain {
+    fn wrap(
+        &self,
+        f: &Formatter,
+        one_line: Doc,
+        broken: Doc,
+        below: Option<Doc>,
+        separate: Doc,
+    ) -> Doc {
+        // An assignment measures this last state to decide whether to break after `=`.
+        let last = if self.head_is_long_string {
+            separate
+        } else {
+            one_line
+        };
+        let states = [one_line, broken]
+            .into_iter()
+            .chain(below)
+            .chain([separate, last]);
+        propagate_break(f, one_line, f.conditional_group(states))
+    }
+}
+
+impl CallLines {
+    fn expanded(&self, f: &Formatter, chain: &Chain, first: Option<&Link>) -> Doc {
+        let Some(link) = first else {
+            return f.concat([self.receiver, self.rest]);
+        };
+        let separate = f.concat([self.receiver, self.separate, self.rest]);
+        if !link.hugs && f.forces_break(self.first) {
+            return separate;
+        }
+        let merged = f.concat([self.receiver, f.flat(self.first), self.rest]);
+        chain.wrap(f, merged, merged, None, separate)
+    }
 }
 
 fn link_docs(f: &Formatter, links: &[Link]) -> Doc {
@@ -343,8 +367,6 @@ pub struct TextPart {
     pub operand: Doc,
     /// Whether a line of its own starts here, because a line of the text or a literal does.
     pub starts_line: bool,
-    /// Whether the operand before it has several lines even where the code around it has one.
-    pub follows_lines: bool,
 }
 
 /// A concatenation of strings, which fills the lines, so that it reads like its value.
@@ -352,9 +374,7 @@ pub fn text_operands(f: &Formatter, first: Doc, rest: impl IntoIterator<Item = T
     let mut lines = Vec::new();
     let mut line = vec![first];
     for part in rest {
-        if part.follows_lines {
-            line.push(f.conditional_group([f.hard_line()]));
-        } else if part.starts_line {
+        if part.starts_line {
             lines.extend([f.fill(std::mem::take(&mut line)), f.line()]);
         } else {
             line.push(f.line());

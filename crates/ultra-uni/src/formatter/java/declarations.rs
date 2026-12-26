@@ -171,7 +171,6 @@ fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             modifiers.extend(part.code_children());
         }
     }
-    let has_text = modifiers.iter().any(|part| texts::holds_text_block(*part));
     let keyword = modifiers.iter().position(|part| !is_annotation(*part));
     let (above, beside) = modifiers.split_at(keyword.unwrap_or(modifiers.len()));
     let separated = |modifier: Node<'a>, breaks: bool| {
@@ -184,22 +183,15 @@ fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         };
         f.concat([f.node(modifier), separator])
     };
-    let group = |content: Doc| {
-        if has_text {
-            f.broken_group(content)
-        } else {
-            f.group(content)
-        }
-    };
     let mut docs: Vec<Doc> = beside
         .iter()
         .map(|part| separated(*part, part.kind() == "annotation"))
         .collect();
     docs.push(declaration_parts(f, parts));
-    let declaration = group(f.concat(docs));
+    let declaration = f.group(f.concat(docs));
     let mut docs: Vec<Doc> = above.iter().map(|part| separated(*part, true)).collect();
     docs.push(declaration);
-    group(f.concat(docs))
+    f.group(f.concat(docs))
 }
 
 /// `provides A with B, C;`
@@ -402,8 +394,7 @@ pub fn throws<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let parts: Vec<Node> = node.code_children().collect();
-    let items: Vec<Doc> = parts.iter().map(|part| f.node(*part)).collect();
+    let items: Vec<Doc> = node.code_children().map(|part| f.node(part)).collect();
     if items.is_empty() {
         return super::empty_list(f, node, "(", ")");
     }
@@ -415,7 +406,7 @@ pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             edge: f.soft_line(),
             items,
             trailing_comma: false,
-            is_broken: texts::separates(&parts),
+            is_broken: false,
         },
     )
 }
@@ -446,9 +437,10 @@ pub fn annotation_arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let value = child(only, "value")
             .filter(|_| only.kind() == "element_value_pair")
             .unwrap_or(only);
-        let has_brackets =
-            is_annotation(value) || value.kind() == "element_value_array_initializer";
-        if has_brackets && !super::has_comments(f, only) {
+        let hugs = is_annotation(value)
+            || value.kind() == "element_value_array_initializer"
+            || texts::is_text_block(value);
+        if hugs && !super::has_comments(f, only) {
             return f.concat([f.text("("), f.node(only), f.text(")")]);
         }
     }

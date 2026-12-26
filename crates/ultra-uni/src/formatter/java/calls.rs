@@ -145,12 +145,6 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     } else {
         hugged_text(f, &values)
     };
-    let has_text = values.len() > 1
-        && values
-            .iter()
-            .enumerate()
-            .any(|(index, value)| Some(index) != hugged && texts::holds_text_block(*value));
-    let hugged = hugged.filter(|_| !has_text);
     let arguments = values.iter().enumerate().map(|(index, &value)| Argument {
         doc: f.node(value),
         hugged: (Some(index) == hugged).then(|| {
@@ -161,8 +155,7 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             }
         }),
     });
-    let has_text = has_text || values.iter().any(|value| texts::is_text_block(*value));
-    layouts::arguments(f, arguments.collect(), has_text)
+    layouts::arguments(f, arguments.collect())
 }
 
 /// Whether the last argument can stay next to the parentheses of the call.
@@ -185,18 +178,26 @@ fn hugs_last<'a>(f: &Formatter<'a>, values: &[Node<'a>]) -> bool {
     }
 }
 
-/// The position of the only text block, if the other arguments are short enough to stay beside it.
 fn hugged_text<'a>(f: &Formatter<'a>, values: &[Node<'a>]) -> Option<usize> {
-    let mut texts = values.iter().enumerate();
-    let position = texts.find(|(_, value)| texts::is_text_block(**value))?.0;
-    let is_only = !texts.any(|(_, value)| texts::is_text_block(*value));
-    let is_short = |value: &Node<'a>| f.is_within(f.node(*value), SHORT_ARGUMENT);
-    let others = values[..position].iter().chain(&values[position + 1..]);
-    let hugs = is_only
-        && values.iter().all(|value| !has_comments(f, *value))
-        && others.clone().count() <= MOST_BESIDE_TEXT
-        && others.clone().all(is_short);
-    hugs.then_some(position)
+    if values.len() > MOST_BESIDE_TEXT + 1 || values.iter().any(|value| has_comments(f, *value)) {
+        return None;
+    }
+    if let [only] = values
+        && let Some(arguments) = child(*only, "arguments")
+    {
+        let mut inner = arguments.code_children();
+        if inner.next().is_some_and(texts::starts_with_text_block) && inner.next().is_none() {
+            return Some(0);
+        }
+    }
+    let position = values
+        .iter()
+        .position(|value| texts::starts_with_text_block(*value))?;
+    values[..position]
+        .iter()
+        .chain(&values[position + 1..])
+        .all(|value| f.is_within(f.node(*value), SHORT_ARGUMENT))
+        .then_some(position)
 }
 
 /// Whether `node` has its longest part in braces at its end, as an anonymous class does.

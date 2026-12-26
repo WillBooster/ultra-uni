@@ -1,4 +1,5 @@
 //! Formatters that lay code out by line width.
+// code-gauge-allow-file fileNcss -- the syntax and comment operations share the formatter's node and document caches
 //!
 //! # Writing a formatter
 //!
