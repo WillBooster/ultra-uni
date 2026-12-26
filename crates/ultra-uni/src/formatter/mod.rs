@@ -367,6 +367,9 @@ pub fn format_tree(
     source: &str,
     tree: Option<&Tree>,
 ) -> Option<Result<String, Rejection>> {
+    if crate::worker::rewrite(source, Some(language)).is_err() {
+        return Some(Err(Rejection::TooLarge));
+    }
     let directives = if let Some(tree) = tree.filter(|_| language == "csharp") {
         match preprocessor::read(source, language, tree.root_node(), Recovery::Fail) {
             Ok(directives) => directives,
@@ -542,6 +545,9 @@ pub fn format_embedded(
     levels: usize,
 ) -> Option<Result<String, Rejection>> {
     let rules = resolve(language)?;
+    if crate::worker::rewrite(source, Some(language)).is_err() {
+        return Some(Err(Rejection::TooLarge));
+    }
     let normalized = source.replace("\r\n", "\n");
     Some(format_twice(&normalized, |source| {
         with_syntax(language, source, |tree| {
@@ -560,6 +566,7 @@ pub fn format_declarations(
     levels: usize,
     on_one_line: bool,
 ) -> Result<String, Rejection> {
+    crate::worker::rewrite(source, Some("css")).map_err(|_| Rejection::TooLarge)?;
     let rules = css::Css {
         in_attribute: true,
         on_one_line,
@@ -596,6 +603,7 @@ pub fn format_fragment(
     source: &str,
     fragment: Fragment,
 ) -> Result<String, Rejection> {
+    crate::worker::rewrite(source, Some(language)).map_err(|_| Rejection::TooLarge)?;
     let rules = javascript::JavaScript {
         tsx: language == "tsx",
         in_attribute: fragment.in_attribute,

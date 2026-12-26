@@ -123,6 +123,13 @@ test('a large inline asset can be measured when formatting would exceed the budg
   expect(await call('measure', 'css', css)).toMatchObject({ status: 200, body: { result: { lines: { code: 1 } } } });
 });
 
+test('the Worker budgets an embedded stylesheet while the outer document is live', { timeout: 30_000 }, async () => {
+  const css = `.a{background:url(data:image/png;base64,${'A'.repeat(13_500_000)})}`;
+  expect(await call('format', 'html', `<style>${css}</style>`)).toEqual(overBudget);
+  expect(await call('format', 'markdown', `~~~css\n${css}\n~~~\n`)).toEqual(overBudget);
+  expect(await call('format', 'text', 'x')).toEqual({ status: 200, body: { result: 'x\n' } });
+});
+
 test('cancelled JSON does not keep pushing nested array frames', async () => {
   const depth = 8_500_000;
   expect(await call('measure', 'json', '['.repeat(depth) + '0' + ']'.repeat(depth))).toEqual(overBudget);
