@@ -533,23 +533,14 @@ fn for_in_clause<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let target = node
         .field("left")
         .map_or(f.empty(), |left| super::patterns::target(f, left));
-    let values = node
-        .children()
-        .filter(|child| child.field_name() == Some("right"));
-    let values: Vec<Node> = values.filter(|child| child.is_named()).collect();
-    let has_comma = node.children().any(|child| child.kind() == ",");
-    let comma = if has_comma && values.len() == 1 {
-        ","
-    } else {
-        ""
-    };
-    let values = values.iter().map(|&value| parentheses::optional(f, value));
+    let iterable = node
+        .field("right")
+        .map_or(f.empty(), |right| parentheses::optional(f, right));
     f.concat([
         f.text(if is_async { "async for " } else { "for " }),
         target,
         f.text(" in "),
-        f.join(f.text(", "), values),
-        f.text(comma),
+        iterable,
     ])
 }
 

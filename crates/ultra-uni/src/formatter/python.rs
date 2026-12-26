@@ -153,12 +153,6 @@ fn normalize<'a>(node: Node<'a>) -> Normalized<'a> {
 
 /// Whether Python 3 rejects `node`.
 fn is_python_2(node: Node) -> bool {
-    let fields = |field| {
-        let children = node.code_children();
-        children
-            .filter(|child| child.field_name() == Some(field))
-            .count()
-    };
     match node.kind() {
         "yield" => is_legacy_statement(node),
         "!=" => node.text() == "<>",
@@ -167,7 +161,6 @@ fn is_python_2(node: Node) -> bool {
         "except_clause" => node
             .field("value")
             .is_some_and(|value| value.kind() == "expression_list"),
-        "for_in_clause" => fields("right") > 1,
         "tuple_pattern" => node
             .parent()
             .is_some_and(|parent| matches!(parent.kind(), "parameters" | "lambda_parameters")),
@@ -230,7 +223,6 @@ fn is_optional_comma(comma: Node) -> bool {
         | "type_parameters"
         | "tuple_pattern"
         | "expression_statement"
-        | "for_in_clause"
         | "case_clause"
         | "match_statement" => {
             follows
