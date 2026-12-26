@@ -524,3 +524,18 @@ test('a terminating instance guard excludes a merged interface regardless of dec
     },
   });
 });
+
+test('unrelated conditional exits retain the constructor used in a later guard', async () => {
+  const files = {
+    'serve.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/hono-serve-static.ts'), 'utf8'),
+    'dom.d.ts': 'interface Response { body: unknown } declare var Response: { prototype: Response; new(): Response };',
+  };
+  const { body } = await checkProject(files);
+  expect(body).toMatchObject({
+    result: {
+      'serve.ts': expect.not.arrayContaining([
+        expect.objectContaining({ code: 'TS18047', start: expect.objectContaining({ line: 101 }) }),
+      ]),
+    },
+  });
+});

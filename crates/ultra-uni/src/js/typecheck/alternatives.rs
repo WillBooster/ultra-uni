@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use super::Type;
 
 impl<'a> Type<'a> {
@@ -77,7 +79,17 @@ impl<'a> Type<'a> {
 
     pub(super) fn alternatives(types: impl IntoIterator<Item = Self>) -> Self {
         let mut dynamic = false;
-        let result = Self::union(types.into_iter().inspect(|ty| {
+        let mut seen = Vec::new();
+        let distinct = types.into_iter().filter(|ty| {
+            if seen.iter().any(|prior| ty.same_evidence(prior)) {
+                return false;
+            }
+            if seen.len() < 128 {
+                seen.push(ty.clone());
+            }
+            true
+        });
+        let result = Self::union(distinct.inspect(|ty| {
             dynamic |= match ty {
                 Self::Union(parts) => parts.iter().all(|part| matches!(part, Self::Opaque)),
                 Self::Opaque => true,
@@ -97,6 +109,27 @@ impl<'a> Type<'a> {
             )
         } else {
             result
+        }
+    }
+
+    fn same_evidence(&self, other: &Self) -> bool {
+        use Type::*;
+        match (self, other) {
+            (Shape(a), Shape(b))
+            | (Class(a), Class(b))
+            | (Function(a), Function(b))
+            | (Parameter(a), Parameter(b))
+            | (Module(a), Module(b))
+            | (Augmented(a), Augmented(b)) => a == b,
+            (Applied(a, args), Applied(b, other_args)) => a == b && Rc::ptr_eq(args, other_args),
+            (Array(a), Array(b)) | (Promise(a), Promise(b)) => Rc::ptr_eq(a, b),
+            (Union(a), Union(b)) | (Tuple(a), Tuple(b)) | (Intersection(a), Intersection(b)) => {
+                Rc::ptr_eq(a, b)
+            }
+            (Atom(a), Atom(b)) => a == b,
+            (Literal(a, x), Literal(b, y)) => a == b && x == y,
+            (Window, Window) => true,
+            _ => false,
         }
     }
 
