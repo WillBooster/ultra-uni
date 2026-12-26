@@ -131,6 +131,7 @@ test('handles JSON of any depth', async () => {
 test.each([
   { path: 'src/App.TSX', language: 'tsx' },
   { path: String.raw`C:\repo\Gemfile`, language: 'ruby' },
+  { path: 'cmd/main.go', language: 'go' },
   { path: 'package.json', language: 'json' },
   { path: 'web/tsconfig.app.json', language: 'jsonc' },
   { path: '.vscode/settings.json', language: 'jsonc' },

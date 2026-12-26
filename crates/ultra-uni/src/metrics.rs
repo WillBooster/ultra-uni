@@ -1,316 +1,103 @@
-use serde::Serialize;
+//! Finds what a syntax tree scores for complexity and size, node by node.
+
 use std::collections::HashMap;
 use std::ops::Range;
 
-use tree_sitter::{Node, Tree};
+use tree_sitter::{Node, Tree, TreeCursor};
 
-use crate::language::Profile;
-use crate::syntax::SyntaxTree;
-use crate::tree::{first_code_child, next_code_sibling, prev_code_sibling, walk};
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Metrics {
-    pub lines: LineMetrics,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub function_count: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cyclomatic_complexity: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    // Grows quadratically with nesting, so deeply nested input would overflow `u32`.
-    pub cognitive_complexity: Option<u64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_nesting_depth: Option<u32>,
-}
-
-#[derive(Serialize)]
-pub struct LineMetrics {
-    pub total: u32,
-    pub code: u32,
-    pub comment: u32,
-    pub blank: u32,
-}
-
-impl Metrics {
-    pub fn new(lines: LineMetrics, complexity: Option<Complexity>) -> Self {
-        Self {
-            lines,
-            function_count: complexity.as_ref().map(|c| c.function_count),
-            cyclomatic_complexity: complexity.as_ref().map(|c| c.cyclomatic),
-            cognitive_complexity: complexity.as_ref().map(|c| c.cognitive),
-            max_nesting_depth: complexity.as_ref().map(|c| c.max_nesting_depth),
-        }
-    }
-}
-
-pub struct Complexity {
-    pub function_count: u32,
-    pub cyclomatic: u32,
-    pub cognitive: u64,
-    pub max_nesting_depth: u32,
-}
+use crate::cases::Labels;
+use crate::functions::{self, is_function};
+use crate::language::{Profile, TopLevel};
+use crate::merge::{Complexity, Merged};
+use crate::ncss;
+use crate::tree::{first_code_child, walk_cursor};
 
 /// The written code that causes an increment, by its byte offsets, which every view of a file
 /// shares with the file.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Origin {
+    /// `ordinal` tells apart nodes of one kind that start together, such as the two calls in
+    /// `f()()`, counting from the outermost.
     Node {
         start: usize,
         kind: u16,
-    },
-    /// A function, which is the same function as another of its kind wherever the two share
-    /// where their name is written or where they end, so that conditional headers sharing one
-    /// body, and one header with conditional bodies, are each one function. `depth` tells apart
-    /// functions of one kind that end together, such as C#'s `x => y => x + y`, counting from
-    /// the outermost.
-    Function {
-        kind: u16,
-        depth: u32,
-        name: usize,
-        end: usize,
+        ordinal: u32,
     },
     /// A conditional directive, by the index of its header.
     Directive(usize),
+    /// An `#include` or `#define`, by where it starts.
+    DirectiveLine(usize),
+    /// The code that runs outside every declaration.
+    TopLevel,
 }
 
+/// What one piece of code scores, and where it stands.
+#[derive(Clone, Copy)]
 pub struct Increment {
     pub origin: Origin,
-    pub functions: u32,
-    pub cyclomatic: u32,
-    pub cognitive: u64,
+    pub place: Nesting,
+    pub score: Score,
 }
 
-/// Where a logical operator token or one of its operands starts, with the operator's kind. An
-/// operand that only some configurations show changes a sequence's other parts, and in a binary
-/// tree an operand that is an expression of the same operator starts where its first operand does.
-pub type SequencePart = (u16, usize);
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct Score {
+    pub cyclomatic: u32,
+    /// Cognitive points that do not depend on nesting.
+    pub flat: u32,
+    /// Control structures, each worth one cognitive point plus one per level around it.
+    pub nested: u32,
+    pub ncss: u32,
+}
 
+/// A function that a tree shows. `order` tells apart functions of one kind that end together,
+/// such as C#'s `x => y => x + y`, counting from the outermost.
+pub struct Function {
+    pub kind: u16,
+    pub order: u32,
+    pub name_start: usize,
+    pub range: Range<usize>,
+    /// Whether the function counts as a statement where it is written.
+    pub is_statement: bool,
+    /// The place of the function's own code.
+    pub place: Nesting,
+    /// The function around it.
+    pub parent: Option<usize>,
+}
+
+/// An `&&` or `||` sequence that an operator belongs to, by the parts that the operator touches.
+pub struct Operator {
+    pub parts: Vec<SequencePart>,
+    pub place: Nesting,
+}
+
+/// Where a logical operator token or one of its operands starts, with the operator. An operand
+/// that only some configurations show changes a sequence's other parts, and in a binary tree an
+/// operand that is an expression of the same operator starts where its first operand does.
+pub type SequencePart = (&'static str, usize);
+
+#[derive(Default)]
 pub struct Scan {
     pub increments: Vec<Increment>,
-    /// The parts that each logical operator token touches.
-    pub operators: Vec<Vec<SequencePart>>,
+    pub functions: Vec<Function>,
+    pub operators: Vec<Operator>,
     /// For each token that `scan` was given, the syntactic nesting of the code that starts
     /// there: what the level owner of the outermost node starting at the token gives its children.
     pub levels: Vec<Nesting>,
-    pub max_nesting_depth: u32,
-}
-
-/// The complexity of `tree`, parsed from `source`.
-pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
-    let mut counter = ComplexityCounter::new(source, profile, false);
-    counter.walk(tree, &|_| 0, &[]);
-    Complexity {
-        // The file itself is one path even without any function.
-        cyclomatic: counter.total.cyclomatic + 1,
-        cognitive: counter.total.cognitive + counter.sequences,
-        max_nesting_depth: counter.max_nesting_depth,
-        ..counter.total
-    }
-}
-
-impl Complexity {
-    pub fn add(&mut self, increment: &Increment) {
-        self.function_count += increment.functions;
-        self.cyclomatic += increment.cyclomatic;
-        self.cognitive += increment.cognitive;
-    }
-}
-
-/// The increments of `tree`, parsed from `source`. `arm_depth` gives how many conditional arms
-/// that nest like control structures enclose a byte offset. A node nests as deep as the syntax
-/// around it plus the arms around its start, so a block opened in an arm does not carry that
-/// arm's level to code written after the `#endif`.
-pub fn scan(
-    source: &str,
-    tree: &Tree,
-    profile: &Profile,
-    arm_depth: &dyn Fn(usize) -> u32,
-    tokens: &[Range<usize>],
-) -> Scan {
-    let mut counter = ComplexityCounter::new(source, profile, true);
-    let levels = counter.walk(tree, arm_depth, tokens);
-    Scan {
-        increments: counter.increments.unwrap_or_default(),
-        operators: counter.operators.unwrap_or_default(),
-        levels,
-        max_nesting_depth: counter.max_nesting_depth,
-    }
-}
-
-/// The index in `path`, a node's ancestors from the root to the node, of the node whose children
-/// nest like it: its parent, except that an `else` and the branch after one continue their chain,
-/// at the level of the chain's first branch. `follows` caches `follows_else` for each node of
-/// `path`.
-fn level_owner(path: &[Node], follows: &mut [Option<bool>], profile: &Profile) -> usize {
-    let mut follows_else =
-        |i: usize| *follows[i].get_or_insert_with(|| follows_else(path[i], profile));
-    let node = path.len() - 1;
-    let mut first = if matches!(path[node].kind(), "else" | "else_clause") {
-        node.saturating_sub(1)
-    } else if follows_else(node) {
-        node
-    } else {
-        return node.saturating_sub(1);
-    };
-    while follows_else(first) {
-        let kind = path[first].kind_id();
-        let Some(owner) = (0..first).rev().find(|&i| path[i].kind_id() == kind) else {
-            break;
-        };
-        first = owner;
-    }
-    first.saturating_sub(1)
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum LineKind {
-    Blank,
-    Unmarked,
-    Comment,
-    Code,
-}
-
-/// A line is blank when it holds only whitespace, a comment line when every token on it is part of
-/// a comment, and a code line otherwise.
-pub fn measure_lines(source: &str, tree: Option<&Tree>) -> LineMetrics {
-    let Some(tree) = tree else {
-        let mut total = 0;
-        let mut blank = 0;
-        for line in source.lines() {
-            total += 1;
-            if line.trim().is_empty() {
-                blank += 1;
-            }
-        }
-        return LineMetrics {
-            total,
-            code: total - blank,
-            comment: 0,
-            blank,
-        };
-    };
-    let mut kinds: Vec<LineKind> = source
-        .lines()
-        .map(|line| {
-            if line.trim().is_empty() {
-                LineKind::Blank
-            } else {
-                LineKind::Unmarked
-            }
-        })
-        .collect();
-    mark_lines(source, tree.root_node(), &mut kinds, true);
-    let mut metrics = LineMetrics {
-        total: kinds.len() as u32,
-        code: 0,
-        comment: 0,
-        blank: 0,
-    };
-    for kind in kinds {
-        match kind {
-            LineKind::Blank => metrics.blank += 1,
-            LineKind::Comment => metrics.comment += 1,
-            LineKind::Code | LineKind::Unmarked => metrics.code += 1,
-        }
-    }
-    metrics
-}
-
-/// The lines of a file whose tree a hand-written parser built.
-pub fn measure_syntax_lines(tree: &SyntaxTree) -> LineMetrics {
-    let mut lines = LineMetrics {
-        total: 0,
-        code: 0,
-        comment: 0,
-        blank: 0,
-    };
-    let mut leaves = tree
-        .nodes()
-        .filter(|node| node.first_child().is_none())
-        .peekable();
-    let mut start = 0;
-    for line in tree.source.split_inclusive('\n') {
-        let end = start + line.len();
-        while leaves.next_if(|leaf| leaf.end() <= start).is_some() {}
-        let mut has_comment = false;
-        let mut has_code = false;
-        // A leaf that reaches the next line stays for it.
-        while let Some(leaf) = leaves.peek().filter(|leaf| leaf.start() < end) {
-            has_comment |= leaf.is_extra();
-            has_code |= !leaf.is_extra();
-            if leaf.end() > end {
-                break;
-            }
-            leaves.next();
-        }
-        lines.total += 1;
-        if line.trim().is_empty() {
-            lines.blank += 1;
-        } else if has_comment && !has_code {
-            lines.comment += 1;
-        } else {
-            lines.code += 1;
-        }
-        start = end;
-    }
-    lines
-}
-
-fn mark_lines(source: &str, root: Node, kinds: &mut [LineKind], expand_inactive: bool) {
-    walk(root, |node, _| {
-        if expand_inactive && node.kind() == "preproc_inactive" {
-            mark_inactive_lines(source, node, kinds);
-            return false;
-        }
-        let is_comment = is_comment_node(source, node);
-        if !is_comment && node.child_count() > 0 {
-            return true;
-        }
-        let kind = if is_comment {
-            LineKind::Comment
-        } else {
-            LineKind::Code
-        };
-        // Tokens such as template text span lines they contribute only whitespace to.
-        let segments = source[node.byte_range()].split('\n');
-        for (row, segment) in (node.start_position().row..).zip(segments) {
-            if !segment.trim().is_empty() && kinds[row] != LineKind::Code {
-                kinds[row] = kind;
-            }
-        }
-        false
-    });
-}
-
-fn is_comment_node(source: &str, node: Node) -> bool {
-    node.is_named()
-        && match node.kind() {
-            "haddock" => true,
-            // The embedded-template grammar used for JSP parses `<%-- --%>` as a directive.
-            "directive" | "output_directive" => source[node.start_byte()..].starts_with("<%--"),
-            kind => kind.contains("comment"),
-        }
-}
-
-fn mark_inactive_lines(source: &str, node: Node, kinds: &mut [LineKind]) {
-    let body = &source[crate::csharp::inactive_body(source, node)];
-    if let Some(tree) = crate::csharp::inactive_comment_tree(body) {
-        mark_lines(
-            body,
-            tree.root_node(),
-            &mut kinds[node.start_position().row + 1..],
-            false,
-        );
-    }
 }
 
 #[derive(Clone, Copy, Default)]
 pub struct Nesting {
-    /// Nesting level for cognitive complexity, which nested functions also increase.
+    /// Nesting level for cognitive complexity, which nested functions and classes also increase.
     pub cognitive: u32,
     /// Depth of control structures.
     pub control: u32,
-    function: u32,
+    /// The innermost function around the code, by its index among the functions of the scan.
+    pub function: Option<usize>,
+    /// Whether the code belongs to a class inside that function instead of to the function's own
+    /// paths.
+    pub in_class: bool,
+    /// Whether the code is directly in the body of such a class, which already nests its methods.
+    pub is_member: bool,
 }
 
 impl Nesting {
@@ -323,223 +110,468 @@ impl Nesting {
     }
 }
 
-/// Counts cyclomatic complexity (McCabe: one per function and per decision) and cognitive
-/// complexity (a simplified SonarSource model: one per control structure plus its nesting level,
-/// one per `else` or chained branch, and one per sequence of like logical operators).
-struct ComplexityCounter<'a> {
-    source: &'a str,
-    profile: &'a Profile,
-    /// The increments and operator parts, collected when the counter merges configurations,
-    /// and otherwise added to `total` and `sequences`.
-    increments: Option<Vec<Increment>>,
-    operators: Option<Vec<Vec<SequencePart>>>,
-    total: Complexity,
-    sequences: u64,
-    /// The scores of the node being visited.
-    cyclomatic: u32,
-    cognitive: u64,
-    max_nesting_depth: u32,
+/// A node being visited or one of its ancestors, with what its children need to know about it.
+pub struct Step<'t> {
+    pub node: Node<'t>,
+    pub kind: &'t str,
+    /// The kind of the nearest node, from this one outward, that does not only group statements.
+    pub holder: &'t str,
+    /// The syntactic nesting the node gives its children.
+    inner: Nesting,
+    /// Whether the node is the `if` of an `else if`.
+    continues_chain: bool,
+    /// The child last visited that is not an extra such as a comment.
+    previous: Option<Node<'t>>,
+    /// Whether text that the parser could not read comes after `previous`.
+    pub follows_error: bool,
+    /// The logical operator last visited, until its right operand is.
+    pending: Option<LogicalOperator<'t>>,
+    /// The connective that last joined children of the node, with where it starts.
+    joined: Option<SequencePart>,
+    /// The cases last visited whose statements are those of the next case.
+    labels: Labels,
+    /// The function that the last child was an equation of, with where its name is written and
+    /// whether it is a further equation.
+    equation: Option<(Range<usize>, usize, bool)>,
 }
 
-impl<'a> ComplexityCounter<'a> {
-    fn new(source: &'a str, profile: &'a Profile, merges: bool) -> Self {
-        Self {
-            source,
-            profile,
-            increments: merges.then(Vec::new),
-            operators: merges.then(Vec::new),
-            total: Complexity {
-                function_count: 0,
-                cyclomatic: 0,
-                cognitive: 0,
-                max_nesting_depth: 0,
-            },
-            sequences: 0,
-            cyclomatic: 0,
-            cognitive: 0,
-            max_nesting_depth: 0,
-        }
-    }
+/// A logical operator token whose left operand is `left`.
+struct LogicalOperator<'t> {
+    token: Node<'t>,
+    text: &'static str,
+    left: Node<'t>,
+    /// Whether the grammar marks the token as the operator of an expression.
+    is_marked: bool,
+    place: Nesting,
 }
 
-impl ComplexityCounter<'_> {
-    /// Visits every node of `tree` and returns the levels of `tokens`, as `Scan::levels`.
-    fn walk(
-        &mut self,
-        tree: &Tree,
-        arm_depth: &dyn Fn(usize) -> u32,
-        tokens: &[Range<usize>],
-    ) -> Vec<Nesting> {
-        let mut levels = vec![Nesting::default(); tokens.len()];
-        let mut waiting: HashMap<usize, Vec<usize>> = HashMap::new();
-        (0..tokens.len()).for_each(|i| waiting.entry(tokens[i].start).or_default().push(i));
-        // The node last visited at each depth, with the syntactic nesting it gives its children.
-        let mut path: Vec<Node> = Vec::new();
-        let mut nestings: Vec<Nesting> = Vec::new();
-        let mut follows: Vec<Option<bool>> = Vec::new();
-        walk(tree.root_node(), |node, depth| {
-            let outer = depth
-                .checked_sub(1)
-                .map_or_else(Nesting::default, |parent| nestings[parent]);
-            nestings.truncate(depth);
-            nestings.push(self.visit_in_arms(node, outer, arm_depth(node.start_byte())));
-            path.truncate(depth);
-            path.push(node);
-            follows.truncate(depth);
-            follows.push(None);
-            if let Some(indices) = waiting.get_mut(&node.start_byte()) {
-                // The first node visited that starts at a token and covers it is the outermost.
-                indices.retain(|&i| {
-                    if node.end_byte() < tokens[i].end {
-                        return true;
-                    }
-                    levels[i] = nestings[level_owner(&path, &mut follows, self.profile)];
-                    false
-                });
-            }
-            true
-        });
-        levels
-    }
+/// The complexity of `tree`, parsed from `source`.
+pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
+    let mut merged = Merged::default();
+    merged.add(scan(source, tree.root_node(), profile, &|_| 0, &[]));
+    merged.complexity(source)
+}
 
-    fn record(&mut self, increment: Increment) {
-        match self.increments.as_mut() {
-            Some(increments) => increments.push(increment),
-            None => self.total.add(&increment),
-        }
+/// Scans the code of `root` in `source`. `arm_depth` gives how many conditional arms
+/// that nest like control structures enclose a byte offset. A node nests as deep as the syntax
+/// around it plus the arms around its start, so a block opened in an arm does not carry that
+/// arm's level to code written after the `#endif`.
+pub fn scan(
+    source: &str,
+    root: Node,
+    profile: &Profile,
+    arm_depth: &dyn Fn(usize) -> u32,
+    tokens: &[Range<usize>],
+) -> Scan {
+    let mut scanner = Scanner {
+        source,
+        profile,
+        arm_depth,
+        found: Scan {
+            levels: vec![Nesting::default(); tokens.len()],
+            ..Scan::default()
+        },
+        ordinals: HashMap::new(),
+        orders: HashMap::new(),
+    };
+    let mut waiting: HashMap<usize, Vec<usize>> = HashMap::new();
+    (0..tokens.len()).for_each(|i| waiting.entry(tokens[i].start).or_default().push(i));
+    let mut path: Vec<Step> = Vec::new();
+    if matches!(profile.top_level, TopLevel::Runs) {
+        scanner.record_top_level();
     }
-
-    /// Visits `node`, which starts inside `arms` conditional arms, with the syntactic nesting
-    /// `outer`, and returns the syntactic nesting it gives its children.
-    fn visit_in_arms(&mut self, node: Node, outer: Nesting, arms: u32) -> Nesting {
-        let mut inner = self.visit(node, outer.deeper(arms));
-        inner.cognitive -= arms;
-        inner.control -= arms;
-        inner
-    }
-
-    fn visit(&mut self, node: Node, nesting: Nesting) -> Nesting {
-        let mut inner = nesting;
-        if let Some(operator) = self.logical_operator(node) {
-            self.cyclomatic += 1;
-            if let Some(operators) = self.operators.as_mut() {
-                operators.push(operator_parts(node));
-            } else if !self.continues_logical_sequence(node, operator) {
-                self.sequences += 1;
-            }
-        } else if !node.is_named() {
-            self.visit_token(node);
-        } else {
-            self.visit_named(node, &mut inner);
-        }
-        if self.cyclomatic > 0 || self.cognitive > 0 {
-            let increment = Increment {
-                origin: Origin::Node {
-                    start: node.start_byte(),
-                    kind: node.kind_id(),
-                },
-                functions: 0,
-                cyclomatic: std::mem::take(&mut self.cyclomatic),
-                cognitive: std::mem::take(&mut self.cognitive),
-            };
-            self.record(increment);
-        }
-        self.max_nesting_depth = self.max_nesting_depth.max(inner.control);
-        inner
-    }
-
-    fn visit_token(&mut self, token: Node) {
-        if token.kind() == "else" && is_else_branch(token, self.profile) {
-            self.cognitive += 1;
-        } else if is_pattern_guard_keyword(token) {
-            self.cyclomatic += 1;
-            self.cognitive += 1;
-        }
-    }
-
-    fn visit_named(&mut self, node: Node, inner: &mut Nesting) {
+    walk_cursor(root, |cursor, depth| {
+        path.truncate(depth);
+        let node = cursor.node();
         let kind = node.kind();
-        let profile = self.profile;
-        if is_function_definition(node, profile) {
-            self.visit_function(node, inner);
-        } else if profile.chained_branches.contains(&kind)
-            || (profile.branches.contains(&kind) && is_guard(node))
-        {
-            self.cyclomatic += 1;
-            self.cognitive += 1;
-        } else if profile.branches.contains(&kind)
-            || is_comprehension_filter(node)
-            || is_dart_handler_block(node)
-        {
-            self.cyclomatic += 1;
-            // `else if` is scored by its `else` and continues the chain at the same level.
-            if !follows_else(node, profile) {
-                self.enter_control(inner);
-            }
-        } else if adds_else_scored_path(node, profile) {
-            self.cyclomatic += 1;
-        } else if profile.switches.contains(&kind) {
-            self.enter_control(inner);
-        } else if profile.cases.contains(&kind) {
-            self.score_case(node);
+        let holder =
+            (path.last().filter(|_| ncss::is_transparent(kind))).map_or(kind, |p| p.holder);
+        let mut current = Step {
+            node,
+            kind,
+            holder,
+            inner: Nesting::default(),
+            continues_chain: false,
+            previous: None,
+            follows_error: false,
+            pending: None,
+            joined: None,
+            labels: Labels::default(),
+            equation: None,
+        };
+        if is_directive_condition(cursor, &path) {
+            return false;
         }
-    }
-
-    fn visit_function(&mut self, node: Node, inner: &mut Nesting) {
-        if !continues_definition(node, self.source) {
-            let same_end = |ancestor: &Node| ancestor.end_byte() == node.end_byte();
-            let depth = std::iter::successors(node.parent(), Node::parent)
-                .take_while(same_end)
-                .filter(|ancestor| ancestor.kind_id() == node.kind_id())
-                .count();
-            self.record(Increment {
-                origin: Origin::Function {
-                    kind: node.kind_id(),
-                    depth: u32::try_from(depth).unwrap_or(u32::MAX),
-                    name: name_start(node),
-                    end: node.end_byte(),
-                },
-                functions: 1,
-                cyclomatic: 1,
-                cognitive: 0,
+        scanner.visit(&mut current, cursor, &mut path);
+        if let Some(parent) = path.last_mut() {
+            if node.is_error() {
+                parent.follows_error = true;
+            } else if !node.is_extra() {
+                parent.previous = Some(node);
+                parent.follows_error = false;
+            }
+        }
+        path.push(current);
+        if let Some(indices) = waiting.get_mut(&node.start_byte()) {
+            // The first node visited that starts at a token and covers it is the outermost.
+            indices.retain(|&i| {
+                if node.end_byte() < tokens[i].end {
+                    return true;
+                }
+                scanner.found.levels[i] = path[level_owner(&path)].inner;
+                false
             });
         }
-        if inner.function > 0 {
-            inner.cognitive += 1;
-        }
-        inner.function += 1;
-        // Haskell's `\case` is a function whose body is a switch.
-        if self.profile.switches.contains(&node.kind()) {
-            self.enter_control(inner);
-        }
-    }
-
-    fn enter_control(&mut self, inner: &mut Nesting) {
-        self.cognitive += 1 + u64::from(inner.cognitive);
-        inner.cognitive += 1;
-        inner.control += 1;
-    }
-
-    fn score_case(&mut self, node: Node) {
-        if !is_default_case(node, self.source, self.profile) {
-            self.cyclomatic += 1;
-            // Haskell's `guards` clause is itself a guard.
-            let guard = node.child_by_field_name("guard");
-            if guard.is_some() && guard == first_code_child(node) {
-                self.cognitive += 1;
-            }
-        }
-        if has_condition_guard(node) {
-            self.cyclomatic += 1;
-            self.cognitive += 1;
-        }
-    }
+        true
+    });
+    scanner.found
 }
 
-impl<'a> ComplexityCounter<'a> {
-    /// Returns the operator of a binary logical expression, excluding the same token used
-    /// otherwise, such as C++'s rvalue reference `T&&` and Haskell's operator section `(&&)`.
-    fn logical_operator(&self, node: Node) -> Option<&'a str> {
+/// A directive's condition is scored with its conditional group, or not at all where the groups of
+/// a file cannot be analyzed.
+fn is_directive_condition(cursor: &TreeCursor, path: &[Step]) -> bool {
+    path.last()
+        .is_some_and(|parent| parent.kind.starts_with("preproc_"))
+        && cursor.field_name() == Some("condition")
+}
+
+/// The index in `path`, a node's ancestors from the root to the node, of the node whose children
+/// nest like it: its parent, except that an `else` and the branch after one continue their chain,
+/// at the level of the chain's first branch.
+fn level_owner(path: &[Step]) -> usize {
+    let node = path.len() - 1;
+    let mut first = if matches!(path[node].kind, "else" | "else_clause") {
+        node.saturating_sub(1)
+    } else if path[node].continues_chain {
+        node
+    } else {
+        return node.saturating_sub(1);
+    };
+    while path[first].continues_chain {
+        let kind = path[first].kind;
+        let Some(owner) = path[..first].iter().rposition(|step| step.kind == kind) else {
+            break;
+        };
+        first = owner;
+    }
+    first.saturating_sub(1)
+}
+
+struct Scanner<'a> {
+    source: &'a str,
+    profile: &'a Profile,
+    arm_depth: &'a dyn Fn(usize) -> u32,
+    found: Scan,
+    /// How many scoring nodes of a kind start at an offset.
+    ordinals: HashMap<(usize, u16), u32>,
+    /// How many functions of a kind end at an offset.
+    orders: HashMap<(usize, u16), u32>,
+}
+
+impl Scanner<'_> {
+    /// Scores the node of `current` and sets the nesting it gives its children.
+    fn visit<'t>(
+        &mut self,
+        current: &mut Step<'t>,
+        cursor: &TreeCursor<'t>,
+        path: &mut [Step<'t>],
+    ) {
+        let outer = path
+            .last()
+            .map_or_else(Nesting::default, |parent| parent.inner);
+        let arms = (self.arm_depth)(current.node.start_byte());
+        let mut place = outer.deeper(arms);
+        current.inner = place;
+        current.inner.is_member = false;
+        let mut score = Score::default();
+        if let Some(parent) = path.last_mut()
+            && !current.node.is_extra()
+        {
+            if let Some(operator) = parent.pending.take() {
+                self.score_operator(operator, current.node, parent);
+            }
+            parent.pending = self.logical_operator(cursor, parent, place);
+        }
+        if current.node.is_named() {
+            (score, place) = self.visit_named(current, cursor, path, outer.is_member);
+        } else if current.kind == "else" {
+            score = self.score_else(path);
+        }
+        if is_guard(current, cursor, path, self.profile) {
+            score.cyclomatic += 1;
+            score.flat += 1;
+        }
+        current.inner.cognitive -= arms;
+        current.inner.control -= arms;
+        self.record(current.node, place, score);
+    }
+
+    /// Returns the score and where it counts, which is inside a function for the function itself.
+    fn visit_named(
+        &mut self,
+        current: &mut Step,
+        cursor: &TreeCursor,
+        path: &mut [Step],
+        is_member: bool,
+    ) -> (Score, Nesting) {
+        let node = current.node;
+        let kind = current.kind;
+        let profile = self.profile;
+        let mut score = Score {
+            ncss: ncss::count(current, cursor, path, self.source, profile),
+            ..Score::default()
+        };
+        let parent_kind = path.last().map(|parent| parent.kind);
+        if is_at_top(path) && !node.is_extra() && profile.top_level.runs(node, path[0].node) {
+            self.record_top_level();
+        }
+        if is_function(node, kind, parent_kind, profile) {
+            self.visit_function(current, path, is_member, &mut score);
+        } else if let Some(parent) = path.last_mut()
+            && !node.is_extra()
+        {
+            parent.equation = None;
+        }
+        let place = current.inner;
+        if current.inner.function.is_some()
+            && (kind == "class_body"
+                || kind == "declaration_list" && parent_kind == Some("anonymous_class"))
+        {
+            current.inner.cognitive += 1;
+            current.inner.in_class = true;
+            current.inner.is_member = true;
+        } else if kind == "property_declaration" {
+            // Kotlin's accessors hang off their property, and are members of the class like it.
+            current.inner.is_member = is_member;
+        }
+        if is_initializer(kind, parent_kind, profile) {
+            score.cyclomatic += 1;
+        }
+        self.visit_control(current, cursor, path, &mut score);
+        self.visit_case(current, path, &mut score);
+        if is_jump(node, kind) {
+            score.flat += 1;
+        }
+        (score, place)
+    }
+
+    /// Scores conditionals, loops, handlers, and switches, and nests what they hold.
+    fn visit_control(
+        &self,
+        current: &mut Step,
+        cursor: &TreeCursor,
+        path: &[Step],
+        score: &mut Score,
+    ) {
+        let (kind, profile) = (current.kind, self.profile);
+        if profile.chained_branches.contains(&kind) {
+            score.cyclomatic += 1;
+            score.flat += 1;
+        } else if is_fallback(current.node, kind) {
+            score.cyclomatic += 1;
+        } else if profile.branches.contains(&kind)
+            || path
+                .last()
+                .is_some_and(|parent| ncss::is_dart_handler(cursor, parent))
+        {
+            score.cyclomatic += 1;
+            current.continues_chain = continues_chain(kind, path, profile);
+            // `else if` is scored by its `else` and continues the chain at the same level.
+            if !current.continues_chain {
+                enter_control(&mut current.inner, score);
+            }
+        } else if adds_else_scored_path(current.node, kind, profile) {
+            score.cyclomatic += 1;
+        } else if profile.switches.contains(&kind) {
+            enter_control(&mut current.inner, score);
+        }
+    }
+
+    fn visit_case(&self, current: &mut Step, path: &mut [Step], score: &mut Score) {
+        let node = current.node;
+        let is_case = |kind| self.profile.cases.contains(&kind);
+        let Some(parent) = path.last_mut().filter(|_| !node.is_extra()) else {
+            return;
+        };
+        if !is_case(current.kind) {
+            // A label is a child of its case, whose own labels it does not end.
+            if !is_case(parent.kind) {
+                parent.labels = Labels::default();
+            }
+            return;
+        }
+        if parent.labels.add(node, self.source, self.profile) {
+            score.cyclomatic += 1;
+            // Haskell's guards read like an `if` and its `else if`s.
+            score.flat += u32::from(current.kind == "guards");
+        }
+        // The labels of a C switch without braces nest.
+        current.labels = parent.labels;
+    }
+
+    fn visit_function(
+        &mut self,
+        current: &mut Step,
+        path: &mut [Step],
+        is_member: bool,
+        score: &mut Score,
+    ) {
+        let node = current.node;
+        let parent = current.inner.function;
+        if parent.is_some() && !is_member {
+            current.inner.cognitive += 1;
+        }
+        current.inner.in_class = false;
+        // Haskell writes one function as several equations, which choose among themselves like the
+        // cases of a switch.
+        let name = (current.kind == "function")
+            .then(|| functions::declared_name(node))
+            .flatten();
+        if let (Some(name), Some(holder)) = (&name, path.last_mut())
+            && let Some((previous, index, is_further)) = &mut holder.equation
+            && self.source[previous.clone()] == self.source[name.clone()]
+        {
+            let function = &mut self.found.functions[*index];
+            score.cyclomatic += 1;
+            score.flat += u32::from(!std::mem::replace(is_further, true));
+            function.range.end = node.end_byte();
+            function.order = next_order(&mut self.orders, node);
+            current.inner.function = Some(*index);
+            return;
+        }
+        let index = self.found.functions.len();
+        if let (Some(name), Some(holder)) = (name, path.last_mut()) {
+            holder.equation = Some((name, index, false));
+        }
+        current.inner.function = Some(index);
+        // A function whose ends lie in different arms is not inside either.
+        let arms = (self.arm_depth)(node.start_byte());
+        let around = arms.min((self.arm_depth)(node.end_byte().saturating_sub(1)));
+        let mut place = current.inner;
+        place.cognitive -= arms - around;
+        place.control -= arms - around;
+        self.found.functions.push(Function {
+            kind: node.kind_id(),
+            order: next_order(&mut self.orders, node),
+            name_start: functions::name_start(node),
+            range: node.byte_range(),
+            is_statement: score.ncss > 0,
+            place,
+            parent,
+        });
+        // The function brings its own statement, so that it counts as often as the function does.
+        score.ncss = score.ncss.saturating_sub(1);
+    }
+
+    fn score_else(&self, path: &[Step]) -> Score {
+        let is_branch = is_else_branch(path, self.profile);
+        // Ruby's `else` of a `case` is its default case.
+        let is_clause = is_branch || path.last().is_some_and(|parent| parent.kind == "else");
+        Score {
+            flat: u32::from(is_branch),
+            ncss: u32::from(is_clause),
+            ..Score::default()
+        }
+    }
+
+    fn record(&mut self, node: Node, place: Nesting, score: Score) {
+        if score == Score::default() {
+            return;
+        }
+        // C#'s `=>` can be shared by conditional bodies, each of which is a statement.
+        let written = (node.kind() == "arrow_expression_clause")
+            .then(|| first_code_child(node))
+            .flatten()
+            .unwrap_or(node);
+        let (start, kind) = (written.start_byte(), node.kind_id());
+        let ordinal = self.ordinals.entry((start, kind)).or_default();
+        self.found.increments.push(Increment {
+            origin: Origin::Node {
+                start,
+                kind,
+                ordinal: *ordinal,
+            },
+            place,
+            score,
+        });
+        *ordinal += 1;
+    }
+
+    fn record_top_level(&mut self) {
+        self.found.increments.push(Increment {
+            origin: Origin::TopLevel,
+            place: Nesting::default(),
+            score: Score {
+                cyclomatic: 1,
+                ..Score::default()
+            },
+        });
+    }
+
+    /// Returns the token under `cursor` if it is the operator of a binary logical expression as far
+    /// as the code up to it tells, excluding the same token used otherwise, such as C++'s rvalue
+    /// reference `T&&`, Haskell's operator section `(&&)`, and the `||` that joins patterns in
+    /// Dart, which reads as one test like `1 | 2` in other languages.
+    fn logical_operator<'t>(
+        &self,
+        cursor: &TreeCursor<'t>,
+        parent: &Step<'t>,
+        place: Nesting,
+    ) -> Option<LogicalOperator<'t>> {
+        let token = cursor.node();
+        let text = self.operator_of(token)?;
+        let left = parent.previous?;
+        // An operand can be an anonymous keyword such as Zig's `unreachable`, so the parent's
+        // `operator` field decides where the grammar provides one.
+        let is_marked = cursor.field_name() == Some("operator")
+            && parent.node.child_by_field_name("left").is_some()
+            && parent.node.child_by_field_name("right").is_some();
+        let profile = self.profile;
+        // The tokens of a Rust macro call are not parsed, so nothing else in them scores either.
+        let joins_no_conditions = parent.kind == "token_tree"
+            || parent.kind.ends_with("pattern")
+            || profile.cases.contains(&parent.kind)
+            || profile.branches.contains(&parent.kind)
+            || profile.switches.contains(&parent.kind);
+        (is_marked || !joins_no_conditions && is_operand(left)).then_some(LogicalOperator {
+            token,
+            text,
+            left,
+            is_marked,
+            place,
+        })
+    }
+
+    /// Scores `operator`, a child of `parent`, now that its right operand is known.
+    fn score_operator(&mut self, operator: LogicalOperator, right: Node, parent: &mut Step) {
+        let LogicalOperator { token, place, .. } = operator;
+        if !operator.is_marked && !is_operand(right) {
+            return;
+        }
+        let path = Score {
+            cyclomatic: 1,
+            ..Score::default()
+        };
+        self.record(token, place, path);
+        // An operator that supplies a missing value is shorthand that spares the reader an `if`.
+        let Some(connective) = connective(operator.text) else {
+            return;
+        };
+        let (left_start, before) = self.operand_edge(operator.left, true);
+        let (right_start, after) = self.operand_edge(right, false);
+        let own = (connective, token.start_byte());
+        let neighbors = [before.or(parent.joined), after];
+        // Operators share the operand between them, which joins those in different arms.
+        let parts = [own, (connective, left_start), (connective, right_start)]
+            .into_iter()
+            .chain(neighbors.into_iter().flatten())
+            .filter(|part| part.0 == connective)
+            .collect();
+        self.found.operators.push(Operator { parts, place });
+        parent.joined = Some(own);
+    }
+
+    fn operator_of(&self, node: Node) -> Option<&'static str> {
         let text = if !node.is_named() {
             node.kind()
         } else if Some(node.kind()) == self.profile.operator_node {
@@ -547,276 +579,198 @@ impl<'a> ComplexityCounter<'a> {
         } else {
             return None;
         };
-        let operator = self
-            .profile
-            .logical_operators
-            .iter()
-            .find(|&&op| op == text)?;
-        // An operand can be an anonymous keyword such as Zig's `unreachable`, so the parent's
-        // `operator` field decides where the grammar provides one.
-        let is_binary_operator = node.parent().is_some_and(|parent| {
-            parent.child_by_field_name("operator") == Some(node)
-                && parent.child_by_field_name("left").is_some()
-                && parent.child_by_field_name("right").is_some()
-        });
-        let is_operand = |sibling: Option<Node>| sibling.is_some_and(|sibling| sibling.is_named());
-        // A token between patterns, or directly under a pattern node or a control structure, joins
-        // patterns, as Dart's `case 1 || 2`, `case [1 || 2]`, and `var (int y || int y) = x` do.
-        let is_pattern =
-            |node: Option<Node>| node.is_some_and(|node| node.kind().ends_with("pattern"));
-        let in_pattern = is_pattern(prev_code_sibling(node))
-            || is_pattern(next_code_sibling(node))
-            || node.parent().is_some_and(|parent| {
-                let kind = parent.kind();
-                let profile = self.profile;
-                kind.ends_with("pattern")
-                    || profile.cases.contains(&kind)
-                    || profile.branches.contains(&kind)
-                    || profile.switches.contains(&kind)
-            });
-        (is_binary_operator
-            || !in_pattern
-                && is_operand(prev_code_sibling(node))
-                && is_operand(next_code_sibling(node)))
-        .then_some(*operator)
+        (self.profile.logical_operators.iter())
+            .find(|&&operator| operator == text)
+            .copied()
     }
 
-    /// Whether the operator continues a sequence of the same operator, as in `a && b && c`: an
-    /// adjacent operand contains it (nested chains) or the nearest earlier logical operator in the
-    /// same chain is it (flat chains such as Dart's `??` and Haskell's `operator_chain`).
-    fn continues_logical_sequence(&self, node: Node, operator: &str) -> bool {
-        let in_operand = [prev_code_sibling(node), next_code_sibling(node)]
-            .into_iter()
-            .flatten()
-            .any(|operand| {
-                let mut cursor = operand.walk();
-                operand
-                    .children(&mut cursor)
-                    .any(|child| self.logical_operator(child) == Some(operator))
-            });
-        let earlier_in_chain = std::iter::successors(node.prev_sibling(), Node::prev_sibling)
-            .find_map(|sibling| self.logical_operator(sibling))
-            == Some(operator);
-        in_operand || earlier_in_chain
+    /// Where the innermost operand next to a logical operator starts, and the connective beyond
+    /// it, as in `a && (b || c)`, whose first operator is next to `b` and `||`. `operand` is what
+    /// the grammar gives the operator, which it follows if `is_left`.
+    fn operand_edge(&self, operand: Node, is_left: bool) -> (usize, Option<SequencePart>) {
+        let mut edge = operand;
+        let mut neighbor = None;
+        loop {
+            let mut inner = edge;
+            while matches!(
+                inner.kind(),
+                "parenthesized_expression" | "parenthesized_statements" | "parens"
+            ) && let Some(child) = first_code_child(inner)
+            {
+                inner = child;
+            }
+            let mut cursor = inner.walk();
+            let mut children: Vec<_> = (inner.children(&mut cursor))
+                .filter(|child| !child.is_extra())
+                .collect();
+            if is_left {
+                children.reverse();
+            }
+            let part = |child: &Node| {
+                let connective = connective(self.operator_of(*child)?)?;
+                Some((connective, child.start_byte()))
+            };
+            let found = (children.iter().enumerate().skip(1))
+                .find_map(|(position, child)| Some((position, part(child)?)));
+            let Some((position, part)) = found else {
+                return (edge.start_byte(), neighbor);
+            };
+            neighbor = Some(part);
+            edge = children[0];
+            // Haskell's grammar lists `a == b && c` in one node.
+            if position > 1 {
+                return (edge.start_byte(), neighbor);
+            }
+        }
     }
 }
 
-fn operator_parts(token: Node) -> Vec<SequencePart> {
-    let operands = [prev_code_sibling(token), next_code_sibling(token)];
-    std::iter::once(token)
-        .chain(operands.into_iter().flatten())
-        .map(|node| (token.kind_id(), node.start_byte()))
-        .collect()
+/// Whether a child of the last node in `path` is at the top of the file. So is what the body of
+/// PHP's `namespace A { }` holds.
+fn is_at_top(path: &[Step]) -> bool {
+    match path {
+        [_] => true,
+        [_, holder, body] => {
+            holder.kind == "namespace_definition" && body.kind == "compound_statement"
+        }
+        _ => false,
+    }
 }
 
-pub fn is_function_definition(node: Node, profile: &Profile) -> bool {
-    let kind = node.kind();
-    profile.functions.contains(&kind)
-        && !is_function_type(node)
-        && (!profile.optional_body_functions.contains(&kind) || has_body(node))
+/// Whether the node can be an operand of a logical operator.
+fn is_operand(node: Node) -> bool {
+    node.is_named() && !node.kind().ends_with("pattern")
+}
+
+/// The spelling that `operator` shares with the other operators of its meaning, or `None` when it
+/// does not combine conditions.
+fn connective(operator: &str) -> Option<&'static str> {
+    match operator {
+        "&&" | "and" => Some("&&"),
+        "||" | "or" => Some("||"),
+        _ => None,
+    }
+}
+
+fn enter_control(inner: &mut Nesting, score: &mut Score) {
+    score.nested += 1;
+    inner.cognitive += 1;
+    inner.control += 1;
+}
+
+/// PHP's and GNU C's `a ?: b`, which reads like `??`.
+fn is_fallback(node: Node, kind: &str) -> bool {
+    kind == "conditional_expression"
+        && node.child_by_field_name("alternative").is_some()
+        && node.child_by_field_name("body").is_none()
+        && node.child_by_field_name("consequence").is_none()
+}
+
+/// Blocks that run on their own when a class, an object, or a container is initialized.
+fn is_initializer(kind: &str, parent: Option<&str>, profile: &Profile) -> bool {
+    profile.initializers.contains(&kind)
+        && (kind != "block" || matches!(parent, Some("class_body" | "enum_body_declarations")))
+}
+
+/// The next `order` of a function that ends with `node`.
+fn next_order(orders: &mut HashMap<(usize, u16), u32>, node: Node) -> u32 {
+    let next = orders.entry((node.end_byte(), node.kind_id())).or_default();
+    *next += 1;
+    *next - 1
 }
 
 /// Constructs whose `else` token already scores their cognitive point: Rust's `else if`
 /// (`else_clause` with a `condition`) and `alternative_branches` such as Rust's `let ... else`.
-fn adds_else_scored_path(node: Node, profile: &Profile) -> bool {
-    let kind = node.kind();
+fn adds_else_scored_path(node: Node, kind: &str, profile: &Profile) -> bool {
     (kind == "else_clause" && node.child_by_field_name("condition").is_some())
         || (profile.alternative_branches.contains(&kind)
             && node.child_by_field_name("alternative").is_some())
 }
 
-/// Haskell's grammar names a list comprehension filter `boolean`, as it does a guard's condition,
-/// which its `guards` case already scores.
-fn is_comprehension_filter(node: Node) -> bool {
-    node.kind() == "boolean"
-        && node
-            .parent()
-            .is_some_and(|parent| parent.kind() == "qualifiers")
-}
-
-/// Whether a Rust match arm's pattern carries an `if` guard in its `condition` field.
-fn has_condition_guard(case: Node) -> bool {
-    case.child_by_field_name("pattern")
-        .is_some_and(|pattern| pattern.child_by_field_name("condition").is_some())
-}
-
-/// Whether the node is the body of a Dart exception handler; the grammar keeps a handler's `catch`
-/// clause or `on` type as siblings of its block in the `try_statement`.
-fn is_dart_handler_block(node: Node) -> bool {
-    node.kind() == "block"
-        && node.parent().is_some_and(|parent| {
-            parent.kind() == "try_statement" && parent.child_by_field_name("body") != Some(node)
-        })
-}
-
-// Dart's `when` and Kotlin's guarded `when_entry` use bare keywords instead of a branch node.
-fn is_pattern_guard_keyword(token: Node) -> bool {
-    !token.is_named()
-        && ((token.kind() == "when" && token.prev_sibling().is_some())
-            || (token.kind() == "if"
-                && token.parent().is_some_and(|parent| {
-                    parent.kind() == "when_entry" && parent.child_by_field_name("guard").is_some()
-                })))
-}
-
-/// Whether the node is the guard of a case, as Python's `if_clause` is, which the grammar also uses
-/// for comprehension filters.
-fn is_guard(node: Node) -> bool {
-    node.parent()
-        .and_then(|parent| parent.child_by_field_name("guard"))
-        .is_some_and(|guard| guard == node)
-}
-
-/// Where the function's name is written, or where an anonymous function starts. A type or modifier
-/// written before a conditional group can start functions with different names.
-fn name_start(function: Node) -> usize {
-    let mut node = function;
-    loop {
-        if let Some(name) = node.child_by_field_name("name") {
-            return name.start_byte();
-        }
-        match node.child_by_field_name("declarator") {
-            Some(declarator) => node = declarator,
-            None => return node.start_byte(),
+/// Whether the node is a further condition on a case, apart from the kinds in `chained_branches`:
+/// the guard of a Python or Kotlin case, of a Rust arm, and the `when` of a Dart case.
+fn is_guard(current: &Step, cursor: &TreeCursor, path: &[Step], profile: &Profile) -> bool {
+    let Some(parent) = path.last() else {
+        return false;
+    };
+    if !current.node.is_named() {
+        return current.kind == "when" && parent.previous.is_some();
+    }
+    match parent.kind {
+        "guards" => false,
+        "match_pattern" => cursor.field_name() == Some("condition"),
+        kind => {
+            profile.cases.contains(&kind)
+                && !profile.chained_branches.contains(&current.kind)
+                && cursor.field_name() == Some("guard")
         }
     }
 }
 
-fn has_body(node: Node) -> bool {
-    function_body(node).is_some()
-}
-
-pub fn function_body(node: Node) -> Option<Node> {
+/// Whether the control flow leaves for a place that the reader has to look up. A labeled `break`
+/// with a value in Zig is how a block returns that value.
+fn is_jump(node: Node, kind: &str) -> bool {
     let mut cursor = node.walk();
-    node.child_by_field_name("body")
-        // C# properties and indexers keep an expression body in `value`, which also holds an
-        // auto-property's initializer.
-        .or_else(|| {
-            node.child_by_field_name("value")
-                .filter(|value| value.kind() == "arrow_expression_clause")
-        })
-        .or_else(|| {
-            node.children(&mut cursor)
-                .find(|child| matches!(child.kind(), "function_body" | "block"))
-        })
-}
-
-/// Whether the node is a further equation of the Haskell definition before it, since Haskell
-/// writes one function as several equations with the same name; other languages' same-name
-/// siblings are overloads, each its own function.
-fn continues_definition(node: Node, source: &str) -> bool {
-    if node.kind() != "function" {
-        return false;
+    match kind {
+        "goto_statement" => true,
+        "break_statement" | "continue_statement" => first_code_child(node).is_some(),
+        "break_expression" | "continue_expression" => {
+            // The value can be a keyword, such as `true`, which is no named node.
+            let last = (node.children(&mut cursor))
+                .filter(|child| !child.is_extra())
+                .last();
+            let mut cursor = node.walk();
+            let mut children = node.named_children(&mut cursor);
+            children.any(|child| match child.kind() {
+                "label" | "loop_label" => true,
+                "break_label" => kind == "continue_expression" || last == Some(child),
+                _ => false,
+            }) || node.child_by_field_name("label").is_some()
+        }
+        _ => false,
     }
-    let name = |node: Node| {
-        node.child_by_field_name("name")
-            .map(|name| &source[name.byte_range()])
+}
+
+/// Whether a branch of `kind` under `path` is the `if` of an `else if`: it follows an `else` token
+/// and has the kind of the conditional owning that `else`, so a loop used as an unbraced `else`
+/// body is not one. Neither is an `if` in Ruby's `else`, which has an `end` of its own.
+fn continues_chain(kind: &str, path: &[Step], profile: &Profile) -> bool {
+    let (holder, follows_else) = match path {
+        // C++'s `else [[likely]] if`.
+        [outer @ .., last] if last.kind == "attributed_statement" => (
+            outer,
+            outer.last().is_some_and(|step| step.kind == "else_clause"),
+        ),
+        _ => (
+            path,
+            path.last()
+                .is_some_and(|step| step.previous.is_some_and(|node| node.kind() == "else")),
+        ),
     };
-    std::iter::successors(node.prev_named_sibling(), Node::prev_named_sibling)
-        .find(|sibling| !sibling.is_extra())
-        .is_some_and(|previous| {
-            previous.kind() == "function"
-                && name(previous).is_some()
-                && name(previous) == name(node)
-        })
+    follows_else
+        && is_else_branch(holder, profile)
+        && holder.last().is_some_and(|step| step.kind != "else")
+        && else_owner(holder).is_some_and(|owner| owner.kind == kind)
 }
 
-/// Haskell's grammar names function types `function` as well as function declarations.
-fn is_function_type(node: Node) -> bool {
-    node.child_by_field_name("result").is_some()
-}
-
-/// Whether the branch is the `if` of an `else if`: it follows an `else` token and has the kind of
-/// the conditional owning that `else`, so a loop used as an unbraced `else` body is not one.
-fn follows_else(node: Node, profile: &Profile) -> bool {
-    let Some(token) =
-        prev_code_sibling(node).filter(|sibling| !sibling.is_named() && sibling.kind() == "else")
-    else {
-        return false;
-    };
-    is_else_branch(token, profile)
-        && else_owner(token).is_some_and(|owner| owner.kind() == node.kind())
-}
-
-/// Excludes `else` tokens that do not open a branch of their own: the fallback arm of a switch
-/// and the second operand of a conditional expression such as Python's `a if c else b`.
-fn is_else_branch(token: Node, profile: &Profile) -> bool {
-    else_owner(token).is_none_or(|owner| {
-        let kind = owner.kind();
-        !profile.cases.contains(&kind)
-            && !profile.switches.contains(&kind)
-            && kind != "conditional_expression"
+/// Excludes `else` tokens that do not open a branch of their own: the fallback arm of a switch,
+/// the second operand of a conditional expression such as Python's `a if c else b`, and `#else`.
+fn is_else_branch(path: &[Step], profile: &Profile) -> bool {
+    else_owner(path).is_none_or(|owner| {
+        !profile.cases.contains(&owner.kind)
+            && !profile.switches.contains(&owner.kind)
+            && owner.kind != "conditional_expression"
+            && !owner.kind.starts_with("preproc_")
     })
 }
 
-/// Whether the pattern's only code token, besides grouping parentheses and extras such as
-/// comments, is the wildcard `_` or, in a Haskell guard, `otherwise`, so `(_)` matches anything
-/// like `_`; elsewhere `otherwise` is an ordinary name.
-fn is_wildcard_pattern(pattern: Node, source: &str, is_guard_clause: bool) -> bool {
-    let mut sole_token: Option<&str> = None;
-    let mut too_many = false;
-    walk(pattern, |node, _| {
-        if too_many || node.is_extra() {
-            return false;
-        }
-        if node.child_count() == 0 && !matches!(node.kind(), "(" | ")") {
-            if sole_token.is_some() {
-                too_many = true;
-                return false;
-            }
-            sole_token = Some(&source[node.byte_range()]);
-        }
-        true
-    });
-    !too_many
-        && match sole_token {
-            Some("_") => true,
-            Some("otherwise") => is_guard_clause,
-            _ => false,
-        }
-}
-
-/// The construct an `else` token belongs to, looking through the node that wraps the keyword and
-/// its body: `else_clause` in C-like grammars and `else` in Ruby.
-fn else_owner(token: Node) -> Option<Node> {
-    let parent = token.parent()?;
-    if matches!(parent.kind(), "else_clause" | "else") {
-        parent.parent()
-    } else {
-        Some(parent)
-    }
-}
-
-/// A default case is marked by a `default` or `else` keyword, or has the wildcard `_` (or Haskell's
-/// `otherwise` guard) as its entire pattern where the label is a pattern, and carries no guard.
-fn is_default_case(node: Node, source: &str, profile: &Profile) -> bool {
-    let mut cursor = node.walk();
-    let has_default_keyword = node
-        .children(&mut cursor)
-        .any(|child| !child.is_named() && matches!(child.kind(), "default" | "else" | "_"));
-    let pattern = node
-        .child_by_field_name("pattern")
-        .or_else(|| first_code_child(node));
-    let is_catch_all = profile.wildcard_cases.contains(&node.kind())
-        && pattern.is_some_and(|pattern| {
-            // A comma after the pattern makes the label a sequence, as in Python's `case _,:`.
-            is_wildcard_pattern(pattern, source, node.kind() == "guards")
-                && next_code_sibling(pattern).is_none_or(|next| next.kind() != ",")
-        });
-    // Haskell's `guards` names its own condition `guard`; that condition is the pattern here.
-    let has_guard = node
-        .child_by_field_name("guard")
-        .is_some_and(|guard| Some(guard) != pattern)
-        || node
-            .named_children(&mut cursor)
-            .any(|child| profile.chained_branches.contains(&child.kind()))
-        || has_condition_guard(node)
-        || node
-            .children(&mut cursor)
-            .any(|child| is_pattern_guard_keyword(child))
-        // A Haskell alternative keeps its guards in its `match`.
-        || node
-            .child_by_field_name("match")
-            .is_some_and(|m| m.child_by_field_name("guards").is_some());
-    (has_default_keyword || is_catch_all) && !has_guard
+/// The construct that an `else` token under `path` belongs to, looking through the node that wraps
+/// the keyword and its body: `else_clause` in C-like grammars and `else` in Ruby.
+fn else_owner<'a, 't>(path: &'a [Step<'t>]) -> Option<&'a Step<'t>> {
+    path.iter()
+        .rev()
+        .take(2)
+        .enumerate()
+        .find(|(i, step)| *i > 0 || !matches!(step.kind, "else_clause" | "else"))
+        .map(|(_, step)| step)
 }

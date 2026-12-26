@@ -2,14 +2,17 @@
 //! configuration activates counts, and conditional groups inside function bodies count like the
 //! control flow they express.
 
-use std::collections::BTreeMap;
 use std::ops::Range;
 
 use tree_sitter::{Node, SourceView, Tree};
 
+use crate::format::merge;
+use crate::functions::{function_body, is_function};
 use crate::language::Profile;
-use crate::metrics::{self, Complexity, Increment, Nesting, Origin, SequencePart};
-use crate::preprocessor::{Conditional, Coverage, Directives, Selection, Space};
+use crate::merge::{Complexity, Merged};
+use crate::metrics::{self, Increment, Nesting, Origin, Score};
+use crate::ncss;
+use crate::preprocessor::{ArmDirective, Conditional, Coverage, Directives, Selection, Space};
 use crate::tree::walk;
 
 /// One configuration of the file, parsed. Each view is dropped before the next is parsed, so a
@@ -31,7 +34,7 @@ struct Arm {
     code: Range<usize>,
     role: Role,
     /// The cyclomatic and cognitive complexity of the logical operators in the condition.
-    condition: (u32, u64),
+    condition: (u32, u32),
 }
 
 /// The control flow that an arm's directive expresses. Arms that no configuration activates are
@@ -50,9 +53,11 @@ struct ArmDepth {
 
 /// Merges the increments of the configurations of a covering set, each identified by its
 /// position in the original file, so that code that several configurations show counts once.
+/// `written` is the tree of the file as written.
 pub fn complexity(
     language: &str,
     source: &str,
+    written: Node,
     directives: &Directives,
     profile: &Profile,
 ) -> Result<Complexity, String> {
@@ -82,132 +87,94 @@ pub fn complexity(
         let tokens: Vec<_> = (opened.iter())
             .map(|group| view.first_code_token(group.arms[0].code.start))
             .collect();
-        let scan = metrics::scan(view.code(), &view.tree, profile, &arm_depth, &tokens);
-        merged.depth(scan.max_nesting_depth);
-        scan.increments.into_iter().for_each(|i| merged.record(i));
-        merged.sequences(scan.operators);
-        for (group, level) in opened.into_iter().zip(scan.levels) {
+        let scan = metrics::scan(
+            view.code(),
+            view.tree.root_node(),
+            profile,
+            &arm_depth,
+            &tokens,
+        );
+        for (group, level) in opened.into_iter().zip(merged.add(scan)) {
             let nesting = level.deeper(arm_depth(group.arms[0].directive.start));
-            merged.depth(nesting.control + 1);
             group
                 .arms
                 .iter()
                 .for_each(|arm| merged.record(arm.increment(nesting)));
         }
     }
-    Ok(merged.complexity())
+    let dead = dead_arms(directives, &searched, &selections);
+    record_directive_lines(&mut merged, source, directives, written, &dead, profile);
+    Ok(merged.complexity(source))
 }
 
-/// The increments of every configuration, one per origin. Configurations can nest one piece of
-/// code differently, so the deepest reading counts.
-#[derive(Default)]
-struct Merged {
-    increments: BTreeMap<Origin, Increment>,
-    /// Functions, joined wherever two share a name position or an end.
-    functions: Joined<(bool, u16, u32, usize)>,
-    /// Sequences of one logical operator, joined wherever two share a part.
-    sequences: Joined<SequencePart>,
-    max_nesting_depth: u32,
-}
-
-impl Merged {
-    fn record(&mut self, increment: Increment) {
-        if let Origin::Function {
-            kind,
-            depth,
-            name,
-            end,
-        } = increment.origin
-        {
-            self.functions
-                .record([(false, kind, depth, name), (true, kind, depth, end)]);
-            return;
+/// Counts the `#include` and `#define` lines outside `dead` arms, which are statements of the file
+/// as written although every view hides them.
+fn record_directive_lines(
+    merged: &mut Merged,
+    source: &str,
+    directives: &Directives,
+    written: Node,
+    dead: &[Range<usize>],
+    profile: &Profile,
+) {
+    let definitions: Vec<_> = directives.definitions().collect();
+    let mut starts = Vec::new();
+    walk(written, |node, _| {
+        let start = node.start_byte();
+        if let Some(arm) = arm_around(dead, start) {
+            return node.end_byte() > arm.end;
         }
-        let kept = self
-            .increments
-            .entry(increment.origin)
-            .or_insert(Increment {
-                functions: 0,
-                cyclomatic: 0,
-                cognitive: 0,
-                ..increment
-            });
-        kept.functions = kept.functions.max(increment.functions);
-        kept.cyclomatic = kept.cyclomatic.max(increment.cyclomatic);
-        kept.cognitive = kept.cognitive.max(increment.cognitive);
-    }
-
-    fn sequences(&mut self, operators: Vec<Vec<SequencePart>>) {
-        operators
-            .into_iter()
-            .for_each(|parts| self.sequences.record(parts));
-    }
-
-    fn depth(&mut self, depth: u32) {
-        self.max_nesting_depth = self.max_nesting_depth.max(depth);
-    }
-
-    fn complexity(&self) -> Complexity {
-        let mut complexity = Complexity {
-            function_count: 0,
-            cyclomatic: 1,
-            cognitive: 0,
-            max_nesting_depth: self.max_nesting_depth,
-        };
-        for increment in self.increments.values() {
-            complexity.add(increment);
+        // C#'s grammar keeps an arm that it takes for inactive as text.
+        if node.kind() == "preproc_inactive" {
+            let first = definitions.partition_point(|&definition| definition < start);
+            starts.extend(
+                (definitions[first..].iter().copied())
+                    .take_while(|&definition| definition < node.end_byte())
+                    .filter(|&definition| arm_around(dead, definition).is_none()),
+            );
+        } else if ncss::is_directive_statement(node, source, profile) {
+            starts.push(start);
         }
-        let functions = self.functions.count();
-        complexity.function_count += functions;
-        complexity.cyclomatic += functions;
-        complexity.cognitive += u64::from(self.sequences.count());
-        complexity
+        true
+    });
+    for (&start, function) in starts.iter().zip(merged.functions_at(&starts)) {
+        merged.record(Increment {
+            origin: Origin::DirectiveLine(start),
+            place: Nesting {
+                function,
+                ..Nesting::default()
+            },
+            score: Score {
+                ncss: 1,
+                ..Score::default()
+            },
+        });
     }
 }
 
-/// Items of every configuration, each identified by several keys, joined wherever two share a
-/// key.
-struct Joined<K> {
-    /// The item each key belongs to.
-    keys: BTreeMap<K, usize>,
-    parents: Vec<usize>,
+fn arm_around(arms: &[Range<usize>], offset: usize) -> Option<&Range<usize>> {
+    arms.get(arms.partition_point(|arm| arm.end <= offset))
+        .filter(|arm| arm.start <= offset)
 }
 
-impl<K> Default for Joined<K> {
-    fn default() -> Self {
-        Self {
-            keys: BTreeMap::new(),
-            parents: Vec::new(),
-        }
-    }
-}
-
-impl<K: Ord> Joined<K> {
-    fn record(&mut self, keys: impl IntoIterator<Item = K>) {
-        let item = self.parents.len();
-        self.parents.push(item);
-        for key in keys {
-            if let Some(&other) = self.keys.get(&key) {
-                let (a, b) = (self.root(item), self.root(other));
-                self.parents[a] = b;
-            } else {
-                self.keys.insert(key, item);
-            }
-        }
-    }
-
-    fn root(&mut self, mut i: usize) -> usize {
-        while self.parents[i] != i {
-            self.parents[i] = self.parents[self.parents[i]];
-            i = self.parents[i];
-        }
-        i
-    }
-
-    fn count(&self) -> u32 {
-        let roots = (0..self.parents.len()).filter(|&i| self.parents[i] == i);
-        u32::try_from(roots.count()).unwrap_or(u32::MAX)
-    }
+/// The code of the arms that no configuration activates, in document order and disjoint. Whether
+/// an arm without code of its own can be active is not searched, unless its condition says so.
+fn dead_arms(
+    directives: &Directives,
+    searched: &[bool],
+    selections: &[Selection],
+) -> Vec<Range<usize>> {
+    let is_dead = |arm: &ArmDirective| {
+        arm.condition.as_deref().map(str::trim) == Some("0")
+            || searched[arm.header] && !selections.iter().any(|s| s.active(arm.header))
+    };
+    let groups = directives.conditionals();
+    let arms = groups.iter().flat_map(|group| &group.arms);
+    merge(
+        arms.filter(|arm| is_dead(arm))
+            .map(|arm| arm.code.clone())
+            .collect(),
+    )
 }
 
 impl<'a> View<'a> {
@@ -263,8 +230,8 @@ impl<'a> View<'a> {
     fn function_bodies(&self, profile: &Profile) -> Vec<Range<usize>> {
         let mut bodies = Vec::new();
         walk(self.tree.root_node(), |node, _| {
-            if metrics::is_function_definition(node, profile) {
-                bodies.extend(metrics::function_body(node).map(|body| body.byte_range()));
+            if is_function(node, node.kind(), None, profile) {
+                bodies.extend(function_body(node).map(|body| body.byte_range()));
             }
             true
         });
@@ -427,32 +394,41 @@ impl Candidate {
 }
 
 impl Arm {
-    fn increment(&self, nesting: Nesting) -> Increment {
-        let (cyclomatic, cognitive) = match self.role {
-            Role::If => (1, 1 + u64::from(nesting.cognitive)),
-            Role::Elif => (1, 1),
-            Role::Else => (0, 1),
+    fn increment(&self, place: Nesting) -> Increment {
+        let (cyclomatic, flat, nested) = match self.role {
+            Role::If => (1, 0, 1),
+            Role::Elif => (1, 1, 0),
+            Role::Else => (0, 1, 0),
         };
         Increment {
             origin: Origin::Directive(self.header),
-            functions: 0,
-            cyclomatic: cyclomatic + self.condition.0,
-            cognitive: cognitive + self.condition.1,
+            place,
+            score: Score {
+                cyclomatic: cyclomatic + self.condition.0,
+                flat: flat + self.condition.1,
+                nested,
+                ncss: 0,
+            },
         }
     }
 }
 
 /// The complexity of the logical operators in a directive's condition, counted as in the
 /// condition of an `if`.
-fn condition_complexity(language: &str, profile: &Profile, condition: &str) -> (u32, u64) {
+fn condition_complexity(language: &str, profile: &Profile, condition: &str) -> (u32, u32) {
     let snippet = format!("#if {condition}\n#endif\n");
-    match crate::parse(language, &snippet) {
-        Ok((_, Some(tree))) => {
-            let complexity = metrics::complexity(&snippet, &tree, profile);
-            (complexity.cyclomatic - 1, complexity.cognitive)
-        }
-        _ => (0, 0),
-    }
+    let Ok((_, Some(tree))) = crate::parse(language, &snippet) else {
+        return (0, 0);
+    };
+    let directive = tree.root_node().child(0);
+    let Some(condition) = directive.and_then(|node| node.child_by_field_name("condition")) else {
+        return (0, 0);
+    };
+    let mut merged = Merged::default();
+    merged.add(metrics::scan(&snippet, condition, profile, &|_| 0, &[]));
+    let complexity = merged.complexity(&snippet);
+    let cognitive = u32::try_from(complexity.cognitive_complexity).unwrap_or(u32::MAX);
+    (complexity.cyclomatic_complexity, cognitive)
 }
 
 impl ArmDepth {
