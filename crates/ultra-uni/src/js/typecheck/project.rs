@@ -102,7 +102,9 @@ impl<'a> Project<'a> {
             for (name, id) in declarations(&input.ast, statement) {
                 let site = Site { file, id };
                 let kind = input.ast.kind(id);
-                let primary = if kind == K::Module {
+                let primary = if matches!(kind, K::ExportSpecifier | K::NamespaceExport) {
+                    site
+                } else if kind == K::Module {
                     self.ambient.insert(name, site);
                     site
                 } else {

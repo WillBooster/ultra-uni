@@ -1618,5 +1618,23 @@
     "repository": "https://github.com/colinhacks/zod",
     "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
     "path": "packages/zod/src/v4/core/compile.ts"
+  },
+  {
+    "file": "zod-classic-schemas.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/classic/schemas.ts"
+  },
+  {
+    "file": "zod-core-index.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/index.ts"
+  },
+  {
+    "file": "zod-registries.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/registries.ts"
   }
 ]
