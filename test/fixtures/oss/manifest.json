@@ -658,5 +658,11 @@
     "repository": "https://github.com/google/guava",
     "commit": "8828ed0cfa6f7c2b396982d87648854f5e8fc7a1",
     "path": "guava/src/com/google/common/collect/Multimaps.java"
+  },
+  {
+    "file": "jenkins-HistoryPageFilterCaseSensitiveSearchTest.java",
+    "repository": "https://github.com/jenkinsci/jenkins",
+    "commit": "3c5028769c2469b47475ba71dd0f9b9ccbd64c41",
+    "path": "test/src/test/java/jenkins/widgets/HistoryPageFilterCaseSensitiveSearchTest.java"
   }
 ]

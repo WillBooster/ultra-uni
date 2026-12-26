@@ -123,23 +123,23 @@ fn declaration_parts<'a>(f: &Formatter<'a>, parts: impl Iterator<Item = Node<'a>
 /// The modifiers with what separates them from the other parts, and those.
 fn split_declaration<'a>(f: &Formatter<'a>, parts: impl Iterator<Item = Node<'a>>) -> (Doc, Doc) {
     let mut parts = parts.peekable();
-    let modifiers = take_modifiers(f, &mut parts);
+    let (modifiers, _) = take_modifiers(f, &mut parts);
     (modifiers, join_pieces(f, parts))
 }
 
 fn take_modifiers<'a>(
     f: &Formatter<'a>,
     parts: &mut std::iter::Peekable<impl Iterator<Item = Node<'a>>>,
-) -> Doc {
+) -> (Doc, bool) {
     let Some(modifiers) = parts.next_if(|part| part.kind() == "modifiers") else {
-        return f.empty();
+        return (f.empty(), false);
     };
     let last = modifiers.code_children().last();
     let ends_line = ends_above(modifiers)
         || f.has_comment_line_after(modifiers)
         || last.is_some_and(|last| f.has_comment_line_after(last));
     let separator = if ends_line { f.hard_line() } else { f.space() };
-    f.concat([f.node(modifiers), separator])
+    (f.concat([f.node(modifiers), separator]), !ends_line)
 }
 
 /// A declaration with modifiers and no other layout.
@@ -389,26 +389,37 @@ fn method_header<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut prefix = header()
         .take_while(|part| part.start() < name.start())
         .peekable();
-    let modifiers = take_modifiers(f, &mut prefix);
+    let (modifiers, has_keyword) = take_modifiers(f, &mut prefix);
     let type_parameters = prefix.next_if(|part| part.kind() == "type_parameters");
     let has_type = prefix.peek().is_some();
     let result = join_pieces(f, prefix);
     let rest = join_pieces(f, header().filter(|part| part.start() > name.start()));
     let name = f.node(name);
-    let (first, next) = match (type_parameters, has_type) {
-        (Some(parameters), true) => (
-            f.node(parameters),
-            f.group(f.concat([result, f.line(), name])),
-        ),
-        (Some(parameters), false) => (f.node(parameters), name),
+    let saves_space =
+        |first: Doc| has_keyword || !f.is_within(first, 2 * f.rules.indent().width() - 1);
+    let (first, next) = match (type_parameters.map(|part| f.node(part)), has_type) {
+        (Some(parameters), true) if saves_space(parameters) => {
+            (parameters, f.group(f.concat([result, f.line(), name])))
+        }
+        (Some(parameters), true) => (f.concat([parameters, f.space(), result]), name),
+        (Some(parameters), false) => (parameters, name),
         (None, true) => (result, name),
         (None, false) => return f.concat([modifiers, name, rest]),
     };
+    let signature = if saves_space(first) {
+        wrap_signature(f, first, next, rest)
+    } else {
+        f.concat([first, f.space(), next, rest])
+    };
+    f.concat([modifiers, signature])
+}
+
+fn wrap_signature(f: &Formatter, first: Doc, next: Doc, rest: Doc) -> Doc {
     let id = f.group_id();
     let continuation = signature_continuation(f, f.concat([f.line(), next]));
     let header = f.group_with_id(id, f.concat([first, continuation]));
     let rest = f.if_group_breaks(id, signature_continuation(f, rest), rest);
-    f.concat([modifiers, header, rest])
+    f.concat([header, rest])
 }
 
 fn signature_continuation(f: &Formatter, content: Doc) -> Doc {

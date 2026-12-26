@@ -154,6 +154,13 @@ test('keeps a trailing nullability qualifier with its field after another annota
   expect(result).toContain('@SuppressWarnings("rawtypes")\n    @Nullable private Class<? extends Set> targetSetClass;');
 });
 
+test('keeps a short return type beside a name that would move farther right on a new line', async () => {
+  const result = await formatFixture('jenkins-HistoryPageFilterCaseSensitiveSearchTest.java');
+  expect(result).toContain(
+    'void should_skip_result_with_different_capitalization_when_case_sensitively_search_is_enabled_for_user()'
+  );
+});
+
 test('wraps long generic method headers after the type parameters', async () => {
   const result = await formatFixture('guava-Multimaps.java');
   expect(result).toContain(
