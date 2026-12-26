@@ -925,6 +925,21 @@ test('scores the logical operator in a C# #elif condition inside a method', asyn
   });
 });
 
+test('keeps the same C++ conditional configurations when grouped definitions need separate views', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'opencv-registry.impl.hpp');
+  const { status, body } = await call('lint', 'cpp', readFileSync(file, 'utf8'));
+  expect(status).toBe(200);
+  expect(body).toMatchObject({
+    result: expect.not.arrayContaining([
+      expect.objectContaining({
+        rule: 'syntax-error',
+        start: { line: 42, column: 9 },
+        end: { line: 43, column: 40 },
+      }),
+    ]),
+  });
+});
+
 test('measures a file as written and flags it when its conditional directives cannot be analyzed', async () => {
   const source = '#if 1 / 0\nint f(int x) { if (x) return 1; return 0; }\n#endif\n';
   expect(await call('measure', 'c', source)).toMatchObject({

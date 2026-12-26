@@ -182,8 +182,7 @@ pub fn lint(
             }));
         }
     }
-    let protected = protected_ranges(language, code, tree, hidden);
-    for mut range in trailing_whitespace(code, &protected) {
+    for mut range in lintable_whitespace(language, code, tree, hidden) {
         if range.end == code.len() && range.end < source.len() {
             continue;
         }
@@ -203,6 +202,21 @@ pub fn lint(
     }
     diagnostics.sort_by_key(|diagnostic| (diagnostic.start.line, diagnostic.start.column));
     diagnostics
+}
+
+fn lintable_whitespace(
+    language: &str,
+    code: &str,
+    tree: Option<&Tree>,
+    hidden: &[Range<usize>],
+) -> Vec<Range<usize>> {
+    // Masking introduces padding on many lines. If none remains outside the mask,
+    // there is no need to walk the entire tree for literals in each configuration.
+    if !hidden.is_empty() && tree.is_some() && trailing_whitespace(code, hidden).is_empty() {
+        return Vec::new();
+    }
+    let protected = protected_ranges(language, code, tree, hidden);
+    trailing_whitespace(code, &protected)
 }
 
 /// Rounds of fixes, since one fix can overlap or enable another.

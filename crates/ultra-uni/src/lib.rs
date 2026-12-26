@@ -351,28 +351,8 @@ fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsErr
         let (code, tree) = parse_code(language, source, written)?;
         return Ok(lint::lint(language, source, code, &[], tree.as_ref()));
     };
-    let problems = directives.problems.iter();
-    let mut diagnostics = lint::syntax_errors(
-        source,
-        problems.map(|problem| (problem.range.clone(), problem.message.clone())),
-    );
-    // Every configuration hides the directive lines from the parser, so their written text is
-    // checked for trailing whitespace once.
-    let outside = directives.outside_directive_lines();
-    diagnostics.extend(lint::lint(language, source, source, &outside, None));
-    for selection in directives.coverage().map_err(js_error)?.selections {
-        let view = view(source, directives.excluded(&selection)).map_err(js_error)?;
-        let (_, tree) = parse(language, view.code())?;
-        let hidden = directives.hidden(&selection);
-        diagnostics.extend(lint::lint(
-            language,
-            source,
-            view.code(),
-            &hidden,
-            tree.as_ref(),
-        ));
-    }
-    Ok(lint::sorted(diagnostics))
+    let nodes = written.map_or(0, |tree| tree.root_node().descendant_count());
+    directives.diagnose(nodes).map_err(js_error)
 }
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
