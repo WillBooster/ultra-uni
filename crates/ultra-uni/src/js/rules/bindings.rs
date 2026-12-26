@@ -3,6 +3,7 @@
 use super::super::Ctx;
 use super::super::ast::{Ast, F, Id, K};
 use super::super::scope::{Access, Symbol, flag};
+use super::expressions::is_after_type_comment;
 
 /// Globals of the language that a program must not replace.
 const GLOBALS: &[&str] = &[
@@ -282,13 +283,17 @@ fn this_alias(ctx: &mut Ctx, symbol: &Symbol) {
     let [decl] = symbol.decls.as_slice() else {
         return;
     };
-    // `const self = this as Writable<this>` gives `this` another type.
+    // `const self = this as Writable<this>` and `const self = /** @type {T} */ (this)` give `this`
+    // another type.
     let aliases_this = ast.kind(decl.node) == K::Declarator
+        && !ast
+            .parent(decl.node)
+            .is_some_and(|declaration| is_after_type_comment(ast, declaration))
         && ast.field(decl.node, F::Name) == Some(decl.name)
         && ast.field(decl.node, F::Type).is_none()
-        && ast
-            .field(decl.node, F::Value)
-            .is_some_and(|value| ast.kind(ast.peel(value)) == K::This);
+        && ast.field(decl.node, F::Value).is_some_and(|value| {
+            ast.kind(ast.peel(value)) == K::This && !is_after_type_comment(ast, value)
+        });
     // The function whose `this` applies; arrow functions have none of their own.
     let owner = |id: Id| {
         ast.near_ancestors(id).find(|&outer| {

@@ -1738,6 +1738,7 @@ test.each([
   ['typescript', 'tanstack-table-reactivity.svelte.ts', 'no-unused-expressions'],
   ['typescript', 'vinext-cache.ts', 'no-unused-expressions'],
   ['typescript', 'vue-computed.bench.ts', 'no-unused-expressions'],
+  ['javascript', 'webpack-syntax-core.js', 'typescript/no-this-alias'],
 ])('accepts deliberate %s in %s despite %s', async (language, file, report) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8');
   const { body } = await call('lint', language, source);

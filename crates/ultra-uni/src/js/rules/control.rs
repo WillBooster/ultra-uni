@@ -332,7 +332,7 @@ pub fn jump(ctx: &mut Ctx, id: Id) {
             ctx.report(
                 "no-unsafe-finally",
                 id,
-                format!("`{keyword}` in `finally` discards the error or return value of the `try` statement; move it after the statement"),
+                format!("`{keyword}` in `finally` replaces the error or return value of the `try` statement; move it after the statement unless it should win"),
             );
             return;
         }

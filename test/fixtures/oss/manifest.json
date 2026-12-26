@@ -394,5 +394,11 @@
     "repository": "https://github.com/sst/opencode",
     "commit": "7b3d4ce3a7dbd2a6d3637722a0d5f22a7d086937",
     "path": "packages/app/src/session/composer/region.tsx"
+  },
+  {
+    "file": "webpack-syntax-core.js",
+    "repository": "https://github.com/webpack/webpack",
+    "commit": "e6613356edfb84f032ca95666c401af9435440b9",
+    "path": "lib/javascript/syntax-core.js"
   }
 ]

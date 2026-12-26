@@ -288,14 +288,17 @@ pub fn assignment(ctx: &mut Ctx, id: Id) {
     }
 }
 
-fn is_after_type_comment(ast: &Ast, id: Id) -> bool {
+/// Whether a JSDoc comment before the node gives it a type.
+pub fn is_after_type_comment(ast: &Ast, id: Id) -> bool {
     let start = ast.range(id).start;
     let index = ast
         .comments
         .partition_point(|comment| comment.start < start);
     index.checked_sub(1).is_some_and(|index| {
         let comment = ast.comments[index].clone();
-        ast.src[comment.end..start].trim().is_empty() && ast.src[comment].starts_with("/** @type ")
+        ast.src[comment.end..start].trim().is_empty()
+            && ast.src[comment.clone()].starts_with("/**")
+            && ast.src[comment].contains("@type ")
     })
 }
 
