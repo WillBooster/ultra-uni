@@ -4,7 +4,11 @@ mod tags;
 mod whitespace;
 
 use super::Rejection;
-use crate::{lint, parse, tree};
+use crate::{
+    lint, parse,
+    parse::html::{self, last_child},
+    tree,
+};
 use tree_sitter::{Node, Tree};
 
 pub(super) fn format(
@@ -20,7 +24,9 @@ pub(super) fn format(
             &parsed
         }
     };
-    if lint::has_syntax_errors(tree) {
+    if lint::has_syntax_errors(tree)
+        || language == "html" && !html::missing_end_tags(source, tree.root_node()).is_empty()
+    {
         return Err(Rejection::SyntaxError);
     }
     let root = tree.root_node();
@@ -177,7 +183,7 @@ impl<'s> Writer<'s> {
             "element" => self.children(node, level)?,
             "script_element" | "style_element" => self.embedded(node, level),
             "start_tag" | "self_closing_tag" | "void_element" => self.tag(node, level),
-            "text" if !self.vue && prose::split_directive(self.text(node)) => {
+            "text" if !self.vue && html::split_directive(self.text(node)) => {
                 return Err(Rejection::Misread);
             }
             "text" if !preserve => self.prose(node, level),
@@ -213,9 +219,4 @@ fn child_level(root: bool, child: Node, level: usize) -> usize {
 
 fn space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\r' | '\n' | '\x0c')
-}
-
-fn last_child(node: Node) -> Option<Node> {
-    let last = node.named_child_count().checked_sub(1)?;
-    node.named_child(last.try_into().ok()?)
 }

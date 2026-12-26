@@ -1,3 +1,4 @@
+pub(crate) mod html;
 mod python;
 pub(crate) mod vue;
 
