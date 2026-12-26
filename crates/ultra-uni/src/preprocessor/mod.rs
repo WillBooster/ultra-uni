@@ -9,6 +9,7 @@ mod condition;
 mod conditionals;
 mod covering;
 mod dependencies;
+mod diagnostics;
 mod lexical;
 mod location;
 mod macros;

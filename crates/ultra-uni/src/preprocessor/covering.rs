@@ -35,11 +35,27 @@ impl<'a> Directives<'a> {
     }
 
     fn cover(&'a self, searched: &[bool]) -> Result<Coverage<'a>, String> {
-        let count = self.headers.len();
         let mut space = Space::new(self)?;
         let base = space.base_selection()?;
-        let mut covered = base.regions.clone();
-        let mut selections = vec![base];
+        let mut coverage = Coverage {
+            selections: vec![base],
+            space,
+        };
+        self.extend_coverage(&mut coverage, searched)?;
+        Ok(coverage)
+    }
+
+    pub(super) fn extend_coverage(
+        &self,
+        coverage: &mut Coverage,
+        searched: &[bool],
+    ) -> Result<(), String> {
+        let count = self.headers.len();
+        let Coverage { selections, space } = coverage;
+        let mut covered = vec![false; count];
+        for selection in selections.iter() {
+            record(&mut covered, selection);
+        }
         let mut chosen: BTreeMap<usize, Vec<(Model, Selection)>> = BTreeMap::new();
         for (arm, header) in self.headers.iter().enumerate() {
             let opens = matches!(
@@ -58,16 +74,13 @@ impl<'a> Directives<'a> {
             let Some((model, selection)) = space.configuration(Query::Arm(arm), &fixed)? else {
                 continue;
             };
-            for (flag, &active) in covered.iter_mut().zip(&selection.regions) {
-                *flag |= active;
-            }
+            record(&mut covered, &selection);
             chosen
                 .entry(space.owners[arm])
                 .or_default()
                 .push((model, selection));
         }
-        combine_selections(&mut space, chosen, &mut selections)?;
-        Ok(Coverage { selections, space })
+        combine_selections(space, chosen, selections)
     }
 
     /// Whether the arm opened by header `arm` holds an `#error` outside its nested groups, so
@@ -86,6 +99,12 @@ impl<'a> Directives<'a> {
             }
         }
         false
+    }
+}
+
+fn record(covered: &mut [bool], selection: &Selection) {
+    for (flag, &active) in covered.iter_mut().zip(&selection.regions) {
+        *flag |= active;
     }
 }
 
