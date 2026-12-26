@@ -395,7 +395,7 @@ pub fn format_fragment(
     // The line break ends a comment at the end.
     let wrap = |source: &str| match fragment.kind {
         FragmentKind::Statements => source.to_owned(),
-        FragmentKind::Expression => format!("_ = ({source}\n)"),
+        FragmentKind::Expression => format!("switch ({source}\n) {{}}"),
     };
     format_twice(&source.replace("\r\n", "\n"), |source| {
         with_syntax(language, &wrap(source), |tree| {
@@ -966,6 +966,8 @@ mod tests {
             expression("{a:'b',\"c-d\":(e)} // f").as_deref(),
             Ok("{ a: 'b', 'c-d': e } // f")
         );
+        let assignment = include_str!("../../../../test/fixtures/oss/visibilityjs-index.js");
+        assert_eq!(expression(assignment).as_deref(), Ok(assignment.trim()));
         assert_eq!(expression("a), (b"), Err(Rejection::SyntaxError));
         assert_eq!(expression("a) + (b"), Err(Rejection::SyntaxError));
         assert_eq!(expression("a; b"), Err(Rejection::SyntaxError));

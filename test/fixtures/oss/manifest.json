@@ -736,5 +736,11 @@
     "repository": "https://github.com/chartjs/Chart.js",
     "commit": "75ccd56ecb4f19b4ae28acec85cab66aa189c4d5",
     "path": "src/helpers/helpers.rtl.ts"
+  },
+  {
+    "file": "visibilityjs-index.js",
+    "repository": "https://github.com/ai/visibilityjs",
+    "commit": "08a5afd3f50812bd5cc5eb9a20a2cb00753969b6",
+    "path": "index.js"
   }
 ]

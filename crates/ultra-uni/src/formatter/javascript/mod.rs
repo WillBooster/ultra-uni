@@ -35,15 +35,14 @@ pub struct JavaScript {
     pub in_attribute: bool,
 }
 
-/// The expression in the source `_ = (...)`.
+/// A `switch` value gives the wrapper its own required parentheses so that the inner
+/// expression keeps exactly the grouping it needs in an expression context.
 pub fn wrapped_expression(program: Node) -> Option<Node> {
     let mut statements = program.code_children();
     let (statement, None) = (statements.next()?, statements.next()) else {
         return None;
     };
-    // In `(a) + (b)`, the parentheses are not around the whole.
-    child(statement.code_children().next()?, "right")
-        .filter(|value| value.kind() == "parenthesized_expression")
+    child(statement, "value")?.code_children().next()
 }
 
 impl LanguageFormatter for JavaScript {
