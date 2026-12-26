@@ -14,6 +14,7 @@ pub mod typecheck;
 
 use std::ops::Range;
 
+use serde::Deserialize;
 use tree_sitter::Node;
 
 pub use fix::apply;
@@ -23,6 +24,26 @@ use ast::{Ast, Id, K};
 use flow::Flow;
 use guards::Guards;
 use scope::Scopes;
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(try_from = "String")]
+pub enum SourceType {
+    #[default]
+    Auto,
+    Module,
+}
+
+impl TryFrom<String> for SourceType {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "auto" => Ok(Self::Auto),
+            "module" => Ok(Self::Module),
+            _ => Err("sourceType must be 'auto' or 'module'"),
+        }
+    }
+}
 
 pub struct Fix {
     /// Whether the fix keeps the behavior of the program.
@@ -46,6 +67,7 @@ pub fn check(
     language: &str,
     source: &str,
     root: Node,
+    source_type: SourceType,
     enabled: impl Fn(&str) -> bool,
 ) -> Vec<Finding> {
     let ast = Ast::new(source, root);
@@ -58,7 +80,7 @@ pub fn check(
         flow: &flow,
         guards: &guards,
         typescript: language != "javascript",
-        is_script: is_script(&ast, &scopes),
+        is_script: matches!(source_type, SourceType::Auto) && is_script(&ast, &scopes),
         quote: ast.quote(),
         findings: Vec::new(),
     };
