@@ -280,5 +280,11 @@
     "repository": "https://github.com/Lokusok/anima-source",
     "commit": "3df824c7ab87866a1a23f695342d2e5837ad0d1b",
     "path": "src/scss/_fonts.scss"
+  },
+  {
+    "file": "findoctor-style_reservation.css",
+    "repository": "https://github.com/dimitrisstyl7/software-engineering-project",
+    "commit": "60d4590f9cc90a5d949db0d4a57515ec1152bfc2",
+    "path": "findoctor/src/main/resources/static/admin-doctor/css/style_reservation.css"
   }
 ]

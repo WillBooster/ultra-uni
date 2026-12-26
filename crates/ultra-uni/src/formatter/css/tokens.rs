@@ -91,7 +91,14 @@ fn number(text: &str) -> Cow<'_, str> {
     let unit = after_exponent.unwrap_or(suffix);
     let exponent = suffix[..suffix.len() - unit.len()].to_ascii_lowercase();
     let integer = if integer.is_empty() { "0" } else { integer };
+    let has_fraction = !fraction.is_empty();
     let fraction = fraction.trim_end_matches('0');
+    // Browsers take no fraction, not even `20.0`, where they need an integer, as in `z-index`.
+    let fraction = if fraction.is_empty() && has_fraction && suffix.is_empty() {
+        "0"
+    } else {
+        fraction
+    };
     let point = if fraction.is_empty() { "" } else { "." };
     let unit = UNITS
         .iter()

@@ -221,6 +221,8 @@ test.each([
   { file: 'ipl-web-variables.less', kept: '\n};\n' },
   // Browsers drop the rule, and quotes would make it apply.
   { file: 'cfxnes-Button.css', kept: '&:not([tabindex=-1]):focus {' },
+  // Browsers ignore this, but not `20`.
+  { file: 'findoctor-style_reservation.css', kept: 'z-index: 20.0;' },
   { file: 'shadowfox-userChrome.css', kept: 'url-prefix(https://discovery.addons.mozilla.org)' },
   { file: 'reviewboard-responsive.less', kept: '@else();' },
   { file: 'walletbeat-css-attributes.css', kept: '(--t <number>) returns <number> {' },
