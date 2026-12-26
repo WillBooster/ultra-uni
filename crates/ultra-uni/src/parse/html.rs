@@ -8,48 +8,74 @@ pub(crate) fn missing_end_tags<'s, 't>(
 ) -> Vec<(&'s str, Node<'t>)> {
     let mut errors = Vec::new();
     let mut in_directive = None;
-    tree::walk(root, |node, _| match node.kind() {
-        "document" => true,
-        "text" if split_directive(&source[node.byte_range()]) => {
-            in_directive = node.next_named_sibling();
-            false
-        }
-        "element" if in_directive != Some(node) => {
-            let tag = name(source, node);
-            if tag.eq_ignore_ascii_case("svg") || literal(tag) {
-                return false;
+    tree::walk(root, |node, depth| {
+        let in_string = in_directive.take() == Some(depth);
+        match node.kind() {
+            "document" => true,
+            "text" if split_directive(&source[node.byte_range()]) => {
+                in_directive = Some(depth);
+                false
             }
-            if let Some(close) = last_child(node).filter(|child| child.kind() == "end_tag")
-                && let Some(missing) = required_before_close(source, node)
-            {
-                errors.push((missing, close));
+            "element" if !in_string => {
+                let tag = name(source, node);
+                if tag.eq_ignore_ascii_case("svg") || literal(tag) {
+                    return false;
+                }
+                if let Some(close) = last_child(node).filter(|child| child.kind() == "end_tag")
+                    && let Some(missing) = required_before_close(source, node)
+                {
+                    errors.push((missing, close));
+                }
+                true
             }
-            true
+            _ => false,
         }
-        _ => false,
     });
     errors
 }
 
-fn required_before_close<'s>(source: &'s str, parent: Node) -> Option<&'s str> {
-    let index = parent.named_child_count().checked_sub(2)?;
-    let mut child = parent.named_child(index.try_into().ok()?)?;
+fn required_before_close<'s>(source: &'s str, mut parent: Node) -> Option<&'s str> {
     // Several implicit ends can precede the same closing tag, as in a list
     // item with unclosed inline markup. Each chain belongs to one explicit end.
-    while implicit(child) {
-        if child.prev_named_sibling().is_some_and(|prior| {
-            prior.kind() == "text" && split_directive(&source[prior.byte_range()])
-        }) {
+    let mut index: u32 = parent.named_child_count().checked_sub(2)?.try_into().ok()?;
+    let mut missing = None;
+    loop {
+        let child = parent.named_child(index)?;
+        if !implicit(child) {
+            return if directive(source, child) {
+                None
+            } else {
+                missing
+            };
+        }
+        if index > 0
+            && parent
+                .named_child(index - 1)
+                .is_some_and(|prior| directive(source, prior))
+        {
             return None;
         }
         let tag = name(source, child);
         let lower = tag.to_ascii_lowercase();
         if !optional(&lower) {
-            return required(&lower).then_some(tag);
+            if !required(&lower) {
+                return missing;
+            }
+            missing.get_or_insert(tag);
         }
-        child = last_child(child)?;
+        parent = child;
+        index = parent.named_child_count().checked_sub(1)?.try_into().ok()?;
     }
-    None
+}
+
+// A template can emit the opening or closing tag conditionally. Inspect the
+// text at those boundaries only, never an unrelated block in the same file.
+fn directive(source: &str, node: Node) -> bool {
+    if node.kind() != "text" {
+        return false;
+    }
+    let text = &source[node.byte_range()];
+    text.contains("{%") || text.contains("{{#") || text.contains("{{/") || split_directive(text)
 }
 
 pub(crate) fn implicit(node: Node) -> bool {

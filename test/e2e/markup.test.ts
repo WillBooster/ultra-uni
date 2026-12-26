@@ -115,3 +115,12 @@ test('reports the unclosed navigation div at the end of the dashboard header', a
     body: { error: 'Cannot format code with syntax errors' },
   });
 });
+
+test('accepts conditional details and nested fieldsets in the Django admin form', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/django-admin-fieldset.html'), 'utf8');
+  const { body } = await call('lint', 'html', source);
+  expect(body).not.toMatchObject({
+    result: expect.arrayContaining([expect.objectContaining({ rule: 'syntax-error' })]),
+  });
+  expect(await format('html', source)).toBeTypeOf('string');
+});
