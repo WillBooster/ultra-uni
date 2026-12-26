@@ -142,7 +142,14 @@ fn report_unused(ctx: &mut Ctx, unused: Vec<(Id, Id)>) {
                 .and_then(|source| ast.plain_string(source))
                 .is_some_and(|source| source.starts_with("@angular/"))
     });
+    let shared = shared_field_bodies(ast, &unused, &reads);
     for (body, name) in unused {
+        if shared.contains(&body)
+            && ast.parent_kind(name) == K::Field
+            && ast.kind(name) != K::PrivateId
+        {
+            continue;
+        }
         // Angular uses ɵ-prefixed hooks through structural types in other packages.
         if angular
             && ast.text(name).starts_with('ɵ')
@@ -154,7 +161,11 @@ fn report_unused(ctx: &mut Ctx, unused: Vec<(Id, Id)>) {
         }
         if ast.kind(name) != K::PrivateId
             && let Some(class) = ast.parent(body)
-            && class_types(ast, class).any(|ty| reads.contains(&(ast.text(ty), ast.text(name))))
+            && ast
+                .field(class, F::Name)
+                .into_iter()
+                .chain(interfaces(ast, class))
+                .any(|ty| reads.contains(&(ast.text(ty), ast.text(name))))
         {
             continue;
         }
@@ -167,15 +178,33 @@ fn report_unused(ctx: &mut Ctx, unused: Vec<(Id, Id)>) {
     }
 }
 
-fn class_types(ast: &Ast, class: Id) -> impl Iterator<Item = Id> {
-    let interfaces = ast
-        .children(class)
+// A private tag checked through a public interface is evidence that other modules
+// can read the payload through the same interface.
+fn shared_field_bodies(
+    ast: &Ast,
+    unused: &[(Id, Id)],
+    reads: &HashSet<(&str, &str)>,
+) -> HashSet<Id> {
+    unused
+        .iter()
+        .filter_map(|&(body, name)| {
+            let class = ast.parent(body)?;
+            (ast.parent_kind(class) == K::ExportStatement
+                && ast.parent_kind(name) == K::Field
+                && ast.kind(name) != K::PrivateId
+                && interfaces(ast, class).any(|ty| reads.contains(&(ast.text(ty), ast.text(name)))))
+            .then_some(body)
+        })
+        .collect()
+}
+
+fn interfaces(ast: &Ast, class: Id) -> impl Iterator<Item = Id> {
+    ast.children(class)
         .filter(|&id| ast.kind(id) == K::ClassHeritage)
         .flat_map(|id| ast.children(id))
         .filter(|&id| ast.kind(id) == K::ImplementsClause)
         .flat_map(|id| ast.children(id))
-        .filter(|&id| ast.kind(id) == K::TypeId);
-    ast.field(class, F::Name).into_iter().chain(interfaces)
+        .filter(|&id| ast.kind(id) == K::TypeId)
 }
 
 /// A companion type guard can read a private tag through an untyped parameter.
