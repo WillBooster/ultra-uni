@@ -1888,5 +1888,11 @@
     "repository": "https://github.com/angular/angular",
     "commit": "70ea353a47673476d46724308220a7db1747e77d",
     "path": "packages/animations/browser/src/dsl/style_normalization/animation_style_normalizer.ts"
+  },
+  {
+    "file": "neutrium-bigint.ts",
+    "repository": "https://github.com/neutrium/math",
+    "commit": "8958550297ed1120b84f8f4e6839f962248da34b",
+    "path": "src/adapters/BigIntAdapter.ts"
   }
 ]

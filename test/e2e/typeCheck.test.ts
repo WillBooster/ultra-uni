@@ -207,6 +207,7 @@ interface RegressionProject {
 }
 
 const projects: RegressionProject[] = [
+  { file: 'neutrium-bigint.ts', absent: { TS2322: [184, 190] } },
   { file: 'angular-style-normalizer.ts', absent: { TS2322: [30] } },
   { file: 'mermaid-pre-push.ts', absent: { TS2322: [456, 459, 468, 132] } },
   { file: 'quill-clipboard.ts', absent: { TS2322: [547], TS2304: [128, 557, 581, 611] } },

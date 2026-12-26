@@ -96,7 +96,8 @@ impl<'a> Project<'a> {
             K::Unary => match ast.operator(id) {
                 "typeof" => Atom("string"),
                 "!" | "delete" => Atom("boolean"),
-                "+" | "-" | "~" => Atom("number"),
+                "+" => Atom("number"),
+                "-" | "~" => unary_numeric(first()),
                 "void" => Atom("undefined"),
                 _ => Opaque,
             },
@@ -492,6 +493,17 @@ pub(super) fn is_arithmetic(op: &str) -> bool {
         op,
         "*" | "/" | "-" | "%" | "**" | ">>" | "<<" | ">>>" | "^" | "&" | "|"
     )
+}
+
+fn unary_numeric(operand: Type) -> Type<'static> {
+    let domain = |item: &Type| match item {
+        Atom("bigint") | Literal("bigint", _) => Atom("bigint"),
+        _ => Atom("number"),
+    };
+    match operand {
+        Union(parts) => Type::alternatives(parts.iter().map(domain)),
+        ty => domain(&ty),
+    }
 }
 
 fn numeric_result(op: &str, left: Type, right: Type) -> Type<'static> {
