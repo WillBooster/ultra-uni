@@ -299,6 +299,20 @@ test('fills each line of the values of a case', async () => {
   expect(await format(switchCase([all, all]))).toBe(switchCase([start, end, start, end]));
 });
 
+test('breaks a long declaration in a case', async () => {
+  const names = ['a', 'b'].map((name) => name.repeat(60));
+  const before = '1:\n\t\tx := f(';
+  expect(await format(switchCase([`${before}${names.join(', ')})\n\tdefault`]))).toBe(
+    switchCase([`${before}\n\t\t\t${names.join(',\n\t\t\t')},\n\t\t)\n\tdefault`])
+  );
+});
+
+test.each(['//lint:ignore SA1019 no other way', '// #nosec G107'])('keeps the line below %s', async (comment) => {
+  const argument = 'a'.repeat(120);
+  const source = `package p\n\n${comment}\nfunc f() { g(${argument}); h() }\n\n${comment}\nvar x = f(${argument}, b)\n`;
+  expect(await format(source)).toBe(source);
+});
+
 function switchCase(lines: string[]): string {
   return `package p\n\nfunc f() {\n\tswitch x {\n\tcase ${lines.join(',\n\t\t')}:\n\t}\n}\n`;
 }

@@ -62,7 +62,7 @@ pub fn find_breaks(
         starts.next();
         let end = starts.peek().map_or(tree.source.len(), |start| start.1);
         let comment = comment_of(tree, line, start..end);
-        if comment.is_some_and(is_about_line) {
+        if comment.is_some_and(is_about_line) || follows_instruction(tree.source, start) {
             continue;
         }
         let code = line[..line.len() - comment.map_or(0, str::len)].trim_end();
@@ -97,6 +97,30 @@ fn comment_of<'t>(tree: &'t SyntaxTree<'t>, line: &str, range: Range<usize>) -> 
 fn is_about_line(comment: &str) -> bool {
     let text = comment.trim_start_matches(['/', ' ', '#']);
     is_directive(text) || text.starts_with("nolint") || text.starts_with("nosec")
+}
+
+/// Whether a comment right above the line at `start` is an instruction to a linter, such as
+/// `//lint:ignore`, which covers only one line. Those to the compiler are about declarations.
+pub fn follows_instruction(source: &str, start: usize) -> bool {
+    let before = source[..start].trim_end_matches([' ', '\t']);
+    let is_comment = |line: &&str| line.trim_start().starts_with("//");
+    before.ends_with('\n')
+        && before
+            .lines()
+            .rev()
+            .map_while(|line| Some(line.trim()).filter(is_comment))
+            .any(|comment| {
+                let is_for_compiler = ["//go:", "//export ", "//extern ", "//line "]
+                    .iter()
+                    .any(|prefix| comment.starts_with(prefix));
+                !is_for_compiler && is_about_line(comment)
+            })
+}
+
+/// Whether the line that ends after `end` has an instruction to a linter.
+pub fn precedes_instruction(source: &str, end: usize) -> bool {
+    let rest = source[end..].lines().next().unwrap_or_default().trim();
+    rest.starts_with("//") && is_about_line(rest)
 }
 
 fn width(text: &str) -> usize {
@@ -503,7 +527,7 @@ fn statement_with_header(node: Node) -> Option<Node> {
         }
         if matches!(
             parent.kind(),
-            "argument_list" | "literal_value" | "parenthesized_expression" | "block"
+            "argument_list" | "literal_value" | "parenthesized_expression" | "statement_list"
         ) {
             return None;
         }

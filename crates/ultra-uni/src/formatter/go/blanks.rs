@@ -3,7 +3,11 @@
 
 use std::ops::Range;
 
-use super::{lines::Lines, statements::statements_of};
+use super::{
+    lines::Lines,
+    statements::statements_of,
+    width::{follows_instruction, precedes_instruction},
+};
 use crate::syntax::{Node, SyntaxTree};
 
 /// Removes blank lines at the start and end of blocks and lists, and gives each statement of a
@@ -30,7 +34,9 @@ pub fn normalize(tree: &SyntaxTree, lines: &mut Lines) {
                         joined.extend(is_empty.then_some(node.start() + 1..close + 1));
                     }
                     [first, _, ..] => {
-                        let is_one_line = lines.line(node.start()) == lines.line(close);
+                        let is_one_line = lines.line(node.start()) == lines.line(close)
+                            && !precedes_instruction(source, node.end())
+                            && !follows_instruction(source, start_of_line(source, node.start()));
                         breaks.extend(is_one_line.then_some([first.start(), close]));
                     }
                     [_] => {}
@@ -43,6 +49,10 @@ pub fn normalize(tree: &SyntaxTree, lines: &mut Lines) {
     joined.dedup_by(|next, range| next.start < range.end);
     lines.join(&joined);
     lines.break_at(breaks.into_iter().flatten());
+}
+
+fn start_of_line(source: &str, offset: usize) -> usize {
+    source[..offset].rfind('\n').map_or(0, |at| at + 1)
 }
 
 fn is_function_body(block: Node) -> bool {
