@@ -96,7 +96,7 @@ The definitions follow the effort of reading the code where the usual ones leave
 - An accessor without a body (`get;`) is no statement, because it only completes its property.
 - Tokens inside a Rust macro call add nothing, because only the macro defines what they mean.
 
-`measure` reads no functions or control flow in CSS, SCSS, LESS, HTML, JSON, JSP, and text, so their complexity metrics are omitted (`undefined`).
+`measure` reads no functions or control flow in CSS, SCSS, LESS, HTML, JSON, JSP, Vue, and text, so their complexity metrics are omitted (`undefined`).
 
 ### Linting and formatting
 
