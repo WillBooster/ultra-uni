@@ -109,6 +109,11 @@ with (text) debugger;
 export const text: String = 'a' as 'a';
 export const deep = (a: any) => [a!!.b, a?.b!, a.c];
 export class P { constructor(private x: number) { this.x = x; } }
+export class DeferredWrite { constructor(private x: number) { on(() => { this.x = x; }); } }
+export class ReadParam { constructor(private x: number) {} read() { return this.x; } }
+export class WriteField { private x = 0; write() { this.x++; } }
+export class ReadField { private x = 0; read() { return this['x']; } }
+export class ReadPattern { constructor(private x: number) {} read() { const {x} = this; return x; } }
 module N { export const n = 1; }
 export { N };
 `,
