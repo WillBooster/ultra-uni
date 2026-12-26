@@ -390,24 +390,21 @@ fn walk_syntax_errors(root: Node, mut report: impl FnMut(Node)) {
 
 pub struct LineIndex<'a> {
     source: &'a str,
-    checkpoints: Vec<(usize, u32, u32)>,
+    checkpoints: Vec<(usize, Position)>,
 }
 
 impl<'a> LineIndex<'a> {
     pub fn new(source: &'a str) -> Self {
-        let mut checkpoints = vec![(0, 1, 1)];
-        let (mut line, mut column) = (1, 1);
+        const STRIDE: usize = 256;
+        let mut checkpoints = Vec::with_capacity(source.len() / STRIDE + 1);
+        let mut position = Position { line: 1, column: 1 };
+        checkpoints.push((0, position));
         let mut checkpoint = 0;
         for (start, ch) in source.char_indices() {
             let end = start + ch.len_utf8();
-            if ch == '\n' {
-                line += 1;
-                column = 1;
-            } else {
-                column += ch.len_utf16() as u32;
-            }
-            if ch == '\n' || end - checkpoint >= 256 {
-                checkpoints.push((end, line, column));
+            position.advance(ch);
+            if end - checkpoint >= STRIDE {
+                checkpoints.push((end, position));
                 checkpoint = end;
             }
         }
@@ -420,12 +417,23 @@ impl<'a> LineIndex<'a> {
     pub fn position(&self, byte: usize) -> Position {
         let index = self
             .checkpoints
-            .partition_point(|&(start, _, _)| start <= byte)
+            .partition_point(|&(start, _)| start <= byte)
             - 1;
-        let (start, line, column) = self.checkpoints[index];
-        Position {
-            line,
-            column: column + self.source[start..byte].encode_utf16().count() as u32,
+        let (start, mut position) = self.checkpoints[index];
+        for ch in self.source[start..byte].chars() {
+            position.advance(ch);
+        }
+        position
+    }
+}
+
+impl Position {
+    fn advance(&mut self, ch: char) {
+        if ch == '\n' {
+            self.line += 1;
+            self.column = 1;
+        } else {
+            self.column += ch.len_utf16() as u32;
         }
     }
 }
