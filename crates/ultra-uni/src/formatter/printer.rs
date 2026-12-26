@@ -38,6 +38,8 @@ enum Item {
 struct Command {
     indentation: Indentation,
     mode: Mode,
+    /// The line on which `mode` was chosen. On a later one, what is flat can be too long.
+    chosen_on: usize,
     item: Item,
 }
 
@@ -59,8 +61,8 @@ struct Printer<'d> {
     commands: Vec<Command>,
     suffixes: Vec<Command>,
     line_comment_end: Option<usize>,
-    /// Whether a hard line ended the line that the flat groups around were measured on.
-    remeasures: bool,
+    /// How many lines have ended.
+    lines: usize,
     printed: Printed,
 }
 
@@ -93,11 +95,12 @@ pub(super) fn print(
         commands: vec![Command {
             indentation: Indentation::default(),
             mode: Mode::Break,
+            chosen_on: 0,
             item: Item::Doc(root),
         }],
         suffixes: Vec::new(),
         line_comment_end: None,
-        remeasures: false,
+        lines: 0,
         printed: Printed {
             text: String::with_capacity(source.len()),
             comments: Vec::new(),
@@ -144,7 +147,6 @@ impl Printer<'_> {
             Part::Line => return self.line(command, " "),
             Part::SoftLine => return self.line(command, ""),
             Part::HardLine => {
-                self.remeasures = true;
                 return self.break_line(command);
             }
             &Part::Concat(slice) => {
@@ -161,7 +163,7 @@ impl Printer<'_> {
                 otherwise,
             } => {
                 if self.fits_flat(command, content) {
-                    inner.mode = Mode::Flat;
+                    self.choose(&mut inner, Mode::Flat);
                     content
                 } else if self.fits_alone(content, command.indentation) {
                     wrapped
@@ -170,8 +172,7 @@ impl Printer<'_> {
                 }
             }
             &Part::Flat(content) => {
-                inner.mode = Mode::Flat;
-                self.remeasures = false;
+                self.choose(&mut inner, Mode::Flat);
                 content
             }
             &Part::LineSuffix(content) => {
@@ -191,7 +192,8 @@ impl Printer<'_> {
                 id,
                 broken,
             } => {
-                inner.mode = self.start_group(command, content, id, broken);
+                let mode = self.start_group(command, content, id, broken);
+                self.choose(&mut inner, mode);
                 content
             }
             Part::Comment(..) if !self.suffixes.is_empty() => {
@@ -226,7 +228,6 @@ impl Printer<'_> {
 
     fn push_state(&mut self, command: Command, slice: Slice) {
         let chosen = self.choose_state(command, slice);
-        self.remeasures = false;
         self.commands.push(chosen);
     }
 
@@ -318,7 +319,6 @@ impl Printer<'_> {
     ) -> Mode {
         let fits = !broken && self.fits_flat(command, content);
         let mode = if fits { Mode::Flat } else { Mode::Break };
-        self.remeasures = false;
         if let Some(id) = id {
             self.group_modes[id.position()] = mode;
         }
@@ -347,6 +347,7 @@ impl Printer<'_> {
     fn newline(&mut self, indentation: Indentation) {
         self.trim();
         self.line = indentation;
+        self.lines += 1;
         let text = &mut self.printed.text;
         text.push('\n');
         let (unit, count) = match self.indent {
@@ -374,6 +375,7 @@ impl Printer<'_> {
         let states = &self.lists[slice.start as usize..slice.end as usize];
         let state = |doc: Doc, mode| Command {
             mode,
+            chosen_on: self.lines,
             item: Item::Doc(doc),
             ..command
         };
@@ -398,10 +400,11 @@ impl Printer<'_> {
         };
         let with = |doc: Doc, mode| Command {
             mode,
+            chosen_on: self.lines,
             item: Item::Doc(doc),
             ..command
         };
-        let is_flat = command.mode == Mode::Flat && !self.remeasures;
+        let is_flat = self.stays_flat(command);
         let fits = |next: &[Command], with_rest| is_flat || self.fits(next, with_rest, true);
         let content_mode = if fits(&[with(content, Mode::Flat)], docs.len() == 1) {
             Mode::Flat
@@ -439,14 +442,25 @@ impl Printer<'_> {
         self.fits_from(self.column, next, with_rest, must_be_flat)
     }
 
+    fn choose(&self, command: &mut Command, mode: Mode) {
+        command.mode = mode;
+        command.chosen_on = self.lines;
+    }
+
+    /// Whether what is around the content of `command` was measured on this line and fits.
+    fn stays_flat(&self, command: Command) -> bool {
+        command.mode == Mode::Flat && command.chosen_on == self.lines
+    }
+
     /// Whether `content` of `command` fits here without line breaks.
     fn fits_flat(&self, command: Command, content: Doc) -> bool {
         let flat = Command {
             mode: Mode::Flat,
+            chosen_on: self.lines,
             item: Item::Doc(content),
             ..command
         };
-        command.mode == Mode::Flat && !self.remeasures || self.fits(&[flat], true, false)
+        self.stays_flat(command) || self.fits(&[flat], true, false)
     }
 
     /// Whether `content` fits on a line of its own, one level deeper than `indentation`.
@@ -455,6 +469,7 @@ impl Printer<'_> {
         let flat = Command {
             indentation,
             mode: Mode::Flat,
+            chosen_on: self.lines,
             item: Item::Doc(content),
         };
         self.fits_from(column, &[flat], false, true)

@@ -162,22 +162,27 @@ fn is_indented(node: Node) -> bool {
 pub fn conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut cases = Vec::new();
     let mut last = node;
+    // A text block hides that its line ends, but after calls on one, the next case is hard to see.
+    let mut hides_case = false;
     while last.kind() == node.kind() && (last.index() == node.index() || !has_comments(f, last)) {
         cases.push((
             optional(f, child(last, "condition")),
             optional(f, child(last, "consequence")),
         ));
+        hides_case |= child(last, "consequence").is_some_and(|result| {
+            !texts::is_text_block(result) && texts::starts_with_text_block(result)
+        });
         let Some(alternative) = child(last, "alternative") else {
             return pieces(f, node);
         };
         last = alternative;
     }
-    f.group(layouts::conditional(
-        f,
-        cases,
-        f.node(last),
-        is_indented(node),
-    ))
+    let content = layouts::conditional(f, cases, f.node(last), is_indented(node));
+    if hides_case {
+        f.broken_group(content)
+    } else {
+        f.group(content)
+    }
 }
 
 /// `A | B` in a `catch`.

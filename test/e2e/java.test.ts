@@ -156,6 +156,11 @@ test('indents a text block only as far as its value allows', async () => {
   String b = f(${quotes}
 \ta
     \tb${quotes}, 1);
+  void c() { d(i, ${quotes}
+  e
+  ${quotes}.formatted(${'f'.repeat(50)}, ${'g'.repeat(40)}), ${quotes}
+  h
+  ${quotes}.formatted(${'j'.repeat(50)}, ${'k'.repeat(40)})); }
   @Q(${quotes}
   c
   ${quotes}) String d = e ? ${quotes}
@@ -176,6 +181,25 @@ test('indents a text block only as far as its value allows', async () => {
     String b = f(${quotes}
         a
            \tb${quotes}, 1);
+
+    void c() {
+        d(
+            i,
+            ${quotes}
+            e
+            ${quotes}.formatted(
+                ${'f'.repeat(50)},
+                ${'g'.repeat(40)}
+            ),
+            ${quotes}
+            h
+            ${quotes}.formatted(
+                ${'j'.repeat(50)},
+                ${'k'.repeat(40)}
+            )
+        );
+    }
+
     @Q(${quotes}
         c
         ${quotes})
@@ -201,7 +225,7 @@ int[]  m = { 1,0,
 // ultra-uni-ignore
 int  z  = 1;
 void e(@Alias("o") // o
-@Name("p") int p) {}
+@Name("p") int p, @Q("${'q'.repeat(50)}") @R final String ${'r'.repeat(30)}) {}
 void f(/* f */) { if (a) b(); // g
 // h
 else c(/* i */ 1, // j
@@ -280,7 +304,11 @@ class  C { }
 
     void e(
         @Alias("o") // o
-        @Name("p") int p
+        @Name("p")
+        int p,
+        @Q("${'q'.repeat(50)}")
+        @R
+        final String ${'r'.repeat(30)}
     ) {}
 
     void f(/* f */) {

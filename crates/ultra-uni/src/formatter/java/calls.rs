@@ -133,6 +133,13 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     } else {
         hugged_text(f, &values)
     };
+    // Behind the end of a text, the start of the next argument is hard to see.
+    let has_text = values.len() > 1
+        && values
+            .iter()
+            .enumerate()
+            .any(|(index, value)| Some(index) != hugged && value.text().contains("\"\"\""));
+    let hugged = hugged.filter(|_| !has_text);
     let arguments = values.iter().enumerate().map(|(index, &value)| Argument {
         doc: f.node(value),
         hugged: (Some(index) == hugged).then(|| {
@@ -143,7 +150,7 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             }
         }),
     });
-    let has_text = values.iter().any(|value| texts::is_text_block(*value));
+    let has_text = has_text || values.iter().any(|value| texts::is_text_block(*value));
     layouts::arguments(f, arguments.collect(), has_text)
 }
 
