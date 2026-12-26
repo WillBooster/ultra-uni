@@ -431,7 +431,7 @@ fn add_field(field: Node, value: &mut String) {
             {
                 value.extend(["\0", node.text()]);
             }
-            Normalized::Keep | Normalized::As(_) => {
+            Normalized::Keep | Normalized::As(_) | Normalized::Parts(..) => {
                 value.extend(["\0(", node.kind()]);
                 open.push(index);
                 index = node.index() + 1;

@@ -54,6 +54,9 @@ struct Printer<'d> {
     trim_limit: usize,
     commands: Vec<Command>,
     suffixes: Vec<Command>,
+    /// What follows the current line.
+    after_line: Vec<Command>,
+    line_indentation: Indentation,
     line_comment_end: Option<usize>,
     /// Whether a hard line in a flat group ended the line that the group was measured on.
     remeasures: bool,
@@ -91,6 +94,8 @@ pub(super) fn print(
             item: Item::Doc(root),
         }],
         suffixes: Vec::new(),
+        after_line: Vec::new(),
+        line_indentation: Indentation::default(),
         line_comment_end: None,
         remeasures: false,
         printed: Printed {
@@ -107,10 +112,13 @@ impl Printer<'_> {
     fn run(&mut self) {
         loop {
             let Some(command) = self.commands.pop() else {
-                if self.suffixes.is_empty() {
+                if !self.suffixes.is_empty() {
+                    self.release_suffixes();
+                } else if !self.after_line.is_empty() {
+                    self.commands.extend(self.after_line.drain(..).rev());
+                } else {
                     return;
                 }
-                self.release_suffixes();
                 continue;
             };
             match command.item {
@@ -123,7 +131,11 @@ impl Printer<'_> {
                     }));
                 }
                 Item::Fill(slice) => self.fill(command, slice),
-                Item::Newline => self.newline(command.indentation),
+                Item::Newline if self.after_line.is_empty() => self.newline(command.indentation),
+                Item::Newline => {
+                    self.commands.push(command);
+                    self.commands.extend(self.after_line.drain(..).rev());
+                }
             }
         }
     }
@@ -155,14 +167,9 @@ impl Printer<'_> {
                 wrapped,
                 otherwise,
             } => {
-                if self.fits_flat(command, content) {
-                    inner.mode = Mode::Flat;
-                    content
-                } else if self.fits_alone(content, command.indentation) {
-                    wrapped
-                } else {
-                    otherwise
-                }
+                let choice;
+                (inner.mode, choice) = self.wrap_if_fits(command, [content, wrapped, otherwise]);
+                choice
             }
             &Part::Flat(content) => {
                 inner.mode = Mode::Flat;
@@ -177,6 +184,8 @@ impl Printer<'_> {
             }
             Part::LineSuffixBoundary if self.suffixes.is_empty() => return,
             Part::LineSuffixBoundary => return self.break_line(command),
+            &Part::AfterLine(content) => return self.hold_until_line_end(content),
+            Part::Margin => return self.margin(),
             Part::BreakParent => return,
             Part::LineCommentEnd => {
                 return self.line_comment_end = Some(self.printed.text.len());
@@ -210,6 +219,35 @@ impl Printer<'_> {
         };
         inner.item = Item::Doc(content);
         self.commands.push(inner);
+    }
+
+    fn wrap_if_fits(
+        &self,
+        command: Command,
+        [content, wrapped, otherwise]: [Doc; 3],
+    ) -> (Mode, Doc) {
+        let flat = Command {
+            mode: Mode::Flat,
+            item: Item::Doc(content),
+            ..command
+        };
+        // Lines that `next_line_if_fits` has to keep need their own layout.
+        let is_flat = content != otherwise || self.fits(&[flat], true, true);
+        if is_flat && self.fits_flat(command, content) {
+            (Mode::Flat, content)
+        } else if self.fits_alone(content, command.indentation) {
+            (command.mode, wrapped)
+        } else {
+            (command.mode, otherwise)
+        }
+    }
+
+    fn hold_until_line_end(&mut self, content: Doc) {
+        self.after_line.push(Command {
+            indentation: self.line_indentation,
+            mode: Mode::Break,
+            item: Item::Doc(content),
+        });
     }
 
     fn push_state(&mut self, command: Command, slice: Slice) {
@@ -306,7 +344,15 @@ impl Printer<'_> {
         }
     }
 
+    fn margin(&mut self) {
+        let text = &mut self.printed.text;
+        let kept = text[self.trim_limit..].trim_end_matches([' ', '\t']).len();
+        text.truncate(self.trim_limit + kept);
+        self.column = 0;
+    }
+
     fn newline(&mut self, indentation: Indentation) {
+        self.line_indentation = indentation;
         let text = &mut self.printed.text;
         let kept = text[self.trim_limit..].trim_end_matches([' ', '\t']).len();
         text.truncate(self.trim_limit + kept);
@@ -513,6 +559,8 @@ impl Printer<'_> {
             Part::SoftLine
             | Part::BreakParent
             | Part::LineSuffixBoundary
+            | Part::AfterLine(_)
+            | Part::Margin
             | Part::LineCommentEnd => Measured::Width(0),
             Part::LineSuffix(_) => Measured::Suffix,
             &Part::Concat(slice) | &Part::Fill(slice) => {

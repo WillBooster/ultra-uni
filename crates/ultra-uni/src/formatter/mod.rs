@@ -89,6 +89,7 @@ mod json;
 mod printer;
 mod python;
 mod quotes;
+mod ruby;
 mod verify;
 
 use std::{
@@ -119,6 +120,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         "json" | "jsonc" => &json::Json { json5: false },
         "json5" => &json::Json { json5: true },
         "python" => &python::Python,
+        "ruby" => &ruby::Ruby,
         _ => return None,
     })
 }
@@ -174,6 +176,16 @@ pub trait LanguageFormatter: Sync {
         Cow::Borrowed(text)
     }
 
+    /// Whether a comment must start in the first column.
+    fn starts_at_margin(&self, _text: &str) -> bool {
+        false
+    }
+
+    /// Whether the text at the end of `tree` is data, to which a final line break would add.
+    fn ends_in_data(&self, _tree: &SyntaxTree) -> bool {
+        false
+    }
+
     /// Whether the code after a comment always goes on the next line, even if a block comment is on
     /// the same line in the source.
     fn ends_line(&self, _context: &CommentContext) -> bool {
@@ -224,6 +236,9 @@ pub enum Normalized<'a> {
     Unwrap,
     /// Compare this kind and its children, as for a tuple with or without parentheses.
     As(&'static str),
+    /// Compare this kind and these descendants in this order, as for a condition that can come
+    /// before or after what depends on it.
+    Parts(&'static str, Vec<Node<'a>>),
     /// Compare only this text, not its kind or its children.
     Text(Cow<'a, str>),
 }
@@ -414,7 +429,7 @@ fn print_tree(
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
         return Err(Rejection::CommentsChanged);
     }
-    if !printed.text.is_empty() && !printed.text.ends_with('\n') {
+    if !printed.text.is_empty() && !printed.text.ends_with('\n') && !rules.ends_in_data(tree) {
         printed.text.push('\n');
     }
     Ok(printed)
@@ -496,6 +511,67 @@ impl<'a> Formatter<'a> {
     pub fn verbatim(&self, range: Range<usize>) -> Doc {
         let breaks = self.tree.source[range.clone()].contains('\n');
         self.docs.source(range, breaks)
+    }
+
+    /// The source text of `range`, which starts with `first`, moved to the current indentation.
+    /// Lines that start in a node for which `is_literal` holds stay where they are.
+    pub fn moved(
+        &self,
+        first: Node<'a>,
+        range: Range<usize>,
+        is_literal: impl Fn(Node<'a>) -> bool,
+    ) -> Doc {
+        let source = self.source();
+        let line_start = source[..first.start()].rfind('\n').map_or(0, |at| at + 1);
+        let line = &source[line_start..first.start()];
+        let indentation = &line[..line.len() - line.trim_start().len()];
+        let mut parts = Vec::new();
+        let mut start = range.start;
+        let mut literals = self
+            .nodes_from(range.start)
+            .take_while(|node| node.start() < range.end)
+            .filter(|&node| node.text().contains('\n') && is_literal(node))
+            .peekable();
+        for (at, _) in source[range.clone()].match_indices('\n') {
+            let at = range.start + at;
+            while literals.next_if(|literal| literal.end() <= at).is_some() {}
+            if literals.peek().is_some_and(|literal| literal.start() <= at) {
+                continue;
+            }
+            let next = &source[at + 1..range.end];
+            let line = next.split('\n').next().unwrap_or_default();
+            let removed = if line.trim().is_empty() {
+                line.len()
+            } else if next.starts_with(indentation) {
+                indentation.len()
+            } else {
+                continue;
+            };
+            if start < at {
+                parts.push(self.docs.source(start..at, true));
+            }
+            parts.push(self.hard_line());
+            start = at + 1 + removed;
+        }
+        if start < range.end {
+            parts.push(self.docs.source(start..range.end, true));
+        }
+        self.concat(parts)
+    }
+
+    /// The nodes that start at `offset` or later.
+    fn nodes_from(&self, offset: usize) -> impl Iterator<Item = Node<'a>> {
+        let tree = self.tree;
+        let (mut low, mut high) = (0, tree.len());
+        while low < high {
+            let middle = low.midpoint(high);
+            if tree.node(middle).start() < offset {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        (low..tree.len()).map(|index| tree.node(index))
     }
 
     /// Whether a comment asks to keep `node` as written.
@@ -680,6 +756,11 @@ impl<'a> Formatter<'a> {
             )
         } else {
             self.literal(self.rules.comment_text(text))
+        };
+        let content = if self.rules.starts_at_margin(text) {
+            self.concat([self.margin(), content])
+        } else {
+            content
         };
         let content = if self.rules.is_block_comment(text) {
             content
