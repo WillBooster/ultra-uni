@@ -417,7 +417,10 @@ impl<'t> TreeBuilder<'t> {
     }
 
     pub fn error(&mut self, range: Range<usize>, message: String, tolerated: bool) {
-        if self.cancelled || self.tree.errors.len().is_multiple_of(2048) && !self.can_grow() {
+        if self.cancelled
+            || !crate::worker::can_collect(&self.tree.errors)
+            || self.tree.errors.len().is_multiple_of(2048) && !self.can_grow()
+        {
             self.cancelled = true;
             return;
         }

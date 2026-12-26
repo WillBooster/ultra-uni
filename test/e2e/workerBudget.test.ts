@@ -84,6 +84,12 @@ test('cancelled JSON does not keep pushing nested array frames', async () => {
   expect(await call('measure', 'json', '[0]')).toMatchObject({ status: 200 });
 });
 
+test('the Worker budgets JSON diagnostics independently of the parsed values', async () => {
+  const bytes = `[${'0xff,'.repeat(1_100_000)}0]`;
+  expect(await call('measure', 'json', bytes)).toEqual(overBudget);
+  expect(await call('measure', 'json5', bytes)).toMatchObject({ status: 200 });
+});
+
 test('the Worker budgets YAML flow layout separately from parsing', { timeout: 30_000 }, async () => {
   const sequence = `[${'1,'.repeat(2_200_000)}1]`;
   expect(await call('measure', 'yaml', sequence)).toMatchObject({ status: 200 });
