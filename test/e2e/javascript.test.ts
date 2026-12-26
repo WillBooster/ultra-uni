@@ -321,6 +321,14 @@ test.each([
     kept: /let moduleType: \/\*cjs\*\/ "c" \| \/\*mjs\*\/ "m" \| \/\*unknown\*\/ "u" = "u";/,
   },
   {
+    file: 'playwright-dependencies.ts',
+    kept: /from "[^]+console\.warn\(.+installing dependencies for .+ as a fallback\.\u0060\); \/\/ eslint-disable-line no-console/,
+  },
+  {
+    file: 'playwright-registry.ts',
+    kept: /from "[^]+console\.log\(.+warning title=Playwright.+\); \/\/ eslint-disable-line no-console\n +else/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },

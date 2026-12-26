@@ -8,8 +8,7 @@ use crate::{
 };
 
 pub(super) fn keep_on_line<'a>(f: &Formatter<'a>, node: Node<'a>, mut doc: Doc) -> Doc {
-    let trailing = end_before_directive(f, node);
-    if trailing.is_some() || is_covered_by_comment(f, node) {
+    if is_covered_by_comment(f, node) {
         doc = if !f.forces_break(doc) {
             f.flat(doc)
         } else if node.parent().is_some_and(|it| is_covered_by_comment(f, it))
@@ -18,7 +17,7 @@ pub(super) fn keep_on_line<'a>(f: &Formatter<'a>, node: Node<'a>, mut doc: Doc) 
             // The outermost node decides for the whole line.
             doc
         } else {
-            f.verbatim(node.start()..trailing.unwrap_or(node.end()))
+            f.verbatim(node.start()..end_before_trailing_comments(f, node))
         };
     }
     if follows_covered_code(f, node) {
@@ -27,27 +26,12 @@ pub(super) fn keep_on_line<'a>(f: &Formatter<'a>, node: Node<'a>, mut doc: Doc) 
     doc
 }
 
-fn end_before_directive<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<usize> {
-    if !f.has_trailing_comments(node) || node.text().contains('\n') {
-        return None;
-    }
-    let trailing = f.trailing(node);
-    let first = trailing.first()?.0;
-    let directive = trailing
-        .iter()
-        .find(|(comment, _)| is_about_same_line(comment.text()))?
-        .0;
-    if f.source()
-        .get(node.start()..directive.start())?
-        .contains('\n')
-    {
-        return None;
-    }
+fn end_before_trailing_comments<'a>(f: &Formatter<'a>, node: Node<'a>) -> usize {
     // A statement with an implicit semicolon can include its own trailing comment.
-    let code = f
-        .source()
-        .get(node.start()..node.end().min(first.start()))?;
-    Some(node.start() + code.trim_end().len())
+    let end = f.trailing(node).first().map_or(node.end(), |(first, _)| {
+        first.start().clamp(node.start(), node.end())
+    });
+    node.start() + f.source()[node.start()..end].trim_end().len()
 }
 
 /// Whether `node` starts on the line that a comment covers, where it may go on below that line.
@@ -112,7 +96,23 @@ pub(super) fn is_covered_by_comment<'a>(f: &Formatter<'a>, node: Node<'a>) -> bo
             _ => starts_line(node).then_some(false),
         }
     });
-    is_on_line && !node.text().contains('\n')
+    (is_on_line || precedes_directive(f, node)) && !node.text().contains('\n')
+}
+
+fn precedes_directive<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    if !has_same_line_directives(f) {
+        return false;
+    }
+    node.first_answer(
+        "precedes_directive",
+        |node| {
+            let index = node.index() + 1;
+            (index < f.tree.len())
+                .then(|| f.tree.node(index))
+                .filter(|next| !starts_line(*next))
+        },
+        |node| (node.is_extra() && is_about_same_line(node.text())).then_some(true),
+    )
 }
 
 /// Whether the file may have a comment that covers a line. Without one, no node needs an answer of
@@ -123,8 +123,20 @@ fn has_covered_lines(f: &Formatter) -> bool {
         |_| None,
         |root| {
             let source = root.source();
-            Some(source.contains("-disable-next-line") || source.contains("@ts-"))
+            Some(
+                source.contains("-disable-next-line")
+                    || source.contains("@ts-")
+                    || has_same_line_directives(f),
+            )
         },
+    )
+}
+
+fn has_same_line_directives(f: &Formatter) -> bool {
+    f.tree.root().first_answer(
+        "has_same_line_directives",
+        |_| None,
+        |root| Some(root.source().contains("-disable-line")),
     )
 }
 

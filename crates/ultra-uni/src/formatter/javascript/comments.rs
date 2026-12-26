@@ -46,18 +46,8 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     {
         return Some(Placement::Dangling(context.enclosing));
     }
-    if let (Some(preceding), Some(following)) = (context.preceding, context.following) {
-        if !context.starts_line
-            && !is_line_comment(context.comment)
-            && matches!(following.kind(), "class_body" | "interface_body")
-        {
-            return Some(Placement::Trailing(preceding));
-        }
-        if preceding.kind() == "decorator"
-            && let Some(placement) = place_after_decorator(context, preceding, following)
-        {
-            return Some(placement);
-        }
+    if let Some(placement) = place_between(context) {
+        return Some(placement);
     }
     if let Some(following) = context.following
         && is_controlled_body(context.enclosing, following)
@@ -74,8 +64,10 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
             .filter(|_| is_field(statement, "consequence"))
             .and_then(|parent| child(parent, "alternative"));
         return Some(match alternative {
-            Some(alternative) => Placement::Leading(alternative),
-            None => Placement::Trailing(statement),
+            Some(alternative) if !is_about_same_line(context.comment.text()) => {
+                Placement::Leading(alternative)
+            }
+            _ => Placement::Trailing(statement),
         });
     }
     match kind {
@@ -135,6 +127,23 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         "switch_body" | "switch_case" | "switch_default" => place_in_switch(context),
         _ => None,
     }
+}
+
+fn place_between<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
+    let preceding = context.preceding?;
+    let following = context.following?;
+    let stays_before = match following.kind() {
+        "else_clause" => is_about_same_line(context.comment.text()),
+        "class_body" | "interface_body" => !is_line_comment(context.comment),
+        _ => false,
+    };
+    if !context.starts_line && stays_before {
+        return Some(Placement::Trailing(preceding));
+    }
+    if preceding.kind() == "decorator" {
+        return place_after_decorator(context, preceding, following);
+    }
+    None
 }
 
 /// Whether `node` has brackets around some code, so that a comment can be after the first one:
