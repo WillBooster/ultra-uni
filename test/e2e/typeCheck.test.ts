@@ -262,6 +262,7 @@ test.each([
   { file: 'rxjs-observable-polyfill.ts', code: 'TS2339', line: 885 },
   { file: 'rxjs-observable-polyfill.ts', code: 'TS2339', line: 906 },
   { file: 'rxjs-observable-polyfill.ts', code: 'TS2339', line: 916 },
+  { file: 'babel-asyncIterator.ts', code: 'TS2304', line: 83 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

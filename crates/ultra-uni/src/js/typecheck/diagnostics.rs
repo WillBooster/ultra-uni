@@ -44,39 +44,48 @@ impl<'a> Project<'a> {
             {
                 continue;
             }
-            let name = ast.text(id);
-            if is_builtin(name, self.options.browser) {
-                continue;
-            }
-            if reference.access == Access::Namespace && self.globals.lookup(name, true).is_none() {
-                result.push(issue(
-                    ast,
-                    id,
-                    2503,
-                    format!("Cannot find namespace '{name}'."),
-                ));
-                continue;
-            }
-            let value = matches!(
-                reference.access,
-                Access::Read | Access::Write | Access::ReadWrite | Access::TypeOf
-            );
-            if value
-                && self.globals.types.contains_key(name)
-                && !self.globals.values.contains_key(name)
-            {
-                result.push(issue(
-                    ast,
-                    id,
-                    2693,
-                    format!("'{name}' is a type and cannot be used as a value."),
-                ));
-                continue;
-            }
-            if self.globals.lookup(name, !value).is_none() {
-                result.push(self.unresolved(Site { file, id }, name));
-            }
+            result.extend(self.check_name(Site { file, id }, reference.access));
         }
+    }
+    fn check_name(&self, site: Site, access: Access) -> Option<Issue> {
+        let ast = self.ast(site);
+        let id = site.id;
+        let name = ast.text(id);
+        if is_builtin(name, self.options.browser) {
+            return None;
+        }
+        if access == Access::Namespace && self.globals.lookup(name, true).is_none() {
+            return Some(issue(
+                ast,
+                id,
+                2503,
+                format!("Cannot find namespace '{name}'."),
+            ));
+        }
+        let value = matches!(
+            access,
+            Access::Read | Access::Write | Access::ReadWrite | Access::TypeOf
+        );
+        if self.globals.values.contains_key(name) {
+            return None;
+        }
+        let type_name = self.globals.types.contains_key(name)
+            || matches!(
+                name,
+                "IteratorResult" | "IteratorReturnResult" | "IteratorYieldResult"
+            );
+        if !value && type_name {
+            return None;
+        }
+        if type_name {
+            return Some(issue(
+                ast,
+                id,
+                2693,
+                format!("'{name}' is a type and cannot be used as a value."),
+            ));
+        }
+        Some(self.unresolved(site, name))
     }
 
     fn unresolved(&self, site: Site, name: &str) -> Issue {
@@ -595,7 +604,6 @@ pub(super) fn is_builtin(name: &str, browser: bool) -> bool {
             | "AsyncDisposableStack"
             | "AggregateError"
             | "ErrorOptions"
-            | "IteratorResult"
             | "ArrayLike"
             | "PropertyDescriptorMap"
             | "WeakKey"
