@@ -150,6 +150,8 @@ pub struct Chain {
     pub head_ends_line: bool,
     /// Whether the head has parts that can be on lines of their own.
     pub head_can_break: bool,
+    /// Whether it is a string that can be too long for a line.
+    pub head_is_long_string: bool,
     pub links: Vec<Link>,
 }
 
@@ -203,7 +205,12 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
         let broken = f.concat([f.flat(before), last.arguments.unwrap_or(f.empty())]);
         if keeps_beside && chain.head_can_break {
             let below = f.concat([f.flat(f.concat([first_member, first_call])), lines]);
-            f.conditional_group([one_line, broken, below, one_line])
+            let last_resort = if chain.head_is_long_string {
+                below
+            } else {
+                one_line
+            };
+            f.conditional_group([one_line, broken, below, last_resort])
         } else if links.iter().filter(|link| link.arguments.is_some()).count() == 1 {
             return one_line;
         } else {

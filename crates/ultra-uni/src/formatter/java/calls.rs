@@ -9,6 +9,9 @@ use crate::{
     syntax::Node,
 };
 
+/// The width of a string after which a call never needs a line.
+const SHORT_STRING: usize = 60;
+
 /// The width of an only argument for which a call is not worth more lines.
 const SHORT_ARGUMENT: usize = 25;
 
@@ -50,6 +53,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             head_is_short: is_short_head(head, &nodes),
             head_ends_line: f.forces_break(f.trailing_comments(head)),
             head_can_break: head.first_child().is_some(),
+            head_is_long_string: is_long_string(head),
             links: links.collect(),
         },
     )
@@ -76,10 +80,17 @@ fn is_short_head(head: Node, links: &[Node]) -> bool {
         Some(access) => child(*access, "field").is_some_and(is_type),
         None => match head.kind() {
             "identifier" => is_type(head) || head.text().len() <= INDENT_WIDTH,
-            "this" | "super" | "string_literal" => true,
+            "this" | "super" => true,
+            "string_literal" => !is_long_string(head),
             _ => false,
         },
     }
+}
+
+fn is_long_string(node: Node) -> bool {
+    node.kind() == "string_literal"
+        && !texts::is_text_block(node)
+        && node.text().len() > SHORT_STRING
 }
 
 fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
