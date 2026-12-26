@@ -622,5 +622,11 @@
     "repository": "https://github.com/langchain4j/langchain4j",
     "commit": "957ea920f5f8ad26a36151a18d61a038a02f77a8",
     "path": "langchain4j-core/src/main/java/dev/langchain4j/rag/query/transformer/ExpandingQueryTransformer.java"
+  },
+  {
+    "file": "gson-JsonParser.java",
+    "repository": "https://github.com/google/gson",
+    "commit": "e44a74aa314719656369f5f6773fe0d358f8a8cd",
+    "path": "gson/src/main/java/com/google/gson/JsonParser.java"
   }
 ]

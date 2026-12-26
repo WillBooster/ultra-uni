@@ -30,14 +30,15 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "local_variable_declaration" | "field_declaration" | "constant_declaration" => {
             variables(f, node)
         }
-        "variable_declarator" => declarator(f, node),
-        "resource" => declarator(f, node),
+        "variable_declarator" | "resource" => declarator(f, node),
         "class_declaration"
         | "interface_declaration"
         | "record_declaration"
         | "enum_declaration"
         | "annotation_type_declaration" => type_declaration(f, node),
-        "superclass" | "super_interfaces" | "extends_interfaces" | "permits" => heritage(f, node),
+        "superclass" | "super_interfaces" | "extends_interfaces" | "permits" | "throws" => {
+            heritage(f, node)
+        }
         "class_body" | "interface_body" | "annotation_type_body" | "module_body" => body(f, node),
         "enum_body" => enum_body(f, node),
         "enum_body_declarations" => enum_members(f, node),
@@ -55,7 +56,6 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "modifiers" => modifiers(f, node),
         "formal_parameters" | "record_header" | "record_pattern_body" => parameters(f, node),
         "type_list" => types(f, node),
-        "throws" => throws(f, node),
         "type_parameters" | "type_arguments" => type_list(f, node),
         "annotation_argument_list" => annotation_arguments(f, node),
         "element_value_pair" => element_value(f, node),
@@ -366,26 +366,14 @@ pub fn method<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     );
     let mut docs = vec![head];
     if let Some(throws) = node.code_children().find(|part| part.kind() == "throws") {
-        let has_parameters = child(node, "parameters")
-            .is_some_and(|parameters| parameters.code_children().next().is_some());
-        let throws = f.node(throws);
-        // With parameters, those get the lines, and `throws` follows their parenthesis.
-        docs.push(if has_parameters {
-            f.concat([f.space(), throws])
-        } else {
-            // Indented more than the body.
-            f.group(f.indent(f.indent(f.concat([f.line(), throws]))))
-        });
+        let clause = f.concat([f.line(), f.node(throws)]);
+        docs.push(f.group(f.indent(f.indent(clause))));
     }
     docs.push(match child(node, "body") {
         Some(body) => f.concat([f.space(), f.node(body)]),
         None => f.text(";"),
     });
     f.concat(docs)
-}
-
-pub fn throws<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    heritage(f, node)
 }
 
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

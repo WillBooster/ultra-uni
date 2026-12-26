@@ -153,6 +153,13 @@ test('keeps a trailing nullability qualifier with its field after another annota
   expect(result).toContain('@SuppressWarnings("rawtypes")\n    @Nullable private Class<? extends Set> targetSetClass;');
 });
 
+test('distinguishes a wrapped throws clause from the method body', async () => {
+  const result = await formatFixture('gson-JsonParser.java');
+  expect(result).toContain(
+    'parseReader(Reader reader)\n            throws JsonIOException, JsonSyntaxException {\n        try {'
+  );
+});
+
 test('counts a statically imported call as the first stage of a pipeline', async () => {
   const result = await formatFixture('langchain4j-ExpandingQueryTransformer.java');
   expect(result).toContain(
