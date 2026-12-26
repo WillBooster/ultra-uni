@@ -321,7 +321,8 @@ fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsErr
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
 /// and `jsonc`, even where `lint` reports them. Syntax-aware layout edits must preserve the parse
-/// tree. In C and C++ they preserve the tokens instead, and comments can move behind an operator or
+/// tree. HTML and Vue compare normalized markup, so indentation can add or remove whitespace-only
+/// text nodes from `syntaxTree`. In C and C++ the edits preserve tokens, and comments can move behind an operator or
 /// brace. There, a syntax error of the grammar throws only if the code also looks incomplete at the
 /// same place without it, because macros can make valid code look broken. Conditional directives
 /// must pair up. The token layout needs balanced brackets in at least one view of the code and
