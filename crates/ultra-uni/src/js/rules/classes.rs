@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::super::Ctx;
 use super::super::ast::{Ast, F, Id, K};
@@ -27,16 +27,18 @@ pub fn body(ctx: &mut Ctx, id: Id) {
         return;
     };
     for member in ctx.ast.children(id) {
-        let is_constructor = ctx.ast.kind(member) == K::Method
-            && ctx.ast.token(member, "static").is_none()
-            && ctx
-                .ast
-                .field(member, F::Name)
-                .is_some_and(|name| ctx.ast.text(name) == "constructor");
-        if is_constructor {
+        if is_constructor(ctx.ast, member) {
             constructor(ctx, class, member);
         }
     }
+}
+
+fn is_constructor(ast: &Ast, member: Id) -> bool {
+    ast.kind(member) == K::Method
+        && ast.token(member, "static").is_none()
+        && ast
+            .field(member, F::Name)
+            .is_some_and(|name| ast.text(name) == "constructor")
 }
 
 fn duplicate_members(ctx: &mut Ctx, id: Id) {
@@ -70,6 +72,7 @@ struct PrivateMember {
     /// Writing to it runs code.
     is_accessor: bool,
     used: bool,
+    candidate: bool,
 }
 
 struct OpenClass<'a> {
@@ -77,21 +80,34 @@ struct OpenClass<'a> {
     members: HashMap<&'a str, PrivateMember>,
 }
 
-/// Reports `#x` members that nothing reads, in one pass over all classes.
-// code-gauge-allow functionCognitiveComplexity -- one pass opens classes, records reads, and closes classes in order
+/// Reports unread private members, including TypeScript constructor parameter properties.
 pub fn unused_private_members(ctx: &mut Ctx) {
+    for name in unread_members(ctx) {
+        let text = ctx.ast.text(name);
+        ctx.report(
+            "no-unused-private-class-members",
+            name,
+            format!("No runtime read of the private member `{text}` was found"),
+        );
+    }
+}
+
+// code-gauge-allow functionCognitiveComplexity -- one pass opens classes, records reads, and closes classes in order
+fn unread_members(ctx: &Ctx) -> Vec<Id> {
     let ast = ctx.ast;
+    let templates = template_bodies(ctx);
     let mut open: Vec<OpenClass> = Vec::new();
     // For each name, the positions in `open` of the classes that declare it.
     let mut declaring: HashMap<&str, Vec<usize>> = HashMap::new();
     // A class in a declaration file has no code that could read its members.
     let mut last_code = None;
-    let mut unused: Vec<Id> = Vec::new();
+    let mut type_query_end = 0;
+    let mut unused = Vec::new();
     for id in 0..=ast.nodes.len() {
         while let Some(class) = open.pop_if(|class| ast.last(class.body) < id) {
             for (name, member) in class.members {
                 declaring.get_mut(name).and_then(Vec::pop);
-                if !member.used && last_code > Some(class.body) {
+                if member.candidate && !member.used && last_code > Some(class.body) {
                     unused.push(member.name);
                 }
             }
@@ -103,50 +119,187 @@ pub fn unused_private_members(ctx: &mut Ctx) {
             last_code = Some(id);
         }
         if ast.kind(id) == K::ClassBody {
-            let members = private_members(ast, id);
+            let members = private_members(ast, id, templates.contains(&id));
             for name in members.keys() {
                 declaring.entry(name).or_default().push(open.len());
             }
             open.push(OpenClass { body: id, members });
-        } else if ast.kind(id) == K::PrivateId
-            && let Some(&class) = declaring.get(ast.text(id)).and_then(|open| open.last())
-            && let Some(member) = open[class].members.get_mut(ast.text(id))
-            && let Some(parent) = ast.parent(id)
+        } else if ast.kind(id) == K::TypeQuery {
+            type_query_end = ast.last(id);
+        } else if id > type_query_end
+            && let Some((name, access)) = private_access(ast, id)
+            && let Some(&class) = declaring.get(name).and_then(|open| open.last())
+            && let Some(member) = open[class].members.get_mut(name)
         {
-            let is_declaration =
-                ast.is(parent, &[K::Method, K::Field]) && ast.field_of(id) == F::Name;
-            member.used |= !is_declaration && (member.is_accessor || !is_only_written(ast, parent));
+            member.record_access(ast, access);
         }
     }
-    for name in unused {
-        let text = ast.text(name);
-        ctx.report(
-            "no-unused-private-class-members",
-            name,
-            format!("Nothing in the class reads `{text}`; remove it"),
-        );
+    unused
+}
+
+impl PrivateMember {
+    fn record_access(&mut self, ast: &Ast, access: Id) {
+        if self.is_accessor || !is_only_written(ast, access) {
+            self.used = true;
+        } else if !self.candidate
+            && ast
+                .field(access, F::Object)
+                .is_some_and(|id| ast.kind(id) == K::This)
+        {
+            self.candidate = ast
+                .near_ancestors(access)
+                .find(|&outer| ast.is_function(outer) || ast.kind(outer) == K::ClassBody)
+                .is_some_and(|outer| ast.is_function(outer) && !is_constructor(ast, outer));
+        }
     }
 }
 
-fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMember> {
+fn private_access<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'a str, Id)> {
+    match ast.kind(id) {
+        K::PrivateId => {
+            let parent = ast.parent(id)?;
+            if ast.is(parent, &[K::Method, K::Field]) && ast.field_of(id) == F::Name {
+                return None;
+            }
+            Some((ast.text(id), parent))
+        }
+        // Without type information a receiver can be another instance of the class.
+        K::Member | K::Subscript => {
+            let name = ast.property_name(id)?;
+            (!name.starts_with('#')).then_some((name, id))
+        }
+        K::ShorthandPattern => Some((ast.text(id), id)),
+        K::PairPattern => {
+            let key = ast.field(id, F::Key)?;
+            Some((ast.plain_string(key).unwrap_or_else(|| ast.text(key)), id))
+        }
+        _ => None,
+    }
+}
+
+fn is_ts_private(ast: &Ast, id: Id) -> bool {
+    ast.children(id)
+        .any(|part| ast.kind(part) == K::AccessModifier && ast.text(part) == "private")
+}
+
+fn template_bodies(ctx: &Ctx) -> HashSet<Id> {
+    let ast = ctx.ast;
+    let mut bodies = HashSet::new();
+    for mut body in 0..ast.nodes.len() {
+        if ast.kind(body) != K::ClassBody || !has_template_bindings(ast, body) {
+            continue;
+        }
+        while bodies.insert(body)
+            && let Some(class) = ast.parent(body)
+            && let Some(base) = superclass_expression(ast, class)
+            && let Some(symbol) = ctx.scopes.resolve(base)
+            && let Some(decl) = ctx.scopes.symbols[symbol]
+                .decls
+                .iter()
+                .find(|decl| ast.is(decl.node, &[K::ClassDecl, K::AbstractClassDecl]))
+            && let Some(parent_body) = ast.field(decl.node, F::Body)
+        {
+            body = parent_body;
+        }
+    }
+    bodies
+}
+
+fn superclass_expression(ast: &Ast, class: Id) -> Option<Id> {
+    let heritage = ast
+        .children(class)
+        .find(|&part| ast.kind(part) == K::ClassHeritage);
+    // The JavaScript grammar puts the superclass directly into the heritage.
+    heritage.and_then(|heritage| {
+        let clause = ast
+            .children(heritage)
+            .find(|&part| ast.kind(part) == K::ExtendsClause);
+        match clause {
+            Some(clause) => ast.field(clause, F::Value),
+            None => ast
+                .first(heritage)
+                .filter(|&part| ast.kind(part) != K::ImplementsClause),
+        }
+    })
+}
+
+/// Angular templates can use TypeScript members without a read in the class file.
+fn has_template_bindings(ast: &Ast, body: Id) -> bool {
+    let Some(class) = ast.parent(body) else {
+        return false;
+    };
+    let export = ast
+        .parent(class)
+        .filter(|&p| ast.kind(p) == K::ExportStatement);
+    [Some(class), export].into_iter().flatten().any(|node| {
+        ast.children(node).any(|part| {
+            if ast.kind(part) == K::Decorator
+                && let Some(call) = ast.first(part)
+                && ast.kind(call) == K::Call
+                && let Some(name) = ast.callee(call)
+            {
+                matches!(
+                    ast.property_name(name).unwrap_or_else(|| ast.text(name)),
+                    "Component" | "Directive"
+                )
+            } else {
+                false
+            }
+        })
+    })
+}
+
+fn private_members<'a>(ast: &Ast<'a>, body: Id, template: bool) -> HashMap<&'a str, PrivateMember> {
     let mut members: HashMap<&str, PrivateMember> = HashMap::new();
     for member in ast
         .children(body)
         .filter(|&member| ast.is(member, &[K::Method, K::Field]))
     {
-        if let Some(name) = ast
-            .field(member, F::Name)
-            .filter(|&name| ast.kind(name) == K::PrivateId)
+        let Some(name) = ast.field(member, F::Name) else {
+            continue;
+        };
+        if template && ast.kind(name) != K::PrivateId {
+            continue;
+        }
+        if is_constructor(ast, member) {
+            for name in private_parameters(ast, member) {
+                members.insert(
+                    ast.text(name),
+                    PrivateMember {
+                        name,
+                        is_accessor: false,
+                        used: false,
+                        candidate: true,
+                    },
+                );
+            }
+        } else if ast.kind(name) == K::PrivateId
+            || (ast.kind(member) == K::Field
+                && ast.kind(name) == K::PropId
+                && is_ts_private(ast, member)
+                && ast.token(member, "declare").is_none()
+                && !ast.children(member).any(|id| ast.kind(id) == K::Decorator))
         {
             let entry = members.entry(ast.text(name)).or_insert(PrivateMember {
                 name,
                 is_accessor: false,
                 used: false,
+                // An ordinary TypeScript field may exist only for readers outside this file.
+                candidate: ast.kind(name) == K::PrivateId,
             });
             entry.is_accessor |= ast.token(member, "set").is_some();
         }
     }
     members
+}
+
+fn private_parameters<'a>(ast: &'a Ast, constructor: Id) -> impl Iterator<Item = Id> + 'a {
+    ast.field(constructor, F::Parameters)
+        .into_iter()
+        .flat_map(|params| ast.children(params))
+        .filter(|&param| is_ts_private(ast, param))
+        .filter_map(|param| ast.field(param, F::Pattern))
+        .filter(|&name| ast.kind(name) == K::Ident)
 }
 
 /// Whether the class can read its members, unlike one in a declaration file.
@@ -162,7 +315,9 @@ fn is_only_written(ast: &Ast, member: Id) -> bool {
     match ast.kind(parent) {
         K::Assign => ast.field_of(member) == F::Left,
         K::AugAssign => {
-            ast.field_of(member) == F::Left && super::unused::is_value_unused(ast, parent)
+            ast.field_of(member) == F::Left
+                && !matches!(ast.operator(parent), "??=" | "||=" | "&&=")
+                && super::unused::is_value_unused(ast, parent)
         }
         K::Update => super::unused::is_value_unused(ast, parent),
         _ => false,
@@ -174,21 +329,7 @@ fn constructor(ctx: &mut Ctx, class: Id, method: Id) {
     let (Some(name), Some(body)) = (ast.field(method, F::Name), ast.field(method, F::Body)) else {
         return;
     };
-    let heritage = ast
-        .children(class)
-        .find(|&part| ast.kind(part) == K::ClassHeritage);
-    // The JavaScript grammar puts the superclass directly into the heritage.
-    let superclass = heritage.and_then(|heritage| {
-        let clause = ast
-            .children(heritage)
-            .find(|&part| ast.kind(part) == K::ExtendsClause);
-        match clause {
-            Some(clause) => ast.field(clause, F::Value),
-            None => ast
-                .first(heritage)
-                .filter(|&part| ast.kind(part) != K::ImplementsClause),
-        }
-    });
+    let superclass = superclass_expression(ast, class);
     let is_super_call = |id: Id| {
         ast.kind(id) == K::Call
             && ast

@@ -1979,7 +1979,10 @@ test.each([
   ],
   ['typescript', 'function f(rows: Row | Row[]) { rows = rows as Row[]; return rows; } f(1);'],
   ['typescript', 'class A extends B { override run(input: string) {} } new A().go();'],
-  ['typescript', 'export class C { constructor(private x: number) { on(() => { this.x = x; }); } }'],
+  [
+    'typescript',
+    'export class C { constructor(private x: number) { on(() => { this.x = x; }); } read() { return this.x; } }',
+  ],
   ['typescript', 'export class C { set #v(value: number) { save(value); } f() { this.#v = 1; } }'],
   ['javascript', 'for (const key in style) style[key]; /** @type {string} */ this.name; !function () {}();'],
   ['javascript', 'var undefined; export const f = (x) => { x = /** @type {Row} */ (x); return x === undefined; };'],
@@ -2028,6 +2031,9 @@ test.each([
   ['javascript', 'core-js-replace-all.js', 'no-shadow-restricted-names'],
   ['javascript', 'core-js-to-fixed.js', 'oxc/number-arg-out-of-range at 74:'],
   ['javascript', 'd3-array-sum.js', 'no-cond-assign'],
+  ['typescript', 'angular-testing-backend.ts', 'no-unused-private-class-members at 37:'],
+  ['typescript', 'vscode-editorWindowAgentFeedback.contribution.ts', 'no-unused-private-class-members at 63:'],
+  ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 40:'],
   ['typescript', 'definitely-typed-clipRectangle.d.ts', 'no-unused-private-class-members'],
   ['typescript', 'drizzle-session.ts', 'no-unused-vars at 37:'],
   ['typescript', 'excalidraw-mermaidAutoFix.ts', 'typescript/no-non-null-asserted-optional-chain'],
@@ -2068,6 +2074,23 @@ test.each([
   // The rules do not run on code with a syntax error.
   expect(reports).not.toContainEqual(expect.stringContaining('syntax-error'));
   expect(reports).not.toContainEqual(expect.stringContaining(report));
+});
+
+test.each([
+  ['angular-server_events.ts', 15],
+  ['vscode-chat.contribution.ts', 83],
+] as const)('reports an unread private property in %s at line %i', async (filename, line) => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', filename);
+  const { body } = await call('lint', 'typescript', readFileSync(file, 'utf8'));
+  expect(body).toEqual({
+    result: expect.arrayContaining([
+      expect.objectContaining({
+        rule: 'no-unused-private-class-members',
+        message: expect.stringMatching(/^No runtime read of the private member `.+` was found$/u),
+        start: expect.objectContaining({ line }),
+      }),
+    ]),
+  });
 });
 
 test('applies safe and unsafe fixes without renaming the parameters that JSDoc describes', async () => {
