@@ -171,6 +171,9 @@ pub fn scan(
     let mut path: Vec<Step> = Vec::new();
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
+        if is_directive_condition(cursor, &path) || !crate::worker::can_collect(&path) {
+            return false;
+        }
         let node = cursor.node();
         let kind = node.kind();
         let holder =
@@ -188,17 +191,9 @@ pub fn scan(
             labels: Labels::default(),
             equation: None,
         };
-        if is_directive_condition(cursor, &path) {
-            return false;
-        }
         scanner.visit(&mut current, cursor, &mut path);
         if let Some(parent) = path.last_mut() {
-            if node.is_error() {
-                parent.follows_error = true;
-            } else if !node.is_extra() {
-                parent.previous = Some(node);
-                parent.follows_error = false;
-            }
+            parent.observe_child(node);
         }
         path.push(current);
         if let Some(indices) = waiting.get_mut(&node.start_byte()) {
@@ -214,6 +209,17 @@ pub fn scan(
         true
     });
     scanner.found
+}
+
+impl<'t> Step<'t> {
+    fn observe_child(&mut self, child: Node<'t>) {
+        if child.is_error() {
+            self.follows_error = true;
+        } else if !child.is_extra() {
+            self.previous = Some(child);
+            self.follows_error = false;
+        }
+    }
 }
 
 /// A directive's condition is scored with its conditional group, or not at all where the groups of

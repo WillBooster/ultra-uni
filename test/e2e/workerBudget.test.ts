@@ -60,6 +60,17 @@ test('the Worker budgets analysis after a dense program parses', { timeout: 30_0
   });
 });
 
+test('the Worker bounds the metrics stack on long concatenations', { timeout: 30_000 }, async () => {
+  const sum = "'a'+".repeat(135_000) + "'b';";
+  const large = await call('measure', 'javascript', sum);
+  if (large.status === 200) {
+    expect(large.body).toMatchObject({ result: { ncss: 1 } });
+  } else {
+    expect(large).toEqual(overBudget);
+  }
+  expect(await call('measure', 'javascript', 'x;')).toMatchObject({ status: 200, body: { result: { ncss: 1 } } });
+});
+
 test('top-level PHP statements contribute one executable entry point', { timeout: 30_000 }, async () => {
   const statements = 'echo 1;'.repeat(120_000);
   const larger = await call('measure', 'php', '<?php ' + statements + statements);
