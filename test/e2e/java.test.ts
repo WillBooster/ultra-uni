@@ -168,6 +168,11 @@ test('counts a statically imported call as the first stage of a pipeline', async
   );
 });
 
+test('keeps a single call with its receiver before a field read', async () => {
+  const result = await formatFixture('kafka-RocksDBTimestampedStoreTest.java');
+  expect(result).toContain('rocksDBStore.putIfAbsent(\n                new Bytes("key4".getBytes())');
+});
+
 test('includes an unqualified empty call when wrapping a two-call chain', async () => {
   const result = await formatFixture('spring-framework-AbstractBindingResult.java');
   expect(result).toContain('getMessageCodesResolver()\n            .resolveMessageCodes(');

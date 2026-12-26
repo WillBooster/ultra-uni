@@ -146,13 +146,11 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
         || links
             .iter()
             .any(|link| link.comments.is_some() || link.ends_line);
-    let groups = call_groups(&links[members..]);
-    if !has_comments
-        && chain.head_values.is_none()
-        && let [only] = groups[..]
-    {
-        return continue_line(f, receiver, f.soft_line(), link_docs(f, only));
+    let remaining = &links[members..];
+    if !has_comments && chain.calls().nth(1).is_none() {
+        return continue_line(f, receiver, f.soft_line(), link_docs(f, remaining));
     }
+    let groups = call_groups(remaining);
     let lines = groups.iter().map(|group| {
         let comments = f.concat(group.iter().filter_map(|link| link.comments));
         f.concat([f.soft_line(), comments, link_docs(f, group)])
@@ -171,11 +169,17 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
 impl Chain {
     fn is_pipeline(&self) -> bool {
         let mut calls = self
-            .head_values
-            .into_iter()
-            .chain(self.links.iter().map(|link| link.values))
+            .calls()
             .filter(|values| *values != CallArguments::Empty);
         calls.clone().nth(2).is_some() && calls.any(|values| values == CallArguments::WithFunction)
+    }
+
+    fn calls(&self) -> impl Iterator<Item = CallArguments> + Clone {
+        let qualified = self
+            .links
+            .iter()
+            .filter_map(|link| link.arguments.map(|_| link.values));
+        self.head_values.into_iter().chain(qualified)
     }
 }
 

@@ -646,5 +646,11 @@
     "repository": "https://github.com/spring-projects/spring-framework",
     "commit": "e10abffd4398bfd17280ced2a992d348c8f0de8a",
     "path": "spring-context/src/main/java/org/springframework/validation/AbstractBindingResult.java"
+  },
+  {
+    "file": "kafka-RocksDBTimestampedStoreTest.java",
+    "repository": "https://github.com/apache/kafka",
+    "commit": "0eeb2d928c8de53eabcedb9b7b8009b99a5ec417",
+    "path": "streams/src/test/java/org/apache/kafka/streams/state/internals/RocksDBTimestampedStoreTest.java"
   }
 ]
