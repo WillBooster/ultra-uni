@@ -947,6 +947,7 @@ const RUST: Profile = Profile {
         "inner_attribute_item",
         "empty_statement",
         "attributed_declaration",
+        "label",
     ],
     statements: &[
         "use_declaration",

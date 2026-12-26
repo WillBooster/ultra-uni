@@ -20,7 +20,7 @@ pub fn count(
     let kind = current.kind;
     // C#'s grammar makes every directive an extra.
     let is_extra = node.is_extra() && kind != "preproc_define";
-    if !node.is_named() || is_extra || is_for_header(cursor, path) {
+    if !node.is_named() || is_extra || is_for_header(cursor, path) || is_bare_block(node) {
         return 0;
     }
     let counts = (profile.statements.contains(&kind) && declares(node, kind, path, profile))
@@ -42,6 +42,12 @@ pub fn is_directive_statement(node: Node, source: &str, profile: &Profile) -> bo
         }),
         kind => kind.starts_with("preproc_") && profile.statements.contains(&kind),
     }
+}
+
+/// Whether the node is Rust's statement around a block that only limits a scope.
+fn is_bare_block(node: Node) -> bool {
+    node.kind() == "expression_statement"
+        && node.child(0).is_some_and(|child| child.kind() == "block")
 }
 
 /// Whether a node of a statement kind declares or does something of its own.

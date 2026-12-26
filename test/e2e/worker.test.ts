@@ -1141,6 +1141,12 @@ test.each([
     source: 'a if (b)\nbegin\n  a\nend while b\n(a) unless b\n',
     ncss: 6,
   },
+  {
+    construct: 'the code in a bare Rust block',
+    language: 'rust',
+    source: "fn f() { { a(); } 'b: { c(); } d() }\n",
+    ncss: 4,
+  },
   { construct: 'code before Ruby data', language: 'ruby', source: 'puts DATA.read\n__END__\nx\n', ncss: 1 },
 ])('counts only $construct as statements', async ({ language, source, ncss }) => {
   const { body } = await call('measure', language, source);
