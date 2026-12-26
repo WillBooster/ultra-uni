@@ -67,16 +67,18 @@ public final class OrderService<K extends Comparable<K> & Cloneable, V>
         @PathVariable("customer") long customer,
         @RequestParam(defaultValue = "20") int size
     ) throws NotFoundException {
-        List<T> found = repository.stream()
+        List<T> found = repository
+            .stream()
             .filter(order -> order.getCustomer() == customer && !order.isCancelled())
             .map(order -> {
                 order.touch(clock);
                 return (T) order;
             })
             .collect(toList());
-        executor.submit(() -> {
-            log(found);
-        });
+        executor
+            .submit(() -> {
+                log(found);
+            });
         if (
             found.isEmpty()
             && customer != Customers.ANONYMOUS
@@ -229,16 +231,18 @@ test('indents a text block only as far as its value allows', async () => {
             i,
             ${quotes}
             e
-            ${quotes}.formatted(
-                ${'f'.repeat(50)},
-                ${'g'.repeat(40)}
-            ),
+            ${quotes}
+                .formatted(
+                    ${'f'.repeat(50)},
+                    ${'g'.repeat(40)}
+                ),
             ${quotes}
             h
-            ${quotes}.formatted(
-                ${'j'.repeat(50)},
-                ${'k'.repeat(40)}
-            )
+            ${quotes}
+                .formatted(
+                    ${'j'.repeat(50)},
+                    ${'k'.repeat(40)}
+                )
         );
     }
 
@@ -269,9 +273,10 @@ test('indents a text block only as far as its value allows', async () => {
             ${quotes}
         : ${quotes}
             g
-              g${quotes}.h(${quotes}
-            i
-            ${quotes});
+              g${quotes}
+            .h(${quotes}
+                i
+                ${quotes});
 }
 `);
 });

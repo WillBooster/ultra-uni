@@ -135,8 +135,6 @@ pub struct Link {
     pub name: Doc,
     pub arguments: Option<Doc>,
     pub values: CallArguments,
-    /// Whether the last argument can stay next to the parenthesis.
-    pub hugs: bool,
     /// Whether it cannot start a line, as `[0]`.
     pub sticks: bool,
     /// The comments on lines before the link.
@@ -148,106 +146,41 @@ pub struct Link {
 pub struct Chain {
     pub head: Doc,
     pub head_values: CallArguments,
-    /// Whether the first call reads as one unit with the head, as in `Stream.of(a)` or `sb.append(a)`.
-    pub head_is_short: bool,
     pub head_ends_line: bool,
-    /// Whether the head has parts that can be on lines of their own.
-    pub head_can_break: bool,
-    /// Whether it is a string that can be too long for a line, so that the first call starts one.
-    pub head_is_long_string: bool,
-    /// Whether it has several lines however wide it is.
-    pub head_has_lines: bool,
     pub links: Vec<Link>,
 }
 
-struct CallLines {
-    receiver: Doc,
-    first: Doc,
-    separate: Doc,
-    rest: Doc,
-}
-
-// code-gauge-allow functionNcss -- chooses between a single line, a line per call and a split argument list
-// code-gauge-allow functionCognitiveComplexity -- each guard rules out layouts for the remaining cases
 pub fn chain(f: &Formatter, chain: Chain) -> Doc {
-    if chain.head_has_lines && !chain.head_ends_line {
-        // The room for the calls is what the last line of the head leaves.
-        let calls = Chain {
-            head: f.empty(),
-            head_is_long_string: true,
-            head_has_lines: false,
-            ..chain
-        };
-        return f.concat([chain.head, self::chain(f, calls)]);
+    let links = &chain.links;
+    let members = if chain.head_ends_line {
+        0
+    } else {
+        links
+            .iter()
+            .position(|link| link.arguments.is_some() || link.comments.is_some())
+            .unwrap_or(links.len())
+    };
+    let receiver = f.concat([chain.head, link_docs(f, &links[..members])]);
+    if members == links.len() {
+        return receiver;
     }
-    let links = &chain.links[..];
     let has_comments = chain.head_ends_line
         || links
             .iter()
             .any(|link| link.comments.is_some() || link.ends_line);
-    let one_line = f.concat([chain.head, link_docs(f, links)]);
-    let (last, before) = links.split_last().expect("a chain has a link");
-    let (members, start) = first_line(&chain, has_comments);
-    let groups = call_groups(&links[start..]);
-    let calls = links.iter().filter(|link| link.arguments.is_some()).count();
-    if calls == 0 && !has_comments {
-        return one_line;
-    }
-    let receiver = f.concat([chain.head, link_docs(f, &links[..members])]);
-    // The name of the last call beside the rest, even if its arguments have lines.
-    let named = f.flat(f.concat([chain.head, link_docs(f, before), last.name]));
-    let broken = f.concat([named, last.arguments.unwrap_or(f.empty())]);
-    let keeps_beside = groups.len() == 1;
-    let has_earlier_arguments = before
-        .iter()
-        .any(|link| link.values != CallArguments::Empty);
-    let last_has_arguments = last.values != CallArguments::Empty;
-    if !has_comments && (groups.is_empty() || keeps_beside && !last_has_arguments) {
-        let broken = if has_earlier_arguments {
-            one_line
-        } else {
-            broken
-        };
-        let below = group_lines(f, &call_groups(&links[members..]));
-        let separate = f.concat([f.flat(receiver), below]);
-        return chain.wrap(f, one_line, broken, None, separate);
-    }
-    let first = link_docs(f, &links[members..start]);
-    let lines = CallLines {
-        receiver,
-        first,
-        separate: if members < start {
-            f.indent(f.concat([f.hard_line(), first]))
-        } else {
-            f.empty()
-        },
-        rest: group_lines(f, &groups),
+    let groups = call_groups(&links[members..]);
+    let lines = groups.iter().map(|group| {
+        let comments = group.iter().filter_map(|link| link.comments);
+        let comments = f.concat(comments.collect::<Vec<_>>());
+        f.concat([f.soft_line(), comments, link_docs(f, group)])
+    });
+    let suffix = f.indent(f.concat(lines.collect::<Vec<_>>()));
+    let calls = if has_comments || chain.is_pipeline() {
+        f.broken_group(suffix)
+    } else {
+        f.group(suffix)
     };
-    let expanded = lines.expanded(f, &chain, links[members..start].first());
-    if has_comments || chain.is_pipeline() {
-        return expanded;
-    }
-    let breaks_early = f.forces_break(chain.head)
-        || before
-            .iter()
-            .any(|link| link.arguments.is_some_and(|it| f.forces_break(it)));
-    // After a closing bracket on a line of its own, a single call needs no line.
-    if breaks_early {
-        return if keeps_beside { one_line } else { expanded };
-    }
-    let only_last_has_arguments = last_has_arguments && !has_earlier_arguments;
-    if only_last_has_arguments && keeps_beside && chain.head_can_break {
-        let below = f.concat([f.flat(f.concat([receiver, first])), lines.rest]);
-        let separate = f.concat([f.flat(receiver), lines.separate, lines.rest]);
-        return chain.wrap(f, one_line, broken, Some(below), separate);
-    }
-    let chosen = match (only_last_has_arguments, calls) {
-        (true, 1) => f.conditional_group([one_line, broken, expanded, one_line]),
-        (true, _) => f.conditional_group([one_line, broken, expanded]),
-        _ if last.hugs => f.conditional_group([one_line, f.flat(one_line), expanded]),
-        _ => f.conditional_group([one_line, expanded]),
-    };
-    propagate_break(f, one_line, chosen)
+    f.concat([receiver, calls])
 }
 
 impl Chain {
@@ -257,41 +190,6 @@ impl Chain {
             .filter(|values| *values != CallArguments::Empty);
         calls.clone().nth(2).is_some() && calls.any(|values| values == CallArguments::WithFunction)
     }
-
-    fn wrap(
-        &self,
-        f: &Formatter,
-        one_line: Doc,
-        broken: Doc,
-        below: Option<Doc>,
-        separate: Doc,
-    ) -> Doc {
-        // An assignment measures this last state to decide whether to break after `=`.
-        let last = if self.head_is_long_string {
-            separate
-        } else {
-            one_line
-        };
-        let states = [one_line, broken]
-            .into_iter()
-            .chain(below)
-            .chain([separate, last]);
-        propagate_break(f, one_line, f.conditional_group(states))
-    }
-}
-
-impl CallLines {
-    fn expanded(&self, f: &Formatter, chain: &Chain, first: Option<&Link>) -> Doc {
-        let Some(link) = first else {
-            return f.concat([self.receiver, self.rest]);
-        };
-        let separate = f.concat([self.receiver, self.separate, self.rest]);
-        if !link.hugs && f.forces_break(self.first) {
-            return separate;
-        }
-        let merged = f.concat([self.receiver, f.flat(self.first), self.rest]);
-        chain.wrap(f, merged, merged, None, separate)
-    }
 }
 
 fn link_docs(f: &Formatter, links: &[Link]) -> Doc {
@@ -300,27 +198,6 @@ fn link_docs(f: &Formatter, links: &[Link]) -> Doc {
         .flat_map(|link| [Some(link.name), link.arguments])
         .flatten();
     f.concat(docs.collect::<Vec<_>>())
-}
-
-/// How many links after the head are members before the first call, and how many stay on the line
-/// of the head if the chain has a line for each call.
-fn first_line(chain: &Chain, has_comments: bool) -> (usize, usize) {
-    let links = &chain.links[..];
-    if chain.head_ends_line {
-        return (0, 0);
-    }
-    let commented = links.iter().position(|link| link.comments.is_some());
-    let members = end_of_group(links, end_of_members(links)).min(commented.unwrap_or(links.len()));
-    let end = end_of_call(links, members);
-    let first_call = &links[members..end];
-    // A call without arguments, such as `stream()` or `builder()`, says little on its own line.
-    let no_values = first_call
-        .iter()
-        .all(|link| link.values == CallArguments::Empty);
-    let stays = !has_comments
-        && first_call.iter().any(|link| link.arguments.is_some())
-        && (chain.head_is_short || no_values);
-    (members, if stays { end } else { members })
 }
 
 /// The links of each call, with the members before it.
@@ -333,22 +210,6 @@ fn call_groups(links: &[Link]) -> Vec<&[Link]> {
         position = end;
     }
     groups
-}
-
-/// A line for each of `groups`.
-fn group_lines(f: &Formatter, groups: &[&[Link]]) -> Doc {
-    let lines = groups.iter().map(|group| {
-        let comments = group.iter().filter_map(|link| link.comments);
-        let comments = f.concat(comments.collect::<Vec<_>>());
-        f.concat([f.hard_line(), comments, link_docs(f, group)])
-    });
-    f.indent(f.concat(lines.collect::<Vec<_>>()))
-}
-
-/// The number of links before the member that is called first.
-fn end_of_members(links: &[Link]) -> usize {
-    let called = links.iter().position(|link| link.arguments.is_some());
-    called.unwrap_or(links.len())
 }
 
 /// The position after `position` and the links that stay on its line.

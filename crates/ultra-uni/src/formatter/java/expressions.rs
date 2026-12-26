@@ -227,7 +227,7 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
             }
         }
         "method_invocation" | "field_access" | "object_creation_expression"
-            if calls::is_poorly_breakable(f, core) && !calls::ends_with_braces(core) =>
+            if f.is_within(f.node(core), LINE_WIDTH - 4) && !calls::ends_with_braces(core) =>
         {
             ValueLayout::Below
         }

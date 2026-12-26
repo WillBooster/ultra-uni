@@ -9,9 +9,6 @@ use crate::{
     syntax::Node,
 };
 
-/// The width of a string after which a call never needs a line.
-const SHORT_STRING: usize = 60;
-
 /// The width of an only argument for which a call is not worth more lines.
 const SHORT_ARGUMENT: usize = 25;
 
@@ -21,9 +18,6 @@ const MOST_BESIDE_TEXT: usize = 2;
 /// How many columns a lambda expression without braces takes at most to stay on one line where it
 /// can.
 const SHORT_LAMBDA: usize = 70;
-
-/// A name of this length is not longer than an indentation.
-const INDENT_WIDTH: usize = 4;
 
 /// `a.b(c)[d].e()`, or a call without an object.
 pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -56,11 +50,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             } else {
                 CallArguments::Empty
             },
-            head_is_short: is_short_head(head, &nodes),
             head_ends_line: f.forces_break(f.trailing_comments(head)),
-            head_can_break: head.first_child().is_some(),
-            head_is_long_string: is_long_string(head),
-            head_has_lines: texts::is_text_block(head),
             links: links.collect(),
         },
     )
@@ -73,31 +63,6 @@ pub fn object(node: Node) -> Option<Node> {
         "array_access" => child(node, "array"),
         _ => None,
     }
-}
-
-/// Whether the first call reads as one unit with what is before it, as in `Stream.of(a)`,
-/// `"a".formatted(b)`, or `sb.append(a)`.
-fn is_short_head(head: Node, links: &[Node]) -> bool {
-    let is_type = |name: Node| name.text().starts_with(|c: char| c.is_uppercase());
-    let last_field = links
-        .iter()
-        .take_while(|link| link.kind() == "field_access")
-        .last();
-    match last_field {
-        Some(access) => child(*access, "field").is_some_and(is_type),
-        None => match head.kind() {
-            "identifier" => is_type(head) || head.text().len() <= INDENT_WIDTH,
-            "this" | "super" => true,
-            "string_literal" => !is_long_string(head),
-            _ => false,
-        },
-    }
-}
-
-fn is_long_string(node: Node) -> bool {
-    node.kind() == "string_literal"
-        && !texts::is_text_block(node)
-        && node.text().len() > SHORT_STRING
 }
 
 fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
@@ -131,7 +96,6 @@ fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
         name: f.concat(name),
         arguments: arguments.map(|arguments| f.concat([f.node(arguments), trailing])),
         values: call_arguments(values.iter().copied()),
-        hugs: hugs_last(f, &values) || hugged_text(f, &values).is_some(),
         sticks,
         comments,
         ends_line: f.forces_break(trailing),
@@ -260,28 +224,4 @@ fn is_single_call(node: Node) -> bool {
     let calls = std::iter::successors(Some(node), |link| object(*link))
         .filter(|link| child(*link, "arguments").is_some());
     calls.count() == 1
-}
-
-/// Whether the parentheses of the only call in `node` hold too little to break there.
-pub fn is_poorly_breakable<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    let mut current = Some(node);
-    let mut calls = 0;
-    while let Some(link) = current {
-        if let Some(arguments) = child(link, "arguments") {
-            let mut values = arguments.code_children();
-            let is_plain = match (values.next(), values.next()) {
-                (None, _) => true,
-                (Some(value), None) => {
-                    !ends_with_braces(value) && f.is_within(f.node(value), SHORT_ARGUMENT)
-                }
-                _ => false,
-            };
-            calls += 1;
-            if !is_plain || has_comments(f, arguments) {
-                return false;
-            }
-        }
-        current = object(link);
-    }
-    calls <= 2
 }
