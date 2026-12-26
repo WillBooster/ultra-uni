@@ -224,6 +224,8 @@ test.each([
   { file: 'walletbeat-css-attributes.css', kept: '(--t <number>) returns <number> {' },
   { file: 'basecoat-otp-invalid.css', kept: '@supports at-rule(@container) {' },
   { file: 'dojox-RollingList.css', kept: '#zoom: 1;' },
+  // `@formStates[@@state][borderColor]` looks it up by its letter case.
+  { file: 'fomantic-ui-colors.less', kept: 'borderColor: @formErrorBorder;' },
   { file: 'daisyui-global.css', kept: String.raw`dir\=rtl` },
   // A space after the escape would belong to it.
   { file: 'designlab-main.css', kept: String.raw`margin-top: 0px\0/IE8+9;` },

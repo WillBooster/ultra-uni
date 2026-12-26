@@ -256,5 +256,11 @@
     "repository": "https://github.com/r0ma/designlab.if.ua",
     "commit": "aa0792c46442f0f7ef14abb95e2a440394f54970",
     "path": "web/css/main.css"
+  },
+  {
+    "file": "fomantic-ui-colors.less",
+    "repository": "https://github.com/fomantic/Fomantic-UI",
+    "commit": "e36be886dc328aba2855a19f6290268792a3e9d2",
+    "path": "src/themes/default/globals/colors.less"
   }
 ]

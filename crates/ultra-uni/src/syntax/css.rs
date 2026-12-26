@@ -289,7 +289,9 @@ impl<'s> Parser<'s> {
             .all(|byte| byte.is_ascii_alphabetic() || byte == b'-');
         let is_custom = text.starts_with("--");
         self.builder.open("declaration", name.start);
-        let kind = if is_plain && !is_custom && !self.in_module_interface {
+        // The key of a LESS map looks like a property, and its letter case matters.
+        let has_case = is_custom || self.in_module_interface || self.dialect == Dialect::Less;
+        let kind = if is_plain && !has_case {
             "property"
         } else {
             "name"
