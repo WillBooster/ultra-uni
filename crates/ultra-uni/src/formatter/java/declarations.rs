@@ -420,9 +420,9 @@ fn method_header<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 fn wrap_signature(f: &Formatter, first: Doc, next: Doc, rest: Doc) -> Doc {
     let id = f.group_id();
     let continuation = signature_continuation(f, f.concat([f.line(), next]));
-    let header = f.group_with_id(id, f.concat([first, continuation]));
+    let header = f.group_with_id(id, continuation);
     let rest = f.if_group_breaks(id, signature_continuation(f, rest), rest);
-    f.concat([header, rest])
+    f.concat([first, header, rest])
 }
 
 fn signature_continuation(f: &Formatter, content: Doc) -> Doc {

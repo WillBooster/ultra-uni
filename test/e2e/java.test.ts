@@ -229,6 +229,11 @@ test('wraps long generic method headers after the type parameters', async () => 
   );
 });
 
+test('uses the space after the closing angle bracket of a multiline method header', async () => {
+  const result = await formatFixture('guava-CollectCollectors.java');
+  expect(result).toContain('M extends Multimap<K, V>\n    > Collector<T, ?, M> toMultimap(');
+});
+
 test('distinguishes a wrapped throws clause from the method body', async () => {
   const result = await formatFixture('gson-JsonParser.java');
   expect(result).toContain(
