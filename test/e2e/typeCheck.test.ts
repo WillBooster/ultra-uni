@@ -273,6 +273,7 @@ test.each([
   { file: 'payload-FormsManager.tsx', code: 'TS2304', line: 366 },
   { file: 'scira-page.tsx', code: 'TS2304', line: 697 },
   { file: 'scira-page.tsx', code: 'TS2304', line: 2546 },
+  { file: 'vscode-npmPackage.ts', code: 'TS2304', line: 118 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

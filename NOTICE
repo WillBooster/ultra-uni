@@ -184,15 +184,15 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-Browser global names
+ECMAScript and browser global names
 
-The lists in crates/ultra-uni/src/js/typecheck/dom contain top-level names
-extracted from the TypeScript DOM declarations. The extraction discards
+The lists under crates/ultra-uni/src/js/typecheck/{ecmascript,dom} contain
+top-level names extracted from TypeScript declarations. Extraction discards
 implementations, comments, signatures and member names and partitions the
 remaining identifiers according to runtime availability.
 
 TypeScript, Copyright (c) Microsoft Corporation, Apache License 2.0
-https://github.com/microsoft/TypeScript/blob/c63de15a992d37f0d6cec03ac7631872838602cb/src/lib/dom.generated.d.ts
+https://github.com/microsoft/TypeScript/tree/050880ce59e30b356b686bd3144efe24f875ebc8/src/lib
 
 The TypeScript license and third-party notices are in typescript-LICENSE.txt
 and typescript-ThirdPartyNoticeText.txt in dist/ in the package and under

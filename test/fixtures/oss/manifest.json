@@ -1516,5 +1516,11 @@
     "repository": "https://github.com/date-fns/date-fns",
     "commit": "ddb34e0833f55020d90a1e6ccb682df3265337d6",
     "path": "src/constructFrom/index.ts"
+  },
+  {
+    "file": "vscode-npmPackage.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "build/lib/npmPackage.ts"
   }
 ]

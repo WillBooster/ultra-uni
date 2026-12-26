@@ -1,6 +1,11 @@
 use super::{Access, Ast, F, Id, Issue, K, Project, Site, Type};
 use Type::*;
 
+struct Library {
+    values: Vec<&'static str>,
+    types: Vec<&'static str>,
+}
+
 impl<'a> Project<'a> {
     // code-gauge-allow functionNcss -- one table selects each syntax kind's applicable check
     pub(super) fn diagnose(&self, file: usize) -> Vec<Issue> {
@@ -115,11 +120,8 @@ impl<'a> Project<'a> {
             return None;
         }
         let type_name = self.globals.types.contains_key(name)
-            || self.options.browser && dom_type_only(name)
-            || matches!(
-                name,
-                "IteratorResult" | "IteratorReturnResult" | "IteratorYieldResult"
-            );
+            || name == "object"
+            || libraries(self.options.browser).any(|lib| lib.types.binary_search(&name).is_ok());
         if !value && type_name {
             return None;
         }
@@ -634,133 +636,19 @@ fn missing_extension(specifier: &str, suffix: Option<&str>) -> Option<(u32, Stri
 }
 
 pub(super) fn is_builtin(name: &str, browser: bool) -> bool {
-    matches!(
-        name,
-        "NoInfer"
-            | "AsyncIterable"
-            | "AsyncIterator"
-            | "AsyncIterableIterator"
-            | "AsyncGeneratorFunction"
-            | "SymbolConstructor"
-            | "Disposable"
-            | "AsyncDisposable"
-            | "DisposableStack"
-            | "AsyncDisposableStack"
-            | "AggregateError"
-            | "ErrorOptions"
-            | "ArrayLike"
-            | "PropertyDescriptorMap"
-            | "WeakKey"
-            | "ErrorConstructor"
-            | "PropertyDescriptor"
-            | "ProxyHandler"
-            | "Temporal"
-            | "Intl"
-            | "RegExpMatchArray"
-            | "RegExpExecArray"
-            | "TemplateStringsArray"
-            | "ArrayBufferLike"
-            | "ArrayBufferView"
-            | "DataView"
-            | "ConstructorParameters"
-            | "Uint8ClampedArray"
-            | "Uint16Array"
-            | "Uint32Array"
-            | "Int8Array"
-            | "Int16Array"
-            | "Int32Array"
-            | "Float32Array"
-            | "Float64Array"
-            | "BigInt64Array"
-            | "BigUint64Array"
-            | "Generator"
-            | "AsyncGenerator"
-            | "IterableIterator"
-            | "Uppercase"
-            | "Lowercase"
-            | "Capitalize"
-            | "Uncapitalize"
-            | "ReadonlyMap"
-            | "ReadonlySet"
-            | "PromiseLike"
-            | "PropertyKey"
-            | "OmitThisParameter"
-            | "ThisParameterType"
-            | "ThisType"
-            | "InstanceType"
-            | "WeakRef"
-            | "FinalizationRegistry"
-            | "MapIterator"
-            | "object"
-            | "Array"
-            | "ReadonlyArray"
-            | "Promise"
-            | "RegExp"
-            | "String"
-            | "Number"
-            | "Boolean"
-            | "Symbol"
-            | "Date"
-            | "Error"
-            | "EvalError"
-            | "ReferenceError"
-            | "SyntaxError"
-            | "URIError"
-            | "SuppressedError"
-            | "TypeError"
-            | "RangeError"
-            | "BigInt"
-            | "JSON"
-            | "Math"
-            | "Set"
-            | "Map"
-            | "WeakSet"
-            | "WeakMap"
-            | "Object"
-            | "Function"
-            | "NaN"
-            | "Infinity"
-            | "undefined"
-            | "globalThis"
-            | "arguments"
-            | "parseInt"
-            | "parseFloat"
-            | "isNaN"
-            | "isFinite"
-            | "Record"
-            | "Partial"
-            | "Required"
-            | "Pick"
-            | "Omit"
-            | "Readonly"
-            | "NonNullable"
-            | "Exclude"
-            | "Extract"
-            | "ReturnType"
-            | "Parameters"
-            | "Awaited"
-            | "ArrayBuffer"
-            | "Uint8Array"
-            | "Iterable"
-            | "Iterator"
-            | "eval"
-            | "Reflect"
-            | "Proxy"
-            | "encodeURI"
-            | "decodeURI"
-            | "encodeURIComponent"
-            | "decodeURIComponent"
-    ) || browser && dom_value(name)
+    matches!(name, "globalThis" | "arguments" | "undefined")
+        || libraries(browser).any(|lib| lib.values.binary_search(&name).is_ok())
 }
 
-fn dom_value(name: &str) -> bool {
-    static VALUES: std::sync::LazyLock<Vec<&str>> =
-        std::sync::LazyLock::new(|| include_str!("dom/values.txt").lines().collect());
-    VALUES.binary_search(&name).is_ok()
-}
-
-fn dom_type_only(name: &str) -> bool {
-    static TYPES: std::sync::LazyLock<Vec<&str>> =
-        std::sync::LazyLock::new(|| include_str!("dom/types.txt").lines().collect());
-    TYPES.binary_search(&name).is_ok()
+fn libraries(browser: bool) -> impl Iterator<Item = &'static Library> {
+    use std::sync::LazyLock;
+    static ECMASCRIPT: LazyLock<Library> = LazyLock::new(|| Library {
+        values: include_str!("ecmascript/values.txt").lines().collect(),
+        types: include_str!("ecmascript/types.txt").lines().collect(),
+    });
+    static DOM: LazyLock<Library> = LazyLock::new(|| Library {
+        values: include_str!("dom/values.txt").lines().collect(),
+        types: include_str!("dom/types.txt").lines().collect(),
+    });
+    std::iter::once(&*ECMASCRIPT).chain(browser.then(|| &*DOM))
 }
