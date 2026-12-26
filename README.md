@@ -405,9 +405,18 @@ Use `markdown` for `.md`, `.markdown`, `.mdown`, `.mkd` and `.mkdn`. Markdown ac
 - Bullets use a dash, alternating with a star where adjacent lists would merge. In tight lists, nested markers align with the parent item text. Loose lists keep their indentation so paragraphs stay with their items. Explicit numbers keep the author’s sequence. Underscores distinguish emphasis from bold where the delimiters are interchangeable.
 - GitHub-style tables line up by display width, including wide characters. A very sparse table keeps its layout when alignment would expand it to more than eight times its size.
 - Front matter, raw HTML, indented code and link definitions carry meaning for other tools and keep their content.
-- To protect a top-level block, put `<!-- prettier-ignore -->`, `<!-- oxfmt-ignore -->` or `<!-- ultra-uni-ignore -->` on its own line before the block. Use `<!-- prettier-ignore-start -->` and `<!-- prettier-ignore-end -->` around a region. Put any explanation in a separate comment before the directive.
+- To protect the next top-level block, use `<!-- prettier-ignore -->`, `<!-- oxfmt-ignore -->` or `<!-- ultra-uni-ignore -->`. To protect a region, surround it with `<!-- prettier-ignore-start -->` and `<!-- prettier-ignore-end -->`. Each directive must be a top-level HTML comment in a block of its own. Put any explanation in a separate comment before the directive.
 - Top-level fences marked with just a JavaScript, TypeScript, JSON or CSS language identifier use the corresponding formatter. A label can also be a property copied from an object. Examples with a top-level label, a syntax error or extra fence options keep their layout.
 - Markdown reparses the document and checks that the same blocks, links, text and comments remain, accounting for the formatted examples. If the structure changes or another pass would make further changes, the document stays as written.
+
+After raw HTML such as a `div`, leave a blank line before the directive. Otherwise Markdown can read it as part of the same HTML block.
+
+```markdown
+<div>Introduction</div>
+
+<!-- prettier-ignore -->
+#    Heading as written
+```
 
 #### PHP
 
