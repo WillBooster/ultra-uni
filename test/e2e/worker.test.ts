@@ -208,7 +208,7 @@ fn f(x: i32) i32 {
 `,
 };
 
-test('lists every Exercode language plus LESS, SCSS, TSX, Vue, and the JSON family', async () => {
+test('lists the supported languages in identifier order', async () => {
   expect(await supportedLanguages()).toEqual({
     languages: [
       'c',
@@ -217,6 +217,7 @@ test('lists every Exercode language plus LESS, SCSS, TSX, Vue, and the JSON fami
       'css',
       'dart',
       'go',
+      'graphql',
       'haskell',
       'html',
       'java',
