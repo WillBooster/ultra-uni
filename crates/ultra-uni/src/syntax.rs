@@ -331,8 +331,7 @@ impl<'t> TreeBuilder<'t> {
 
     fn open_node(&mut self, kind: &'t str, start: usize, named: bool) {
         let index = self.tree.nodes.len() as u32;
-        if self.cancelled || index != 0 && index.is_multiple_of(2048) && !crate::worker::has_room(0)
-        {
+        if self.cancelled || index != 0 && index.is_multiple_of(2048) && !self.can_grow() {
             // Some parsers also use the builder's open depth to limit nesting.
             self.cancelled = true;
             self.open.push(NO_PARENT);
@@ -349,6 +348,16 @@ impl<'t> TreeBuilder<'t> {
         };
         self.tree.nodes.push(node);
         self.open.push(index);
+    }
+
+    fn can_grow(&self) -> bool {
+        // Growing a deep open stack can require both allocations at once.
+        // The caller can still hold the input in JS as the tree grows.
+        let next_stack = self
+            .open
+            .capacity()
+            .saturating_mul(2 * std::mem::size_of::<u32>());
+        crate::worker::has_room(next_stack.saturating_add(self.tree.source.len()))
     }
 
     fn name(&mut self, name: &'t str) -> u16 {
@@ -408,9 +417,7 @@ impl<'t> TreeBuilder<'t> {
     }
 
     pub fn error(&mut self, range: Range<usize>, message: String, tolerated: bool) {
-        if self.cancelled
-            || self.tree.errors.len().is_multiple_of(2048) && !crate::worker::has_room(0)
-        {
+        if self.cancelled || self.tree.errors.len().is_multiple_of(2048) && !self.can_grow() {
             self.cancelled = true;
             return;
         }
@@ -422,7 +429,6 @@ impl<'t> TreeBuilder<'t> {
     }
 
     pub fn finish(self) -> SyntaxTree<'t> {
-        debug_assert!(self.open.is_empty(), "every node is closed");
         if self.cancelled {
             let mut stopped = Self::new(self.tree.source);
             stopped.leaf("ERROR", 0..self.tree.source.len());
@@ -433,6 +439,7 @@ impl<'t> TreeBuilder<'t> {
             });
             return stopped.tree;
         }
+        debug_assert!(self.open.is_empty(), "every node is closed");
         self.tree
     }
 }

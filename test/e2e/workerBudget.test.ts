@@ -68,6 +68,12 @@ test('the Worker skips disabled whitespace diagnostics on long exports', async (
   });
 });
 
+test('cancelled JSON does not keep pushing nested array frames', async () => {
+  const depth = 8_500_000;
+  expect(await call('measure', 'json', '['.repeat(depth) + '0' + ']'.repeat(depth))).toEqual(overBudget);
+  expect(await call('measure', 'json', '[0]')).toMatchObject({ status: 200 });
+});
+
 const stressList = initializerList(200_000);
 const zeroComplexity = { cyclomaticComplexity: 0, cognitiveComplexity: 0 };
 

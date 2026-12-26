@@ -81,6 +81,9 @@ impl<'s> Parser<'s> {
         let mut offset = 0;
         let mut has_code = false;
         while let Some((token, range)) = self.next_token(offset) {
+            if self.builder.cancelled {
+                return;
+            }
             offset = range.end;
             if token == Token::Comment {
                 self.builder.comment(range.clone());
@@ -99,6 +102,9 @@ impl<'s> Parser<'s> {
             self.builder.error(end..end, message, !has_code);
         }
         while let Some(close) = self.containers.last().copied() {
+            if self.builder.cancelled {
+                return;
+            }
             self.missing(end, close as char);
             self.close_container(end);
         }
