@@ -400,5 +400,11 @@
     "repository": "https://github.com/webpack/webpack",
     "commit": "e6613356edfb84f032ca95666c401af9435440b9",
     "path": "lib/javascript/syntax-core.js"
+  },
+  {
+    "file": "better-auth-routes.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "packages/better-auth/src/plugins/admin/routes.ts"
   }
 ]

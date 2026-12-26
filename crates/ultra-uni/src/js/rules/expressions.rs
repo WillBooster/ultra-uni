@@ -419,9 +419,40 @@ pub fn is_optional(ctx: &Ctx, chain: Id) -> bool {
             return false;
         };
         // The link of `(items || [])?.length` never ends the chain.
-        if ast.field(id, F::OptionalChain).is_some() && ctx.nullishness(inner) != Some(false) {
+        if ast.field(id, F::OptionalChain).is_some()
+            && ctx.nullishness(inner) != Some(false)
+            && !is_guarded(ctx, inner)
+        {
             return true;
         }
         id = inner;
     }
+}
+
+/// Whether an earlier `if (!name) return;` or the like proves that the variable has a value.
+fn is_guarded(ctx: &Ctx, name: Id) -> bool {
+    let ast = ctx.ast;
+    let symbol = ctx.scopes.resolve(name);
+    if symbol.is_none_or(|symbol| ctx.scopes.symbols[symbol].written) {
+        return false;
+    }
+    let guards = |statement: Id| {
+        let test = ast
+            .field(statement, F::Condition)
+            .filter(|_| ast.kind(statement) == K::If)
+            .map(|test| ast.peel(test));
+        test.filter(|&test| ast.kind(test) == K::Unary && ast.operator(test) == "!")
+            .and_then(|test| ast.field(test, F::Argument))
+            .is_some_and(|argument| ctx.scopes.resolve(ast.peel(argument)) == symbol)
+            && ast
+                .field(statement, F::Consequence)
+                .is_some_and(|body| !ctx.flow.completes(body))
+    };
+    ast.near_ancestors(name)
+        .filter(|&outer| ast.is(outer, &[K::Program, K::Block, K::Case, K::Default]))
+        .any(|list| {
+            ast.children(list)
+                .take_while(|&statement| ast.last(statement) < name)
+                .any(guards)
+        })
 }
