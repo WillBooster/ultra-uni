@@ -1,5 +1,11 @@
 [
   {
+    "file": "drizzle-session.ts",
+    "repository": "https://github.com/drizzle-team/drizzle-orm",
+    "commit": "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d",
+    "path": "drizzle-orm/src/pglite/session.ts"
+  },
+  {
     "file": "zstd-cover.c",
     "repository": "https://github.com/facebook/zstd",
     "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
@@ -174,6 +180,216 @@
     "path": "2023/2/a.rb"
   },
   {
+    "file": "better-auth-vite-env.d.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "demo/oidc-client/src/vite-env.d.ts"
+  },
+  {
+    "file": "better-auth-nativewind-env.d.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "demo/expo/nativewind-env.d.ts"
+  },
+  {
+    "file": "vinext-cache.ts",
+    "repository": "https://github.com/cloudflare/vinext",
+    "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
+    "path": "packages/vinext/src/shims/cache.ts"
+  },
+  {
+    "file": "vue-computed.bench.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "20e2eef27b04b2a2195c8cadffd3f7b00631512d",
+    "path": "packages/reactivity/__benchmarks__/computed.bench.ts"
+  },
+  {
+    "file": "babel-exponentiation-operator.ts",
+    "repository": "https://github.com/babel/babel",
+    "commit": "47844bcdf682e78c2723cd3afa199577c97c4471",
+    "path": "packages/babel-plugin-transform-exponentiation-operator/src/index.ts"
+  },
+  {
+    "file": "babel-asyncIterator.ts",
+    "repository": "https://github.com/babel/babel",
+    "commit": "47844bcdf682e78c2723cd3afa199577c97c4471",
+    "path": "packages/babel-helpers/src/helpers/asyncIterator.ts"
+  },
+  {
+    "file": "babel-setPrototypeOf.ts",
+    "repository": "https://github.com/babel/babel",
+    "commit": "47844bcdf682e78c2723cd3afa199577c97c4471",
+    "path": "packages/babel-helpers/src/helpers/setPrototypeOf.ts"
+  },
+  {
+    "file": "angular-location.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/platform-server/src/location.ts"
+  },
+  {
+    "file": "svelte-process-messages.js",
+    "repository": "https://github.com/sveltejs/svelte",
+    "commit": "2185d00b751f361ddbd42311bad75888785100e1",
+    "path": "packages/svelte/scripts/process-messages/index.js"
+  },
+  {
+    "file": "hono-body-limit.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "4e045df87f25992af6ec0be559f1e372ca10a382",
+    "path": "src/middleware/body-limit/index.ts"
+  },
+  {
+    "file": "tanstack-query-VirtualList.tsx",
+    "repository": "https://github.com/TanStack/query",
+    "commit": "7141d1edb9df34f400032224071080abaa5622bb",
+    "path": "packages/query-devtools/src/VirtualList.tsx"
+  },
+  {
+    "file": "core-js-replace-all.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "2e6fc52e4241f371b5bd880aea3a5fcf08e621ae",
+    "path": "packages/core-js/modules/es.string.replace-all.js"
+  },
+  {
+    "file": "excalidraw-mermaidAutoFix.ts",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+    "path": "packages/excalidraw/components/TTDDialog/utils/mermaidAutoFix.ts"
+  },
+  {
+    "file": "mermaid-d3-sankey.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "ef22d26f0e006097633e95145c004f625708b6da",
+    "path": "packages/diagram-sankey/src/layout/d3-sankey.ts"
+  },
+  {
+    "file": "jquery-color.js",
+    "repository": "https://github.com/jquery/jquery-ui",
+    "commit": "dcf10556bbcfdf3e10e3ea30966482e201191411",
+    "path": "ui/vendor/jquery-color/jquery.color.js"
+  },
+  {
+    "file": "react-Environment.ts",
+    "repository": "https://github.com/facebook/react",
+    "commit": "599f5cd016e136d27f191af4312be13d20284397",
+    "path": "compiler/packages/babel-plugin-react-compiler/src/HIR/Environment.ts"
+  },
+  {
+    "file": "preact-www-app.js",
+    "repository": "https://github.com/preactjs/preact-www",
+    "commit": "32e1089eaa6ebb234f6644bc5f4258d70138f29d",
+    "path": "src/components/app.js"
+  },
+  {
+    "file": "jquery-selector.js",
+    "repository": "https://github.com/jquery/jquery",
+    "commit": "1bb74a971d615351d3b9af62ef8a0f0e4b1a6286",
+    "path": "src/selector.js"
+  },
+  {
+    "file": "material-ui-Step.tsx",
+    "repository": "https://github.com/mui/material-ui",
+    "commit": "048d5d49f7f98987dd3cf05bb71189ce456469a0",
+    "path": "packages/mui-material/src/Step/Step.spec.tsx"
+  },
+  {
+    "file": "material-ui-Team.tsx",
+    "repository": "https://github.com/mui/material-ui",
+    "commit": "048d5d49f7f98987dd3cf05bb71189ce456469a0",
+    "path": "docs/src/components/about/Team.tsx"
+  },
+  {
+    "file": "storybook-jsdoc.ts",
+    "repository": "https://github.com/storybookjs/storybook",
+    "commit": "6d462d75cebc8b5cd281d6315a50a397437de03e",
+    "path": "code/core/src/csf-tools/jsdoc.ts"
+  },
+  {
+    "file": "angular-event_emitter.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/core/src/event_emitter.ts"
+  },
+  {
+    "file": "d3-array-sum.js",
+    "repository": "https://github.com/d3/d3-array",
+    "commit": "24c015e4d894ee44af6cf6a2cc9e300b1885b0d9",
+    "path": "src/sum.js"
+  },
+  {
+    "file": "react-ReactOwnerStackReset.js",
+    "repository": "https://github.com/facebook/react",
+    "commit": "599f5cd016e136d27f191af4312be13d20284397",
+    "path": "packages/shared/ReactOwnerStackReset.js"
+  },
+  {
+    "file": "core-js-pure-typed-array-from.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "2e6fc52e4241f371b5bd880aea3a5fcf08e621ae",
+    "path": "packages/core-js-pure/override/internals/typed-array-from.js"
+  },
+  {
+    "file": "solid-head.ts",
+    "repository": "https://github.com/solidjs/solid",
+    "commit": "793f3f6d3ceecfa7f519db3d34eac52297acd804",
+    "path": "packages/web/src/head.ts"
+  },
+  {
+    "file": "angularjs-Angular.js",
+    "repository": "https://github.com/angular/angular.js",
+    "commit": "d8f77817eb5c98dec5317bc3756d1ea1812bcfbe",
+    "path": "src/Angular.js"
+  },
+  {
+    "file": "tanstack-table-reactivity.svelte.ts",
+    "repository": "https://github.com/TanStack/table",
+    "commit": "1c9b27536fba1a39c809392a47a0554dbcabbf9e",
+    "path": "packages/svelte-table/src/reactivity.svelte.ts"
+  },
+  {
+    "file": "react-eslint-plugin-react-hooks.js",
+    "repository": "https://github.com/facebook/react",
+    "commit": "599f5cd016e136d27f191af4312be13d20284397",
+    "path": "packages/eslint-plugin-react-hooks/npm/index.js"
+  },
+  {
+    "file": "angular-inline-template.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "vscode-ng-language-service/syntaxes/src/inline-template.ts"
+  },
+  {
+    "file": "definitely-typed-clipRectangle.d.ts",
+    "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "commit": "a690570ae7a9786bed6cab227f50fecb0122f7d0",
+    "path": "types/selenium-webdriver/bidi/clipRectangle.d.ts"
+  },
+  {
+    "file": "sqlime-copy-link.js",
+    "repository": "https://github.com/nalgeon/sqlime",
+    "commit": "dba1b5d1126df51ffc84456e5822698186d945bb",
+    "path": "js/components/copy-link.js"
+  },
+  {
+    "file": "babel-toPrimitive.js",
+    "repository": "https://github.com/babel/babel",
+    "commit": "47844bcdf682e78c2723cd3afa199577c97c4471",
+    "path": "packages/babel-runtime-corejs3/helpers/esm/toPrimitive.js"
+  },
+  {
+    "file": "mermaid-pre-push.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "d536e4bad7c37abc5bf4cbbf3e355d66213343aa",
+    "path": "tools/pre-push/cli.ts"
+  },
+  {
+    "file": "codemirror5-methods.js",
+    "repository": "https://github.com/codemirror/codemirror5",
+    "commit": "676fc52bf13e8788636af2cd4519e6b50c1f5adc",
+    "path": "src/edit/methods.js"
+  },
+  {
     "file": "supercold-test-1.jsonc",
     "repository": "https://github.com/CmpGameDevs/SUPERCOLD",
     "commit": "75d7aed8cb411b0d26715558eb47101f84b5ff57",
@@ -214,6 +430,90 @@
     "repository": "https://github.com/pingdotgg/t3code",
     "commit": "2b9b62d88df82fa37d6ae8be304bdcf75e93aeba",
     "path": "apps/server/src/orchestration-v2/ProviderCommitBatch.ts"
+  },
+  {
+    "file": "opencode-region.tsx",
+    "repository": "https://github.com/sst/opencode",
+    "commit": "7b3d4ce3a7dbd2a6d3637722a0d5f22a7d086937",
+    "path": "packages/app/src/session/composer/region.tsx"
+  },
+  {
+    "file": "webpack-syntax-core.js",
+    "repository": "https://github.com/webpack/webpack",
+    "commit": "e6613356edfb84f032ca95666c401af9435440b9",
+    "path": "lib/javascript/syntax-core.js"
+  },
+  {
+    "file": "better-auth-routes.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "packages/better-auth/src/plugins/admin/routes.ts"
+  },
+  {
+    "file": "eslint-index.d.ts",
+    "repository": "https://github.com/eslint/eslint",
+    "commit": "5290c35d52d94dc10106ee2e987ffc35a2181e1c",
+    "path": "lib/types/index.d.ts"
+  },
+  {
+    "file": "supabase-advanced_rpc.ts",
+    "repository": "https://github.com/supabase/supabase-js",
+    "commit": "1da566e46d0b8ce442c17ae16b88c1afbb805cfb",
+    "path": "packages/core/postgrest-js/test/advanced_rpc.test.ts"
+  },
+  {
+    "file": "supabase-parser.ts",
+    "repository": "https://github.com/supabase/supabase-js",
+    "commit": "1da566e46d0b8ce442c17ae16b88c1afbb805cfb",
+    "path": "packages/core/postgrest-js/src/select-query-parser/parser.ts"
+  },
+  {
+    "file": "sveltekit-shared.js",
+    "repository": "https://github.com/sveltejs/kit",
+    "commit": "6e0ebfaf9af1d66c4cab07596514b0175162a75c",
+    "path": "packages/kit/src/runtime/app/server/remote/shared.js"
+  },
+  {
+    "file": "type-fest-tsconfig-json.d.ts",
+    "repository": "https://github.com/sindresorhus/type-fest",
+    "commit": "3e079170b4a928a045d02d10af7a1c5c8c044f2c",
+    "path": "source/tsconfig-json.d.ts"
+  },
+  {
+    "file": "core-js-to-fixed.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "9386a13bdef89f33edc51c973e2c4ee75f843944",
+    "path": "tests/unit-global/es.number.to-fixed.js"
+  },
+  {
+    "file": "fastify-reply.ts",
+    "repository": "https://github.com/fastify/fastify",
+    "commit": "683453c4734ec0e15e11de66d1ce659a232a9776",
+    "path": "test/types/reply.tst.ts"
+  },
+  {
+    "file": "react-checkPassiveEvents.js",
+    "repository": "https://github.com/facebook/react",
+    "commit": "599f5cd016e136d27f191af4312be13d20284397",
+    "path": "packages/react-dom-bindings/src/events/checkPassiveEvents.js"
+  },
+  {
+    "file": "redux-toolkit-retry.ts",
+    "repository": "https://github.com/reduxjs/redux-toolkit",
+    "commit": "69820b1eeba213891b8b32c113358c8b748801c6",
+    "path": "packages/toolkit/src/query/tests/retry.test-d.ts"
+  },
+  {
+    "file": "sveltekit-types.d.ts",
+    "repository": "https://github.com/sveltejs/kit",
+    "commit": "6e0ebfaf9af1d66c4cab07596514b0175162a75c",
+    "path": "packages/kit/src/core/sync/create_manifest_data/types.d.ts"
+  },
+  {
+    "file": "vue-watch.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "2f58b13776679d67f1de87f45e148d72ea73ef9e",
+    "path": "packages/reactivity/__tests__/watch.spec.ts"
   },
   {
     "file": "shadcn-ui-style-mira.css",
@@ -346,5 +646,11 @@
     "repository": "https://github.com/yakin-ts/ip-address-tracker",
     "commit": "cec4dc56ae53b1fa62df819fd79cdd39b5b5c794",
     "path": "src/component/Header.tsx"
+  },
+  {
+    "file": "prisma-enum-type.ts",
+    "repository": "https://github.com/prisma/orm",
+    "commit": "2708915d16ce977bc629ab6d2f923948c70c20dc",
+    "path": "packages/2-sql-family/2-authoring/contract-ts/test/enum-type.member-defaults.test.ts"
   }
 ]

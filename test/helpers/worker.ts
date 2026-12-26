@@ -21,10 +21,11 @@ afterAll(async () => {
 export async function call(
   operation: string,
   language: string,
-  source: string
+  source: string,
+  options?: object
 ): Promise<{ status: number; body: unknown }> {
   const response = await miniflare.dispatchFetch('http://localhost', {
-    body: JSON.stringify({ language, operation, source }),
+    body: JSON.stringify({ language, operation, options, source }),
     method: 'POST',
   });
   return { status: response.status, body: await response.json() };
