@@ -129,7 +129,7 @@ function add(a, b) {
 
 #### JavaScript, JSX, TypeScript, and TSX
 
-The layout aims for lines of at most 100 columns with two-space indentation. The result does not depend on the layout of the input, except for blank lines, of which one stays between statements, members, and entries, the lines that comments are on, and code after `@ts-ignore` or `@ts-expect-error`. The output is parsed again. If it is not the same program with the same comments, the layout is not used: the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
+The layout aims for lines of at most 100 columns with two-space indentation. The result does not depend on the layout of the input, except for blank lines, of which one stays between statements, members, and entries that are on different lines in the output, the lines that comments are on, and code after `@ts-ignore` or `@ts-expect-error`. The output is parsed again. If it is not the same program with the same comments, the layout is not used: the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
 
 These are the main choices and their reasons, not every rule. Code can get a different layout where the usual one would change the program or be hard to read.
 
@@ -139,7 +139,7 @@ These are the main choices and their reasons, not every rule. Code can get a dif
 - Parentheses show the order of operators that are often confused, such as `(a && b) || c`, `(a + b) % c`, and `(a = b)` as a value. Other redundant ones are removed. Those of JSDoc casts stay.
 - Strings have double quotes unless single quotes take fewer escapes, and property names of objects and types that are plain ASCII names have no quotes. Each name is decided by itself, so that adding one does not change the others. Names of class members keep their quotes, and so does `"new"`, which without them can be read as a construct signature.
 - Parameters of arrow functions always have parentheses, so that adding a type or a second parameter does not add them.
-- A decorator is above what it decorates, except in a parameter list, so that members start in the same column.
+- A decorator is above what it decorates, except in a parameter list, so that members start in the same column and an argument or a second decorator does not move them. Authors differ by framework: Angular code often has short ones beside fields, TypeORM and NestJS code has them above.
 - A long chain of members and calls has one line per step, such as `.map(...)`. If it has more than two calls and one takes a function or an operation, it has them even if it fits on one line, because the steps are then hard to tell apart. A chain with few steps can break inside its arguments instead.
 - A template keeps its text. An expression in it stays on one line unless it is longer than a line or has statements or comments that need lines of their own. Code of other languages in templates stays as written.
 - JSX text fills the lines and breaks only between words, because `{" "}` is a child of its own and is neither added nor removed. In an element on several lines, `{" "}` ends a line unless a space or another `{" "}` follows it.
