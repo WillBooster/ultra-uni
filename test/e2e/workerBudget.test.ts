@@ -71,6 +71,11 @@ test('the Worker skips disabled whitespace diagnostics on long exports', async (
 const stressList = initializerList(200_000);
 const zeroComplexity = { cyclomaticComplexity: 0, cognitiveComplexity: 0 };
 
+test('the Worker budgets C++ token layout without requiring a full parse', { timeout: 30_000 }, async () => {
+  expect(await call('format', 'cpp', initializerList(400_000))).toEqual(overBudget);
+  expect(await call('format', 'cpp', stressList)).toMatchObject({ status: 200 });
+});
+
 test('the Worker can measure a long initializer list after a larger request', { timeout: 60_000 }, async () => {
   const larger = await call('measure', 'cpp', stressList);
   if (larger.status === 200) {

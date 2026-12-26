@@ -56,7 +56,11 @@ pub struct Dialect {
 // code-gauge-allow functionCognitiveComplexity -- one branch per kind of token, in the order they must be tried
 // code-gauge-allow functionNcss -- one branch per kind of token, in the order they must be tried
 pub fn lex(source: &str, dialect: Dialect) -> Option<Vec<Token>> {
-    let mut tokens = Vec::with_capacity(source.len() / 5);
+    let initial = source.len() / 5;
+    if !tokens_fit(initial) {
+        return None;
+    }
+    let mut tokens = Vec::with_capacity(initial);
     let bytes = source.as_bytes();
     let mut at = 0;
     let mut newlines = 0;
@@ -102,6 +106,9 @@ pub fn lex(source: &str, dialect: Dialect) -> Option<Vec<Token>> {
         } else {
             token(&source[at..], dialect.cpp)
         };
+        if tokens.len() == tokens.capacity() && !tokens_fit(tokens.len().saturating_mul(2).max(4)) {
+            return None;
+        }
         tokens.push(Token {
             start: at as u32,
             end: (at + length) as u32,
@@ -113,6 +120,10 @@ pub fn lex(source: &str, dialect: Dialect) -> Option<Vec<Token>> {
         at += length;
     }
     Some(tokens)
+}
+
+fn tokens_fit(count: usize) -> bool {
+    crate::worker::has_room(count.saturating_mul(std::mem::size_of::<Token>()))
 }
 
 /// Whether the tokens end with the `import` of a statement that can name a header.

@@ -56,6 +56,11 @@ pub fn format(
     };
     let normalized = text.replace("\r\n", "\n");
     let tokens = read(&normalized, cpp)?;
+    // Large initializer lists need about 48 additional bytes per token
+    // for layout passes, their output and the verification lexer.
+    if !crate::worker::has_room(tokens.len().saturating_mul(48)) {
+        return Err(Rejection::TooLarge);
+    }
     let formatted = layout(&normalized, &tokens, cpp, configurations, errors_of)?;
     if !same_code(&normalized, &tokens, &formatted, cpp)? {
         return Err(Rejection::CodeChanged);
