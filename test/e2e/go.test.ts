@@ -1,0 +1,261 @@
+import { expect, test } from 'vitest';
+
+import { call } from '../helpers/worker';
+
+async function format(source: string): Promise<unknown> {
+  const { body } = await call('format', 'go', source);
+  return (body as { result?: string }).result ?? body;
+}
+
+// `gofmt` leaves every expected output here as it is.
+const cramped = `package main
+import ("os";"fmt"
+"bufio")
+type point struct{x,y int;name string "json:name" // shown
+next *point}
+const (a=1;long=2 /* two */
+c=0XFF)
+func add(a int,b int)int{return a+b}
+func noop(){
+}
+func main(){
+
+in:=bufio.NewScanner(os.Stdin);total:=0
+for i:=0;i<10;i++{if in.Scan()&&i%2==0{total+=i*2+1}else{total--}}
+switch{case total>3:
+
+fmt.Println("big",total*(a+1),-total)
+default: {fmt.Println("small")}
+
+}
+f:=func(){noop();noop()}
+f()
+m:=map[string]int{
+"a":1,
+"long key":2,// two
+}
+loop:for k,v:=range m{if v>1{break loop};_=k}
+var p=&point{x:1,y:2};go p.move(1<<3|2,p.x*2)
+}
+func(p*point)move(dx,dy int)(err error){p.x+=dx;return}
+`;
+const spread = `package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+)
+
+type point struct {
+	x, y int
+	name string "json:name" // shown
+	next *point
+}
+
+const (
+	a    = 1
+	long = 2 /* two */
+	c    = 0xFF
+)
+
+func add(a int, b int) int { return a + b }
+func noop()                {}
+
+func main() {
+	in := bufio.NewScanner(os.Stdin)
+	total := 0
+	for i := 0; i < 10; i++ {
+		if in.Scan() && i%2 == 0 {
+			total += i*2 + 1
+		} else {
+			total--
+		}
+	}
+	switch {
+	case total > 3:
+		fmt.Println("big", total*(a+1), -total)
+	default:
+		{
+			fmt.Println("small")
+		}
+	}
+	f := func() {
+		noop()
+		noop()
+	}
+	f()
+	m := map[string]int{
+		"a":        1,
+		"long key": 2, // two
+	}
+loop:
+	for k, v := range m {
+		if v > 1 {
+			break loop
+		}
+		_ = k
+	}
+	var p = &point{x: 1, y: 2}
+	go p.move(1<<3|2, p.x*2)
+}
+
+func (p *point) move(dx, dy int) (err error) {
+	p.x += dx
+	return
+}
+`;
+const documented = `//go:build linux
+// +build linux
+
+//Package p does things:
+//   * one
+//   * two
+package p
+
+/*
+#include <stdio.h>
+   int  twice(int x) { return x*2; }
+*/
+import "C"
+import _ "embed"
+
+//go:embed  data.txt
+var data string
+
+//  Twice   returns x*2.
+//go:noinline
+//nolint:all
+func Twice(x int) int { return int(C.twice(C.int(x))) }
+
+func ExampleTwice() {
+fmt.Println(Twice(2)) /* a */ // b
+  // Output:
+  //   4
+}
+`;
+const documentedLikeGofmt = `//go:build linux
+// +build linux
+
+// Package p does things:
+//   - one
+//   - two
+package p
+
+/*
+#include <stdio.h>
+   int  twice(int x) { return x*2; }
+*/
+import "C"
+import _ "embed"
+
+//go:embed  data.txt
+var data string
+
+// Twice   returns x*2.
+//
+//go:noinline
+//nolint:all
+func Twice(x int) int { return int(C.twice(C.int(x))) }
+
+func ExampleTwice() {
+	fmt.Println(Twice(2)) /* a */ // b
+	// Output:
+	//   4
+}
+`;
+const wide = `package p
+
+func (s *server) handleRequest(ctx context.Context, request *http.Request, writer http.ResponseWriter, options ...Option) (result *Response, err error) {
+	if request.Method == http.MethodPost && request.ContentLength > maximumLength && !options.allowsLargeRequests() || request.Body == nil {
+		return nil, fmt.Errorf("request %s from %s is too large: %d > %d", request.URL, request.RemoteAddr, request.ContentLength, maximumLength)
+	}
+	isAllowed := request.Method == http.MethodPost && request.ContentLength > maximumLength && !options.allowsLargeRequests()
+	message := "the first part of a long message " + strconv.Itoa(request.ContentLength) + " and the second part of the message " + request.URL.String()
+	users := query.Where("name = ?", request.FormValue("name")).Where("age > ?", minimumAge).OrderBy("created_at").Limit(pageSize)
+	primes := []int{2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113}
+	group.Go(func(ctx context.Context) error { return s.store.Save(ctx, request.FormValue("name"), request.FormValue("address"), isAllowed) })
+	x := "https://example.com/a/very/long/address/that/no/line/break/can/make/any/shorter/because/it/is/one/string/without/spaces"
+	return s.respond(ctx, writer, &Response{Status: http.StatusOK, Message: message, Users: users, Primes: primes, X: x}) // a comment that is also long and does not count
+	_ = client.Get(ctx, "/a/long/path/that/no/line/break/makes/shorter", anotherArgument, "https://example.com/users/profile") // see http://a.b
+	_ = client.Get(ctx, "/a/long/path/that/no/line/break/makes/shorter", anotherArgument, "https://example.com/users/profile") //nolint:lll
+}
+`;
+const broken = `package p
+
+func (s *server) handleRequest(
+	ctx context.Context,
+	request *http.Request,
+	writer http.ResponseWriter,
+	options ...Option,
+) (result *Response, err error) {
+	if request.Method == http.MethodPost && request.ContentLength > maximumLength && !options.allowsLargeRequests() || request.Body == nil {
+		return nil, fmt.Errorf(
+			"request %s from %s is too large: %d > %d",
+			request.URL,
+			request.RemoteAddr,
+			request.ContentLength,
+			maximumLength,
+		)
+	}
+	isAllowed := request.Method == http.MethodPost &&
+		request.ContentLength > maximumLength &&
+		!options.allowsLargeRequests()
+	message := "the first part of a long message " + strconv.Itoa(request.ContentLength) +
+		" and the second part of the message " + request.URL.String()
+	users := query.Where("name = ?", request.FormValue("name")).
+		Where("age > ?", minimumAge).
+		OrderBy("created_at").
+		Limit(pageSize)
+	primes := []int{
+		2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107,
+		109, 113,
+	}
+	group.Go(func(ctx context.Context) error {
+		return s.store.Save(ctx, request.FormValue("name"), request.FormValue("address"), isAllowed)
+	})
+	x := "https://example.com/a/very/long/address/that/no/line/break/can/make/any/shorter/because/it/is/one/string/without/spaces"
+	return s.respond(ctx, writer, &Response{
+		Status:  http.StatusOK,
+		Message: message,
+		Users:   users,
+		Primes:  primes,
+		X:       x,
+	}) // a comment that is also long and does not count
+	_ = client.Get(
+		ctx,
+		"/a/long/path/that/no/line/break/makes/shorter",
+		anotherArgument,
+		"https://example.com/users/profile",
+	) // see http://a.b
+	_ = client.Get(ctx, "/a/long/path/that/no/line/break/makes/shorter", anotherArgument, "https://example.com/users/profile") //nolint:lll
+}
+`;
+
+test.each([
+  { name: 'cramped code', source: cramped, expected: spread },
+  { name: 'comments, directives, and cgo', source: documented, expected: documentedLikeGofmt },
+  { name: 'long lines', source: wide, expected: broken },
+])('lays out $name', async ({ source, expected }) => {
+  expect(await format(source)).toBe(expected);
+  expect(await format(expected)).toBe(expected);
+  expect(await format(`\uFEFF${source.replaceAll('\n', '\r\n')}`)).toBe(expected);
+});
+
+test('keeps line breaks that end a statement apart from those that do not', async () => {
+  const source = 'package p\n\nfunc f() int {\n\tx := a.\n\t\tb(1,\n\t\t\t2)\n\tx\n\t-y\n\treturn\n\t1 +\n\t\tx\n}\n';
+  expect(await format(source)).toBe(source);
+});
+
+test('refuses code with syntax errors and survives endless nesting', async () => {
+  expect(await call('format', 'go', 'package p\n\nfunc f() { a( }\n')).toMatchObject({ status: 400 });
+  for (const [open, close] of [
+    ['(', ')'],
+    ['[]T{', '}'],
+    ['f(', ')'],
+    ['func() { ', ' }()'],
+  ] as const) {
+    const source = `package p\n\nvar x = ${open.repeat(20_000)}1${close.repeat(20_000)}\n`;
+    expect(await call('format', 'go', source)).toMatchObject({ status: 200 });
+  }
+});

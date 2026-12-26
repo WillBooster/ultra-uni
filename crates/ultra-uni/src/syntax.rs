@@ -87,6 +87,12 @@ impl<'t> SyntaxTree<'t> {
         (0..self.nodes.len()).map(|index| self.node(index))
     }
 
+    /// The first position of a node that starts at or after `offset`.
+    pub fn first_node_at(&self, offset: usize) -> usize {
+        self.nodes
+            .partition_point(|node| (node.start as usize) < offset)
+    }
+
     pub fn len(&self) -> usize {
         self.nodes.len()
     }

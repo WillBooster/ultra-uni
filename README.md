@@ -240,6 +240,22 @@ The layout aims for lines of at most 100 columns and does not depend on the layo
 
 `lint` also reports code that parses but that browsers do not read as it looks: `//` comments in CSS, a semicolon that makes browsers ignore the next rule, a declaration outside a rule, a missing value, a selector list that ends with a comma, punctuation that has no meaning in its place, and a no-break or ideographic space (U+00A0 or U+3000) where it looks like an ordinary one, for example in a class name or in an unquoted value. `format` accepts and keeps all of it.
 
+#### Go
+
+Go has one layout, that of `gofmt`, and a file in another one fails the checks of most projects. So `gofmt` leaves the output as it is: tabs, aligned columns, spaces that show how tightly operators bind, and documentation comments are the same. `gofmt` keeps most line breaks of its input. Within what it accepts, the layout also depends less on the input:
+
+- A line of more than 120 columns, with a tab as 4, breaks from the outside in where Go allows it: a list then has one item per line, and so do operands of `&&` and `||` and the calls of a chain. Go has no limit, and 100, the limit of the other languages, would change half of the files of well-kept projects, compared with a third for 120. The comment at the end of a line does not count. A line with a comment for a linter, such as `//nolint:lll`, does not break, because the comment is about that line.
+- Lines that are already broken stay so, because Go programmers use them to group values, and nothing marks which of them are deliberate.
+- A long condition of an `if`, `for`, or `switch` does not break between its operands, because they would line up with the body. A long string does not break either.
+- A last argument that is a function or a composite literal opens and closes on the lines of the parentheses, as Go programmers write it.
+- Short numbers and other short items fill each line.
+- A function body with several statements has one per line, because `gofmt` would keep `{ a(); b() }` on one line. An empty body is `{}`.
+- Blank lines at the start and end of blocks and lists disappear, because they group nothing. One stays after a function header of several lines, where it sets the body apart.
+- A function of several lines has a blank line before and after it.
+- Imports are sorted only between blank lines and only as `gofmt` does. The comments of an import move with it.
+- A `//go:build` line after the package clause stays where it is, because the compiler ignores it there. `gofmt` can move it up, which would exclude the file from builds.
+- There is no comment that keeps code as written, because `gofmt` has none.
+
 Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
 
 ## Development
