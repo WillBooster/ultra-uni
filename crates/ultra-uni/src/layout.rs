@@ -149,7 +149,7 @@ fn directive_lines(language: &str, root: Node, source: &str) -> DirectiveLines {
     lines
 }
 
-fn php_directive_following_rows(comment: &str) -> Option<usize> {
+pub(crate) fn php_directive_following_rows(comment: &str) -> Option<usize> {
     // PHPStan searches the whole comment for this tag, including text following a rationale.
     if comment.contains("@phpstan-ignore") {
         return Some(1);
@@ -475,6 +475,14 @@ impl Layout<'_> {
                 return None;
             }
             return Some(block_gap(old, left, right, depth, self.indent).into());
+        }
+        // In Zig before 0.17, adjacent stars can be array repetition.
+        if self.language == "zig"
+            && left.kind() == "*"
+            && old.is_empty()
+            && self.source[right.byte_range()].starts_with('*')
+        {
+            return None;
         }
         inline_gap(kind, left, right, old).map(Cow::Borrowed)
     }

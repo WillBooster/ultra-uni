@@ -468,6 +468,11 @@ test.each([
   expect(await format('typescript', output)).toBe(output);
 });
 
+test('formats an optional destructured parameter in a TSX function type', async () => {
+  const file = path.resolve(import.meta.dirname, '../fixtures/oss/payload-FormsManager.tsx');
+  expect(await format('tsx', readFileSync(file, 'utf8'))).toContain('saveAllDocs: ({ overrides }?:');
+});
+
 test('gives each parameter of a long generic function argument its own line', async () => {
   const file = path.resolve(import.meta.dirname, '../fixtures/oss/t3code-ProviderCommitBatch.ts');
   const formatted = String(await format('typescript', readFileSync(file, 'utf8')));

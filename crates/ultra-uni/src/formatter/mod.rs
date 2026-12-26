@@ -92,6 +92,7 @@ mod c_family;
 mod comments;
 mod csharp;
 mod css;
+mod directives;
 mod doc;
 mod go;
 mod java;
@@ -99,6 +100,7 @@ mod javascript;
 mod json;
 mod layouts;
 mod nodes;
+mod php;
 mod printer;
 mod python;
 mod quotes;
@@ -147,6 +149,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
             tsx: true,
             in_attribute: false,
         },
+        "php" => &php::Php,
         "python" => &python::Python,
         _ => return None,
     })
@@ -288,6 +291,10 @@ pub trait LanguageFormatter: Sync {
         lines.join("\n")
     }
 
+    fn preserves_ending(&self, _root: Node) -> bool {
+        false
+    }
+
     /// Whether a CR before a LF in a literal belongs to its value. Formatters always see and
     /// print LF.
     fn keeps_crlf_in_literals(&self) -> bool {
@@ -322,6 +329,7 @@ pub enum Normalized<'a> {
 pub enum Rejection {
     ParseFailed(String),
     SyntaxError,
+    IncompleteStatement,
     TooDeep,
     /// The output would take too much memory.
     TooLarge,
@@ -379,6 +387,11 @@ pub(super) fn format_prepared(
         _ => {}
     }
     let rules = resolve(language)?;
+    if language == "php"
+        && let Some(cleaned) = php::keep_line_offsets(source, tree)
+    {
+        return Some(Ok(cleaned));
+    }
     if tree.is_some_and(|tree| {
         layout_too_large(rules.wasm_node_limit(), tree.root_node().descendant_count())
     }) {
@@ -477,7 +490,9 @@ fn format_text(
     {
         return result;
     }
-    format_syntax(rules, language, &SyntaxTree::from_tree_sitter(source, tree))
+    parse::with_tree(language, source, tree, |tree| {
+        format_syntax(rules, language, tree)
+    })
 }
 
 /// Like [`format`] for a language whose formatter reads tokens instead of a tree, or `None` for any
@@ -487,7 +502,7 @@ pub fn format_tokens(language: &str, source: &str) -> Option<Result<String, Reje
         return None;
     }
     let errors_of = |text: &str| match parse::parse(language, text) {
-        Ok((_, Some(tree))) => crate::lint::syntax_error_ranges(&tree),
+        Ok((_, Some(tree))) => c_family::syntax_error_ranges(&tree),
         _ => std::iter::once(0..text.len()).collect(),
     };
     let configurations = |text: &str| configurations(language, text);
@@ -763,7 +778,7 @@ fn print_node<'t>(
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
         return Err(Rejection::CommentsChanged);
     }
-    if !printed.text.is_empty() && !printed.text.ends_with('\n') {
+    if !printed.text.is_empty() && !printed.text.ends_with('\n') && !rules.preserves_ending(node) {
         printed.text.push('\n');
     }
     Ok(printed)
@@ -1326,6 +1341,41 @@ mod tests {
             format_arrays(&drops_elements, "[1, 2]\n"),
             Err(Rejection::CodeChanged)
         );
+    }
+
+    #[test]
+    fn keeps_tuple_operands_in_python_arithmetic_grouped() {
+        let source = include_str!("../../../../test/fixtures/oss/django-fields-json.py");
+        let output = format("python", source, None).unwrap().unwrap();
+        assert!(output.contains("template % ((sql, json_path) * 2)"));
+    }
+
+    #[test]
+    fn formats_python_type_aliases_with_comments() {
+        let source = include_str!("../../../../test/fixtures/oss/numpy-char_codes.py");
+        let output = format("python", source, None).unwrap().unwrap();
+        assert!(output.contains("_Float16Codes, _Float32Codes, _Float64Codes, _LongDoubleCodes"));
+        let protected_alias = source
+            .lines()
+            .skip(63)
+            .take(6)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains(&protected_alias));
+    }
+
+    #[test]
+    fn keeps_go_conditions_with_named_composite_literals_parenthesized() {
+        let source = include_str!("../../../../test/fixtures/oss/gonum-io.go");
+        let output = format("go", source, None).unwrap().unwrap();
+        assert!(output.contains("if (header != storage{"));
+    }
+
+    #[test]
+    fn formats_calls_with_multiple_go_type_arguments() {
+        let source = include_str!("../../../../test/fixtures/oss/lazygit-diff_paths.go");
+        let output = format("go", source, None).unwrap().unwrap();
+        assert!(output.contains("filesInDir[T, PT]("));
     }
 
     #[test]

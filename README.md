@@ -196,7 +196,7 @@ Formatting throws on syntax errors. Tree-based formatters reparse layout changes
 | Language | Additional formatting                                                                                               |
 | -------- | ------------------------------------------------------------------------------------------------------------------- |
 | Dart     | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| PHP, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Zig      | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
 | Kotlin   | Inline spacing for operators, parameters, and argument lists                                                        |
 
 For example, `format('javascript', 'function add(a,b){return a+b;}')` returns:
@@ -283,7 +283,7 @@ Code on one line stays on one line, however long it is, if a comment there or be
 
 These stay as written: a statement after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, unbalanced code in `#if 0`, Microsoft assembly blocks, Objective-C classes, the arguments of a macro that have a brace without its counterpart, code nested deeper than 150 levels, and a single function or type of several hundred thousand tokens, whose layout would take too much memory for a Worker.
 
-A macro can make valid code look incomplete to the grammar, so `format` throws only on a missing bracket or operand, or where a semicolon or comma seems to be missing and adding it removes an error of the grammar. A call without a semicolon of a macro that the file does not define can look like that too. Files of more than 2 MiB are checked for brackets only, because of the memory limit of a Worker.
+A macro can make valid code look incomplete to the grammar, so `format` throws only on a missing bracket or operand, or where adding a missing semicolon or comma resolves a suspected syntax error. A call alone on a line without a semicolon can be a macro. The formatter checks the macro names in the file and the spelling of the name, but a macro defined elsewhere can still look like an incomplete statement. Files of more than 2 MiB are checked for brackets only, because of the memory limit of a Worker.
 
 #### CSS, SCSS, and LESS
 
@@ -380,6 +380,17 @@ Rust follows the four-space indentation and 100-column target of rustfmt's 2024 
 - A construct with no safe layout can keep its original spacing. To bound work on deeply nested input, each statement has a budget for alternative layouts, and a file whose syntax tree exceeds 500 levels keeps its layout.
 - Above 320,000 syntax nodes, the WebAssembly build uses whitespace cleanup to leave memory for the caller in a Worker. Parsing alone can still exceed a Worker's memory limit on very large files.
 
+#### PHP
+
+PHP uses four spaces and a width of 100 columns. The width is a target. A long string, template, comment or protected statement can be wider.
+
+- A class or named function opens its body on a new line, so that its methods and statements are easy to scan. When the parameters take several lines, the opening brace follows the closing parenthesis and return type. Control structures and closures keep the brace on their header line.
+- Long argument lists and arrays put one entry on each line. A trailing comma also selects that layout, so adding another entry changes only one line. A sequence of calls can break before each `->` or `?->`. Spaces around operators and array arrows stay single so renaming a key leaves other lines alone.
+- Visibility, braces around statements, quotes and trailing commas stay as written. Adding these could change behavior or require a different PHP version. The formatter leaves template output, heredoc bodies and everything from `__halt_compiler` onward intact.
+- A line directive such as `@phpstan-ignore-next-line` or `phpcs:ignore` must keep covering the same code. When wrapping would move that code, the formatter retries with the affected statement as written.
+- A relative source position such as `__LINE__ - 17` can point to a different statement after wrapping. PHP files using such offsets get whitespace cleanup only. Plain logging with `__LINE__` still follows the location of the log call.
+- In WebAssembly, above 240,000 syntax nodes PHP uses the simpler spacing and indentation pass to leave memory for the caller. File size alone tells little about the memory used by nested expressions.
+
 #### Python
 
 The layout is close to the one that Black and Ruff made common, and lines aim for at most 88 columns like theirs, because most Python code is written for that width. A comment at the end of a line does not count, and a long string, a long name, or a statement that stays as written can be longer. The result does not depend on the layout of the input, except for blank lines and the lines that comments are on.
@@ -396,9 +407,9 @@ The layout is close to the one that Black and Ruff made common, and lines aim fo
 - A definition has two blank lines around it at the top level and one inside a class or a function. Definitions whose body is only `...` can stay together, because overloads and stubs read as one group. Elsewhere, one blank line stays, or two at the top level.
 - `# fmt: off`, `# fmt: on`, and `# fmt: skip`, their `yapf` equivalents, and `ultra-uni-ignore` keep statements as written.
 - A statement with a comment in an unusual place, such as between the parameters of a `lambda`, stays as written.
-- A file with tabs after spaces at the start of a line can stay as written, because the parser and Python may disagree on how deep that line is.
+- A tab after spaces advances to the next multiple of eight columns. Python 3 can reject mixed indentation that Python 2 accepts.
 
-Python 2 code such as `print "a"` also works.
+The formatter also handles some Python 2 syntax, including `print "a"`. The underlying Python grammar targets Python 3, so `syntaxTree` and `lint` can report errors on Python 2 code.
 
 ## Development
 
