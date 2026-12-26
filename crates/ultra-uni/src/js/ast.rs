@@ -557,18 +557,19 @@ impl<'a> Ast<'a> {
 
     /// The value of a string or a template without substitutions that has no escapes.
     pub fn plain_string(&self, id: Id) -> Option<&'a str> {
-        if !self.is(id, &[K::Str, K::Template]) {
+        // A template may contain other templates, so look at its parts before reading its text.
+        let fragments_only = self.is(id, &[K::Str, K::Template])
+            && self
+                .children(id)
+                .all(|part| self.kind(part) == K::StrFragment);
+        if !fragments_only {
             return None;
         }
         let text = self.text(id);
         let quote = text.chars().next()?;
         // A string without its closing quote ends with its content.
         let inner = text.strip_prefix(quote)?.strip_suffix(quote)?;
-        let plain = !inner.contains('\\')
-            && self
-                .children(id)
-                .all(|part| self.kind(part) == K::StrFragment);
-        plain.then_some(inner)
+        (!inner.contains('\\')).then_some(inner)
     }
 
     /// Whether both subtrees consist of the same tokens, whatever their whitespace and comments.
