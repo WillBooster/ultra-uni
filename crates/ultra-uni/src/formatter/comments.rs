@@ -59,34 +59,37 @@ pub(super) struct Comments<'t> {
 }
 
 impl<'t> Comments<'t> {
-    pub fn new(language: &dyn LanguageFormatter, tree: &'t SyntaxTree<'t>) -> Self {
+    pub fn new(
+        language: &dyn LanguageFormatter,
+        tree: &'t SyntaxTree<'t>,
+        layout_bytes: usize,
+    ) -> Option<Self> {
         let nodes: Vec<Node> = tree
             .nodes()
             .filter(|&node| language.is_comment(node))
             .collect();
+        // Contexts, placements, neighbor and attachment maps can add
+        // about 144 bytes per comment to a comment-heavy JSONC layout.
+        if !crate::worker::has_room(layout_bytes.saturating_add(nodes.len().saturating_mul(144))) {
+            return None;
+        }
         let contexts = contexts(language, tree, &nodes);
-        let chosen: Vec<Option<Placement>> = contexts
-            .iter()
-            .map(|context| language.place_comment(context))
-            .collect();
-        let mut placements: Vec<Placement> = contexts
-            .iter()
-            .zip(&chosen)
-            .map(|(context, chosen)| chosen.unwrap_or_else(|| default_placement(context)))
-            .collect();
+        let mut placements = Vec::with_capacity(contexts.len());
         let same = |a: Option<Node>, b: Option<Node>| a.map(Node::index) == b.map(Node::index);
         // Whether a line comment came earlier in the same gap between two nodes.
         let mut line_ended = false;
         for (index, context) in contexts.iter().enumerate() {
             line_ended &= index > 0 && same(contexts[index - 1].following, context.following);
+            let chosen = language.place_comment(context);
+            let mut placement = chosen.unwrap_or_else(|| default_placement(context));
             // The comment gets a line of its own, where it describes the code below.
             if line_ended
-                && chosen[index].is_none()
-                && let (Placement::Trailing(_), Some(following)) =
-                    (placements[index], context.following)
+                && chosen.is_none()
+                && let (Placement::Trailing(_), Some(following)) = (placement, context.following)
             {
-                placements[index] = Placement::Leading(following);
+                placement = Placement::Leading(following);
             }
+            placements.push(placement);
             line_ended |= !language.is_block_comment(context.comment.text());
         }
         // Comments keep their order, so one that would go behind the next one goes beside it.
@@ -96,24 +99,30 @@ impl<'t> Comments<'t> {
                 placements[index - 1] = placements[index];
             }
         }
-        let mut attached: HashMap<usize, Attached> = HashMap::new();
-        for (index, placement) in placements.into_iter().enumerate() {
-            let (Placement::Leading(node) | Placement::Trailing(node) | Placement::Dangling(node)) =
-                placement;
-            let attached = attached.entry(node.index()).or_default();
-            match placement {
-                Placement::Leading(_) => attached.leading.push(index),
-                Placement::Trailing(_) => attached.trailing.push(index),
-                Placement::Dangling(_) => attached.dangling.push(index),
-            }
-        }
-        Self {
+        let lines = line_ends(language, tree, &contexts);
+        drop(contexts);
+        Some(Self {
             starts: nodes.iter().map(|node| node.start()).collect(),
-            lines: line_ends(language, tree, &contexts),
+            lines,
             nodes,
-            attached,
+            attached: attach(placements),
+        })
+    }
+}
+
+fn attach(placements: Vec<Placement>) -> HashMap<usize, Attached> {
+    let mut attached: HashMap<usize, Attached> = HashMap::new();
+    for (index, placement) in placements.into_iter().enumerate() {
+        let (Placement::Leading(node) | Placement::Trailing(node) | Placement::Dangling(node)) =
+            placement;
+        let group = attached.entry(node.index()).or_default();
+        match placement {
+            Placement::Leading(_) => group.leading.push(index),
+            Placement::Trailing(_) => group.trailing.push(index),
+            Placement::Dangling(_) => group.dangling.push(index),
         }
     }
+    attached
 }
 
 /// Where `comment` goes in the source.

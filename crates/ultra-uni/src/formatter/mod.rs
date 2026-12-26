@@ -755,15 +755,16 @@ fn print_node<'t>(
 ) -> Result<Printed, Rejection> {
     // A wide CSS or JSON tree can require another 32–36 bytes per node
     // for its document, caches and output before verification.
+    let layout_bytes = tree.len().saturating_mul(36);
     if layout_too_large(rules.wasm_node_limit(), tree.len())
-        || !crate::worker::has_room(tree.len().saturating_mul(36))
+        || !crate::worker::has_room(layout_bytes)
     {
         return Err(Rejection::TooLarge);
     }
     if tree.nodes().any(|node| rules.is_misread(node)) {
         return Err(Rejection::Misread);
     }
-    let comments = Comments::new(rules, tree);
+    let comments = Comments::new(rules, tree, layout_bytes).ok_or(Rejection::TooLarge)?;
     let formatter = Formatter {
         docs: Docs::new(),
         regions: regions::regions(rules, &comments.nodes),

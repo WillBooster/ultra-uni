@@ -143,6 +143,12 @@ test('the Worker checks output growth from indentation', { timeout: 30_000 }, as
   expect(await call('format', 'json', row)).toMatchObject({ status: 200 });
 });
 
+test('the Worker budgets comment attachment independently of ordinary tokens', { timeout: 30_000 }, async () => {
+  const comments = '// 12345,\n'.repeat(800_000);
+  expect(await call('format', 'jsonc', `[\n${comments}0]`)).toEqual(overBudget);
+  expect(await call('format', 'jsonc', '// keep\n0')).toEqual({ status: 200, body: { result: '// keep\n0\n' } });
+});
+
 test('the Worker budgets JSON diagnostics independently of the parsed values', async () => {
   const bytes = `[${'0xff,'.repeat(1_100_000)}0]`;
   expect(await call('measure', 'json', bytes)).toEqual(overBudget);
