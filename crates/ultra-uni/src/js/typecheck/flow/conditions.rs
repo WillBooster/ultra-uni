@@ -91,47 +91,70 @@ fn guarded_initialization(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
         return None;
     }
     let body = ast.field(statement, F::Consequence)?;
-    let assign = if ast.kind(body) == K::Block {
-        last_write_in_block(ast, body, id)?
-    } else {
-        direct_write(ast, body, id)?
-    };
-    if ast.kind(assign) != K::Assign {
-        return None;
-    }
-    let value = ast.field(assign, F::Right)?;
-    if !ast.is(
-        value,
-        &[
-            K::New,
-            K::Object,
-            K::Array,
-            K::Str,
-            K::Number,
-            K::Arrow,
-            K::Function,
-        ],
-    ) {
-        return None;
-    }
-    Some(id)
+    let initialized = after_branch(ast, body, id, false, 0).unwrap_or(true);
+    let unchanged = ast
+        .field(statement, F::Alternative)
+        .is_none_or(|other| after_branch(ast, other, id, true, 0).unwrap_or(true));
+    (initialized && unchanged).then_some(id)
 }
 
-fn last_write_in_block(ast: &Ast, body: Id, id: Id) -> Option<Id> {
-    let mut candidate = None;
-    for statement in ast.children(body) {
-        if let Some(write) = direct_write(ast, statement, id) {
-            candidate = Some(write);
-        } else if candidate.is_some()
-            && ast.subtree(statement).any(|node| {
-                ast.is(node, &[K::Assign, K::AugAssign])
-                    && ast
-                        .field(node, F::Left)
-                        .is_some_and(|left| same_value(ast, left, id))
-            })
-        {
-            candidate = None;
+fn after_branch(
+    ast: &Ast,
+    statement: Id,
+    id: Id,
+    mut initialized: bool,
+    depth: usize,
+) -> Option<bool> {
+    if depth >= 16 {
+        return Some(false);
+    }
+    match ast.kind(statement) {
+        K::Throw | K::Return | K::Continue | K::Break => None,
+        K::Block | K::Else => {
+            for child in ast.children(statement) {
+                initialized = after_branch(ast, child, id, initialized, depth + 1)?;
+            }
+            Some(initialized)
+        }
+        K::If => {
+            initialized &= !ast
+                .field(statement, F::Condition)
+                .is_some_and(|test| writes_to(ast, test, id));
+            let branch = |field| {
+                ast.field(statement, field)
+                    .map_or(Some(initialized), |child| {
+                        after_branch(ast, child, id, initialized, depth + 1)
+                    })
+            };
+            match (branch(F::Consequence), branch(F::Alternative)) {
+                (None, other) | (other, None) => other,
+                (Some(yes), Some(no)) => Some(yes && no),
+            }
+        }
+        _ => {
+            if let Some(write) = direct_write(ast, statement, id) {
+                return Some(non_null_assignment(ast, write));
+            }
+            Some(initialized && !writes_to(ast, statement, id))
         }
     }
-    candidate
+}
+
+fn writes_to(ast: &Ast, statement: Id, id: Id) -> bool {
+    ast.subtree(statement).any(|node| {
+        ast.is(node, &[K::Assign, K::AugAssign])
+            && ast
+                .field(node, F::Left)
+                .is_some_and(|left| same_value(ast, left, id))
+    })
+}
+
+fn non_null_assignment(ast: &Ast, assign: Id) -> bool {
+    ast.kind(assign) == K::Assign
+        && ast.field(assign, F::Right).is_some_and(|value| {
+            matches!(
+                ast.kind(value),
+                K::New | K::Object | K::Array | K::Str | K::Number | K::Arrow | K::Function
+            )
+        })
 }
