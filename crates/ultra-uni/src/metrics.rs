@@ -165,23 +165,10 @@ pub fn scan(
     arm_depth: &dyn Fn(usize) -> u32,
     tokens: &[Range<usize>],
 ) -> Scan {
-    let mut scanner = Scanner {
-        source,
-        profile,
-        arm_depth,
-        found: Scan {
-            levels: vec![Nesting::default(); tokens.len()],
-            ..Scan::default()
-        },
-        ordinals: HashMap::new(),
-        orders: HashMap::new(),
-    };
+    let mut scanner = Scanner::new(source, profile, arm_depth, tokens.len());
     let mut waiting: HashMap<usize, Vec<usize>> = HashMap::new();
     (0..tokens.len()).for_each(|i| waiting.entry(tokens[i].start).or_default().push(i));
     let mut path: Vec<Step> = Vec::new();
-    if matches!(profile.top_level, TopLevel::Runs) {
-        scanner.record_top_level();
-    }
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
         let node = cursor.node();
@@ -263,6 +250,7 @@ struct Scanner<'a> {
     source: &'a str,
     profile: &'a Profile,
     arm_depth: &'a dyn Fn(usize) -> u32,
+    recorded_top_level: bool,
     found: Scan,
     /// How many scoring nodes of a kind start at an offset.
     ordinals: HashMap<(usize, u16), u32>,
@@ -270,7 +258,31 @@ struct Scanner<'a> {
     orders: HashMap<(usize, u16), u32>,
 }
 
-impl Scanner<'_> {
+impl<'a> Scanner<'a> {
+    fn new(
+        source: &'a str,
+        profile: &'a Profile,
+        arm_depth: &'a dyn Fn(usize) -> u32,
+        tokens: usize,
+    ) -> Self {
+        let mut scanner = Self {
+            source,
+            profile,
+            arm_depth,
+            recorded_top_level: false,
+            found: Scan {
+                levels: vec![Nesting::default(); tokens],
+                ..Scan::default()
+            },
+            ordinals: HashMap::new(),
+            orders: HashMap::new(),
+        };
+        if matches!(profile.top_level, TopLevel::Runs) {
+            scanner.record_top_level();
+        }
+        scanner
+    }
+
     /// Scores the node of `current` and sets the nesting it gives its children.
     fn visit<'t>(
         &mut self,
@@ -500,6 +512,10 @@ impl Scanner<'_> {
     }
 
     fn record_top_level(&mut self) {
+        if self.recorded_top_level || !crate::worker::can_collect(&self.found.increments) {
+            return;
+        }
+        self.recorded_top_level = true;
         self.found.increments.push(Increment {
             origin: Origin::TopLevel,
             place: Nesting::default(),

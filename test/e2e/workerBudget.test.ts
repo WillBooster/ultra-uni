@@ -60,6 +60,20 @@ test('the Worker budgets analysis after a dense program parses', { timeout: 30_0
   });
 });
 
+test('top-level PHP statements contribute one executable entry point', { timeout: 30_000 }, async () => {
+  const statements = 'echo 1;'.repeat(120_000);
+  const larger = await call('measure', 'php', '<?php ' + statements + statements);
+  if (larger.status === 200) {
+    expect(larger.body).toMatchObject({ result: { cyclomaticComplexity: 1, ncss: 240_000 } });
+  } else {
+    expect(larger).toEqual(overBudget);
+  }
+  expect(await call('measure', 'php', '<?php ' + statements)).toMatchObject({
+    status: 200,
+    body: { result: { cyclomaticComplexity: 1, ncss: 120_000 } },
+  });
+});
+
 test('the Worker checks GraphQL token density before allocating the full tree', async () => {
   const fields = `{${'field\n'.repeat(2_000_000)}}`;
   expect(await call('measure', 'graphql', fields)).toEqual(overBudget);
