@@ -419,6 +419,27 @@ test('narrows an optional receiver after matching a required ID in a supplied de
   });
 });
 
+test('ambient export assignments expose the assigned value to a namespace import', async () => {
+  const files = {
+    'npmPackage.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-npmPackage.ts'), 'utf8'),
+    'path.d.ts': `declare module 'path' {
+      namespace path { interface PlatformPath { join(...paths: string[]): string; dirname(path: string): string } }
+      const path: path.PlatformPath;
+      export = path;
+    }`,
+  };
+  const { body } = await checkProject(files);
+  for (const line of [32, 37]) {
+    expect(body).toMatchObject({
+      result: {
+        'npmPackage.ts': expect.not.arrayContaining([
+          expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) }),
+        ]),
+      },
+    });
+  }
+});
+
 test('a bare arrow parameter shadows a global declaration when checking its body', async () => {
   const files = {
     'npmPackage.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-npmPackage.ts'), 'utf8'),

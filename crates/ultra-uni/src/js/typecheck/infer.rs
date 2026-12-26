@@ -177,7 +177,7 @@ impl<'a> Project<'a> {
         let id = site.id;
         match ast.kind(id) {
             K::Ident | K::TypeId | K::ShorthandProp => self.reference(site),
-            K::ImportType => ast
+            K::ImportType | K::ImportRequire => ast
                 .field(id, F::Source)
                 .and_then(|spec| ast.plain_string(spec))
                 .and_then(|name| self.module(site, name))

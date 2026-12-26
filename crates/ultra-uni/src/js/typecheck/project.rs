@@ -346,6 +346,25 @@ impl<'a> Project<'a> {
         None
     }
 
+    pub(super) fn assigned_export(&self, module: Site) -> Option<Site> {
+        let ast = self.ast(module);
+        if ast.kind(module.id) != K::Module {
+            return None;
+        }
+        let assigned = self.exported(module, "default")?;
+        ast.token(ast.parent(assigned.id)?, "=")?;
+        if ast.kind(assigned.id) == K::Ident {
+            let name = self.text(assigned);
+            let body = ast.field(module.id, F::Body)?;
+            for (candidate, id) in ast.children(body).flat_map(|id| declarations(ast, id)) {
+                if candidate == name && !ast.is(id, &[K::Namespace, K::Interface, K::TypeAlias]) {
+                    return Some(module.at(id));
+                }
+            }
+        }
+        Some(assigned)
+    }
+
     pub(super) fn merged_value(&self, site: Site, name: &str) -> Option<Site> {
         let names = &self.files[site.file].names;
         let owner = self.text(self.field(site, F::Name)?);
@@ -576,7 +595,9 @@ fn imports<'a>(ast: &Ast<'a>, id: Id) -> Vec<(&'a str, Id)> {
                 .field(item, F::Alias)
                 .or_else(|| ast.field(item, F::Name))
                 .map(|key| (ast.text(key), item)),
-            K::NamespaceImport => ast.first(item).map(|key| (ast.text(key), item)),
+            K::NamespaceImport | K::ImportRequire => {
+                ast.first(item).map(|key| (ast.text(key), item))
+            }
             K::Ident if ast.parent_kind(item) == K::ImportClause => {
                 Some((ast.text(item), ast.parent(item)?))
             }

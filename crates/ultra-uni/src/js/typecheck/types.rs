@@ -254,6 +254,12 @@ impl<'a> Project<'a> {
         if let Type::Intersection(parts) = ty {
             return parts.iter().find_map(nested);
         }
+        if let Type::Module(module) = ty {
+            if let Some(export) = self.exported(*module, key) {
+                return Some(self.infer(export));
+            }
+            return nested(&self.infer(self.assigned_export(*module)?));
+        }
         self.direct_property(ty, key)
     }
 
@@ -273,7 +279,6 @@ impl<'a> Project<'a> {
                         .unwrap_or(Parameter(param))
                 }))
             }
-            Module(site) => self.exported(*site, key).map(|target| self.infer(target)),
             _ => self.builtin_property(ty, key),
         }
     }
