@@ -2,23 +2,48 @@
 
 use std::borrow::Cow;
 
-use super::{LanguageFormatter, Normalized};
+use super::{LanguageFormatter, Normalized, Rejection};
 use crate::{
     format::is_literal_kind,
     syntax::{Node, SyntaxTree},
 };
 
-/// Whether both trees have the same code after the language's normalizations.
-pub(super) fn same_code(
-    language: &dyn LanguageFormatter,
-    before: &SyntaxTree,
+pub(super) fn check(
+    rules: &dyn LanguageFormatter,
+    tree: &SyntaxTree,
     after: &SyntaxTree,
-) -> bool {
-    events(language, before).eq(events(language, after))
+) -> Result<(), Rejection> {
+    if !rules.is_sound(after, true) {
+        return Err(Rejection::Unsound);
+    }
+    if !same_code(rules, tree, after) {
+        return Err(Rejection::CodeChanged);
+    }
+    if !same_comments(rules, tree, after) {
+        return Err(Rejection::CommentsChanged);
+    }
+    Ok(())
+}
+
+/// Whether both trees have the same code after the language's normalizations.
+fn same_code(language: &dyn LanguageFormatter, before: &SyntaxTree, after: &SyntaxTree) -> bool {
+    events(language, before)
+        .map(|(_, event)| event)
+        .eq(events(language, after).map(|(_, event)| event))
+}
+
+/// Nodes carrying the spelling of the program, in the same order in both verified trees.
+pub(super) fn tokens<'t>(
+    language: &dyn LanguageFormatter,
+    tree: &'t SyntaxTree<'t>,
+) -> impl Iterator<Item = Node<'t>> {
+    events(language, tree).filter_map(|(node, event)| {
+        (event.kind.is_empty() || !event.text.is_empty()).then_some(node)
+    })
 }
 
 /// Whether both trees have the same comments in the same order.
-pub(super) fn same_comments(
+fn same_comments(
     language: &dyn LanguageFormatter,
     before: &SyntaxTree,
     after: &SyntaxTree,
@@ -47,7 +72,7 @@ struct Event<'t> {
 fn events<'t>(
     language: &dyn LanguageFormatter,
     tree: &'t SyntaxTree<'t>,
-) -> impl Iterator<Item = Event<'t>> {
+) -> impl Iterator<Item = (Node<'t>, Event<'t>)> {
     // The nodes to compare next as ranges of positions with their depth, the first one on top.
     let mut open: Vec<(usize, usize, u32)> = vec![(0, tree.len(), 0)];
     std::iter::from_fn(move || {
@@ -70,19 +95,26 @@ fn events<'t>(
                 Normalized::Parts(kind, parts) => {
                     let parts = parts.into_iter().rev();
                     open.extend(parts.map(|part| (part.index(), part.subtree_end(), depth + 1)));
-                    return Some(Event {
-                        depth,
-                        kind,
-                        text: Cow::Borrowed(""),
-                    });
+                    return Some((
+                        node,
+                        Event {
+                            depth,
+                            kind,
+                            text: Cow::Borrowed(""),
+                        },
+                    ));
                 }
                 Normalized::Text(text) => {
-                    return Some(Event {
-                        depth,
-                        kind: "",
-                        text,
-                    });
+                    return Some((
+                        node,
+                        Event {
+                            depth,
+                            kind: "",
+                            text,
+                        },
+                    ));
                 }
+                Normalized::KeepWith(text) => (depth + 1, node.kind(), text),
                 Normalized::As(kind) => (depth + 1, kind, text_outside_children(node, kind)),
                 Normalized::Keep => {
                     let kind = node.kind();
@@ -90,7 +122,7 @@ fn events<'t>(
                 }
             };
             open.push((children.0, children.1, depth_inside));
-            return Some(Event { depth, kind, text });
+            return Some((node, Event { depth, kind, text }));
         }
         None
     })
