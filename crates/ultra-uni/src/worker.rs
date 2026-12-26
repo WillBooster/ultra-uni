@@ -88,10 +88,17 @@ pub fn report(entries: usize) -> Result<(), JsError> {
     }
 }
 
-pub fn source_copy(source: &str) -> Result<(), JsError> {
-    // Rewriting can overlap the original JS string and a fresh Wasm
-    // buffer of similar size, in addition to the live Wasm input.
-    if has_room(source.len().saturating_mul(2)) {
+pub fn rewrite(source: &str, layout: Option<&str>) -> Result<(), JsError> {
+    // Include the caller's JS string and the new output. With a single
+    // large literal even a tiny tree can require normalization, printing
+    // and verification buffers. Measured growth reaches about 12 input
+    // lengths in C++ and 10 in CSS including the live Wasm input.
+    let additional = match layout {
+        None | Some("text") => 2,
+        Some("c" | "cpp" | "css" | "scss" | "less") => 11,
+        Some(_) => 7,
+    };
+    if has_room(source.len().saturating_mul(additional)) {
         Ok(())
     } else {
         Err(JsError::new(ERROR))

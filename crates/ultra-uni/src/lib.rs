@@ -305,7 +305,7 @@ pub fn fix(
         let options = read_options(&options)?;
         // Reports an unsupported language, so that the parser below cannot fail for that reason.
         parse(language, "")?;
-        worker::source_copy(source)?;
+        worker::rewrite(source, None)?;
         Ok(lint::fix(source, language, &options, |text| {
             parse(language, text).ok()?.1
         }))
@@ -362,7 +362,7 @@ pub fn format(
 }
 
 fn format_source(language: &str, source: &str) -> Result<String, JsError> {
-    worker::source_copy(source)?;
+    worker::rewrite(source, Some(language))?;
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),

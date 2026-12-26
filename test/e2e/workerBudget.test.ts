@@ -108,6 +108,12 @@ test('the Worker can reject a large text rewrite and keep serving', { timeout: 3
   expect(await call('format', 'text', 'next')).toEqual({ status: 200, body: { result: 'next\n' } });
 });
 
+test('a large inline asset can be measured when formatting would exceed the budget', async () => {
+  const css = `.a{background:url(data:image/png;base64,${'A'.repeat(17_000_000)})}`;
+  expect(await call('format', 'css', css)).toEqual(overBudget);
+  expect(await call('measure', 'css', css)).toMatchObject({ status: 200, body: { result: { lines: { code: 1 } } } });
+});
+
 test('cancelled JSON does not keep pushing nested array frames', async () => {
   const depth = 8_500_000;
   expect(await call('measure', 'json', '['.repeat(depth) + '0' + ']'.repeat(depth))).toEqual(overBudget);
