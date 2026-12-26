@@ -366,6 +366,10 @@ test.each([
     kept: /import \{ _isValidExplicitDest,[^]+\n( +)typeof PDFJSDev !== "undefined" &&\n\1PDFJSDev\.test\("GENERIC"\) &&\n\1isNodeJS &&\n\1typeof Buffer !== "undefined" && \/\/ eslint-disable-line no-undef\n\1val instanceof Buffer/,
   },
   {
+    file: 'quill-clipboard.ts',
+    kept: /from "parchment";[^]+--i[) {]* \/\/ eslint-disable-line no-plusplus\n/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },

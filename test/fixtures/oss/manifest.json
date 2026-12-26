@@ -826,5 +826,11 @@
     "repository": "https://github.com/mozilla/pdf.js",
     "commit": "901028623eabe97a7bd611627200d4a3659de4aa",
     "path": "src/display/api_utils.js"
+  },
+  {
+    "file": "quill-clipboard.ts",
+    "repository": "https://github.com/slab/quill",
+    "commit": "539cbffd0a13b18e9c65eb84dd35e6596e403158",
+    "path": "packages/quill/src/modules/clipboard.ts"
   }
 ]

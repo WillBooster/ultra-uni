@@ -132,16 +132,13 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
 fn place_between<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let preceding = context.preceding?;
     let following = context.following?;
-    let stays_before = match following.kind() {
-        "class_body" | "interface_body" => !is_line_comment(context.comment),
-        "else_clause" => is_about_same_line(context.comment.text()),
-        _ => {
-            matches!(
-                context.enclosing.kind(),
-                "ternary_expression" | "conditional_type" | "arrow_function"
-            ) && is_about_same_line(context.comment.text())
-        }
-    };
+    let stays_before = is_about_same_line(context.comment.text())
+        && !matches!(
+            context.enclosing.kind(),
+            "binary_expression" | "switch_body"
+        )
+        || matches!(following.kind(), "class_body" | "interface_body")
+            && !is_line_comment(context.comment);
     if !context.starts_line && stays_before {
         return Some(Placement::Trailing(preceding));
     }
