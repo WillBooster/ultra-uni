@@ -1162,5 +1162,35 @@
     "repository": "https://github.com/eemeli/yaml",
     "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
     "path": "src/compose/resolve-props.ts"
+  },
+  {
+    "file": "better-auth-root-tsconfig.json",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "tsconfig.json"
+  },
+  {
+    "file": "better-auth-tsconfig.base.json",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "tsconfig.base.json"
+  },
+  {
+    "file": "better-auth-release-tsconfig.json",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "packages/release-tooling/tsconfig.json"
+  },
+  {
+    "file": "better-auth-release-notes.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "packages/release-tooling/src/commands/release-notes.ts"
+  },
+  {
+    "file": "better-auth-command.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "packages/release-tooling/src/command.ts"
   }
 ]

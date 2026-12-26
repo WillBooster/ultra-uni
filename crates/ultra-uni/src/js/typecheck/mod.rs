@@ -101,7 +101,7 @@ struct Project<'a> {
     augmentations: HashMap<Site, Vec<Site>>,
     ambient: BTreeMap<&'a str, Site>,
     options: Options,
-    allow_ts_extensions: bool,
+    extension_policies: HashMap<String, bool>,
     // None marks an inference in progress. References back to it cannot prove a mismatch.
     types: RefCell<HashMap<Site, Option<Inferred<'a>>>>,
     height: Cell<usize>,

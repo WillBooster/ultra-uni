@@ -12,7 +12,7 @@ impl<'a> Project<'a> {
             augmentations: HashMap::new(),
             ambient: BTreeMap::new(),
             options,
-            allow_ts_extensions: false,
+            extension_policies: HashMap::new(),
             types: RefCell::default(),
             depth: Cell::new(0),
             height: Cell::new(0),
@@ -32,8 +32,10 @@ impl<'a> Project<'a> {
         let mut packages = HashMap::new();
         for (path, source) in files {
             let key = normalize(path)?;
-            if key == "tsconfig.json" {
-                project.allow_ts_extensions = allows_ts_extensions(source);
+            if key.rsplit('/').next() == Some("tsconfig.json") {
+                project
+                    .extension_policies
+                    .insert(directory(&key).to_owned(), allows_ts_extensions(source));
             }
             if key.rsplit('/').next() == Some("package.json") {
                 let module = serde_json::from_str::<serde_json::Value>(source)
@@ -204,6 +206,11 @@ impl<'a> Project<'a> {
             }
         }
         None
+    }
+
+    pub(super) fn permits_ts_extensions(&self, site: Site) -> bool {
+        normalize(self.files[site.file].path)
+            .is_ok_and(|path| nearest_setting(&path, &self.extension_policies))
     }
 
     pub(super) fn module(&self, site: Site, specifier: &str) -> Option<Site> {
@@ -426,18 +433,20 @@ fn is_esm(path: &str, packages: &HashMap<String, bool>) -> bool {
     match path.rsplit_once('.').map(|(_, ext)| ext) {
         Some("mts" | "mjs") => true,
         Some("cts" | "cjs") => false,
-        _ => {
-            let mut dir = directory(path);
-            loop {
-                if let Some(&esm) = packages.get(dir) {
-                    return esm;
-                }
-                if dir.is_empty() {
-                    return false;
-                }
-                dir = directory(dir);
-            }
+        _ => nearest_setting(path, packages),
+    }
+}
+
+fn nearest_setting(path: &str, settings: &HashMap<String, bool>) -> bool {
+    let mut dir = directory(path);
+    loop {
+        if let Some(&value) = settings.get(dir) {
+            return value;
         }
+        if dir.is_empty() {
+            return false;
+        }
+        dir = directory(dir);
     }
 }
 

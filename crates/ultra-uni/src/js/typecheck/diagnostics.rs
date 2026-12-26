@@ -136,13 +136,13 @@ impl<'a> Project<'a> {
             ));
         }
         if module.is_some()
-            && !self.allow_ts_extensions
             && specifier.starts_with('.')
             && matches!(
                 specifier.rsplit_once('.').map(|(_, ext)| ext),
                 Some("ts" | "tsx" | "cts" | "mts")
             )
             && ast.token(site.id, "type").is_none()
+            && !self.permits_ts_extensions(site)
         {
             return Some(issue(
                 ast,

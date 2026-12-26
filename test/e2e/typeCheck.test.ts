@@ -266,7 +266,19 @@ test.each([
     code: 'TS2339',
     line: 37,
   },
-])('checks YAML source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
+  {
+    paths: {
+      'tsconfig.json': 'better-auth-root-tsconfig.json',
+      'tsconfig.base.json': 'better-auth-tsconfig.base.json',
+      'packages/release-tooling/tsconfig.json': 'better-auth-release-tsconfig.json',
+      'packages/release-tooling/src/commands/release-notes.ts': 'better-auth-release-notes.ts',
+      'packages/release-tooling/src/command.ts': 'better-auth-command.ts',
+    },
+    file: 'packages/release-tooling/src/commands/release-notes.ts',
+    code: 'TS5097',
+    line: 3,
+  },
+])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [
       input,
