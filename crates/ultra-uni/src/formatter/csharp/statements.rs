@@ -2,7 +2,7 @@
 
 use super::{
     declarations::{self, block, braces},
-    expressions, join_pieces, pieces,
+    join_pieces, pieces,
 };
 use crate::{
     formatter::{
@@ -193,7 +193,8 @@ fn switch_body<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// A label such as `case 1:` and the statements after it.
 fn switch_section<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let all: Vec<Node> = parts(node).collect();
-    let end = label_end(node, &all);
+    let end = all.iter().position(|part| part.kind() == ":");
+    let end = end.unwrap_or(all.len());
     let label = &all[..end.min(all.len())];
     let label = match label.split_first() {
         Some((keyword, values)) if keyword.kind() == "case" => {
@@ -235,16 +236,4 @@ fn switch_section<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .chain(lines(f, statements))
         .map(|line| f.concat([f.hard_line(), line]));
     f.concat([label, f.indent(f.concat(lines.collect::<Vec<_>>()))])
-}
-
-/// The position of the colon after the label of `section`, which has the parts `all`.
-pub fn label_end(_section: Node, all: &[Node]) -> usize {
-    all.iter()
-        .position(|part| part.kind() == ":")
-        .unwrap_or(all.len())
-}
-
-/// `value` after `left` on the next line if a comment is before it.
-pub fn arm<'a>(f: &Formatter<'a>, left: Doc, value: Node<'a>) -> Doc {
-    f.group(expressions::assign(f, left, value))
 }

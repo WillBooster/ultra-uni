@@ -156,7 +156,23 @@ fn declaration<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         docs.extend([f.node(*attribute), f.hard_line()]);
     }
     let id = f.group_id();
-    let head = join_pieces(f, all[attributes..end].iter().copied());
+    let is_modifier = |part: &&Node| part.kind() == "modifier";
+    let modifiers = all[attributes..end].iter().take_while(is_modifier).count();
+    let (modifiers, named) = all[attributes..end].split_at(modifiers);
+    let modifiers = modifiers
+        .iter()
+        .flat_map(|modifier| [f.node(*modifier), f.space()]);
+    // The grammar has no node for this keyword.
+    let keyword = if node.kind() == "record_declaration" {
+        f.text("record ")
+    } else {
+        f.empty()
+    };
+    let head = f.concat([
+        f.concat(modifiers.collect::<Vec<_>>()),
+        keyword,
+        join_pieces(f, named.iter().copied()),
+    ]);
     docs.push(f.group_with_id(id, head));
     let constraints: Vec<Doc> = all[end..]
         .iter()
@@ -197,6 +213,10 @@ fn declaration<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             kind if is_body(kind) || kind == "accessor_list" => docs.push(braces(f, next)),
             _ => docs.extend([f.space(), part(f, next)]),
         }
+    }
+    // The grammar has no node for a semicolon after a body.
+    if node.text().ends_with(';') && all.last().is_some_and(|last| is_body(last.kind())) {
+        docs.push(f.text(";"));
     }
     f.concat(docs)
 }

@@ -30,6 +30,8 @@ enum Item {
     Rest(Slice),
     Fill(Slice),
     Newline,
+    /// Comes after a line comment.
+    LineEnd,
 }
 
 #[derive(Clone, Copy)]
@@ -54,6 +56,8 @@ struct Printer<'d> {
     trim_limit: usize,
     commands: Vec<Command>,
     suffixes: Vec<Command>,
+    /// Whether a line comment ended the line, so that no code can follow on it.
+    line_ended: bool,
     /// Whether a hard line in a flat group ended the line that the group was measured on.
     remeasures: bool,
     printed: Printed,
@@ -90,6 +94,7 @@ pub(super) fn print(
             item: Item::Doc(root),
         }],
         suffixes: Vec::new(),
+        line_ended: false,
         remeasures: false,
         printed: Printed {
             text: String::with_capacity(source.len()),
@@ -122,6 +127,7 @@ impl Printer<'_> {
                 }
                 Item::Fill(slice) => self.fill(command, slice),
                 Item::Newline => self.newline(command.indentation),
+                Item::LineEnd => self.line_ended = true,
             }
         }
     }
@@ -130,7 +136,13 @@ impl Printer<'_> {
     fn part(&mut self, command: Command, doc: Doc) {
         let mut inner = command;
         let parts = self.parts;
-        let content = match &parts[doc.0 as usize] {
+        let part = &parts[doc.0 as usize];
+        if self.line_ended
+            && matches!(part, Part::Text(_) | Part::Literal(_) | Part::Source(..))
+        {
+            self.newline(command.indentation);
+        }
+        let content = match part {
             Part::Text(text) => return self.text(text),
             Part::Literal(text) => return self.literal(text),
             &Part::Source(start, end) => return self.source(start as usize, end as usize),
@@ -176,6 +188,13 @@ impl Printer<'_> {
             }
             &Part::Comment(index, content) => {
                 self.printed.comments.push(index as usize);
+                let start = self.comment_starts[index as usize];
+                if self.source[start..].starts_with("//") {
+                    self.commands.push(Command {
+                        item: Item::LineEnd,
+                        ..command
+                    });
+                }
                 content
             }
             &Part::Indent(content) => {
@@ -407,6 +426,7 @@ impl Printer<'_> {
                     continue;
                 }
                 Item::Newline => return true,
+                Item::LineEnd => continue,
             };
             let used = match self.measure(doc, mode, has_suffix, must_be_flat) {
                 Measured::Width(width) => width,

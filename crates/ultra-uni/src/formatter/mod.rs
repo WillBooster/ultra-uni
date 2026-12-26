@@ -385,9 +385,11 @@ fn format_part(
         let mut next = None;
         reparse(text, &mut |after| {
             if !verify::same_code(rules, tree, after) {
+                if std::env::var("DBG").is_ok() { eprintln!("CODE\n<<<<\n{}\n====\n{}\n>>>>", tree.source, after.source); } // TEMPDEBUG
                 return Err(Rejection::CodeChanged);
             }
             if !verify::same_comments(rules, tree, after) {
+                if std::env::var("DBG").is_ok() { eprintln!("COMMENTS\n<<<<\n{}\n====\n{}\n>>>>", tree.source, after.source); } // TEMPDEBUG
                 return Err(Rejection::CommentsChanged);
             }
             next = print_tree(rules, after, levels).ok();
@@ -397,6 +399,7 @@ fn format_part(
     };
     // The document is gone before the output is parsed, because large files take much memory.
     let mut printed = print_tree(rules, tree, levels)?;
+    if std::env::var("RAW").is_ok() { return Ok(printed); } // TEMPDEBUG
     let mut next = check(&printed.text)?;
     for _ in 0..MAX_REPEATS {
         let Some(changed) = next.filter(|next| next.text != printed.text) else {
@@ -447,6 +450,7 @@ fn print_tree(
         rules.indent(),
     );
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
+        if std::env::var("DBG").is_ok() { eprintln!("ORDER\n<<<<\n{}\n====\n{}\n>>>>", tree.source, printed.text); } // TEMPDEBUG
         return Err(Rejection::CommentsChanged);
     }
     if !printed.text.is_empty() && !printed.text.ends_with('\n') {
@@ -743,6 +747,10 @@ impl<'a> Formatter<'a> {
                 || self.comments.lines[index].only_comments_follow
                 || text.contains('\n');
             line_ended = !self.rules.is_block_comment(text);
+            if self.rules.keeps_place(text) {
+                parts.extend([self.hard_line(), self.comment(index)]);
+                continue;
+            }
             // Before a part that the layout can move to the next line, the comment ends its line only
             // if the layout breaks there, so it has to look the same either way.
             let waits = ends_line

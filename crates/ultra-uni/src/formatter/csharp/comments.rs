@@ -1,6 +1,6 @@
 //! Where comments go.
 
-use super::{calls, directives};
+use super::directives;
 use crate::{
     formatter::{CommentContext, Placement, nodes::next_part},
     syntax::Node,
@@ -85,11 +85,6 @@ fn place_in_line<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     if is_before_end && context.following.is_none() && !context.starts_line {
         return Some(Placement::Trailing(enclosing));
     }
-    if (is_before_end && context.following.is_none() || is_inside_line(context))
-        && let Some(start) = start_of_line(context)
-    {
-        return Some(Placement::Leading(start));
-    }
     None
 }
 
@@ -152,104 +147,6 @@ fn prints_dangling_comments(node: Node) -> bool {
                 | "if_statement"
                 | "switch_section"
         )
-}
-
-/// Whether the parts around a comment are on one line, however long that is.
-fn is_inside_line(context: &CommentContext) -> bool {
-    let is_before = |kinds: &[&str]| {
-        context
-            .following
-            .is_some_and(|node| kinds.contains(&node.kind()))
-    };
-    let follows = |kind: &str| context.preceding.is_some_and(|node| node.kind() == kind);
-    match context.enclosing.kind() {
-        "variable_declarator" | "switch_expression_arm" => context.precedes_token,
-        // Attributes, the types after a colon, and constraints have lines of their own.
-        kind if kind.ends_with("_declaration") || kind == "local_function_statement" => {
-            context.preceding.is_some()
-                && !follows("attribute_list")
-                && !is_before(&[
-                    "base_list",
-                    "type_parameter_constraints_clause",
-                    "constructor_initializer",
-                    "arrow_expression_clause",
-                    "accessor_list",
-                ])
-                && context.following.is_some()
-                && !matches!(
-                    kind,
-                    "enum_member_declaration"
-                        | "file_scoped_namespace_declaration"
-                        | "variable_declaration"
-                )
-        }
-        kind => is_line(kind),
-    }
-}
-
-fn is_line(kind: &str) -> bool {
-    matches!(
-        kind,
-        "variable_declaration"
-            | "local_declaration_statement"
-            | "using_directive"
-            | "parameter"
-            | "type_parameter"
-            | "cast_expression"
-            | "array_type"
-            | "nullable_type"
-            | "generic_name"
-            | "qualified_name"
-            | "object_creation_expression"
-            | "implicit_object_creation_expression"
-            | "array_creation_expression"
-            | "attribute"
-            | "element_access_expression"
-            | "is_pattern_expression"
-            | "as_expression"
-            | "declaration_pattern"
-            | "declaration_expression"
-            | "postfix_unary_expression"
-            | "prefix_unary_expression"
-            | "await_expression"
-            | "argument"
-            | "return_statement"
-            | "throw_statement"
-            | "yield_statement"
-            | "field_declaration"
-            | "event_field_declaration"
-            | "variable_declarator"
-            | "type_parameter_constraints_clause"
-            | "constructor_initializer"
-    )
-}
-
-/// The node that starts the line which a comment is in the middle of, if no other comment is
-/// between them, because comments keep their order.
-fn start_of_line<'a>(context: &CommentContext<'a>) -> Option<Node<'a>> {
-    let mut start = context.enclosing;
-    while let Some(parent) = start.parent()
-        && (is_line(parent.kind())
-            || calls::object(parent).is_some_and(|it| it.index() == start.index()))
-    {
-        start = parent;
-    }
-    while let Some(parent) = start.parent()
-        && parent.start() == start.start()
-        && parent.parent().is_some()
-    {
-        start = parent;
-    }
-    let mut stack: Vec<Node> = vec![start];
-    while let Some(node) = stack.pop() {
-        if node.is_extra() {
-            return (node.index() == context.comment.index()).then_some(start);
-        }
-        let first = stack.len();
-        stack.extend(node.children());
-        stack[first..].reverse();
-    }
-    None
 }
 
 fn is_braced(node: Node) -> bool {
