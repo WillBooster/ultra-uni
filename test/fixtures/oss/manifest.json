@@ -18,6 +18,12 @@
     "path": "django/contrib/admin/templates/admin/includes/fieldset.html"
   },
   {
+    "file": "frappe-version-view.html",
+    "repository": "https://github.com/frappe/frappe",
+    "commit": "a4c88cbf2b786b3fe084ea5ba5b0d547ee1d19a6",
+    "path": "frappe/core/doctype/version/version_view.html"
+  },
+  {
     "file": "vscode-pull_request_template.md",
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",

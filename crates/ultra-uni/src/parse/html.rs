@@ -23,6 +23,7 @@ pub(crate) fn missing_end_tags<'s, 't>(
                 }
                 if let Some(close) = last_child(node).filter(|child| child.kind() == "end_tag")
                     && let Some(missing) = required_before_close(source, node)
+                    && !alternate_end(source, node, missing)
                 {
                     errors.push((missing, close));
                 }
@@ -38,44 +39,47 @@ fn required_before_close<'s>(source: &'s str, mut parent: Node) -> Option<&'s st
     // Several implicit ends can precede the same closing tag, as in a list
     // item with unclosed inline markup. Each chain belongs to one explicit end.
     let mut index: u32 = parent.named_child_count().checked_sub(2)?.try_into().ok()?;
-    let mut missing = None;
     loop {
         let child = parent.named_child(index)?;
-        if !implicit(child) {
-            return if directive(source, child) {
-                None
-            } else {
-                missing
-            };
-        }
-        if index > 0
-            && parent
-                .named_child(index - 1)
-                .is_some_and(|prior| directive(source, prior))
+        if !implicit(child)
+            || index > 0
+                && parent.named_child(index - 1).is_some_and(|prior| {
+                    prior.kind() == "text" && split_directive(&source[prior.byte_range()])
+                })
         {
             return None;
         }
         let tag = name(source, child);
         let lower = tag.to_ascii_lowercase();
         if !optional(&lower) {
-            if !required(&lower) {
-                return missing;
-            }
-            missing.get_or_insert(tag);
+            return required(&lower).then_some(tag);
         }
         parent = child;
         index = parent.named_child_count().checked_sub(1)?.try_into().ok()?;
     }
 }
 
-// A template can emit the opening or closing tag conditionally. Inspect the
-// text at those boundaries only, never an unrelated block in the same file.
-fn directive(source: &str, node: Node) -> bool {
-    if node.kind() != "text" {
-        return false;
+// Conditional branches can pair a recovered close with a different opener.
+// Look for the displaced closing tag in the adjacent template boundaries.
+fn alternate_end(source: &str, parent: Node, missing: &str) -> bool {
+    let mut conditional = false;
+    let mut sibling = parent.next_named_sibling();
+    while let Some(node) = sibling {
+        match node.kind() {
+            "text" => {
+                let text = &source[node.byte_range()];
+                conditional |= text.contains("{%") || text.contains("{{#") || text.contains("{{/");
+            }
+            "erroneous_end_tag" => {
+                if conditional && name(source, node).eq_ignore_ascii_case(missing) {
+                    return true;
+                }
+            }
+            _ => break,
+        }
+        sibling = node.next_named_sibling();
     }
-    let text = &source[node.byte_range()];
-    text.contains("{%") || text.contains("{{#") || text.contains("{{/") || split_directive(text)
+    false
 }
 
 pub(crate) fn implicit(node: Node) -> bool {
