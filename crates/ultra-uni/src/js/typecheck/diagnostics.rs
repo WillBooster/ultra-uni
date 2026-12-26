@@ -225,6 +225,22 @@ impl<'a> Project<'a> {
         let right = self.field(site, F::Right)?;
         if let Some(decl) = self.declaration(left) {
             let ast = self.ast(decl);
+            if self.ast(left).kind(left.id) == K::Ident
+                && ast.is(
+                    decl.id,
+                    &[K::FunctionDecl, K::GeneratorDecl, K::FunctionSig],
+                )
+            {
+                return Some(issue(
+                    self.ast(site),
+                    left.id,
+                    2630,
+                    format!(
+                        "Cannot assign to '{}' because it is a function.",
+                        self.text(left)
+                    ),
+                ));
+            }
             if ast.kind(decl.id) == K::Declarator
                 && ast
                     .parent(decl.id)
