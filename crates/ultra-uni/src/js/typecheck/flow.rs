@@ -323,9 +323,7 @@ impl<'a> Project<'a> {
         let ast = self.ast(constructor);
         if ast.kind(constructor.id) == K::Ident
             && super::diagnostics::is_builtin(self.text(constructor), self.options.browser)
-            && self
-                .declaration(constructor)
-                .is_none_or(|decl| self.files[decl.file].path.is_empty())
+            && self.standard_builtin_constructor(constructor)
         {
             return true;
         }
@@ -347,6 +345,34 @@ impl<'a> Project<'a> {
                         .is_some_and(|key| ast.kind(key) == K::Computed)
             })
         })
+    }
+
+    fn standard_builtin_constructor(&self, constructor: Site) -> bool {
+        let Some(decl) = self
+            .declaration(constructor)
+            .filter(|decl| !self.files[decl.file].path.is_empty())
+        else {
+            return true;
+        };
+        if self.files[decl.file].checked
+            || self.globals.values.get(self.text(constructor)) != Some(&decl)
+        {
+            return false;
+        }
+        let Shape(shape) = self.infer(constructor) else {
+            return false;
+        };
+        let ast = self.ast(shape);
+        ast.kind(shape.id) == K::ObjectType
+            && ast
+                .children(shape.id)
+                .any(|id| ast.kind(id) == K::ConstructSig)
+            && !ast.children(shape.id).any(|id| {
+                ast.kind(id) == K::IndexSig
+                    || ast
+                        .field(id, F::Name)
+                        .is_some_and(|key| ast.kind(key) == K::Computed)
+            })
     }
 
     fn in_guard(&self, ty: Type<'a>, key: &'a str, truth: bool) -> Type<'a> {

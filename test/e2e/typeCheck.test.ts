@@ -482,3 +482,20 @@ test('a bare arrow parameter shadows a global declaration when checking its body
     },
   });
 });
+
+test('a supplied DOM constructor narrows optional receivers on the successful branch', async () => {
+  const files = {
+    'shims.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vinext-shims.ts'), 'utf8'),
+    'dom.d.ts': 'interface AbortSignal {} declare var AbortSignal: { prototype: AbortSignal; new(): AbortSignal };',
+  };
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  for (const line of [21_902, 21_972, 22_045]) {
+    expect(body).toMatchObject({
+      result: {
+        'shims.ts': expect.not.arrayContaining([
+          expect.objectContaining({ code: 'TS18048', start: expect.objectContaining({ line }) }),
+        ]),
+      },
+    });
+  }
+});
