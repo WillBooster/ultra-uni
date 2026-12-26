@@ -23,6 +23,14 @@ pub struct Coverage<'a> {
 }
 
 impl<'a> Directives<'a> {
+    // Repeating the search for the whitespace fallback would charge the same work twice.
+    pub fn format_selections(&'a self) -> Result<&'a [Selection], String> {
+        self.format_selections
+            .get_or_init(|| self.coverage().map(|coverage| coverage.selections))
+            .as_deref()
+            .map_err(Clone::clone)
+    }
+
     /// The coverage of every arm.
     pub fn coverage(&'a self) -> Result<Coverage<'a>, String> {
         self.feasible(|| self.cover(&vec![true; self.headers.len()]))

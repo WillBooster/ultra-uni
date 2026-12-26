@@ -189,17 +189,15 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 ### Formatting
 
-`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
+`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
 
 Formatting throws on syntax errors. Tree-based formatters reparse layout changes and keep the previous layout when the syntax tree would change. The [C and C++](#c-and-c) formatter compares tokens, including comments, because conditional directives can split a statement across branches. Rust macro token trees keep their inline layout.
 
-| Language                          | Additional formatting                                                                                               |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| C#, PHP, Rust, Zig                | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin                            | Inline spacing for operators, parameters, and argument lists                                                        |
-
-JavaScript, TypeScript, and TSX also format named imports and exports, object destructuring, and ternary expressions.
+| Language       | Additional formatting                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Dart           | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
+| PHP, Rust, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Kotlin         | Inline spacing for operators, parameters, and argument lists                                                        |
 
 For example, `format('javascript', 'function add(a,b){return a+b;}')` returns:
 
@@ -208,6 +206,30 @@ function add(a, b) {
   return a + b;
 }
 ```
+
+#### JavaScript, JSX, TypeScript, and TSX
+
+The layout aims for lines of at most 100 columns with two-space indentation. The formatter chooses line breaks independently of the source in most code. It keeps one blank line between statements and class members, and usually between entries in a multiline list. Comments, code protected by directives and line breaks beside JSX text can also affect the result. The formatter parses the output again to check that it is the same program with the same comments. If that check fails, the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
+
+These are the main choices and their reasons, not every rule. Code can get a different layout where the usual one would change the program or be hard to read.
+
+- An object stays on one line if it takes at most 50 columns. Longer ones have one member per line, because their structure is hard to see. An object in an array stays on one line if it fits, like a row of a table.
+- A chain of ternaries, or of conditional types, that does not fit on one line has one line per case, like a table: `n < 10 ? "small"`, then `: n < 100 ? "medium"`, then `: "large"`.
+- Statements end with semicolons, and most lists on several lines end with a comma, so that adding a line does not change the one before it. Type arguments and the arguments of `import()` have none, because a comma there is an error or unsupported in some engines.
+- Parentheses show the order of operators that are often confused, such as `(a && b) || c` and `(a + b) % c`. Other redundant ones are removed. Those of JSDoc casts stay.
+- Parentheses that mark code as intended stay as written, and are never added: those around an assignment or a comma expression in other code, such as `if ((a = b))` and `return (a, b)`, and those in `(a < b) < c`, `(!a) in b`, and `(a!) == b`. They tell readers and linters that the code is not a mistake, so adding them to `if (a = 5)` would hide the mistake, and removing them would report intended code.
+- Strings have double quotes unless single quotes take fewer escapes, and property names of objects and types that are plain ASCII names have no quotes. Each name is decided by itself, so that adding one does not change the others. Names of class members keep their quotes, and so does `"new"`, which without them can be read as a construct signature.
+- Numeric literals use lowercase letters and omit a positive exponent sign and a trailing decimal point. A fraction starts with a digit, as in `0.5`, so readers can spot the decimal point. These spellings keep equal numbers easy to compare without changing their base.
+- Arrays of numbers fit as many entries on each line as possible to keep long tables compact. Arrays with at least two nonempty objects or arrays break above 50 columns, so readers can distinguish each nested value.
+- Parameters of arrow functions always have parentheses, so that adding a type or a second parameter does not add them.
+- A decorator is above what it decorates, except in a parameter list, so that members start in the same column and an argument or a second decorator does not move them. Authors differ by framework: Angular code often has short ones beside fields, TypeORM and NestJS code has them above.
+- A long chain of members and calls has one line per step, such as `.map(...)`. If it has more than two calls and one takes a function or an operation, it has them even if it fits on one line, because the steps are then hard to tell apart. A chain with few steps can break inside its arguments instead.
+- A template keeps its text. An expression in it stays on one line unless it is too wide or contains something that needs its own lines, such as a block of statements, a line comment or nested JSX elements. Code of other languages in templates stays as written.
+- JSX text fills the lines and breaks only between words, because `{" "}` is a child of its own and is neither added nor removed. No line break is added or removed beside a full-width or no-break space at the edge of a word, because some compilers drop such a space there. In a multiline element, the formatter can keep a break between text and a tag to preserve the author's division of the prose. In that layout, `{" "}` ends a line unless a space or another `{" "}` follows it.
+- Imports, members, and class names keep their order, and bodies without braces stay without them, because these are not matters of layout.
+- For `@ts-ignore` and `@ts-expect-error`, TypeScript skips blank lines and standalone `//` comments between the directive and the code it protects. `eslint-disable-next-line` and `oxlint-disable-next-line` apply to the very next line. `eslint-disable-line` and `oxlint-disable-line` protect the code on their own line. A break there could bring back a warning or suppress a different one. After printing, the formatter compares the code that each directive covers. If it changed, the formatter tries once more, keeping the enclosing statement, member or JSX element as written. In JSX this protects text as well as tags and expressions. When the protected line ends at an opening brace, a multiline body such as a function or interface can still be laid out. A closing brace on a line of its own stays there even for an empty body. A second mismatch sends the file to whitespace cleanup.
+- The WebAssembly package uses whitespace cleanup instead of width-based layout above 200,000 syntax nodes. This applies to Node.js, Bun, browsers and Cloudflare Workers alike. Native Rust builds can still lay out these files by width. Node count tracks layout cost more closely than source length. The limit reduces memory use, but parsing and whitespace cleanup alone can exceed a Worker’s 128 MiB budget on very large files.
+- A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the code after it as written.
 
 #### JSON, JSON with comments, and JSON5
 
@@ -299,6 +321,26 @@ The layout aims for lines of at most 100 columns with an indentation of four spa
 A statement or member after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` stays as written. So does every statement or member touched by a region between `// @formatter:off` and `// @formatter:on`. Without a second marker the region extends to the end of the file. The comments and blank lines around these regions get the usual indentation.
 
 If formatting requires more than 500 nested formatter calls, the entire file gets basic indentation and spacing. A method invocation and its argument list each use a level. A long sequence of additions can still wrap because the formatter walks the sequence in a loop.
+
+#### C#
+
+Like Java, C# uses four spaces per level and aims for 100 columns. It keeps the return type beside the method name so readers can scan the signature together, even when that line exceeds the target. A long parameter list wraps inside the parentheses. The formatter preserves braces, parentheses, and the order of usings and modifiers.
+
+- Braces have lines of their own, and so do `else`, `catch`, `finally`, and the `while` of a `do` loop, because the conventions of Microsoft ask for it. An empty body is `{ }` behind its header.
+- The accessors `{ get; set; }` stay on one line. In a property in which every accessor has one short statement, each accessor has one line. Otherwise all accessors have their braces on lines of their own, so that they look the same.
+- Attributes of types and members have a line each. Those of parameters stay beside them if the parameter fits.
+- A single `where` clause stays on the last line of the header if it fits. Multiple `where` clauses get a line each, with the constraints of each clause together. Long lists of base types get one line per type.
+- A constructor's `base` or `this` call starts on its own line to distinguish it from the signature. After wrapped parameters it follows the closing parenthesis, which already starts a new line.
+- An object initializer of more than 50 columns has a line for each member, because it reads like a list of assignments. Braces with short content have spaces inside, as in `{ 1, 2 }`, which is common in C#.
+- A comma follows the last element of an initializer, an enum, or a `switch` expression on several lines, so that adding one changes one line. Files with `#if` and other conditional directives keep their commas, because an arm can end the list.
+- A query has a line for each clause if it has more than three or does not fit, because each clause is a step.
+- `using` and `fixed` statements directly inside each other have the same indentation, because they are one list of resources.
+- A call chain that fits stays beside `=>`. A longer chain starts below the header so that the calls line up with their start.
+- The lines of a raw string move with its closing quotes, which keeps its value. All other strings, and the text between the braces of an interpolated string, stay as written.
+- `#region` and `#endregion` have the indentation of the code around them. Conditional directive lines stay as written. Other directives start at the first column so they stand out from the code. A blank line before a directive stays, except after an opening bracket.
+- Each active arm of `#if` gets the same layout as code outside. An arm that can never be active stays as written. When the configurations disagree on the layout between two directives, that segment stays as written.
+
+The comments that keep code as written are the same as for Java.
 
 #### Python
 

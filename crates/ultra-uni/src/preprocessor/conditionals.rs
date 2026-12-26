@@ -28,6 +28,12 @@ pub struct ArmDirective {
 }
 
 impl Directives<'_> {
+    /// Every directive line with its indentation and line terminator.
+    pub fn lines(&self) -> impl Iterator<Item = (Range<usize>, &str)> {
+        (self.source.directives().iter())
+            .map(|line| (line.line_start..line.range.end, line.name.as_str()))
+    }
+
     /// Where each `#define` starts, in order.
     pub fn definitions(&self) -> impl Iterator<Item = usize> {
         (self.headers.iter())

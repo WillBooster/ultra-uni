@@ -27,7 +27,7 @@ use condition::Environment;
 use lexical::{DirectiveLine, Source};
 use macros::Definition;
 use smtlite::{Bv, Model, Solution};
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::collections::BTreeMap;
 use std::ops::Range;
 use tree_sitter::Node;
@@ -90,6 +90,7 @@ pub struct Directives<'a> {
     stray: Vec<(Range<usize>, usize)>,
     budget: Cell<usize>,
     errors_rule_out: Cell<bool>,
+    format_selections: OnceCell<Result<Vec<Selection>, String>>,
 }
 
 /// A directive that breaks the conditional structure, and what is wrong with it.
@@ -159,6 +160,7 @@ pub fn read<'a>(
         stray,
         budget: Cell::new(WORK_LIMIT),
         errors_rule_out: Cell::new(true),
+        format_selections: OnceCell::new(),
     }))
 }
 

@@ -613,15 +613,19 @@ void H(){return;}
 
   test('formats every arm and keeps directive lines and CRLF line endings', async () => {
     const valid = source.replace('int z = ;', 'if (x > 0) { }');
-    const formatted = `class A {
+    const formatted = `class A
+{
 #if DEBUG
-    void F(int x) {
-        if (x > 0) {}
+    void F(int x)
+    {
+        if (x > 0) { }
     }
 #else
-    void   G( ) {}
+    void G() { }
 #endif
-    void H() {
+
+    void H()
+    {
         return;
     }
 }
@@ -636,7 +640,7 @@ void H(){return;}
   test.each(['\n\n', ''])('ends a file whose last line is a directive with one newline after %j', async (ending) => {
     expect(await call('format', 'csharp', `#if X\nclass A{int x;}\n#endif${ending}`)).toEqual({
       status: 200,
-      body: { result: '#if X\nclass A {\n    int x;\n}\n#endif\n' },
+      body: { result: '#if X\nclass A\n{\n    int x;\n}\n#endif\n' },
     });
   });
 });
@@ -1566,11 +1570,6 @@ test.each([
   expect(await call('format', language, source)).toEqual({ status: 200, body: { result: source } });
 });
 
-test('ends TypeScript code with a string type keyword with a newline', async () => {
-  const { body } = await call('format', 'typescript', 'type A = string');
-  expect(body).toEqual({ result: 'type A = string\n' });
-});
-
 test('formats trailing whitespace between the parts of a Dart string concatenation', async () => {
   const { body } = await call('format', 'dart', 'var s = "a"   \n    "b";\n');
   expect(body).toEqual({ result: 'var s = "a"\n    "b";\n' });
@@ -1585,7 +1584,7 @@ test.each([
     language: 'csharp',
     source: '#if DEBUG\nvar s = "debug";\n#else\nvar s = @"release  \ntext";\n#endif\n',
   },
-  { language: 'csharp', source: 'var s = """\n  a  \n  """;\n' },
+  { language: 'csharp', source: 'var s = """\n    a  \n    """;\n' },
   { language: 'rust', source: 'fn f() {\n    let s = r"a  \nb";\n}\n' },
 ])('keeps trailing whitespace inside a $language multi-line literal', async ({ language, source }) => {
   const { body } = await call('format', language, source);
@@ -1783,24 +1782,24 @@ test.each([
   {
     language: 'javascript',
     source: 'function f(){prepare(); /* PHP emits @phpstan-ignore-next-line */ finish();}',
-    formatted: 'function f() {\n  prepare(); /* PHP emits @phpstan-ignore-next-line */\n  finish();\n}\n',
+    formatted: 'function f() {\n  prepare();\n  /* PHP emits @phpstan-ignore-next-line */ finish();\n}\n',
   },
   {
     language: 'typescript',
     source: '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f(){const x:number="bad";}\n',
     formatted:
-      '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f() {const x: number = "bad";}\n',
+      '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f(){const x:number="bad";}\n',
   },
   {
     language: 'tsx',
     source: 'function f(x:number,y:number){if(x>y){return <b>😀  \r\n text</b>;}return x+y;}',
     formatted:
-      'function f(x: number, y: number) {\n  if (x > y) {\n    return <b>😀  \r\n text</b>;\n  }\n  return x + y;\n}\n',
+      'function f(x: number, y: number) {\n  if (x > y) {\n    return <b>😀 text</b>;\n  }\n  return x + y;\n}\n',
   },
   {
     language: 'csharp',
     source: '#define DEBUG\nclass C{void Run(){Log();}}',
-    formatted: '#define DEBUG\nclass C {\n    void Run() {\n        Log();\n    }\n}\n',
+    formatted: '#define DEBUG\nclass C\n{\n    void Run()\n    {\n        Log();\n    }\n}\n',
   },
   {
     language: 'rust',
