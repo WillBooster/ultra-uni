@@ -718,5 +718,11 @@
     "repository": "https://github.com/sparklemotion/nokogiri",
     "commit": "21b4ac5862dba11c89255e2f0a8082bf63eac53a",
     "path": "lib/nokogiri/xml/notation.rb"
+  },
+  {
+    "file": "rubygems-specification.rb",
+    "repository": "https://github.com/rubygems/rubygems",
+    "commit": "7f2502dc32b4e10a099c398ad93d2d2534873205",
+    "path": "lib/rubygems/specification.rb"
   }
 ]

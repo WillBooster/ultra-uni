@@ -295,6 +295,12 @@ test('keeps RDoc attribute paragraphs separate in a comment-only class', async (
   expect(output).toContain('# The URI corresponding to the public identifier\n\n      # :attr: system_id');
 });
 
+test('separates a comment introducing the next case from the previous branch', async () => {
+  expect(await formatFixture('rubygems-specification.rb')).toContain(
+    'when Gem::Platform\n      @new_platform = platform\n\n    # legacy constants'
+  );
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');

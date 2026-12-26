@@ -96,12 +96,18 @@ pub fn suite<'a>(
         add(node, Some(doc));
     }
     let after = next.map_or(items.len(), |next| start_of_next(&items, next));
-    let after = items.split_off(after);
-    let lines = lines(f, container, &items);
+    let (body, after) = items.split_at(after);
     Suite {
         header,
-        lines: (!items.is_empty()).then_some(lines),
-        after: (!after.is_empty()).then(|| self::lines(f, container, &after)),
+        lines: (!body.is_empty()).then(|| lines(f, container, body)),
+        after: after.first().map(|first| {
+            let comments = lines(f, container, after);
+            if first.has_blank_line && !body.is_empty() {
+                f.concat([f.hard_line(), comments])
+            } else {
+                comments
+            }
+        }),
     }
 }
 
