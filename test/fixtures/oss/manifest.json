@@ -628,5 +628,11 @@
     "repository": "https://github.com/angular/angular",
     "commit": "70ea353a47673476d46724308220a7db1747e77d",
     "path": "packages/common/http/testing/src/backend.ts"
+  },
+  {
+    "file": "media-sort-search.go",
+    "repository": "https://github.com/jpillora/media-sort",
+    "commit": "0d13a8a0d3418b3726eaa6b0d87c69b7ac3e592c",
+    "path": "search/search.go"
   }
 ]

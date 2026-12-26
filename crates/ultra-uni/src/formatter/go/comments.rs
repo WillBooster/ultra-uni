@@ -83,7 +83,7 @@ impl Comments {
 }
 
 /// Whether only whitespace is before `offset` on its line.
-fn starts_line(source: &str, offset: usize) -> bool {
+pub(super) fn starts_line(source: &str, offset: usize) -> bool {
     let before = source[..offset].trim_end_matches(|c: char| c.is_whitespace() && c != '\n');
     before.is_empty() || before.ends_with('\n')
 }

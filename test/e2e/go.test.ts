@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call } from '../helpers/worker';
@@ -246,6 +249,14 @@ test.each([
   expect(await format(`\uFEFF${source.replaceAll('\n', '\r\n')}`)).toBe(expected);
 });
 
+test('formats documentation above a declaration and leaves the inline comment alone', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'media-sort-search.go');
+  const output = await format(readFileSync(file, 'utf8'));
+  expect(output).toContain(
+    '// lock protects the cache/inflight maps\nvar lock sync.Mutex\nvar cache = map[string]Result{} //TODO(jpillora)'
+  );
+});
+
 test('gives the arrow of nested channels to the leftmost one', async () => {
   const types = [
     'chan<- chan error',
@@ -360,6 +371,13 @@ test.each([
   const end = start.startsWith('type') ? ',] int' : '';
   const source = `package p\n\n${start}${open.repeat(20_000)}${content}${close.repeat(20_000)}${end}\n`;
   expect(await call('format', 'go', source)).toMatchObject({ status: 200 });
+});
+
+test('breaks long case lists and spaces long products of calls', { timeout: 60_000 }, async () => {
+  const cases = `package p\n\nfunc f() { switch x { case ${'/*c*/1,'.repeat(65_536)}2: } }\n`;
+  expect(await format(cases)).toContain(',\n\t\t/*c*/ 1');
+  const product = `package p\n\nvar x = ${'f()*'.repeat(32_768)}1\n`;
+  expect(await format(product)).toContain('f() * f() * f()');
 });
 
 test('takes linear time for long comments and constraints', { timeout: 60_000 }, async () => {

@@ -9,7 +9,7 @@ use std::{cell::RefCell, collections::HashMap};
 
 use super::{
     columns::Columns,
-    comments::{Comments, lines_of, without_returns},
+    comments::{Comments, lines_of, starts_line, without_returns},
     docs,
     lines::Lines,
 };
@@ -397,8 +397,8 @@ impl<'a> Printer<'a> {
         while self.has_comment_before(next.offset) {
             let group = self.file.comments.group(self.group).expect("one is due");
             let (first, last) = (&group[0], &group[group.len() - 1]);
-            // Documentation of a declaration, which ends on the line above it.
             let is_doc = self.indentation == 0
+                && starts_line(source, first.start)
                 && !matches!(self.last, Token::Name | Token::Import | Token::End)
                 && !self.spaces.contains(&Space::Indent)
                 && !self.spaces.contains(&Space::Dedent)

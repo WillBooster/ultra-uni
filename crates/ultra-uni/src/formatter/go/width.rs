@@ -26,10 +26,18 @@ const LONG_ITEM: usize = 20;
 /// Lists that are only together long enough break from this width on.
 const LONG_LIST: usize = 40;
 
+#[derive(Clone, Copy, Default)]
+struct Context {
+    /// The ancestor directly inside a list or case, or the root.
+    item: u32,
+    /// One-based, zero outside a statement header.
+    header_line: i32,
+}
+
 struct Search<'a, 't> {
     tree: &'t SyntaxTree<'t>,
     lines: &'a Lines,
-    in_lists: &'a [u32],
+    contexts: &'a [Context],
     /// The source of the line.
     range: Range<usize>,
     /// The width of the indentation of the line.
@@ -49,7 +57,7 @@ pub fn find_breaks(
     starts: &[(i32, usize)],
 ) -> Vec<usize> {
     let mut breaks = Vec::new();
-    let in_lists = std::cell::OnceCell::new();
+    let contexts = std::cell::OnceCell::new();
     let mut starts = starts.iter().peekable();
     for (index, line) in text.lines().enumerate() {
         let number = index as i32 + 1;
@@ -75,7 +83,7 @@ pub fn find_breaks(
         let search = Search {
             tree,
             lines,
-            in_lists: in_lists.get_or_init(|| nodes_in_lists(tree)),
+            contexts: contexts.get_or_init(|| contexts_of(tree, lines)),
             range: start..end,
             indentation,
             excess,
@@ -86,15 +94,29 @@ pub fn find_breaks(
     breaks
 }
 
-/// For each node, the closest one among it and its ancestors that is directly in a list or `case`,
-/// or the root. Going up node by node would take quadratic time for the lines of a long sum.
-fn nodes_in_lists(tree: &SyntaxTree) -> Vec<u32> {
-    let mut result: Vec<u32> = Vec::with_capacity(tree.len());
-    for (index, node) in tree.nodes().enumerate() {
-        let parent = node.parent().filter(|parent| !holds_items(*parent));
-        result.push(parent.map_or(index as u32, |parent| result[parent.index()]));
+/// Walking up the tree for every call or continuation line makes long chains quadratic.
+fn contexts_of(tree: &SyntaxTree, lines: &Lines) -> Vec<Context> {
+    let mut contexts: Vec<Context> = Vec::with_capacity(tree.len());
+    for node in tree.nodes() {
+        let Some(parent) = node.parent() else {
+            contexts.push(Context::default());
+            continue;
+        };
+        let mut context = contexts[parent.index()];
+        if holds_items(parent) {
+            context.item = node.index() as u32;
+        }
+        context.header_line = match parent.kind() {
+            "if_statement" | "for_statement" | "expression_switch_statement" => {
+                lines.line(parent.start())
+            }
+            "argument_list" | "literal_value" | "parenthesized_expression" | "statement_list" => 0,
+            kind if kind.ends_with("_statement") => 0,
+            _ => context.header_line,
+        };
+        contexts.push(context);
     }
-    result
+    contexts
 }
 
 fn holds_items(node: Node) -> bool {
@@ -176,7 +198,7 @@ impl<'t> Search<'_, 't> {
 
     /// Gives the items of a list that starts on an earlier line a line each.
     fn breaks_between_items(&self) -> Option<Vec<usize>> {
-        let in_list = |node: Node| self.tree.node(self.in_lists[node.index()] as usize);
+        let in_list = |node: Node| self.tree.node(self.contexts[node.index()].item as usize);
         let mut child = in_list(self.tree.node(self.tree.first_node_at(self.range.start)));
         let mut breaks = None;
         while let Some(parent) = child.parent() {
@@ -275,26 +297,35 @@ impl<'t> Search<'_, 't> {
 
     /// Fills the current line of the values of a `case`.
     fn case_breaks(&self, node: Node<'t>) -> Option<Vec<usize>> {
-        let list = node
-            .children()
-            .find(|child| child.kind() == "expression_list");
-        let values: Vec<Range<usize>> = match list {
-            Some(list) => parts(list).map(Node::range).collect(),
-            None => node
-                .children()
-                .filter(|child| child.field_name() == Some("type") && child.is_named())
-                .map(Node::range)
-                .collect(),
+        let list = match node.kind() {
+            "expression_case" => parts(node)
+                .next()
+                .filter(|child| child.kind() == "expression_list")?,
+            "type_case" => node,
+            _ => return None,
         };
         let (start, next_start) = if self.is_on_line(node.start()) {
             (self.indentation + "case ".len(), self.indentation + TAB)
         } else {
             (self.indentation, self.indentation)
         };
-        let values: Vec<Range<usize>> = values
-            .into_iter()
-            .filter(|value| self.is_on_line(value.start))
-            .map(|value| self.start_with_comments(value.start)..value.end)
+        let first = self
+            .tree
+            .first_node_at(self.range.start)
+            .max(list.index() + 1);
+        let values: Vec<_> = (first..list.subtree_end())
+            .map(|index| self.tree.node(index))
+            .take_while(|value| self.is_on_line(value.start()))
+            .filter(|value| {
+                value.is_named()
+                    && !value.is_extra()
+                    && value.kind() != "comment"
+                    && value
+                        .parent()
+                        .is_some_and(|parent| parent.index() == list.index())
+                    && (node.kind() != "type_case" || value.field_name() == Some("type"))
+            })
+            .map(|value| self.start_with_comments(value.start())..value.end())
             .collect();
         (values.len() > 1).then(|| self.filled(values, start, next_start, ", "))
     }
@@ -331,10 +362,8 @@ impl<'t> Search<'_, 't> {
     }
 
     fn continues_header(&self, node: Node<'t>) -> bool {
-        statement_with_header(node).is_some_and(|statement| {
-            self.lines.line(statement.start()) < self.lines.line(node.start())
-                && self.is_on_line(node.start())
-        })
+        let header = self.contexts[node.index()].header_line;
+        header != 0 && header < self.lines.line(node.start()) && self.is_on_line(node.start())
     }
 
     /// Each operand of `&&` and `||` gets a line, and those of `+` and `|` fill the lines.
@@ -348,7 +377,7 @@ impl<'t> Search<'_, 't> {
             return None;
         }
         // The operands would have the indentation of the body.
-        if statement_with_header(node).is_some() {
+        if self.contexts[node.index()].header_line != 0 {
             return Some(Vec::new());
         }
         let mut operands = Vec::new();
@@ -543,26 +572,4 @@ fn ends_with_literal(item: Expression) -> bool {
         }
         _ => hugged(item).is_some(),
     }
-}
-
-/// The statement that has `node` in its header, outside brackets.
-fn statement_with_header(node: Node) -> Option<Node> {
-    let mut node = node;
-    while let Some(parent) = node.parent() {
-        if parent.kind().ends_with("_statement") {
-            let has_header = matches!(
-                parent.kind(),
-                "if_statement" | "for_statement" | "expression_switch_statement"
-            );
-            return has_header.then_some(parent);
-        }
-        if matches!(
-            parent.kind(),
-            "argument_list" | "literal_value" | "parenthesized_expression" | "statement_list"
-        ) {
-            return None;
-        }
-        node = parent;
-    }
-    None
 }
