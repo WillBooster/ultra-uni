@@ -45,13 +45,10 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         {
             return Some(Placement::Trailing(preceding));
         }
-        // `classes::class` prints the comments of the name before `export`.
         if preceding.kind() == "decorator"
-            && is_field(following, "name")
-            && !context.ends_line
-            && follows_token(context)
+            && let Some(placement) = place_after_decorator(context, preceding, following)
         {
-            return Some(Placement::Leading(following));
+            return Some(placement);
         }
     }
     if let Some(following) = context.following
@@ -202,6 +199,21 @@ fn at_start_of<'a>(body: Node<'a>) -> Placement<'a> {
 
 /// A comment between two cases describes the case below it, unless it is indented like the
 /// statements above it, as `// falls through` is.
+fn place_after_decorator<'a>(
+    context: &CommentContext<'a>,
+    decorator: Node<'a>,
+    following: Node<'a>,
+) -> Option<Placement<'a>> {
+    if follows_token(context) {
+        // `classes::class` prints the comments of the name before `export`.
+        return (is_field(following, "name") && !context.ends_line)
+            .then_some(Placement::Leading(following));
+    }
+    // A line break after `async` or `static` would end the member.
+    (context.starts_line && !context.enclosing.kind().starts_with("class"))
+        .then_some(Placement::Trailing(decorator))
+}
+
 fn place_in_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let is_case = |node: &Node| matches!(node.kind(), "switch_case" | "switch_default");
     let previous = if context.enclosing.kind() == "switch_body" {

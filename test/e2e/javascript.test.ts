@@ -137,11 +137,18 @@ const b = (
 `);
 });
 
-test('keeps type arguments that end a statement without a semicolon', async () => {
-  const file = path.resolve(import.meta.dirname, '../fixtures/oss/tanstack-router-matches.test-d.tsx');
-  expect(await format('tsx', readFileSync(file, 'utf8'))).toMatch(
-    /\.toEqualTypeOf ?< ?'search\.page' \| 'search\.search' ?>\n\n +expectTypeOf\(/
-  );
+test.each([
+  {
+    file: 'tanstack-router-matches.test-d.tsx',
+    kept: /\.toEqualTypeOf ?< ?'search\.page' \| 'search\.search' ?>\n\n +expectTypeOf\(/,
+  },
+  {
+    file: 'kysely-readonly.test-d.ts',
+    kept: /'not allowed with a read-only Kysely instance\.' ?>>\n +expectDeprecated\(/,
+  },
+])('keeps type arguments that end a statement without a semicolon in $file', async ({ file, kept }) => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
+  expect(await format(file.endsWith('x') ? 'tsx' : 'typescript', source)).toMatch(kept);
 });
 
 test('keeps every comment next to the code that it describes', async () => {
@@ -219,6 +226,12 @@ type Kept = (
   // Why.
   | A
 )
+type Nested = ((A & B)) | ((() => void))
+class Service {
+  @Get()
+  /** Saves. */
+  async save() {}
+}
 `;
   const formattedTypes = `type Login =
   | 0 // email
@@ -230,6 +243,12 @@ type Merged = { a: 1 } &
 type Kept =
   // Why.
   A;
+type Nested = (A & B) | (() => void);
+class Service {
+  @Get()
+  /** Saves. */
+  async save() {}
+}
 `;
   expect(await format('typescript', types)).toBe(formattedTypes);
   expect(await format('typescript', formattedTypes)).toBe(formattedTypes);

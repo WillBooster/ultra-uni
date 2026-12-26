@@ -142,13 +142,10 @@ pub fn prints_parentheses(node: Node) -> bool {
     keeps_parentheses(node) || is_intersection_in_union(node)
 }
 
-/// Whether the parentheses around a type are printed and compared.
+/// Whether the parentheses around a type are printed and compared. Of several pairs, only the
+/// innermost can be.
 pub fn keeps_parentheses(node: Node) -> bool {
     let Some(inner) = node.code_children().next().map(operand) else {
-        return true;
-    };
-    let node = outermost(node);
-    let Some(parent) = node.parent() else {
         return true;
     };
     let is_simple = matches!(
@@ -166,6 +163,13 @@ pub fn keeps_parentheses(node: Node) -> bool {
             | "this_type"
             | "parenthesized_type"
     );
+    if is_simple {
+        return false;
+    }
+    let outer = outermost(node);
+    let Some(parent) = outer.parent() else {
+        return true;
+    };
     // `(): () => A => { ... }` is hard to read.
     let is_returned = is_field(parent, "return_type")
         && matches!(inner.kind(), "function_type" | "constructor_type");
@@ -176,14 +180,12 @@ pub fn keeps_parentheses(node: Node) -> bool {
                 | "type_alias_declaration"
                 | "type_arguments"
                 | "opting_type_annotation"
-                | "parenthesized_type"
         );
     // `operators::conditional` prints these itself.
     let is_nested_condition = inner.kind() == "conditional_type"
         && parent.kind() == "conditional_type"
-        && matches!(node.field_name(), Some("consequence" | "alternative"));
-    !is_simple
-        && !is_nested_condition
+        && matches!(outer.field_name(), Some("consequence" | "alternative"));
+    !is_nested_condition
         && !is_intersection_in_union(node)
         && !(stands_alone && inner.kind() != "infer_type")
 }
@@ -191,13 +193,10 @@ pub fn keeps_parentheses(node: Node) -> bool {
 /// Whether `node` is `(a & b)` in `(a & b) | c`, whose parentheses are printed whether or not the
 /// source has them.
 fn is_intersection_in_union(node: Node) -> bool {
-    let mut inner = operand(node);
-    while inner.kind() == "parenthesized_type"
-        && let Some(next) = inner.code_children().next()
-    {
-        inner = operand(next);
-    }
-    inner.kind() == "intersection_type"
+    node.code_children()
+        .next()
+        .map(operand)
+        .is_some_and(|inner| inner.kind() == "intersection_type")
         && outermost(node)
             .parent()
             .is_some_and(|parent| parent.kind() == "union_type")
@@ -213,9 +212,12 @@ fn operand(mut node: Node) -> Node {
     node
 }
 
-/// `node` with the unions and intersections around it that only have one operand.
+/// `node` with the parentheses and the unions and intersections of one operand around it.
 fn outermost(mut node: Node) -> Node {
-    while let Some(parent) = node.parent().filter(|parent| is_single_operand(*parent)) {
+    while let Some(parent) = node
+        .parent()
+        .filter(|parent| parent.kind() == "parenthesized_type" || is_single_operand(*parent))
+    {
         node = parent;
     }
     node

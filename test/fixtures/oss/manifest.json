@@ -190,5 +190,11 @@
     "repository": "https://github.com/TanStack/router",
     "commit": "07a1652020ee22b7dafebaa847dae4cd8ad6ba62",
     "path": "packages/vue-router/tests/Matches.test-d.tsx"
+  },
+  {
+    "file": "kysely-readonly.test-d.ts",
+    "repository": "https://github.com/kysely-org/kysely",
+    "commit": "ed80b2c83e179a1eed486a4a7483a5785eeff776",
+    "path": "test/typings/test-d/readonly.test-d.ts"
   }
 ]

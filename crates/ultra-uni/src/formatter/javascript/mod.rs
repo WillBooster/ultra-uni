@@ -96,7 +96,7 @@ impl LanguageFormatter for JavaScript {
         if !is_part(node) || node.parent().is_some_and(is_part) {
             return false;
         }
-        let mut is_after_less = false;
+        let mut open_count = 0;
         let mut end_of_greater = None;
         let mut stack = vec![node];
         while let Some(part) = stack.pop() {
@@ -113,8 +113,8 @@ impl LanguageFormatter for JavaScript {
                 stack.extend(part.children());
                 stack[first..].reverse();
             } else if part.kind() == "<" {
-                is_after_less = true;
-            } else if part.kind() == ">" && is_after_less {
+                open_count += 1;
+            } else if matches!(part.kind(), ">" | ">>" | ">>>") && part.text().len() <= open_count {
                 end_of_greater = Some(part.end());
             }
         }
