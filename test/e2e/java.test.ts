@@ -154,6 +154,11 @@ test('keeps a trailing nullability qualifier with its field after another annota
   expect(result).toContain('@SuppressWarnings("rawtypes")\n    @Nullable private Class<? extends Set> targetSetClass;');
 });
 
+test('keeps the type and name together before an overlong literal', async () => {
+  const result = await formatFixture('commons-lang-DateUtilsTest.java');
+  expect(result).toContain('final String outsideOfRangeAssertionMessage =\n            "DateUtils.setDays');
+});
+
 test('moves a lambda below the assignment when its parameters do not fit', async () => {
   const result = await formatFixture('spring-ai-SseWebClientWebFluxServerIT.java');
   expect(result).toContain('samplingHandler =\n                    llmRequest -> {');

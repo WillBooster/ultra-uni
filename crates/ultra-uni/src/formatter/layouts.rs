@@ -281,8 +281,6 @@ pub fn conditional(f: &Formatter, cases: Vec<(Doc, Doc)>, last: Doc, is_indented
 /// How a value follows its operator.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ValueLayout {
-    /// On the same line, whatever its length.
-    Inline,
     /// On the next line if it does not fit on this one as a whole.
     Below,
     /// On the next line only if even its first part does not fit on this one.
@@ -294,7 +292,6 @@ pub enum ValueLayout {
 /// `left`, which ends with an operator, and `value`.
 pub fn assign(f: &Formatter, left: Doc, value: Doc, layout: ValueLayout) -> Doc {
     match layout {
-        ValueLayout::Inline => f.concat([left, f.space(), value]),
         ValueLayout::Below => {
             let below = f.indent(f.concat([f.line(), value]));
             f.concat([left, f.group(below)])
