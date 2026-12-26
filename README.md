@@ -131,16 +131,16 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 The layout aims for lines of at most 100 columns and does not depend on the layout of the input, except for blank lines, of which one stays, and the lines that comments are on. Declarations are never reordered or merged.
 
 - Each selector and each declaration has its own line, even in a short rule, and every declaration ends with a semicolon. Adding one then changes one line.
-- A list with an item of several words, such as transitions, shadows, and backgrounds, has one item per line, like the rows of a table. A list of single words, such as a font stack, stays on one line if it fits.
+- A list with an item of several words, such as transitions, shadows, and backgrounds, has one item per line, like the rows of a table. A list of single words, such as a font stack, stays on one line if it fits, and otherwise has one word per line, so that adding one changes one line.
 - `grid-template` and `grid-template-areas` have one row of areas per line, so that the code shows the grid. Where track lists do not fit on one line, each line name starts a line.
 - A long value breaks before the operators that bind most loosely, because these show its structure.
 - A SCSS map that is a value has one entry per line and a trailing comma. Such maps grow. A map that is an argument stays on one line if it fits.
 - A map that is the last argument of a call opens and closes on the lines of the parentheses, because lines with only a parenthesis show nothing.
-- An empty block is `{}`.
-- Hexadecimal colors, units, and the names of properties are in lower case, and numbers have a digit before the point and no zeros at the end of the fraction: `.50EM` becomes `0.5em`. Keywords and selectors keep their case, because some of them are case-sensitive.
-- Strings and attribute values have double quotes unless single quotes take fewer escapes.
+- An empty block is `{}`, because a second line would show nothing.
+- Hexadecimal colors, units, and the names of properties are in lower case, and numbers have a digit before the point and no zeros at the end of the fraction: `.50EM` becomes `0.5em`. The same value then always looks the same. Keywords and selectors keep their case, because some of them are case-sensitive.
+- Strings and attribute values have double quotes, as in the other languages, unless single quotes take fewer escapes.
 - A slash has spaces around it, as in `grid-area: 1 / 2`, except in `font: 12px/1.5 serif`, where it joins two parts of one item.
-- The value of a custom property keeps its numbers, colors, and quotes, because scripts can read them. A value with a block, a `progid:` filter, `expression()`, and JavaScript in LESS keep their text too.
+- The value of a custom property keeps its numbers, colors, and quotes, because scripts can read them. A value with a block, `expression()`, and JavaScript in LESS keep their text too, because they are not CSS.
 - A comment between a selector and its block moves into the block, where it has a line.
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the statement after it as written.
 
