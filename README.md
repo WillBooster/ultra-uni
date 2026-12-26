@@ -301,11 +301,11 @@ The layout aims for lines of at most 100 columns and does not depend on the layo
 
 The Go formatter targets output that `gofmt` leaves unchanged, including tabs, aligned columns, spacing by operator precedence, and documentation comments. A misplaced `//go:build` directive after the package clause can still produce a `gofmt` diff. To keep build selection intact, the formatter leaves the directive in place. Within the layouts that `gofmt` accepts, these rules make the result less dependent on the input.
 
-- A line of more than 120 columns, with a tab as 4, breaks from the outside in where Go allows it: a list then has one item per line, and so do operands of `&&` and `||` and the calls of a chain. Go has no limit, and 100, the limit of the other languages, would change half of the files of well-kept projects, compared with a third for 120. The comment at the end of a line does not count. A line with a comment for a linter, such as `//nolint:lll`, or right below one, such as `//lint:ignore`, does not break, because the comment is about that line.
+- Lines over 120 columns break from the outside in where Go allows it. Tabs count as four columns. A wrapped list usually has one item per line. Operands of `&&` and `||` and calls in a chain also get their own lines. A 100-column limit would change half the files in well-kept projects, compared with a third at 120. The comment at the end of a line does not count. A line with a linter comment such as `//nolint:lll`, or right below one such as `//lint:ignore`, stays together because the instruction applies to that line.
 - Lines that are already broken stay so, because Go programmers use them to group values, and nothing marks which of them are deliberate.
 - A long condition of an `if`, `for`, or `switch` does not break between its operands, because they would line up with the body. A long string does not break either.
 - A last argument that is a function or a composite literal opens and closes on the lines of the parentheses, as Go programmers write it.
-- Short numbers and other short items fill each line.
+- When a list breaks and has more than six items, each at most 12 columns wide, several can share a line to keep tables of short values compact.
 - A function body with several statements has one per line, because `gofmt` would keep `{ a(); b() }` on one line. An empty body is `{}` after a short header, as in gofmt.
 - Blank lines at the start and end of blocks and lists disappear, because they group nothing. One stays after a function header of several lines, where it sets the body apart.
 - A function of several lines has a blank line before and after it.
