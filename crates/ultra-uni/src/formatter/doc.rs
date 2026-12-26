@@ -67,6 +67,11 @@ pub(super) enum Part<'a> {
         wrapped: Doc,
         otherwise: Doc,
     },
+    IfFitsBelow {
+        value: Doc,
+        together: Doc,
+        otherwise: Doc,
+    },
     /// Contents whose groups stay flat.
     Flat(Doc),
     Indent(Doc),
@@ -179,6 +184,9 @@ impl<'a> Docs<'a> {
                 &(Part::Group { content, .. }
                 | Part::Comment(_, content)
                 | Part::WrapIfFits { content, .. }
+                | Part::IfFitsBelow {
+                    together: content, ..
+                }
                 | Part::Indent(content)
                 | Part::Align(_, content)
                 | Part::AlignHere(content)
@@ -367,6 +375,16 @@ impl<'a> Docs<'a> {
             otherwise,
         };
         self.add(part, self.forces_break(content))
+    }
+
+    /// Both forms have the same flat layout and their first break at the same position.
+    pub fn if_fits_below(&self, value: Doc, together: Doc, otherwise: Doc) -> Doc {
+        let part = Part::IfFitsBelow {
+            value,
+            together,
+            otherwise,
+        };
+        self.add(part, self.forces_break(together))
     }
 
     pub fn indent(&self, content: Doc) -> Doc {

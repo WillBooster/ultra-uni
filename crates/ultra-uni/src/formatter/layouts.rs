@@ -259,6 +259,8 @@ pub fn conditional(f: &Formatter, cases: Vec<(Doc, Doc)>, last: Doc, is_indented
 pub enum ValueLayout {
     /// On the next line if it does not fit on this one as a whole.
     Below,
+    /// Prefer the whole value on the next line when it fits there, else let it wrap in place.
+    PreferBelow,
     /// On the next line only if even its first part does not fit on this one.
     Fluid,
     /// On the next line, because of a comment before it.
@@ -267,12 +269,14 @@ pub enum ValueLayout {
 
 /// `left`, which ends with an operator, and `value`.
 pub fn assign(f: &Formatter, left: Doc, value: Doc, layout: ValueLayout) -> Doc {
+    let together = || f.concat([left, f.group(f.indent(f.concat([f.line(), value])))]);
+    let fluid = || continue_line(f, left, f.line(), f.group(value));
     match layout {
-        ValueLayout::Below => {
-            let below = f.indent(f.concat([f.line(), value]));
-            f.concat([left, f.group(below)])
+        ValueLayout::Below => together(),
+        ValueLayout::PreferBelow if !f.forces_break(value) => {
+            f.if_fits_below(value, together(), fluid())
         }
-        ValueLayout::Fluid => continue_line(f, left, f.line(), f.group(value)),
+        ValueLayout::PreferBelow | ValueLayout::Fluid => fluid(),
         ValueLayout::Separate => f.concat([left, f.indent(f.concat([f.hard_line(), value]))]),
     }
 }

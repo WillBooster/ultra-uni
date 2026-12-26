@@ -164,6 +164,11 @@ test('wraps long lambda parameter lists without explicit types', async () => {
   expect(result).toContain('asyncConsumerMetrics\n            ) -> applicationEventHandler');
 });
 
+test('wraps a call in place when it cannot fit on the next indented line either', async () => {
+  const result = await formatFixture('netty-Socket.java');
+  expect(result).toContain('res = connect(\n                fd,\n                useIpv6(inetAddress),');
+});
+
 test('keeps the type and name together before an overlong literal', async () => {
   const result = await formatFixture('commons-lang-DateUtilsTest.java');
   expect(result).toContain('final String outsideOfRangeAssertionMessage =\n            "DateUtils.setDays');

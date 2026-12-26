@@ -694,5 +694,11 @@
     "repository": "https://github.com/google/guava",
     "commit": "8828ed0cfa6f7c2b396982d87648854f5e8fc7a1",
     "path": "guava/src/com/google/common/collect/CollectCollectors.java"
+  },
+  {
+    "file": "netty-Socket.java",
+    "repository": "https://github.com/netty/netty",
+    "commit": "da7e3dd7721f261a822729682531e7b5bc1e3267",
+    "path": "transport-native-unix-common/src/main/java/io/netty/channel/unix/Socket.java"
   }
 ]

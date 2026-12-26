@@ -223,16 +223,10 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
                 ValueLayout::Below
             }
         }
-        "method_invocation" | "field_access" | "object_creation_expression"
-            if f.is_within(f.node(core), LINE_WIDTH - 4) =>
-        {
-            ValueLayout::Below
+        "method_invocation" | "field_access" | "object_creation_expression" => {
+            ValueLayout::PreferBelow
         }
-        "method_invocation"
-        | "field_access"
-        | "object_creation_expression"
-        | "parenthesized_expression"
-        | "array_creation_expression" => ValueLayout::Fluid,
+        "parenthesized_expression" | "array_creation_expression" => ValueLayout::Fluid,
         _ => ValueLayout::Below,
     }
 }

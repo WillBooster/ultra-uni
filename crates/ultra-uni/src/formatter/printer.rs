@@ -164,12 +164,14 @@ impl Printer<'_> {
                 content,
                 wrapped,
                 otherwise,
+            } => self.wrap_if_fits(&mut inner, content, wrapped, otherwise),
+            &Part::IfFitsBelow {
+                value,
+                together,
+                otherwise,
             } => {
-                if self.fits_flat(command, content) {
-                    inner.mode = Mode::Flat;
-                    content
-                } else if self.fits_alone(content, command.indentation) {
-                    wrapped
+                if self.fits_below(value, command.indentation, true) {
+                    together
                 } else {
                     otherwise
                 }
@@ -217,6 +219,23 @@ impl Printer<'_> {
         };
         inner.item = Item::Doc(content);
         self.commands.push(inner);
+    }
+
+    fn wrap_if_fits(
+        &self,
+        command: &mut Command,
+        content: Doc,
+        wrapped: Doc,
+        otherwise: Doc,
+    ) -> Doc {
+        if self.fits_flat(*command, content) {
+            command.mode = Mode::Flat;
+            content
+        } else if self.fits_below(content, command.indentation, false) {
+            wrapped
+        } else {
+            otherwise
+        }
     }
 
     fn comment(&mut self, mut command: Command, index: u32, content: Doc) {
@@ -467,15 +486,14 @@ impl Printer<'_> {
         command.mode == Mode::Flat && !self.remeasures || self.fits(&[flat], true, false)
     }
 
-    /// Whether `content` fits on a line of its own, one level deeper than `indentation`.
-    fn fits_alone(&self, content: Doc, indentation: Indentation) -> bool {
+    fn fits_below(&self, content: Doc, indentation: Indentation, with_rest: bool) -> bool {
         let column = (indentation.levels + 1) * self.indent.width() + indentation.align;
         let flat = Command {
             indentation,
             mode: Mode::Flat,
             item: Item::Doc(content),
         };
-        self.fits_from(column, &[flat], false, true)
+        self.fits_from(column, &[flat], with_rest, true)
     }
 
     // code-gauge-allow functionNcss -- one loop over a stack, whose state the arms share
@@ -528,7 +546,7 @@ impl Printer<'_> {
                     otherwise,
                 } = self.parts[doc.0 as usize]
             {
-                let wraps = self.fits_alone(content, indentation.unwrap_or_default());
+                let wraps = self.fits_below(content, indentation.unwrap_or_default(), false);
                 stack.push((mode, Item::Doc(if wraps { wrapped } else { otherwise })));
                 continue;
             }
@@ -593,6 +611,9 @@ impl Printer<'_> {
             &(Part::Group { content, .. }
             | Part::Comment(_, content)
             | Part::WrapIfFits { content, .. }
+            | Part::IfFitsBelow {
+                together: content, ..
+            }
             | Part::Indent(content)
             | Part::Align(_, content)
             | Part::AlignHere(content)
