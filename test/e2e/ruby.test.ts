@@ -315,6 +315,12 @@ test('keeps the clause comment above the embedded document that follows it', asy
   expect(await formatFixture('tk-variable.rb')).toContain('self.value\n      #    elsif val.kind_of?(Array)\n=begin');
 });
 
+test('keeps an embedded document inside the final conditional branch', async () => {
+  const output = await formatFixture('rubytk-tk.rb');
+  expect(output).toContain('else\n            RUN_EVENTLOOP_ON_MAIN_THREAD = false\n=begin\n            ip.delete');
+  expect(output).toContain('INTERP_THREAD = Thread.new do');
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');

@@ -159,8 +159,10 @@ fn place_comment<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         };
     }
     if has_header(kind) {
-        if !starts_line && let Some(statement) = preceding.and_then(last_statement) {
-            return Some(Placement::Trailing(statement));
+        if let Some(suite) = preceding
+            && let Some(placement) = after_suite(suite, starts_line, following.is_none())
+        {
+            return Some(placement);
         }
         return match following {
             Some(clause) if is_clause(clause.kind()) => {
@@ -190,12 +192,16 @@ fn place_comment<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     }
 }
 
-// A trailing semicolon can put a statement's comment outside its suite.
-fn last_statement(mut suite: Node) -> Option<Node> {
+// The grammar can leave embedded documents and comments after semicolons outside the final suite.
+fn after_suite(mut suite: Node, starts_line: bool, is_last: bool) -> Option<Placement> {
     while suite.kind() == "elsif" {
         suite = suite
             .field("alternative")
             .or_else(|| suite.field("consequence"))?;
+    }
+    if starts_line {
+        return (is_last && matches!(suite.kind(), "then" | "else"))
+            .then_some(Placement::Dangling(suite));
     }
     if !matches!(
         suite.kind(),
@@ -207,6 +213,7 @@ fn last_statement(mut suite: Node) -> Option<Node> {
         .code_children()
         .filter(|node| node.kind() != "empty_statement")
         .last()
+        .map(Placement::Trailing)
 }
 
 fn empty_ensure(node: Node) -> Option<Node> {

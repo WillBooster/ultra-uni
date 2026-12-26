@@ -772,5 +772,11 @@
     "repository": "https://github.com/ruby/tk",
     "commit": "9df4519c8671eb19497ebd0e5c97fe118ac1b21b",
     "path": "lib/tk/variable.rb"
+  },
+  {
+    "file": "rubytk-tk.rb",
+    "repository": "https://github.com/ruby/ruby",
+    "commit": "d40ea2afa6ff5a6e5befcf342fb7b6dc58796b20",
+    "path": "ext/tk/lib/tk.rb"
   }
 ]
