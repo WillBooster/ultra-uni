@@ -215,6 +215,8 @@ test.each([
   { file: 'playwright-teleReceiver.ts', code: 'TS18048', line: 337 },
   { file: 'playwright-teleReceiver.ts', code: 'TS2345', line: 348 },
   { file: 'yaml-tags.ts', code: 'TS2741', line: 74 },
+  { file: 'yaml-lexer.ts', code: 'TS2345', line: 250 },
+  { file: 'yaml-lexer.ts', code: 'TS2345', line: 341 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });
@@ -235,6 +237,12 @@ test.each([
     file: 'src/nodes/Alias.ts',
     code: 'TS5097',
     line: 1,
+  },
+  {
+    paths: { 'src/parse/cst-stringify.ts': 'yaml-cst-stringify.ts', 'src/parse/cst.ts': 'yaml-cst.ts' },
+    file: 'src/parse/cst-stringify.ts',
+    code: 'TS2339',
+    line: 16,
   },
 ])('checks YAML source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(

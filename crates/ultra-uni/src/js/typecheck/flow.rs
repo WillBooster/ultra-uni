@@ -59,10 +59,29 @@ impl<'a> Project<'a> {
         let Some(subject) = ast.field(switch, F::Value) else {
             return ty;
         };
-        let Some(literal) = ast.field(case, F::Value) else {
+        let subject = ast.peel(subject);
+        if !accesses(ast, subject, site.id) {
             return ty;
-        };
-        self.equal_guard(site, ty, ast.peel(subject), literal, true, false)
+        }
+        let mut choices = Vec::new();
+        let mut label = case;
+        loop {
+            let Some(literal) = ast.field(label, F::Value) else {
+                return ty;
+            };
+            choices.push(self.equal_guard(site, ty.clone(), subject, literal, true, false));
+            let Some(previous) = ast.previous(label) else {
+                break;
+            };
+            if ast.kind(previous) != K::Case || ast.field(previous, F::Body).is_some() {
+                break;
+            }
+            if choices.len() >= 128 {
+                return ty;
+            }
+            label = previous;
+        }
+        Type::union(choices)
     }
 
     pub(super) fn yielded(&self, site: Site, object: Site) -> bool {
@@ -238,8 +257,17 @@ impl<'a> Project<'a> {
         equal: bool,
     ) -> Type<'a> {
         let ast = self.ast(site);
-        let ty = if equal && ast.plain_string(literal).is_some() && accesses(ast, subject, site.id)
-        {
+        let Some(value) = ast.plain_string(literal) else {
+            return ty;
+        };
+        if same_value(ast, subject, site.id) {
+            return if equal {
+                Literal("string", value)
+            } else {
+                filter(ty, false, |part| string_match(part, value))
+            };
+        }
+        let ty = if equal && accesses(ast, subject, site.id) {
             ty.without_null()
         } else {
             ty
@@ -248,15 +276,32 @@ impl<'a> Project<'a> {
             .field(subject, F::Object)
             .is_some_and(|object| same_value(ast, object, site.id))
             && let Some(key) = ast.property_name(subject)
-            && let Some(value) = ast.plain_string(literal)
         {
-            return filter(ty, equal, |part| match self.property(part, key) {
-                Some(Literal("string", name)) => Some(name == value),
-                _ => None,
+            return filter(ty, equal, |part| {
+                string_match(&self.property(part, key)?, value)
             });
         }
         ty
     }
+}
+
+fn string_match(ty: &Type, value: &str) -> Option<bool> {
+    let choices = match ty {
+        Union(items) => items.as_ref(),
+        other => std::slice::from_ref(other),
+    };
+    let mut result = None;
+    for choice in choices {
+        let Literal("string", text) = choice else {
+            return None;
+        };
+        let equal = *text == value;
+        if result.is_some_and(|prev| prev != equal) {
+            return None;
+        }
+        result = Some(equal);
+    }
+    result
 }
 
 fn null_guard<'a>(

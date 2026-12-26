@@ -21,7 +21,7 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         let result = if matches!(
             result,
-            Union(_) | Shape(_) | Applied(_, _) | Evolving | Atom("unknown")
+            Union(_) | Shape(_) | Applied(_, _) | Evolving | Atom("unknown" | "string")
         ) && ast.is(
             site.id,
             &[K::Ident, K::ShorthandProp, K::Member, K::Subscript],

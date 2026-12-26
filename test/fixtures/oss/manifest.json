@@ -1126,5 +1126,23 @@
     "repository": "https://github.com/eemeli/yaml",
     "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
     "path": "src/schema/tags.ts"
+  },
+  {
+    "file": "yaml-lexer.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/parse/lexer.ts"
+  },
+  {
+    "file": "yaml-cst-stringify.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/parse/cst-stringify.ts"
+  },
+  {
+    "file": "yaml-cst.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/parse/cst.ts"
   }
 ]
