@@ -324,10 +324,10 @@
     "path": "packages/web/src/head.ts"
   },
   {
-    "file": "leaflet-sample-geojson.js",
-    "repository": "https://github.com/Leaflet/Leaflet",
-    "commit": "462326d476a68b498a706c3567e362d3d96766d0",
-    "path": "docs/examples/geojson/sample-geojson.js"
+    "file": "angularjs-Angular.js",
+    "repository": "https://github.com/angular/angular.js",
+    "commit": "d8f77817eb5c98dec5317bc3756d1ea1812bcfbe",
+    "path": "src/Angular.js"
   },
   {
     "file": "tanstack-table-reactivity.svelte.ts",
