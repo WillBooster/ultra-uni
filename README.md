@@ -232,7 +232,7 @@ The layout aims for lines of at most 100 columns with an indentation of two spac
 - A body has lines of its own, even without braces. Only a function in a class or a lambda with one simple statement can stay on one line.
 - Arguments and parameters that do not fit get a line each, indented by one level, with the closing parenthesis on its own line. Aligning them with the opening parenthesis would move them all when the name changes. A lambda or braced list in the last position stays beside the parenthesis.
 - Binary operators end a line. `<<`, `>>`, `?`, `:`, `.`, and `->` start one, because they say what the line is for.
-- A stream chain fills its lines and starts a new one after `std::endl` or `"\n"`, so that it looks like its output.
+- When a stream chain does not fit on one line, it fills its lines and starts a new one after `std::endl` or `"\n"`, so that it looks like its output.
 - Three or more calls on members that do not fit get a line each.
 - Constructor initializers and base classes stay on one line if they fit, and otherwise get a line each after the colon.
 - `template <…>` has its own line, so that the name of what it declares starts the next one.
