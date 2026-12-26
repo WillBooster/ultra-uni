@@ -428,6 +428,7 @@ test.each([
       const path: path.PlatformPath;
       export = path;
     }`,
+    consumer: "import * as path from 'path';\nconst invalid: number = path.dirname('dir');",
     lines: [32, 37],
   },
   {
@@ -439,16 +440,19 @@ test.each([
       enum SyntaxKind { ImportKeyword }
     }
     export = ts`,
+    consumer: "import * as ts from 'typescript';\nconst invalid: number = ts.isSourceFile({});",
     lines: [139, 144],
   },
 ])(
   'exposes the assigned value of $dependency to a namespace import',
-  async ({ file, dependency, declaration, lines }) => {
+  async ({ file, dependency, declaration, consumer, lines }) => {
     const files = {
       [file]: readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8'),
       [dependency]: declaration,
+      'consumer.ts': consumer,
     };
     const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+    expect(body).toMatchObject({ result: { 'consumer.ts': [{ code: 'TS2322', start: { line: 2, column: 7 } }] } });
     for (const line of lines) {
       expect(body).toMatchObject({
         result: {
@@ -496,6 +500,10 @@ root.parent.noMember;`,
 
 test('a callable export assignment carries the merged namespace for named imports', async () => {
   const files = {
+    'consumer.ts': `import create, { type Express } from 'express';
+const app: Express = create();
+app.listen('bad');
+const n: number = create();`,
     'application.ts': readFileSync(
       path.resolve(import.meta.dirname, '../fixtures/oss/nest-application.interface.ts'),
       'utf8'
@@ -507,6 +515,10 @@ export = create`,
   const { body } = await checkProject(files, { moduleResolution: 'bundler' });
   expect(body).toMatchObject({
     result: {
+      'consumer.ts': [
+        { code: 'TS2345', start: { line: 3 } },
+        { code: 'TS2322', start: { line: 4 } },
+      ],
       'application.ts': expect.not.arrayContaining([
         expect.objectContaining({ code: 'TS2305', start: expect.objectContaining({ line: 6 }) }),
       ]),
