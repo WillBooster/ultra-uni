@@ -4,7 +4,7 @@ use super::{child, has_comments, parts, pieces, starts_with_comment_line, texts}
 use crate::{
     formatter::{
         Doc, Formatter,
-        layouts::{self, Chain, ChainLayout, Link, ValueLayout},
+        layouts::{self, Chain, ChainLayout, Link},
     },
     syntax::Node,
 };
@@ -37,16 +37,22 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         };
         link(f, link_node, trailing)
     });
-    layouts::chain(
+    let receiver = f.node(head);
+    let chain = layouts::chain(
         f,
         Chain {
-            head: f.node(head),
+            head: receiver,
             head_is_call: is_call(head),
             layout: chain_layout(std::iter::once(head).chain(nodes.iter().copied())),
             head_ends_line: f.forces_break(f.trailing_comments(head)),
             links: links.collect(),
         },
-    )
+    );
+    if is_call(node) && (is_call(head) || head.kind() == "object_creation_expression") {
+        f.concat_with_head([chain], Some(receiver))
+    } else {
+        chain
+    }
 }
 
 fn chain_layout<'a>(path: impl Iterator<Item = Node<'a>>) -> ChainLayout {
@@ -78,28 +84,6 @@ fn chain_layout<'a>(path: impl Iterator<Item = Node<'a>>) -> ChainLayout {
 
 fn is_call(node: Node) -> bool {
     node.kind() == "method_invocation"
-}
-
-pub fn assigned_head<'a>(f: &Formatter<'a>, prefix: Doc, node: Node<'a>) -> Option<ValueLayout> {
-    if node.kind() == "lambda_expression" {
-        let parameters = f.node(child(node, "parameters")?);
-        let arrow = if child(node, "body")?.kind() == "block" {
-            " -> {"
-        } else {
-            " ->"
-        };
-        return Some(ValueLayout::Head(f.concat([
-            prefix,
-            parameters,
-            f.text(arrow),
-        ])));
-    }
-    if !is_call(node) {
-        return None;
-    }
-    let first = std::iter::successors(object(node), |link| object(*link)).last()?;
-    (is_call(first) || first.kind() == "object_creation_expression")
-        .then(|| ValueLayout::PreferBelow(Some(f.concat([prefix, f.node(first)]))))
 }
 
 /// What `node` is a member, an element, or a call of.
@@ -241,11 +225,15 @@ pub fn lambda<'a>(f: &Formatter<'a>, node: Node<'a>, is_hugged: bool) -> Doc {
         || body.kind() == "lambda_expression"
         || f.forces_break(content) && wraps_arguments(body);
     if is_inline && !starts_with_comment_line(f, body) {
-        return f.concat([head, f.space(), content]);
+        let prefix = f.concat([head, f.space()]);
+        if body.kind() == "block" {
+            return f.prepend(prefix, content);
+        }
+        return f.concat_with_head([prefix, content], Some(head));
     }
     let edge = if is_hugged { f.soft_line() } else { f.empty() };
     let below = f.indent(f.concat([f.line(), content]));
-    f.concat([head, f.group(f.concat([below, edge]))])
+    f.concat_with_head([head, f.group(f.concat([below, edge]))], Some(head))
 }
 
 fn wraps_arguments(body: Node) -> bool {

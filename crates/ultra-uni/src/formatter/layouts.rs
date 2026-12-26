@@ -351,7 +351,10 @@ pub fn block<'a>(
         .into_iter()
         .chain(lines)
         .map(|line| f.concat([f.hard_line(), line]));
-    f.concat([open, beside, f.indent(f.concat(lines)), end, close])
+    f.concat_with_head(
+        [open, beside, f.indent(f.concat(lines)), end, close],
+        Some(open),
+    )
 }
 
 /// Statements or members on lines of their own. A blank line stays between them, and there is one

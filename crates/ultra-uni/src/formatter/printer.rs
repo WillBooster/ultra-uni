@@ -152,7 +152,7 @@ impl Printer<'_> {
                 self.remeasures |= command.mode == Mode::Flat;
                 return self.break_line(command);
             }
-            &Part::Concat(slice) => {
+            &Part::Concat(slice, _) => {
                 return self.commands.push(Command {
                     item: Item::Rest(slice),
                     ..command
@@ -602,7 +602,7 @@ impl Printer<'_> {
             | Part::LineSuffixBoundary
             | Part::LineCommentEnd => Measured::Width(0),
             Part::LineSuffix(_) => Measured::Suffix,
-            &Part::Concat(slice) | &Part::Fill(slice) => {
+            &Part::Concat(slice, _) | &Part::Fill(slice) => {
                 Measured::Contents(mode, Item::Rest(slice))
             }
             &Part::Group { broken: true, .. } if must_be_flat => Measured::Breaks,

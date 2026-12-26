@@ -499,7 +499,7 @@ impl<'a> Formatter<'a> {
         }
         let content = self.node_without_leading_comments(node);
         if self.has_leading_comments(node) {
-            self.concat([self.leading_comments(node), content])
+            self.prepend(self.leading_comments(node), content)
         } else {
             content
         }
@@ -519,7 +519,7 @@ impl<'a> Formatter<'a> {
             }
         });
         let doc = if self.has_trailing_comments(node) {
-            self.concat([content, self.trailing_comments(node)])
+            self.concat_with_head([content, self.trailing_comments(node)], self.head(content))
         } else {
             content
         };

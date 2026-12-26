@@ -51,7 +51,8 @@ pub(super) enum Part<'a> {
     /// A line break, or in a flat group nothing.
     SoftLine,
     HardLine,
-    Concat(Slice),
+    // EMPTY keeps the variant at three words on wasm32 even when no head is needed.
+    Concat(Slice, Doc),
     /// Alternates contents and separators.
     Fill(Slice),
     Group {
@@ -172,7 +173,7 @@ impl<'a> Docs<'a> {
                 Part::Text(text) | Part::Literal(text) => text_width(text),
                 Part::Source { start, end, .. } => (end - start) as usize,
                 Part::Line => 1,
-                &(Part::Concat(slice) | Part::Fill(slice)) => {
+                &(Part::Concat(slice, _) | Part::Fill(slice)) => {
                     // A part takes no width only if it is a mark, so this ends soon.
                     let docs = &lists[slice.start as usize..slice.end as usize];
                     stack.extend(docs.iter().rev());
@@ -295,8 +296,25 @@ impl<'a> Docs<'a> {
     }
 
     pub fn concat(&self, docs: impl IntoIterator<Item = Doc>) -> Doc {
+        self.concat_with_head(docs, None)
+    }
+
+    /// The opening part that a surrounding layout can try to fit on one line.
+    pub fn head(&self, doc: Doc) -> Option<Doc> {
+        match self.parts.borrow()[doc.0 as usize] {
+            Part::Concat(_, head) if head != EMPTY => Some(head),
+            _ => None,
+        }
+    }
+
+    pub fn concat_with_head(&self, docs: impl IntoIterator<Item = Doc>, head: Option<Doc>) -> Doc {
         let (slice, breaks) = self.list(docs);
-        self.add(Part::Concat(slice), breaks)
+        self.add(Part::Concat(slice, head.unwrap_or(EMPTY)), breaks)
+    }
+
+    pub fn prepend(&self, prefix: Doc, value: Doc) -> Doc {
+        let head = self.head(value).map(|head| self.concat([prefix, head]));
+        self.concat_with_head([prefix, value], head)
     }
 
     pub fn join(&self, separator: Doc, docs: impl IntoIterator<Item = Doc>) -> Doc {

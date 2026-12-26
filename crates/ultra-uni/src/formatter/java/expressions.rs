@@ -29,6 +29,7 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "binary_expression" => binary(f, node),
         "ternary_expression" => conditional(f, node),
         "parenthesized_expression" => parenthesized(f, node),
+        "cast_expression" => cast(f, node),
         "unary_expression" => unary(f, node),
         "array_initializer" | "element_value_array_initializer" => array(f, node),
         "string_literal" => texts::string(f, node),
@@ -36,14 +37,19 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
     })
 }
 
+fn cast<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let Some(value) = child(node, "value") else {
+        return pieces(f, node);
+    };
+    let cast = parts(node).take_while(|part| part.index() != value.index());
+    let prefix = f.concat([join_pieces(f, cast), f.space()]);
+    f.prepend(prefix, f.node(value))
+}
+
 pub fn unary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let (Some(operator), Some(operand)) = (node.field("operator"), child(node, "operand")) else {
         return pieces(f, node);
     };
-    f.concat([unary_prefix(f, operator, operand), f.node(operand)])
-}
-
-fn unary_prefix<'a>(f: &Formatter<'a>, operator: Node<'a>, operand: Node<'a>) -> Doc {
     // `- -a` is not `--a`.
     let is_doubled = operand.text().starts_with(operator.text());
     let space = if is_doubled && operator.kind() != "!" && operator.kind() != "~" {
@@ -51,7 +57,7 @@ fn unary_prefix<'a>(f: &Formatter<'a>, operator: Node<'a>, operand: Node<'a>) ->
     } else {
         f.empty()
     };
-    f.concat([f.text(operator.text()), space])
+    f.prepend(f.concat([f.text(operator.text()), space]), f.node(operand))
 }
 
 pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -209,11 +215,16 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
     if starts_with_comment_line(f, value) {
         return ValueLayout::Separate;
     }
-    let (prefix, core) = value_parts(f, value);
-    if let Some(layout) = calls::assigned_head(f, prefix, core) {
-        return layout;
+    let mut core = value;
+    while matches!(core.kind(), "cast_expression" | "unary_expression")
+        && let Some(inner) = child(core, "value").or_else(|| child(core, "operand"))
+    {
+        core = inner;
     }
     match core.kind() {
+        "lambda_expression" => f
+            .head(f.node(value))
+            .map_or(ValueLayout::Fluid, ValueLayout::Head),
         "assignment_expression" => ValueLayout::Fluid,
         _ if calls::ends_with_braces(core) || texts::starts_with_text_block(core) => {
             ValueLayout::Fluid
@@ -229,31 +240,10 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
             }
         }
         "method_invocation" | "field_access" | "object_creation_expression" => {
-            ValueLayout::PreferBelow(None)
+            ValueLayout::PreferBelow(f.head(f.node(value)))
         }
         "parenthesized_expression" | "array_creation_expression" => ValueLayout::Fluid,
         _ => ValueLayout::Below,
-    }
-}
-
-fn value_parts<'a>(f: &Formatter<'a>, mut value: Node<'a>) -> (Doc, Node<'a>) {
-    let mut prefix = f.empty();
-    loop {
-        match value.kind() {
-            "cast_expression" if let Some(inner) = child(value, "value") => {
-                let cast = parts(value).take_while(|part| part.index() != inner.index());
-                prefix = f.concat([prefix, join_pieces(f, cast), f.space()]);
-                value = inner;
-            }
-            "unary_expression"
-                if let (Some(operator), Some(inner)) =
-                    (value.field("operator"), child(value, "operand")) =>
-            {
-                prefix = f.concat([prefix, unary_prefix(f, operator, inner)]);
-                value = inner;
-            }
-            _ => return (prefix, value),
-        }
     }
 }
 
