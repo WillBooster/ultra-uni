@@ -50,7 +50,6 @@ fn is_optional_object(operands: &[Node]) -> bool {
         && others.next().is_none()
 }
 
-// code-gauge-allow functionNcss -- the layouts of one kind of node, from the simplest
 pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let operands = operands(f, node);
     if let [only] = operands[..] {
@@ -78,10 +77,17 @@ pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         } else {
             doc
         };
-        let operand = f.align(2, doc);
-        parts.extend([comments, bar, operand]);
+        if f.has_comment_line_before(operand) {
+            parts.extend([comments, bar, f.align(2, doc)]);
+        } else {
+            parts.extend([bar, f.align(2, f.concat([comments, doc]))]);
+        }
     }
     let content = f.concat(parts);
+    place_union(f, node, content)
+}
+
+fn place_union<'a>(f: &Formatter<'a>, node: Node<'a>, content: Doc) -> Doc {
     let mut parent = node.parent();
     while let Some(dropped) = parent.filter(|parent| super::is_dropped(*parent)) {
         parent = dropped.parent();
@@ -95,7 +101,7 @@ pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             | "parenthesized_type"
             | "tuple_type"
             | "type_arguments"
-    ) || f.has_comment_line_before(node);
+    ) || f.has_leading_comments(node);
     if is_placed {
         // A type alias breaks all lines of a union together with the one after `=`.
         return if parent_kind == "type_alias_declaration" {
@@ -109,7 +115,10 @@ pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 pub fn annotation<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     match node.code_children().next() {
-        Some(value) if super::starts_with_comment_line(f, value) => {
+        Some(value)
+            if super::starts_with_comment_line(f, value)
+                || value.kind() == "union_type" && f.has_leading_comments(value) =>
+        {
             let below = f.indent(f.concat([f.hard_line(), f.node(value)]));
             f.concat([f.text(":"), below])
         }

@@ -305,6 +305,10 @@ test.each([
     kept: /return \(\n[^;]+\+\s+\(\/\*\* @type \{Partial<CanvasOptions>\} \*\/ \(this\._renderer\.options\)\.tolerance \|\| 0\)/,
   },
   {
+    file: 'excalidraw-TTDDialog-types.ts',
+    kept: /warningType\?:\n +\/\* daily rate limit \*\/\s*(?:\| )?"messageLimitExceeded"\s*\| \/\* general 429 \*\/ "rateLimitExceeded";/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },
@@ -318,6 +322,13 @@ test.each([
   expect(await format(language, source)).toMatch(kept);
   // A rejected layout leaves the file as it is, which other patterns must not accept.
   expect(kept.test(source)).toBe(isInSource);
+});
+
+test('keeps the same layout for documented alternatives in Webpack options', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/webpack-WebpackOptions.ts'), 'utf8');
+  const output = String(await format('typescript', source));
+  expect(output).toContain('| /** Enable/disable the built-in async WebAssembly support. */ boolean;');
+  expect(await format('typescript', output)).toBe(output);
 });
 
 test('gives each parameter of a long generic function argument its own line', async () => {

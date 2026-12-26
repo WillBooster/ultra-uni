@@ -712,5 +712,17 @@
     "repository": "https://github.com/Leaflet/Leaflet",
     "commit": "462326d476a68b498a706c3567e362d3d96766d0",
     "path": "src/layer/vector/Path.js"
+  },
+  {
+    "file": "excalidraw-TTDDialog-types.ts",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+    "path": "packages/excalidraw/components/TTDDialog/types.ts"
+  },
+  {
+    "file": "webpack-WebpackOptions.ts",
+    "repository": "https://github.com/webpack/webpack",
+    "commit": "de6b7842804e7cbf072776f98cdafb31fc4a376f",
+    "path": "declarations/WebpackOptions.ts"
   }
 ]
