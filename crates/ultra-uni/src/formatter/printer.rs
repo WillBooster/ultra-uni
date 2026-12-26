@@ -223,6 +223,10 @@ impl Printer<'_> {
                 inner.indentation.align = self.column.saturating_sub(base);
                 content
             }
+            &Part::HangingIndent(content) => {
+                inner.indentation.levels += usize::from(!self.is_at_start());
+                content
+            }
             &Part::DedentToRoot(content) => {
                 inner.indentation = Indentation::default();
                 content
@@ -505,6 +509,7 @@ impl Printer<'_> {
             | Part::Align(_, content)
             | Part::AlignHere(content)
             | Part::DedentToRoot(content)
+            | Part::HangingIndent(content)
             | Part::IndentIfBreak(_, content)) => contents(content),
         }
     }
