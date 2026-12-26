@@ -136,7 +136,8 @@ use crate::{
     syntax::{Node, SyntaxTree, css::parse_declarations},
 };
 
-/// The formatter of `language`, if it has one that lays code out by width.
+/// The registered [`LanguageFormatter`] for `language`, if any. Use [`format`] to dispatch
+/// to all formatters, including the separate Go, C and C++ printers.
 pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
     Some(match language {
         "css" | "less" => &css::CSS,
