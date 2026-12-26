@@ -40,12 +40,8 @@ impl Parser<'_> {
                         stop
                     })
                 }
-                b'(' => {
-                    open.push(')');
-                    next
-                }
-                b'[' => {
-                    open.push(']');
+                bracket @ (b'(' | b'[') => {
+                    open.push(if bracket == b'(' { ')' } else { ']' });
                     next
                 }
                 close @ (b')' | b']') => {

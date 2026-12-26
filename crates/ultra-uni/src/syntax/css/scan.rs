@@ -196,6 +196,7 @@ impl<'s> Scanner<'s> {
         at
     }
 
+    // code-gauge-allow functionCognitiveComplexity -- one arm per kind of token
     // code-gauge-allow functionNcss -- one arm per kind of token
     /// The end of the unquoted URL whose parenthesis is at `open`, or `None` if the parentheses
     /// hold an expression, such as a string. The flag tells whether the URL is valid.
