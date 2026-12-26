@@ -2064,6 +2064,7 @@ test.each([
   ['typescript', 'tanstack-table-reactivity.svelte.ts', 'no-unused-expressions'],
   ['typescript', 'type-fest-tsconfig-json.d.ts', 'no-unused-vars at 9:'],
   ['typescript', 'vinext-cache.ts', 'no-unused-expressions'],
+  ['typescript', 'vscode-event.ts', 'no-unused-private-class-members at 1081:'],
   ['typescript', 'vue-computed.bench.ts', 'no-unused-expressions'],
   ['typescript', 'vue-watch.ts', 'no-self-assign at 437:'],
   ['javascript', 'webpack-syntax-core.js', 'typescript/no-this-alias'],

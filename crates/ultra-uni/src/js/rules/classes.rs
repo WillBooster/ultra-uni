@@ -27,16 +27,18 @@ pub fn body(ctx: &mut Ctx, id: Id) {
         return;
     };
     for member in ctx.ast.children(id) {
-        let is_constructor = ctx.ast.kind(member) == K::Method
-            && ctx.ast.token(member, "static").is_none()
-            && ctx
-                .ast
-                .field(member, F::Name)
-                .is_some_and(|name| ctx.ast.text(name) == "constructor");
-        if is_constructor {
+        if is_constructor(ctx.ast, member) {
             constructor(ctx, class, member);
         }
     }
+}
+
+fn is_constructor(ast: &Ast, member: Id) -> bool {
+    ast.kind(member) == K::Method
+        && ast.token(member, "static").is_none()
+        && ast
+            .field(member, F::Name)
+            .is_some_and(|name| ast.text(name) == "constructor")
 }
 
 fn duplicate_members(ctx: &mut Ctx, id: Id) {
@@ -162,18 +164,10 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMembe
         let Some(name) = ast.field(member, F::Name) else {
             continue;
         };
-        if ast.kind(name) == K::PrivateId
-            || (ast.kind(name) == K::PropId && is_ts_private(ast, member))
-        {
-            let entry = members.entry(ast.text(name)).or_insert(PrivateMember {
-                name,
-                is_accessor: false,
-                used: false,
-            });
-            entry.is_accessor |= ast.token(member, "set").is_some();
-        } else if ast.text(name) == "constructor"
-            && let Some(params) = ast.field(member, F::Parameters)
-        {
+        if is_constructor(ast, member) {
+            let Some(params) = ast.field(member, F::Parameters) else {
+                continue;
+            };
             for param in ast.children(params).filter(|&p| is_ts_private(ast, p)) {
                 if let Some(name) = ast
                     .field(param, F::Pattern)
@@ -189,6 +183,15 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMembe
                     );
                 }
             }
+        } else if ast.kind(name) == K::PrivateId
+            || (ast.kind(name) == K::PropId && is_ts_private(ast, member))
+        {
+            let entry = members.entry(ast.text(name)).or_insert(PrivateMember {
+                name,
+                is_accessor: false,
+                used: false,
+            });
+            entry.is_accessor |= ast.token(member, "set").is_some();
         }
     }
     members

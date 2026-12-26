@@ -234,6 +234,12 @@
     "path": "packages/platform-server/src/server_events.ts"
   },
   {
+    "file": "vscode-event.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "src/vs/base/common/event.ts"
+  },
+  {
     "file": "svelte-process-messages.js",
     "repository": "https://github.com/sveltejs/svelte",
     "commit": "2185d00b751f361ddbd42311bad75888785100e1",
