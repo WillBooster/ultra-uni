@@ -1,6 +1,6 @@
 //! Parses selectors, including the calls and the definitions of LESS mixins.
 
-use super::scan::is_space;
+use super::scan::{is_name, is_space};
 use super::values::{Context, Mode};
 use super::{Dialect, MAX_NESTING, Parser, trim_end};
 
@@ -127,6 +127,7 @@ impl Parser<'_> {
         match self.scan.byte(at)? {
             // LESS writes a selector in a string as `~"..."`.
             b'~' if matches!(self.scan.byte(at + 1), Some(b'"' | b'\'')) => None,
+            b'>' if self.scan.starts_with(at, ">>>>") => None,
             b'>' if self.scan.starts_with(at, ">>>") => Some(3),
             b'>' | b'+' | b'~' => Some(1),
             _ => None,
@@ -140,7 +141,7 @@ impl Parser<'_> {
     fn compound(&mut self) -> Option<&'static str> {
         let start = self.at;
         let mut at = start;
-        let mut is_wrong = false;
+        let mut is_wrong = self.is_conflict_marker(start);
         let mut escape_end = start;
         while let Some(byte) = self.scan.byte(at) {
             is_wrong |= matches!(byte, b'=' | b'<' | b'^' | b'`');
@@ -167,7 +168,7 @@ impl Parser<'_> {
         let is_open = text.ends_with([':', '.', '#']) && escape_end != at && !goes_on;
         if is_wrong || is_open {
             // A backquote starts JavaScript in LESS.
-            if text.contains('`') {
+            if text.contains('`') || !text.bytes().any(is_name) || self.is_conflict_marker(start) {
                 self.fail(start..at, "Unexpected syntax");
             } else {
                 self.tolerate(start..at, "Unexpected syntax");
@@ -180,6 +181,13 @@ impl Parser<'_> {
         self.leaf(if is_number { "number" } else { "word" }, start..at);
         let (_, name) = text.rsplit_once(':')?;
         Some(pseudo_kind(name))
+    }
+
+    /// Whether a merge conflict left a marker here, which would lose its line in a selector.
+    fn is_conflict_marker(&self, at: usize) -> bool {
+        ["<<<<", "====", ">>>>", "||||"]
+            .iter()
+            .any(|marker| self.scan.starts_with(at, marker))
     }
 
     fn attribute(&mut self, end: usize) {

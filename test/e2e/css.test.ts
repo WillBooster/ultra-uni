@@ -154,6 +154,8 @@ test.each([
   { language: 'css', source: '.a { color red }', message: 'Missing :', line: 1, column: 11 },
   { language: 'css', source: '.a { content: "x; }\n.b { c: d }', message: 'Missing "', line: 1, column: 20 },
   { language: 'css', source: '.a { @apply p-(2; }', message: 'Missing )', line: 1, column: 19 },
+  { language: 'css', source: '<<<<<<< HEAD\n.a { b: c }', message: 'Unexpected syntax', line: 1, column: 1 },
+  { language: 'css', source: '>>>>>>> main\n.a { b: c }', message: 'Unexpected syntax', line: 1, column: 1 },
   { language: 'css', source: '.a { b: c } }', message: 'Unexpected }', line: 1, column: 13 },
   { language: 'scss', source: '@include a(1, 2', message: 'Missing )', line: 1, column: 16 },
   { language: 'less', source: '@a: 1\n@b: 2;', message: 'Missing ;', line: 1, column: 6 },
