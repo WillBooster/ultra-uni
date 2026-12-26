@@ -266,6 +266,8 @@ test.each([
   { file: 'tauri-dialog.ts', code: 'TS2339', line: 483 },
   { file: 'tauri-dialog.ts', code: 'TS2339', line: 513 },
   { file: 'tauri-dialog.ts', code: 'TS2339', line: 550 },
+  { file: 'xstate-devTools.ts', code: 'TS2304', line: 22 },
+  { file: 'xstate-devTools.ts', code: 'TS2304', line: 23 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

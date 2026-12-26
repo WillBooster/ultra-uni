@@ -252,7 +252,7 @@ impl<'a> Project<'a> {
         }
         match self.text(site) {
             "undefined" => Atom("undefined"),
-            "window" if self.options.browser => Window,
+            "window" | "self" if self.options.browser => Window,
             "NaN" | "Infinity" => Atom("number"),
             name if super::diagnostics::is_builtin(name, self.options.browser) => self
                 .globals

@@ -764,6 +764,7 @@ pub(super) fn is_builtin(name: &str, browser: bool) -> bool {
                 | "WebGLRenderingContext"
                 | "structuredClone"
                 | "window"
+                | "self"
                 | "document"
                 | "navigator"
                 | "console"
