@@ -142,9 +142,9 @@ These are the main choices and their reasons, not every rule. Code can get a dif
 - A decorator is above what it decorates, except in a parameter list, so that members start in the same column and an argument or a second decorator does not move them. Authors differ by framework: Angular code often has short ones beside fields, TypeORM and NestJS code has them above.
 - A long chain of members and calls has one line per step, such as `.map(...)`. If it has more than two calls and one takes a function or an operation, it has them even if it fits on one line, because the steps are then hard to tell apart. A chain with few steps can break inside its arguments instead.
 - A template keeps its text. An expression in it stays on one line unless it is longer than a line or has statements or comments that need lines of their own. Code of other languages in templates stays as written.
-- JSX text fills the lines and breaks only between words, because `{" "}` is a child of its own and is neither added nor removed. In an element on several lines, `{" "}` ends a line unless a space or another `{" "}` follows it.
+- JSX text fills the lines and breaks only between words, because `{" "}` is a child of its own and is neither added nor removed. No line break is added or removed beside a full-width or no-break space at the edge of a word, because some compilers drop such a space there. In an element on several lines, `{" "}` ends a line unless a space or another `{" "}` follows it.
 - Imports, members, and class names keep their order, and bodies without braces stay without them, because these are not matters of layout.
-- A one-line statement after `@ts-ignore` or `@ts-expect-error`, which cover one line, stays on one line.
+- A one-line statement or child of a JSX element after `@ts-ignore` or `@ts-expect-error`, which cover one line, stays on one line.
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the code after it as written.
 
 #### JSON, JSON with comments, and JSON5

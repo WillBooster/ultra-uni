@@ -194,7 +194,8 @@ impl LanguageFormatter for JavaScript {
 
 /// Whether `node` is one line after `@ts-expect-error`, which covers only the next line.
 fn is_suppressed_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    f.leading_comment_texts(node).any(ts_directive) && !node.text().contains('\n')
+    (f.leading_comment_texts(node).any(ts_directive) || jsx::follows_directive(node))
+        && !node.text().contains('\n')
 }
 
 fn skip_if(condition: bool) -> Normalized<'static> {

@@ -316,5 +316,23 @@
     "repository": "https://github.com/dimitrisstyl7/software-engineering-project",
     "commit": "60d4590f9cc90a5d949db0d4a57515ec1152bfc2",
     "path": "findoctor/src/main/resources/static/admin-doctor/css/style_reservation.css"
+  },
+  {
+    "file": "blog-project-FutureSelfCard.tsx",
+    "repository": "https://github.com/lichenxigk2002/blog-project",
+    "commit": "4e2cdb223b9778aae8803c4972d84be20b3bc362",
+    "path": "blogFrontend/src/pages/main/About/components/FutureSelfCard/FutureSelfCard.tsx"
+  },
+  {
+    "file": "solidified-source-LanguageSwitcher.tsx",
+    "repository": "https://github.com/saiwal/Solidified-Source",
+    "commit": "89139083779985f75ecebf0c5662db12b7c7adc9",
+    "path": "src/shared/views/LanguageSwitcher.tsx"
+  },
+  {
+    "file": "eagle-markdown-App.tsx",
+    "repository": "https://github.com/power-eagle/eagle-markdown",
+    "commit": "5fa6d5338e3afe44fc63c05e338d80b6ef525d17",
+    "path": "src/App.tsx"
   }
 ]

@@ -235,7 +235,7 @@ fn need(node: Node) -> Parentheses {
         }
         "for_statement" | "for_clause" if !is_field(child, "condition") => Redundant,
         "sequence_expression" | "template_substitution" => Redundant,
-        "for_statement" | "for_clause" | "jsx_expression" | "parenthesized_expression" => {
+        "for_statement" | "for_clause" | "parenthesized_expression" => {
             helpful(is_assignment && level != level::SEQUENCE)
         }
         // `conditional` and `arrow` print the parentheses of a ternary themselves.
@@ -255,6 +255,8 @@ fn need(node: Node) -> Parentheses {
         | "enum_assignment"
         | "computed_property_name"
         | "yield_expression"
+        // TypeScript rejects `{a, b}` in JSX.
+        | "jsx_expression"
         | "export_statement" => helpful(is_assignment),
         _ => keep(is_parenthesized),
     }

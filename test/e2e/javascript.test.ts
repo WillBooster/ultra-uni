@@ -151,6 +151,19 @@ test.each([
     kept: /from "@angular\/cdk\/testing";\n[^]+class MatDialogHarness\n {2}\/\/ @breaking-change .+\n {2}extends ContentContainerComponentHarness</,
   },
   {
+    // TypeScript drops a full-width space at the start of a line.
+    file: 'blog-project-FutureSelfCard.tsx',
+    kept: /from "[^]+<p>\u3000\u3000当你读到/,
+  },
+  {
+    file: 'solidified-source-LanguageSwitcher.tsx',
+    kept: /from "[^]+<Portal mount=\{\(void open\(\), topLayer\(\)\)\}>/,
+  },
+  {
+    file: 'eagle-markdown-App.tsx',
+    kept: /\{\/\* @ts-expect-error \*\/\}\n +\{theme === "light" \? .+"Dark Mode" : .+"Light Mode"\}\n/,
+  },
+  {
     file: 'gogs-Landing.tsx',
     kept: /from "react-i18next";\n[^]+align-baseline"> <\/span>\n/,
   },

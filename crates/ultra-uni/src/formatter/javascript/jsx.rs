@@ -8,6 +8,7 @@
 use super::{bare, child, has_comments, lists, optional, parentheses};
 use crate::{
     formatter::{Doc, Formatter},
+    layout::ts_directive,
     syntax::Node,
 };
 
@@ -105,14 +106,71 @@ fn add_edge<'a>(whitespace: &'a str, items: &mut Vec<Item<'a>>) {
 /// The text of an element as the page gets it, with a mark for each tag and expression.
 pub fn text_content(node: Node) -> String {
     let mut text = String::new();
+    let mut starts_line = false;
     for item in items(node) {
         match item {
+            Item::Word(word) if starts_line => text.push_str(word.trim_start_matches(is_trimmed)),
             Item::Word(word) => text.push_str(word),
-            Item::Gap { spaces, .. } => text.push_str(spaces),
+            Item::Gap {
+                spaces,
+                line_breaks,
+            } => {
+                if line_breaks > 0 {
+                    text.truncate(text.trim_end_matches(is_trimmed).len());
+                }
+                text.push_str(spaces);
+                starts_line = line_breaks > 0;
+                continue;
+            }
             Item::Node(_) => text.push('\0'),
         }
+        starts_line = false;
     }
     text
+}
+
+/// Whether TypeScript and esbuild drop `c` at the start and the end of a line, such as a
+/// full-width space. Babel keeps all but those in [`WHITESPACE`].
+fn is_trimmed(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
+
+/// Whether a line break between two items has to stay as it is, because it decides whether a
+/// space such as a full-width one is dropped.
+fn has_fixed_break(previous: Option<&Item>, next: Option<&Item>) -> bool {
+    matches!(previous, Some(Item::Word(word)) if word.ends_with(is_trimmed))
+        || matches!(next, Some(Item::Word(word)) if word.starts_with(is_trimmed))
+}
+
+/// Whether `node` is a child after a comment such as `{/* @ts-expect-error */}`.
+pub fn follows_directive(node: Node) -> bool {
+    if node
+        .parent()
+        .is_none_or(|parent| parent.kind() != "jsx_element")
+    {
+        return false;
+    }
+    let mut end = node.previous();
+    while let Some(last) = end {
+        if last.kind() == "jsx_text" && last.text().trim_matches(WHITESPACE).is_empty() {
+            end = last.previous();
+            continue;
+        }
+        let Some(comment) = last
+            .parent()
+            .filter(|it| it.kind() == "jsx_expression" && it.code_children().next().is_none())
+        else {
+            return false;
+        };
+        if comment
+            .children()
+            .any(|child| child.is_extra() && ts_directive(child.text()))
+        {
+            return true;
+        }
+        end = comment.previous();
+    }
+    false
 }
 
 pub fn element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -180,17 +238,19 @@ fn element_with_children<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return f.concat([open, f.node(only), close]);
     }
     let contents = contents(f, &items);
-    let edge = |item: Option<&Item<'a>>| match item {
+    let edge = |item: Option<&Item<'a>>, is_fixed: bool| match item {
         Some(Item::Gap { spaces, .. }) if !spaces.is_empty() => f.text(*spaces),
+        Some(Item::Word(_)) if is_fixed => f.empty(),
         _ => f.hard_line(),
     };
+    let (first, last) = (items.first(), items.last());
     let lines = f.concat([
         open,
         f.indent(f.concat([
-            edge(items.first()),
+            edge(first, has_fixed_break(None, first)),
             f.fill(children_in_lines(f, &items, &contents)),
         ])),
-        edge(items.last()),
+        edge(last, has_fixed_break(last, None)),
         close,
     ]);
     if has_structure(node, &items) {
@@ -230,6 +290,18 @@ fn has_structure<'a>(node: Node<'a>, items: &[Item<'a>]) -> bool {
     let has_paragraphs = items
         .iter()
         .any(|item| matches!(item, Item::Gap { spaces, line_breaks: 2.. } if !spaces.is_empty()));
+    let has_fixed_line = (0..items.len()).any(|index| {
+        matches!(
+            items[index],
+            Item::Gap {
+                line_breaks: 1..,
+                ..
+            }
+        ) && has_fixed_break(
+            index.checked_sub(1).map(|before| &items[before]),
+            items.get(index + 1),
+        )
+    });
     let mut expression_count = 0;
     for item in items {
         if let Item::Node(node) = item {
@@ -244,7 +316,7 @@ fn has_structure<'a>(node: Node<'a>, items: &[Item<'a>]) -> bool {
             .filter(|part| super::is_field(*part, "attribute"))
             .count()
     });
-    has_paragraphs || expression_count > 1 || attribute_count > 1
+    has_paragraphs || has_fixed_line || expression_count > 1 || attribute_count > 1
 }
 
 /// Contents and the separators between them, for a fill.
@@ -293,6 +365,7 @@ fn separator<'a>(
         f.hard_line()
     };
     match (previous, next) {
+        _ if has_fixed_break(Some(previous), Some(next)) => (line_breaks > 0).then_some(own_line),
         (Item::Word(_), Item::Word(_)) if line_breaks > 1 => Some(own_line),
         (Item::Word(_), Item::Word(_)) => Some(f.line()),
         _ if !spaces.is_empty() => None,
