@@ -895,6 +895,9 @@ impl<'a> Formatter<'a> {
 
     /// `node` with its leading and trailing comments.
     pub fn node(&self, node: Node<'a>) -> Doc {
+        if !crate::worker::has_room(0) {
+            return self.empty();
+        }
         if self.is_ignored(node) {
             return self.as_written(node, node);
         }

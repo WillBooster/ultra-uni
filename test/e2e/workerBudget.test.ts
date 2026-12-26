@@ -146,6 +146,8 @@ test('the Worker checks output growth from indentation', { timeout: 30_000 }, as
 test('the Worker budgets comment attachment independently of ordinary tokens', { timeout: 30_000 }, async () => {
   const comments = '// 12345,\n'.repeat(800_000);
   expect(await call('format', 'jsonc', `[\n${comments}0]`)).toEqual(overBudget);
+  const annotated = '0, // abc\n'.repeat(250_000);
+  expect(await call('format', 'jsonc', `[\n${annotated}0]`)).toEqual(overBudget);
   expect(await call('format', 'jsonc', '// keep\n0')).toEqual({ status: 200, body: { result: '// keep\n0\n' } });
 });
 

@@ -70,7 +70,8 @@ impl<'t> Comments<'t> {
             .collect();
         // Contexts, placements, neighbor and attachment maps can add
         // about 144 bytes per comment to a comment-heavy JSONC layout.
-        if !crate::worker::has_room(layout_bytes.saturating_add(nodes.len().saturating_mul(144))) {
+        let estimate = layout_bytes.saturating_add(nodes.len().saturating_mul(144));
+        if !crate::worker::has_room(estimate) {
             return None;
         }
         let contexts = contexts(language, tree, &nodes);
@@ -105,24 +106,35 @@ impl<'t> Comments<'t> {
             starts: nodes.iter().map(|node| node.start()).collect(),
             lines,
             nodes,
-            attached: attach(placements),
+            attached: attach(placements, estimate)?,
         })
     }
 }
 
-fn attach(placements: Vec<Placement>) -> HashMap<usize, Attached> {
+fn attach(placements: Vec<Placement>, estimate: usize) -> Option<HashMap<usize, Attached>> {
     let mut attached: HashMap<usize, Attached> = HashMap::new();
     for (index, placement) in placements.into_iter().enumerate() {
         let (Placement::Leading(node) | Placement::Trailing(node) | Placement::Dangling(node)) =
             placement;
-        let group = attached.entry(node.index()).or_default();
+        let index_key = node.index();
+        if attached.len() == attached.capacity() && !attached.contains_key(&index_key) {
+            // A fresh table must coexist with the old one during growth.
+            // Reserve three slots per target for doubling and bucket slack.
+            let replacement = attached
+                .len()
+                .saturating_mul(3 * std::mem::size_of::<(usize, Attached)>());
+            if !crate::worker::has_room(estimate.saturating_add(replacement)) {
+                return None;
+            }
+        }
+        let group = attached.entry(index_key).or_default();
         match placement {
             Placement::Leading(_) => group.leading.push(index),
             Placement::Trailing(_) => group.trailing.push(index),
             Placement::Dangling(_) => group.dangling.push(index),
         }
     }
-    attached
+    Some(attached)
 }
 
 /// Where `comment` goes in the source.
