@@ -4,7 +4,7 @@ use super::{child, has_comments, parts, pieces, starts_with_comment_line, texts}
 use crate::{
     formatter::{
         Doc, Formatter,
-        layouts::{self, CallArguments, Chain, Link},
+        layouts::{self, Chain, ChainLayout, Link},
     },
     syntax::Node,
 };
@@ -41,12 +41,43 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         f,
         Chain {
             head: f.node(head),
-            head_values: (head.kind() == "method_invocation")
-                .then(|| call_arguments(child(head, "arguments"))),
+            head_is_call: is_call(head),
+            layout: chain_layout(std::iter::once(head).chain(nodes.iter().copied())),
             head_ends_line: f.forces_break(f.trailing_comments(head)),
             links: links.collect(),
         },
     )
+}
+
+fn chain_layout<'a>(path: impl Iterator<Item = Node<'a>>) -> ChainLayout {
+    let mut calls = 0;
+    let mut with_arguments = 0;
+    let mut has_function = false;
+    for call in path.filter(|node| is_call(*node)) {
+        calls += 1;
+        let Some(arguments) = child(call, "arguments") else {
+            continue;
+        };
+        let mut values = arguments.code_children().peekable();
+        if values.peek().is_none() {
+            continue;
+        }
+        with_arguments += 1;
+        has_function = has_function
+            || values.any(|value| matches!(value.kind(), "lambda_expression" | "method_reference"));
+        if has_function && with_arguments > 2 {
+            return ChainLayout::Pipeline;
+        }
+    }
+    if calls == 1 {
+        ChainLayout::Single
+    } else {
+        ChainLayout::Wrap
+    }
+}
+
+fn is_call(node: Node) -> bool {
+    node.kind() == "method_invocation"
 }
 
 /// What `node` is a member, an element, or a call of.
@@ -60,44 +91,31 @@ pub fn object(node: Node) -> Option<Node> {
 
 fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
     let object = object(node).map(Node::index);
-    let mut arguments = None;
     let sticks = node.kind() == "array_access";
     let mut comments = None;
-    let mut name = Vec::new();
+    let mut docs = Vec::new();
     for part in parts(node).filter(|part| Some(part.index()) != object) {
-        if part.kind() == "argument_list" {
-            arguments = Some(part);
-        } else if !part.is_named() {
-            name.push(f.text(part.text()));
-        } else if !sticks && f.has_comment_line_before(part) && comments.is_none() {
+        if !part.is_named() {
+            docs.push(f.text(part.text()));
+        } else if !sticks
+            && part.kind() != "argument_list"
+            && f.has_comment_line_before(part)
+            && comments.is_none()
+        {
             comments = Some(f.leading_comments(part));
-            name.push(f.node_without_leading_comments(part));
+            docs.push(f.node_without_leading_comments(part));
         } else {
-            name.push(f.node(part));
+            docs.push(f.node(part));
         }
     }
-    if arguments.is_none() {
-        name.push(trailing);
-    }
+    docs.push(trailing);
     Link {
-        name: f.concat(name),
-        arguments: arguments.map(|arguments| f.concat([f.node(arguments), trailing])),
-        values: call_arguments(arguments),
+        doc: f.concat(docs),
+        is_call: is_call(node),
         sticks,
         comments,
         ends_line: f.forces_break(trailing),
     }
-}
-
-fn call_arguments(arguments: Option<Node>) -> CallArguments {
-    let mut kind = CallArguments::Empty;
-    for value in arguments.into_iter().flat_map(Node::code_children) {
-        if matches!(value.kind(), "lambda_expression" | "method_reference") {
-            return CallArguments::WithFunction;
-        }
-        kind = CallArguments::Values;
-    }
-    kind
 }
 
 pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -200,17 +218,12 @@ pub fn lambda<'a>(f: &Formatter<'a>, node: Node<'a>, is_hugged: bool) -> Doc {
         || ends_with_braces(body)
         || body.kind() == "lambda_expression"
         // Breaking before a call that has lines in its parentheses would only move it to the right.
-        || is_single_call(body) && f.forces_break(content);
+        || f.forces_break(content)
+            && chain_layout(std::iter::successors(Some(body), |link| object(*link))) == ChainLayout::Single;
     if is_inline && !starts_with_comment_line(f, body) {
         return f.concat([head, f.space(), content]);
     }
     let edge = if is_hugged { f.soft_line() } else { f.empty() };
     let below = f.indent(f.concat([f.line(), content]));
     f.concat([head, f.group(f.concat([below, edge]))])
-}
-
-fn is_single_call(node: Node) -> bool {
-    let calls = std::iter::successors(Some(node), |link| object(*link))
-        .filter(|link| child(*link, "arguments").is_some());
-    calls.count() == 1
 }

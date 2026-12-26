@@ -101,18 +101,16 @@ pub fn arguments(f: &Formatter, docs: Vec<Doc>, hugged: Option<(usize, Doc)>) ->
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum CallArguments {
-    Empty,
-    Values,
-    WithFunction,
+pub enum ChainLayout {
+    Single,
+    Wrap,
+    Pipeline,
 }
 
 /// `.name`, `.name(...)`, or `[index]` after a value.
 pub struct Link {
-    /// What is before the arguments of a call, and all of any other link.
-    pub name: Doc,
-    pub arguments: Option<Doc>,
-    pub values: CallArguments,
+    pub doc: Doc,
+    pub is_call: bool,
     /// Whether it cannot start a line, as `[0]`.
     pub sticks: bool,
     /// The comments on lines before the link.
@@ -123,7 +121,8 @@ pub struct Link {
 
 pub struct Chain {
     pub head: Doc,
-    pub head_values: Option<CallArguments>,
+    pub head_is_call: bool,
+    pub layout: ChainLayout,
     pub head_ends_line: bool,
     pub links: Vec<Link>,
 }
@@ -135,7 +134,7 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
     } else {
         links
             .iter()
-            .position(|link| link.arguments.is_some() || link.comments.is_some())
+            .position(|link| link.is_call || link.comments.is_some())
             .unwrap_or(links.len())
     };
     let receiver = f.concat([chain.head, link_docs(f, &links[..members])]);
@@ -147,7 +146,7 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
             .iter()
             .any(|link| link.comments.is_some() || link.ends_line);
     let remaining = &links[members..];
-    if !has_comments && chain.calls().nth(1).is_none() {
+    if !has_comments && chain.layout == ChainLayout::Single {
         return continue_line(f, receiver, f.soft_line(), link_docs(f, remaining));
     }
     let groups = call_groups(remaining);
@@ -156,39 +155,18 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
         f.concat([f.soft_line(), comments, link_docs(f, group)])
     });
     let suffix = f.indent(f.concat(lines));
-    if has_comments || chain.is_pipeline() {
+    if has_comments || chain.layout == ChainLayout::Pipeline {
         return f.concat([receiver, f.broken_group(suffix)]);
     }
-    if chain.head_values.is_some() {
+    if chain.head_is_call {
         f.group(f.concat([receiver, suffix]))
     } else {
         f.concat([receiver, f.group(suffix)])
     }
 }
 
-impl Chain {
-    fn is_pipeline(&self) -> bool {
-        let mut calls = self
-            .calls()
-            .filter(|values| *values != CallArguments::Empty);
-        calls.clone().nth(2).is_some() && calls.any(|values| values == CallArguments::WithFunction)
-    }
-
-    fn calls(&self) -> impl Iterator<Item = CallArguments> + Clone {
-        let qualified = self
-            .links
-            .iter()
-            .filter_map(|link| link.arguments.map(|_| link.values));
-        self.head_values.into_iter().chain(qualified)
-    }
-}
-
 fn link_docs(f: &Formatter, links: &[Link]) -> Doc {
-    let docs = links
-        .iter()
-        .flat_map(|link| [Some(link.name), link.arguments])
-        .flatten();
-    f.concat(docs)
+    f.concat(links.iter().map(|link| link.doc))
 }
 
 /// The links of each call, with the members before it.
@@ -213,9 +191,7 @@ fn end_of_group(links: &[Link], position: usize) -> usize {
 
 /// The position after the first call from `position` on.
 fn end_of_call(links: &[Link], position: usize) -> usize {
-    let called = links[position..]
-        .iter()
-        .position(|link| link.arguments.is_some());
+    let called = links[position..].iter().position(|link| link.is_call);
     called.map_or(links.len(), |call| end_of_group(links, position + call + 1))
 }
 
