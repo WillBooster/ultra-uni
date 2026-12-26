@@ -543,8 +543,12 @@ impl<'a> Formatter<'a> {
     /// The source text of `range` as written, including its comments, as for a region that a
     /// comment excludes from formatting.
     pub fn verbatim(&self, range: Range<usize>) -> Doc {
+        self.source_range(range, false)
+    }
+
+    fn source_range(&self, range: Range<usize>, keep_indent: bool) -> Doc {
         let breaks = self.tree.source[range.clone()].contains('\n');
-        self.docs.source(range, breaks)
+        self.docs.source_range(range, breaks, keep_indent)
     }
 
     /// Whether a comment asks to keep `node` as written.
@@ -585,9 +589,13 @@ impl<'a> Formatter<'a> {
         // The text has the other ones.
         let before = leading.partition_point(|&index| self.comments.starts[index] < first.start());
         let after = trailing.filter(|(comment, _)| comment.start() >= last.end());
+        let keep_indent = self
+            .regions
+            .iter()
+            .any(|region| region.contains_start(first));
         self.concat([
             self.comments_before(&leading[..before]),
-            self.verbatim(first.start()..last.end()),
+            self.source_range(first.start()..last.end(), keep_indent),
             self.comments_after(&after.collect::<Vec<_>>()),
         ])
     }

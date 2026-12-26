@@ -276,6 +276,11 @@ test('indents a text block only as far as its value allows', async () => {
 `);
 });
 
+test('preserves the first indentation inside a formatter-off region', async () => {
+  const result = await formatFixture('spring-framework-TestContextManagerListenerExecutionOrderTests.java');
+  expect(result).toContain('// @formatter:off\n\t\tassertThat(this.testContextManager.getTestExecutionListeners())');
+});
+
 test('keeps every comment and the code that a comment excludes', async () => {
   const source = `/* a */ class A // b
 { // c
@@ -360,7 +365,7 @@ class  C { }
     // c
     int x = 1, /* d */ y; // e
     // @formatter:off
-    int[]  m = { 1,0,
+int[]  m = { 1,0,
              0,1 };
     // @formatter:on
     // ultra-uni-ignore
@@ -440,7 +445,7 @@ class  C { }
 
     enum F {
         // @formatter:off
-        G,  H;
+G,  H;
 
         // @formatter:on
         int i;
@@ -465,7 +470,7 @@ class  C { }
                 j--
         ) {} // y
         // @formatter:off
-        a .b() // z
+a .b() // z
 ;
         // @formatter:on
     }

@@ -39,7 +39,11 @@ pub(super) enum Part<'a> {
     /// Text printed exactly, whose line breaks take no indentation.
     Literal(Cow<'a, str>),
     /// Source text, including the comments in it.
-    Source(u32, u32),
+    Source {
+        start: u32,
+        end: u32,
+        keep_indent: bool,
+    },
     /// The comment with this index and its printed form.
     Comment(u32, Doc),
     /// A line break, or in a flat group a space.
@@ -160,7 +164,7 @@ impl<'a> Docs<'a> {
             let used = match &parts[doc.0 as usize] {
                 Part::Text(text) | Part::Literal(text) if text.contains('\n') => return false,
                 Part::Text(text) | Part::Literal(text) => text_width(text),
-                Part::Source(start, end) => (end - start) as usize,
+                Part::Source { start, end, .. } => (end - start) as usize,
                 Part::Line => 1,
                 &(Part::Concat(slice) | Part::Fill(slice)) => {
                     // A part takes no width only if it is a mark, so this ends soon.
@@ -240,7 +244,18 @@ impl<'a> Docs<'a> {
 
     /// The source text of `range` as written. The comments in it count as printed.
     pub(super) fn source(&self, range: Range<usize>, breaks: bool) -> Doc {
-        self.add(Part::Source(range.start as u32, range.end as u32), breaks)
+        self.source_range(range, breaks, false)
+    }
+
+    pub(super) fn source_range(&self, range: Range<usize>, breaks: bool, keep_indent: bool) -> Doc {
+        self.add(
+            Part::Source {
+                start: range.start as u32,
+                end: range.end as u32,
+                keep_indent,
+            },
+            breaks,
+        )
     }
 
     pub(super) fn comment_mark(&self, index: usize, content: Doc) -> Doc {

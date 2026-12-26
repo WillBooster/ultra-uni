@@ -141,7 +141,11 @@ impl Printer<'_> {
         let content = match &parts[doc.0 as usize] {
             Part::Text(text) => return self.text(text),
             Part::Literal(text) => return self.literal(text),
-            &Part::Source(start, end) => return self.source(start as usize, end as usize),
+            &Part::Source {
+                start,
+                end,
+                keep_indent,
+            } => return self.source(start as usize, end as usize, keep_indent),
             Part::Line => return self.line(command, " "),
             Part::SoftLine => return self.line(command, ""),
             Part::HardLine => {
@@ -277,11 +281,20 @@ impl Printer<'_> {
         self.column += text_width(text);
     }
 
-    fn source(&mut self, start: usize, end: usize) {
+    fn source(&mut self, mut start: usize, end: usize, keep_indent: bool) {
         let first = self.comment_starts.partition_point(|&at| at < start);
         let last = self.comment_starts.partition_point(|&at| at < end);
         self.printed.comments.extend(first..last);
         let source = self.source;
+        if keep_indent {
+            let before = source[..start].trim_end_matches([' ', '\t']);
+            let printed = self.printed.text.trim_end_matches([' ', '\t']);
+            if before.ends_with('\n') && printed.ends_with('\n') {
+                self.trim();
+                self.column = 0;
+                start = before.len();
+            }
+        }
         self.literal(&source[start..end]);
     }
 
@@ -545,7 +558,7 @@ impl Printer<'_> {
         match &self.parts[doc.0 as usize] {
             Part::Text(text) => Measured::Width(text_width(text)),
             Part::Literal(text) => measure_literal(text, must_be_flat),
-            &Part::Source(start, end) => {
+            &Part::Source { start, end, .. } => {
                 measure_literal(&self.source[start as usize..end as usize], must_be_flat)
             }
             Part::HardLine if must_be_flat => Measured::Breaks,
