@@ -345,8 +345,15 @@ fn format_fragment_once(
         let mut printed = print_node(rules, tree, root, fragment.indentation)?;
         let length = printed.text.trim_end_matches('\n').len();
         printed.text.truncate(length);
-        check(rules, language, tree, &wrap(&printed.text))?;
-        Ok(Output::new(rules, tree, root, printed))
+        let wrapped = wrap(&printed.text);
+        check(rules, language, tree, &wrapped)?;
+        Ok(Output::new(
+            rules,
+            tree,
+            root,
+            printed,
+            wrapped == tree.source,
+        ))
     })
 }
 
@@ -370,13 +377,20 @@ struct Output {
 }
 
 impl Output {
-    fn new(rules: &dyn LanguageFormatter, tree: &SyntaxTree, root: Node, printed: Printed) -> Self {
+    fn new(
+        rules: &dyn LanguageFormatter,
+        tree: &SyntaxTree,
+        root: Node,
+        printed: Printed,
+        is_unchanged: bool,
+    ) -> Self {
         Self {
             text: printed.text,
             has_multiline_literal: printed.has_multiline_literal,
-            is_draft: tree
-                .nodes()
-                .any(|node| node.index() > root.index() && rules.is_left_out(node)),
+            is_draft: !is_unchanged
+                && tree
+                    .nodes()
+                    .any(|node| node.index() > root.index() && rules.is_left_out(node)),
         }
     }
 }
@@ -395,7 +409,8 @@ fn format_tree(
         printed.text.push('\n');
     }
     check(rules, language, tree, &printed.text)?;
-    Ok(Output::new(rules, tree, tree.root(), printed))
+    let is_unchanged = printed.text == tree.source;
+    Ok(Output::new(rules, tree, tree.root(), printed, is_unchanged))
 }
 
 /// Rejects `printed` unless it is the same code with the same comments as `tree`.
