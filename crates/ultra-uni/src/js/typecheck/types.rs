@@ -146,7 +146,8 @@ impl<'a> Project<'a> {
             (Class(a), Class(b)) | (Shape(a), Shape(b)) if a == b => true,
             (Generator(a), Generator(b)) => compare(&a[0], &b[0]) && compare(&a[1], &b[1]),
             (_, Shape(b) | Applied(b, _)) => self.matches_shape(actual, expected, *b, &mut compare),
-            (Function(_), Function(_)) | (Window, Window) => true,
+            (_, Function(_)) => self.callable(actual).is_some(),
+            (Window, Window) => true,
             (_, Atom("object")) => !matches!(
                 actual,
                 Atom(
