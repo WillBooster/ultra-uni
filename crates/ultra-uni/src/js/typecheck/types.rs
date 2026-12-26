@@ -55,22 +55,41 @@ impl<'a> Type<'a> {
     }
 
     pub(super) fn without_null(self) -> Self {
+        self.retain(|item| !item.absent())
+    }
+
+    pub(super) fn when(self, truth: bool) -> Self {
+        self.retain(|item| item.truth().is_none_or(|value| value == truth))
+    }
+
+    fn retain(self, keep: impl Fn(&Self) -> bool) -> Self {
         match self {
-            Self::Union(items) => Type::union(items.iter().filter(|item| !item.absent()).cloned()),
-            other => other,
+            Self::Union(items) => Self::union(items.iter().filter(|item| keep(item)).cloned()),
+            value if keep(&value) => value,
+            _ => Self::Atom("never"),
         }
     }
 
-    pub(super) fn truthy(self) -> Self {
-        let falsy = |item: &Self| match item {
-            Self::Literal("boolean", "false") | Self::Literal("string", "") => true,
-            Self::Literal("number", text) => text.parse::<f64>() == Ok(0.0),
-            _ => item.absent(),
-        };
+    fn truth(&self) -> Option<bool> {
+        use Type::*;
         match self {
-            Self::Union(items) => Self::union(items.iter().filter(|item| !falsy(item)).cloned()),
-            value if falsy(&value) => Self::Atom("never"),
-            value => value,
+            Literal("boolean", text) => Some(*text == "true"),
+            Literal("string", text) => Some(!text.is_empty()),
+            Literal("number", text) => text.parse::<f64>().ok().map(|n| n != 0.0),
+            Shape(_)
+            | Class(_)
+            | Applied(_, _)
+            | Function(_)
+            | Module(_)
+            | Array(_)
+            | Tuple(_)
+            | Promise(_)
+            | Generator(_)
+            | Iteration(_)
+            | Window
+            | Atom("object" | "symbol") => Some(true),
+            item if item.absent() => Some(false),
+            _ => None,
         }
     }
 
