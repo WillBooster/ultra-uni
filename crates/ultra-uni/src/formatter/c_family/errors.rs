@@ -34,9 +34,10 @@ pub fn confirms(
     let errors = errors_of(source);
     let is_near = |suspicion: &&Suspicion| {
         let place = &suspicion.place;
+        let next = errors.partition_point(|error| error.end < place.start);
         errors
-            .iter()
-            .any(|error| error.start <= place.end && place.start <= error.end)
+            .get(next)
+            .is_some_and(|error| error.start <= place.end)
     };
     suspicions
         .iter()
@@ -208,7 +209,12 @@ fn is_head(text: &str) -> bool {
 
 /// What the brace at `open` in `scope` starts.
 fn content(view: &View, open: usize, scope: Scope) -> Content {
-    let introduction = || (scope.start..open).map(|index| view.text(index));
+    const LONGEST: usize = 1000;
+    let introduction = || {
+        (scope.start..open)
+            .take(LONGEST)
+            .map(|index| view.text(index))
+    };
     match before(view, open, 1) {
         ")" => {
             let name = before(view, view.mate(open - 1), 1);
@@ -228,7 +234,9 @@ fn content(view: &View, open: usize, scope: Scope) -> Content {
             Content::Declarations | Content::Members | Content::Statements => Content::Statements,
             _ => Content::List,
         },
-        _ if scope.has_value => Content::List,
+        _ if scope.has_value || matches!(scope.content, Content::List | Content::Enumerators) => {
+            Content::List
+        }
         _ if introduction().any(|text| text == "enum") => Content::Enumerators,
         _ if introduction().any(|text| matches!(text, "struct" | "class" | "union")) => {
             Content::Members

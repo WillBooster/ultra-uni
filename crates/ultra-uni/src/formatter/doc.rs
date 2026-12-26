@@ -55,6 +55,15 @@ pub(super) enum Part<'a> {
         broken: bool,
     },
     Conditional(Slice),
+    /// `content` if it fits here, `wrapped` if it fits only on a line of its own one level
+    /// deeper, and `otherwise` if it fits nowhere.
+    WrapIfFits {
+        content: Doc,
+        wrapped: Doc,
+        otherwise: Doc,
+    },
+    /// Contents whose groups stay flat.
+    Flat(Doc),
     Indent(Doc),
     Align(u32, Doc),
     AlignHere(Doc),
@@ -64,11 +73,11 @@ pub(super) enum Part<'a> {
         broken: Doc,
         flat: Doc,
     },
-    /// Printed flat even if it does not fit.
-    Flat(Doc),
     IndentIfBreak(GroupId, Doc),
     LineSuffix(Doc),
     LineSuffixBoundary,
+    /// The end of a comment that nothing can follow on its line.
+    LineCommentEnd,
     BreakParent,
 }
 
@@ -188,6 +197,10 @@ impl<'a> Docs<'a> {
         self.add(Part::Comment(index as u32, content), breaks)
     }
 
+    pub(super) fn line_comment_end(&self) -> Doc {
+        self.add(Part::LineCommentEnd, false)
+    }
+
     pub fn space(&self) -> Doc {
         SPACE
     }
@@ -237,11 +250,6 @@ impl<'a> Docs<'a> {
         self.add_group(content, None, false)
     }
 
-    /// Prints on one line whether or not it fits, except for what a forced break in it breaks.
-    pub fn flat(&self, content: Doc) -> Doc {
-        self.add(Part::Flat(content), self.forces_break(content))
-    }
-
     pub fn broken_group(&self, content: Doc) -> Doc {
         self.add_group(content, None, true)
     }
@@ -275,6 +283,24 @@ impl<'a> Docs<'a> {
         let (slice, _) = self.list(states);
         assert!(slice.start < slice.end, "a conditional group has a state");
         self.add(Part::Conditional(slice), false)
+    }
+
+    /// Puts `content` on a line of its own in parentheses if it fits there but not here, and
+    /// prints `otherwise` if it fits nowhere.
+    pub fn wrap_if_fits(&self, content: Doc, otherwise: Doc) -> Doc {
+        let body = self.indent(self.concat([self.hard_line(), content]));
+        let wrapped = self.concat([self.text("("), body, self.hard_line(), self.text(")")]);
+        let part = Part::WrapIfFits {
+            content,
+            wrapped,
+            otherwise,
+        };
+        self.add(part, self.forces_break(content))
+    }
+
+    /// Prints `content` without line breaks, except those that it forces.
+    pub fn flat(&self, content: Doc) -> Doc {
+        self.add(Part::Flat(content), self.forces_break(content))
     }
 
     pub fn indent(&self, content: Doc) -> Doc {

@@ -1342,15 +1342,15 @@ impl<'a> Parser<'_, 'a> {
                     width = 0;
                 }
             }
-            width = match &printed {
-                Ok(line) if !line.contains('\n') => width + length,
-                Ok(lines) => lines.lines().last().unwrap_or_default().width(),
-                // The next element starts a line.
-                Err(_) => LINE_WIDTH,
-            };
             match printed {
-                Ok(line) if !line.contains('\n') => text.push_str(&line),
+                Ok(line) if !line.contains('\n') => {
+                    width += length;
+                    text.push_str(&line);
+                }
                 printed => {
+                    // Without a last line to measure, the next element starts one.
+                    let last = printed.as_deref().map(|lines| lines.lines().last());
+                    width = last.map_or(LINE_WIDTH, |line| line.unwrap_or_default().width());
                     if !text.is_empty() {
                         parts.push(d.text(std::mem::take(&mut text)));
                     }

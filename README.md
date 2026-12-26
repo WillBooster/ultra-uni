@@ -189,11 +189,13 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
 
+Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
+
 | Language                          | Additional formatting                                                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
 | C#, Java, PHP, Rust, Zig          | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin, Python                    | Inline spacing for operators, parameters, and argument lists                                                        |
+| Kotlin                            | Inline spacing for operators, parameters, and argument lists                                                        |
 
 JavaScript, TypeScript, and TSX also format named imports and exports, object destructuring, and ternary expressions.
 
@@ -241,6 +243,8 @@ The layout aims for lines of at most 100 columns with an indentation of two spac
 
 Conditional directives do not stop the layout, even if an arm holds half of a statement or an opening brace. Directives start in the first column. If the file indents nested ones after the `#`, they are indented by their depth. A macro body is laid out if it has statements or braces, or if it is in parentheses and the macro has parameters. Any other body, such as `(4 * 1024)`, keeps its spaces, because `#` can turn them into text. The arguments of a macro are laid out like code, so the text that `#` makes of an expression can change its spaces. The backslashes of a macro share a column. A statement stays indented below a macro call without a semicolon if every such call in the file has it so, because nothing else tells that the macro controls it.
 
+Code on one line stays on one line, however long it is, if a comment there or before it is for a linter or a coverage tool, such as `// NOLINT`, `// NOLINTNEXTLINE`, `// NOSONAR`, or `// LCOV_EXCL_LINE`, because the tool looks for the comment on that line.
+
 These stay as written: a statement after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, unbalanced code in `#if 0`, Microsoft assembly blocks, Objective-C classes, code nested deeper than 150 levels, and a single function or type of several hundred thousand tokens, whose layout would take too much memory for a Worker.
 
 A macro can make valid code look incomplete to the grammar, so `format` throws only on a missing bracket or operand, or where a semicolon or comma seems to be missing and adding it removes an error of the grammar. A call without a semicolon of a macro that the file does not define can look like that too. Files of more than 2 MiB are checked for brackets only, because of the memory limit of a Worker.
@@ -267,7 +271,25 @@ The layout aims for lines of at most 100 columns and does not depend on the layo
 
 `lint` also reports code that parses but that browsers do not read as it looks: `//` comments in CSS, a semicolon that makes browsers ignore the next rule, a declaration outside a rule, a missing value, a selector list that ends with a comma, punctuation that has no meaning in its place, and a no-break or ideographic space (U+00A0 or U+3000) where it looks like an ordinary one, for example in a class name or in an unquoted value. `format` accepts and keeps all of it.
 
-Formatting of the other languages throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
+#### Python
+
+The layout is close to the one that Black and Ruff made common, and lines aim for at most 88 columns like theirs, because most Python code is written for that width. A comment at the end of a line does not count, and a long string, a long name, or a statement that stays as written can be longer. The result does not depend on the layout of the input, except for blank lines and the lines that comments are on.
+
+- Brackets decide where lines break: a call breaks inside its last brackets, and an expression with operators gets parentheses, with an operator at the start of each line. Operators that bind more tightly are indented further.
+- Elements of a list, tuple, dictionary, set, or `from` import that do not fit on one line have a line each and a trailing comma. Arguments and parameters first try one indented line together. A trailing comma in the input does not keep brackets apart, so two people who write the same code get the same layout. There is no comma after a last `*args` or `**kwargs`, or at the end of a call with `*args`, because Python 2 rejects it.
+- Several items of a `with` that do not fit get parentheses. They need Python 3.9, but the alternative is a backslash at the end of each line, which breaks with a space after it. A file with syntax that only Python 2 has gets none of these parentheses.
+- Collections of numbers fill each line.
+- A list, dictionary, set, or comprehension that is the only argument of a call opens on the line of the call.
+- Parentheses that change nothing go away, except around operands that contain operators, because they show how the operands group. Parentheses with a comment stay, so that the comment keeps its place.
+- A statement, a header, a dictionary entry, or a named argument on one line stays there, however long it is, if a comment such as `# noqa`, `# type: ignore`, or `# pylint: disable=…` follows it, because the checker looks for the comment on that line. So does a header with its only statement, as in `def f(self): ...  # type: ignore[override]`.
+- Strings use double quotes unless single quotes take fewer escapes. Adjacent strings become one if it fits on a line. Strings that need different quotes stay apart, and so do those with triple quotes, a `u`, or an escape that would take in the next digit. Prefixes are lowercase except for `R` and `U`, and in an order that Python 2 also accepts, such as `br`.
+- A docstring in triple quotes uses `"""` unless it contains them. Only its shared indentation, the blank lines around its text, and the whitespace at the ends of its lines change. `inspect.cleandoc` ignores all of these except for the ends of lines, which no reader sees. If it has several lines, the closing quotes are on their own line. A docstring is treated like any other string, and keeps its whitespace, if it has a tab inside a line, or if it has several lines and an escape for whitespace such as `\n` or a backslash at the end of a line, because its text would change.
+- A definition has two blank lines around it at the top level and one inside a class or a function. Definitions whose body is only `...` can stay together, because overloads and stubs read as one group. Elsewhere, one blank line stays, or two at the top level.
+- `# fmt: off`, `# fmt: on`, and `# fmt: skip`, their `yapf` equivalents, and `ultra-uni-ignore` keep statements as written.
+- A statement with a comment in an unusual place, such as between the parameters of a `lambda`, stays as written.
+- A file with tabs after spaces at the start of a line can stay as written, because the parser and Python may disagree on how deep that line is.
+
+Python 2 code such as `print "a"` also works.
 
 ## Development
 

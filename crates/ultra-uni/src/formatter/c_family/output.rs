@@ -134,6 +134,61 @@ pub fn keep_disabled(source: &str, tokens: &[Token], gaps: &mut [Gap]) {
     }
 }
 
+/// Keeps the code of a line together if a tool reads a comment that applies to that line.
+pub fn keep_covered_lines(source: &str, tokens: &[Token], gaps: &mut [Gap]) {
+    // An operator or a brace can come before the comment that ended the line before it.
+    let is_moved = |index: usize| {
+        let next = tokens.get(index + 1);
+        next.is_some_and(|next| next.start < tokens[index].start)
+    };
+    let mut follows_mark = false;
+    let mut start = 0;
+    while start < tokens.len() {
+        let end = (start + 1..tokens.len())
+            .find(|&index| tokens[index].newlines > 0 && !is_moved(index))
+            .unwrap_or(tokens.len());
+        let line = &tokens[start..end];
+        let has_code = line.iter().any(|token| token.is_code());
+        let has_mark = |marks: &[&str]| {
+            line.iter().any(|token| {
+                let content = token.text(source);
+                token.is_comment() && marks.iter().any(|mark| content.contains(mark))
+            })
+        };
+        if has_code && (follows_mark || has_mark(&LINE_MARKS) || has_mark(&NEXT_LINE_MARKS)) {
+            for index in start + 1..end {
+                let follows_comment = tokens[index - 1].kind == Kind::LineComment;
+                if !follows_comment && !is_moved(index) && matches!(gaps[index], Gap::Line { .. }) {
+                    let is_apart = tokens[index].start != tokens[index - 1].end;
+                    gaps[index] = Gap::Spaces(is_apart.into());
+                }
+            }
+        }
+        follows_mark = !has_code && has_mark(&NEXT_LINE_MARKS);
+        start = end;
+    }
+}
+
+/// What the comments of linters and coverage tools for their own line contain.
+const LINE_MARKS: [&str; 8] = [
+    "NOLINT",
+    "NOSONAR",
+    "COV_EXCL_LINE",
+    "COV_EXCL_BR_LINE",
+    "COVR_EXCL_LINE",
+    "IWYU pragma",
+    "//-V",
+    "PRQA",
+];
+
+/// What the comments that also apply to the next line contain.
+const NEXT_LINE_MARKS: [&str; 4] = [
+    "NOLINTNEXTLINE",
+    "cppcheck-suppress",
+    "coverity[",
+    "codeql[",
+];
+
 /// A line of output, whose last comment can move.
 struct Line {
     start: usize,

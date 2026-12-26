@@ -353,6 +353,26 @@ test.each([
   });
 });
 
+test('keeps code on the line of a comment for a linter', async () => {
+  const source = `void f() {
+  covered(first_argument_of_the_call, second_argument_of_the_call, third_argument_of_the_call, 123456); // NOLINT(readability)
+  // NOLINTNEXTLINE
+  covered(first_argument_of_the_call, second_argument_of_the_call, third_argument_of_the_call, 123456);
+  other(first_argument_of_the_call, second_argument_of_the_call, third_argument_of_the_call, 123456);
+}
+`;
+  const formatted = source.replace(
+    / {2}other.*/,
+    `  other(
+    first_argument_of_the_call,
+    second_argument_of_the_call,
+    third_argument_of_the_call,
+    123456
+  );`
+  );
+  expect(await call('format', 'cpp', source)).toEqual({ status: 200, body: { result: formatted } });
+});
+
 test('throws on an arm after #else', async () => {
   const source = '#if A\nint a;\n#else\nint b;\n#elif B\nint c;\n#endif\n';
   expect(await call('format', 'c', source)).toEqual({ status: 400, body: { error: 'Unexpected #elif after #else' } });

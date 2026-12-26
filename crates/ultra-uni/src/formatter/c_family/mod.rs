@@ -164,6 +164,7 @@ fn layout(
     if errors::confirms(source, &suspicions, errors_of) {
         return Err(Rejection::SyntaxError);
     }
+    output::keep_covered_lines(source, tokens, &mut gaps);
     output::keep_disabled(source, tokens, &mut gaps);
     let tokens = restore_kept_comments(tokens, &mut gaps);
     Ok(output::write(source, &tokens, &gaps, &groups, &names, cpp))
