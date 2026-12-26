@@ -92,6 +92,7 @@ mod c_family;
 mod comments;
 mod csharp;
 mod css;
+mod directives;
 mod doc;
 mod go;
 mod java;
@@ -99,6 +100,7 @@ mod javascript;
 mod json;
 mod layouts;
 mod nodes;
+mod php;
 mod printer;
 mod python;
 mod quotes;
@@ -146,6 +148,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
             tsx: true,
             in_attribute: false,
         },
+        "php" => &php::Php,
         "python" => &python::Python,
         _ => return None,
     })
@@ -287,6 +290,10 @@ pub trait LanguageFormatter: Sync {
         lines.join("\n")
     }
 
+    fn preserves_ending(&self, _root: Node) -> bool {
+        false
+    }
+
     /// Whether a CR before a LF in a literal belongs to its value. Formatters always see and
     /// print LF.
     fn keeps_crlf_in_literals(&self) -> bool {
@@ -379,6 +386,11 @@ pub(super) fn format_prepared(
         return Some(rust::format(source, tree));
     }
     let rules = resolve(language)?;
+    if language == "php"
+        && let Some(cleaned) = php::keep_line_offsets(source, tree)
+    {
+        return Some(Ok(cleaned));
+    }
     if tree.is_some_and(|tree| {
         layout_too_large(rules.wasm_node_limit(), tree.root_node().descendant_count())
     }) {
@@ -407,12 +419,11 @@ pub(super) fn format_prepared(
             has_multiline_literal,
             ..
         } = output;
-        let breaks = text.matches('\n').count();
         let crlf = text.matches("\r\n").count();
         if crlf == 0 || !has_multiline_literal || !rules.keeps_crlf_in_literals() {
             return Ok(format!("{mark}{formatted}"));
         }
-        if crlf < breaks {
+        if crlf < text.matches('\n').count() {
             return Err(Rejection::MixedLineEndings);
         }
         Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
@@ -759,7 +770,7 @@ fn print_node<'t>(
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
         return Err(Rejection::CommentsChanged);
     }
-    if !printed.text.is_empty() && !printed.text.ends_with('\n') {
+    if !printed.text.is_empty() && !printed.text.ends_with('\n') && !rules.preserves_ending(node) {
         printed.text.push('\n');
     }
     Ok(printed)

@@ -220,7 +220,7 @@ Formatting throws on syntax errors. Tree-based formatters reparse layout changes
 | Language | Additional formatting                                                                                               |
 | -------- | ------------------------------------------------------------------------------------------------------------------- |
 | Dart     | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| PHP, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Zig      | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
 | Kotlin   | Inline spacing for operators, parameters, and argument lists                                                        |
 
 For example, `format('javascript', 'function add(a,b){return a+b;}')` returns:
@@ -393,6 +393,17 @@ Rust follows the four-space indentation and 100-column target of rustfmt's 2024 
 - `#[rustfmt::skip]` keeps the following item or statement as written, apart from indentation and trailing whitespace. `#![rustfmt::skip]` at the top level skips the file.
 - A construct with no safe layout can keep its original spacing. To bound work on deeply nested input, each statement has a budget for alternative layouts, and a file whose syntax tree exceeds 500 levels keeps its layout.
 - Above 320,000 syntax nodes, the WebAssembly build uses whitespace cleanup to leave memory for the caller in a Worker. Parsing alone can still exceed a Worker's memory limit on very large files.
+
+#### PHP
+
+PHP uses four spaces and a width of 100 columns. The width is a target. A long string, template, comment or protected statement can be wider.
+
+- A class or named function opens its body on a new line, so that its methods and statements are easy to scan. When the parameters take several lines, the opening brace follows the closing parenthesis and return type. Control structures and closures keep the brace on their header line.
+- Long argument lists and arrays put one entry on each line. A trailing comma also selects that layout, so adding another entry changes only one line. A sequence of calls can break before each `->` or `?->`. Spaces around operators and array arrows stay single so renaming a key leaves other lines alone.
+- Visibility, braces around statements, quotes and trailing commas stay as written. Adding these could change behavior or require a different PHP version. The formatter leaves template output, heredoc bodies and everything from `__halt_compiler` onward intact.
+- A line directive such as `@phpstan-ignore-next-line` or `phpcs:ignore` must keep covering the same code. When wrapping would move that code, the formatter retries with the affected statement as written.
+- A relative source position such as `__LINE__ - 17` can point to a different statement after wrapping. PHP files using such offsets get whitespace cleanup only. Plain logging with `__LINE__` still follows the location of the log call.
+- In WebAssembly, above 240,000 syntax nodes PHP uses the simpler spacing and indentation pass to leave memory for the caller. File size alone tells little about the memory used by nested expressions.
 
 #### Python
 
