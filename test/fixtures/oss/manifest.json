@@ -598,5 +598,107 @@
     "repository": "https://github.com/prisma/orm",
     "commit": "2708915d16ce977bc629ab6d2f923948c70c20dc",
     "path": "packages/2-sql-family/2-authoring/contract-ts/test/enum-type.member-defaults.test.ts"
+  },
+  {
+    "file": "minitest-server_plugin.rb",
+    "repository": "https://github.com/minitest/minitest",
+    "commit": "2f3d88eeed8a55ed504e362c42e150eaa623ecd5",
+    "path": "lib/minitest/server_plugin.rb"
+  },
+  {
+    "file": "bundler-rubygems_ext.rb",
+    "repository": "https://github.com/rubygems/rubygems",
+    "commit": "28c66ecc1e6c283156eba82504ef6e7168665813",
+    "path": "bundler/lib/bundler/rubygems_ext.rb"
+  },
+  {
+    "file": "puppet-resource.rb",
+    "repository": "https://github.com/puppetlabs/puppet",
+    "commit": "e227c27540975c25aa22d533a52424a9d2fc886a",
+    "path": "lib/puppet/resource.rb"
+  },
+  {
+    "file": "rubygems-installer_uninstaller_utils.rb",
+    "repository": "https://github.com/rubygems/rubygems",
+    "commit": "48c88466b7084fea842ca1d50b364f5293fb2dca",
+    "path": "lib/rubygems/installer_uninstaller_utils.rb"
+  },
+  {
+    "file": "net-protocol.rb",
+    "repository": "https://github.com/ruby/net-protocol",
+    "commit": "c1f66145f7c7773c1b55cf22ebcd5515ccd40d42",
+    "path": "lib/net/protocol.rb"
+  },
+  {
+    "file": "pytest-approx.py",
+    "repository": "https://github.com/pytest-dev/pytest",
+    "commit": "b252dc21da10c669486b2ace7b052a6b049b7e4b",
+    "path": "src/_pytest/approx.py"
+  },
+  {
+    "file": "eri-tasks.rb",
+    "repository": "https://github.com/NatLabRockies/OpenStudio-ERI",
+    "commit": "3ef7e7ef485d64a1662f7eafe5d68067c63a5672",
+    "path": "tasks.rb"
+  },
+  {
+    "file": "chaipcr-experiments_controller.rb",
+    "repository": "https://github.com/chaibio/chaipcr",
+    "commit": "8153be9add46f1b29b89a4dde72ed3ad907321f3",
+    "path": "web/app/controllers/experiments_controller.rb"
+  },
+  {
+    "file": "redmine-search_helper.rb",
+    "repository": "https://github.com/redmine/redmine",
+    "commit": "870cb6c84aa2a3b57706e5e86befdd6a0dfc6409",
+    "path": "app/helpers/search_helper.rb"
+  },
+  {
+    "file": "chef-container_data_handler.rb",
+    "repository": "https://github.com/chef/chef",
+    "commit": "2a4916b7f01940d1199c35645c1b2172f5bd74b2",
+    "path": "lib/chef/chef_fs/data_handler/container_data_handler.rb"
+  },
+  {
+    "file": "microkube-config.ru",
+    "repository": "https://github.com/rubykube/microkube",
+    "commit": "cf6ce90b0c35adaa0643004544f26e0d576adb0c",
+    "path": "config.ru"
+  },
+  {
+    "file": "drb-ssl.rb",
+    "repository": "https://github.com/ruby/drb",
+    "commit": "2ad3d6c932555ba7240f17b3ef2295b3695279e3",
+    "path": "lib/drb/ssl.rb"
+  },
+  {
+    "file": "brew-unreferenced_let.rb",
+    "repository": "https://github.com/Homebrew/brew",
+    "commit": "7b69e9a0f4a13f3dbf03e3174e532f2415bc285a",
+    "path": "Library/Homebrew/rubocops/unreferenced_let.rb"
+  },
+  {
+    "file": "rdoc-ruby.rb",
+    "repository": "https://github.com/ruby/ruby",
+    "commit": "7b4ea5bb73df1524444f2f61ab5d32e30e94b6f2",
+    "path": "lib/rdoc/parser/ruby.rb"
+  },
+  {
+    "file": "rails-application.rb",
+    "repository": "https://github.com/rails/rails",
+    "commit": "14df83ce7560d85379a129a37acb6b07e3f78cfb",
+    "path": "railties/lib/rails/application.rb"
+  },
+  {
+    "file": "fileutils-fileutils.rb",
+    "repository": "https://github.com/ruby/fileutils",
+    "commit": "9f0b9848f5f307fafcb62b0555e3fe7bd893882c",
+    "path": "lib/fileutils.rb"
+  },
+  {
+    "file": "model-attribute_registration.rb",
+    "repository": "https://github.com/rails/rails",
+    "commit": "14df83ce7560d85379a129a37acb6b07e3f78cfb",
+    "path": "activemodel/lib/active_model/attribute_registration.rb"
   }
 ]

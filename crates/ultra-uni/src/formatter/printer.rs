@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- the printer and its width simulation must handle the same document parts
 //! The printer that fits a document into the line width.
 
 use unicode_width::UnicodeWidthStr;
@@ -54,6 +55,9 @@ struct Printer<'d> {
     trim_limit: usize,
     commands: Vec<Command>,
     suffixes: Vec<Command>,
+    /// What follows the current line.
+    after_line: Vec<Command>,
+    line_indentation: Indentation,
     line_comment_end: Option<usize>,
     /// Whether a hard line in a flat group ended the line that the group was measured on.
     remeasures: bool,
@@ -91,6 +95,8 @@ pub(super) fn print(
             item: Item::Doc(root),
         }],
         suffixes: Vec::new(),
+        after_line: Vec::new(),
+        line_indentation: Indentation::default(),
         line_comment_end: None,
         remeasures: false,
         printed: Printed {
@@ -107,10 +113,13 @@ impl Printer<'_> {
     fn run(&mut self) {
         loop {
             let Some(command) = self.commands.pop() else {
-                if self.suffixes.is_empty() {
+                if !self.suffixes.is_empty() {
+                    self.release_suffixes();
+                } else if !self.after_line.is_empty() {
+                    self.commands.extend(self.after_line.drain(..).rev());
+                } else {
                     return;
                 }
-                self.release_suffixes();
                 continue;
             };
             match command.item {
@@ -123,7 +132,11 @@ impl Printer<'_> {
                     }));
                 }
                 Item::Fill(slice) => self.fill(command, slice),
-                Item::Newline => self.newline(command.indentation),
+                Item::Newline if self.after_line.is_empty() => self.newline(command.indentation),
+                Item::Newline => {
+                    self.commands.push(command);
+                    self.commands.extend(self.after_line.drain(..).rev());
+                }
             }
         }
     }
@@ -154,16 +167,8 @@ impl Printer<'_> {
                 content,
                 wrapped,
                 otherwise,
-            } => {
-                if self.fits_flat(command, content) {
-                    inner.mode = Mode::Flat;
-                    content
-                } else if self.fits_alone(content, command.indentation) {
-                    wrapped
-                } else {
-                    otherwise
-                }
-            }
+                next_line,
+            } => self.wrap_if_fits(&mut inner, [content, wrapped, otherwise], next_line),
             &Part::Flat(content) => {
                 inner.mode = Mode::Flat;
                 self.remeasures = false;
@@ -177,6 +182,8 @@ impl Printer<'_> {
             }
             Part::LineSuffixBoundary if self.suffixes.is_empty() => return,
             Part::LineSuffixBoundary => return self.break_line(command),
+            &Part::AfterLine(content) => return self.hold_until_line_end(content),
+            Part::Margin => return self.margin(),
             Part::BreakParent => return,
             Part::LineCommentEnd => {
                 return self.line_comment_end = Some(self.printed.text.len());
@@ -210,6 +217,30 @@ impl Printer<'_> {
         };
         inner.item = Item::Doc(content);
         self.commands.push(inner);
+    }
+
+    fn wrap_if_fits(
+        &self,
+        command: &mut Command,
+        [content, wrapped, otherwise]: [Doc; 3],
+        next_line: Option<Doc>,
+    ) -> Doc {
+        if self.fits_flat(*command, content, next_line.is_some()) {
+            command.mode = Mode::Flat;
+            content
+        } else if self.fits_alone(next_line.unwrap_or(content), command.indentation) {
+            wrapped
+        } else {
+            otherwise
+        }
+    }
+
+    fn hold_until_line_end(&mut self, content: Doc) {
+        self.after_line.push(Command {
+            indentation: self.line_indentation,
+            mode: Mode::Break,
+            item: Item::Doc(content),
+        });
     }
 
     fn push_state(&mut self, command: Command, slice: Slice) {
@@ -285,7 +316,7 @@ impl Printer<'_> {
         id: Option<GroupId>,
         broken: bool,
     ) -> Mode {
-        let fits = !broken && self.fits_flat(command, content);
+        let fits = !broken && self.fits_flat(command, content, false);
         let mode = if fits { Mode::Flat } else { Mode::Break };
         self.remeasures = false;
         if let Some(id) = id {
@@ -306,7 +337,15 @@ impl Printer<'_> {
         }
     }
 
+    fn margin(&mut self) {
+        let text = &mut self.printed.text;
+        let kept = text[self.trim_limit..].trim_end_matches([' ', '\t']).len();
+        text.truncate(self.trim_limit + kept);
+        self.column = 0;
+    }
+
     fn newline(&mut self, indentation: Indentation) {
+        self.line_indentation = indentation;
         let text = &mut self.printed.text;
         let kept = text[self.trim_limit..].trim_end_matches([' ', '\t']).len();
         text.truncate(self.trim_limit + kept);
@@ -339,7 +378,7 @@ impl Printer<'_> {
             item: Item::Doc(doc),
             ..command
         };
-        if !self.breaks[states[0].0 as usize] && self.fits_flat(command, states[0]) {
+        if !self.breaks[states[0].0 as usize] && self.fits_flat(command, states[0], false) {
             return state(states[0], Mode::Flat);
         }
         let (last, others) = states
@@ -402,13 +441,13 @@ impl Printer<'_> {
     }
 
     /// Whether `content` of `command` fits here without line breaks.
-    fn fits_flat(&self, command: Command, content: Doc) -> bool {
+    fn fits_flat(&self, command: Command, content: Doc, must_be_flat: bool) -> bool {
         let flat = Command {
             mode: Mode::Flat,
             item: Item::Doc(content),
             ..command
         };
-        command.mode == Mode::Flat && !self.remeasures || self.fits(&[flat], true, false)
+        command.mode == Mode::Flat && !self.remeasures || self.fits(&[flat], true, must_be_flat)
     }
 
     /// Whether `content` fits on a line of its own, one level deeper than `indentation`.
@@ -470,9 +509,13 @@ impl Printer<'_> {
                     content,
                     wrapped,
                     otherwise,
+                    next_line,
                 } = self.parts[doc.0 as usize]
             {
-                let wraps = self.fits_alone(content, indentation.unwrap_or_default());
+                let wraps = self.fits_alone(
+                    next_line.unwrap_or(content),
+                    indentation.unwrap_or_default(),
+                );
                 stack.push((mode, Item::Doc(if wraps { wrapped } else { otherwise })));
                 continue;
             }
@@ -513,6 +556,8 @@ impl Printer<'_> {
             Part::SoftLine
             | Part::BreakParent
             | Part::LineSuffixBoundary
+            | Part::AfterLine(_)
+            | Part::Margin
             | Part::LineCommentEnd => Measured::Width(0),
             Part::LineSuffix(_) => Measured::Suffix,
             &Part::Concat(slice) | &Part::Fill(slice) => {

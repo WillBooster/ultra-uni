@@ -43,37 +43,37 @@ struct Event<'t> {
 }
 
 /// Made one by one, because a list for each tree would take more memory than the trees.
+// code-gauge-allow functionNcss -- one arm per normalization
 fn events<'t>(
     language: &dyn LanguageFormatter,
     tree: &'t SyntaxTree<'t>,
 ) -> impl Iterator<Item = Event<'t>> {
-    // Each open node that has children to compare, as where it ends and the depth that it gives
-    // them.
-    let mut open: Vec<(usize, u32)> = Vec::new();
-    let mut index = 0;
+    // The nodes to compare next as ranges of positions with their depth, the first one on top.
+    let mut open: Vec<(usize, usize, u32)> = vec![(0, tree.len(), 0)];
     std::iter::from_fn(move || {
-        while index < tree.len() {
+        while let Some((index, end, depth)) = open.pop() {
+            if index >= end {
+                continue;
+            }
             let node = tree.node(index);
-            while open.pop_if(|(end, _)| *end <= index).is_some() {}
-            let depth = open.last().map_or(0, |&(_, depth)| depth);
-            let end = node.subtree_end();
-            index = end;
+            let children = (index + 1, node.subtree_end());
+            open.push((node.subtree_end(), end, depth));
             if language.is_comment(node) {
                 continue;
             }
-            match language.normalize(node) {
-                Normalized::Skip => {}
+            let (depth_inside, kind, text) = match language.normalize(node) {
+                Normalized::Skip => continue,
                 Normalized::Unwrap => {
-                    open.push((end, depth));
-                    index = node.index() + 1;
+                    open.push((children.0, children.1, depth));
+                    continue;
                 }
-                Normalized::As(kind) => {
-                    open.push((end, depth + 1));
-                    index = node.index() + 1;
+                Normalized::Parts(kind, parts) => {
+                    let parts = parts.into_iter().rev();
+                    open.extend(parts.map(|part| (part.index(), part.subtree_end(), depth + 1)));
                     return Some(Event {
                         depth,
                         kind,
-                        text: text_outside_children(node),
+                        text: Cow::Borrowed(""),
                     });
                 }
                 Normalized::Text(text) => {
@@ -83,34 +83,34 @@ fn events<'t>(
                         text,
                     });
                 }
+                Normalized::As(kind) => (depth + 1, kind, text_outside_children(node, kind)),
                 Normalized::Keep => {
-                    open.push((end, depth + 1));
-                    index = node.index() + 1;
-                    return Some(Event {
-                        depth,
-                        kind: node.kind(),
-                        text: text_outside_children(node),
-                    });
+                    let kind = node.kind();
+                    (depth + 1, kind, text_outside_children(node, kind))
                 }
-            }
+            };
+            open.push((children.0, children.1, depth_inside));
+            return Some(Event { depth, kind, text });
         }
         None
     })
 }
 
-/// The text that a grammar leaves outside every child. Its whitespace matters only in literals.
-fn text_outside_children(node: Node) -> Cow<str> {
+/// The text that a grammar leaves outside every child of `node`, which is compared as a `kind`. Its
+/// whitespace matters only in literals.
+fn text_outside_children<'t>(node: Node<'t>, kind: &str) -> Cow<'t, str> {
     let source = node.text();
     if node.first_child().is_none() {
         return Cow::Borrowed(source);
     }
-    let literal = node.is_named() && is_literal_kind("", node.kind());
+    let literal = node.is_named() && is_literal_kind("", kind);
     let mut text = String::new();
     let mut add = |gap: &str| {
         if literal {
             text.push_str(gap);
         } else {
-            text.extend(gap.split_whitespace());
+            // A backslash at the end of a line only joins it with the next one.
+            text.extend(gap.split_whitespace().filter(|&word| word != "\\"));
         }
     };
     let mut end = node.start();

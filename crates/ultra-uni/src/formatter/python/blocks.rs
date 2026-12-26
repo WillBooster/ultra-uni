@@ -373,62 +373,6 @@ fn trailing_end<'a>(f: &Formatter<'a>, node: Node<'a>) -> usize {
 }
 
 /// The source text of `range`, which starts with `first`, moved to the current indentation.
-// code-gauge-allow functionCognitiveComplexity -- one pass over the lines and the strings in them
 pub fn as_written<'a>(f: &Formatter<'a>, first: Node<'a>, range: Range<usize>) -> Doc {
-    let source = f.source();
-    let line_start = source[..first.start()].rfind('\n').map_or(0, |at| at + 1);
-    let indentation = &source[line_start..first.start()];
-    let mut parts = Vec::new();
-    let mut start = range.start;
-    if indentation.trim().is_empty() {
-        let mut strings = multiline_strings(f, &range).peekable();
-        for (at, _) in source[range.clone()].match_indices('\n') {
-            let at = range.start + at;
-            while strings.next_if(|string| string.end <= at).is_some() {}
-            if strings.peek().is_some_and(|string| string.start < at) {
-                continue;
-            }
-            let next = &source[at + 1..range.end];
-            let line = next.split('\n').next().unwrap_or_default();
-            let removed = if line.trim().is_empty() {
-                line.len()
-            } else if next.starts_with(indentation) {
-                indentation.len()
-            } else {
-                continue;
-            };
-            if start < at {
-                parts.push(f.docs.source(start..at, true));
-            }
-            parts.push(f.hard_line());
-            start = at + 1 + removed;
-        }
-    }
-    if start < range.end {
-        parts.push(f.docs.source(start..range.end, true));
-    }
-    f.concat(parts)
-}
-
-/// The strings in `range` that hold line breaks.
-fn multiline_strings<'a>(
-    f: &Formatter<'a>,
-    range: &Range<usize>,
-) -> impl Iterator<Item = Range<usize>> {
-    let tree = f.tree;
-    let (mut low, mut high) = (0, tree.len());
-    while low < high {
-        let middle = low.midpoint(high);
-        if tree.node(middle).start() < range.start {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-    let end = range.end;
-    (low..tree.len())
-        .map(|index| tree.node(index))
-        .take_while(move |node| node.start() < end)
-        .filter(|node| node.kind() == "string" && node.text().contains('\n'))
-        .map(Node::range)
+    f.moved(first, range, |node| node.kind() == "string")
 }

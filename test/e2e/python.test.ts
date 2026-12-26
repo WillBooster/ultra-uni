@@ -246,3 +246,10 @@ test('keeps code on the line of the comment that a checker reads there', async (
   expect(await format(code)).toBe(code);
   expect(await format(`${call}  # why\n`)).not.toContain(call);
 });
+
+test('keeps a comprehension in a single-line f-string on one physical line', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'pytest-approx.py');
+  expect(await format(readFileSync(file, 'utf8'))).toContain(
+    'return f"approx({ ({k: self._approx_scalar(v) for k, v in self.expected.items()})!r})"'
+  );
+});
