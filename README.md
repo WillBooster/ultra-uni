@@ -329,7 +329,8 @@ The layout of C# is that of Java, with lines of at most 100 columns and the same
 - Braces have lines of their own, and so do `else`, `catch`, `finally`, and the `while` of a `do` loop, because the conventions of Microsoft ask for it. An empty body is `{ }` behind its header.
 - The accessors `{ get; set; }` stay on one line. In a property in which every accessor has one short statement, each accessor has one line. Otherwise all accessors have their braces on lines of their own, so that they look the same.
 - Attributes of types and members have a line each. Those of parameters stay beside them if the parameter fits.
-- A single `where` stays on the last line of the header if it fits. Multiple constraints and long lists of base types get one line per item. A constructor's `base` or `this` call starts on its own line to distinguish it from the signature. After wrapped parameters it follows the closing parenthesis, which already starts a new line.
+- A single `where` clause stays on the last line of the header if it fits. Multiple `where` clauses get a line each, with the constraints of each clause together. Long lists of base types get one line per type.
+- A constructor's `base` or `this` call starts on its own line to distinguish it from the signature. After wrapped parameters it follows the closing parenthesis, which already starts a new line.
 - An object initializer of more than 50 columns has a line for each member, because it reads like a list of assignments. Braces with short content have spaces inside, as in `{ 1, 2 }`, which is common in C#.
 - A comma follows the last element of an initializer, an enum, or a `switch` expression on several lines, so that adding one changes one line. Files with `#if` and other conditional directives keep their commas, because an arm can end the list.
 - A query has a line for each clause if it has more than three or does not fit, because each clause is a step.
