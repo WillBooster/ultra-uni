@@ -381,6 +381,14 @@ test.each([
     kept: /\n +\(type\) satisfies never;\n/,
   },
   {
+    file: 'mathjs-parse.js',
+    kept: /while \(true\) \{ \/\/ eslint-disable-line no-unmodified-loop-condition\n +\/\/ .+\n +let optional = false;/,
+  },
+  {
+    file: 'jitsi-functions.web.ts',
+    kept: /processExternalDeviceRequest\( \/\/ eslint-disable-line max-params\n {2}dispatch: IStore\["dispatch"\],[^]+if \(request\.type !== "devices"\) \{\n {4}return false;/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /\n {2}outermostContext,[^]+-next-line eqeqeq\n +if \( isIE && preferredDoc != document &&\n/,
   },

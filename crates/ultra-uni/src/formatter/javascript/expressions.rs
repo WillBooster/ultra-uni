@@ -134,7 +134,10 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         && elements
             .last()
             .is_some_and(|last| last.kind() == "rest_pattern");
-    if elements.len() > 1 && elements.iter().all(|element| is_number(*element)) {
+    if elements.len() > 1
+        && !f.has_dangling_comments(node)
+        && elements.iter().all(|element| is_number(*element))
+    {
         return numbers(f, &elements);
     }
     let grouping = if elements.iter().filter(is_container).nth(1).is_some() {

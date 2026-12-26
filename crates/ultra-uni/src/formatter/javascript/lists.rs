@@ -82,6 +82,9 @@ pub fn list<'a>(f: &Formatter<'a>, list: &List<'a, '_>) -> Doc {
         list.edge,
         f.text(list.close),
     ]);
+    if f.has_dangling_comments(list.node) {
+        return f.broken_group(content);
+    }
     match list.grouping {
         Grouping::Own => f.group(content),
         Grouping::Within(width) if f.is_within(content, width) => f.group(content),

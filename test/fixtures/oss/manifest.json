@@ -862,5 +862,17 @@
     "repository": "https://github.com/vitest-dev/vitest",
     "commit": "8871f2e50492ab68f314ed04dbe07704439cdc43",
     "path": "packages/vitest/src/integrations/mock/when.ts"
+  },
+  {
+    "file": "mathjs-parse.js",
+    "repository": "https://github.com/josdejong/mathjs",
+    "commit": "b4e83bebb5411630b2278fb9e4737f1999e693ae",
+    "path": "src/expression/parse.js"
+  },
+  {
+    "file": "jitsi-functions.web.ts",
+    "repository": "https://github.com/jitsi/jitsi-meet",
+    "commit": "73e50274373c842a530db6bb2edb1f05d760b19e",
+    "path": "react/features/device-selection/functions.web.ts"
   }
 ]

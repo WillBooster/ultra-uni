@@ -19,6 +19,7 @@ pub fn specifiers<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let specifiers: Vec<Node> = node.code_children().collect();
     // Breaking the line for one name would only make the statement longer.
     if let [only] = specifiers[..]
+        && !f.has_dangling_comments(node)
         && !has_comments(f, only)
     {
         return f.concat([f.text("{ "), f.node(only), f.text(" }")]);

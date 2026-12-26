@@ -164,7 +164,11 @@ fn hugs_parameter<'a>(f: &Formatter<'a>, parameters: &[Node<'a>]) -> bool {
     let [parameter] = parameters else {
         return false;
     };
-    if has_comments(f, *parameter) {
+    if has_comments(f, *parameter)
+        || parameter
+            .parent()
+            .is_some_and(|list| f.has_dangling_comments(list))
+    {
         return false;
     }
     let pattern = child(*parameter, "pattern").unwrap_or(*parameter);

@@ -662,11 +662,14 @@ pub fn is_poorly_breakable<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
                 };
                 let mut values = arguments.code_children();
                 let is_short = match (values.next(), values.next()) {
-                    (None, _) => !f.has_dangling_comments(arguments),
+                    (None, _) => true,
                     (Some(only), None) => is_short(f, only) && !has_comments(f, only),
                     _ => false,
                 };
-                if !is_short || child(current, "type_arguments").is_some() {
+                if !is_short
+                    || f.has_dangling_comments(arguments)
+                    || child(current, "type_arguments").is_some()
+                {
                     return false;
                 }
                 child(current, "function")

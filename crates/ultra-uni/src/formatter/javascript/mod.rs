@@ -66,8 +66,13 @@ impl LanguageFormatter for JavaScript {
         } else {
             print(f, node)
         };
-        if f.has_dangling_comments(node) && !prints_dangling_comments(node) {
-            doc = f.concat([doc, f.space(), f.dangling_comments(node)]);
+        if f.has_dangling_comments(node) {
+            if is_bracketed_list(node) && node.code_children().next().is_some() {
+                let suffix = f.line_suffix(f.concat([f.space(), f.dangling_comments(node)]));
+                doc = f.concat([suffix, doc]);
+            } else if !prints_dangling_comments(node) {
+                doc = f.concat([doc, f.space(), f.dangling_comments(node)]);
+            }
         }
         if parentheses::adds(node) {
             doc = parentheses::wrap(f, node, doc);

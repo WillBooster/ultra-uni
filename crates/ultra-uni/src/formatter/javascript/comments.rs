@@ -3,6 +3,7 @@
 use super::{child, is_field, is_removable, parentheses, without_dropped};
 use crate::{
     formatter::{CommentContext, Placement, default_placement},
+    layout::is_about_same_line,
     syntax::Node,
 };
 
@@ -38,6 +39,13 @@ pub fn place<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
 // code-gauge-allow functionCognitiveComplexity -- one arm per kind of parent
 fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let kind = context.enclosing.kind();
+    if context.preceding.is_none()
+        && !context.starts_line
+        && super::is_bracketed_list(context.enclosing)
+        && is_about_same_line(context.comment.text())
+    {
+        return Some(Placement::Dangling(context.enclosing));
+    }
     if let Some(placement) = place_between(context) {
         return Some(placement);
     }
