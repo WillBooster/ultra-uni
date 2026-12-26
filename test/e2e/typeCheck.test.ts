@@ -1,0 +1,193 @@
+import { expect, test } from 'vitest';
+
+import { call, checkProject } from '../helpers/worker';
+
+test('resolves generic types, re-exports, declarations and JS imports in a Worker', async () => {
+  const files = {
+    'app.ts': `import { pick, type Cell } from './public.js'
+import { banner } from './settings.js'
+import { draw } from 'renderer'
+const cell: Cell<number> = { value: 4 }
+const title: string = pick(cell)
+draw(window.count)
+draw(banner)
+draw(cell.missing)
+`,
+    'cell.ts': 'export type Cell<T> = { value: T }; export function pick<T>(cell: Cell<T>): T { return cell.value }',
+    'globals.d.ts': `declare module 'renderer' { export function draw(value: number): void }
+interface Window { count: number }`,
+    'public.ts': "export { pick, type Cell } from './cell.js'",
+    'settings.js': "export const banner = 'hello'",
+  };
+  const { body } = await checkProject(files);
+  expect(body).toMatchObject({
+    result: {
+      'app.ts': [
+        { code: 'TS2322', severity: 'error', start: { line: 5, column: 7 }, end: { line: 5, column: 12 } },
+        { code: 'TS2345', start: { line: 7, column: 6 } },
+        { code: 'TS2339', start: { line: 8, column: 11 } },
+      ],
+      'cell.ts': [],
+      'globals.d.ts': [],
+      'public.ts': [],
+      'settings.js': [],
+    },
+  });
+});
+
+test('narrows guarded properties and leaves ordinary linting independent of project options', async () => {
+  const source = `export function size(s?: string) {
+  const count = s.length
+  if (s === undefined) return 0
+  return s.length
+}
+export const id = window`;
+  const files = { 'utils.ts': source };
+  const strict = await checkProject(files);
+  expect(strict.body).toMatchObject({
+    result: { 'utils.ts': [{ code: 'TS18048', start: { line: 2 } }] },
+  });
+  const relaxed = await checkProject(files, { strict: false });
+  expect(relaxed.body).toEqual({ result: { 'utils.ts': [] } });
+  const unavailable = await checkProject(files, { strict: false, browser: false });
+  expect(unavailable.body).toMatchObject({
+    result: { 'utils.ts': [{ code: 'TS2304', start: { line: 6 } }] },
+  });
+  const linted = await call('lint', 'typescript', source);
+  expect(linted.body).toMatchObject({
+    result: expect.arrayContaining([expect.objectContaining({ rule: 'no-unused-vars' })]),
+  });
+});
+
+test('retains UTF-16 ranges, observes TypeScript directives and accepts cyclic imports', async () => {
+  const files = {
+    'a.ts': `import {b} from './b.js'
+export const a=b
+// @ts-expect-error
+export const ignored:string=4
+/*🎶*/ const n: number = false
+// @ts-expect-error
+export const fine:number=7`,
+    'b.ts': "import {a} from './a.js'; export const b=a",
+  };
+  const project = await checkProject(files);
+  expect(project.body).toMatchObject({
+    result: {
+      'a.ts': [
+        { code: 'TS2322', start: { line: 5, column: 14 }, end: { line: 5, column: 15 } },
+        { code: 'TS2578', start: { line: 6 } },
+      ],
+      'b.ts': [],
+    },
+  });
+});
+
+test('rejects ambiguous paths instead of combining their declarations', async () => {
+  const response = await checkProject({ 'folder/../a.ts': 'export const a=1', 'a.ts': 'export const a=2' });
+  expect(response.status).toBe(400);
+  expect(response.body).toMatchObject({ error: expect.stringContaining('a.ts') });
+});
+
+test('uses imported declarations, overloads and the DOM to check a browser client', async () => {
+  const files = {
+    'data.d.ts': 'export interface Box<T> {value:T}',
+    'counter.d.ts': `import type { Box } from './data.js'
+export function read<T>(box:Box<T>):T
+export function label(x:string):boolean
+export function label(x:boolean):number
+export class Counter {constructor(value:number); get title():string;}`,
+    'app.ts': `import { read, label, Counter } from './counter.js'
+import type { Box } from './data.js'
+const box: Box<number> = {value:3}
+const n: string = read(box)
+const wrong: string = label(true)
+label(42)
+const counter = new Counter('oops')
+const title: number = counter.title
+const button = document.getElementById('save')
+button.click()
+if (button) {
+  button.click()
+  button.hidden = 'no'
+}
+document.title = counter.title
+`,
+  };
+  const { body } = await checkProject(files);
+  expect(body).toMatchObject({
+    result: {
+      'counter.d.ts': [],
+      'data.d.ts': [],
+      'app.ts': [
+        { code: 'TS2322', start: { line: 4 } },
+        { code: 'TS2322', start: { line: 5 } },
+        { code: 'TS2769', start: { line: 6 } },
+        { code: 'TS2345', start: { line: 7 } },
+        { code: 'TS2322', start: { line: 8 } },
+        { code: 'TS18047', start: { line: 10 } },
+        { code: 'TS2322', start: { line: 13 } },
+      ],
+    },
+  });
+});
+
+test('follows discriminants, predicates and optional access through a re-export', async () => {
+  const files = {
+    'model.ts': `export interface Point { kind: 'point'; x: number }
+export interface Label { kind: 'label'; text: string }
+export type Item = Point | Label
+export function isPoint(item: Item): item is Point { return item.kind === 'point' }`,
+    'index.ts': "export * from './model.js'",
+    'main.ts': `import { isPoint, type Item } from './index.js'
+export function position(item: Item) {
+  if (isPoint(item)) return item.x
+  return item.x
+}
+export function detail(item: Item) {
+  switch (item.kind) {
+    case 'label': return item.text
+    case 'point': return item.text
+  }
+}
+export function width(value?: { text: string }) {
+  const required: number = value?.text.length
+  return required
+}
+`,
+  };
+  const { body } = await checkProject(files);
+  expect(body).toMatchObject({
+    result: {
+      'model.ts': [],
+      'index.ts': [],
+      'main.ts': [
+        { code: 'TS2339', start: { line: 4 } },
+        { code: 'TS2339', start: { line: 9 } },
+        { code: 'TS2322', start: { line: 13 } },
+      ],
+    },
+  });
+});
+
+test('merges ambient interfaces from different files and reports unavailable modules', async () => {
+  const files = {
+    'env.d.ts': 'interface Window { language: string }',
+    'plugins.d.ts': 'export {}; declare global { interface Window { priority: number } }',
+    'app.ts': `import 'missing-plugin'
+const a: number = window.language
+const b: string = window.priority
+const c: boolean = window.innerWidth
+`,
+  };
+  const { body } = await checkProject(files);
+  expect(body).toMatchObject({
+    result: {
+      'app.ts': [
+        { code: 'TS2882', start: { line: 1 } },
+        { code: 'TS2322', start: { line: 2 } },
+        { code: 'TS2322', start: { line: 3 } },
+        { code: 'TS2322', start: { line: 4 } },
+      ],
+    },
+  });
+});

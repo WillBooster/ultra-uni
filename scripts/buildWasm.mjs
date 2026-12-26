@@ -51,7 +51,7 @@ execFileSync(
 
 // Each entry point loads the one wasm binary the way its runtime allows, and `package.json`
 // selects the entry point with export conditions.
-const exports = `export { detectLanguage, fix, format, lint, measure, supportedLanguages, syntaxTree } from './ultra_uni.js';\n`;
+const exports = `export { detectLanguage, fix, format, lint, measure, supportedLanguages, syntaxTree, typeCheck } from './ultra_uni.js';\n`;
 const entryPoints = {
   // Wrangler turns a `.wasm` import into a compiled WebAssembly.Module.
   'workerd.js': `import wasmModule from './ultra_uni_bg.wasm';
@@ -92,6 +92,8 @@ fs.writeFileSync(
   Position,
   Rule,
   Severity,
+  TypeCheckOptions,
+  TypeDiagnostic,
 } from './ultra_uni.js';
 `
 );

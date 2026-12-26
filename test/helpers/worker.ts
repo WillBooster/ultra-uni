@@ -24,8 +24,19 @@ export async function call(
   source: string,
   options?: object
 ): Promise<{ status: number; body: unknown }> {
+  return request({ language, operation, options, source });
+}
+
+export function checkProject(
+  files: Record<string, string>,
+  options?: object
+): Promise<{ status: number; body: unknown }> {
+  return request({ files, operation: 'typeCheck', options });
+}
+
+async function request(payload: object): Promise<{ status: number; body: unknown }> {
   const response = await miniflare.dispatchFetch('http://localhost', {
-    body: JSON.stringify({ language, operation, options, source }),
+    body: JSON.stringify(payload),
     method: 'POST',
   });
   return { status: response.status, body: await response.json() };

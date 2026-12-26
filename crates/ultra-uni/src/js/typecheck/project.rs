@@ -1,0 +1,459 @@
+use super::*;
+
+impl<'a> Project<'a> {
+    pub(super) fn load(
+        files: &'a BTreeMap<String, String>,
+        options: Options,
+    ) -> Result<Self, String> {
+        let mut project = Self {
+            paths: HashMap::new(),
+            files: Vec::new(),
+            globals: Exports::default(),
+            augmentations: HashMap::new(),
+            ambient: BTreeMap::new(),
+            options,
+            types: RefCell::default(),
+            depth: Cell::new(0),
+            height: Cell::new(0),
+            short_circuits: RefCell::default(),
+        };
+        project.add_file(
+            "",
+            include_str!("collections.d.ts"),
+            "typescript",
+            false,
+            false,
+        )?;
+        if options.browser {
+            project.add_file("", include_str!("browser.d.ts"), "typescript", false, false)?;
+        }
+        let mut paths = HashSet::new();
+        let mut packages = HashMap::new();
+        for (path, source) in files {
+            let key = normalize(path)?;
+            if key.rsplit('/').next() == Some("package.json") {
+                let module = serde_json::from_str::<serde_json::Value>(source)
+                    .is_ok_and(|json| json["type"] == "module");
+                packages.insert(directory(&key).to_owned(), module);
+            }
+            if !paths.insert(key.clone()) {
+                return Err(format!("More than one file resolves to {key}"));
+            }
+        }
+        for (path, source) in files {
+            if let Some((language, checked)) = language(path) {
+                let key = normalize(path)?;
+                let esm = options.module_resolution == ModuleResolution::NodeNext
+                    && is_esm(&key, &packages);
+                project.add_file(path, source, language, checked, esm)?;
+            }
+        }
+        Ok(project)
+    }
+
+    fn add_file(
+        &mut self,
+        path: &'a str,
+        source: &'a str,
+        language: &str,
+        checked: bool,
+        esm: bool,
+    ) -> Result<(), String> {
+        let (_, tree) = parse::parse(language, source)?;
+        let Some(tree) = tree else { return Ok(()) };
+        let ast = Ast::new(source, tree.root_node());
+        drop(tree);
+        let file = self.files.len();
+        let scopes = checked.then(|| Scopes::new(&ast));
+        let mut input = File {
+            path,
+            ast,
+            scopes,
+            checked,
+            esm,
+            module: false,
+            exports: Exports::default(),
+            names: HashMap::new(),
+        };
+        self.index(file, &mut input);
+        self.files.push(input);
+        if !path.is_empty() {
+            self.paths.insert(normalize(path)?, file);
+        }
+        Ok(())
+    }
+
+    fn index(&mut self, file: usize, input: &mut File<'a>) {
+        for statement in input.ast.children(0) {
+            self.augment_globals(file, &input.ast, statement);
+            let export = input.ast.kind(statement) == K::ExportStatement;
+            input.module |= export || input.ast.kind(statement) == K::ImportStatement;
+            if let Some(specifier) = star_export(&input.ast, statement) {
+                input.exports.stars.push(specifier);
+            }
+            for (name, id) in declarations(&input.ast, statement) {
+                let site = Site { file, id };
+                if input.ast.kind(id) == K::Module {
+                    self.ambient.insert(name, site);
+                } else {
+                    input.names.insert(name, site);
+                }
+                if export {
+                    input.exports.add(name, site, input.ast.kind(id));
+                }
+            }
+        }
+        self.index_script(input);
+    }
+
+    fn index_script(&mut self, input: &File<'a>) {
+        if !input.module {
+            for (&name, &site) in &input.names {
+                self.add_global(name, site, input.ast.kind(site.id));
+            }
+        }
+    }
+
+    fn augment_globals(&mut self, file: usize, ast: &Ast<'a>, statement: Id) {
+        if ast.kind(statement) != K::Ambient || ast.token(statement, "global").is_none() {
+            return;
+        }
+        let Some(body) = ast.first(statement) else {
+            return;
+        };
+        for item in ast.children(body) {
+            for (name, id) in declarations(ast, item) {
+                self.add_global(name, Site { file, id }, ast.kind(id));
+            }
+        }
+    }
+
+    fn add_global(&mut self, name: &'a str, site: Site, kind: K) {
+        if kind == K::Interface
+            && let Some(primary) = self.globals.types.get(name)
+        {
+            self.augmentations.entry(*primary).or_default().push(site);
+        } else {
+            self.globals.add(name, site, kind);
+        }
+    }
+
+    pub(super) fn declaration(&self, site: Site) -> Option<Site> {
+        let file = &self.files[site.file];
+        if let Some(scopes) = &file.scopes
+            && let Some(symbol) = scopes.resolve(site.id)
+        {
+            let decls = &scopes.symbols[symbol].decls;
+            let type_name = file.ast.kind(site.id) == K::TypeId;
+            return decls
+                .iter()
+                .find(|decl| file.ast.is(decl.node, &[K::TypeAlias, K::Interface]) == type_name)
+                .or_else(|| decls.first())
+                .map(|decl| site.at(decl.node));
+        }
+        let name = self.text(site);
+        if file.scopes.is_none()
+            && let Some(target) = self.enclosing_declaration(site, name)
+        {
+            return Some(target);
+        }
+        file.names.get(name).copied().or_else(|| {
+            self.globals
+                .lookup(name, file.ast.kind(site.id) == K::TypeId)
+        })
+    }
+
+    fn enclosing_declaration(&self, site: Site, name: &str) -> Option<Site> {
+        let ast = self.ast(site);
+        for owner in ast.near_ancestors(site.id) {
+            if ast.is(owner, &[K::Namespace, K::Module])
+                && let Some(member) = self.ambient_member(site.at(owner), name)
+            {
+                return Some(member);
+            }
+            if matches!(
+                ast.kind(owner),
+                K::Program | K::Block | K::InterfaceBody | K::ClassBody | K::ObjectType
+            ) {
+                continue;
+            }
+            if let Some(args) = ast
+                .children(owner)
+                .find(|&id| ast.kind(id) == K::TypeParams)
+                && let Some(matching) = ast.children(args).find(|&id| {
+                    ast.field(id, F::Name)
+                        .is_some_and(|key| ast.text(key) == name)
+                })
+            {
+                return Some(site.at(matching));
+            }
+        }
+        None
+    }
+
+    pub(super) fn module(&self, site: Site, specifier: &str) -> Option<Site> {
+        if let Some(module) = self.ambient.get(specifier) {
+            return Some(*module);
+        }
+        for (&pattern, &module) in &self.ambient {
+            if let Some((prefix, suffix)) = pattern.split_once('*')
+                && specifier.starts_with(prefix)
+                && specifier.ends_with(suffix)
+            {
+                return Some(module);
+            }
+        }
+        let from = normalize(self.files[site.file].path).ok()?;
+        let joined = if specifier.starts_with('.') {
+            let dir = directory(&from);
+            format!("{dir}/{specifier}")
+        } else {
+            format!("node_modules/{specifier}")
+        };
+        let path = normalize(&joined).ok()?;
+        let stem = [".js", ".jsx", ".mjs", ".cjs"]
+            .iter()
+            .find_map(|suffix| path.strip_suffix(suffix))
+            .unwrap_or(&path);
+        let extensions = match path.rsplit_once('.').map(|(_, ext)| ext) {
+            Some("mjs") => &[".mts", ".d.mts", ".mjs"][..],
+            Some("cjs") => &[".cts", ".d.cts", ".cjs"],
+            _ => &[
+                ".ts",
+                ".tsx",
+                ".d.ts",
+                ".js",
+                ".jsx",
+                "/index.ts",
+                "/index.tsx",
+                "/index.d.ts",
+                "/index.js",
+            ],
+        };
+        let resolved = extensions
+            .iter()
+            .find_map(|suffix| self.paths.get(&format!("{stem}{suffix}")))
+            .or_else(|| self.paths.get(&path))?;
+        Some(Site {
+            file: *resolved,
+            id: 0,
+        })
+    }
+
+    pub(super) fn exported(&self, module: Site, name: &str) -> Option<Site> {
+        self.export(module, name, false)
+    }
+
+    pub(super) fn export(&self, module: Site, name: &str, type_name: bool) -> Option<Site> {
+        let mut modules = vec![module];
+        let mut visited = HashSet::new();
+        while let Some(item) = modules.pop() {
+            let file = &self.files[item.file];
+            if item.id != 0 {
+                if let Some(member) = self.ambient_member(item, name) {
+                    return Some(member);
+                }
+                continue;
+            }
+            if let Some(site) = file.exports.lookup(name, type_name) {
+                return Some(site);
+            }
+            if name != "default" && visited.insert(item.file) {
+                modules.extend(
+                    file.exports
+                        .stars
+                        .iter()
+                        .rev()
+                        .filter_map(|spec| self.module(item, spec)),
+                );
+            }
+        }
+        None
+    }
+
+    fn ambient_member(&self, module: Site, name: &str) -> Option<Site> {
+        let file = &self.files[module.file];
+        let body = file.ast.field(module.id, F::Body)?;
+        file.ast
+            .children(body)
+            .flat_map(|id| declarations(&file.ast, id))
+            .find_map(|(candidate, id)| (candidate == name).then_some(module.at(id)))
+    }
+
+    pub(super) fn forwarded(&self, site: Site) -> Option<Site> {
+        let ast = self.ast(site);
+        let key = ast.field(site.id, F::Name)?;
+        let statement = ast.ancestors(site.id).nth(1)?;
+        if let Some(specifier) = ast.field(statement, F::Source) {
+            let module = self.module(site, ast.plain_string(specifier)?)?;
+            self.exported(module, ast.text(key))
+        } else {
+            self.declaration(site.at(key))
+        }
+    }
+
+    pub(super) fn imported(&self, site: Site) -> Option<(Site, &'a str)> {
+        let ast = self.ast(site);
+        let statement = ast
+            .ancestors(site.id)
+            .find(|&id| ast.kind(id) == K::ImportStatement)?;
+        let specifier = ast.plain_string(ast.field(statement, F::Source)?)?;
+        let module = self.module(site, specifier)?;
+        let name = match ast.kind(site.id) {
+            K::ImportSpecifier => ast.text(ast.field(site.id, F::Name)?),
+            K::NamespaceImport => "*",
+            _ => "default",
+        };
+        Some((module, name))
+    }
+}
+
+impl<'a> Exports<'a> {
+    pub(super) fn lookup(&self, name: &str, type_name: bool) -> Option<Site> {
+        let (preferred, fallback) = if type_name {
+            (&self.types, &self.values)
+        } else {
+            (&self.values, &self.types)
+        };
+        preferred.get(name).or_else(|| fallback.get(name)).copied()
+    }
+
+    fn add(&mut self, name: &'a str, site: Site, kind: K) {
+        let entries = match kind {
+            K::Interface | K::TypeAlias => &mut self.types,
+            _ => &mut self.values,
+        };
+        entries.insert(name, site);
+    }
+}
+
+pub(super) fn normalize(path: &str) -> Result<String, String> {
+    let mut parts = Vec::new();
+    for part in path.split(['/', '\\']) {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts
+                    .pop()
+                    .ok_or_else(|| format!("Path escapes the project: {path}"))?;
+            }
+            _ => parts.push(part),
+        }
+    }
+    if parts.is_empty() {
+        return Err("Expected a file path".into());
+    }
+    Ok(parts.join("/"))
+}
+
+fn directory(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(dir, _)| dir)
+}
+
+fn is_esm(path: &str, packages: &HashMap<String, bool>) -> bool {
+    match path.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("mts" | "mjs") => true,
+        Some("cts" | "cjs") => false,
+        _ => {
+            let mut dir = directory(path);
+            loop {
+                if let Some(&esm) = packages.get(dir) {
+                    return esm;
+                }
+                if dir.is_empty() {
+                    return false;
+                }
+                dir = directory(dir);
+            }
+        }
+    }
+}
+
+fn language(path: &str) -> Option<(&'static str, bool)> {
+    let types = [".d.ts", ".d.cts", ".d.mts"]
+        .iter()
+        .any(|ext| path.ends_with(ext));
+    match path.rsplit_once('.')?.1 {
+        "ts" | "mts" | "cts" => Some(("typescript", !types)),
+        "tsx" => Some(("tsx", true)),
+        "js" | "jsx" | "mjs" | "cjs" => Some(("javascript", false)),
+        _ => None,
+    }
+}
+
+fn star_export<'a>(ast: &Ast<'a>, statement: Id) -> Option<&'a str> {
+    if ast.kind(statement) != K::ExportStatement || ast.token(statement, "*").is_none() {
+        return None;
+    }
+    ast.plain_string(ast.field(statement, F::Source)?)
+}
+
+fn declarations<'a>(ast: &Ast<'a>, mut id: Id) -> Vec<(&'a str, Id)> {
+    while ast.is(
+        id,
+        &[K::Ambient, K::ExportStatement, K::ExpressionStatement],
+    ) {
+        if ast.kind(id) == K::ExportStatement {
+            let default = ast.token(id, "default").is_some() || ast.token(id, "=").is_some();
+            if default {
+                return ast
+                    .first(id)
+                    .map(|item| vec![("default", item)])
+                    .unwrap_or_default();
+            }
+        }
+        let Some(next) = ast.first(id) else {
+            return Vec::new();
+        };
+        id = next;
+    }
+    let name = |id| {
+        let field = ast.field(id, F::Name)?;
+        let text = ast.plain_string(field).unwrap_or_else(|| ast.text(field));
+        Some((text, id))
+    };
+    match ast.kind(id) {
+        K::ImportStatement => imports(ast, id),
+        K::LexicalDecl | K::VarDecl => ast.children(id).filter_map(name).collect(),
+        K::NamespaceExport => ast
+            .first(id)
+            .map(|item| vec![(ast.text(item), id)])
+            .unwrap_or_default(),
+        K::ExportClause => ast
+            .children(id)
+            .filter_map(|item| {
+                let key = ast
+                    .field(item, F::Alias)
+                    .or_else(|| ast.field(item, F::Name))?;
+                Some((ast.text(key), item))
+            })
+            .collect(),
+        K::ClassDecl
+        | K::AbstractClassDecl
+        | K::GeneratorDecl
+        | K::FunctionDecl
+        | K::FunctionSig
+        | K::Interface
+        | K::TypeAlias
+        | K::Namespace
+        | K::Module
+        | K::Enum => name(id).into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn imports<'a>(ast: &Ast<'a>, id: Id) -> Vec<(&'a str, Id)> {
+    ast.subtree(id)
+        .filter_map(|item| match ast.kind(item) {
+            K::ImportSpecifier => ast
+                .field(item, F::Alias)
+                .or_else(|| ast.field(item, F::Name))
+                .map(|key| (ast.text(key), item)),
+            K::NamespaceImport => ast.first(item).map(|key| (ast.text(key), item)),
+            K::Ident if ast.parent_kind(item) == K::ImportClause => {
+                Some((ast.text(item), ast.parent(item)?))
+            }
+            _ => None,
+        })
+        .collect()
+}

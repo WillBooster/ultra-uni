@@ -18,9 +18,10 @@ beforeAll(() => {
   execFileSync('tar', ['-xzf', tarball, '-C', packageDir, '--strip-components=1']);
   writeFileSync(
     path.join(consumerDir, 'main.mjs'),
-    `import { measure } from 'ultra-uni';
+    `import { measure, typeCheck } from 'ultra-uni';
 
-console.log(JSON.stringify(measure('python', 'def f(x):\\n    return 1 if x else 2\\n')));
+const diagnostics = typeCheck({"app.ts":"const n: number = false"});
+console.log(JSON.stringify({ diagnostics, metrics: measure('python', 'def f(x):\\n    return 1 if x else 2\\n') }));
 `
   );
 });
@@ -31,5 +32,8 @@ afterAll(() => {
 
 test.each(['node', 'bun'])('a plain import of the packed package works in %s', (runtime) => {
   const output = execFileSync(runtime, ['main.mjs'], { cwd: consumerDir, encoding: 'utf8' });
-  expect(JSON.parse(output)).toMatchObject({ functionCount: 1 });
+  expect(JSON.parse(output)).toMatchObject({
+    metrics: { functionCount: 1 },
+    diagnostics: { 'app.ts': [{ code: 'TS2322' }] },
+  });
 });

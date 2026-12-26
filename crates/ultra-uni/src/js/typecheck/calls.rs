@@ -1,0 +1,317 @@
+use super::{F, Issue, K, Project, Site, Type, diagnostics::issue};
+use Type::*;
+
+impl<'a> Project<'a> {
+    pub(super) fn call_result(&self, site: Site) -> Type<'a> {
+        let ast = self.ast(site);
+        let Some(callee) = ast.callee(site.id) else {
+            return Opaque;
+        };
+        if ast.property_name(callee) == Some("next")
+            && let Some(object) = ast.field(callee, F::Object)
+            && let Generator(yields) = self.infer(site.at(object))
+        {
+            return Iteration(yields);
+        }
+        let value = self.infer(site.at(callee));
+        if let Some(function) = self.callable(&value) {
+            return self.function_result(site, function);
+        }
+        if ast.kind(site.id) == K::New {
+            let value = if let Shape(decl) = &value
+                && let Some(args) = ast
+                    .children(site.id)
+                    .find(|&id| ast.kind(id) == K::TypeArgs)
+            {
+                Applied(
+                    *decl,
+                    ast.children(args)
+                        .map(|id| self.infer(site.at(id)))
+                        .collect(),
+                )
+            } else {
+                value
+            };
+            return self.instance(value);
+        }
+        match ast.text(callee) {
+            "Number" | "parseInt" | "parseFloat" => Atom("number"),
+            "String" => Atom("string"),
+            "Boolean" | "isNaN" => Atom("boolean"),
+            _ => Opaque,
+        }
+    }
+
+    fn function_result(&self, site: Site, function: Site) -> Type<'a> {
+        let function = self.select_signature(site, function).0;
+        let returns = self.returns(function);
+        returns.substitute(|key| self.type_argument(function, site, key))
+    }
+
+    fn instance(&self, value: Type<'a>) -> Type<'a> {
+        let (decl, args) = match &value {
+            Applied(decl, args) => (*decl, args.as_ref()),
+            Shape(decl) => (*decl, &[][..]),
+            _ => return value,
+        };
+        let Some(constructor) = self
+            .constructor(decl)
+            .filter(|site| self.ast(*site).kind(site.id) == K::ConstructSig)
+        else {
+            return value;
+        };
+        let Some(ty) = self.annotation(constructor) else {
+            return Opaque;
+        };
+        let result = self.infer(ty);
+        if let Parameter(parameter) = result {
+            return self
+                .type_parameter_index(decl, parameter)
+                .and_then(|i| args.get(i))
+                .cloned()
+                .unwrap_or(Opaque);
+        }
+        result
+    }
+
+    pub(super) fn parameters(&self, function: Site) -> Vec<Site> {
+        let ast = self.ast(function);
+        if let Some(params) = ast.field(function.id, F::Parameters) {
+            return ast
+                .children(params)
+                .filter(|&id| {
+                    ast.field(id, F::Pattern)
+                        .is_none_or(|p| ast.kind(p) != K::This)
+                })
+                .map(|id| function.at(id))
+                .collect();
+        }
+        self.field(function, F::Parameter).into_iter().collect()
+    }
+
+    pub(super) fn check_call(&self, site: Site) -> Option<Issue> {
+        let ast = self.ast(site);
+        let callee = ast.callee(site.id)?;
+        let function = match self.infer(site.at(callee)) {
+            Function(function) => function,
+            Shape(decl) | Applied(decl, _) if ast.kind(site.id) == K::New => {
+                self.constructor(decl)?
+            }
+            Atom("number" | "string" | "boolean" | "bigint")
+            | Literal(_, _)
+            | Array(_)
+            | Tuple(_) => {
+                return Some(issue(
+                    ast,
+                    callee,
+                    2349,
+                    "This expression is not callable.".into(),
+                ));
+            }
+            other => self.callable(&other)?,
+        };
+        self.select_signature(site, function).1
+    }
+
+    pub(super) fn callable(&self, ty: &Type<'a>) -> Option<Site> {
+        match ty {
+            Function(function) => Some(*function),
+            Shape(decl) | Applied(decl, _) => {
+                let ast = self.ast(*decl);
+                let body = ast.field(decl.id, F::Body).unwrap_or(decl.id);
+                ast.children(body)
+                    .find(|&id| ast.kind(id) == K::CallSig)
+                    .map(|id| decl.at(id))
+            }
+            _ => None,
+        }
+    }
+
+    fn constructor(&self, decl: Site) -> Option<Site> {
+        let ast = self.ast(decl);
+        let body = ast.field(decl.id, F::Body)?;
+        ast.children(body)
+            .find(|&id| {
+                ast.kind(id) == K::ConstructSig
+                    || ast.is(id, &[K::Method, K::MethodSig])
+                        && ast
+                            .field(id, F::Name)
+                            .is_some_and(|name| ast.text(name) == "constructor")
+            })
+            .map(|id| decl.at(id))
+    }
+
+    pub(super) fn select_signature(&self, site: Site, function: Site) -> (Site, Option<Issue>) {
+        let ast = self.ast(site);
+        let args = ast.args(site.id);
+        if args.iter().any(|&id| ast.kind(id) == K::Spread)
+            || ast
+                .field(site.id, F::Arguments)
+                .is_some_and(|id| ast.kind(id) == K::Template)
+        {
+            return (function, None);
+        }
+        let mut first = None;
+        let signatures = self.overloads(function);
+        for &candidate in &signatures {
+            let Some(problem) = self.check_arguments(site, candidate, &args) else {
+                return (candidate, None);
+            };
+            first.get_or_insert(problem);
+        }
+        if signatures.len() > 1
+            && let Some(problem) = &mut first
+        {
+            problem.code = 2769;
+            problem.message = "No overload matches this call.".into();
+        }
+        (function, first)
+    }
+
+    // code-gauge-allow functionNcss -- keep both directions of one overload search together
+    fn overloads(&self, function: Site) -> Vec<Site> {
+        let ast = self.ast(function);
+        if ast.kind(function.id) == K::CallSig
+            && let Some(owner) = ast.parent(function.id)
+        {
+            return ast
+                .children(owner)
+                .filter(|&id| ast.kind(id) == K::CallSig)
+                .map(|id| function.at(id))
+                .collect();
+        }
+        if !ast.is(
+            function.id,
+            &[K::FunctionSig, K::FunctionDecl, K::MethodSig, K::Method],
+        ) {
+            return vec![function];
+        }
+        let Some(name) = ast.field(function.id, F::Name) else {
+            return vec![function];
+        };
+        let outer = if ast.parent_kind(function.id) == K::ExportStatement {
+            ast.parent(function.id).unwrap_or(function.id)
+        } else {
+            function.id
+        };
+        let signature = |index| {
+            let id = if ast.kind(index) == K::ExportStatement {
+                ast.first(index)?
+            } else {
+                index
+            };
+            (ast.is(id, &[K::MethodSig, K::FunctionSig])
+                && ast
+                    .field(id, F::Name)
+                    .is_some_and(|other| ast.text(name) == ast.text(other)))
+            .then_some(function.at(id))
+        };
+        let mut results = Vec::new();
+        let mut at = outer;
+        while let Some(previous) = std::iter::successors(ast.previous(at), |&id| ast.previous(id))
+            .find(|&id| ast.nodes[id].named)
+            && let Some(item) = signature(previous)
+        {
+            results.push(item);
+            at = previous;
+        }
+        results.reverse();
+        let mut next = Some(outer);
+        while let Some(index) = next
+            && let Some(item) = signature(index)
+        {
+            results.push(item);
+            next = std::iter::successors(ast.next(index), |&id| ast.next(id))
+                .find(|&id| ast.nodes[id].named);
+        }
+        if results.is_empty() {
+            results.push(function)
+        }
+        results
+    }
+
+    fn check_arguments(&self, site: Site, function: Site, args: &[usize]) -> Option<Issue> {
+        let ast = self.ast(site);
+        let signature = self.ast(function);
+        let params = self.parameters(function);
+        let rest = params.last().is_some_and(|p| {
+            signature
+                .children(p.id)
+                .any(|id| signature.kind(id) == K::Rest)
+        });
+        let min = params
+            .iter()
+            .take_while(|param| {
+                signature.kind(param.id) != K::OptionalParam
+                    && signature.field(param.id, F::Value).is_none()
+                    && !signature
+                        .children(param.id)
+                        .any(|id| signature.kind(id) == K::Rest)
+            })
+            .count();
+        if args.len() < min || !rest && args.len() > params.len() {
+            let mut problem = issue(
+                ast,
+                ast.callee(site.id)?,
+                2554,
+                format!(
+                    "Expected {} arguments, received {}.",
+                    params.len(),
+                    args.len()
+                ),
+            );
+            if let (Some(&extra), Some(&last)) = (args.get(params.len()), args.last()) {
+                problem.range = ast.range(extra).start..ast.range(last).end;
+            }
+            return Some(problem);
+        }
+        for (i, &arg) in args.iter().enumerate() {
+            let expected = self.parameter_type(site, function, &params, i, rest)?;
+            if let Some(problem) = self.extra_property(site.at(arg), &expected) {
+                return Some(problem);
+            }
+            let actual = self.infer(site.at(arg));
+            if !self.compatible(&actual, &expected) {
+                return Some(issue(
+                    ast,
+                    arg,
+                    2345,
+                    format!(
+                        "Argument of type '{}' cannot be passed to a parameter of type '{}'.",
+                        actual.label(self),
+                        expected.label(self)
+                    ),
+                ));
+            }
+        }
+        None
+    }
+
+    fn parameter_type(
+        &self,
+        site: Site,
+        function: Site,
+        params: &[Site],
+        i: usize,
+        rest: bool,
+    ) -> Option<Type<'a>> {
+        let ast = self.ast(site);
+        let position = i.min(params.len().checked_sub(1)?);
+        let mut expected = self.infer(params[position]);
+        if rest && position + 1 == params.len() {
+            expected = if let Array(item) = expected {
+                (*item).clone()
+            } else {
+                Opaque
+            };
+        }
+        if let Parameter(key) = expected {
+            if ast.children(site.id).any(|id| ast.kind(id) == K::TypeArgs) {
+                expected = self.type_argument(function, site, key);
+            } else if let Some(bound) = self.receiver_type_argument(site, key) {
+                expected = bound;
+            }
+        }
+        Some(expected)
+    }
+}

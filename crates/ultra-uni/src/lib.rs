@@ -20,7 +20,9 @@ pub mod syntax;
 mod tree;
 mod whitespace;
 
-use std::ops::Range;
+use std::{collections::BTreeMap, ops::Range};
+
+pub use js::typecheck;
 
 use serde::Serialize;
 use tree_sitter::{SourceView, Tree};
@@ -76,6 +78,23 @@ export interface Diagnostic {
   end: Position;
   /** Set when `fix` can correct the problem. An `unsafe` fix may change what the program does. */
   fix?: 'safe' | 'unsafe';
+}
+
+export interface TypeCheckOptions {
+  /** Check implicit any and nullability. Defaults to true. */
+  strict?: boolean;
+  /** Provide browser globals, including window and document. Defaults to true. */
+  browser?: boolean;
+  /** Require extensions on ECMAScript relative imports in NodeNext mode (default). */
+  moduleResolution?: 'nodenext' | 'bundler';
+}
+
+export interface TypeDiagnostic {
+  code: `TS${number}`;
+  severity: 'error';
+  message: string;
+  start: Position;
+  end: Position;
 }
 
 export interface LintOptions {
@@ -263,6 +282,23 @@ fn measure_source(language: &str, source: &str) -> Result<Metrics, JsError> {
         (configured.ok().flatten()).unwrap_or_else(|| metrics::complexity(source, &tree, profile)),
     );
     Ok(metrics)
+}
+
+/// Check an in-memory TypeScript project. Keys are paths relative to the project root.
+/// The result includes every supplied path, with one-based UTF-16 positions and exclusive ends.
+#[wasm_bindgen(js_name = typeCheck, unchecked_return_type = "Record<string, TypeDiagnostic[]>")]
+pub fn type_check(
+    #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "TypeCheckOptions")] options: JsValue,
+) -> Result<JsValue, JsError> {
+    let json = stringify_json(&files).ok_or_else(|| JsError::new("Expected project files"))?;
+    let files: BTreeMap<String, String> = serde_json::from_str(&json)?;
+    drop(json);
+    let options = match stringify_json(&options) {
+        Some(json) => serde_json::from_str(&json)?,
+        None => typecheck::Options::default(),
+    };
+    to_js(&typecheck::check(&files, options).map_err(js_error)?)
 }
 
 #[wasm_bindgen(unchecked_return_type = "Diagnostic[]")]

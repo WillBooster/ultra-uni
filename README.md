@@ -118,6 +118,30 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 lint('javascript', source, { rules: { 'no-debugger': 'error', 'no-unused-vars': 'off' } });
 ```
 
+### Type checking an in-memory project
+
+`typeCheck` checks TypeScript and TSX across files, including `.mts` and `.cts`. Pass a map from paths relative to the project root to file contents. Include any JavaScript or declaration files the program uses. Those supply types and have empty diagnostic lists. The checker reads only the files you provide and its built-in definitions. It does not run the program.
+
+```ts
+import { typeCheck } from 'ultra-uni';
+
+const errors = typeCheck({
+  'score.ts': 'export function score(n: number): number { return n * 2 }',
+  'app.ts': "import { score } from './score.js'; score('five')",
+});
+// errors['app.ts'][0].code === 'TS2345'
+```
+
+Every input path has an entry. Each diagnostic has a TypeScript code, an error severity, a message, and a half-open range in the same one-based UTF-16 coordinates as `lint`. Call `lint` separately for syntax errors and lint rules. Rust callers can use `typecheck::check`.
+
+The optional second argument accepts these settings.
+
+- `strict` defaults to `true`. It checks unannotated parameters in declarations and distinguishes null and undefined in assignments and property access.
+- `browser` defaults to `true`. It provides common browser names and types for selected DOM operations, including element lookups and storage.
+- `moduleResolution` defaults to `'nodenext'`. Relative ECMAScript imports require extensions in `.mts` files and in packages whose nearest supplied `package.json` sets `"type": "module"`. Use `'bundler'` to accept extensionless imports.
+
+This is a partial TypeScript checker. It checks assignments, return values, calls, properties, imports and references. It understands common generic and structural types and narrows unions in guarded code. It can miss errors or report valid code in programs that rely on advanced type transformations, inherited members, complex control flow, package exports or platform declarations beyond its built-in set. It bounds inference on recursive or very large types. A clean result does not guarantee that the TypeScript compiler will accept the program.
+
 ### JavaScript and TypeScript rules
 
 JavaScript, TypeScript, and TSX also have the rules below, which are all on by default. They keep the names and the usual meaning they have in ESLint and its plugins.

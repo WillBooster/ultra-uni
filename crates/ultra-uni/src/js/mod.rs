@@ -10,6 +10,7 @@ mod guards;
 mod regex;
 mod rules;
 mod scope;
+pub mod typecheck;
 
 use std::ops::Range;
 

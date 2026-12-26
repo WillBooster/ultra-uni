@@ -1,0 +1,453 @@
+use std::rc::Rc;
+
+use super::{F, K, Project, Site};
+
+#[derive(Clone)]
+pub(super) enum Type<'a> {
+    /// No evidence for a diagnostic, distinct from the source-level type `unknown`.
+    Opaque,
+    Atom(&'static str),
+    Literal(&'static str, &'a str),
+    Parameter(Site),
+    Shape(Site),
+    Applied(Site, Rc<[Self]>),
+    Function(Site),
+    Module(Site),
+    Array(Rc<Self>),
+    Tuple(Rc<[Self]>),
+    Union(Rc<[Self]>),
+    Intersection(Rc<[Self]>),
+    Conditional(Site),
+    Promise(Rc<Self>),
+    Generator(Rc<[Self; 2]>),
+    Iteration(Rc<[Self; 2]>),
+    Window,
+}
+
+impl<'a> Type<'a> {
+    pub(super) fn wide(&self) -> Self {
+        match self {
+            Self::Literal(kind, _) => Self::Atom(kind),
+            _ => self.clone(),
+        }
+    }
+
+    pub(super) fn can_be_null(&self) -> bool {
+        match self {
+            Self::Union(items) => items
+                .iter()
+                .any(|item| matches!(item, Self::Atom("null" | "undefined"))),
+            Self::Atom("null" | "undefined") => true,
+            _ => false,
+        }
+    }
+
+    pub(super) fn optional(self) -> Self {
+        Self::union([self, Self::Atom("undefined")])
+    }
+
+    pub(super) fn union(types: impl IntoIterator<Item = Self>) -> Self {
+        let mut combined = Vec::new();
+        for ty in types {
+            match ty {
+                Self::Union(choices) => combined.extend(choices.iter().cloned()),
+                other => combined.push(other),
+            }
+            // A sequence of conditional expressions can double the number of paths at each step.
+            if combined.len() > 128 {
+                return Self::Opaque;
+            }
+        }
+        match combined.len() {
+            0 => Self::Atom("never"),
+            1 => combined.pop().unwrap_or(Self::Opaque),
+            _ => Self::Union(combined.into()),
+        }
+    }
+
+    pub(super) fn unknown(&self) -> bool {
+        matches!(
+            self,
+            Self::Opaque | Self::Conditional(_) | Self::Parameter(_) | Self::Atom("any" | "never")
+        )
+    }
+
+    // code-gauge-allow functionNcss -- each arm supplies the diagnostic label of one type
+    pub(super) fn label(&self, project: &Project) -> String {
+        match self {
+            Self::Atom(name) => (*name).into(),
+            Self::Literal("string", text) => format!("{text:?}"),
+            Self::Literal(_, text) => (*text).into(),
+            Self::Array(_) | Self::Tuple(_) => "array".into(),
+            Self::Function(_) => "function".into(),
+            Self::Generator(_) => "Generator".into(),
+            Self::Iteration(_) => "IteratorResult".into(),
+            Self::Window => "Window".into(),
+            Self::Promise(_) => "Promise".into(),
+            Self::Module(_) => "module".into(),
+            Self::Union(items) => items
+                .iter()
+                .take(6)
+                .map(|item| item.label(project))
+                .collect::<Vec<_>>()
+                .join(" | "),
+            Self::Intersection(_) => "intersection".into(),
+            Self::Conditional(_) => "conditional".into(),
+            Self::Shape(site) | Self::Applied(site, _) | Self::Parameter(site) => project
+                .field(*site, F::Name)
+                .map_or_else(|| "object".to_owned(), |name| project.text(name).to_owned()),
+            Self::Opaque => "any".into(),
+        }
+    }
+}
+
+impl<'a> Project<'a> {
+    pub(super) fn compatible(&self, actual: &Type<'a>, expected: &Type<'a>) -> bool {
+        let mut budget = 1024;
+        self.compare(actual, expected, 0, &mut budget)
+    }
+
+    // code-gauge-allow functionNcss -- order matters when both sides are composite types
+    fn compare(
+        &self,
+        actual: &Type<'a>,
+        expected: &Type<'a>,
+        depth: usize,
+        budget: &mut usize,
+    ) -> bool {
+        use Type::*;
+        if depth > 32
+            || *budget == 0
+            || actual.unknown()
+            || matches!(
+                expected,
+                Opaque | Conditional(_) | Parameter(_) | Atom("any" | "unknown")
+            )
+        {
+            return true;
+        }
+        *budget -= 1;
+        let mut compare = |a: &Type<'a>, b: &Type<'a>| self.compare(a, b, depth + 1, budget);
+        match (actual, expected) {
+            (Atom("null" | "undefined"), _) if !self.options.strict => true,
+            (Atom("undefined"), Atom("void")) => true,
+            (Union(types), _) => types.iter().all(|a| compare(a, expected)),
+            (_, Union(types)) => types.iter().any(|b| compare(actual, b)),
+            (_, Intersection(types)) => types.iter().all(|b| compare(actual, b)),
+            (Intersection(types), _) => types.iter().any(|a| compare(a, expected)),
+            (Atom(a) | Literal(a, _), Atom(b)) => a == b,
+            (Literal(a, x), Literal(b, y)) => a == b && x == y,
+            (Array(a), Array(b)) | (Promise(a), Promise(b)) => compare(a, b),
+            (Tuple(a), Array(b)) => a.iter().all(|item| compare(item, b)),
+            (Tuple(a), Tuple(b)) => {
+                a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| compare(x, y))
+            }
+            (Shape(a), Shape(b)) if a == b => true,
+            (Generator(a), Generator(b)) => compare(&a[0], &b[0]) && compare(&a[1], &b[1]),
+            (_, Shape(b) | Applied(b, _)) => self.matches_shape(actual, expected, *b, &mut compare),
+            (Function(_), Function(_)) | (Window, Window) => true,
+            (_, Atom("object")) => !matches!(
+                actual,
+                Atom(
+                    "number"
+                        | "string"
+                        | "bigint"
+                        | "boolean"
+                        | "symbol"
+                        | "void"
+                        | "null"
+                        | "undefined"
+                ) | Literal(_, _)
+            ),
+            _ => false,
+        }
+    }
+
+    fn matches_shape(
+        &self,
+        actual: &Type<'a>,
+        expected: &Type<'a>,
+        b: Site,
+        compare: &mut impl FnMut(&Type<'a>, &Type<'a>) -> bool,
+    ) -> bool {
+        let ast = self.ast(b);
+        let body = ast.field(b.id, F::Body).unwrap_or(b.id);
+        ast.children(body).all(|member| {
+            if !ast.is(
+                member,
+                &[K::PropertySignature, K::Field, K::MethodSig, K::Method],
+            ) {
+                return true;
+            }
+            let Some(key) = ast.field(member, F::Name) else {
+                return true;
+            };
+            let found = self.property(actual, ast.text(key));
+            match found {
+                Some(value) => compare(
+                    &value,
+                    &self
+                        .property(expected, ast.text(key))
+                        .unwrap_or(Type::Opaque),
+                ),
+                None => ast.token(member, "?").is_some(),
+            }
+        })
+    }
+
+    pub(super) fn property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
+        self.project_property(ty, key, 0, &mut 1024)
+    }
+
+    fn project_property(
+        &self,
+        ty: &Type<'a>,
+        key: &str,
+        depth: usize,
+        budget: &mut usize,
+    ) -> Option<Type<'a>> {
+        if depth >= 32 || *budget == 0 {
+            return Some(Type::Opaque);
+        }
+        *budget -= 1;
+        let mut nested = |ty: &Type<'a>| self.project_property(ty, key, depth + 1, budget);
+        if let Type::Union(options) = ty {
+            let mut results = Vec::new();
+            for option in options.iter() {
+                if !matches!(option, Type::Atom("null" | "undefined")) {
+                    results.push(nested(option)?);
+                }
+            }
+            return Some(Type::union(results));
+        }
+        if let Type::Intersection(parts) = ty {
+            return parts.iter().find_map(nested);
+        }
+        self.direct_property(ty, key)
+    }
+
+    fn direct_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
+        use Type::*;
+        match ty {
+            Shape(site) => self.member(*site, key),
+            Applied(site, args) => {
+                let value = self.member(*site, key)?;
+                Some(value.substitute(|param| {
+                    self.type_parameter_index(*site, param)
+                        .and_then(|index| args.get(index))
+                        .cloned()
+                        .unwrap_or(Parameter(param))
+                }))
+            }
+            Module(site) => self.exported(*site, key).map(|target| self.infer(target)),
+            Iteration(_) if key == "done" => Some(Atom("boolean")),
+            Iteration(values) if key == "value" => Some(Type::union(values.iter().cloned())),
+            Window => Some(
+                self.globals
+                    .lookup("Window", true)
+                    .and_then(|site| self.member(site, key))
+                    .unwrap_or(Opaque),
+            ),
+            Array(_) | Tuple(_) | Atom("string") | Literal("string", _) if key == "length" => {
+                Some(Atom("number"))
+            }
+            Array(_) | Tuple(_) => Some(Opaque),
+            Atom(kind) | Literal(kind, _)
+                if matches!(*kind, "string" | "number" | "boolean" | "bigint") =>
+            {
+                primitive_method(kind, key).then_some(Opaque)
+            }
+            Atom("null" | "undefined" | "void") => None,
+            _ => Some(Opaque),
+        }
+    }
+
+    fn member(&self, site: Site, key: &str) -> Option<Type<'a>> {
+        let mut pending = vec![site];
+        let mut visited = std::collections::HashSet::new();
+        let mut partial = false;
+        while let Some(owner) = pending.pop() {
+            if !visited.insert(owner) {
+                continue;
+            }
+            if visited.len() > 256 {
+                return Some(Type::Opaque);
+            }
+            if let Some(value) = self.own_member(owner, key) {
+                return Some(value);
+            }
+            if let Some(extra) = self.augmentations.get(&owner) {
+                pending.extend(extra);
+            }
+            partial |= self.files[owner.file].path.is_empty();
+            partial |= self.add_bases(owner, &mut pending);
+        }
+        partial.then_some(Type::Opaque)
+    }
+
+    fn add_bases(&self, site: Site, pending: &mut Vec<Site>) -> bool {
+        let ast = self.ast(site);
+        if !ast.is(
+            site.id,
+            &[K::Interface, K::ClassDecl, K::Class, K::AbstractClassDecl],
+        ) {
+            return false;
+        }
+        let mut partial = false;
+        for clause in ast.children(site.id) {
+            let mut add = |id| match self.infer(site.at(id)) {
+                Type::Applied(base, _) | Type::Shape(base) => pending.push(base),
+                _ => partial = true,
+            };
+            match ast.kind(clause) {
+                K::ExtendsType => ast.children(clause).for_each(add),
+                K::ClassHeritage => {
+                    if let Some(value) = ast
+                        .children(clause)
+                        .find(|&id| ast.kind(id) == K::ExtendsClause)
+                        .and_then(|id| ast.field(id, F::Value))
+                    {
+                        add(value)
+                    }
+                }
+                _ => {}
+            }
+        }
+        partial
+    }
+
+    fn own_member(&self, site: Site, key: &str) -> Option<Type<'a>> {
+        let ast = self.ast(site);
+        let body = ast.field(site.id, F::Body).unwrap_or(site.id);
+        if key == "prototype" {
+            return self.prototype(site, body);
+        }
+        if matches!(
+            key,
+            "toString"
+                | "valueOf"
+                | "hasOwnProperty"
+                | "toLocaleString"
+                | "isPrototypeOf"
+                | "propertyIsEnumerable"
+        ) {
+            return Some(Type::Opaque);
+        }
+        let mut incomplete = false;
+        for member in ast.children(body) {
+            if ast.kind(member) == K::CallSig && matches!(key, "call" | "bind" | "apply") {
+                return Some(Type::Opaque);
+            }
+            if ast.is(member, &[K::IndexSig, K::Spread]) {
+                incomplete = true;
+            }
+            if let Some(ty) = self.parameter_property(site.at(member), key) {
+                return Some(ty);
+            }
+            if self.member_name(site.at(member)) != Some(key) {
+                continue;
+            }
+            let ty = self.infer(site.at(member));
+            return Some(if ast.token(member, "?").is_some() {
+                ty.optional()
+            } else {
+                ty
+            });
+        }
+        incomplete.then_some(Type::Opaque)
+    }
+
+    fn prototype(&self, site: Site, body: usize) -> Option<Type<'a>> {
+        let ast = self.ast(site);
+        if ast.is(site.id, &[K::Class, K::ClassDecl, K::AbstractClassDecl]) {
+            return Some(Type::Shape(site));
+        }
+        ast.children(body)
+            .find(|&id| ast.kind(id) == K::ConstructSig)
+            .map(|id| {
+                self.annotation(site.at(id))
+                    .map_or(Type::Opaque, |ty| self.infer(ty))
+            })
+    }
+
+    fn member_name(&self, member: Site) -> Option<&'a str> {
+        let ast = self.ast(member);
+        let id = member.id;
+        if ast.kind(id) == K::ShorthandProp {
+            return Some(ast.text(id));
+        }
+        let name = ast.field(id, F::Key).or_else(|| ast.field(id, F::Name))?;
+        Some(ast.plain_string(name).unwrap_or_else(|| ast.text(name)))
+    }
+
+    fn parameter_property(&self, method: Site, key: &str) -> Option<Type<'a>> {
+        let ast = self.ast(method);
+        if ast.kind(method.id) != K::Method {
+            return None;
+        }
+        let params = ast.field(method.id, F::Parameters)?;
+        let parameter = ast.children(params).find(|&param| {
+            ast.is_parameter_property(param)
+                && ast
+                    .field(param, F::Pattern)
+                    .is_some_and(|name| ast.text(name) == key)
+        })?;
+        Some(self.infer(method.at(parameter)))
+    }
+}
+
+fn primitive_method(kind: &str, name: &str) -> bool {
+    if matches!(
+        name,
+        "valueOf"
+            | "toString"
+            | "toLocaleString"
+            | "constructor"
+            | "hasOwnProperty"
+            | "isPrototypeOf"
+            | "propertyIsEnumerable"
+    ) {
+        return true;
+    }
+    match kind {
+        "number" => matches!(name, "toFixed" | "toPrecision" | "toExponential"),
+        "string" => matches!(
+            name,
+            "at" | "charAt"
+                | "charCodeAt"
+                | "codePointAt"
+                | "concat"
+                | "endsWith"
+                | "includes"
+                | "indexOf"
+                | "lastIndexOf"
+                | "localeCompare"
+                | "match"
+                | "matchAll"
+                | "normalize"
+                | "padEnd"
+                | "padStart"
+                | "repeat"
+                | "replace"
+                | "replaceAll"
+                | "search"
+                | "slice"
+                | "split"
+                | "startsWith"
+                | "substring"
+                | "substr"
+                | "toLowerCase"
+                | "toUpperCase"
+                | "toLocaleLowerCase"
+                | "toLocaleUpperCase"
+                | "trim"
+                | "trimEnd"
+                | "trimStart"
+                | "trimLeft"
+                | "trimRight"
+                | "isWellFormed"
+                | "toWellFormed"
+        ),
+        _ => false,
+    }
+}
