@@ -183,8 +183,7 @@ impl<'t> Layout<'t> {
     fn bounded_type(&self, node: Node<'t>, shape: Shape) -> Option<String> {
         let mut bounds = Vec::new();
         let mut keyword = String::new();
-        let mut has_plus = false;
-        self.read_bounds(node, &mut keyword, &mut bounds, &mut has_plus)?;
+        self.read_bounds(node, &mut keyword, &mut bounds)?;
         let first = shape.after(keyword.len())?;
         let one_line = self.join_bounds(&bounds, first.lenient(false), " + ");
         if let Some(text) = one_line.filter(|text| bounds.len() < 2 || !is_multi_line(text)) {
@@ -200,14 +199,13 @@ impl<'t> Layout<'t> {
         node: Node<'t>,
         keyword: &mut String,
         bounds: &mut Vec<Node<'t>>,
-        has_plus: &mut bool,
     ) -> Option<()> {
         for child in node.children() {
             if child.is_extra() {
                 return None;
             }
             match child.kind() {
-                "+" => *has_plus = true,
+                "+" => {}
                 "dyn" | "impl" if bounds.is_empty() && keyword.is_empty() => {
                     keyword.push_str(child.kind());
                     keyword.push(' ');
@@ -218,9 +216,9 @@ impl<'t> Layout<'t> {
                     keyword.push_str(&self.node(child, Shape::indented(0))?);
                     keyword.push(' ');
                 }
-                "bounded_type" => self.read_bounds(child, keyword, bounds, has_plus)?,
+                "bounded_type" => self.read_bounds(child, keyword, bounds)?,
                 "dynamic_type" | "abstract_type" if bounds.is_empty() && keyword.is_empty() => {
-                    self.read_bounds(child, keyword, bounds, has_plus)?;
+                    self.read_bounds(child, keyword, bounds)?;
                 }
                 _ => bounds.push(child),
             }
