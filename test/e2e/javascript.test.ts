@@ -433,6 +433,10 @@ test.each([
     kept: /from "next\/image";[^]+no-unescaped-entities \*\/\}\n +Oops, that's a <span .+>four-oh-four<\/span>\./,
   },
   {
+    file: 'node10-util.js',
+    kept: /"use strict";[^]+case 111: \/\/ 'o'\n +\{\n +const opts =/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /\n {2}outermostContext,[^]+-next-line eqeqeq\n +if \( isIE && preferredDoc != document &&\n/,
   },

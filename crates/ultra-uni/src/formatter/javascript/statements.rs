@@ -243,7 +243,8 @@ pub fn switch_body<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 pub fn switch_case<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let label = match child(node, "value") {
+    let value = child(node, "value");
+    let label = match value {
         Some(value) => f.concat([f.text("case "), f.node(value), f.text(":")]),
         None => f.text("default:"),
     };
@@ -256,7 +257,15 @@ pub fn switch_case<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             f.indent(f.concat([f.hard_line(), f.dangling_comments(node)]))
         }
         [] => f.empty(),
-        [only] if only.kind() == "statement_block" && !f.has_leading_comments(only) => {
+        [only]
+            if only.kind() == "statement_block"
+                && !f.has_leading_comments(only)
+                && !value.is_some_and(|value| {
+                    f.trailing(value)
+                        .iter()
+                        .any(|(comment, _)| !f.rules.is_block_comment(comment.text()))
+                }) =>
+        {
             f.concat([f.space(), f.node(only)])
         }
         _ => f.indent(f.concat([f.hard_line(), f.join_lines(statements)])),
