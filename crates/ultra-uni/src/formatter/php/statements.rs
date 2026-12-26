@@ -86,11 +86,22 @@ fn separates(left: Node, right: Node) -> bool {
 
 pub(super) fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
     Some(match node.kind() {
+        "function_static_declaration" | "global_declaration" => declarations(f, node)?,
         "case_statement" | "default_statement" | "colon_block" => clause(f, node),
         "if_statement" | "else_if_clause" | "else_clause" | "while_statement" | "for_statement"
         | "foreach_statement" | "do_statement" => control(f, node),
         _ => return None,
     })
+}
+
+fn declarations<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
+    let children: Vec<_> = parts(node).collect();
+    let mut items = children
+        .split_inclusive(|child| child.kind() == ",")
+        .map(|item| pieces(f, node, item.iter().copied()));
+    let first = items.next()?;
+    let rest = items.map(|item| f.concat([f.line(), item]));
+    Some(f.group(f.concat([first, f.indent(f.concat(rest))])))
 }
 
 fn clause<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

@@ -91,9 +91,10 @@ test('keeps a relative PHP source location pointing at the controller call', asy
   expect(lines[origin - 17]).toContain('$response = $controller(...$arguments)');
 });
 
-test('preserves distinct comments on a PHP assignment and its first operand', async () => {
+test('wraps WordPress static declarations and preserves assignment and operand comments', async () => {
   const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'wordpress-formatting.php');
   const output = await format('php', readFileSync(file, 'utf8'));
+  expect(output).toContain('static $static_characters = null,\n        $static_replacements = null,');
   expect(output).toContain(`$html_regex =
             // Needs replaced with wp_html_split() per Shortcode API Roadmap.
             '<' // Find start of element.`);
