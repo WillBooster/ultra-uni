@@ -273,9 +273,18 @@ pub fn has_simple_index(node: Node) -> bool {
                     .all(|part| expressions::is_simple(part, false))
                 && index.children().all(|part| !part.is_extra())
     };
-    let is_commented = node
-        .children()
-        .any(|child| child.is_extra() && child.kind() == "comment");
+    let has_comment = |node: Node| {
+        let mut children = node.children();
+        children.any(|child| child.is_extra() && child.kind() == "comment")
+    };
+    let has_outer_comment = |node: Node| {
+        parentheses::outer(node, expressions::without_parentheses(node)).any(has_comment)
+    };
+    let is_commented = has_comment(node)
+        || node.children().skip(1).filter(is_part).any(|index| {
+            has_outer_comment(index)
+                || index.kind() == "slice" && index.code_children().any(has_outer_comment)
+        });
     !is_commented && indices.next().is_some_and(is_short) && indices.next().is_none()
 }
 

@@ -190,3 +190,15 @@ test('adds no line breaks to a replacement field, which Python before 3.12 rejec
   const source = `message = f"${'long '.repeat(16)}{table[True, [0, 1]]}"\n`;
   expect(await format(source)).toBe(source);
 });
+
+test('keeps the parentheses that hold comments in a return type', async () => {
+  const source = `def load(path) -> (
+    # When it exists
+    str
+    # Otherwise
+    | None
+):
+    pass
+`;
+  expect(await format(source)).toBe(source);
+});

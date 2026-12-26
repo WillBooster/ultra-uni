@@ -203,6 +203,15 @@ fn is_value(kind: &str) -> bool {
     ) || is_display(kind)
 }
 
+/// Whether comments in `node` need lines that only parentheses around it allow.
+pub fn needs_lines<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    let inner = unwrapped(f, node);
+    let is_line = |comment: &Node| f.newlines_before(comment.start()) > 0;
+    !f.comments_in(node.start()..inner.start()).is_empty()
+        || f.comments_in(inner.end()..node.end()).iter().any(is_line)
+        || has_comments_outside_brackets(f, inner)
+}
+
 /// Whether comments end lines within `node` outside its brackets.
 pub fn has_comments_outside_brackets<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     Spine::new(f, node).has_comments
@@ -439,8 +448,8 @@ impl<'a> Spine<'a> {
                 spine.add_end(inner);
                 continue;
             }
-            // Only the periods of a method chain have dangling comments here.
-            spine.has_comments |= f.has_dangling_comments(inner);
+            // Those of a subscript are in its brackets.
+            spine.has_comments |= kind != "subscript" && f.has_dangling_comments(inner);
             spine.add_operators(inner);
             if kind == "subscript" {
                 stack.push((inner, true));

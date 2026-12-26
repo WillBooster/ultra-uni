@@ -114,6 +114,9 @@ fn is_fixable(kind: &str) -> bool {
 
 /// `node` in a place where only its brackets can break.
 pub fn fixed<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if parentheses::needs_lines(f, node) {
+        return parentheses::optional(f, node);
+    }
     operand(f, node, Lines::Fixed)
 }
 
