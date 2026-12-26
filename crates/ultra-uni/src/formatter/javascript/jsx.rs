@@ -132,7 +132,7 @@ pub fn text_content(node: Node) -> String {
 /// Whether TypeScript and esbuild drop `c` at the start and the end of a line, such as a
 /// full-width space. Babel keeps all but those in [`WHITESPACE`].
 fn is_trimmed(c: char) -> bool {
-    c.is_whitespace() || c == '\u{feff}'
+    c.is_whitespace() || matches!(c, '\u{200b}' | '\u{feff}')
 }
 
 /// Whether a line break between two items has to stay as it is, because it decides whether a

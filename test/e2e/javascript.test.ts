@@ -164,6 +164,15 @@ test.each([
     kept: /\{\/\* @ts-expect-error \*\/\}\n +\{theme === "light" \? .+"Dark Mode" : .+"Light Mode"\}\n/,
   },
   {
+    // TypeScript drops a zero-width space at the start of a line too.
+    file: 'synerunify-CustomizedNumberInput.tsx',
+    kept: /from "[^]+aria-hidden="true">\u200B<\/span>/,
+  },
+  {
+    file: 'ip-address-tracker-Header.tsx',
+    kept: /from "[^]+\{\/\* @ts-ignore \*\/\}\n +<form className=".+" onSubmit=\{handleSubmit\}>\n/,
+  },
+  {
     file: 'gogs-Landing.tsx',
     kept: /from "react-i18next";\n[^]+align-baseline"> <\/span>\n/,
   },

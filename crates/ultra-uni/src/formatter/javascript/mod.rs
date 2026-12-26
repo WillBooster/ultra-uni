@@ -194,7 +194,12 @@ impl LanguageFormatter for JavaScript {
 
 /// Whether `node` is one line after `@ts-expect-error`, which covers only the next line.
 fn is_suppressed_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    (f.leading_comment_texts(node).any(ts_directive) || jsx::follows_directive(node))
+    // The first line of an element with children is often its opening tag.
+    let target = match node.kind() {
+        "jsx_opening_element" => node.parent().unwrap_or(node),
+        _ => node,
+    };
+    (f.leading_comment_texts(target).any(ts_directive) || jsx::follows_directive(target))
         && !node.text().contains('\n')
 }
 

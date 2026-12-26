@@ -144,7 +144,7 @@ These are the main choices and their reasons, not every rule. Code can get a dif
 - A template keeps its text. An expression in it stays on one line unless it is longer than a line or has statements or comments that need lines of their own. Code of other languages in templates stays as written.
 - JSX text fills the lines and breaks only between words, because `{" "}` is a child of its own and is neither added nor removed. No line break is added or removed beside a full-width or no-break space at the edge of a word, because some compilers drop such a space there. In an element on several lines, `{" "}` ends a line unless a space or another `{" "}` follows it.
 - Imports, members, and class names keep their order, and bodies without braces stay without them, because these are not matters of layout.
-- A one-line statement or child of a JSX element after `@ts-ignore` or `@ts-expect-error`, which cover one line, stays on one line.
+- A one-line statement, child of a JSX element, or opening tag after `@ts-ignore` or `@ts-expect-error`, which cover one line, stays on one line.
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the code after it as written.
 
 #### JSON, JSON with comments, and JSON5
