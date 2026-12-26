@@ -1,5 +1,5 @@
-//! Build constraints, which decide the builds that a file is a part of. Each of them is only
-//! recognized above the package clause and before a blank line.
+//! Build constraints select which builds include a file. They precede the package clause.
+//! Only legacy `// +build` constraints require a blank line before that clause.
 
 use super::docs::{is_go_build, is_plus_build};
 
