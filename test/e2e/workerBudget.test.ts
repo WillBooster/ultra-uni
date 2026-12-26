@@ -59,6 +59,15 @@ test('the Worker checks GraphQL token density before allocating the full tree', 
   });
 });
 
+test('the Worker skips disabled whitespace diagnostics on long exports', async () => {
+  const rows = 'value \n'.repeat(1_100_000);
+  expect(await call('lint', 'text', rows)).toEqual(overBudget);
+  expect(await call('lint', 'text', rows, { rules: { 'trailing-whitespace': 'off' } })).toEqual({
+    status: 200,
+    body: { result: [] },
+  });
+});
+
 const stressList = initializerList(200_000);
 const zeroComplexity = { cyclomaticComplexity: 0, cognitiveComplexity: 0 };
 

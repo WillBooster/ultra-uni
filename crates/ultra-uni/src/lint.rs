@@ -135,13 +135,13 @@ pub fn lint(
     code: &str,
     hidden: &[Range<usize>],
     tree: Option<Tree>,
-    source_type: js::SourceType,
+    options: &Options,
 ) -> Vec<Diagnostic> {
     let lines = OnceCell::new();
     // Masking replaces each hidden byte, so UTF-16 columns must be counted in the original.
     let position = |byte| lines.get_or_init(|| LineIndex::new(source)).position(byte);
     let mut diagnostics = Vec::new();
-    let whitespace = lintable_whitespace(language, code, tree.as_ref(), hidden);
+    let protected = whitespace_protection(language, code, tree.as_ref(), hidden, options);
     let suppressions = tree
         .as_ref()
         .filter(|_| js::supports(language))
@@ -154,7 +154,7 @@ pub fn lint(
     if let Some(tree) = tree {
         collect_syntax_errors(&position, tree.root_node(), &mut diagnostics);
         crate::rules::check(language, code, tree.root_node(), |node, rule, message| {
-            if is_suppressed(rule, node.start_byte()) {
+            if !options.is_enabled(rule) || is_suppressed(rule, node.start_byte()) {
                 return;
             }
             diagnostics.push(Diagnostic::new(
@@ -166,7 +166,9 @@ pub fn lint(
         });
         // Rules would misread the parts around a syntax error.
         if js::supports(language) && !diagnostics.iter().any(|d| d.rule == "syntax-error") {
-            let findings = js::check(language, code, tree, source_type, |_| true);
+            let findings = js::check(language, code, tree, options.source_type, |rule| {
+                options.is_enabled(rule)
+            });
             let findings = findings
                 .into_iter()
                 .filter(|finding| !is_suppressed(finding.rule, finding.range.start));
@@ -187,7 +189,11 @@ pub fn lint(
             }));
         }
     }
-    for mut range in whitespace {
+    let before_whitespace = diagnostics.len();
+    for mut range in protected
+        .iter()
+        .flat_map(|ranges| trailing_whitespace(code, ranges))
+    {
         if range.end == code.len() && range.end < source.len() {
             continue;
         }
@@ -198,6 +204,10 @@ pub fn lint(
         if range.is_empty() || is_suppressed("trailing-whitespace", range.start) {
             continue;
         }
+        let accepted = diagnostics.len() - before_whitespace;
+        if accepted.is_multiple_of(2048) && crate::worker::report(accepted).is_err() {
+            return Vec::new();
+        }
         diagnostics.push(Diagnostic::new(
             "trailing-whitespace",
             "Trailing whitespace".to_owned(),
@@ -205,23 +215,30 @@ pub fn lint(
             position(range.end),
         ));
     }
-    diagnostics.sort_by_key(|diagnostic| (diagnostic.start.line, diagnostic.start.column));
+    if before_whitespace != 0
+        && crate::worker::has_room(std::mem::size_of_val(diagnostics.as_slice()))
+    {
+        diagnostics.sort_by_key(|diagnostic| (diagnostic.start.line, diagnostic.start.column));
+    }
     diagnostics
 }
 
-fn lintable_whitespace(
+fn whitespace_protection(
     language: &str,
     code: &str,
     tree: Option<&Tree>,
     hidden: &[Range<usize>],
-) -> Vec<Range<usize>> {
+    options: &Options,
+) -> Option<Vec<Range<usize>>> {
+    if !options.is_enabled("trailing-whitespace") {
+        return None;
+    }
     // Masking introduces padding on many lines. If none remains outside the mask,
     // there is no need to walk the entire tree for literals in each configuration.
-    if !hidden.is_empty() && tree.is_some() && trailing_whitespace(code, hidden).is_empty() {
-        return Vec::new();
+    if !hidden.is_empty() && tree.is_some() && trailing_whitespace(code, hidden).next().is_none() {
+        return None;
     }
-    let protected = protected_ranges(language, code, tree, hidden);
-    trailing_whitespace(code, &protected)
+    Some(protected_ranges(language, code, tree, hidden))
 }
 
 /// Rounds of fixes, since one fix can overlap or enable another.

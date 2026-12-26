@@ -286,7 +286,7 @@ pub fn lint(
 ) -> Result<JsValue, JsError> {
     worker::run(|| {
         let options = read_options(&options)?;
-        let mut diagnostics = diagnose(language, source, options.source_type)?;
+        let mut diagnostics = diagnose(language, source, &options)?;
         options.apply(&mut diagnostics);
         worker::report(diagnostics.len())?;
         to_js(&diagnostics)
@@ -323,7 +323,7 @@ fn read_options(options: &JsValue) -> Result<lint::Options, JsError> {
 fn diagnose(
     language: &str,
     source: &str,
-    source_type: js::SourceType,
+    options: &lint::Options,
 ) -> Result<Vec<lint::Diagnostic>, JsError> {
     if let Some(tree) = parse::custom_syntax(language, source) {
         worker::report(tree.errors.len())?;
@@ -342,23 +342,16 @@ fn diagnose(
         let errors = tree.errors.into_iter();
         let mut diagnostics =
             lint::syntax_errors(source, errors.map(|error| (error.range, error.message)));
-        diagnostics.extend(lint::lint(
-            language,
-            source,
-            source,
-            &hidden,
-            None,
-            source_type,
-        ));
+        diagnostics.extend(lint::lint(language, source, source, &hidden, None, options));
         return Ok(lint::sorted(diagnostics));
     }
     let (_, written) = parse(language, source)?;
     let Some(directives) = directives(language, source, written.as_ref(), Recovery::Repair)? else {
         let (code, tree) = parse_code(language, source, written)?;
-        return Ok(lint::lint(language, source, code, &[], tree, source_type));
+        return Ok(lint::lint(language, source, code, &[], tree, options));
     };
     let nodes = written.map_or(0, |tree| tree.root_node().descendant_count());
-    directives.diagnose(nodes).map_err(js_error)
+    directives.diagnose(nodes, options).map_err(js_error)
 }
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
