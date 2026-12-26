@@ -271,6 +271,12 @@ test('keeps a constant under its first-line RDoc modifier and wraps values with 
   expect(await formatFixture('rails-application.rb')).toContain('INITIAL_VARIABLES = [\n      :config,');
 });
 
+test('formats the body of a struct whose declaration has an RDoc modifier', async () => {
+  const output = await formatFixture('model-attribute_registration.rb');
+  expect(output).toContain('PendingType = Struct.new(:name, :type) do # :nodoc:');
+  expect(output).toContain('attributes[name] = attribute.with_type(\n');
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');
