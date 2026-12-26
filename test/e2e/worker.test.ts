@@ -1570,6 +1570,13 @@ test.each([
   expect(await call('format', language, source)).toEqual({ status: 200, body: { result: source } });
 });
 
+test('accepts a negative integer constant in Rust type arguments', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/time-utc_offset.rs'), 'utf8');
+  expect(await call('format', 'rust', source)).toMatchObject({
+    body: { result: expect.stringContaining('ri8<-25, 25>') },
+  });
+});
+
 test('keeps the two stars of Zig array repetition together', async () => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/zig-encoder.zig'), 'utf8');
   expect(await call('format', 'zig', source)).toMatchObject({

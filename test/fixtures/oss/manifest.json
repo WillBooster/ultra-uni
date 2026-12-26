@@ -1180,5 +1180,11 @@
     "repository": "https://github.com/numpy/numpy",
     "commit": "70fa99843c75ae12434805bb4b1b07b94598c5c9",
     "path": "numpy/_typing/_char_codes.py"
+  },
+  {
+    "file": "time-utc_offset.rs",
+    "repository": "https://github.com/time-rs/time",
+    "commit": "3ce1048391093bfd058b06140357856a9a9e06e1",
+    "path": "time/src/utc_offset.rs"
   }
 ]
