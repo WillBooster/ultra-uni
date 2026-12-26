@@ -1,10 +1,9 @@
 //! JSX elements.
 //!
 //! JSX joins the lines of a text with one space each and drops whitespace that holds a line break
-//! beside a tag or an expression. So a line can break at each single space in a text, but a space
-//! beside a tag has to become `{" "}` where the line breaks.
-
-use std::borrow::Cow;
+//! beside a tag or an expression. So a line can break at each single space in a text, but not at a
+//! space beside a tag. Writing it as `{" "}` would allow that, but would give the element another
+//! child, which a component that takes a string rejects.
 
 use super::{bare, child, has_comments, lists, optional, parentheses};
 use crate::{
@@ -18,26 +17,17 @@ pub fn is_element(node: Node) -> bool {
     matches!(node.kind(), "jsx_element" | "jsx_self_closing_element")
 }
 
-/// The spaces in an expression such as `{" "}`.
-fn spaces(node: Node<'_>) -> Option<&str> {
-    let mut children = node.children();
-    let (_, value, _, None) = (
-        children.next()?,
-        children.next()?,
-        children.next()?,
-        children.next(),
-    ) else {
-        return None;
+/// Whether `node` is an expression such as `{" "}`, which is there to end a line.
+fn is_space(node: Node) -> bool {
+    let mut values = node.code_children();
+    let (Some(value), None) = (values.next(), values.next()) else {
+        return false;
     };
-    let text = value.text();
-    let spaces = text.get(1..text.len() - 1)?;
-    (value.kind() == "string" && !spaces.is_empty() && spaces.trim_matches([' ', '\t']).is_empty())
-        .then_some(spaces)
-}
-
-/// Whether `node` is an expression that only holds spaces.
-pub fn is_space(node: Node) -> bool {
-    node.kind() == "jsx_expression" && spaces(node).is_some()
+    let spaces = value.text().trim_matches(['"', '\'']);
+    node.kind() == "jsx_expression"
+        && value.kind() == "string"
+        && !spaces.is_empty()
+        && spaces.chars().all(|c| c == ' ')
 }
 
 /// What is between the tags of an element.
@@ -45,10 +35,9 @@ enum Item<'a> {
     /// Text without a place to break. It can have several spaces in a row.
     Word(&'a str),
     Node(Node<'a>),
-    /// Never next to another gap.
     Gap {
         /// The whitespace that the reader of the page gets.
-        spaces: Cow<'a, str>,
+        spaces: &'a str,
         line_breaks: usize,
     },
 }
@@ -65,10 +54,8 @@ fn items(node: Node<'_>) -> Vec<Item<'_>> {
                 let range = start - node.start()..child.start() - node.start();
                 add_text(&node.text()[range], &mut items);
                 start = child.end();
-                match spaces(child).filter(|_| kind == "jsx_expression") {
-                    Some(spaces) => add_gap(&mut items, spaces.into(), 0),
-                    None if kind == "jsx_closing_element" => {}
-                    None => items.push(Item::Node(child)),
+                if kind != "jsx_closing_element" {
+                    items.push(Item::Node(child));
                 }
             }
         }
@@ -93,7 +80,10 @@ fn add_text<'a>(text: &'a str, items: &mut Vec<Item<'a>>) {
         let line_breaks = whitespace.matches('\n').count();
         if line_breaks > 0 || whitespace == " " {
             items.push(Item::Word(&text[word..gap]));
-            add_gap(items, " ".into(), line_breaks);
+            items.push(Item::Gap {
+                spaces: " ",
+                line_breaks,
+            });
             word = position;
         }
     }
@@ -104,27 +94,12 @@ fn add_text<'a>(text: &'a str, items: &mut Vec<Item<'a>>) {
 /// Adds whitespace beside a tag or an expression, which only counts if it has no line break.
 fn add_edge<'a>(whitespace: &'a str, items: &mut Vec<Item<'a>>) {
     let line_breaks = whitespace.matches('\n').count();
-    if line_breaks > 0 {
-        add_gap(items, "".into(), line_breaks);
-    } else if !whitespace.is_empty() {
-        add_gap(items, whitespace.into(), 0);
+    if !whitespace.is_empty() {
+        items.push(Item::Gap {
+            spaces: if line_breaks > 0 { "" } else { whitespace },
+            line_breaks,
+        });
     }
-}
-
-fn add_gap<'a>(items: &mut Vec<Item<'a>>, more_spaces: Cow<'a, str>, more_breaks: usize) {
-    if let Some(Item::Gap {
-        spaces,
-        line_breaks,
-    }) = items.last_mut()
-    {
-        spaces.to_mut().push_str(&more_spaces);
-        *line_breaks = more_breaks.max(*line_breaks);
-        return;
-    }
-    items.push(Item::Gap {
-        spaces: more_spaces,
-        line_breaks: more_breaks,
-    });
 }
 
 /// The text of an element as the page gets it, with a mark for each tag and expression.
@@ -133,7 +108,7 @@ pub fn text_content(node: Node) -> String {
     for item in items(node) {
         match item {
             Item::Word(word) => text.push_str(word),
-            Item::Gap { spaces, .. } => text.push_str(&spaces),
+            Item::Gap { spaces, .. } => text.push_str(spaces),
             Item::Node(_) => text.push('\0'),
         }
     }
@@ -203,29 +178,50 @@ fn element_with_children<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     {
         return f.concat([open, f.node(only), close]);
     }
+    let contents = contents(f, &items);
+    let edge = |item: Option<&Item<'a>>| match item {
+        Some(Item::Gap { spaces, .. }) if !spaces.is_empty() => f.text(*spaces),
+        _ => f.hard_line(),
+    };
     let lines = f.concat([
         open,
-        f.indent(f.concat([f.hard_line(), f.fill(children_in_lines(f, &items))])),
-        f.hard_line(),
+        f.indent(f.concat([
+            edge(items.first()),
+            f.fill(children_in_lines(f, &items, &contents)),
+        ])),
+        edge(items.last()),
         close,
     ]);
     if has_structure(node, &items) {
         return lines;
     }
-    let children = items.iter().map(|item| match item {
-        Item::Word(word) => f.text(*word),
-        Item::Node(node) => f.node(*node),
-        Item::Gap { spaces, .. } => match &**spaces {
-            "" => f.empty(),
-            " " => f.space(),
-            spaces => space_expression(f, spaces),
-        },
-    });
-    let children = f.concat(children.collect::<Vec<_>>());
+    let children = f.concat(contents);
     if f.forces_break(open) || f.forces_break(children) {
         return lines;
     }
     f.conditional_group([f.group(f.concat([open, children, close])), lines])
+}
+
+/// What each item prints on one line.
+fn contents<'a>(f: &Formatter<'a>, items: &[Item<'a>]) -> Vec<Doc> {
+    let mut is_ignored = false;
+    let content = |item: &Item<'a>| match item {
+        Item::Gap { spaces, .. } => f.text(*spaces),
+        Item::Word(word) => {
+            is_ignored = false;
+            f.text(*word)
+        }
+        // A comment between children is an expression of its own.
+        Item::Node(node) if node.code_children().next().is_none() && !is_element(*node) => {
+            is_ignored |= node
+                .children()
+                .any(|child| child.is_extra() && f.is_ignore_comment(child));
+            f.node(*node)
+        }
+        Item::Node(node) if std::mem::take(&mut is_ignored) => f.verbatim(node.range()),
+        Item::Node(node) => f.node(*node),
+    };
+    items.iter().map(content).collect()
 }
 
 /// Whether the children get lines of their own even if everything fits on one.
@@ -239,7 +235,7 @@ fn has_structure<'a>(node: Node<'a>, items: &[Item<'a>]) -> bool {
             if is_element(*node) {
                 return true;
             }
-            expression_count += 1;
+            expression_count += usize::from(!is_space(*node));
         }
     }
     let attribute_count = child(node, "open_tag").map_or(0, |open| {
@@ -250,81 +246,60 @@ fn has_structure<'a>(node: Node<'a>, items: &[Item<'a>]) -> bool {
     has_paragraphs || expression_count > 1 || attribute_count > 1
 }
 
-fn space_expression<'a>(f: &Formatter<'a>, spaces: &str) -> Doc {
-    f.text(format!("{{\"{spaces}\"}}"))
-}
-
 /// Contents and the separators between them, for a fill.
-// code-gauge-allow functionNcss -- one pass that carries the previous child and the gap after it
-// code-gauge-allow functionCognitiveComplexity -- one pass that carries the previous child and the gap after it
-fn children_in_lines<'a>(f: &Formatter<'a>, items: &[Item<'a>]) -> Vec<Doc> {
+fn children_in_lines<'a>(f: &Formatter<'a>, items: &[Item<'a>], contents: &[Doc]) -> Vec<Doc> {
     let mut parts: Vec<Doc> = Vec::new();
+    // What stays on one line up to the next separator.
+    let mut piece: Vec<Doc> = Vec::new();
     let mut previous: Option<&Item> = None;
-    let mut gap: Option<(&str, usize)> = None;
-    let blank_line = f.concat([f.hard_line(), f.hard_line()]);
-    for item in items {
-        let content = match item {
-            Item::Gap {
-                spaces,
-                line_breaks,
-            } => {
-                gap = Some((spaces, *line_breaks));
-                continue;
-            }
-            Item::Word(word) => f.text(*word),
-            Item::Node(node) => f.node(*node),
-        };
-        let (spaces, line_breaks) = gap.take().unwrap_or(("", 0));
-        let own_line = if line_breaks > 1 {
-            blank_line
-        } else {
-            f.hard_line()
-        };
-        match previous {
-            None if spaces.is_empty() => {}
-            None => parts.extend([space_expression(f, spaces), own_line]),
-            Some(previous) => {
-                let is_text = matches!((previous, item), (Item::Word(_), Item::Word(_)));
-                let are_nodes = matches!((previous, item), (Item::Node(_), Item::Node(_)));
-                match spaces {
-                    "" if line_breaks > 0 || are_nodes => parts.push(own_line),
-                    "" => parts.push(if holds_together(previous, item) {
-                        f.empty()
-                    } else {
-                        f.soft_line()
-                    }),
-                    " " if line_breaks > 1 => {
-                        if !is_text {
-                            append(f, &mut parts, space_expression(f, " "));
-                        }
-                        parts.push(blank_line);
-                    }
-                    " " if is_text => parts.push(f.line()),
-                    " " => {
-                        let broken = f.concat([space_expression(f, " "), f.soft_line()]);
-                        parts.push(f.if_break(broken, f.space()));
-                    }
-                    spaces => {
-                        append(f, &mut parts, space_expression(f, spaces));
-                        parts.push(f.soft_line());
-                    }
+    let mut gap = ("", 0);
+    for (item, content) in items.iter().zip(contents) {
+        if let Item::Gap {
+            spaces,
+            line_breaks,
+        } = item
+        {
+            gap = (spaces, *line_breaks);
+            continue;
+        }
+        let (spaces, line_breaks) = std::mem::replace(&mut gap, ("", 0));
+        if let Some(previous) = previous {
+            match separator(f, previous, item, spaces, line_breaks) {
+                Some(separator) => {
+                    parts.extend([f.concat(std::mem::take(&mut piece)), separator]);
                 }
+                None => piece.push(f.text(spaces)),
             }
         }
-        parts.push(content);
+        piece.push(*content);
         previous = Some(item);
     }
-    if let Some((spaces, _)) = gap.filter(|(spaces, _)| !spaces.is_empty()) {
-        append(f, &mut parts, space_expression(f, spaces));
-    }
+    parts.push(f.concat(piece));
     parts
 }
 
-/// Adds `doc` to the last content, so that no line break comes between them.
-fn append<'a>(f: &Formatter<'a>, parts: &mut Vec<Doc>, doc: Doc) {
-    match parts.last_mut() {
-        Some(last) => *last = f.concat([*last, doc]),
-        None => parts.push(doc),
+/// Where the line can break between two items.
+fn separator<'a>(
+    f: &Formatter<'a>,
+    previous: &Item<'a>,
+    next: &Item<'a>,
+    spaces: &str,
+    line_breaks: usize,
+) -> Option<Doc> {
+    let own_line = if line_breaks > 1 {
+        f.concat([f.hard_line(), f.hard_line()])
+    } else {
+        f.hard_line()
+    };
+    match (previous, next) {
+        (Item::Word(_), Item::Word(_)) if line_breaks > 1 => Some(own_line),
+        (Item::Word(_), Item::Word(_)) => Some(f.line()),
+        _ if !spaces.is_empty() => None,
+        (_, Item::Node(node)) if is_space(*node) => None,
+        (Item::Node(node), _) if is_space(*node) => Some(own_line),
+        (Item::Node(_), Item::Node(_)) => Some(own_line),
+        _ if line_breaks > 0 => Some(own_line),
+        _ => (!holds_together(previous, next)).then(|| f.soft_line()),
     }
 }
 

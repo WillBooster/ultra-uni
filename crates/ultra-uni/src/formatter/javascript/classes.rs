@@ -62,7 +62,7 @@ fn declaration<'a>(
         parts.extend([f.space(), body]);
         return f.concat(parts);
     };
-    if extends_one_generic(heritage) {
+    if extends_one_generic(heritage) && !f.has_comment_line_before(heritage) {
         // The brackets of its arguments give lines to break.
         parts.extend([f.space(), f.node(heritage), f.space(), body]);
         return f.concat(parts);

@@ -278,7 +278,21 @@ fn arrow_head<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
         f.empty()
     };
     let signature = match child(node, "parameter") {
-        Some(parameter) => f.concat([f.text("("), f.node(parameter), f.text(")")]),
+        Some(parameter) if is_flat => f.concat([f.text("("), f.node(parameter), f.text(")")]),
+        Some(parameter) => {
+            let parameters = [parameter];
+            let list = List {
+                node,
+                open: "(",
+                close: ")",
+                items: &parameters,
+                separator: ",",
+                edge: f.soft_line(),
+                trailing_separator: true,
+                grouping: Grouping::Outer,
+            };
+            before_result(f, super::list(f, &list), f.empty(), f.empty())
+        }
         None => signature(f, node, is_flat),
     };
     f.concat([start, signature])

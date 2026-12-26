@@ -48,6 +48,14 @@ export abstract class Table<T extends Row = Row> extends Base implements Iterabl
   }
 
   abstract find<K extends keyof T>(key: K, value: T[K]): T | undefined;
+
+  load = (keys: string[]) =>
+    keys.map((key) =>
+      service
+        .fetch!(key, this.kind)
+        .then((row) => this.add(row))
+        .catch(handleError),
+    );
 }
 `;
 
@@ -58,7 +66,7 @@ const element = `const page = (
     ) : (
       <Spinner />
     )}
-    Showing {rows.length} of <b>{total}</b> users, which is a text that is longer than one line of{" "}
+    Showing {rows.length} of <b>{total}</b> users, which is a text that is longer than a line{" "}
     <i>code</i>.
   </Layout>
 );
@@ -104,6 +112,29 @@ if ((m = n)) throw new E();
 call(wrong);
 `;
   expect(await format('javascript', source)).toBe(formatted);
+});
+
+test('keeps the children of JSX elements and the code that a comment protects', async () => {
+  const source = `const a = <p>a{' '}b <i>c</i> </p>
+const b = <svg>
+  {/* prettier-ignore */}
+  <g  a={1+2} />
+  <g  a={1+2} />
+</svg>
+`;
+  expect(await format('javascript', source)).toBe(`const a = (
+  <p>
+    a{" "}
+    b <i>c</i> </p>
+);
+const b = (
+  <svg>
+    {/* prettier-ignore */}
+    <g  a={1+2} />
+    <g a={1 + 2} />
+  </svg>
+);
+`);
 });
 
 test('keeps type arguments that end a statement without a semicolon', async () => {

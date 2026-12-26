@@ -373,10 +373,15 @@ fn first_group_length(links: &[Link]) -> usize {
     if calls > 0 {
         return calls;
     }
-    links
+    let members = links
         .windows(2)
         .take_while(|pair| pair[0].is_member() && pair[1].is_member() && pair[0].comments.is_none())
-        .count()
+        .count();
+    // `!` cannot start a line.
+    links[..links.len().min(members + 1)]
+        .iter()
+        .rposition(|link| link.kind != LinkKind::NonNull)
+        .unwrap_or(0)
 }
 
 fn is_complex_call<'a>(f: &Formatter<'a>, link: &Link<'a>) -> bool {

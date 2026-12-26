@@ -43,10 +43,12 @@ pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return f.text(node.text());
     };
     let doc = f.node(inner);
-    if is_printed(node) {
-        wrap(f, node, doc)
-    } else {
+    if !is_printed(node) {
         doc
+    } else if super::has_comments(f, inner) {
+        lists::parenthesized(f, doc)
+    } else {
+        wrap(f, node, doc)
     }
 }
 
@@ -403,7 +405,11 @@ fn is_target(node: Node) -> bool {
 
 fn in_target(node: Node, child: Node, parent: Node, level: u8) -> Parentheses {
     let is_parenthesized = child.index() != node.index();
-    if is_parenthesized && has_in_chain(node, |link| has_child(link, "optional_chain")) {
+    // The text is searched first, because it is faster in deeply nested code.
+    if is_parenthesized
+        && node.text().contains("?.")
+        && has_in_chain(node, |link| has_child(link, "optional_chain"))
+    {
         return Meaningful;
     }
     let is_member = matches!(parent.kind(), "member_expression" | "subscript_expression");
@@ -524,7 +530,7 @@ fn starts_statement(node: Node, child: Node) -> bool {
 /// Whether removing the parentheses around `node` would expose an `in` to the head of a `for`.
 fn exposes_in(node: Node) -> bool {
     // First, because the way up to the statement is long in a long chain of operators.
-    if !has_in(node) {
+    if !node.text().contains("in") || !has_in(node) {
         return false;
     }
     let mut current = node;

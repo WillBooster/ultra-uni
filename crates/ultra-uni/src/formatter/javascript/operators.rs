@@ -1,6 +1,6 @@
 //! Unary, binary, and conditional operators.
 
-use super::{bare, child, has_comments, is_field, join_pieces, lists, parentheses};
+use super::{bare, child, has_comments, is_field, join_pieces, lists, optional, parentheses};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -189,7 +189,16 @@ pub fn has_breakable_condition<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
 ///   : "large";
 /// ```
 pub fn conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    f.group(ungrouped_conditional(f, node))
+    let doc = ungrouped_conditional(f, node);
+    if !is_consequence(node) {
+        return f.group(doc);
+    }
+    // On the line of the outer condition, it needs parentheses to be read.
+    f.group(f.concat([
+        f.if_break(f.empty(), f.text("(")),
+        doc,
+        f.if_break(f.empty(), f.text(")")),
+    ]))
 }
 
 // code-gauge-allow functionNcss -- the layouts of one kind of node, from the simplest
@@ -225,7 +234,7 @@ fn ungrouped_conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let results = f.concat([
             f.line(),
             f.text("? "),
-            f.align(2, consequence(f, case)),
+            f.align(2, optional(f, child(case, "consequence"))),
             f.line(),
             f.text(": "),
             f.align(2, alternative),
@@ -246,7 +255,11 @@ fn ungrouped_conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         } else {
             test
         };
-        let result = f.concat([f.line(), f.text("? "), f.align(2, consequence(f, case))]);
+        let result = f.concat([
+            f.line(),
+            f.text("? "),
+            f.align(2, optional(f, child(case, "consequence"))),
+        ]);
         let result = if index > 0 || indents_results {
             f.indent(result)
         } else {
@@ -305,23 +318,6 @@ fn condition<'a>(f: &Formatter<'a>, case: Node<'a>) -> Doc {
             join_pieces(f, before_mark)
         }
     }
-}
-
-/// The result of a condition that holds. A nested condition on the same line needs parentheses
-/// to be read.
-fn consequence<'a>(f: &Formatter<'a>, case: Node<'a>) -> Doc {
-    let Some(consequence) = child(case, "consequence") else {
-        return f.empty();
-    };
-    let doc = f.node(consequence);
-    if bare(f, consequence).kind() == case.kind() {
-        return f.concat([
-            f.if_break(f.empty(), f.text("(")),
-            doc,
-            f.if_break(f.empty(), f.text(")")),
-        ]);
-    }
-    doc
 }
 
 /// Conditions that choose between elements put the elements in parentheses:

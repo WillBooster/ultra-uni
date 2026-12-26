@@ -39,7 +39,9 @@ pub fn wrapped_expression(program: Node) -> Option<Node> {
     let (statement, None) = (statements.next()?, statements.next()) else {
         return None;
     };
+    // In `(a) + (b)`, the parentheses are not around the whole.
     child(statement.code_children().next()?, "right")
+        .filter(|value| value.kind() == "parenthesized_expression")
 }
 
 impl LanguageFormatter for JavaScript {
@@ -178,9 +180,6 @@ impl LanguageFormatter for JavaScript {
                 Normalized::Unwrap
             }
             "jsx_text" | "html_character_reference" if parent_kind == "jsx_element" => {
-                Normalized::Skip
-            }
-            "jsx_expression" if parent_kind == "jsx_element" && jsx::is_space(node) => {
                 Normalized::Skip
             }
             "jsx_element" => Normalized::KeepWith(Cow::Owned(jsx::text_content(node))),

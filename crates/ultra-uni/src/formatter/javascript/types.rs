@@ -226,7 +226,7 @@ pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if !prints_parentheses(node) {
         return doc;
     }
-    if inner.kind() == "union_type" {
+    if inner.kind() == "union_type" || has_comments(f, inner) {
         return lists::parenthesized(f, doc);
     }
     f.concat([f.text("("), doc, f.text(")")])

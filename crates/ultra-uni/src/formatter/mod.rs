@@ -98,6 +98,7 @@ mod verify;
 use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
+    collections::HashMap,
     ops::{Deref, Range},
 };
 
@@ -383,6 +384,7 @@ fn print_node<'t>(
         depth: Cell::new(0),
         too_deep: Cell::new(false),
         printed: RefCell::new(vec![UNPRINTED; tree.len()]),
+        inherited: RefCell::default(),
     };
     let root = formatter.node(node);
     if formatter.too_deep.get() {
@@ -416,6 +418,8 @@ pub struct Formatter<'a> {
     too_deep: Cell<bool>,
     /// The documents of the nodes printed so far.
     printed: RefCell<Vec<Doc>>,
+    /// The answers of [`Formatter::inherited`].
+    inherited: RefCell<HashMap<(&'static str, usize), bool>>,
 }
 
 impl<'a> Deref for Formatter<'a> {
@@ -479,10 +483,35 @@ impl<'a> Formatter<'a> {
     pub fn is_ignored(&self, node: Node<'a>) -> bool {
         self.attached(node, |attached| &attached.leading)
             .iter()
-            .any(|&index| {
-                self.rules
-                    .is_ignore_comment(self.comments.nodes[index].text())
-            })
+            .any(|&index| self.is_ignore_comment(self.comments.nodes[index]))
+    }
+
+    pub fn is_ignore_comment(&self, comment: Node) -> bool {
+        self.rules.is_ignore_comment(comment.text())
+    }
+
+    /// The answer to a question about `node` that its parents have as well unless `own_answer`
+    /// decides it. Each node is looked at once, however often it is on the way to a root.
+    pub fn inherited(
+        &self,
+        question: &'static str,
+        node: Node<'a>,
+        own_answer: impl Fn(Node<'a>) -> Option<bool>,
+    ) -> bool {
+        let mut answers = self.inherited.borrow_mut();
+        let mut path = Vec::new();
+        let mut current = Some(node);
+        let answer = loop {
+            let Some(node) = current else { break false };
+            let known = answers.get(&(question, node.index())).copied();
+            if let Some(answer) = known.or_else(|| own_answer(node)) {
+                break answer;
+            }
+            path.push(node.index());
+            current = node.parent();
+        };
+        answers.extend(path.into_iter().map(|index| ((question, index), answer)));
+        answer
     }
 
     pub fn leading_comment_texts(&self, node: Node<'a>) -> impl Iterator<Item = &'a str> {
@@ -768,6 +797,7 @@ mod tests {
             Ok("{ a: 'b', 'c-d': e } // f")
         );
         assert_eq!(expression("a), (b"), Err(Rejection::SyntaxError));
+        assert_eq!(expression("a) + (b"), Err(Rejection::SyntaxError));
         assert_eq!(expression("a; b"), Err(Rejection::SyntaxError));
     }
 }

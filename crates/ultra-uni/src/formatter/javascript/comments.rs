@@ -94,6 +94,9 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
             context.following.map(Placement::Leading)
         }
         // The last operand before the comment has it, whichever side of the operator it is on.
+        "binary_expression" if context.starts_line && context.following.is_some() => {
+            context.following.map(Placement::Leading)
+        }
         "binary_expression" => {
             let is_after_operand =
                 context.precedes_token || context.ends_line && !context.starts_line;
@@ -118,6 +121,12 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
             }
             _ => None,
         },
+        "call_expression" | "new_expression" if !is_line_comment(context.comment) => context
+            .following
+            .filter(|following| following.kind() == "arguments")
+            .map(Placement::Leading),
+        // Its lines cannot break.
+        "mapped_type_clause" => context.enclosing.parent().map(Placement::Leading),
         "meta_property" => Some(Placement::Trailing(context.enclosing)),
         "switch_body" | "switch_case" | "switch_default" => place_in_switch(context),
         _ => None,

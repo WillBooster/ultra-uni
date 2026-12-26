@@ -112,7 +112,7 @@ function add(a, b) {
 
 #### JavaScript, JSX, TypeScript, and TSX
 
-The layout aims for lines of at most 100 columns with two-space indentation. The result does not depend on the layout of the input, except for blank lines, of which one stays between statements, members, and entries, the lines that comments are on, and code after `@ts-ignore` or `@ts-expect-error`. The output is parsed again. If it is not the same program with the same comments, the file only gets the whitespace cleanup above.
+The layout aims for lines of at most 100 columns with two-space indentation. The result does not depend on the layout of the input, except for blank lines, of which one stays between statements, members, and entries, the lines that comments are on, and code after `@ts-ignore` or `@ts-expect-error`. The output is parsed again. If it is not the same program with the same comments, the layout is not used: the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
 
 - An object stays on one line if it takes at most 50 columns. Longer ones have one member per line, because their structure is hard to see. An object in an array stays on one line if it fits, like a row of a table.
 - A chain of ternaries, or of conditional types, that does not fit on one line has one line per case, like a table: `n < 10 ? "small"`, then `: n < 100 ? "medium"`, then `: "large"`.
@@ -123,7 +123,7 @@ The layout aims for lines of at most 100 columns with two-space indentation. The
 - A decorator is above what it decorates, except in a parameter list, so that members start in the same column.
 - A chain of calls has one call per line if it does not fit on one line, or if it has more than two calls and one of them takes more than names, literals, and simple calls, such as a function or an operation, because the steps are then hard to tell apart.
 - A template keeps its text. An expression in it stays on one line unless it is longer than a line. Code of other languages in templates stays as written.
-- JSX text fills the lines. Spaces that count in the output are kept, and ones that would be at the end of a line are written as `{" "}`.
+- JSX text fills the lines and breaks only between words, because `{" "}` is a child of its own and is neither added nor removed. A line ends after each `{" "}`.
 - Imports, members, and class names keep their order, and bodies without braces stay without them, because these are not matters of layout.
 - A one-line statement after `@ts-ignore` or `@ts-expect-error`, which cover one line, stays on one line.
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the code after it as written.

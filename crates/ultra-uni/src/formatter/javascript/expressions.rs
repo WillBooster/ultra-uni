@@ -56,22 +56,22 @@ fn object_grouping<'a>(f: &Formatter<'a>, node: Node<'a>, members: &[Node<'a>]) 
         }
         // Objects in an array are like the rows of a table, which look alike.
         "object" if node.parent().is_some_and(|parent| parent.kind() == "array") => Grouping::Own,
-        "object_type" if is_argument_or_result(node) => Grouping::Own,
+        "object_type" if is_argument_or_result(f, node) => Grouping::Own,
         _ if stays_on_one_line(f, node) => Grouping::Own,
         _ => Grouping::Within(OBJECT_WIDTH),
     }
 }
 
 /// Whether the type `node` is a type argument or what a function returns, apart from unions.
-fn is_argument_or_result(mut node: Node) -> bool {
-    while let Some(parent) = node.parent() {
+fn is_argument_or_result<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    f.inherited("is_argument_or_result", node, |node| {
+        let parent = node.parent()?;
         match parent.kind() {
-            "union_type" => node = parent,
-            "type_arguments" => return true,
-            _ => return is_field(parent, "return_type"),
+            "union_type" => None,
+            "type_arguments" => Some(true),
+            _ => Some(is_field(parent, "return_type")),
         }
-    }
-    false
+    })
 }
 
 /// Whether `node` is the pattern or the type of a parameter such as `{ a }: { a: A }`, which have
@@ -94,16 +94,11 @@ fn is_typed_pattern(node: Node) -> bool {
 
 /// Whether `node` is in an expression of a template or in code that a comment keeps on one line.
 fn stays_on_one_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    let mut current = Some(node);
-    while let Some(ancestor) = current {
-        match ancestor.kind() {
-            "template_substitution" | "template_type" => return true,
-            "statement_block" | "class_body" | "program" => return false,
-            _ if super::is_suppressed_line(f, ancestor) => return true,
-            _ => current = ancestor.parent(),
-        }
-    }
-    false
+    f.inherited("stays_on_one_line", node, |node| match node.kind() {
+        "template_substitution" | "template_type" => Some(true),
+        "statement_block" | "class_body" | "program" => Some(false),
+        _ => super::is_suppressed_line(f, node).then_some(true),
+    })
 }
 
 pub fn enum_body<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
