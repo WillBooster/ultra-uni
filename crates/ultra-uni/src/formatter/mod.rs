@@ -343,6 +343,23 @@ pub fn format_tree(
     source: &str,
     tree: Option<&Tree>,
 ) -> Option<Result<String, Rejection>> {
+    let directives = if let Some(tree) = tree.filter(|_| language == "csharp") {
+        match preprocessor::read(source, language, tree.root_node(), Recovery::Fail) {
+            Ok(directives) => directives,
+            Err(error) => return Some(Err(Rejection::ParseFailed(error))),
+        }
+    } else {
+        None
+    };
+    format_prepared(language, source, tree, directives.as_ref())
+}
+
+pub(super) fn format_prepared(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+    directives: Option<&preprocessor::Directives>,
+) -> Option<Result<String, Rejection>> {
     let rules = resolve(language)?;
     if tree.is_some_and(|tree| layout_too_large(rules, tree.root_node().descendant_count())) {
         return Some(Err(Rejection::TooLarge));
@@ -353,7 +370,7 @@ pub fn format_tree(
     };
     let result = match tree {
         Some(tree) if mark.is_empty() && !text.contains("\r\n") => {
-            format_text(rules, language, text, Some(tree))
+            format_text(rules, language, text, Some((tree, directives)))
         }
         _ => format_text(rules, language, &text.replace("\r\n", "\n"), None),
     };
@@ -388,23 +405,29 @@ fn format_text(
     rules: &dyn LanguageFormatter,
     language: &str,
     source: &str,
-    tree: Option<&Tree>,
+    prepared: Option<(&Tree, Option<&preprocessor::Directives>)>,
 ) -> Result<Output, Rejection> {
     let parsed;
-    let tree = match tree {
+    let scanned;
+    let (tree, directives) = match prepared {
+        Some(prepared) => prepared,
         None if language == "csharp" => {
-            parsed = parse::parse(language, source).map_err(Rejection::ParseFailed)?;
-            parsed.1.as_ref()
+            parsed = parse::parse(language, source)
+                .map_err(Rejection::ParseFailed)?
+                .1
+                .ok_or(Rejection::SyntaxError)?;
+            scanned = preprocessor::read(source, language, parsed.root_node(), Recovery::Fail)
+                .map_err(Rejection::ParseFailed)?;
+            (&parsed, scanned.as_ref())
         }
-        tree => tree,
-    };
-    let Some(tree) = tree else {
-        return with_syntax(language, source, |tree| {
-            format_syntax(rules, language, tree)
-        });
+        None => {
+            return with_syntax(language, source, |tree| {
+                format_syntax(rules, language, tree)
+            });
+        }
     };
     if language == "csharp"
-        && let Some(result) = csharp::directives::format(source, tree)
+        && let Some(result) = csharp::directives::format(source, tree, directives)
     {
         return result;
     }

@@ -11,7 +11,7 @@ use tree_sitter::Tree;
 use super::CSharp;
 use crate::{
     formatter::{Output, Rejection, format_syntax, verify, with_syntax},
-    preprocessor::{self, Directives, Recovery, Selection},
+    preprocessor::{Directives, Selection},
     read_matching, view,
 };
 
@@ -77,16 +77,15 @@ struct Layout {
 }
 
 /// Formats `source`, which has no carriage returns, or returns `None` if it has no directives.
-pub fn format(source: &str, tree: &Tree) -> Option<Result<Output, Rejection>> {
+pub fn format(
+    source: &str,
+    tree: &Tree,
+    conditionals: Option<&Directives>,
+) -> Option<Result<Output, Rejection>> {
     if !source.contains('#') {
         return None;
     }
-    let conditionals = match preprocessor::read(source, "csharp", tree.root_node(), Recovery::Fail)
-    {
-        Ok(conditionals) => conditionals,
-        Err(error) => return Some(Err(Rejection::ParseFailed(error))),
-    };
-    let lines = match &conditionals {
+    let lines = match conditionals {
         Some(conditionals) => conditionals.lines().collect(),
         None => directive_lines(source, tree),
     };
@@ -105,7 +104,7 @@ pub fn format(source: &str, tree: &Tree) -> Option<Result<Output, Rejection>> {
         source,
         directives: directives.collect(),
     };
-    Some(file.format(conditionals.as_ref()))
+    Some(file.format(conditionals))
 }
 
 /// The lines of the directives in a file without conditional ones.
@@ -142,14 +141,13 @@ impl File<'_> {
         layouts.resize_with(self.directives.len() + 1, || None);
         let (text, keeps_crlf) = if let Some(directives) = conditionals {
             let selections = directives
-                .coverage()
-                .map_err(Rejection::ParseFailed)?
-                .selections;
-            for selection in &selections {
+                .format_selections()
+                .map_err(Rejection::ParseFailed)?;
+            for selection in selections {
                 self.lay_out(&directives.excluded(selection), true, &mut layouts)?;
             }
             let joined = self.join(&layouts);
-            if joined == self.source || self.matches(&joined, directives, &selections)? {
+            if joined == self.source || self.matches(&joined, directives, selections)? {
                 (joined, true)
             } else {
                 (self.source.to_owned(), true)
