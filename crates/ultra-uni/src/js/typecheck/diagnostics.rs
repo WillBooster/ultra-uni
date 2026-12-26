@@ -28,6 +28,9 @@ impl<'a> Project<'a> {
             result.extend(problem);
         }
         self.check_names(file, &mut result);
+        if self.options.strict {
+            self.check_initialization(file, &mut result);
+        }
         result
     }
 
@@ -46,6 +49,46 @@ impl<'a> Project<'a> {
             result.extend(self.check_name(Site { file, id }, reference.access));
         }
     }
+    fn check_initialization(&self, file: usize, result: &mut Vec<Issue>) {
+        let input = &self.files[file];
+        let ast = &input.ast;
+        let Some(scopes) = &input.scopes else { return };
+        for symbol in &scopes.symbols {
+            let [decl] = symbol.decls.as_slice() else {
+                continue;
+            };
+            let id = decl.node;
+            if !uninitialized_local(ast, id)
+                || self.compatible(&Atom("undefined"), &self.infer(Site { file, id }))
+            {
+                continue;
+            }
+            let Some(owner) = execution_scope(ast, id) else {
+                continue;
+            };
+            let uses = || {
+                scopes
+                    .refs_of(symbol)
+                    .filter(|r| execution_scope(ast, r.id) == Some(owner))
+            };
+            let first_write = uses()
+                .filter(|r| matches!(r.access, Access::Write | Access::ReadWrite))
+                .map(|r| r.id)
+                .min()
+                .unwrap_or(usize::MAX);
+            for reference in
+                uses().filter(|r| r.access == Access::Read && (id..first_write).contains(&r.id))
+            {
+                result.push(issue(
+                    ast,
+                    reference.id,
+                    2454,
+                    format!("Variable '{}' is used before being assigned.", symbol.name),
+                ));
+            }
+        }
+    }
+
     fn check_name(&self, site: Site, access: Access) -> Option<Issue> {
         let ast = self.ast(site);
         let id = site.id;
@@ -537,6 +580,28 @@ impl<'a> Project<'a> {
             ),
         ))
     }
+}
+
+fn uninitialized_local(ast: &Ast, id: Id) -> bool {
+    ast.kind(id) == K::Declarator
+        && !ast.nodes[id].ambient
+        && ast.field(id, F::Value).is_none()
+        && ast.field(id, F::Type).is_some()
+        && ast.token(id, "!").is_none()
+}
+
+fn execution_scope(ast: &Ast, id: Id) -> Option<Id> {
+    ast.near_ancestors(id).find(|&parent| {
+        if ast.kind(parent) == K::Program {
+            return true;
+        }
+        if !ast.is_function(parent) {
+            return false;
+        }
+        !ast.near_ancestors(parent)
+            .find(|&node| ast.kind(node) != K::Paren)
+            .is_some_and(|node| ast.kind(node) == K::Call && ast.callee(node) == Some(parent))
+    })
 }
 
 pub(super) fn issue(ast: &Ast, id: Id, code: u32, message: String) -> Issue {
