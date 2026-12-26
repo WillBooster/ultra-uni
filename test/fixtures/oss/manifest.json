@@ -694,5 +694,11 @@
     "repository": "https://github.com/gridatek/semantic-components",
     "commit": "60e02b63c02f8df7eb3a7be42f654e5aa5499378",
     "path": "apps/dashboard/src/app/pages/charts/chart-pages.ts"
+  },
+  {
+    "file": "semantic-components-calendar-day.ts",
+    "repository": "https://github.com/gridatek/semantic-components",
+    "commit": "60e02b63c02f8df7eb3a7be42f654e5aa5499378",
+    "path": "packages/ui/src/lib/components/calendar/calendar-day.ts"
   }
 ]

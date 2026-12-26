@@ -301,29 +301,14 @@ fn has_template_bindings(ast: &Ast, body: Id) -> bool {
                 && ast.kind(call) == K::Call
                 && let Some(name) = ast.callee(call)
             {
-                match ast.property_name(name).unwrap_or_else(|| ast.text(name)) {
-                    "Component" => true,
-                    "Directive" => {
-                        ast.kind(class) == K::AbstractClassDecl || has_host_metadata(ast, call)
-                    }
-                    _ => false,
-                }
+                matches!(
+                    ast.property_name(name).unwrap_or_else(|| ast.text(name)),
+                    "Component" | "Directive"
+                )
             } else {
                 false
             }
         })
-    })
-}
-
-fn has_host_metadata(ast: &Ast, call: Id) -> bool {
-    ast.args(call).first().is_some_and(|&options| {
-        ast.kind(options) == K::Object
-            && ast.children(options).any(|entry| {
-                ast.field(entry, F::Key)
-                    .and_then(|key| static_key(ast, key))
-                    .as_deref()
-                    == Some("host")
-            })
     })
 }
 

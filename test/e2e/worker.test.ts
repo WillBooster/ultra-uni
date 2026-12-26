@@ -2040,6 +2040,7 @@ test.each([
   ['typescript', 'vscode-editorWindowAgentFeedback.contribution.ts', 'no-unused-private-class-members at 63:'],
   ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 40:'],
   ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 118:'],
+  ['typescript', 'semantic-components-calendar-day.ts', 'no-unused-private-class-members at 21:'],
   ['typescript', 'semantic-components-calendar-clear.ts', 'no-unused-private-class-members at 24:'],
   ['typescript', 'semantic-components-calendar-clear.ts', 'no-unused-private-class-members at 32:'],
   ['typescript', 'definitely-typed-node-util-types.d.ts', 'typescript/no-wrapper-object-types at 457:'],
