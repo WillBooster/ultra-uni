@@ -1248,6 +1248,36 @@
     "path": "sympy/polys/groebnertools.py"
   },
   {
+    "file": "yii2-exception.php",
+    "repository": "https://github.com/yiisoft/yii2",
+    "commit": "0813af32d011fe1b73031e4a92e74e3e223594d2",
+    "path": "framework/views/errorHandler/exception.php"
+  },
+  {
+    "file": "wordpress-block.php",
+    "repository": "https://github.com/WordPress/WordPress",
+    "commit": "ec24ee6087dad52052c7d8a11d50c24c9ba89a3b",
+    "path": "wp-includes/blocks/block.php"
+  },
+  {
+    "file": "symfony-HttpKernel.php",
+    "repository": "https://github.com/symfony/symfony",
+    "commit": "6f841c00f41e5c037d40e1d739e2dc602c8f289d",
+    "path": "src/Symfony/Component/HttpKernel/HttpKernel.php"
+  },
+  {
+    "file": "wordpress-formatting.php",
+    "repository": "https://github.com/WordPress/WordPress",
+    "commit": "ec24ee6087dad52052c7d8a11d50c24c9ba89a3b",
+    "path": "wp-includes/formatting.php"
+  },
+  {
+    "file": "doctrine-UnitOfWork.php",
+    "repository": "https://github.com/doctrine/orm",
+    "commit": "2153ccb10d3891fb2d8c25fab5c625b7621717bb",
+    "path": "src/UnitOfWork.php"
+  },
+  {
     "file": "elk-Notification.vue",
     "repository": "https://github.com/elk-zone/elk",
     "commit": "8b6ffc779891afa4282fd50545e90719a5e575b7",
