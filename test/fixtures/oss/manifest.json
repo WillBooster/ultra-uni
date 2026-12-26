@@ -742,5 +742,11 @@
     "repository": "https://github.com/ai/visibilityjs",
     "commit": "08a5afd3f50812bd5cc5eb9a20a2cb00753969b6",
     "path": "index.js"
+  },
+  {
+    "file": "vue-core-resolveType.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "2f58b13776679d67f1de87f45e148d72ea73ef9e",
+    "path": "packages/compiler-sfc/src/script/resolveType.ts"
   }
 ]

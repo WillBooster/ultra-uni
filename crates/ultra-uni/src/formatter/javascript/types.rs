@@ -115,12 +115,13 @@ fn place_union<'a>(f: &Formatter<'a>, node: Node<'a>, content: Doc) -> Doc {
 
 pub fn annotation<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     match node.code_children().next() {
-        Some(value)
-            if super::starts_with_comment_line(f, value)
-                || value.kind() == "union_type" && f.has_leading_comments(value) =>
-        {
+        Some(value) if super::starts_with_comment_line(f, value) => {
             let below = f.indent(f.concat([f.hard_line(), f.node(value)]));
             f.concat([f.text(":"), below])
+        }
+        Some(value) if value.kind() == "union_type" && f.has_leading_comments(value) => {
+            let below = f.indent(f.concat([f.line(), f.node(value)]));
+            f.group(f.concat([f.text(":"), below]))
         }
         _ => super::pieces(f, node),
     }

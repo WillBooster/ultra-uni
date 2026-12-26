@@ -317,6 +317,10 @@ test.each([
     kept: /textAlign\(align: "center"[^]+setWidth\(_w\) \{ \/\/ eslint-disable-line @typescript-eslint\/no-unused-vars\n +\}/,
   },
   {
+    file: 'vue-core-resolveType.ts',
+    kept: /let moduleType: \/\*cjs\*\/ "c" \| \/\*mjs\*\/ "m" \| \/\*unknown\*\/ "u" = "u";/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },
