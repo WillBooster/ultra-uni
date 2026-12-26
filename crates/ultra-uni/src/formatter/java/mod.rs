@@ -69,31 +69,6 @@ fn is_optional_separator(node: Node) -> bool {
     }
 }
 
-fn prints_dangling_comments(node: Node) -> bool {
-    matches!(
-        node.kind(),
-        "program"
-            | "block"
-            | "constructor_body"
-            | "class_body"
-            | "interface_body"
-            | "annotation_type_body"
-            | "enum_body"
-            | "enum_body_declarations"
-            | "module_body"
-            | "switch_block"
-            | "switch_block_statement_group"
-            | "array_initializer"
-            | "element_value_array_initializer"
-            | "argument_list"
-            | "annotation_argument_list"
-            | "formal_parameters"
-            | "record_header"
-            | "record_pattern_body"
-            | "if_statement"
-    )
-}
-
 fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if node.first_child().is_none() {
         return f.literal(node.text());

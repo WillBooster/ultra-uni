@@ -96,7 +96,7 @@ fn place_in_kind<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     }
     if context.preceding.is_none()
         && context.following.is_none()
-        && !super::prints_dangling_comments(enclosing)
+        && !prints_dangling_comments(enclosing)
     {
         return Some(Placement::Trailing(enclosing));
     }
@@ -129,6 +129,22 @@ fn place_in_kind<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         "switch_block" | "switch_block_statement_group" => place_in_switch(context),
         _ => None,
     }
+}
+
+fn prints_dangling_comments(node: Node) -> bool {
+    has_lines(node)
+        || matches!(
+            node.kind(),
+            "switch_block_statement_group"
+                | "array_initializer"
+                | "element_value_array_initializer"
+                | "argument_list"
+                | "annotation_argument_list"
+                | "formal_parameters"
+                | "record_header"
+                | "record_pattern_body"
+                | "if_statement"
+        )
 }
 
 /// The body of an enum if the comment is beside the semicolon after its constants, or if no member
