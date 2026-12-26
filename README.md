@@ -297,6 +297,22 @@ The layout aims for lines of at most 100 columns and does not depend on the layo
 
 `lint` also reports code that parses but that browsers do not read as it looks: `//` comments in CSS, a semicolon that makes browsers ignore the next rule, a declaration outside a rule, a missing value, a selector list that ends with a comma, punctuation that has no meaning in its place, and a no-break or ideographic space (U+00A0 or U+3000) where it looks like an ordinary one, for example in a class name or in an unquoted value. `format` accepts and keeps all of it.
 
+#### Go
+
+The Go formatter targets output that `gofmt` leaves unchanged, including tabs, aligned columns, spacing by operator precedence, and documentation comments. A misplaced `//go:build` directive after the package clause can still produce a `gofmt` diff. To keep build selection intact, the formatter leaves the directive in place. Within the layouts that `gofmt` accepts, these rules make the result less dependent on the input.
+
+- Lines over 120 columns break from the outside in where Go allows it. Tabs count as four columns. A wrapped list usually has one item per line. Operands of `&&` and `||` and calls in a chain also get their own lines. A 100-column limit would change half the files in well-kept projects, compared with a third at 120. Block comments count towards the width. When a trailing `//` comment prints unchanged, it takes no space in this count and a linter instruction such as `//nolint:lll` keeps the line together. Trimming spaces off the end of the comment can undo both effects. A linter instruction on a line of its own, such as `//lint:ignore`, keeps the next line together because it applies to that line.
+- Lines that are already broken stay so, because Go programmers use them to group values, and nothing marks which of them are deliberate.
+- A long condition of an `if`, `for`, or `switch` does not break between its operands, because they would line up with the body. A long string does not break either.
+- A last argument that is a function or a composite literal opens and closes on the lines of the parentheses, as Go programmers write it.
+- When a list breaks and has more than six items, each at most 12 columns wide, several can share a line to keep tables of short values compact.
+- A function body with several statements has one per line, because `gofmt` would keep `{ a(); b() }` on one line. After a short header, ultra-uni joins empty braces into `{}` because there is no statement to put on a separate line.
+- Blank lines at the start and end of blocks and lists disappear, because they group nothing. One stays after a function header of several lines, where it sets the body apart.
+- Blank lines separate multiline functions from neighboring declarations so readers can see where each function ends. Consecutive one-line functions can stay together.
+- Imports are sorted only between blank lines and only as `gofmt` does. The comments of an import move with it.
+- There is no comment that keeps code as written, because `gofmt` has none.
+- In WebAssembly, files with more than 380,000 syntax nodes get whitespace cleanup alone to limit memory use. They can still need `gofmt`.
+
 #### Java
 
 The layout aims for lines of at most 100 columns with an indentation of four spaces, which most Java code uses. It never adds or removes braces or parentheses, reorders imports or modifiers, or wraps comments. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
