@@ -12,6 +12,7 @@ jobs:
     uses: WillBooster/reusable-workflows/.github/workflows/test-rust.yml@main
     with:
       github_hosted_runner: true
+      test_command: cargo test --locked --all-targets
     permissions:
       actions: read
       contents: read
