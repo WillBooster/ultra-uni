@@ -228,12 +228,12 @@ test('keeps statements in their block where the grammar and Python see different
 
 test('keeps Python 2 code valid', async () => {
   const items = "open('a-rather-long-name-of-a-file') as source, open('another-long-name-of-a-file', 'w') as target";
-  expect(await format(`with ${items}:\n    print ('a'), 'b',\n    print 'c'\n`)).toBe(
+  expect(await format(`with ${items}:\n    print ('a') % 'b', 'c',\n    print 'd'\n`)).toBe(
     `with open("a-rather-long-name-of-a-file") as source, open(
     "another-long-name-of-a-file", "w"
 ) as target:
-    print("a"), "b",
-    print "c"
+    print("a") % "b", "c",
+    print "d"
 `
   );
 });

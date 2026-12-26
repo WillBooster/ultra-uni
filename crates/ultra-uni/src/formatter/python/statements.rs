@@ -245,6 +245,10 @@ fn expression_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     match values[..] {
         [value] if !node.children().any(|child| child.kind() == ",") => match value.kind() {
             "assignment" | "augmented_assignment" | "ellipsis" => f.node(value),
+            // Python 2 does not allow parentheses around a statement.
+            kind if kind != "call" && super::starts_with_print(value) => {
+                expressions::fixed(f, value)
+            }
             _ => parentheses::optional(f, value),
         },
         _ => {
@@ -254,7 +258,8 @@ fn expression_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 .last()
                 .is_some_and(|child| child.kind() == ",");
             // Python 2 prints no line break after a trailing comma.
-            let is_kept = values.len() == 1 || ends_with_comma && super::is_print_call(values[0]);
+            let is_kept =
+                values.len() == 1 || ends_with_comma && super::starts_with_print(values[0]);
             let comma = if is_kept { "," } else { "" };
             let values = values.iter().map(|&value| expressions::fixed(f, value));
             f.concat([f.join(f.text(", "), values), f.text(comma)])

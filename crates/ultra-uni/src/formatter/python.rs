@@ -209,12 +209,17 @@ fn is_python_2(node: Node) -> bool {
     }
 }
 
-/// `print (a), b,` is a statement of Python 2, but looks like a tuple with a call.
-fn is_print_call(node: Node) -> bool {
-    node.kind() == "call"
-        && node
-            .field("function")
-            .is_some_and(|function| function.text() == "print")
+/// Whether `node` can be what follows `print` in Python 2, as in `print (a) % b, c,`, although it
+/// looks like an expression that starts with a call.
+fn starts_with_print(node: Node) -> bool {
+    let is_print = |node: Node| {
+        let function = node.field("function");
+        node.kind() == "call" && function.is_some_and(|function| function.text() == "print")
+    };
+    // The limit keeps the time linear, because every comma of a statement asks this.
+    std::iter::successors(Some(node), |node| node.first_child())
+        .take(100)
+        .any(is_print)
 }
 
 fn is_optional_comma(comma: Node) -> bool {
@@ -227,7 +232,7 @@ fn is_optional_comma(comma: Node) -> bool {
         "tuple_pattern" if is_sequence_target(Some(parent)) => true,
         // Python 2 prints no line break after a trailing comma.
         "print_statement" => follows,
-        "expression_statement" if parent.first_child().is_some_and(is_print_call) => follows,
+        "expression_statement" if parent.first_child().is_some_and(starts_with_print) => follows,
         // A single element before a comma is a tuple.
         "subscript"
         | "type_parameter"
