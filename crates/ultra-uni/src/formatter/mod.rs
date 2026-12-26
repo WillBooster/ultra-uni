@@ -1321,6 +1321,20 @@ mod tests {
     }
 
     #[test]
+    fn keeps_tuple_operands_in_python_arithmetic_grouped() {
+        let source = include_str!("../../../../test/fixtures/oss/django-fields-json.py");
+        let output = format("python", source, None).unwrap().unwrap();
+        assert!(output.contains("template % ((sql, json_path) * 2)"));
+    }
+
+    #[test]
+    fn formats_python_type_aliases_with_comments() {
+        let source = include_str!("../../../../test/fixtures/oss/numpy-char_codes.py");
+        let output = format("python", source, None).unwrap().unwrap();
+        assert!(output.contains("]  # fmt: skip"));
+    }
+
+    #[test]
     fn keeps_go_conditions_with_named_composite_literals_parenthesized() {
         let source = include_str!("../../../../test/fixtures/oss/gonum-io.go");
         let output = format("go", source, None).unwrap().unwrap();

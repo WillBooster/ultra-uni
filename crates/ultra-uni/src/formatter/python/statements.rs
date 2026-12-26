@@ -48,14 +48,13 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             keyword(f, "assert", Some(f.concat(parts)))
         }
         "type_alias_statement" => {
-            let [name, value] = [node.field("left")?, node.field("right")?];
-            let name = expressions::fixed(f, name);
-            f.concat([
-                f.text("type "),
-                name,
+            let mut parts = vec![f.text("type "), f.node(node.field("name")?)];
+            parts.extend(node.field("type_parameters").map(|types| f.node(types)));
+            parts.extend([
                 f.text(" = "),
-                parentheses::optional(f, value),
-            ])
+                parentheses::optional(f, node.field("value")?),
+            ]);
+            f.concat(parts)
         }
         "import_statement" => keyword(f, "import", Some(names(f, node))),
         "import_from_statement" => import_from(f, node),
@@ -91,7 +90,7 @@ fn compound_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             compound(f, node, keyword(f, header, Some(condition)))
         }
         "for_statement" => {
-            let target = f.node(node.field("left")?);
+            let target = patterns::target(f, node.field("left")?);
             let values = node.field("right")?;
             let header = [
                 is_async(f, node),
@@ -133,7 +132,12 @@ fn compound_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             expressions::fixed(f, node.code_children().next()?),
         ]),
         "match_statement" => {
-            let subject = subject(f, node);
+            let subject = node.field("subject")?;
+            let subject = if subject.kind() == "expression_list" {
+                expressions_on_line(f, subject)
+            } else {
+                parentheses::optional(f, subject)
+            };
             compound(f, node, keyword(f, "match", Some(subject)))
         }
         "case_clause" => {
@@ -156,20 +160,6 @@ fn compound_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         }
         _ => return None,
     })
-}
-
-/// What a `match` compares.
-fn subject<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let is_subject = |child: &Node| child.is_named() && child.field_name() == Some("subject");
-    let subjects: Vec<Node> = node.children().filter(is_subject).collect();
-    let fixed = |&subject| expressions::fixed(f, subject);
-    match subjects[..] {
-        [subject] if node.children().any(|child| child.kind() == ",") => {
-            f.concat([fixed(&subject), f.text(",")])
-        }
-        [subject] => parentheses::optional(f, subject),
-        _ => f.join(f.text(", "), subjects.iter().map(fixed)),
-    }
 }
 
 fn keyword(f: &Formatter, text: &'static str, value: Option<Doc>) -> Doc {
@@ -282,7 +272,7 @@ fn assignment<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             return f.text(node.text());
         };
         unpacks |= matches!(target.kind(), "expression_list" | "tuple" | "list");
-        parts.push(expressions::fixed(f, target));
+        parts.push(patterns::target(f, target));
         if let Some(annotation) = node.field("type") {
             parts.extend([f.text(": "), parentheses::optional(f, annotation)]);
         }

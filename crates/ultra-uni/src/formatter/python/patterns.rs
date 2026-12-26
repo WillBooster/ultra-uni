@@ -38,9 +38,14 @@ pub fn pattern<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
     })
 }
 
-/// Several targets, without parentheses unless they need them.
-pub fn targets<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+pub fn target<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if !matches!(node.kind(), "tuple" | "expression_list") {
+        return f.node(node);
+    }
     let elements: Vec<Node> = node.code_children().collect();
+    if elements.is_empty() {
+        return f.node(node);
+    }
     if let [element] = elements[..] {
         let content = f.concat([f.node(element), f.text(",")]);
         return brackets::enclosed(f, node, ["(", ")"], content);
@@ -71,7 +76,8 @@ fn sequence<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             element.push(child);
         }
     }
-    let is_single = node.kind() == "tuple_pattern" && commas < 2;
+    let is_single =
+        node.kind() == "parenthesized_pattern" || node.kind() == "tuple_pattern" && commas < 2;
     let has_last = !element.is_empty();
     if has_last {
         parts.push(tokens(f, element.drain(..)));

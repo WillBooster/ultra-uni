@@ -1168,5 +1168,17 @@
     "repository": "https://github.com/gonum/gonum",
     "commit": "59d9820db4e7844945d9717b57982ba7248bffbe",
     "path": "mat/io.go"
+  },
+  {
+    "file": "django-fields-json.py",
+    "repository": "https://github.com/django/django",
+    "commit": "dab0a5c47f159eb58472110dcbc10bd4a9b01adb",
+    "path": "django/db/models/fields/json.py"
+  },
+  {
+    "file": "numpy-char_codes.py",
+    "repository": "https://github.com/numpy/numpy",
+    "commit": "70fa99843c75ae12434805bb4b1b07b94598c5c9",
+    "path": "numpy/_typing/_char_codes.py"
   }
 ]

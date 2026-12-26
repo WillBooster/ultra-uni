@@ -163,12 +163,6 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Option
         "concatenated_string" => strings::concatenation(f, node, lines),
         "integer" | "float" => f.text(numbers::spelling(node.text())),
         "attribute" | "call" | "subscript" => chain(f, node, lines),
-        "tuple" | "expression_list"
-            if node.field_name() == Some("left")
-                && node.children().any(|child| child.kind() == ",") =>
-        {
-            super::patterns::targets(f, node)
-        }
         "list" | "set" | "tuple" | "dictionary" | "expression_list" => {
             brackets::collection(f, node)
         }
@@ -536,7 +530,9 @@ pub fn value_or_tuple<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 fn for_in_clause<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let is_async = node.children().any(|child| child.kind() == "async");
-    let target = node.field("left").map_or(f.empty(), |left| f.node(left));
+    let target = node
+        .field("left")
+        .map_or(f.empty(), |left| super::patterns::target(f, left));
     let values = node
         .children()
         .filter(|child| child.field_name() == Some("right"));
