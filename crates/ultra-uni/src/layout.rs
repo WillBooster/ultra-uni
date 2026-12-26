@@ -490,6 +490,14 @@ impl Layout<'_> {
             }
             return Some(block_gap(old, left, right, depth, self.indent).into());
         }
+        // In Zig before 0.17, adjacent stars can be array repetition.
+        if self.language == "zig"
+            && left.kind() == "*"
+            && old.is_empty()
+            && self.source[right.byte_range()].starts_with('*')
+        {
+            return None;
+        }
         inline_gap(kind, left, right, old).map(Cow::Borrowed)
     }
 

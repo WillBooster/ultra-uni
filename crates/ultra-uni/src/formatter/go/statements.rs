@@ -122,12 +122,6 @@ impl<'a> Printer<'a> {
                 let right = expressions(field(node, "right"));
                 self.assignment(node, field(node, "left"), &right);
             }
-            "receive_statement" => match node.field("left") {
-                Some(left) => {
-                    self.assignment(node, left, &[field(node, "right").into()]);
-                }
-                None => self.expression(field(node, "right").into(), 1),
-            },
             "go_statement" | "defer_statement" => {
                 self.punctuation(if node.kind() == "go_statement" {
                     "go"
@@ -527,7 +521,10 @@ fn has_open_literal(root: Node) -> bool {
             "parenthesized_expression" | "parenthesized_type" => {}
             "composite_literal" => {
                 let kind = field(node, "type").kind();
-                if matches!(kind, "type_identifier" | "qualified_type") {
+                if matches!(
+                    kind,
+                    "identifier" | "selector_expression" | "index_expression"
+                ) {
                     return true;
                 }
             }
