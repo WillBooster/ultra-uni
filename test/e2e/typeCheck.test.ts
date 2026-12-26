@@ -200,272 +200,178 @@ const c: boolean = window.innerWidth
   });
 });
 
-test.each([
-  { file: 'mermaid-pre-push.ts', code: 'TS2322', line: 456 },
-  { file: 'mermaid-pre-push.ts', code: 'TS2322', line: 459 },
-  { file: 'mermaid-pre-push.ts', code: 'TS2322', line: 468 },
-  { file: 'quill-clipboard.ts', code: 'TS2322', line: 547 },
-  { file: 'playwright-registry.ts', code: 'TS2322', line: 1366 },
-  { file: 'playwright-registry.ts', code: 'TS2322', line: 1384 },
-  { file: 'mermaid-pre-push.ts', code: 'TS2322', line: 132 },
-  { file: 'playwright-teleReceiver.ts', code: 'TS18048', line: 337 },
-  { file: 'playwright-teleReceiver.ts', code: 'TS2345', line: 348 },
-  { file: 'yaml-tags.ts', code: 'TS2741', line: 74 },
-  { file: 'yaml-lexer.ts', code: 'TS2345', line: 250 },
-  { file: 'yaml-lexer.ts', code: 'TS2345', line: 341 },
-  { file: 'yaml-Document.ts', code: 'TS2339', line: 138 },
-  { file: 'yaml-Document.ts', code: 'TS2339', line: 139 },
-  { file: 'yaml-Alias.ts', code: 'TS2304', line: 67 },
-  { file: 'yaml-Alias.ts', code: 'TS2304', line: 99 },
-  { file: 'yaml-Document.ts', code: 'TS2322', line: 104 },
-  { file: 'yaml-tags.ts', code: 'TS18048', line: 119 },
-  { file: 'yaml-tags.ts', code: 'TS18048', line: 121 },
-  { file: 'yaml-tags.ts', code: 'TS18048', line: 125 },
-  { file: 'cordis-fiber.ts', code: 'TS2339', line: 433 },
-  { file: 'cordis-fiber.ts', code: 'TS2339', line: 545 },
-  { file: 'cordis-fiber.ts', code: 'TS2345', line: 512 },
-  { file: 'pi-client.ts', code: 'TS2554', line: 120 },
-  { file: 'pi-client.ts', code: 'TS2554', line: 135 },
-  { file: 'vinext-cache.ts', code: 'TS2339', line: 763 },
-  { file: 'vinext-cache.ts', code: 'TS2339', line: 766 },
-  { file: 'playwright-teleReceiver.ts', code: 'TS18048', line: 277 },
-  { file: 'playwright-teleReceiver.ts', code: 'TS18048', line: 281 },
-  { file: 'typescript-moduleNameResolver.ts', code: 'TS2322', line: 2403 },
-  { file: 'typescript-moduleNameResolver.ts', code: 'TS2322', line: 2410 },
-  { file: 'angular-event_emitter.ts', code: 'TS18048', line: 171 },
-  { file: 'playwright-teleReceiver.ts', code: 'TS2339', line: 830 },
-  { file: 'typescript-moduleNameResolver.ts', code: 'TS2322', line: 137 },
-  { file: 'typescript-moduleNameResolver.ts', code: 'TS2345', line: 141 },
-  { file: 'vue-core-resolveType.ts', code: 'TS18048', line: 1105 },
-  { file: 'vinext-shims.ts', code: 'TS2322', line: 6651 },
-  { file: 'vinext-shims.ts', code: 'TS2322', line: 7741 },
-  { file: 'typescript-moduleNameResolver.ts', code: 'TS2322', line: 2538 },
-  { file: 'typescript-moduleNameResolver.ts', code: 'TS2345', line: 3130 },
-  { file: 'vinext-app-ssr-entry.ts', code: 'TS18048', line: 459 },
-  { file: 'vinext-hybrid-client-route-owner-direct.ts', code: 'TS18047', line: 143 },
-  { file: 'typescript-moduleNameResolver.ts', code: 'TS2345', line: 1011 },
-  { file: 'typescript-moduleNameResolver.ts', code: 'TS2345', line: 1016 },
-  { file: 'typescript-moduleNameResolver.ts', code: 'TS2345', line: 1019 },
-  { file: 'opencode-region.tsx', code: 'TS18047', line: 123 },
-  { file: 'opencode-region.tsx', code: 'TS18047', line: 129 },
-  { file: 'vinext-shims.ts', code: 'TS18048', line: 21_902 },
-  { file: 'vinext-shims.ts', code: 'TS18048', line: 21_972 },
-  { file: 'vinext-shims.ts', code: 'TS18048', line: 22_045 },
-  { file: 'vinext-app-ssr-entry.ts', code: 'TS18048', line: 853 },
-  { file: 'babel-asyncIterator.ts', code: 'TS2322', line: 68 },
-  { file: 'rxjs-observable-polyfill.ts', code: 'TS2554', line: 974 },
-  { file: 'rxjs-observable-polyfill.ts', code: 'TS2339', line: 873 },
-  { file: 'rxjs-observable-polyfill.ts', code: 'TS2339', line: 885 },
-  { file: 'rxjs-observable-polyfill.ts', code: 'TS2339', line: 906 },
-  { file: 'rxjs-observable-polyfill.ts', code: 'TS2339', line: 916 },
-  { file: 'babel-asyncIterator.ts', code: 'TS2304', line: 83 },
-  { file: 'tauri-dialog.ts', code: 'TS2339', line: 483 },
-  { file: 'tauri-dialog.ts', code: 'TS2339', line: 513 },
-  { file: 'tauri-dialog.ts', code: 'TS2339', line: 550 },
-  { file: 'xstate-devTools.ts', code: 'TS2304', line: 22 },
-  { file: 'xstate-devTools.ts', code: 'TS2304', line: 23 },
-  { file: 'immer-immerClass.ts', code: 'TS2454', line: 156 },
-  { file: 'quill-clipboard.ts', code: 'TS2304', line: 128 },
-  { file: 'quill-clipboard.ts', code: 'TS2304', line: 557 },
-  { file: 'quill-clipboard.ts', code: 'TS2304', line: 581 },
-  { file: 'quill-clipboard.ts', code: 'TS2304', line: 611 },
-  { file: 'payload-FormsManager.tsx', code: 'TS2304', line: 48 },
-  { file: 'payload-FormsManager.tsx', code: 'TS2304', line: 366 },
-  { file: 'scira-page.tsx', code: 'TS2304', line: 697 },
-  { file: 'scira-page.tsx', code: 'TS2304', line: 2546 },
-  { file: 'vscode-npmPackage.ts', code: 'TS2304', line: 118 },
-  { file: 'hono-jsx-base.ts', code: 'TS2339', line: 175 },
-  { file: 'hono-serve-static.ts', code: 'TS18047', line: 101 },
-  { file: 'hono-mount.ts', code: 'TS2322', line: 85 },
-  { file: 'hono-etag-digest.ts', code: 'TS18048', line: 77 },
-  { file: 'hono-jsx-base.ts', code: 'TS2339', line: 442 },
-  { file: 'hono-jsx-base.ts', code: 'TS2339', line: 420 },
-  { file: 'hono-jsx-base.ts', code: 'TS2339', line: 422 },
-  { file: 'vinext-shims.ts', code: 'TS2339', line: 15_945 },
-  { file: 'vinext-shims.ts', code: 'TS2339', line: 15_947 },
-  { file: 'zod-util.ts', code: 'TS18048', line: 965 },
-  { file: 'zod-schemas.ts', code: 'TS2339', line: 648 },
-  { file: 'zod-from-json-schema.ts', code: 'TS2339', line: 908 },
-])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
-  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
-  const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });
-  expect(body).toEqual({
-    result: {
-      [file]: expect.not.arrayContaining([expect.objectContaining({ code, start: expect.objectContaining({ line }) })]),
-    },
-  });
-});
+interface RegressionProject {
+  file: string;
+  paths?: Record<string, string>;
+  absent: Record<string, number[]>;
+}
 
-test.each([
+const projects: RegressionProject[] = [
+  { file: 'mermaid-pre-push.ts', absent: { TS2322: [456, 459, 468, 132] } },
+  { file: 'quill-clipboard.ts', absent: { TS2322: [547], TS2304: [128, 557, 581, 611] } },
+  { file: 'playwright-registry.ts', absent: { TS2322: [1366, 1384] } },
+  { file: 'playwright-teleReceiver.ts', absent: { TS18048: [337, 277, 281], TS2345: [348], TS2339: [830] } },
+  { file: 'yaml-tags.ts', absent: { TS2741: [74], TS18048: [119, 121, 125] } },
+  { file: 'yaml-lexer.ts', absent: { TS2345: [250, 341] } },
+  { file: 'yaml-Document.ts', absent: { TS2339: [138, 139], TS2322: [104] } },
+  { file: 'yaml-Alias.ts', absent: { TS2304: [67, 99] } },
+  { file: 'cordis-fiber.ts', absent: { TS2339: [433, 545], TS2345: [512] } },
+  { file: 'pi-client.ts', absent: { TS2554: [120, 135] } },
+  { file: 'vinext-cache.ts', absent: { TS2339: [763, 766] } },
   {
-    paths: { 'src/parse/cst-stringify.ts': 'yaml-cst-stringify.ts', 'src/parse/cst.ts': 'yaml-cst.ts' },
+    file: 'typescript-moduleNameResolver.ts',
+    absent: { TS2322: [2403, 2410, 137, 2538], TS2345: [141, 3130, 1011, 1016, 1019] },
+  },
+  { file: 'angular-event_emitter.ts', absent: { TS18048: [171] } },
+  { file: 'vue-core-resolveType.ts', absent: { TS18048: [1105] } },
+  {
+    file: 'vinext-shims.ts',
+    absent: { TS2322: [6651, 7741], TS18048: [21_902, 21_972, 22_045], TS2339: [15_945, 15_947] },
+  },
+  { file: 'vinext-app-ssr-entry.ts', absent: { TS18048: [459, 853] } },
+  { file: 'vinext-hybrid-client-route-owner-direct.ts', absent: { TS18047: [143] } },
+  { file: 'opencode-region.tsx', absent: { TS18047: [123, 129] } },
+  { file: 'babel-asyncIterator.ts', absent: { TS2322: [68], TS2304: [83] } },
+  { file: 'rxjs-observable-polyfill.ts', absent: { TS2554: [974], TS2339: [873, 885, 906, 916] } },
+  { file: 'tauri-dialog.ts', absent: { TS2339: [483, 513, 550] } },
+  { file: 'xstate-devTools.ts', absent: { TS2304: [22, 23] } },
+  { file: 'immer-immerClass.ts', absent: { TS2454: [156] } },
+  { file: 'payload-FormsManager.tsx', absent: { TS2304: [48, 366] } },
+  { file: 'scira-page.tsx', absent: { TS2304: [697, 2546] } },
+  { file: 'vscode-npmPackage.ts', absent: { TS2304: [118] } },
+  { file: 'hono-jsx-base.ts', absent: { TS2339: [175, 442, 420, 422] } },
+  { file: 'hono-serve-static.ts', absent: { TS18047: [101] } },
+  { file: 'hono-mount.ts', absent: { TS2322: [85] } },
+  { file: 'hono-etag-digest.ts', absent: { TS18048: [77] } },
+  { file: 'zod-util.ts', absent: { TS18048: [965] } },
+  { file: 'zod-schemas.ts', absent: { TS2339: [648] } },
+  { file: 'zod-from-json-schema.ts', absent: { TS2339: [908] } },
+  {
     file: 'src/parse/cst-stringify.ts',
-    code: 'TS2339',
-    line: 16,
+    paths: { 'src/parse/cst-stringify.ts': 'yaml-cst-stringify.ts', 'src/parse/cst.ts': 'yaml-cst.ts' },
+    absent: { TS2339: [16, 37] },
   },
   {
-    paths: { 'src/doc/anchors.ts': 'yaml-anchors.ts', 'src/rawjson.d.ts': 'yaml-rawjson.d.ts' },
     file: 'src/doc/anchors.ts',
-    code: 'TS2339',
-    line: 12,
+    paths: { 'src/doc/anchors.ts': 'yaml-anchors.ts', 'src/rawjson.d.ts': 'yaml-rawjson.d.ts' },
+    absent: { TS2339: [12] },
   },
   {
-    paths: { 'src/compose/resolve-props.ts': 'yaml-resolve-props.ts', 'src/parse/cst.ts': 'yaml-cst.ts' },
     file: 'src/compose/resolve-props.ts',
-    code: 'TS18048',
-    line: 55,
+    paths: { 'src/compose/resolve-props.ts': 'yaml-resolve-props.ts', 'src/parse/cst.ts': 'yaml-cst.ts' },
+    absent: { TS18048: [55] },
   },
   {
-    paths: { 'src/parse/cst-stringify.ts': 'yaml-cst-stringify.ts', 'src/parse/cst.ts': 'yaml-cst.ts' },
-    file: 'src/parse/cst-stringify.ts',
-    code: 'TS2339',
-    line: 37,
-  },
-  {
-    paths: { 'fiber.ts': 'cordis-fiber.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
     file: 'fiber.ts',
-    code: 'TS2339',
-    line: 163,
+    paths: { 'fiber.ts': 'cordis-fiber.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    absent: { TS2339: [163] },
   },
   {
-    paths: { 'dependencies.ts': 'playwright-dependencies.ts', 'index.ts': 'playwright-registry.ts' },
     file: 'dependencies.ts',
-    code: 'TS2307',
-    line: 29,
+    paths: { 'dependencies.ts': 'playwright-dependencies.ts', 'index.ts': 'playwright-registry.ts' },
+    absent: { TS2307: [29] },
   },
   {
-    paths: { 'errors.ts': 'pi-errors.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
     file: 'errors.ts',
-    code: 'TS2322',
-    line: 28,
-  },
-  {
-    paths: { 'unix.ts': 'pi-unix.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
-    file: 'unix.ts',
-    code: 'TS2554',
-    line: 133,
-  },
-  {
-    paths: { 'unix.ts': 'pi-unix.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
-    file: 'unix.ts',
-    code: 'TS2322',
-    line: 109,
-  },
-  {
     paths: { 'errors.ts': 'pi-errors.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
-    file: 'errors.ts',
-    code: 'TS2339',
-    line: 8,
+    absent: { TS2322: [28], TS2339: [8] },
   },
   {
-    paths: { 'unix.ts': 'pi-unix.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
     file: 'unix.ts',
-    code: 'TS2339',
-    line: 295,
+    paths: { 'unix.ts': 'pi-unix.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    absent: { TS2554: [133], TS2322: [109], TS2339: [295] },
   },
   {
+    file: 'packages/rxjs/src/buffer-time.ts',
     paths: {
       'packages/rxjs/src/buffer-time.ts': 'rxjs-buffer-time.ts',
       'node_modules/@rxjs/observable-polyfill/index.ts': 'rxjs-observable-polyfill.ts',
     },
-    file: 'packages/rxjs/src/buffer-time.ts',
-    code: 'TS2339',
-    line: 17,
+    absent: { TS2339: [17] },
   },
   {
+    file: 'index.ts',
     paths: { 'index.ts': 'better-auth-api-key-index.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
-    file: 'index.ts',
-    code: 'TS2339',
-    line: 106,
+    absent: { TS2339: [106] },
   },
   {
-    paths: { 'ChatMessage.tsx': 'excalidraw-ChatMessage.tsx', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
     file: 'ChatMessage.tsx',
-    code: 'TS2554',
-    line: 62,
+    paths: { 'ChatMessage.tsx': 'excalidraw-ChatMessage.tsx', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    absent: { TS2554: [62] },
   },
   {
-    paths: { 'index.ts': 'xstate-index.ts', 'devTools.ts': 'xstate-devTools.ts' },
     file: 'index.ts',
-    code: 'TS1205',
-    line: 16,
+    paths: { 'index.ts': 'xstate-index.ts', 'devTools.ts': 'xstate-devTools.ts' },
+    absent: { TS1205: [16] },
   },
   {
+    file: 'src/core/immerClass.ts',
     paths: {
       'src/core/immerClass.ts': 'immer-immerClass.ts',
       'src/internal.ts': 'immer-internal.ts',
       'src/utils/common.ts': 'immer-common.ts',
     },
-    file: 'src/core/immerClass.ts',
-    code: 'TS2345',
-    line: 56,
+    absent: { TS2345: [56] },
   },
   {
+    file: 'src/constructFrom/index.ts',
     paths: {
       'src/constructFrom/index.ts': 'datefns-constructFrom.ts',
       'lib.es5.d.ts': 'typescript-es5.d.ts',
       'lib.es2015.core.d.ts': 'typescript-es2015.core.d.ts',
     },
-    file: 'src/constructFrom/index.ts',
-    code: 'TS2769',
-    line: 40,
+    absent: { TS2769: [40], TS2339: [38] },
   },
   {
-    paths: {
-      'src/constructFrom/index.ts': 'datefns-constructFrom.ts',
-      'lib.es5.d.ts': 'typescript-es5.d.ts',
-      'lib.es2015.core.d.ts': 'typescript-es2015.core.d.ts',
-    },
-    file: 'src/constructFrom/index.ts',
-    code: 'TS2339',
-    line: 38,
-  },
-  {
-    paths: { 'core/compile.ts': 'zod-compile.ts', 'core/schemas.ts': 'zod-schemas.ts' },
     file: 'core/compile.ts',
-    code: 'TS2345',
-    line: 1465,
+    paths: { 'core/compile.ts': 'zod-compile.ts', 'core/schemas.ts': 'zod-schemas.ts' },
+    absent: { TS2345: [1465] },
   },
   {
+    file: 'classic/schemas.ts',
     paths: {
       'classic/schemas.ts': 'zod-classic-schemas.ts',
       'core/index.ts': 'zod-core-index.ts',
       'core/registries.ts': 'zod-registries.ts',
     },
-    file: 'classic/schemas.ts',
-    code: 'TS2322',
-    line: 351,
+    absent: { TS2322: [351] },
   },
   {
-    paths: { 'schemas.ts': 'zod-schemas.ts', 'util.ts': 'zod-util.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
     file: 'schemas.ts',
-    code: 'TS2345',
-    line: 2196,
+    paths: { 'schemas.ts': 'zod-schemas.ts', 'util.ts': 'zod-util.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    absent: { TS2345: [2196] },
   },
   {
+    file: 'errors.ts',
     paths: {
       'errors.ts': 'zod-errors.ts',
       'core.ts': 'zod-core.ts',
       'util.ts': 'zod-util.ts',
       'lib.es5.d.ts': 'typescript-es5.d.ts',
     },
-    file: 'errors.ts',
-    code: 'TS2345',
-    line: 293,
+    absent: { TS2345: [293] },
   },
-])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
+];
+
+test.each(projects)('checks $file in fixture project $#', async ({ paths, file, absent }) => {
   const files = Object.fromEntries(
-    Object.entries(paths).map(([input, fixture]) => [
+    Object.entries(paths ?? { [file]: file }).map(([input, fixture]) => [
       input,
       readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', fixture), 'utf8'),
     ])
   );
   const { body } = await checkProject(files, { moduleResolution: 'bundler' });
-  expect(body).toMatchObject({
-    result: {
-      [file]: expect.not.arrayContaining([expect.objectContaining({ code, start: expect.objectContaining({ line }) })]),
-    },
-  });
+  for (const [code, lines] of Object.entries(absent)) {
+    for (const line of lines) {
+      expect(body, `${file}:${line} reported ${code}`).toMatchObject({
+        result: {
+          [file]: expect.not.arrayContaining([
+            expect.objectContaining({ code, start: expect.objectContaining({ line }) }),
+          ]),
+        },
+      });
+    }
+  }
 });
 
 test('returns an empty entry for an opted-out module', async () => {
