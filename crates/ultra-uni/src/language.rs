@@ -2,7 +2,7 @@ use tree_sitter::{Language, Node};
 
 use crate::syntax::{SyntaxTree, css, graphql, json};
 
-/// Identifiers follow Exercode's judge language IDs, plus `graphql`, `less`, `scss`, `tsx`, and the JSON family.
+/// Identifiers follow Exercode's judge language IDs, plus `graphql`, `less`, `scss`, `tsx`, `vue`, and the JSON family.
 pub const LANGUAGE_IDS: &[&str] = &[
     "c",
     "cpp",
@@ -29,6 +29,7 @@ pub const LANGUAGE_IDS: &[&str] = &[
     "text",
     "tsx",
     "typescript",
+    "vue",
     "zig",
 ];
 
@@ -136,7 +137,7 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
         "dart" => (Some(tree_sitter_dart::LANGUAGE.into()), Some(&DART)),
         "go" => (Some(tree_sitter_go::LANGUAGE.into()), Some(&GO)),
         "haskell" => (Some(tree_sitter_haskell::LANGUAGE.into()), Some(&HASKELL)),
-        "html" => (Some(tree_sitter_html::LANGUAGE.into()), None),
+        "html" | "vue" => (Some(tree_sitter_html::LANGUAGE.into()), None),
         "java" => (Some(tree_sitter_java::LANGUAGE.into()), Some(&JAVA)),
         "javascript" => (
             Some(tree_sitter_javascript::LANGUAGE.into()),

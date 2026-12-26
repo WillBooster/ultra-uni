@@ -53,7 +53,7 @@ syntaxTree('typescript', 'const x = 1;');
 
 Every function throws on an unsupported language, and `syntaxTree` also throws for `text`, which has no grammar.
 
-Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, and `zig`.
+Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, `vue`, and `zig`.
 
 `detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise. The extensions `.graphql`, `.graphqls` and `.gql` select `graphql`.
 
@@ -96,7 +96,7 @@ The definitions follow the effort of reading the code where the usual ones leave
 - An accessor without a body (`get;`) is no statement, because it only completes its property.
 - Tokens inside a Rust macro call add nothing, because only the macro defines what they mean.
 
-`measure` reads no functions or control flow in CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, and text, so their complexity metrics are omitted (`undefined`).
+`measure` reads no functions or control flow in CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Vue, and text, so their complexity metrics are omitted (`undefined`).
 
 ### Linting and formatting
 
@@ -206,6 +206,15 @@ function add(a, b) {
   return a + b;
 }
 ```
+
+#### HTML and Vue
+
+HTML and Vue templates use two spaces per level and aim for 100 columns. Block elements start new lines to show the page hierarchy. A long start tag has one attribute per line, with the closing delimiter aligned to the tag. The order and spelling of attributes, including the quoted values, stay intact. Void elements retain their closing style.
+
+- Spaces around inline elements can change rendered text. Adjacent inline tags therefore sometimes share a long line. Plain prose can wrap at spaces. Interpolations, comments and preformatted contents such as `pre` and `textarea` stay as written. Slot content can supply text to another component, so the formatter preserves the spacing between its children. An inline `white-space` rule protects the contents of its element unless the value is known to collapse whitespace. A local stylesheet with such a rule protects spacing across the markup because a selector can apply to multiple elements.
+- Each top-level Vue block stands apart, in its original order. JavaScript, TypeScript and supported style sheets use their own formatter. Component scripts and styles start at the left margin to give the code the same space as a standalone file. Embedded code in HTML is indented one level inside the tag.
+- Unsupported script types and custom Vue blocks keep their bodies. A Content Security Policy in a meta tag can depend on the exact bytes of inline code, so pages with one keep all inline script and style bodies unchanged. The Vue parser treats less-than signs in a recognized interpolation as part of its expression. Other template dialects such as Angular and Jinja can produce syntax errors. When a template directive appears to span several HTML nodes, the file keeps its original layout because a tag there could be part of a string. A comment containing only `prettier-ignore`, `oxfmt-ignore` or `ultra-uni-ignore` preserves the next element.
+- Files with more than 96 levels of markup, and WebAssembly inputs with more than 300,000 syntax nodes, keep their original layout to limit stack and memory use.
 
 #### JavaScript, JSX, TypeScript, and TSX
 
