@@ -225,10 +225,12 @@ fn omits_property(ast: &Ast, name: Id) -> bool {
     while let Some(parent) = ast.parent(id) {
         match ast.kind(parent) {
             K::ObjectPattern => {
+                // The rest is the last part and holds only a name, which precedes the `}`.
+                let last = ast.parent(ast.last(parent) - 1);
                 return ast.kind(id) != K::Rest
-                    && ast
-                        .previous(ast.last(parent))
-                        .is_some_and(|last| ast.kind(last) == K::Rest);
+                    && last.is_some_and(|last| {
+                        ast.kind(last) == K::Rest && ast.parent(last) == Some(parent)
+                    });
             }
             K::PairPattern | K::ObjectAssignPattern | K::AssignPattern => id = parent,
             _ => return false,
