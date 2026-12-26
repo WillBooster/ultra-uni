@@ -19,9 +19,9 @@ pub(super) fn styled(source: &str, root: Node) -> bool {
         {
             let content = &source[body.byte_range()];
             sensitive = match attribute(source, open, "lang").unwrap_or("css") {
-                "css" | "" => sets_whitespace(css::parse_css(content)),
-                "scss" => sets_whitespace(css::parse_scss(content)),
-                "less" => sets_whitespace(css::parse_less(content)),
+                "css" | "" => may_preserve(css::parse_css(content)),
+                "scss" => may_preserve(css::parse_scss(content)),
+                "less" => may_preserve(css::parse_less(content)),
                 _ => true,
             };
         }
@@ -30,12 +30,32 @@ pub(super) fn styled(source: &str, root: Node) -> bool {
     sensitive
 }
 
-fn sets_whitespace(sheet: SyntaxTree) -> bool {
-    sheet.nodes().any(|node| {
-        matches!(node.kind(), "property" | "name")
-            && (node.text().eq_ignore_ascii_case("white-space")
-                || node.text().eq_ignore_ascii_case("white-space-collapse"))
+fn may_preserve(sheet: SyntaxTree) -> bool {
+    sheet.nodes().any(|key| {
+        matches!(key.kind(), "property" | "name")
+            && (key.text().eq_ignore_ascii_case("white-space")
+                || key.text().eq_ignore_ascii_case("white-space-collapse"))
+            && !key
+                .parent()
+                .and_then(|decl| decl.children().find(|node| node.kind() == "value"))
+                .is_some_and(collapses)
     })
+}
+
+fn collapses(value: crate::syntax::Node) -> bool {
+    let mut words = value
+        .children()
+        .flat_map(|item| item.children())
+        .filter(|part| !matches!(part.kind(), "space" | "flag"))
+        .peekable();
+    words.peek().is_some()
+        && words.all(|part| {
+            part.kind() == "word"
+                && matches!(
+                    part.text().to_ascii_lowercase().as_str(),
+                    "normal" | "nowrap" | "collapse" | "wrap" | "initial"
+                )
+        })
 }
 
 impl Writer<'_> {
@@ -44,7 +64,7 @@ impl Writer<'_> {
             return false;
         };
         attribute(self.source, open, "style")
-            .is_some_and(|text| sets_whitespace(css::parse_declarations(text)))
+            .is_some_and(|text| may_preserve(css::parse_declarations(text)))
             || attribute(self.source, open, "class")
                 .is_some_and(|classes| classes.split_ascii_whitespace().any(preserves_spaces))
             || self.has_attribute(open, preserves_spaces)

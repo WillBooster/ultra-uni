@@ -1330,5 +1330,11 @@
     "repository": "https://github.com/foundeo/fixinator-gui",
     "commit": "b0d88a065072e7a47ef568fcac1bd3af95978e58",
     "path": "index.html"
+  },
+  {
+    "file": "uptime-Tag.vue",
+    "repository": "https://github.com/louislam/uptime-kuma",
+    "commit": "90ad84f78c9f4ae9a00b0dc38cc90496694e6b73",
+    "path": "src/components/Tag.vue"
   }
 ]

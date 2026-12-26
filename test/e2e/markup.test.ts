@@ -94,3 +94,8 @@ test('preserves the text nodes in Vue slot fallback content', async () => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/uptime-Tooltip.vue'), 'utf8');
   expect(await format('vue', source)).toContain('<slot :content="content">\n                    <!-- Default content');
 });
+
+test('indents a Vue template with a local nowrap rule', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/uptime-Tag.vue'), 'utf8');
+  expect(await format('vue', source)).toContain('\n    <span class="tag-text">');
+});
