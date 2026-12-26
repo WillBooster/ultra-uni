@@ -97,8 +97,8 @@ pub fn read(tokens: &[Token], source: &str) -> Result<Vec<Group>, Rejection> {
     }
 }
 
-/// Keeps the arms that are not code as written: those with an unfinished literal, and prose that
-/// `#if 0` hides.
+/// Keeps the arms that are not code as written: those with an unfinished literal, and prose, which
+/// a condition that is always false hides.
 pub fn keep_prose(tokens: &mut Vec<Token>, source: &str) -> Result<(), Rejection> {
     let groups = read(tokens, source)?;
     let mut kept: Vec<(usize, usize)> = Vec::new();
@@ -115,6 +115,7 @@ pub fn keep_prose(tokens: &mut Vec<Token>, source: &str) -> Result<(), Rejection
             if is_broken
                 || is_never(tokens[arm.directive].text(source))
                     && is_prose(&tokens[content.clone()])
+                || is_note(&tokens[content.clone()], source)
             {
                 kept.retain(|&(start, _)| !content.contains(&start));
                 kept.push((content.start, content.end));
@@ -149,6 +150,17 @@ fn is_prose(tokens: &[Token]) -> bool {
         run = if token.kind == Kind::Word { run + 1 } else { 0 };
         run >= 6
     })
+}
+
+/// Whether a number precedes a word, as in `3 more times`, in what has no punctuation of code.
+fn is_note(tokens: &[Token], source: &str) -> bool {
+    tokens
+        .windows(2)
+        .any(|pair| pair[0].kind == Kind::Number && pair[1].kind == Kind::Word)
+        && !tokens.iter().any(|token| {
+            token.kind == Kind::Directive
+                || matches!(token.text(source), ";" | "{" | "}" | "," | "=")
+        })
 }
 
 /// Finds which groups have alternatives, and returns how many passes see every arm.

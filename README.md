@@ -164,7 +164,7 @@ The layout aims for lines of at most 100 columns with an indentation of two spac
 - Comments that end consecutive lines share a column.
 - A blank line separates definitions that take several lines.
 
-Conditional directives do not stop the layout, even if an arm holds half of a statement or an opening brace. Directives start in the first column. If the file indents nested ones after the `#`, they are indented by their depth. A macro body is laid out if it has statements or is in parentheses. Any other body keeps its spaces, because `#` can turn them into text. The arguments of a macro are laid out like code, so the text that `#` makes of an expression can change its spaces. The backslashes of a macro share a column.
+Conditional directives do not stop the layout, even if an arm holds half of a statement or an opening brace. Directives start in the first column. If the file indents nested ones after the `#`, they are indented by their depth. A macro body is laid out if it has statements or is in parentheses. Any other body keeps its spaces, because `#` can turn them into text. The arguments of a macro are laid out like code, so the text that `#` makes of an expression can change its spaces. The backslashes of a macro share a column. A statement stays indented below a macro call without a semicolon if every such call in the file has it so, because nothing else tells that the macro controls it.
 
 These stay as written: a statement after a comment with `ultra-uni-ignore` or `prettier-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, Microsoft assembly blocks, Objective-C classes, and code nested deeper than 150 levels.
 

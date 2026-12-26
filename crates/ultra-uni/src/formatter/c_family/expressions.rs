@@ -159,6 +159,10 @@ impl<'a> Parser<'_, 'a> {
         while self.pos < self.end {
             if self.text(self.pos) == ":" && !self.in_ternary {
                 let colon = self.advance();
+                if self.pos >= self.end || matches!(self.text(self.pos), ")" | ",") {
+                    doc = d.concat([doc, d.space(), colon]);
+                    break;
+                }
                 let value = self.ternary(Mode::Expression);
                 doc = d.concat([doc, d.space(), colon, d.space(), value]);
                 continue;

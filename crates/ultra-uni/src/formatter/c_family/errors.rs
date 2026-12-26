@@ -109,8 +109,6 @@ fn lacks_something(view: &View, index: usize, scope: Scope) -> bool {
                 && scope.is_block
                 && matches!(view.text(open - 2), ";" | "{" | "}")
                 && (view.token(index).newlines > 0 || names::starts_statement(text))
-                // A macro that controls the statement on the next line.
-                && !view.is_nested_line(index, open - 1)
                 && view.is_name(open - 1)
                 && !view.names.is_macro(view.text(open - 1))
                 && !view.names.is_control(view.text(open - 1))

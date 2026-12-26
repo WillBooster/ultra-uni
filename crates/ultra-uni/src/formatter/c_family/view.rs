@@ -187,19 +187,6 @@ impl<'a> View<'a> {
         index >= self.len() || self.token(index).newlines > 0 || !self.trivia(index).is_empty()
     }
 
-    /// Whether the line of the token at `index` is indented more than the one at `outer`.
-    pub fn is_nested_line(&self, index: usize, outer: usize) -> bool {
-        let indentation = |index: usize| {
-            let start = self.source[..self.token(index).start as usize]
-                .rfind('\n')
-                .map_or(0, |end| end + 1);
-            let line = &self.source[start..];
-            &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
-        };
-        let (inner, outer) = (indentation(index), indentation(outer));
-        inner.len() > outer.len() && inner.starts_with(outer)
-    }
-
     /// Whether no whitespace is between the token and the next one.
     pub fn touches_next(&self, index: usize) -> bool {
         index + 1 < self.len() && self.token(index).end == self.token(index + 1).start
@@ -242,7 +229,9 @@ impl<'a> View<'a> {
         let mut index = open;
         while index < self.len() && index - open < LONGEST {
             match self.text(index) {
+                "<" if index > open && self.ends_number(index - 1) => {}
                 "<" => depth += 1,
+                ">" if self.text(index + 1) == "=" && self.touches_next(index) => {}
                 ">" => {
                     depth -= 1;
                     if depth == 0 {
@@ -268,6 +257,15 @@ impl<'a> View<'a> {
             index += 1;
         }
         None
+    }
+
+    /// Whether the token ends a value such as `sizeof(a)`, so that a `<` after it compares.
+    fn ends_number(&self, index: usize) -> bool {
+        self.kind(index) == Kind::Number
+            || self.text(index) == ")" && {
+                let open = self.mate(index);
+                open == 0 || self.text(open - 1) != "operator"
+            }
     }
 
     /// Whether the name that ends at `index` can only be that of a type.

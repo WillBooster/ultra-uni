@@ -57,7 +57,65 @@ impl<'a> Names<'a> {
                 _ => {}
             }
         }
+        names.add_indented_controls(&code, source);
         names
+    }
+
+    /// Adds the macros that every use shows to control the statement on the next line, which is
+    /// indented more. Nothing else tells what a macro of another file does.
+    // code-gauge-allow functionNcss -- one scan over the calls at the start of a statement
+    fn add_indented_controls(&mut self, code: &[Token], source: &'a str) {
+        const LONGEST: usize = 200;
+        let text = |index: usize| {
+            code.get(index)
+                .filter(|token| token.is_code())
+                .map_or("", |token| token.text(source))
+        };
+        let mut nested = HashSet::new();
+        let mut others = HashSet::new();
+        let mut depth = 0_usize;
+        for index in 1..code.len() {
+            match text(index - 1) {
+                "{" => depth += 1,
+                "}" => depth = depth.saturating_sub(1),
+                ";" => {}
+                _ => continue,
+            }
+            let name = text(index);
+            let is_call = depth > 0
+                && code[index].kind == Kind::Word
+                && !is_reserved(name)
+                && text(index + 1) == "(";
+            if !is_call {
+                continue;
+            }
+            let mut open = 0;
+            let close = (index + 1..code.len()).take(LONGEST).find(|&at| {
+                match text(at) {
+                    "(" => open += 1,
+                    ")" => open -= 1,
+                    _ => {}
+                }
+                open == 0
+            });
+            let Some(next) = close.map(|close| close + 1) else {
+                continue;
+            };
+            let follows = code.get(next).is_some_and(|token| {
+                // A comment can start or end code that stays as written.
+                let between = &source[code[next - 1].end as usize..token.start as usize];
+                token.kind == Kind::Word
+                    && between.trim().is_empty()
+                    && between.contains('\n')
+                    && !follows_parameters(text(next))
+            });
+            if follows && is_nested_line(source, code[next], code[index]) {
+                nested.insert(name);
+            } else if follows || text(next) == ";" {
+                others.insert(name);
+            }
+        }
+        self.controls.extend(nested.difference(&others));
     }
 
     fn add_type(&mut self, name: &'a str) {
@@ -161,7 +219,7 @@ impl<'a> Names<'a> {
                 lower.as_str(),
                 "each" | "trav" | "rep" | "rrep" | "per" | "forn" | "forr" | "fore" | "rep1"
             )
-            || matches!(name, "FOR" | "scoped_guard" | "scoped_cond_guard")
+            || name == "FOR"
     }
 }
 
@@ -367,7 +425,24 @@ pub fn is_reserved(word: &str) -> bool {
 pub fn is_macro_name(name: &str) -> bool {
     name.len() > 1
         && name.chars().any(|c| c.is_ascii_uppercase())
-        && !name.chars().any(char::is_lowercase)
+        // A digit can come before the only lowercase letter, as in `SIZE_1x1`.
+        && !name
+            .chars()
+            .zip(std::iter::once(' ').chain(name.chars()))
+            .any(|(c, before)| c.is_lowercase() && !(c == 'x' && before.is_ascii_digit()))
+}
+
+/// Whether the line of `inner` is indented more than the one of `outer`.
+fn is_nested_line(source: &str, inner: Token, outer: Token) -> bool {
+    let indentation = |token: Token| {
+        let start = source[..token.start as usize]
+            .rfind('\n')
+            .map_or(0, |end| end + 1);
+        let line = &source[start..];
+        &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
+    };
+    let (inner, outer) = (indentation(inner), indentation(outer));
+    inner.len() > outer.len() && inner.starts_with(outer)
 }
 
 /// Whether a macro without arguments is a statement of its own, judging by its name.

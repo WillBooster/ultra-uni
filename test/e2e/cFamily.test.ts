@@ -23,6 +23,8 @@ static const int primes[]={2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53,59,61,67,
 static const struct option options[]={{"help",0,NULL,'h'},{"verbose",1,&verbose,1}};
 int main(int argc,char**argv){
 int i,*p=&i;
+with_lock(p)
+ i=0;
 if(argc<2)return-1;else if(argc==3){i++;}else i=- -i;
 switch(i){case 1:case 2:SWAP(i,*p);break;default:goto end;}
 int sum=checksum_of_buffer(buffer_with_a_long_name,sizeof(buffer_with_a_long_name),INITIAL_SEED);
@@ -55,6 +57,8 @@ static const struct option options[] = {
 };
 int main(int argc, char **argv) {
   int i, *p = &i;
+  with_lock(p)
+    i = 0;
   if (argc < 2)
     return -1;
   else if (argc == 3) {
@@ -103,6 +107,7 @@ for(const auto&[key,value]:table)cout<<key<<": "<<value<<endl;
 std::cout<<"The first line of the output has "<<first_count<<" elements"<<std::endl<<"The second has "<<second_count<<std::endl;
 std::sort(items.begin(),items.end(),[&](const Item&a,const Item&b){return a.score>b.score;});
 auto total=orders.filter([](const Order&o){return o.paid;}).map([](const Order&o){return o.amount;}).reduce(0,std::plus<>());
+using Slot=std::conditional_t<sizeof(Item)<24&&N>=8,Value<int>,Vector<std::set<int>>>;
 bool ok=a<b&&c>d;x=a< ::b;
 }
 `,
@@ -143,6 +148,7 @@ int main() {
     .filter([](const Order &o) { return o.paid; })
     .map([](const Order &o) { return o.amount; })
     .reduce(0, std::plus<>());
+  using Slot = std::conditional_t<sizeof(Item) < 24 && N >= 8, Value<int>, Vector<std::set<int>>>;
   bool ok = a < b && c > d;
   x = a < ::b;
 }
@@ -175,6 +181,9 @@ return call(1,
 3);}
 #if 0
 it's not code   at all
+#endif
+#if STEP != 3
+   Call step() 3 more   times
 #endif
 #endif // GUARD_H
 `,
@@ -212,6 +221,9 @@ int f(void) {
 }
 #if 0
 it's not code   at all
+#endif
+#if STEP != 3
+   Call step() 3 more   times
 #endif
 #endif // GUARD_H
 `,
