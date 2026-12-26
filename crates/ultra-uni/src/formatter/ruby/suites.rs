@@ -293,6 +293,18 @@ pub fn is_line_directive(comment: &str) -> bool {
     .iter()
     .any(|tool| text.starts_with(tool))
         || comment.contains("# rubocop:")
+        || text.split_whitespace().any(is_rdoc_modifier)
+}
+
+fn is_rdoc_modifier(word: &str) -> bool {
+    let Some((name, _)) = word.trim_start_matches(':').split_once(':') else {
+        return false;
+    };
+    [
+        "nodoc", "arg", "args", "yield", "yields", "notnew", "not-new", "not_new", "doc",
+    ]
+    .iter()
+    .any(|modifier| name.eq_ignore_ascii_case(modifier))
 }
 
 /// `node` with its trailing comments, without changes other than its indentation.

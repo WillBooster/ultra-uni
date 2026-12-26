@@ -664,5 +664,11 @@
     "repository": "https://github.com/rubykube/microkube",
     "commit": "cf6ce90b0c35adaa0643004544f26e0d576adb0c",
     "path": "config.ru"
+  },
+  {
+    "file": "drb-ssl.rb",
+    "repository": "https://github.com/ruby/drb",
+    "commit": "2ad3d6c932555ba7240f17b3ef2295b3695279e3",
+    "path": "lib/drb/ssl.rb"
   }
 ]
