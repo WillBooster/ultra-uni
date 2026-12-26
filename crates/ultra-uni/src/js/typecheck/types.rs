@@ -19,6 +19,7 @@ pub(super) enum Type<'a> {
     Tuple(Rc<[Self]>),
     Union(Rc<[Self]>),
     Intersection(Rc<[Self]>),
+    UnknownProperty(&'a str),
     Conditional(Site),
     Promise(Rc<Self>),
     Generator(Rc<[Self; 2]>),
@@ -128,6 +129,7 @@ impl<'a> Type<'a> {
                 .collect::<Vec<_>>()
                 .join(" | "),
             Self::Intersection(_) => "intersection".into(),
+            Self::UnknownProperty(name) => format!("Record<{name:?}, unknown>"),
             Self::Conditional(_) => "conditional".into(),
             Self::Shape(site)
             | Self::Class(site)
@@ -280,6 +282,7 @@ impl<'a> Project<'a> {
     fn direct_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
         use Type::*;
         match ty {
+            UnknownProperty(name) => (*name == key).then_some(Atom("unknown")),
             Shape(site) => self.member(*site, key, false),
             Class(site) => self.member(*site, key, true),
             Augmented(site) => self.member(*site, key, false).or(Some(Opaque)),

@@ -305,6 +305,12 @@ test.each([
     code: 'TS2339',
     line: 8,
   },
+  {
+    paths: { 'unix.ts': 'pi-unix.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    file: 'unix.ts',
+    code: 'TS2339',
+    line: 295,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [

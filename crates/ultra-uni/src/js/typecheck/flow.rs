@@ -274,10 +274,7 @@ impl<'a> Project<'a> {
             && same_value(ast, right, site.id)
             && let Some(key) = ast.plain_string(left)
         {
-            return filter(ty, equal, |part| {
-                self.property(part, key)
-                    .map_or(Some(false), |value| (!value.unknown()).then_some(true))
-            });
+            return self.in_guard(ty, key, equal);
         }
         if op == "instanceof" && same_value(ast, left, site.id) {
             let Some(target) = self.instance(self.infer(site.at(right)), None) else {
@@ -300,6 +297,27 @@ impl<'a> Project<'a> {
             (left, right)
         };
         self.equal_guard(site, ty, subject, literal, equal, op.len() == 2)
+    }
+
+    fn in_guard(&self, ty: Type<'a>, key: &'a str, truth: bool) -> Type<'a> {
+        let declared = |part: &Type<'a>| {
+            self.property(part, key)
+                .map_or(Some(false), |value| (!value.unknown()).then_some(true))
+        };
+        let choices = match &ty {
+            Union(items) => items.as_ref(),
+            other => std::slice::from_ref(other),
+        };
+        if truth && choices.iter().all(|part| declared(part) == Some(false)) {
+            let mut parts = match ty {
+                Intersection(parts) if parts.len() >= 128 => return Opaque,
+                Intersection(parts) => parts.to_vec(),
+                other => vec![other],
+            };
+            parts.push(UnknownProperty(key));
+            return Intersection(parts.into());
+        }
+        filter(ty, truth, declared)
     }
 
     fn equal_guard(
