@@ -1,7 +1,7 @@
 //! Lays out Go.
 //!
-//! Go code has one layout, that of `gofmt`, and a file in another one is a mistake to its readers
-//! and to their checks. So the output is always one that `gofmt` leaves as it is.
+//! Aim for output that `gofmt` leaves unchanged. A misplaced `//go:build` after the package
+//! clause stays there even when `gofmt` would move it up and change which builds select the file.
 //!
 //! `gofmt` takes the line breaks from the source, and lays out what is between them. The printer
 //! here does the same: `statements.rs`, `declarations.rs`, and `expressions.rs` say which spaces are between the
