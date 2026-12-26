@@ -254,6 +254,13 @@ impl<'a> Project<'a> {
         };
         let rhs = self.infer(site.at(right));
         if matches!(ast.operator(test), "??=" | "||=") {
+            let target = declared.clone().without_null();
+            if ast.kind(ast.peel(right)) == K::Object
+                && matches!(target, Opaque | Shape(_) | Applied(_, _))
+                && self.compatible(&rhs, &target)
+            {
+                return target;
+            }
             return Type::union([ty.without_null(), rhs]);
         }
         if ast.kind(test) == K::Assign && self.compatible(&rhs, declared) {
