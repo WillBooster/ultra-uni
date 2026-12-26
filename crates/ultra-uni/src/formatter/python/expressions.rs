@@ -332,9 +332,9 @@ fn is_operand(node: Node) -> bool {
 /// The expression in a `type` node, which has no text of its own.
 pub fn untyped(node: Node) -> Node {
     std::iter::successors(Some(node), |node| {
-        node.code_children()
-            .next()
-            .filter(|_| node.kind() == "type")
+        (node.kind() == "type")
+            .then(|| node.code_children().next())
+            .flatten()
     })
     .last()
     .unwrap_or(node)

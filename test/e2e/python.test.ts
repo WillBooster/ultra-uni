@@ -225,3 +225,15 @@ test('keeps statements in their block where the grammar and Python see different
     "    \tnew_value = value / 1000000.0\n        return ngettext('%(value).1f million'"
   );
 });
+
+test('keeps Python 2 code valid', async () => {
+  const items = "open('a-rather-long-name-of-a-file') as source, open('another-long-name-of-a-file', 'w') as target";
+  expect(await format(`with ${items}:\n    print ('a'), 'b',\n    print 'c'\n`)).toBe(
+    `with open("a-rather-long-name-of-a-file") as source, open(
+    "another-long-name-of-a-file", "w"
+) as target:
+    print("a"), "b",
+    print "c"
+`
+  );
+});

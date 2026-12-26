@@ -248,7 +248,14 @@ fn expression_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             _ => parentheses::optional(f, value),
         },
         _ => {
-            let comma = if values.len() == 1 { "," } else { "" };
+            let ends_with_comma = node
+                .children()
+                .filter(|child| !child.is_extra())
+                .last()
+                .is_some_and(|child| child.kind() == ",");
+            // Python 2 prints no line break after a trailing comma.
+            let is_kept = values.len() == 1 || ends_with_comma && super::is_print_call(values[0]);
+            let comma = if is_kept { "," } else { "" };
             let values = values.iter().map(|&value| expressions::fixed(f, value));
             f.concat([f.join(f.text(", "), values), f.text(comma)])
         }
@@ -429,6 +436,11 @@ fn with_items<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         && !f.has_trailing_comments(item)
     {
         return with_item(f, item, false);
+    }
+    if f.is_old {
+        // Python 2 does not allow the parentheses.
+        let items = items.iter().map(|&item| with_item(f, item, false));
+        return f.join(f.text(", "), items);
     }
     let content = brackets::separated(f, &items, |item| f.node(item));
     f.group(parentheses::if_broken(f, content))

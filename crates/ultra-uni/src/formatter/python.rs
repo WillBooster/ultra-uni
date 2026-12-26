@@ -64,6 +64,10 @@ impl LanguageFormatter for Python {
         IGNORE_MARKERS.contains(&text.trim_start_matches('#').trim())
     }
 
+    fn is_old(&self, tree: &SyntaxTree) -> bool {
+        tree.nodes().any(is_python_2)
+    }
+
     fn is_sound(&self, tree: &SyntaxTree, is_output: bool) -> bool {
         indentation::is_consistent(tree, is_output)
     }
@@ -171,6 +175,48 @@ fn is_sequence_target(node: Option<Node>) -> bool {
 
 /// Whether adding or removing `comma` leaves the meaning alone. Commas between elements count
 /// too, because the elements tell where they are.
+/// Whether Python 3 rejects `node`.
+fn is_python_2(node: Node) -> bool {
+    let fields = |field| {
+        let children = node.code_children();
+        children
+            .filter(|child| child.field_name() == Some(field))
+            .count()
+    };
+    match node.kind() {
+        "print_statement" | "exec_statement" | "<>" => true,
+        "except_clause" => fields("value") > 1,
+        "for_in_clause" => fields("right") > 1,
+        "raise_statement" => {
+            let mut children = node.code_children();
+            children.any(|child| child.kind() == "expression_list")
+        }
+        "tuple_pattern" => node
+            .parent()
+            .is_some_and(|parent| matches!(parent.kind(), "parameters" | "lambda_parameters")),
+        "integer" => {
+            let text = node.text();
+            text.ends_with(['l', 'L'])
+                || text.starts_with('0')
+                    && text.bytes().all(|byte| byte.is_ascii_digit())
+                    && text.bytes().any(|byte| byte != b'0')
+        }
+        "string_start" => {
+            let text = node.text().to_ascii_lowercase();
+            text.starts_with('`') || text.starts_with("ur")
+        }
+        _ => false,
+    }
+}
+
+/// `print (a), b,` is a statement of Python 2, but looks like a tuple with a call.
+fn is_print_call(node: Node) -> bool {
+    node.kind() == "call"
+        && node
+            .field("function")
+            .is_some_and(|function| function.text() == "print")
+}
+
 fn is_optional_comma(comma: Node) -> bool {
     let Some(parent) = comma.parent() else {
         return false;
@@ -181,6 +227,7 @@ fn is_optional_comma(comma: Node) -> bool {
         "tuple_pattern" if is_sequence_target(Some(parent)) => true,
         // Python 2 prints no line break after a trailing comma.
         "print_statement" => follows,
+        "expression_statement" if parent.first_child().is_some_and(is_print_call) => follows,
         // A single element before a comma is a tuple.
         "subscript"
         | "type_parameter"

@@ -116,7 +116,13 @@ fn is_removable(node: Node, child: Node) -> bool {
     let is_commented = first.is_some_and(|first| {
         first.is_extra() && !node.source()[node.start()..first.start()].contains('\n')
     });
-    !is_commented && is_redundant(node, child)
+    // Every comment in the innermost parentheses of a nest looks at all of it.
+    let is_deep = expressions::untyped(child).kind() != "parenthesized_expression"
+        && ancestors(node)
+            .take_while(|node| matches!(node.kind(), "parenthesized_expression" | "type"))
+            .count()
+            == MAX_ANCESTORS;
+    !is_commented && !is_deep && is_redundant(node, child)
 }
 
 /// `doc`, the printed `inner`, with the comments of the parentheses between it and `node`.

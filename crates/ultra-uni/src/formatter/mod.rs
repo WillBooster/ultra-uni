@@ -185,6 +185,11 @@ pub trait LanguageFormatter: Sync {
         IGNORE_MARKERS.contains(&text.trim_matches(|c: char| "/*#<!->".contains(c) || c == ' '))
     }
 
+    /// Whether `tree` has syntax that the newest version of the language no longer has.
+    fn is_old(&self, _tree: &SyntaxTree) -> bool {
+        false
+    }
+
     /// Whether the language has the structure of `tree`, which can come from a grammar that
     /// accepts more.
     fn is_sound(&self, _tree: &SyntaxTree, _is_output: bool) -> bool {
@@ -385,6 +390,7 @@ fn print_tree(
         rules,
         depth: Cell::new(0),
         too_deep: Cell::new(false),
+        is_old: rules.is_old(tree),
         printed: RefCell::new(vec![UNPRINTED; tree.len()]),
     };
     let mut root = formatter.node(tree.root());
@@ -422,6 +428,7 @@ pub struct Formatter<'a> {
     rules: &'a dyn LanguageFormatter,
     depth: Cell<u32>,
     too_deep: Cell<bool>,
+    is_old: bool,
     /// The documents of the nodes printed so far.
     printed: RefCell<Vec<Doc>>,
 }
