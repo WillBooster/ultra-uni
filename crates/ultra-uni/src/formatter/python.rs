@@ -171,8 +171,6 @@ fn is_sequence_target(node: Option<Node>) -> bool {
     })
 }
 
-/// Whether adding or removing `comma` leaves the meaning alone. Commas between elements count
-/// too, because the elements tell where they are.
 /// Whether Python 3 rejects `node`.
 fn is_python_2(node: Node) -> bool {
     let fields = |field| {
@@ -220,6 +218,8 @@ fn starts_with_print(node: Node) -> bool {
         .any(is_print)
 }
 
+/// Whether adding or removing `comma` leaves the meaning alone. Commas between elements count
+/// too, because the elements tell where they are.
 fn is_optional_comma(comma: Node) -> bool {
     let Some(parent) = comma.parent() else {
         return false;
