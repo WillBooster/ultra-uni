@@ -193,11 +193,11 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 Formatting throws on syntax errors. Tree-based formatters reparse layout changes and keep the previous layout when the syntax tree would change. The [C and C++](#c-and-c) formatter compares tokens, including comments, because conditional directives can split a statement across branches. Rust macro token trees keep their inline layout.
 
-| Language       | Additional formatting                                                                                               |
-| -------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Dart           | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| PHP, Rust, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin         | Inline spacing for operators, parameters, and argument lists                                                        |
+| Language  | Additional formatting                                                                                               |
+| --------- | ------------------------------------------------------------------------------------------------------------------- |
+| Dart      | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
+| Rust, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Kotlin    | Inline spacing for operators, parameters, and argument lists                                                        |
 
 For example, `format('javascript', 'function add(a,b){return a+b;}')` returns:
 
@@ -357,6 +357,16 @@ Like Java, C# uses four spaces per level and aims for 100 columns. It keeps the 
 - Each active arm of `#if` gets the same layout as code outside. An arm that can never be active stays as written. When the configurations disagree on the layout between two directives, that segment stays as written.
 
 The comments that keep code as written are the same as for Java.
+
+#### PHP
+
+PHP uses four spaces and a width of 100 columns. The width is a target. A long string, template, comment or protected statement can be wider.
+
+- A class or named function opens its body on a new line, so that its methods and statements are easy to scan. When the parameters take several lines, the opening brace follows the closing parenthesis and return type. Control structures and closures keep the brace on their header line.
+- Long argument lists and arrays put one entry on each line. A trailing comma also selects that layout, so adding another entry changes only one line. A sequence of calls can break before each `->` or `?->`. Spaces around operators and array arrows stay single so renaming a key leaves other lines alone.
+- Visibility, braces around statements, quotes and trailing commas stay as written. Adding these could change behavior or require a different PHP version. The formatter leaves template output, heredoc bodies and everything from `__halt_compiler` onward intact.
+- A line directive such as `@phpstan-ignore-next-line` or `phpcs:ignore` must keep covering the same code. When wrapping would move that code, the formatter retries with the affected statement as written.
+- In WebAssembly, above 240,000 syntax nodes PHP uses the simpler spacing and indentation pass to leave memory for the caller. File size alone tells little about the memory used by nested expressions.
 
 #### Python
 

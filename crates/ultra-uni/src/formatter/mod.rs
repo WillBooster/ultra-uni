@@ -92,6 +92,7 @@ mod c_family;
 mod comments;
 mod csharp;
 mod css;
+mod directives;
 mod doc;
 mod go;
 mod java;
@@ -99,6 +100,7 @@ mod javascript;
 mod json;
 mod layouts;
 mod nodes;
+mod php;
 mod printer;
 mod python;
 mod quotes;
@@ -145,6 +147,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
             tsx: true,
             in_attribute: false,
         },
+        "php" => &php::Php,
         "python" => &python::Python,
         _ => return None,
     })
@@ -284,6 +287,10 @@ pub trait LanguageFormatter: Sync {
         let text = self.comment_text(text.trim_end());
         let lines: Vec<&str> = text.lines().map(str::trim).collect();
         lines.join("\n")
+    }
+
+    fn preserves_ending(&self, _root: Node) -> bool {
+        false
     }
 
     /// Whether a CR before a LF in a literal belongs to its value. Formatters always see and
@@ -752,7 +759,7 @@ fn print_node<'t>(
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
         return Err(Rejection::CommentsChanged);
     }
-    if !printed.text.is_empty() && !printed.text.ends_with('\n') {
+    if !printed.text.is_empty() && !printed.text.ends_with('\n') && !rules.preserves_ending(node) {
         printed.text.push('\n');
     }
     Ok(printed)

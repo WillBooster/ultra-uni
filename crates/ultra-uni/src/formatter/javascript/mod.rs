@@ -4,7 +4,6 @@ mod assignments;
 mod calls;
 mod classes;
 mod comments;
-mod directives;
 mod expressions;
 mod functions;
 mod jsx;
@@ -91,7 +90,11 @@ impl LanguageFormatter for JavaScript {
     }
 
     fn changed_coverage(&self, before: &SyntaxTree, after: &SyntaxTree) -> Vec<Preserved> {
-        directives::changed_coverage(self, before, after)
+        let source = before.source;
+        if !source.contains("-disable-") && !source.contains("@ts-") {
+            return Vec::new();
+        }
+        super::directives::changed_coverage(self, before, after, comments::directive)
     }
 
     fn is_attachable(&self, node: Node) -> bool {

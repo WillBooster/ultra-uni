@@ -1,0 +1,68 @@
+import { expect, test } from 'vitest';
+
+import { format } from '../helpers/worker';
+
+test('lays out a PHP class and separates its declarations independently of input spacing', async () => {
+  const source = `<?php declare(strict_types=1);namespace Store;use DateTimeImmutable;#[Route('/orders')]final class Orders{public function summarize(array $orders,int $limit=10):array{$rows=[];foreach($orders as $order){if($order->visible()){$rows[]=['id'=>$order->id,'label'=>$order->name??'Guest'];}else{continue;}}return array_slice($rows,0,$limit);}}`;
+  const expected = `<?php
+declare(strict_types=1);
+
+namespace Store;
+
+use DateTimeImmutable;
+
+#[Route('/orders')]
+final class Orders
+{
+    public function summarize(array $orders, int $limit = 10): array
+    {
+        $rows = [];
+        foreach ($orders as $order) {
+            if ($order->visible()) {
+                $rows[] = ['id' => $order->id, 'label' => $order->name ?? 'Guest'];
+            } else {
+                continue;
+            }
+        }
+        return array_slice($rows, 0, $limit);
+    }
+}
+`;
+  expect(await format('php', source)).toBe(expected);
+  expect(await format('php', expected)).toBe(expected);
+});
+
+test('breaks long parameter lists and array entries, keeping the original commas', async () => {
+  const source = `<?php function colors(string $messageForAllCustomers,DateTimeImmutable $startingDate,array $preferences):array{return ['id'=> $preferences['id'],'active'=> $startingDate < new DateTimeImmutable(),'label'=>$messageForAllCustomers];}`;
+  const expected = `<?php
+
+function colors(
+    string $messageForAllCustomers,
+    DateTimeImmutable $startingDate,
+    array $preferences
+): array {
+    return [
+        'id' => $preferences['id'],
+        'active' => $startingDate < new DateTimeImmutable(),
+        'label' => $messageForAllCustomers
+    ];
+}
+`;
+  expect(await format('php', source)).toBe(expected);
+  expect(await format('php', expected)).toBe(expected);
+});
+
+test('keeps a suppressed PHP statement on its line and formats the next one', async () => {
+  const protectedLine =
+    '$info=missing($oneVeryLongVariableName,$anotherEquallyLongVariableName,$thisOneIsAlsoQuiteLong,$andOneMore);';
+  const start = `<?php
+// @phpstan-ignore-next-line
+${protectedLine}
+`;
+  expect(await format('php', start + 'echo  $info;')).toBe(start + 'echo $info;\n');
+});
+
+test('keeps the rendered bytes around PHP islands', async () => {
+  const source = "<?php $user=['name'=>'guest']; ?><i>  <?= $user[ 'name' ] ?>   </i>\r\n";
+  expect(await format('php', source)).toBe("<?php $user = ['name' => 'guest']; ?><i>  <?= $user['name'] ?>   </i>\r\n");
+});

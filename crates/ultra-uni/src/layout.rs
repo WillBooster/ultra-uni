@@ -149,7 +149,7 @@ fn directive_lines(language: &str, root: Node, source: &str) -> DirectiveLines {
     lines
 }
 
-fn php_directive_following_rows(comment: &str) -> Option<usize> {
+pub(crate) fn php_directive_following_rows(comment: &str) -> Option<usize> {
     // PHPStan searches the whole comment for this tag, including text following a rationale.
     if comment.contains("@phpstan-ignore") {
         return Some(1);
