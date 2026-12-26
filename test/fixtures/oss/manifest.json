@@ -1168,5 +1168,11 @@
     "repository": "https://github.com/WordPress/WordPress",
     "commit": "ec24ee6087dad52052c7d8a11d50c24c9ba89a3b",
     "path": "wp-includes/formatting.php"
+  },
+  {
+    "file": "doctrine-UnitOfWork.php",
+    "repository": "https://github.com/doctrine/orm",
+    "commit": "2153ccb10d3891fb2d8c25fab5c625b7621717bb",
+    "path": "src/UnitOfWork.php"
   }
 ]

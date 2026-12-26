@@ -11,6 +11,7 @@ pub(super) fn expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         | "array_creation_expression"
         | "attribute_group"
         | "list_literal"
+        | "unset_statement"
         | "anonymous_function_use_clause" => list(f, node)?,
         "parenthesized_expression" => parentheses(f, node)?,
         kind if uses_assignment_layout(kind) => assignment(f, node)?,
@@ -39,28 +40,26 @@ fn list<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         }
     };
     let mut body = Vec::new();
-    let mut previous: Option<Node> = None;
+    let mut comma = false;
     let close = loop {
         let child = children.next()?;
         if matches!(child.kind(), ")" | "]") {
             break child;
         }
-        if previous.is_some_and(|prev| prev.kind() == ",") {
+        if comma {
             body.push(f.line());
         }
         body.push(f.node(child));
-        previous = Some(child);
+        comma = child.kind() == ",";
     };
-    if children.next().is_some() {
-        return None;
-    }
+    let suffix = f.concat(children.map(|token| f.node(token)));
     let content = layouts::bracketed(f, f.node(open), f.concat(body), f.node(close));
-    let list = if previous.is_some_and(|item| item.kind() == ",") {
+    let list = if comma {
         f.broken_group(content)
     } else {
         f.group(content)
     };
-    Some(f.concat([prefix, list]))
+    Some(f.concat([prefix, list, suffix]))
 }
 
 fn parentheses<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {

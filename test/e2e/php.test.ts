@@ -100,3 +100,9 @@ test('wraps WordPress static declarations and preserves assignment and operand c
             '<' // Find start of element.`);
   expect(await format('php', String(output))).toBe(output);
 });
+
+test('keeps each unset operand on its own line after a trailing comma', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'doctrine-UnitOfWork.php');
+  const output = await format('php', readFileSync(file, 'utf8'));
+  expect(output).toContain('unset(\n                $this->entityDeletions[$oid],\n');
+});
