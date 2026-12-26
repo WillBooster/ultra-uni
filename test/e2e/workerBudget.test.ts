@@ -98,6 +98,12 @@ test('the Worker checks Markdown density before the first event', async () => {
   expect(await call('measure', 'markdown', 'x'.repeat(list.length))).toMatchObject({ status: 200 });
 });
 
+test('the Worker counts table cells even when rows omit trailing columns', async () => {
+  const table = `|${'x|'.repeat(32)}\n|${'---|'.repeat(32)}\n${'|x|\n'.repeat(3000)}\n`;
+  expect(await call('format', 'markdown', table.repeat(24))).toEqual(overBudget);
+  expect(await call('format', 'markdown', table)).toMatchObject({ status: 200 });
+});
+
 const stressList = initializerList(200_000);
 const suffix = 'int inspect(int x) { if (x) return x; return 0; }\n';
 const complexity = { cyclomaticComplexity: 2, cognitiveComplexity: 1 };

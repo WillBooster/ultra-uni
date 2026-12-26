@@ -17,7 +17,11 @@ pub(crate) fn parser(source: &str) -> Option<Parser<'_>> {
         let estimate = density
             .saturating_mul(128)
             .max(source.len().saturating_mul(2));
-        if !crate::worker::has_room(estimate) {
+        if !crate::worker::has_room(estimate)
+            || !crate::worker::has_room(
+                estimate.saturating_add(table_cells(source).saturating_mul(128)),
+            )
+        {
             return None;
         }
     }
@@ -32,6 +36,34 @@ pub(crate) fn parser(source: &str) -> Option<Parser<'_>> {
             | Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS
             | Options::ENABLE_MATH,
     ))
+}
+
+fn table_cells(source: &str) -> usize {
+    if !source.contains('|') {
+        return 0;
+    }
+    // GFM fills omitted cells before yielding events. Ask the parser
+    // about header pairs alone so the probe never expands body rows.
+    let (mut previous, mut start) = (0, 0);
+    let (mut columns, mut cells) = (0, 0usize);
+    for line in source.split_inclusive('\n') {
+        let end = start + line.len();
+        if line.trim().is_empty() {
+            columns = 0;
+        } else if line.contains('-') && line.contains('|') {
+            let mut pair = Parser::new_ext(&source[previous..end], Options::ENABLE_TABLES);
+            if let Some(width) = pair.find_map(|event| match event {
+                Event::Start(Tag::Table(alignments)) => Some(alignments.len()),
+                _ => None,
+            }) {
+                columns = width;
+            }
+        }
+        cells = cells.saturating_add(columns);
+        previous = start;
+        start = end;
+    }
+    cells
 }
 
 pub fn parse(source: &str) -> SyntaxTree<'_> {
