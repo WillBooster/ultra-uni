@@ -260,7 +260,9 @@ The layout aims for lines of at most 100 columns with an indentation of four spa
 - The lines of a text block are aligned with its opening quotes if those start a line, and indented one level deeper than that line otherwise, but only by the whitespace that the compiler removes, so the value stays the same. A text block whose value could change stays as written.
 - A `//` comment at the end of a line that the layout joins with the next one moves to the end of the joined line. A `/* */` comment there stays near the code before it, but can change places with an operator, a comma, a semicolon, or an opening brace next to it.
 
-These stay as written: a statement or member after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, and those between `// @formatter:off` and `// @formatter:on`, which other formatters know too. Every statement or member that such a pair touches stays as written, from the one with the first marker to the one with the second. Without a second marker, all of them until the end of the file do. The comments and blank lines around them get the usual indentation. Code nested deeper than 500 levels gets only the indentation and spacing of the table above for C#.
+A statement or member after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` stays as written. So does every statement or member touched by a region between `// @formatter:off` and `// @formatter:on`. Without a second marker the region extends to the end of the file. The comments and blank lines around these regions get the usual indentation.
+
+If formatting requires more than 500 nested formatter calls, the entire file gets basic indentation and spacing. A method invocation and its argument list each use a level. A long sequence of additions can still wrap because the formatter walks the sequence in a loop.
 
 #### Python
 
