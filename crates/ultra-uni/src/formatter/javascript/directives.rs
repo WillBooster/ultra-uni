@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use super::JavaScript;
 use crate::{
-    formatter::{LanguageFormatter, verify},
+    formatter::{LanguageFormatter, Preserved, verify},
     layout::{is_about_next_line, is_about_same_line},
     syntax::{Node, SyntaxTree},
 };
@@ -16,13 +16,14 @@ struct Coverage {
     tokens: Range<usize>,
     empty: bool,
     owner: usize,
+    last: usize,
 }
 
 pub(super) fn changed_coverage(
     language: &JavaScript,
     before: &SyntaxTree,
     after: &SyntaxTree,
-) -> Vec<usize> {
+) -> Vec<Preserved> {
     let source = before.source;
     if !source.contains("-disable-") && !source.contains("@ts-") {
         return Vec::new();
@@ -30,11 +31,28 @@ pub(super) fn changed_coverage(
     let mut keep = Vec::new();
     for (original, printed) in coverage(language, before).zip(coverage(language, after)) {
         if original.tokens != printed.tokens || original.empty != printed.empty {
-            keep.push(enclosing_statement(before.node(original.owner)).index());
+            let node = enclosing_statement(before.node(original.owner));
+            let last = before.node(original.last);
+            let body = last.parent().filter(|body| {
+                last.kind() == "{"
+                    && matches!(
+                        body.kind(),
+                        "statement_block" | "class_body" | "switch_body"
+                    )
+                    && body.index() > node.index()
+                    && body.end() == node.end()
+                    && last
+                        .next_sibling()
+                        .is_some_and(|next| before.source[last.end()..next.start()].contains('\n'))
+            });
+            keep.push(Preserved {
+                node: node.index(),
+                body: body.map(Node::index),
+            });
         }
     }
     keep.sort_unstable();
-    keep.dedup();
+    keep.dedup_by_key(|part| part.node);
     keep
 }
 
@@ -58,20 +76,21 @@ fn coverage<'t>(language: &JavaScript, tree: &'t SyntaxTree<'t>) -> impl Iterato
                 current = lines.next();
             }
             let code = match &current {
-                Some((number, _, _)) if *number < target => lines.peek(),
+                Some((number, _, _, _)) if *number < target => lines.peek(),
                 other => other.as_ref(),
             };
             // A comment can itself be followed by other directives. Preserve both
             // the absence of code on the target line and the next line with code.
-            let (tokens, owner, empty) = match code {
-                Some((number, tokens, owner)) if next || *number == target => {
-                    (tokens.clone(), *owner, *number != target)
+            let (tokens, owner, last, empty) = match code {
+                Some((number, tokens, owner, last)) if next || *number == target => {
+                    (tokens.clone(), *owner, *last, *number != target)
                 }
-                _ => (0..0, comment.index(), true),
+                _ => (0..0, comment.index(), comment.index(), true),
             };
             Some(Coverage {
                 tokens,
                 owner,
+                last,
                 empty,
             })
         })
@@ -80,7 +99,7 @@ fn coverage<'t>(language: &JavaScript, tree: &'t SyntaxTree<'t>) -> impl Iterato
 fn code_lines<'t>(
     language: &JavaScript,
     tree: &'t SyntaxTree<'t>,
-) -> impl Iterator<Item = (usize, Range<usize>, usize)> {
+) -> impl Iterator<Item = (usize, Range<usize>, usize, usize)> {
     let mut tokens = verify::tokens(language, tree).peekable();
     let mut position = 0;
     tree.source
@@ -91,14 +110,16 @@ fn code_lines<'t>(
         .filter_map(move |(number, end)| {
             let first = position;
             let mut owner = tokens.next_if(|token| token.start() < end)?;
+            let mut last = owner.index();
             position += 1;
             while let Some(token) = tokens.next_if(|node| node.start() < end) {
+                last = token.index();
                 position += 1;
                 while owner.subtree_end() <= token.index() {
                     owner = owner.parent()?;
                 }
             }
-            Some((number, first..position, owner.index()))
+            Some((number, first..position, owner.index(), last))
         })
 }
 

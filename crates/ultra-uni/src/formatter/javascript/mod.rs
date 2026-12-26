@@ -23,7 +23,8 @@ use self::{
     literals::{canonical_key, canonical_number, canonical_string},
 };
 use super::{
-    CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, requote,
+    CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, Preserved,
+    requote,
 };
 use crate::syntax::{Node, SyntaxTree};
 
@@ -80,7 +81,7 @@ impl LanguageFormatter for JavaScript {
         doc
     }
 
-    fn changed_coverage(&self, before: &SyntaxTree, after: &SyntaxTree) -> Vec<usize> {
+    fn changed_coverage(&self, before: &SyntaxTree, after: &SyntaxTree) -> Vec<Preserved> {
         directives::changed_coverage(self, before, after)
     }
 

@@ -229,7 +229,7 @@ pub trait LanguageFormatter: Sync {
     }
 
     /// Which nodes to leave as written on a second pass because a directive changed its scope.
-    fn changed_coverage(&self, _before: &SyntaxTree, _after: &SyntaxTree) -> Vec<usize> {
+    fn changed_coverage(&self, _before: &SyntaxTree, _after: &SyntaxTree) -> Vec<Preserved> {
         Vec::new()
     }
 
@@ -250,6 +250,13 @@ pub trait LanguageFormatter: Sync {
     fn keeps_crlf_in_literals(&self) -> bool {
         false
     }
+}
+
+/// A node that keeps its source text, optionally leaving a body at its end to format.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+pub struct Preserved {
+    node: usize,
+    body: Option<usize>,
 }
 
 pub enum Normalized<'a> {
@@ -526,7 +533,7 @@ fn print_node<'t>(
     tree: &'t SyntaxTree<'t>,
     node: Node<'t>,
     levels: usize,
-    keep: &[usize],
+    keep: &[Preserved],
 ) -> Result<Printed, Rejection> {
     if layout_too_large(rules, tree.len()) {
         return Err(Rejection::TooLarge);
@@ -581,7 +588,7 @@ pub struct Formatter<'a> {
     docs: Docs<'a>,
     tree: &'a SyntaxTree<'a>,
     comments: Comments<'a>,
-    keep: &'a [usize],
+    keep: &'a [Preserved],
     rules: &'a dyn LanguageFormatter,
     depth: Cell<u32>,
     too_deep: Cell<bool>,
@@ -622,18 +629,11 @@ impl<'a> Formatter<'a> {
         let content = self.nested(|| {
             if self.is_ignored(node) {
                 self.verbatim(node.range())
-            } else if self.keep.binary_search(&node.index()).is_ok() {
-                // An unterminated statement can include the comment that we print after it.
-                let end =
-                    self.attached(node, |a| &a.trailing)
-                        .first()
-                        .map_or(node.end(), |&index| {
-                            self.comments.nodes[index]
-                                .start()
-                                .clamp(node.start(), node.end())
-                        });
-                let text = self.source()[node.start()..end].trim_end();
-                self.verbatim(node.start()..node.start() + text.len())
+            } else if let Ok(index) = self
+                .keep
+                .binary_search_by_key(&node.index(), |part| part.node)
+            {
+                self.preserved(node, &self.keep[index])
             } else {
                 self.rules.format_node(self, node)
             }
@@ -645,6 +645,24 @@ impl<'a> Formatter<'a> {
         };
         self.printed.borrow_mut()[node.index()] = doc;
         doc
+    }
+
+    fn preserved(&self, node: Node<'a>, keep: &Preserved) -> Doc {
+        if let Some(index) = keep.body {
+            let body = self.tree.node(index);
+            return self.concat([self.verbatim(node.start()..body.start()), self.node(body)]);
+        }
+        // An unterminated statement can include the comment that we print after it.
+        let end = self
+            .attached(node, |a| &a.trailing)
+            .first()
+            .map_or(node.end(), |&index| {
+                self.comments.nodes[index]
+                    .start()
+                    .clamp(node.start(), node.end())
+            });
+        let text = self.source()[node.start()..end].trim_end();
+        self.verbatim(node.start()..node.start() + text.len())
     }
 
     /// Runs `print` one level deeper, for recursion that does not go through

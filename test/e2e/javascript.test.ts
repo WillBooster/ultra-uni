@@ -397,6 +397,14 @@ test.each([
     kept: /\n {6}\/\* case Constants\.TEXTURE_LINEAR_LINEAR_MIPLINEAR: \*\/\s+\/\/ same value as below\n {6}case Constants\.TEXTURE_TRILINEAR_SAMPLINGMODE:/,
   },
   {
+    file: 'vscode-edit.ts',
+    kept: /export abstract class BaseEdit<.+ \{\n {2}constructor\(/,
+  },
+  {
+    file: 'babylon-flowGraphBlockFactory.ts',
+    kept: /export function addToBlockFactory\(.+ \{\n {2}const fullKey =/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /\n {2}outermostContext,[^]+-next-line eqeqeq\n +if \( isIE && preferredDoc != document &&\n/,
   },

@@ -886,5 +886,17 @@
     "repository": "https://github.com/BabylonJS/Babylon.js",
     "commit": "60b26813abbabfa6033b79b63d588a2a852b8e5d",
     "path": "packages/dev/core/src/Engines/WebGPU/webgpuCacheSampler.ts"
+  },
+  {
+    "file": "vscode-edit.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "234b127eff0d15bcc74b185e647af1cfec9a17b8",
+    "path": "src/vs/editor/common/core/edits/edit.ts"
+  },
+  {
+    "file": "babylon-flowGraphBlockFactory.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "60b26813abbabfa6033b79b63d588a2a852b8e5d",
+    "path": "packages/dev/core/src/FlowGraph/Blocks/flowGraphBlockFactory.ts"
   }
 ]
