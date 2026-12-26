@@ -516,10 +516,8 @@ fn with_curly_quotes(text: &str) -> String {
 /// The length of the URL that `text` starts with.
 // code-gauge-allow functionNcss -- one scan over a link
 fn url_length(text: &str) -> Option<usize> {
-    let (scheme, rest) = text.split_once("://")?;
-    if !is_scheme(scheme) {
-        return None;
-    }
+    let (scheme, rest) = text.split_at(text.find(|c: char| !c.is_ascii_lowercase())?);
+    let rest = rest.strip_prefix("://").filter(|_| is_scheme(scheme))?;
     let start = text.len() - rest.len();
     let is_mark = |c: char| ".,:;?!".contains(c);
     let is_host = |c: char| c.is_ascii_alphanumeric() || "_@-.[]:".contains(c);

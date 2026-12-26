@@ -331,14 +331,15 @@ impl<'t> Search<'_, 't> {
         }
         let longest = widths.iter().max().expect("the list has items");
         if self.indentation + TAB + longest + 1 > WIDTH {
-            // Something in the longest item has to break anyway, or nothing can.
+            // Something in the longest item has to break anyway, or the line can only get shorter.
             let mut inner = in_last.unwrap_or_else(|| self.find_in_item(*last));
             for item in &list.items[..list.items.len() - 1] {
                 if inner.is_empty() {
                     inner = self.find_in_item(*item);
                 }
             }
-            if list.items.len() == 1 || inner.is_empty() {
+            let is_shorter = self.indentation + TAB + longest + 1 < WIDTH + self.excess;
+            if list.items.len() == 1 || inner.is_empty() && !is_shorter {
                 return Some(inner);
             }
         }

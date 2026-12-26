@@ -505,27 +505,34 @@ fn read_parameters(list: Node) -> Vec<Parameter> {
 
 /// Whether `P` and this type in `type T[P *A] B` could also be the length of an array.
 fn could_be_length(kind: Expression) -> bool {
-    match kind.form() {
-        Form::Star(operand) => !is_only_type(operand),
-        Form::Binary(binary) => could_be_length(binary.left) && !is_only_type(binary.right),
-        Form::Parenthesized { content, .. } => !is_only_type(content),
-        _ => false,
+    let mut kind = kind;
+    loop {
+        match kind.form() {
+            Form::Star(operand) => return !is_only_type(operand),
+            Form::Binary(binary) if !is_only_type(binary.right) => kind = binary.left,
+            Form::Parenthesized { content, .. } => return !is_only_type(content),
+            _ => return false,
+        }
     }
 }
 
 fn is_only_type(kind: Expression) -> bool {
-    match kind.form() {
-        Form::Array { .. }
-        | Form::Struct(_)
-        | Form::Function(_)
-        | Form::Interface(_)
-        | Form::Map { .. }
-        | Form::Channel { .. } => true,
-        Form::Unary(operator, _) => operator == "~",
-        Form::Binary(binary) => is_only_type(binary.left) || is_only_type(binary.right),
-        Form::Parenthesized { content, .. } => is_only_type(content),
-        _ => false,
+    let mut parts = vec![kind];
+    while let Some(part) = parts.pop() {
+        match part.form() {
+            Form::Array { .. }
+            | Form::Struct(_)
+            | Form::Function(_)
+            | Form::Interface(_)
+            | Form::Map { .. }
+            | Form::Channel { .. }
+            | Form::Unary("~", _) => return true,
+            Form::Binary(binary) => parts.extend([binary.left, binary.right]),
+            Form::Parenthesized { content, .. } => parts.push(content),
+            _ => {}
+        }
     }
+    false
 }
 
 /// Whether each row keeps an empty column for the type. A run of rows with values keeps it if one

@@ -69,12 +69,15 @@ pub fn move_to_top(text: &str, lines: &[i32]) -> String {
         None => output.extend(new.iter().chain(&old).map(|&at| all[at].to_owned())),
     }
     output.push(String::new());
+    // The blank lines around a constraint become one.
+    let mut was_moved = true;
     for (index, line) in all.iter().enumerate().skip(top) {
         let follows_blank = output.last().is_some_and(String::is_empty);
         let is_moved = lines.binary_search(&(index as i32 + 1)).is_ok();
-        if !is_moved && !(line.is_empty() && follows_blank) {
+        if !is_moved && !(was_moved && line.is_empty() && follows_blank) {
             output.push((*line).to_owned());
         }
+        was_moved = is_moved;
     }
     output.push(String::new());
     output.join("\n")

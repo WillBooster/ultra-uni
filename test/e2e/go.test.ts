@@ -115,6 +115,8 @@ package p
 
 /*
 #include <stdio.h>
+
+
    int  twice(int x) { return x*2; }
 */
 import "C"
@@ -144,6 +146,8 @@ package p
 
 /*
 #include <stdio.h>
+
+
    int  twice(int x) { return x*2; }
 */
 import "C"
@@ -247,18 +251,28 @@ test('keeps line breaks that end a statement apart from those that do not', asyn
   expect(await format(source)).toBe(source);
 });
 
-test('refuses code with syntax errors and survives endless nesting', { timeout: 60_000 }, async () => {
+test('refuses code with syntax errors', async () => {
   expect(await call('format', 'go', 'package p\n\nfunc f() { a( }\n')).toMatchObject({ status: 400 });
-  for (const [open, close] of [
-    ['(', ')'],
-    ['[]T{', '}'],
-    ['f(', ')'],
-    ['func() { ', ' }()'],
-  ] as const) {
-    const source = `package p\n\nvar x = ${open.repeat(20_000)}1${close.repeat(20_000)}\n`;
-    expect(await call('format', 'go', source)).toMatchObject({ status: 200 });
-  }
-  for (const constraints of [`//go:build ${'a || '.repeat(30_000)}b\n`, '// +build a\n'.repeat(30_000)]) {
-    expect(await format(`${constraints}\npackage p\n`)).toBe(`${constraints}\npackage p\n`);
+});
+
+test.each([
+  ['var x = ', '(', '1', ')'],
+  ['var x = ', '[]T{', '1', '}'],
+  ['var x = ', 'f(', '1', ')'],
+  ['var x = ', 'func() { ', '', ' }()'],
+  ['type T[P *', '(', 'A', ')'],
+])('survives endless nesting in %s%s', { timeout: 60_000 }, async (start, open, content, close) => {
+  const end = start.startsWith('type') ? ',] int' : '';
+  const source = `package p\n\n${start}${open.repeat(20_000)}${content}${close.repeat(20_000)}${end}\n`;
+  expect(await call('format', 'go', source)).toMatchObject({ status: 200 });
+});
+
+test('takes linear time for long comments and constraints', { timeout: 60_000 }, async () => {
+  for (const comment of [
+    `//go:build ${'a || '.repeat(30_000)}b\n\n`,
+    `${'// +build a\n'.repeat(30_000)}\n`,
+    `// ${'word '.repeat(50_000)}end\n`,
+  ]) {
+    expect(await format(`${comment}package p\n`)).toBe(`${comment}package p\n`);
   }
 });

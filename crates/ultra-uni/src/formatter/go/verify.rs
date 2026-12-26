@@ -15,7 +15,23 @@ pub fn is_same_code(before: &SyntaxTree, after: &SyntaxTree) -> bool {
 /// Compares the words of all comments, because documentation gets a new layout, in which links and
 /// directives move to its end.
 pub fn has_same_comments(before: &SyntaxTree, after: &SyntaxTree) -> bool {
-    comment_words(before) == comment_words(after)
+    comment_words(before) == comment_words(after) && preambles(before) == preambles(after)
+}
+
+/// The lines of the C code in the comments above `import "C"`.
+fn preambles<'t>(tree: &'t SyntaxTree<'t>) -> Vec<&'t str> {
+    let mut preambles = Vec::new();
+    let mut above = Vec::new();
+    for node in tree.root().children() {
+        match node.kind() {
+            "comment" => above.push(node),
+            "\n" => {}
+            "import_declaration" if node.text().ends_with("\"C\"") => preambles.append(&mut above),
+            _ => above.clear(),
+        }
+    }
+    let lines = preambles.into_iter().flat_map(|node| node.text().lines());
+    lines.map(str::trim_end).collect()
 }
 
 fn comment_words<'t>(tree: &'t SyntaxTree<'t>) -> Vec<&'t str> {
