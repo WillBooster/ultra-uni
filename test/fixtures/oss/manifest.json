@@ -682,5 +682,17 @@
     "repository": "https://github.com/ruby/ruby",
     "commit": "7b4ea5bb73df1524444f2f61ab5d32e30e94b6f2",
     "path": "lib/rdoc/parser/ruby.rb"
+  },
+  {
+    "file": "rails-application.rb",
+    "repository": "https://github.com/rails/rails",
+    "commit": "14df83ce7560d85379a129a37acb6b07e3f78cfb",
+    "path": "railties/lib/rails/application.rb"
+  },
+  {
+    "file": "fileutils-fileutils.rb",
+    "repository": "https://github.com/ruby/fileutils",
+    "commit": "9f0b9848f5f307fafcb62b0555e3fe7bd893882c",
+    "path": "lib/fileutils.rb"
   }
 ]

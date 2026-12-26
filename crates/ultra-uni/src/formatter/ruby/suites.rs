@@ -218,10 +218,12 @@ fn statement<'a>(
     if is_ignored || has_odd_comment(f, container, node) {
         return as_written(f, node);
     }
-    let comments = f.trailing(node);
-    let is_checked = comments
-        .iter()
-        .any(|(comment, _)| is_line_directive(comment.text()));
+    // RDoc also accepts a modifier on the last line of a constant's value.
+    let is_assignment = matches!(node.kind(), "assignment" | "operator_assignment");
+    let is_checked = f.trailing(node).iter().any(|(comment, _)| {
+        is_checker_directive(comment.text())
+            || !is_assignment && comment.text().split_whitespace().any(is_rdoc_modifier)
+    });
     let last_line = node.text().rsplit('\n').next().unwrap_or_default().trim();
     let is_end = last_line.starts_with("end") || last_line.chars().all(|c| ")]}".contains(c));
     if is_checked && node.text().contains('\n') && !is_end {
@@ -281,6 +283,10 @@ fn checked_with_header<'a>(
 
 /// Whether `comment` tells a tool to accept what it finds on its line.
 pub fn is_line_directive(comment: &str) -> bool {
+    is_checker_directive(comment) || comment.split_whitespace().any(is_rdoc_modifier)
+}
+
+fn is_checker_directive(comment: &str) -> bool {
     let text = comment.trim_start_matches('#').trim_start();
     [
         "rubocop:",
@@ -293,11 +299,10 @@ pub fn is_line_directive(comment: &str) -> bool {
     .iter()
     .any(|tool| text.starts_with(tool))
         || comment.contains("# rubocop:")
-        || text.split_whitespace().any(is_rdoc_modifier)
 }
 
 fn is_rdoc_modifier(word: &str) -> bool {
-    let Some((name, _)) = word.trim_start_matches(':').split_once(':') else {
+    let Some((name, _)) = word.trim_start_matches(['#', ':']).split_once(':') else {
         return false;
     };
     [

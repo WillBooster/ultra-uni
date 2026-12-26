@@ -260,6 +260,13 @@ test('encloses parameters when RDoc protects the unparenthesized first line', as
   );
 });
 
+test('keeps a constant under its first-line RDoc modifier and wraps values with a trailing modifier', async () => {
+  expect(await formatFixture('fileutils-fileutils.rb')).toContain(
+    'METHODS = singleton_methods() - [:private_module_function,'
+  );
+  expect(await formatFixture('rails-application.rb')).toContain('INITIAL_VARIABLES = [\n      :config,');
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');
