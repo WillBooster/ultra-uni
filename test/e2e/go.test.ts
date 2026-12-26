@@ -367,6 +367,7 @@ test('takes linear time for long comments and constraints', { timeout: 60_000 },
     `//go:build ${'a || '.repeat(30_000)}b\n\n`,
     `${'// +build a\n'.repeat(30_000)}\n`,
     `// ${'word '.repeat(50_000)}end\n`,
+    `// ${'http://a.b/('.repeat(20_000)}\n`,
   ]) {
     expect(await format(`${comment}package p\n`)).toBe(`${comment}package p\n`);
   }

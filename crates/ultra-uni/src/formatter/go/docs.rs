@@ -513,6 +513,9 @@ fn with_curly_quotes(text: &str) -> String {
     output
 }
 
+/// The longest text in the brackets of a link.
+const BRACKET_LIMIT: usize = 1000;
+
 /// The length of the URL that `text` starts with.
 // code-gauge-allow functionNcss -- one scan over a link
 fn url_length(text: &str) -> Option<usize> {
@@ -548,6 +551,9 @@ fn url_length(text: &str) -> Option<usize> {
         }
         if open.is_empty() {
             end = index + 1;
+        } else if index - end > BRACKET_LIMIT {
+            // Each link in the text after the bracket would otherwise search it again.
+            break;
         }
     }
     Some(end)
