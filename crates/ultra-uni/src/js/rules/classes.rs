@@ -1,8 +1,8 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::super::Ctx;
 use super::super::ast::{Ast, F, Id, K};
-use super::control::own_nodes;
+use super::control::{nodes_outside, own_nodes};
 use super::objects::{Members, static_key};
 
 pub fn static_block(ctx: &mut Ctx, id: Id) {
@@ -23,7 +23,6 @@ pub fn static_block(ctx: &mut Ctx, id: Id) {
 
 pub fn body(ctx: &mut Ctx, id: Id) {
     duplicate_members(ctx, id);
-    unused_private_members(ctx, id);
     let Some(class) = ctx.ast.parent(id) else {
         return;
     };
@@ -66,48 +65,58 @@ fn duplicate_members(ctx: &mut Ctx, id: Id) {
     }
 }
 
-/// Reports `#x` members that nothing reads.
-fn unused_private_members(ctx: &mut Ctx, id: Id) {
+struct PrivateMember {
+    name: Id,
+    /// Writing to it runs code.
+    is_accessor: bool,
+    used: bool,
+}
+
+struct OpenClass<'a> {
+    body: Id,
+    members: HashMap<&'a str, PrivateMember>,
+}
+
+/// Reports `#x` members that nothing reads, in one pass over all classes.
+pub fn unused_private_members(ctx: &mut Ctx) {
     let ast = ctx.ast;
-    let mut private: HashMap<&str, (Id, bool)> = HashMap::new();
-    // Writing to an accessor runs code.
-    let mut accessors: HashSet<&str> = HashSet::new();
-    for member in ast
-        .children(id)
-        .filter(|&member| ast.is(member, &[K::Method, K::Field]))
-    {
-        if let Some(name) = ast
-            .field(member, F::Name)
-            .filter(|&name| ast.kind(name) == K::PrivateId)
-        {
-            private.entry(ast.text(name)).or_insert((name, false));
-            if ast.token(member, "set").is_some() {
-                accessors.insert(ast.text(name));
+    let mut open: Vec<OpenClass> = Vec::new();
+    // For each name, the positions in `open` of the classes that declare it.
+    let mut declaring: HashMap<&str, Vec<usize>> = HashMap::new();
+    // A class in a declaration file has no code that could read its members.
+    let mut last_code = None;
+    let mut unused: Vec<Id> = Vec::new();
+    for id in 0..=ast.nodes.len() {
+        while let Some(class) = open.pop_if(|class| ast.last(class.body) < id) {
+            for (name, member) in class.members {
+                declaring.get_mut(name).and_then(Vec::pop);
+                if !member.used && last_code > Some(class.body) {
+                    unused.push(member.name);
+                }
             }
         }
-    }
-    if private.is_empty() || !has_code(ast, id) {
-        return;
-    }
-    for at in ast.subtree(id).filter(|&at| ast.kind(at) == K::PrivateId) {
-        let Some((name, used)) = private.get_mut(ast.text(at)) else {
-            continue;
-        };
-        let Some(member) = ast.parent(at) else {
-            continue;
-        };
-        let is_declaration = ast.is(member, &[K::Method, K::Field]) && ast.field_of(at) == F::Name;
-        let acts = accessors.contains(ast.text(at)) || !is_only_written(ast, member);
-        if *name != at && !is_declaration && acts {
-            *used = true;
+        if id == ast.nodes.len() {
+            break;
+        }
+        if ast.is_function(id) || ast.kind(id) == K::StaticBlock {
+            last_code = Some(id);
+        }
+        if ast.kind(id) == K::ClassBody {
+            let members = private_members(ast, id);
+            for name in members.keys() {
+                declaring.entry(name).or_default().push(open.len());
+            }
+            open.push(OpenClass { body: id, members });
+        } else if ast.kind(id) == K::PrivateId
+            && let Some(&class) = declaring.get(ast.text(id)).and_then(|open| open.last())
+            && let Some(member) = open[class].members.get_mut(ast.text(id))
+            && let Some(parent) = ast.parent(id)
+        {
+            let is_declaration =
+                ast.is(parent, &[K::Method, K::Field]) && ast.field_of(id) == F::Name;
+            member.used |= !is_declaration && (member.is_accessor || !is_only_written(ast, parent));
         }
     }
-    let mut unused: Vec<Id> = private
-        .into_values()
-        .filter(|(_, used)| !used)
-        .map(|(name, _)| name)
-        .collect();
-    unused.sort_unstable();
     for name in unused {
         let text = ast.text(name);
         ctx.report(
@@ -116,6 +125,27 @@ fn unused_private_members(ctx: &mut Ctx, id: Id) {
             format!("Nothing in the class reads `{text}`; remove it"),
         );
     }
+}
+
+fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMember> {
+    let mut members: HashMap<&str, PrivateMember> = HashMap::new();
+    for member in ast
+        .children(body)
+        .filter(|&member| ast.is(member, &[K::Method, K::Field]))
+    {
+        if let Some(name) = ast
+            .field(member, F::Name)
+            .filter(|&name| ast.kind(name) == K::PrivateId)
+        {
+            let entry = members.entry(ast.text(name)).or_insert(PrivateMember {
+                name,
+                is_accessor: false,
+                used: false,
+            });
+            entry.is_accessor |= ast.token(member, "set").is_some();
+        }
+    }
+    members
 }
 
 /// Whether the class can read its members, unlike one in a declaration file.
@@ -165,10 +195,11 @@ fn constructor(ctx: &mut Ctx, class: Id, method: Id) {
                 .is_some_and(|callee| ast.kind(callee) == K::Super)
     };
     // Arrow functions share `super` and `this`, but they may run later.
-    let calls: Vec<Id> = ast
-        .subtree(method)
-        .filter(|&id| is_super_call(id))
-        .collect();
+    let calls: Vec<Id> = nodes_outside(ast, method, |id| {
+        ast.is_function(id) && ast.kind(id) != K::Arrow
+    })
+    .filter(|&id| is_super_call(id))
+    .collect();
     let Some(_) = superclass
         .map(|id| ast.peel(id))
         .filter(|&id| ast.kind(id) != K::Null)

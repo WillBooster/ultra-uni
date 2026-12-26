@@ -466,13 +466,22 @@ fn accessor(ctx: &Ctx, function: Id) -> Option<&'static str> {
 
 /// The nodes of a function body without those of the functions inside it.
 pub fn own_nodes(ast: &Ast, body: Id) -> impl Iterator<Item = Id> {
+    nodes_outside(ast, body, |id| ast.is_function(id))
+}
+
+/// The nodes of `body` without those inside the nodes that match `is_left_out`.
+pub fn nodes_outside(
+    ast: &Ast,
+    body: Id,
+    is_left_out: impl Fn(Id) -> bool,
+) -> impl Iterator<Item = Id> {
     let mut next = body;
     std::iter::from_fn(move || {
         if next > ast.last(body) {
             return None;
         }
         let id = next;
-        next = if id != body && ast.is_function(id) {
+        next = if id != body && is_left_out(id) {
             ast.last(id) + 1
         } else {
             id + 1

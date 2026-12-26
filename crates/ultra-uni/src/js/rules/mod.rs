@@ -112,6 +112,7 @@ pub fn run(ctx: &mut Ctx) {
     bindings::check(ctx);
     unused::check(ctx);
     recursion::check(ctx);
+    classes::unused_private_members(ctx);
     literals::check_whitespace(ctx);
     for id in 0..ctx.ast.nodes.len() {
         match ctx.ast.kind(id) {
