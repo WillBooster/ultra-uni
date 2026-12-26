@@ -317,9 +317,9 @@ pub fn sorted(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
     diagnostics
 }
 
-/// Whether `lint` reports a `syntax-error`. `Node::has_error` also counts invisible zero-width
-/// MISSING tokens, such as the implicit end tag that tree-sitter-html inserts after an unclosed
-/// `<pre>`.
+/// Checks for visible grammar errors. `Node::has_error` also counts invisible
+/// MISSING tokens, such as an implicit end tag after an unclosed HTML `<pre>`.
+/// HTML checks for missing required end tags separately.
 pub fn has_syntax_errors(tree: &Tree) -> bool {
     let mut found = false;
     walk(tree.root_node(), |node, _| {
@@ -335,7 +335,7 @@ pub fn has_syntax_errors(tree: &Tree) -> bool {
     found
 }
 
-/// Where `lint` reports a `syntax-error`.
+/// Byte ranges of visible grammar errors, excluding the separate HTML end-tag check.
 pub fn syntax_error_ranges(tree: &Tree) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     walk_syntax_errors(tree.root_node(), |node| ranges.push(node.byte_range()));
