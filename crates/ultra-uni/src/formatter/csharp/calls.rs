@@ -13,6 +13,9 @@ use crate::{
 /// The width of parentheses at the start of a chain that need no lines of their own.
 const SHORT_HEAD: usize = 60;
 
+/// The width of a string beside which a call always starts.
+const SHORT_STRING: usize = 60;
+
 /// The width of an only argument for which a call is not worth more lines.
 const SHORT_ARGUMENT: usize = 25;
 
@@ -111,7 +114,8 @@ fn is_short_head(head: Node, links: &[Node]) -> bool {
             "identifier" | "generic_name" => {
                 is_type(head.text()) || head.text().len() <= INDENT_WIDTH
             }
-            "this" | "base" | "string_literal" | "predefined_type" => true,
+            "this" | "base" | "predefined_type" => true,
+            "string_literal" => head.text().len() <= SHORT_STRING,
             _ => false,
         },
     }
@@ -197,6 +201,13 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>, [open, close]: [&'static
     } else {
         hugged_text(f, &values)
     };
+    // Behind the end of a text, the start of the next argument is hard to see.
+    let has_text = values.len() > 1
+        && values
+            .iter()
+            .enumerate()
+            .any(|(index, value)| Some(index) != hugged && texts::has_multiline(*value));
+    let hugged = hugged.filter(|_| !has_text);
     let arguments = values
         .iter()
         .enumerate()
@@ -217,9 +228,10 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>, [open, close]: [&'static
                 }
             }),
         });
-    let has_text = values
-        .iter()
-        .any(|value| texts::is_multiline(value_of(*value)));
+    let has_text = has_text
+        || values
+            .iter()
+            .any(|value| texts::is_multiline(value_of(*value)));
     layouts::arguments(f, [open, close], arguments.collect(), has_text)
 }
 

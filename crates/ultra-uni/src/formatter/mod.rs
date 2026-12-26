@@ -66,10 +66,12 @@
 //!
 //! ## Languages with a preprocessor (C, C++, C#)
 //!
-//! `format` in `lib.rs` uses a registered formatter for a file without conditional directives.
-//! A file with them still goes through `format_configurations`: it formats a covering set of
+//! `csharp/directives.rs` lays C# out: it turns each directive into a comment, formats each
+//! configuration of a covering set on its own, and takes the code between two directives from one
+//! configuration that has it active. C and C++ files with conditional directives, and C# files
+//! that it rejects, go through `format_configurations` in `lib.rs`: it formats a covering set of
 //! configurations, and `whitespace::agree` keeps each whitespace change that every configuration
-//! showing that whitespace makes. No registered formatter takes part in that yet. One that does,
+//! showing that whitespace makes. No registered formatter takes part in that. One that does,
 //! called from `format_code`, has to meet these conditions:
 //!
 //! - It prints from the original source. Each tree comes from a view that masks hidden text
@@ -426,18 +428,9 @@ fn format_part(
                 return Err(Rejection::Unsound);
             }
             if !verify::same_code(rules, tree, after) {
-                if std::env::var("DBG").is_ok() {
-                    eprintln!("CODE\n<<<<\n{}\n====\n{}\n>>>>", tree.source, after.source);
-                } // TEMPDEBUG
                 return Err(Rejection::CodeChanged);
             }
             if !verify::same_comments(rules, tree, after) {
-                if std::env::var("DBG").is_ok() {
-                    eprintln!(
-                        "COMMENTS\n<<<<\n{}\n====\n{}\n>>>>",
-                        tree.source, after.source
-                    );
-                } // TEMPDEBUG
                 return Err(Rejection::CommentsChanged);
             }
             if rules.moves_comments() {
@@ -449,9 +442,6 @@ fn format_part(
     };
     // The document is gone before the output is parsed, because large files take much memory.
     let mut printed = print_tree(rules, tree, levels)?;
-    if std::env::var("RAW").is_ok() {
-        return Ok(printed);
-    } // TEMPDEBUG
     let mut next = check(&printed.text)?;
     for _ in 0..MAX_REPEATS {
         let Some(changed) = next.filter(|next| next.text != printed.text) else {
@@ -503,9 +493,6 @@ fn print_tree(
         rules.indent(),
     );
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
-        if std::env::var("DBG").is_ok() {
-            eprintln!("ORDER\n<<<<\n{}\n====\n{}\n>>>>", tree.source, printed.text);
-        } // TEMPDEBUG
         return Err(Rejection::CommentsChanged);
     }
     if !printed.text.is_empty() && !printed.text.ends_with('\n') {

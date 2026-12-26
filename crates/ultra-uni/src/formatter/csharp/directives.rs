@@ -212,9 +212,6 @@ impl File<'_> {
         let rules = CSharp { has_arms };
         let (text, has_multiline_literal) =
             with_syntax("csharp", &view, |tree| format_tree(&rules, "csharp", tree))?;
-        if std::env::var("DBG").is_ok() && self.split(&text).is_none() {
-            eprintln!("SPLIT\n<<<<\n{}\n====\n{}\n>>>>", view, text);
-        } // TEMPDEBUG
         let segments = self.split(&text).ok_or(Rejection::CommentsChanged)?;
         for (index, (text, indentation)) in segments.into_iter().enumerate() {
             if !shown[index] {
@@ -222,9 +219,6 @@ impl File<'_> {
             }
             let written = &self.source[self.segment(index)];
             if characters(written, has_arms) != characters(text, has_arms) {
-                if std::env::var("DBG").is_ok() {
-                    eprintln!("CHARS\n<<<<\n{}\n====\n{}\n>>>>", written, text);
-                } // TEMPDEBUG
                 return Err(Rejection::CodeChanged);
             }
             let is_shown = |index: Option<usize>| {
@@ -276,6 +270,10 @@ impl File<'_> {
                 None => text.push_str(&self.source[self.segment(index)]),
             }
             if let Some(directive) = self.directives.get(index) {
+                let is_separate = directive.ends_arm() && self.has_blank_end(index);
+                if is_separate && layout.is_some() && !text.ends_with("\n\n") {
+                    text.push('\n');
+                }
                 if directive.is_indented()
                     && let Some(layout) = layout
                 {
@@ -286,6 +284,14 @@ impl File<'_> {
             }
         }
         text
+    }
+
+    /// Whether a blank line is before the directive `index`. The layout drops it as one at the end
+    /// of a block.
+    fn has_blank_end(&self, index: usize) -> bool {
+        let written = &self.source[self.segment(index)];
+        let gap = &written[written.trim_end().len()..];
+        gap.matches('\n').count() > usize::from(gap.len() < written.len())
     }
 }
 

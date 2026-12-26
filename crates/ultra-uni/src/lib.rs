@@ -350,15 +350,16 @@ pub fn format(
 ) -> Result<String, JsError> {
     let (_, written) = parse(language, source)?;
     if let Some(directives) = directives(language, source, written.as_ref(), Recovery::Fail)? {
-        return format_configurations(language, source, &directives);
+        return match lay_out(language, source, written.as_ref())? {
+            Some(formatted) => Ok(formatted),
+            None => format_configurations(language, source, &directives),
+        };
     }
     let (code, tree) = parse_code(language, source, written)?;
     // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
-    match formatter::format(language, original, tree.as_ref()) {
-        Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
-        Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
-        Some(Err(_)) | None => {}
+    if let Some(formatted) = lay_out(language, original, tree.as_ref())? {
+        return Ok(formatted + &source[code.len()..]);
     }
     let reparse = |text: &str| -> Result<Option<Reparsed>, JsError> {
         Ok(parse(language, text)?.1.map(|tree| (tree, Vec::new())))
@@ -369,6 +370,16 @@ pub fn format(
         keep_crlf(language == "csharp", source, formatted),
         &source[code.len()..]
     ))
+}
+
+/// Formats `source` by line width, or returns `None` if its language has no formatter of this kind or
+/// the result would not be safe.
+fn lay_out(language: &str, source: &str, tree: Option<&Tree>) -> Result<Option<String>, JsError> {
+    match formatter::format(language, source, tree) {
+        Some(Ok(formatted)) => Ok(Some(formatted)),
+        Some(Err(formatter::Rejection::SyntaxError)) => Err(JsError::new(SYNTAX_ERROR)),
+        Some(Err(_)) | None => Ok(None),
+    }
 }
 
 const SYNTAX_ERROR: &str = "Cannot format code with syntax errors";

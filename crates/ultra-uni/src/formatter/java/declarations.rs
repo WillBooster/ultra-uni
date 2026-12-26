@@ -142,13 +142,42 @@ fn split_declaration<'a>(f: &Formatter<'a>, parts: impl Iterator<Item = Node<'a>
 /// A declaration with modifiers and no other layout.
 pub fn modified<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if !matches!(node.kind(), "package_declaration" | "module_declaration") {
-        return declaration_parts(f, parts(node));
+        return if node.kind() == "enum_constant" {
+            declaration_parts(f, parts(node))
+        } else {
+            parameter(f, node)
+        };
     }
     let annotations = parts(node).filter(|part| is_annotation(*part));
     let annotations = annotations.map(|part| f.concat([f.node(part), f.hard_line()]));
     let annotations = f.concat(annotations.collect::<Vec<_>>());
     let rest = join_pieces(f, parts(node).filter(|part| !is_annotation(*part)));
     f.concat([annotations, rest])
+}
+
+/// A parameter whose annotations have a line each if they do not fit beside the type.
+fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let mut parts = parts(node).peekable();
+    let Some(modifiers) = parts.next_if(|part| {
+        part.kind() == "modifiers"
+            && part.code_children().next().is_some_and(is_annotation)
+            && !super::has_comments(f, *part)
+    }) else {
+        return declaration_parts(f, parts);
+    };
+    let mut docs = Vec::new();
+    for modifier in modifiers.code_children() {
+        docs.push(f.node(modifier));
+        docs.push(if f.has_comment_line_after(modifier) {
+            f.hard_line()
+        } else if is_annotation(modifier) {
+            f.line()
+        } else {
+            f.space()
+        });
+    }
+    docs.push(join_pieces(f, parts));
+    f.group(f.concat(docs))
 }
 
 /// `provides A with B, C;`

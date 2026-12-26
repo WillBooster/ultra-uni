@@ -240,19 +240,25 @@ fn conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let of = |node: Node<'a>, field: &str| node.field(field).map_or(f.empty(), |it| part(f, it));
     let mut cases = Vec::new();
     let mut last = node;
+    // A string on several lines hides that its line ends, but after calls on one, the next case is
+    // hard to see.
+    let mut hides_case = false;
     while last.kind() == node.kind() && (last.index() == node.index() || !has_comments(f, last)) {
         cases.push((of(last, "condition"), of(last, "consequence")));
+        hides_case |= last.field("consequence").is_some_and(|result| {
+            !texts::is_multiline(result) && starts_with_multiline_text(result)
+        });
         let Some(alternative) = last.field("alternative") else {
             return pieces(f, node);
         };
         last = alternative;
     }
-    f.group(layouts::conditional(
-        f,
-        cases,
-        part(f, last),
-        is_indented(node),
-    ))
+    let content = layouts::conditional(f, cases, part(f, last), is_indented(node));
+    if hides_case {
+        f.broken_group(content)
+    } else {
+        f.group(content)
+    }
 }
 
 fn assignment<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -397,6 +403,25 @@ fn is_object(node: Node) -> bool {
         .is_some_and(|value| value.kind() == "assignment_expression")
 }
 
+/// Whether `node` has the arguments of one `Add`, as `{ 1, "a" }` in a dictionary has. The grammar
+/// accepts a comma after the last one, but compilers do not.
+fn is_element(node: Node) -> bool {
+    let parents = std::iter::successors(node.parent(), |node| node.parent());
+    let mut owners = parents.skip_while(|parent| parent.kind() == node.kind());
+    let is_inner = node
+        .parent()
+        .is_some_and(|parent| parent.kind() == node.kind());
+    is_inner
+        && owners.next().is_some_and(|owner| {
+            matches!(
+                owner.kind(),
+                "object_creation_expression"
+                    | "implicit_object_creation_expression"
+                    | "assignment_expression"
+            )
+        })
+}
+
 /// The values between braces. The group around them decides about their lines.
 fn initializer<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let values: Vec<Node> = node.code_children().collect();
@@ -420,7 +445,7 @@ fn initializer<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         && values
             .iter()
             .all(|row| row.code_children().next().is_some());
-    let list = braced_list(f, node, true, false);
+    let list = braced_list(f, node, !is_element(node), false);
     if has_rows {
         f.concat([f.break_parent(), list])
     } else {
@@ -614,7 +639,9 @@ fn cells<'a>(f: &Formatter<'a>, node: Node<'a>, values: &[Node<'a>]) -> Doc {
     let has_comma = f.source()[line_end..node.end()]
         .trim_start()
         .starts_with(',');
-    let comma = if f.adds_commas() {
+    let comma = if is_element(node) {
+        f.empty()
+    } else if f.adds_commas() {
         f.if_break(f.text(","), f.empty())
     } else if has_comma {
         f.text(",")

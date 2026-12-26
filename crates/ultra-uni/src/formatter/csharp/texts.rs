@@ -38,6 +38,22 @@ pub fn literal<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.conditional_group([block])
 }
 
+/// Whether `node` has a string on several lines.
+pub fn has_multiline(node: Node) -> bool {
+    let text = node.text();
+    if !text.contains('\n') || !text.contains('"') {
+        return false;
+    }
+    let mut nodes = vec![node];
+    while let Some(node) = nodes.pop() {
+        if is_multiline(node) {
+            return true;
+        }
+        nodes.extend(node.children().filter(|child| child.text().contains('\n')));
+    }
+    false
+}
+
 /// Whether `node` is a string on several lines.
 pub fn is_multiline(node: Node) -> bool {
     matches!(

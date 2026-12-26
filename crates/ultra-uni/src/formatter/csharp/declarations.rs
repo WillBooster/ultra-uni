@@ -38,6 +38,7 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "union_case_list" => parameters(f, node, ["(", ")"]),
         "type_parameter_list" | "type_argument_list" => type_list(f, node),
         "attribute_list" => attributes(f, node),
+        "parameter" => parameter(f, node),
         kind if is_declaration(kind) => declaration(f, node),
         _ => return None,
     })
@@ -416,6 +417,17 @@ fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>, brackets: [&'static str; 2]
             is_broken: false,
         },
     )
+}
+
+/// A parameter whose attributes have a line each if they do not fit beside the type.
+fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let (attributes, rest): (Vec<Node>, Vec<Node>) =
+        parts(node).partition(|part| part.kind() == "attribute_list");
+    let attributes = attributes
+        .into_iter()
+        .map(|part| f.concat([f.node(part), f.line()]));
+    let attributes = f.concat(attributes.collect::<Vec<_>>());
+    f.group(f.concat([attributes, join_pieces(f, rest)]))
 }
 
 /// `<A, B>`
