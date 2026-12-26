@@ -156,6 +156,13 @@ test('indents a text block only as far as its value allows', async () => {
   String b = f(${quotes}
 \ta
     \tb${quotes}, 1);
+  @Q(${quotes}
+  c
+  ${quotes}) String d = e ? ${quotes}
+  f
+  ${quotes} : ${quotes}
+  g
+  ${quotes};
 }
 `;
   expect(await format(source)).toBe(`class A {
@@ -167,6 +174,14 @@ test('indents a text block only as far as its value allows', async () => {
     String b = f(${quotes}
         a
            \tb${quotes}, 1);
+    @Q(${quotes}
+        c
+        ${quotes})
+    String d = e ? ${quotes}
+        f
+        ${quotes} : ${quotes}
+        g
+        ${quotes};
 }
 `);
 });
@@ -190,6 +205,11 @@ else c(/* i */ 1, // j
 switch (a) { default:
 // m
 }
+switch (a) { default: ; // m2
+}
+int[] l = { 1, /*
+*/
+-1 };
 switch (a) { default -> // n
 b(); }
 switch (a) { case 1: /* na */
@@ -268,6 +288,15 @@ class  C { }
             default:
                 // m
         }
+        switch (a) {
+            default:
+                ; // m2
+        }
+        int[] l = {
+            1, /*
+             */
+            -1,
+        };
         switch (a) {
             default ->
                 // n

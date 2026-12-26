@@ -26,6 +26,8 @@ pub struct CommentContext<'t> {
     pub following: Option<Node<'t>>,
     /// Whether a token such as a comma separates the comment from `following`.
     pub precedes_token: bool,
+    /// Whether a token separates it from `preceding`.
+    pub follows_token: bool,
     /// Whether only whitespace and other comments precede the comment on its line.
     pub starts_line: bool,
     /// Whether only whitespace follows the comment on its line.
@@ -45,6 +47,8 @@ pub(super) struct LineEnd {
     /// Whether no code can follow the comment, or none does in the source.
     pub ends: bool,
     pub only_comments_follow: bool,
+    /// Whether an operator or a closing bracket is beside the comment.
+    pub is_inside_expression: bool,
 }
 
 pub(super) struct Comments<'t> {
@@ -61,13 +65,14 @@ impl<'t> Comments<'t> {
             .filter(|&node| language.is_comment(node))
             .collect();
         let contexts = contexts(language, tree, &nodes);
+        let chosen: Vec<Option<Placement>> = contexts
+            .iter()
+            .map(|context| language.place_comment(context))
+            .collect();
         let mut placements: Vec<Placement> = contexts
             .iter()
-            .map(|context| {
-                language
-                    .place_comment(context)
-                    .unwrap_or_else(|| default_placement(context))
-            })
+            .zip(&chosen)
+            .map(|(context, chosen)| chosen.unwrap_or_else(|| default_placement(context)))
             .collect();
         let same = |a: Option<Node>, b: Option<Node>| a.map(Node::index) == b.map(Node::index);
         // Whether a line comment came earlier in the same gap between two nodes.
@@ -76,6 +81,7 @@ impl<'t> Comments<'t> {
             line_ended &= index > 0 && same(contexts[index - 1].following, context.following);
             // The comment gets a line of its own, where it describes the code below.
             if line_ended
+                && chosen[index].is_none()
                 && let (Placement::Trailing(_), Some(following)) =
                     (placements[index], context.following)
             {
@@ -138,10 +144,27 @@ fn line_ends(
         lines.push(LineEnd {
             ends,
             only_comments_follow,
+            is_inside_expression: is_inside_expression(tree, context),
         });
     }
     lines.reverse();
     lines
+}
+
+/// Whether an operator is before or after the comment of `context`, or a closing bracket after it.
+fn is_inside_expression(tree: &SyntaxTree, context: &CommentContext) -> bool {
+    let comment = context.comment;
+    let before = tree.source[..comment.start()].trim_end();
+    // A colon before the comment ends a label.
+    if context.follows_token && before.ends_with(|c| "?&|=<>+-*%.".contains(c)) {
+        return true;
+    }
+    // Operands and selectors can start with the same characters, but they are named.
+    let next = std::iter::successors(Some(comment), |node| node.parent())
+        .find_map(|node| node.next_sibling());
+    next.is_some_and(|next| {
+        !next.is_named() && next.text().starts_with(|c| ")]?:&|=<>+-*%.".contains(c))
+    })
 }
 
 /// The context of each of `comments`, which are in document order. Each parent's children are
@@ -157,7 +180,7 @@ fn contexts<'t>(
     comments
         .iter()
         .map(|&comment| {
-            let (preceding, following, precedes_token) =
+            let (preceding, following, precedes_token, follows_token) =
                 neighbors.get(&comment.index()).copied().unwrap_or_default();
             let before = tree.source[..comment.start()].trim_end_matches([' ', '\t']);
             let after = tree.source[comment.end()..].trim_start_matches([' ', '\t']);
@@ -170,6 +193,7 @@ fn contexts<'t>(
                 preceding,
                 following,
                 precedes_token,
+                follows_token,
                 starts_line,
                 ends_line: after.is_empty()
                     || after.starts_with(['\n', '\r'])
@@ -180,9 +204,9 @@ fn contexts<'t>(
         .collect()
 }
 
-/// The attachable nodes before and after a comment, and whether a token separates it from the
-/// latter.
-type Neighbors<'t> = (Option<Node<'t>>, Option<Node<'t>>, bool);
+/// The attachable nodes before and after a comment, and whether tokens separate it from the latter
+/// and from the former.
+type Neighbors<'t> = (Option<Node<'t>>, Option<Node<'t>>, bool, bool);
 
 fn neighbors<'t>(
     language: &dyn LanguageFormatter,
@@ -198,19 +222,24 @@ fn neighbors<'t>(
         // Comments whose following node is not known yet. A token came after the first ones.
         let mut waiting: Vec<usize> = Vec::new();
         let mut before_token = 0;
+        let mut after_token = false;
         for child in parent.children() {
             if language.is_comment(child) {
-                neighbors.insert(child.index(), (preceding, None, false));
+                neighbors.insert(child.index(), (preceding, None, false, after_token));
                 waiting.push(child.index());
             } else if language.is_attachable(child) {
                 for (position, index) in waiting.drain(..).enumerate() {
                     let precedes_token = position < before_token;
-                    neighbors.insert(index, (preceding, Some(child), precedes_token));
+                    if let Some(found) = neighbors.get_mut(&index) {
+                        (found.1, found.2) = (Some(child), precedes_token);
+                    }
                 }
+                after_token = false;
                 before_token = 0;
                 preceding = Some(child);
             } else {
                 before_token = waiting.len();
+                after_token = true;
             }
         }
     }

@@ -302,6 +302,8 @@ pub struct TextPart {
     pub operand: Doc,
     /// Whether a line of its own starts here, because a line of the text or a literal does.
     pub starts_line: bool,
+    /// Whether the operand before it has several lines even where the code around it has one.
+    pub follows_lines: bool,
 }
 
 /// A concatenation of strings, which fills the lines, so that it reads like its value.
@@ -309,7 +311,9 @@ pub fn text_operands(f: &Formatter, first: Doc, rest: impl IntoIterator<Item = T
     let mut lines = Vec::new();
     let mut line = vec![first];
     for part in rest {
-        if part.starts_line {
+        if part.follows_lines {
+            line.push(f.conditional_group([f.hard_line()]));
+        } else if part.starts_line {
             lines.extend([f.fill(std::mem::take(&mut line)), f.line()]);
         } else {
             line.push(f.line());

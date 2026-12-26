@@ -65,7 +65,7 @@ impl Json {
         let has_rows = elements.iter().filter(is_container).nth(1).is_some();
         let is_numeric = elements.iter().all(|element| element.kind() == "number");
         let body = if is_numeric {
-            self.numbers(f, &elements)
+            numbers(f, &elements)
         } else {
             self.lines(f, &elements)
         };
@@ -108,48 +108,6 @@ impl Json {
         f.concat(parts)
     }
 
-    /// As many numbers on each line as fit. Comment lines separate runs of numbers, each of which
-    /// fills its own lines.
-    // code-gauge-allow functionNcss -- one pass that carries the open run and the next comments
-    fn numbers<'a>(&self, f: &Formatter<'a>, nodes: &[Node<'a>]) -> Doc {
-        let comma = f.text(",");
-        let comments_of = |node| {
-            f.has_leading_comments(node)
-                .then(|| f.leading_comments(node))
-        };
-        let mut comments = nodes.first().and_then(|&node| comments_of(node));
-        let mut runs = Vec::new();
-        let mut run = Vec::new();
-        for (index, &node) in nodes.iter().enumerate() {
-            let mut number = f.node_without_leading_comments(node);
-            let ends_line = f.forces_break(number);
-            match comments {
-                Some(lines) if f.forces_break(lines) => runs.push(lines),
-                Some(inline) => number = f.concat([inline, number]),
-                None => {}
-            }
-            let Some(&next) = nodes.get(index + 1) else {
-                run.push(number);
-                break;
-            };
-            run.push(f.concat([number, comma]));
-            let line = if f.blank_lines_before(next) > 0 {
-                f.concat([f.soft_line(), f.line()])
-            } else {
-                f.line()
-            };
-            comments = comments_of(next);
-            if ends_line || comments.is_some_and(|lines| f.forces_break(lines)) {
-                runs.push(f.fill(std::mem::take(&mut run)));
-                runs.push(line);
-            } else {
-                run.push(line);
-            }
-        }
-        runs.push(f.fill(run));
-        f.concat(runs)
-    }
-
     fn pair<'a>(&self, f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let children = [node.field("key"), node.field("value")];
         let [Some(key), Some(value)] = children else {
@@ -163,6 +121,48 @@ impl Json {
         };
         f.concat([f.node(key), f.text(":"), separated])
     }
+}
+
+/// As many numbers on each line as fit. Comment lines separate runs of numbers, each of which
+/// fills its own lines.
+// code-gauge-allow functionNcss -- one pass that carries the open run and the next comments
+pub(super) fn numbers<'a>(f: &Formatter<'a>, nodes: &[Node<'a>]) -> Doc {
+    let comma = f.text(",");
+    let comments_of = |node| {
+        f.has_leading_comments(node)
+            .then(|| f.leading_comments(node))
+    };
+    let mut comments = nodes.first().and_then(|&node| comments_of(node));
+    let mut runs = Vec::new();
+    let mut run = Vec::new();
+    for (index, &node) in nodes.iter().enumerate() {
+        let mut number = f.node_without_leading_comments(node);
+        let ends_line = f.forces_break(number);
+        match comments {
+            Some(lines) if f.forces_break(lines) => runs.push(lines),
+            Some(inline) => number = f.concat([inline, number]),
+            None => {}
+        }
+        let Some(&next) = nodes.get(index + 1) else {
+            run.push(number);
+            break;
+        };
+        run.push(f.concat([number, comma]));
+        let line = if f.blank_lines_before(next) > 0 {
+            f.concat([f.soft_line(), f.line()])
+        } else {
+            f.line()
+        };
+        comments = comments_of(next);
+        if ends_line || comments.is_some_and(|lines| f.forces_break(lines)) {
+            runs.push(f.fill(std::mem::take(&mut run)));
+            runs.push(line);
+        } else {
+            run.push(line);
+        }
+    }
+    runs.push(f.fill(run));
+    f.concat(runs)
 }
 
 /// The text of a key or a scalar in its JSON5 form.
