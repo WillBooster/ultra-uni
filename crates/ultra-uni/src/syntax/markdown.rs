@@ -4,8 +4,24 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 use super::{SyntaxTree, TreeBuilder};
 
-pub(crate) fn parser(source: &str) -> Parser<'_> {
-    Parser::new_ext(
+pub(crate) fn parser(source: &str) -> Option<Parser<'_>> {
+    if crate::worker::enabled() {
+        // pulldown-cmark builds its tree before yielding the first event.
+        // Its initial capacity scales with input length. Dense lists and
+        // short paragraphs can use over 100 bytes per break or delimiter
+        // while the growing tree and its replacement coexist.
+        let density = source
+            .bytes()
+            .filter(|b| b.is_ascii_punctuation() || matches!(b, b'\n' | b'\r'))
+            .count();
+        let estimate = density
+            .saturating_mul(128)
+            .max(source.len().saturating_mul(2));
+        if !crate::worker::has_room(estimate) {
+            return None;
+        }
+    }
+    Some(Parser::new_ext(
         source,
         Options::ENABLE_GFM
             | Options::ENABLE_TABLES
@@ -15,13 +31,16 @@ pub(crate) fn parser(source: &str) -> Parser<'_> {
             | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
             | Options::ENABLE_PLUSES_DELIMITED_METADATA_BLOCKS
             | Options::ENABLE_MATH,
-    )
+    ))
 }
 
 pub fn parse(source: &str) -> SyntaxTree<'_> {
     let mut builder = TreeBuilder::new(source);
+    let Some(markdown) = parser(source) else {
+        builder.cancelled = true;
+        return builder.finish();
+    };
     builder.open("document", 0);
-    let markdown = parser(source);
     // The event stream resolves links but does not emit their definitions.
     let mut definitions: Vec<_> = markdown
         .reference_definitions()

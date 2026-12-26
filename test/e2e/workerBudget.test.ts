@@ -81,6 +81,13 @@ test('the Worker budgets YAML flow layout separately from parsing', { timeout: 3
   expect(await call('format', 'yaml', '[1,2]')).toEqual({ status: 200, body: { result: '[1, 2]\n' } });
 });
 
+test('the Worker checks Markdown density before the first event', async () => {
+  const list = '- item\n'.repeat(1_000_000);
+  expect(await call('format', 'markdown', list)).toEqual(overBudget);
+  expect(await call('measure', 'markdown', 'x\n\n'.repeat(1_000_000))).toEqual(overBudget);
+  expect(await call('measure', 'markdown', 'x'.repeat(list.length))).toMatchObject({ status: 200 });
+});
+
 const stressList = initializerList(200_000);
 const suffix = 'int inspect(int x) { if (x) return x; return 0; }\n';
 const complexity = { cyclomaticComplexity: 2, cognitiveComplexity: 1 };
