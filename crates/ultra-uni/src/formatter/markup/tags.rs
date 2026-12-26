@@ -222,7 +222,7 @@ impl<'s> Writer<'s> {
         }
     }
 
-    fn name(&self, node: Node) -> &'s str {
+    pub(super) fn name(&self, node: Node) -> &'s str {
         let tag = if node.kind() == "element" {
             node.named_child(0).unwrap_or(node)
         } else {
@@ -240,24 +240,25 @@ impl<'s> Writer<'s> {
     }
 
     pub(super) fn literal(&self, node: Node) -> bool {
-        matches!(
-            self.name(node).to_ascii_lowercase().as_str(),
-            "pre"
-                | "textarea"
-                | "title"
-                | "listing"
-                | "xmp"
-                | "plaintext"
-                | "code"
-                | "text"
-                | "tspan"
-                | "foreignobject"
-                | "math"
-                | "iframe"
-                | "noscript"
-                | "noembed"
-                | "noframes"
-        )
+        self.preformatted(node)
+            || matches!(
+                self.name(node).to_ascii_lowercase().as_str(),
+                "pre"
+                    | "textarea"
+                    | "title"
+                    | "listing"
+                    | "xmp"
+                    | "plaintext"
+                    | "code"
+                    | "text"
+                    | "tspan"
+                    | "foreignobject"
+                    | "math"
+                    | "iframe"
+                    | "noscript"
+                    | "noembed"
+                    | "noframes"
+            )
     }
 
     fn incomplete_literal(&self, node: Node) -> bool {

@@ -1180,5 +1180,11 @@
     "repository": "https://github.com/phongnguyend/Practical.CleanArchitecture",
     "commit": "2d45404141bd16d16b15c24efb4644ba3d7be731",
     "path": "src/UIs/vuejs/src/components/Timer.vue"
+  },
+  {
+    "file": "uptime-Tooltip.vue",
+    "repository": "https://github.com/louislam/uptime-kuma",
+    "commit": "90ad84f78c9f4ae9a00b0dc38cc90496694e6b73",
+    "path": "src/components/Tooltip.vue"
   }
 ]

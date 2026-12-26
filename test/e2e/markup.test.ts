@@ -89,3 +89,8 @@ test('keeps consecutive Vue comparisons inside their interpolations', async () =
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cleanarchitecture-Timer.vue'), 'utf8');
   expect(await format('vue', source)).toContain('{{ seconds < 10 ? "0" + seconds : seconds }}');
 });
+
+test('preserves the text nodes in Vue slot fallback content', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/uptime-Tooltip.vue'), 'utf8');
+  expect(await format('vue', source)).toContain('<slot :content="content">\n                    <!-- Default content');
+});

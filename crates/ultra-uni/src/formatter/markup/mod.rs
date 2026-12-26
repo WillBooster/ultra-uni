@@ -1,6 +1,7 @@
 mod embedded;
 mod prose;
 mod tags;
+mod whitespace;
 
 use super::Rejection;
 use crate::{lint, parse, tree};
@@ -44,6 +45,7 @@ fn render(language: &str, source: &str, root: Node) -> Result<String, Rejection>
         source,
         vue: language == "vue",
         output: String::with_capacity(source.len()),
+        styled: whitespace::styled(source, root),
     };
     if source.starts_with('\u{feff}') {
         writer.output.push('\u{feff}');
@@ -59,11 +61,15 @@ fn read(language: &str, source: &str) -> Result<Tree, Rejection> {
         .ok_or(Rejection::Misread)
 }
 
+fn whitespace_only(source: &str, item: Node) -> bool {
+    item.kind() == "text" && source[item.byte_range()].trim_matches(space).is_empty()
+}
+
 fn structure<'s>(node: Node, source: &'s str) -> Vec<(usize, u16, std::borrow::Cow<'s, str>)> {
     let mut items = Vec::new();
     tree::walk(node, |item, depth| {
         let text = &source[item.byte_range()];
-        if item.kind() == "text" && text.trim_matches(space).is_empty() {
+        if whitespace_only(source, item) {
             return false;
         }
         let value = match item.kind() {
@@ -84,6 +90,7 @@ fn structure<'s>(node: Node, source: &'s str) -> Vec<(usize, u16, std::borrow::C
 struct Writer<'s> {
     source: &'s str,
     vue: bool,
+    styled: bool,
     output: String,
 }
 
@@ -98,26 +105,30 @@ impl<'s> Writer<'s> {
         } else {
             parent.start_byte()
         };
+        let preserve = self.preserve_spacing(parent);
         let mut previous = None;
         let mut keep = false;
         let mut cursor = parent.walk();
-        for child in parent.named_children(&mut cursor) {
+        let source = self.source;
+        for child in parent
+            .named_children(&mut cursor)
+            .filter(|item| !whitespace_only(source, *item))
+        {
             let text = self.text(child);
-            if child.kind() == "text" && text.trim_matches(space).is_empty() {
-                continue;
-            }
             let depth = child_level(root, child, level);
             let gap = self
                 .source
                 .get(offset..child.start_byte())
                 .ok_or(Rejection::Misread)?;
-            if let Some(before) = previous {
+            if preserve {
+                self.output.push_str(gap);
+            } else if let Some(before) = previous {
                 self.boundary(before, child, gap, depth, root);
             }
             if keep {
                 self.output.push_str(text);
             } else {
-                self.node(child, depth)?;
+                self.node(child, depth, preserve)?;
             }
             keep = child.kind() == "comment" && self.ignore(text);
             previous = Some(child);
@@ -149,7 +160,7 @@ impl<'s> Writer<'s> {
         Ok(())
     }
 
-    fn node(&mut self, node: Node, level: usize) -> Result<(), Rejection> {
+    fn node(&mut self, node: Node, level: usize, preserve: bool) -> Result<(), Rejection> {
         match node.kind() {
             "element" if self.preserve(node, level) => self.output.push_str(self.text(node)),
             "element"
@@ -167,7 +178,7 @@ impl<'s> Writer<'s> {
             "text" if !self.vue && prose::split_directive(self.text(node)) => {
                 return Err(Rejection::Misread);
             }
-            "text" => self.prose(node, level),
+            "text" if !preserve => self.prose(node, level),
             _ => self.output.push_str(self.text(node)),
         }
         Ok(())
