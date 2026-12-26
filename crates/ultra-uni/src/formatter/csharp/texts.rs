@@ -32,9 +32,7 @@ pub fn literal<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     // A comment that waits for the end of the line would go into the text.
     let block = f.concat([
         f.line_suffix_boundary(),
-        first,
-        f.indent(f.concat(rest.collect::<Vec<_>>())),
-    ]);
+        f.hanging_indent(f.concat([first, f.concat(rest.collect::<Vec<_>>())]))]);
     // Its line breaks do not make the code around it take more lines.
     f.conditional_group([block])
 }

@@ -1,11 +1,11 @@
 //! Namespaces, types, their members, and variables.
 
-use super::{expressions, join_pieces, pieces};
+use super::{calls, expressions, join_pieces, pieces};
 use crate::{
     formatter::{
         Doc, Formatter,
-        layouts::{self, List},
-        nodes::{empty_list, has_comments, is_field, part, parts},
+        layouts::{self, List, ValueLayout},
+        nodes::{empty_list, has_comments, is_field, part, parts, starts_with_comment_line},
     },
     syntax::Node,
 };
@@ -244,6 +244,10 @@ fn constraints<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// `=> value`
 fn arrow<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     match parts(node).nth(1) {
+        Some(value) if calls::is_chain(value) && !starts_with_comment_line(f, value) => {
+            // The calls are easier to see below the head than beside it.
+            layouts::assign(f, f.text("=>"), f.node(value), ValueLayout::Below)
+        }
         Some(value) => f.group(expressions::assign(f, f.text("=>"), value)),
         None => pieces(f, node),
     }

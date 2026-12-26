@@ -209,18 +209,10 @@ fn switch_section<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let starts_with_block = statements.first().is_some_and(|first| {
         first.kind() == "block" && !has_comments(f, *first) && comments.is_none()
     });
-    let is_jump = |part: &Node| {
-        matches!(
-            part.kind(),
-            "break_statement" | "return_statement" | "continue_statement" | "goto_statement"
-        )
-    };
-    if starts_with_block && statements[1..].iter().all(is_jump) && statements.len() <= 2 {
-        let rest = statements[1..]
-            .iter()
-            .map(|part| f.indent(f.concat([f.hard_line(), f.node(*part)])));
-        let rest = f.concat(rest.collect::<Vec<_>>());
-        return f.concat([label, braces(f, statements[0]), rest]);
+    if let [block] = statements
+        && starts_with_block
+    {
+        return f.concat([label, braces(f, *block)]);
     }
     let lines = comments
         .into_iter()

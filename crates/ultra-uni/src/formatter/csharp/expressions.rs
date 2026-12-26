@@ -284,7 +284,7 @@ pub fn assign<'a>(f: &Formatter<'a>, left: Doc, value: Node<'a>) -> Doc {
     layouts::assign(f, left, part(f, value), value_layout(f, value))
 }
 
-fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
+pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
     if starts_with_comment_line(f, value) {
         return ValueLayout::Separate;
     }
@@ -297,7 +297,11 @@ fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
         core = inner;
     }
     if ends_with_braces(core) {
-        return ValueLayout::Inline;
+        return if core.kind().ends_with("creation_expression") {
+            ValueLayout::Fluid
+        } else {
+            ValueLayout::Inline
+        };
     }
     match core.kind() {
         _ if starts_with_multiline_text(core) => ValueLayout::Inline,
@@ -318,6 +322,7 @@ fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
             }
         }
         "invocation_expression"
+        | "member_access_expression"
         | "object_creation_expression"
         | "implicit_object_creation_expression"
             if calls::is_poorly_breakable(f, core) =>
@@ -325,6 +330,7 @@ fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
             ValueLayout::Below
         }
         "invocation_expression"
+        | "member_access_expression"
         | "object_creation_expression"
         | "implicit_object_creation_expression"
         | "conditional_access_expression"
@@ -464,6 +470,8 @@ fn items<'a>(
         }
         let is_end = nodes.peek().is_none_or(|next| next.kind() == ",");
         if node.kind() != "," && is_end {
+            // The lines of the comments do not break the item.
+            docs.push(f.leading_comments(item[0]));
             docs.push(f.group(item_doc(f, &item)));
             item.clear();
         }
@@ -481,9 +489,10 @@ fn items<'a>(
 fn item_doc<'a>(f: &Formatter<'a>, nodes: &[Node<'a>]) -> Doc {
     match *nodes {
         [name, equals, value] if equals.kind() == "=" => {
-            let left = f.concat([part(f, name), f.text(" =")]);
+            let left = f.concat([f.node_without_leading_comments(name), f.text(" =")]);
             assign(f, left, value)
         }
+        [value] if value.is_named() => f.node_without_leading_comments(value),
         _ => join_pieces(f, nodes.iter().copied()),
     }
 }

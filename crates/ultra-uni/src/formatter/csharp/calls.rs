@@ -10,6 +10,9 @@ use crate::{
     syntax::Node,
 };
 
+/// The width of parentheses at the start of a chain that need no lines of their own.
+const SHORT_HEAD: usize = 60;
+
 /// The width of an only argument for which a call is not worth more lines.
 const SHORT_ARGUMENT: usize = 25;
 
@@ -297,9 +300,18 @@ pub fn anonymous_method<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 fn is_single_call(node: Node) -> bool {
-    let calls = std::iter::successors(Some(node), |link| object(*link))
-        .filter(|link| link.kind() == "invocation_expression");
-    calls.count() == 1
+    calls_in(node) == 1
+}
+
+/// Whether `node` has several calls in a row.
+pub fn is_chain(node: Node) -> bool {
+    calls_in(node) > 1
+}
+
+fn calls_in(node: Node) -> usize {
+    std::iter::successors(Some(node), |link| object(*link))
+        .filter(|link| link.kind() == "invocation_expression")
+        .count()
 }
 
 /// Whether the parentheses of the calls in `node` hold too little to break there.
@@ -321,6 +333,10 @@ pub fn is_poorly_breakable<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
             if !is_plain || has_comments(f, arguments) {
                 return false;
             }
+        }
+        // Parentheses at the start are a good place for the line breaks of what they hold.
+        if link.kind() == "parenthesized_expression" && !f.is_within(f.node(link), SHORT_HEAD) {
+            return false;
         }
         current = object(link);
     }
