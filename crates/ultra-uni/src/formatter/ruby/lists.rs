@@ -173,14 +173,14 @@ pub fn aligned<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Doc {
     f.group(f.align_here(separated(f, elements, false)))
 }
 
-/// Parameters between parentheses.
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if keeps_lines(f, node) {
+        // RDoc's default parser overlooks a modifier inside added parentheses.
         let written = suites::written(f, node);
         return if calls::has_parentheses(node) {
             written
         } else {
-            f.concat([f.text("("), written, f.text(")")])
+            f.concat([f.space(), written])
         };
     }
     let elements: Vec<Node> = node.code_children().collect();

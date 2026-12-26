@@ -258,10 +258,10 @@ test('keeps the RDoc modifier on the method definition line', async () => {
   expect(output).toContain('def accept # :nodoc:\n      begin\n        while true');
 });
 
-test('encloses parameters when RDoc protects the unparenthesized first line', async () => {
-  expect(await formatFixture('rdoc-ruby.rb')).toContain(
-    'def parse_class_regular(container, declaration_context, single, # :nodoc:'
-  );
+test('keeps RDoc modifiers outside parentheses on a bare parameter list', async () => {
+  const output = await formatFixture('rdoc-ruby.rb');
+  expect(output).toContain('def parse_class_regular container, declaration_context, single, # :nodoc:');
+  expect(output).toContain('superclass = "::Object"');
 });
 
 test('keeps a constant under its first-line RDoc modifier and wraps values with a trailing modifier', async () => {
