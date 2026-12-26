@@ -904,5 +904,17 @@
     "repository": "https://github.com/ipatalas/vscode-postfix-ts",
     "commit": "3c3b4d04d6ab095b76a02bc4dc10f23a1705bb21",
     "path": "src/extension.ts"
+  },
+  {
+    "file": "babylon-pathTransform.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "60b26813abbabfa6033b79b63d588a2a852b8e5d",
+    "path": "packages/dev/buildTools/src/pathTransform.ts"
+  },
+  {
+    "file": "babylon-nodeMaterialBlock.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "60b26813abbabfa6033b79b63d588a2a852b8e5d",
+    "path": "packages/dev/core/src/Materials/Node/nodeMaterialBlock.ts"
   }
 ]

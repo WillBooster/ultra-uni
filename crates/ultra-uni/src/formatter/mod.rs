@@ -252,7 +252,7 @@ pub trait LanguageFormatter: Sync {
     }
 }
 
-/// A node that keeps its source text, optionally leaving a body at its end to format.
+/// A node that keeps its source text, optionally leaving a body inside it to format.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub struct Preserved {
     node: usize,
@@ -648,10 +648,6 @@ impl<'a> Formatter<'a> {
     }
 
     fn preserved(&self, node: Node<'a>, keep: &Preserved) -> Doc {
-        if let Some(index) = keep.body {
-            let body = self.tree.node(index);
-            return self.concat([self.verbatim(node.start()..body.start()), self.node(body)]);
-        }
         // An unterminated statement can include the comment that we print after it.
         let end = self
             .attached(node, |a| &a.trailing)
@@ -662,7 +658,32 @@ impl<'a> Formatter<'a> {
                     .clamp(node.start(), node.end())
             });
         let text = self.source()[node.start()..end].trim_end();
-        self.verbatim(node.start()..node.start() + text.len())
+        let end = node.start() + text.len();
+        if let Some(index) = keep.body {
+            let body = self.tree.node(index);
+            // A compact empty body would move its closing brace to the protected line.
+            if body.end() <= end
+                && !self.has_leading_comments(body)
+                && !self.has_trailing_comments(body)
+                && self.forces_break(self.node(body))
+            {
+                let mut parts = vec![self.verbatim(node.start()..body.start()), self.node(body)];
+                let mut last = body;
+                while let Some(next) = last.next_sibling()
+                    && next.end() <= end
+                    && next.is_named()
+                    && !next.is_extra()
+                    && !self.has_leading_comments(next)
+                    && !self.has_trailing_comments(next)
+                {
+                    parts.extend([self.space(), self.node(next)]);
+                    last = next;
+                }
+                parts.push(self.verbatim(last.end()..end));
+                return self.concat(parts);
+            }
+        }
+        self.verbatim(node.start()..end)
     }
 
     /// Runs `print` one level deeper, for recursion that does not go through

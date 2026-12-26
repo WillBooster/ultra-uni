@@ -409,6 +409,14 @@ test.each([
     kept: /"use strict";[^]+-next-line @typescript-eslint\/no-empty-function\nexport function deactivate\(\): void \{\n\}/,
   },
   {
+    file: 'babylon-pathTransform.ts',
+    kept: /export const transformPackageLocation = \(.+ => \{\n {2}const directoryParts = location\.split\("\/"\);/,
+  },
+  {
+    file: 'babylon-nodeMaterialBlock.ts',
+    kept: /\n {2}public updateUniformsAndSamples\(.+ \{\n {4}\/\/ Do nothing\n {2}\}/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /\n {2}outermostContext,[^]+-next-line eqeqeq\n +if \( isIE && preferredDoc != document &&\n/,
   },

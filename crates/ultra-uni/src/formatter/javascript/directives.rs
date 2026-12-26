@@ -37,14 +37,13 @@ pub(super) fn changed_coverage(
                 last.kind() == "{"
                     && matches!(
                         body.kind(),
-                        "statement_block" | "class_body" | "switch_body"
+                        "statement_block" | "class_body" | "switch_body" | "interface_body"
                     )
                     && body.index() > node.index()
-                    && body.end() == node.end()
-                    && body.code_children().any(|item| !super::is_removable(item))
-                    && last
-                        .next_sibling()
-                        .is_some_and(|next| before.source[last.end()..next.start()].contains('\n'))
+                    && (body.code_children().next().is_some()
+                        || last.next_sibling().is_some_and(|next| {
+                            before.source[last.end()..next.start()].contains('\n')
+                        }))
             });
             keep.push(Preserved {
                 node: node.index(),
