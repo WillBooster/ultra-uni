@@ -143,7 +143,7 @@ impl<'a> Project<'a> {
             (Tuple(a), Tuple(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| compare(x, y))
             }
-            (Class(a), Class(b)) | (Shape(a), Shape(b)) if a == b => true,
+            (Class(a), Class(b)) | (Shape(a), Shape(b)) | (Module(a), Module(b)) if a == b => true,
             (Generator(a), Generator(b)) => compare(&a[0], &b[0]) && compare(&a[1], &b[1]),
             (_, Shape(b) | Applied(b, _)) => self.matches_shape(actual, expected, *b, &mut compare),
             (_, Class(target)) => {

@@ -354,10 +354,12 @@ impl<'a> Project<'a> {
             if found.is_some() {
                 return found;
             }
-            if let Some(namespace) = self.assigned_export(item, true)
-                && self.ast(namespace).kind(namespace.id) == K::Namespace
+            if let Some(assigned) = self.assigned_export(item, true)
+                && !self
+                    .ast(assigned)
+                    .is(assigned.id, &[K::ImportClause, K::ImportSpecifier])
             {
-                modules.push(namespace);
+                modules.extend(self.module_binding(assigned));
             }
             if item.id == 0 && name != "default" {
                 modules.extend(
@@ -444,13 +446,24 @@ impl<'a> Project<'a> {
         }
     }
 
+    pub(super) fn module_binding(&self, site: Site) -> Option<Site> {
+        let ast = self.ast(site);
+        let statement = match ast.kind(site.id) {
+            K::Namespace | K::Module => return Some(site),
+            K::ImportType | K::ImportRequire => site.id,
+            K::NamespaceExport => ast.parent(site.id)?,
+            K::NamespaceImport | K::ImportSpecifier | K::ImportClause => ast
+                .ancestors(site.id)
+                .find(|&id| ast.kind(id) == K::ImportStatement)?,
+            _ => return None,
+        };
+        let source = ast.field(statement, F::Source)?;
+        self.module(site, ast.plain_string(source)?)
+    }
+
     pub(super) fn imported(&self, site: Site) -> Option<(Site, &'a str)> {
         let ast = self.ast(site);
-        let statement = ast
-            .ancestors(site.id)
-            .find(|&id| ast.kind(id) == K::ImportStatement)?;
-        let specifier = ast.plain_string(ast.field(statement, F::Source)?)?;
-        let module = self.module(site, specifier)?;
+        let module = self.module_binding(site)?;
         let name = match ast.kind(site.id) {
             K::ImportSpecifier => ast.text(ast.field(site.id, F::Name)?),
             K::NamespaceImport => "*",

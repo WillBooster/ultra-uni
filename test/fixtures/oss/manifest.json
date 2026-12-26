@@ -1666,5 +1666,17 @@
     "repository": "https://github.com/nestjs/nest",
     "commit": "35c3ded6dbf3f23f917ae88d0ed966932788cae6",
     "path": "packages/platform-express/interfaces/nest-express-application.interface.ts"
+  },
+  {
+    "file": "workflow-hover.ts",
+    "repository": "https://github.com/vercel/workflow",
+    "commit": "ae9b02952959278fa7a11fd0e5983bf066b80df7",
+    "path": "packages/typescript-plugin/src/hover.ts"
+  },
+  {
+    "file": "workflow-code-fixes.ts",
+    "repository": "https://github.com/vercel/workflow",
+    "commit": "ae9b02952959278fa7a11fd0e5983bf066b80df7",
+    "path": "packages/typescript-plugin/src/code-fixes.ts"
   }
 ]

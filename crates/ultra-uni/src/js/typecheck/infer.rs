@@ -177,17 +177,9 @@ impl<'a> Project<'a> {
         let id = site.id;
         match ast.kind(id) {
             K::Ident | K::TypeId | K::ShorthandProp => self.reference(site),
-            K::ImportType | K::ImportRequire => ast
-                .field(id, F::Source)
-                .and_then(|spec| ast.plain_string(spec))
-                .and_then(|name| self.module(site, name))
-                .map_or(Opaque, Module),
-            K::NamespaceExport => ast
-                .parent(id)
-                .and_then(|stmt| ast.field(stmt, F::Source))
-                .and_then(|spec| ast.plain_string(spec))
-                .and_then(|spec| self.module(site, spec))
-                .map_or(Opaque, Module),
+            K::ImportType | K::ImportRequire | K::NamespaceExport => {
+                self.module_binding(site).map_or(Opaque, Module)
+            }
             K::ExportSpecifier => self
                 .forwarded(site)
                 .map_or(Opaque, |target| self.infer(target)),

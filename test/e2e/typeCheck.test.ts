@@ -526,6 +526,43 @@ export = create`,
   });
 });
 
+test('follows an import-require alias to the namespace and keeps its module type', async () => {
+  const files = {
+    'hover.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/workflow-hover.ts'), 'utf8'),
+    'code-fixes.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/workflow-code-fixes.ts'), 'utf8'),
+    'node_modules/typescript/lib/tsserverlibrary.d.ts': `import ts = require('./typescript.js')
+export = ts`,
+    'node_modules/typescript/lib/typescript.d.ts': `declare namespace ts {
+  interface Program { getSourceFile(fileName:string): unknown }
+  interface QuickInfo {}
+  interface Node {}
+  interface CodeFixAction {}
+  interface FileTextChanges { fileName:string }
+}
+export = ts`,
+    'consumer.ts': `import type { FileTextChanges } from 'typescript/lib/tsserverlibrary';
+declare const patch: FileTextChanges;
+const count: number = patch.fileName;`,
+  };
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  expect(body).toMatchObject({
+    result: {
+      'hover.ts': expect.not.arrayContaining([expect.objectContaining({ code: 'TS2305' })]),
+      'code-fixes.ts': expect.not.arrayContaining([expect.objectContaining({ code: 'TS2305' })]),
+      'consumer.ts': [{ code: 'TS2322', start: { line: 3, column: 7 } }],
+    },
+  });
+  for (const line of [23, 25]) {
+    expect(body).toMatchObject({
+      result: {
+        'code-fixes.ts': expect.not.arrayContaining([
+          expect.objectContaining({ code: 'TS2345', start: expect.objectContaining({ line }) }),
+        ]),
+      },
+    });
+  }
+});
+
 test('a bare arrow parameter shadows a global declaration when checking its body', async () => {
   const files = {
     'npmPackage.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-npmPackage.ts'), 'utf8'),
