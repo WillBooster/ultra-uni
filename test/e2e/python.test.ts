@@ -209,3 +209,9 @@ test('keeps the parentheses that hold comments in a return type', async () => {
     pass
 `);
 });
+
+test('keeps a block on the line of its header with `# fmt: skip`', async () => {
+  expect(await format('if a :  b=1  # fmt: skip\nelif c :  d=1\nelse :  e=1; f=2  # fmt: skip\n')).toBe(
+    'if a :  b=1  # fmt: skip\nelif c:\n    d = 1\nelse :  e=1; f=2  # fmt: skip\n'
+  );
+});

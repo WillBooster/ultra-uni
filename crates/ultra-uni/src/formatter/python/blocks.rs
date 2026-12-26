@@ -233,6 +233,23 @@ pub fn is_header_kept<'a>(f: &Formatter<'a>, node: Node<'a>, end: usize) -> bool
         || keeps_code(f, node.start()..end)
 }
 
+/// The end of a clause that stays as written because its block is on the line of its header,
+/// with a comment that asks for it.
+pub fn kept_line_end<'a>(f: &Formatter<'a>, clause: Node<'a>) -> Option<usize> {
+    let block = clause
+        .code_children()
+        .find(|child| child.kind() == "block")?;
+    let last = block.code_children().last()?;
+    let header_end = clause
+        .children()
+        .filter(|child| child.kind() == ":")
+        .last()?
+        .end();
+    let first = block.code_children().next()?;
+    let is_line = !f.source()[header_end..first.start()].contains('\n');
+    (is_line && is_skipped(f, last)).then(|| trailing_end(f, last))
+}
+
 /// Whether a comment in `range`, which has no blocks, keeps the code around it as written.
 pub fn keeps_code(f: &Formatter, range: Range<usize>) -> bool {
     f.comments_in(range).iter().any(|&comment| {

@@ -200,6 +200,10 @@ fn compound<'a>(f: &Formatter<'a>, node: Node<'a>, header: Doc) -> Doc {
     if let Some(colon) = colon.filter(|colon| blocks::is_header_kept(f, node, colon.end())) {
         parts = vec![blocks::as_written(f, node, node.start()..colon.end())];
     }
+    let kept_end = blocks::kept_line_end(f, node);
+    if let Some(end) = kept_end {
+        parts = vec![blocks::as_written(f, node, node.start()..end)];
+    }
     let is_plain = comments.is_empty();
     for (_, comment) in comments {
         parts.push(f.line_suffix(f.concat([f.text("  "), comment])));
@@ -207,6 +211,7 @@ fn compound<'a>(f: &Formatter<'a>, node: Node<'a>, header: Doc) -> Doc {
     let mut has_block = false;
     for child in node.code_children() {
         match child.kind() {
+            "block" if kept_end.is_some() => has_block = true,
             "block" => {
                 let is_stub = is_plain
                     && matches!(node.kind(), "function_definition" | "class_definition")
