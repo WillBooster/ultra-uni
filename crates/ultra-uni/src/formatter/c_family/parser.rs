@@ -34,7 +34,7 @@ impl Context {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ItemKind {
+pub enum ItemKind {
     Other,
     /// A function or class whose body takes several lines.
     Definition,
@@ -44,10 +44,11 @@ enum ItemKind {
     Block,
 }
 
-struct Item {
-    doc: Doc,
-    next: usize,
-    kind: ItemKind,
+pub struct Item {
+    pub doc: Doc,
+    /// The code token after it.
+    pub next: usize,
+    pub kind: ItemKind,
 }
 
 /// The form of a statement that starts with neither a keyword nor a brace.
@@ -460,7 +461,7 @@ impl<'d, 'a> Parser<'d, 'a> {
         self.block_in(open, Context::Function)
     }
 
-    fn block_in(&mut self, open: usize, context: Context) -> Doc {
+    pub fn block_in(&mut self, open: usize, context: Context) -> Doc {
         let d = self.d;
         let close = self.v.mate(open);
         let before = self.token(open);
@@ -541,7 +542,7 @@ impl<'d, 'a> Parser<'d, 'a> {
         names::starts_statement(self.text(index)) || self.v.names.is_control(self.text(index))
     }
 
-    fn item(&mut self, index: usize, end: usize, context: Context) -> Item {
+    pub fn item(&mut self, index: usize, end: usize, context: Context) -> Item {
         self.depth += 1;
         let item = if self.depth > MAX_DEPTH {
             self.failed = true;
@@ -558,6 +559,7 @@ impl<'d, 'a> Parser<'d, 'a> {
         item
     }
 
+    // code-gauge-allow functionCognitiveComplexity -- one arm per kind of statement
     // code-gauge-allow functionNcss -- one arm per kind of statement
     fn item_unchecked(&mut self, index: usize, end: usize, context: Context) -> Item {
         let d = self.d;
@@ -700,294 +702,6 @@ impl<'d, 'a> Parser<'d, 'a> {
         index
     }
 
-    /// A requirement such as `{ a.size() } noexcept -> std::integral;`.
-    fn compound_requirement(&mut self, open: usize, end: usize) -> Item {
-        let d = self.d;
-        let close = self.v.mate(open);
-        let before = self.token(open);
-        let content = self.range(open + 1, close, Mode::Expression);
-        let mut parts = vec![before, d.space(), content, d.space(), self.token(close)];
-        let mut next = close + 1;
-        if self.text(next) == "noexcept" {
-            parts.extend([d.space(), self.token(next)]);
-            next += 1;
-        }
-        if self.text(next) == "->" {
-            parts.extend([d.space(), self.token(next), d.space()]);
-            next += 1;
-        }
-        let rest = self.simple(next, end, Context::Function);
-        parts.push(rest.doc);
-        Item {
-            doc: d.concat(parts),
-            next: rest.next,
-            kind: ItemKind::Other,
-        }
-    }
-
-    /// The statement that a header controls, with the space or line break before it.
-    fn body_of(&mut self, index: usize, end: usize) -> (Doc, usize) {
-        let d = self.d;
-        if index >= end {
-            return (d.empty(), index);
-        }
-        let open = self.after_attributes(index);
-        if open < end && self.text(open) == "{" {
-            let mut parts = vec![d.space()];
-            if open > index {
-                // Attributes such as `[[likely]]`.
-                parts.extend([self.range(index, open, Mode::Expression), d.space()]);
-            }
-            parts.push(self.block(open));
-            return (d.concat(parts), self.v.mate(open) + 1);
-        }
-        let item = self.item(index, end, Context::Function);
-        let body = d.indent(d.concat([d.hard_line(), item.doc]));
-        (body, item.next)
-    }
-
-    /// The parentheses after a keyword, with a space before them.
-    // code-gauge-allow functionCognitiveComplexity -- one branch per part of a header
-    // code-gauge-allow functionNcss -- one branch per part of a header
-    fn header(&mut self, open: usize) -> Doc {
-        let d = self.d;
-        if self.text(open) != "(" {
-            return d.empty();
-        }
-        let close = self.v.mate(open);
-        let before = self.token(open);
-        if close == open + 1 {
-            let after = self.token(close);
-            return d.concat([d.space(), before, after]);
-        }
-        let mut parts = Vec::new();
-        let mut start = open + 1;
-        while start <= close {
-            let mut stop = start;
-            while stop < close && self.text(stop) != ";" {
-                stop = if matches!(self.text(stop), "(" | "[" | "{") {
-                    self.v.mate(stop) + 1
-                } else {
-                    stop + 1
-                };
-            }
-            if stop > start {
-                let mode = if self.is_declaration(start, stop, true) {
-                    Mode::Local
-                } else {
-                    Mode::Expression
-                };
-                parts.push(self.bare_range(start, stop, mode));
-            }
-            if stop == close {
-                break;
-            }
-            parts.push(self.token(stop));
-            if stop + 1 < close && self.text(stop + 1) != ";" {
-                parts.push(d.line());
-            }
-            start = stop + 1;
-        }
-        let after = self.token(close);
-        let body = d.indent(d.concat([d.soft_line(), d.concat(parts)]));
-        d.concat([
-            d.space(),
-            d.group(d.concat([before, body, d.soft_line(), after])),
-        ])
-    }
-
-    /// The keyword at `index` with its parentheses, and the token after them.
-    fn head(&mut self, index: usize) -> (Doc, usize) {
-        let d = self.d;
-        let mut parts = vec![self.token(index)];
-        let mut next = index + 1;
-        while self.v.is_word(next) && self.text(next) != "return" && self.text(next + 1) != ";" {
-            // `constexpr`, `consteval`, or a macro.
-            parts.push(d.space());
-            parts.push(self.token(next));
-            next += 1;
-        }
-        if self.text(next) == "!" {
-            parts.push(d.space());
-            parts.push(self.token(next));
-            next += 1;
-            if self.v.is_word(next) {
-                parts.push(self.token(next));
-                next += 1;
-            }
-        }
-        if self.text(next) == "(" {
-            parts.push(self.header(next));
-            next = self.v.mate(next) + 1;
-        }
-        (d.concat(parts), next)
-    }
-
-    fn controlled(&mut self, index: usize, end: usize) -> Item {
-        let is_switch = self.text(index) == "switch";
-        let (head, next) = self.head(index);
-        let (body, next) = if is_switch && self.text(next) == "{" && next < end {
-            let block = self.block_in(next, Context::Switch);
-            let body = self.d.concat([self.d.space(), block]);
-            (body, self.v.mate(next) + 1)
-        } else {
-            self.body_of(next, end)
-        };
-        Item {
-            doc: self.d.concat([head, body]),
-            next,
-            kind: ItemKind::Other,
-        }
-    }
-
-    fn conditional(&mut self, index: usize, end: usize) -> Item {
-        let d = self.d;
-        let mut parts = Vec::new();
-        let mut next = index;
-        loop {
-            let (head, start) = self.head(next);
-            let (body, after) = self.body_of(start, end);
-            parts.extend([head, body]);
-            let mut has_block = self.text(start) == "{";
-            next = after;
-            loop {
-                if next >= end || self.text(next) != "else" {
-                    return Item {
-                        doc: d.concat(parts),
-                        next,
-                        kind: ItemKind::Other,
-                    };
-                }
-                parts.push(if has_block { d.space() } else { d.hard_line() });
-                parts.push(self.token(next));
-                next += 1;
-                if self.text(next) == "if" && next < end && !self.has_line_before(next) {
-                    parts.push(d.space());
-                    break;
-                }
-                has_block = self.text(next) == "{";
-                let (body, after) = self.body_of(next, end);
-                parts.push(body);
-                next = after;
-            }
-        }
-    }
-
-    /// Whether a comment line or a directive is before the token.
-    fn has_line_before(&self, index: usize) -> bool {
-        !self.leading_range(index).is_empty()
-    }
-
-    fn do_while(&mut self, index: usize, end: usize) -> Item {
-        let d = self.d;
-        let keyword = self.token(index);
-        let has_block = self.text(index + 1) == "{";
-        let (body, mut next) = self.body_of(index + 1, end);
-        let mut parts = vec![keyword, body];
-        if next < end && self.text(next) == "while" {
-            parts.push(if has_block { d.space() } else { d.hard_line() });
-            let (head, after) = self.head(next);
-            parts.push(head);
-            next = after;
-            if next < end && self.text(next) == ";" {
-                parts.push(self.token(next));
-                next += 1;
-            }
-        }
-        Item {
-            doc: d.concat(parts),
-            next,
-            kind: ItemKind::Other,
-        }
-    }
-
-    /// `try` or `catch` with its block and the handlers after it.
-    fn guarded(&mut self, index: usize, end: usize) -> Item {
-        let d = self.d;
-        let mut parts = Vec::new();
-        let mut next = index;
-        loop {
-            parts.push(self.token(next));
-            next += 1;
-            if self.text(next) == "(" {
-                let close = self.v.mate(next);
-                let open = self.token(next);
-                let content = if close > next + 1 {
-                    self.range(next + 1, close, Mode::Parameter)
-                } else {
-                    d.empty()
-                };
-                let after = self.token(close);
-                parts.extend([d.space(), open, content, after]);
-                next = close + 1;
-            }
-            let has_block = self.text(next) == "{";
-            let (body, after) = self.body_of(next, end);
-            parts.push(body);
-            next = after;
-            if next >= end
-                || !matches!(self.text(next), "catch" | "__except" | "__finally")
-                || !has_block
-            {
-                break;
-            }
-            parts.push(d.space());
-        }
-        Item {
-            doc: d.concat(parts),
-            next,
-            kind: ItemKind::Other,
-        }
-    }
-
-    fn case(&mut self, index: usize, end: usize) -> Item {
-        let d = self.d;
-        let colon = self.case_colon(index, end);
-        let mut parts = vec![self.range(index, colon, Mode::Expression)];
-        let mut next = colon;
-        if colon < end && self.text(colon) == ":" {
-            parts.push(self.token(colon));
-            next += 1;
-        }
-        if next < end && self.text(next) == "{" && self.leading_range(next).is_empty() {
-            let block = self.block(next);
-            parts.extend([d.space(), block]);
-            next = self.v.mate(next) + 1;
-            let is_jump = matches!(self.text(next), "break" | "continue" | "return" | "goto");
-            if next < end && is_jump && self.v.trivia(next).is_empty() {
-                let jump = self.item(next, end, Context::Function);
-                parts.extend([d.space(), jump.doc]);
-                next = jump.next;
-            }
-        }
-        Item {
-            doc: d.concat(parts),
-            next,
-            kind: ItemKind::Case,
-        }
-    }
-
-    /// The colon after the value of a `case` at `index`.
-    fn case_colon(&self, index: usize, end: usize) -> usize {
-        let mut colon = index;
-        let mut ternaries = 0;
-        while colon < end {
-            match self.text(colon) {
-                ":" if ternaries == 0 => break,
-                ":" => ternaries -= 1,
-                "?" => ternaries += 1,
-                ";" | "{" => break,
-                _ => {}
-            }
-            colon = if matches!(self.text(colon), "(" | "[") {
-                self.v.mate(colon) + 1
-            } else {
-                colon + 1
-            };
-        }
-        colon
-    }
-
     fn namespace(&mut self, index: usize, end: usize) -> Item {
         let mut open = index;
         while open < end && !matches!(self.text(open), "{" | ";" | "=") {
@@ -1085,7 +799,7 @@ impl<'d, 'a> Parser<'d, 'a> {
     /// Whether the statement in `start..end` declares something. `is_condition` tells whether it
     /// is in the parentheses of a loop or condition, where an expression is as likely.
     // code-gauge-allow functionNcss -- the ordered checks that together decide one ambiguity of the grammar
-    fn is_declaration(&self, start: usize, end: usize, is_condition: bool) -> bool {
+    pub fn is_declaration(&self, start: usize, end: usize, is_condition: bool) -> bool {
         if names::is_specifier(self.text(start)) && self.text(start + 1) != "(" {
             return true;
         }
@@ -1163,7 +877,7 @@ impl<'d, 'a> Parser<'d, 'a> {
         }
     }
 
-    fn simple(&mut self, index: usize, end: usize, context: Context) -> Item {
+    pub fn simple(&mut self, index: usize, end: usize, context: Context) -> Item {
         let mut stop = index;
         while stop < end && self.text(stop) != ";" {
             stop = self.v.skip(stop) + 1;

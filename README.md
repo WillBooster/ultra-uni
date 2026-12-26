@@ -146,7 +146,7 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 
 #### C and C++
 
-The layout aims for lines of at most 100 columns with an indentation of two spaces, which most clang-format styles use. It never adds or removes braces, reorders `#include` lines, or wraps comments. It changes only whitespace, with two exceptions: a comment that ends a line moves behind an opening brace, comma, `&&`, `||`, `|`, `+`, or `==` that starts the next one, because these end lines, and a backslash that continues a line outside directives goes away. Line endings become LF, except in a file whose raw strings span lines that end with CRLF, because these are part of the string. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
+The layout aims for lines of at most 100 columns with an indentation of two spaces, which most clang-format styles use. It never adds or removes braces, reorders `#include` lines, or wraps comments. It changes only whitespace, with two exceptions: a `//` comment after code can move behind an opening brace, comma, `&&`, `||`, `|`, `+`, or `==` that starts the next line, because these end lines, and a backslash that continues a line outside directives goes away. Line endings become LF, except in a file whose raw strings span lines that end with CRLF, because these are part of the string. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
 
 - `*` and `&` stick to the name (`int *p, &r`), because they belong to it and not to the type. C and C++ agree, because headers are shared.
 - Opening braces end the line that they belong to. Empty bodies are `{}`.

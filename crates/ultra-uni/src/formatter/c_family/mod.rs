@@ -10,6 +10,7 @@
 //! from those records, so directives and the tokens around them cannot mix.
 
 mod conditionals;
+mod control;
 mod directives;
 mod errors;
 mod expressions;

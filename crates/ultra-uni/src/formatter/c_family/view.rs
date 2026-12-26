@@ -242,7 +242,6 @@ impl<'a> View<'a> {
         }
         let mut depth = 0;
         let mut index = open;
-        // Whether an operator makes a comparison more likely than a list.
         let mut compares = false;
         while index < self.len() && index - open < LONGEST {
             match self.text(index) {
@@ -252,20 +251,8 @@ impl<'a> View<'a> {
                 ">" => {
                     depth -= 1;
                     if depth == 0 {
-                        if self.lacks_operand(index + 1) {
-                            return Some(index);
-                        }
-                        if compares {
-                            return None;
-                        }
-                        let is_shift = self.text(index + 1) == ">"
-                            && self.touches_next(index)
-                            && index + 1 != limit;
-                        if is_shift && !is_certain {
-                            return None;
-                        }
                         return self
-                            .can_follow_template(index + 1, is_certain)
+                            .closes_template(index, limit, is_certain, compares)
                             .then_some(index);
                     }
                 }
@@ -280,6 +267,23 @@ impl<'a> View<'a> {
             index += 1;
         }
         None
+    }
+
+    /// Whether the `>` at `index` closes a list, judged by what follows. `compares` tells whether
+    /// the list holds an operator, which makes a comparison more likely.
+    fn closes_template(
+        &self,
+        index: usize,
+        limit: usize,
+        is_certain: bool,
+        compares: bool,
+    ) -> bool {
+        if self.lacks_operand(index + 1) {
+            return true;
+        }
+        let is_shift =
+            self.text(index + 1) == ">" && self.touches_next(index) && index + 1 != limit;
+        !compares && (is_certain || !is_shift) && self.can_follow_template(index + 1, is_certain)
     }
 
     /// Whether the name at `index` can only be that of a template.

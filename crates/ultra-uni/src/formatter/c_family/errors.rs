@@ -126,16 +126,7 @@ fn lacks_something(view: &View, index: usize, scope: Scope) -> bool {
             view.token(index).newlines > 0
                 && (view.text(index + 1) == "=" || names::starts_statement(text))
         }
-        _ if before == ")" => {
-            let open = view.mate(index - 1);
-            open > 1
-                && scope.is_block
-                && matches!(view.text(open - 2), ";" | "{" | "}")
-                && (view.token(index).newlines > 0 || names::starts_statement(text))
-                && view.is_name(open - 1)
-                && !view.names.is_macro(view.text(open - 1))
-                && !view.names.is_control(view.text(open - 1))
-        }
+        _ if before == ")" => scope.is_block && follows_call(view, index),
         _ if view.is_name(index - 1) && !is_alone && !view.names.is_macro(before) => {
             names::starts_statement(text)
                 // The name of a type after its members.
@@ -148,6 +139,17 @@ fn lacks_something(view: &View, index: usize, scope: Scope) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether a statement starts at `index` after a call that is a statement without a semicolon.
+fn follows_call(view: &View, index: usize) -> bool {
+    let open = view.mate(index - 1);
+    open > 1
+        && matches!(view.text(open - 2), ";" | "{" | "}")
+        && (view.token(index).newlines > 0 || names::starts_statement(view.text(index)))
+        && view.is_name(open - 1)
+        && !view.names.is_macro(view.text(open - 1))
+        && !view.names.is_control(view.text(open - 1))
 }
 
 /// Whether a declaration starts at `index`, on a new line after the definition that ends at `close`.
