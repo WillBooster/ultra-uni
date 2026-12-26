@@ -53,7 +53,7 @@ syntaxTree('typescript', 'const x = 1;');
 
 Every function throws on an unsupported language, and `syntaxTree` also throws for `text`, which has no grammar.
 
-Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, `vue`, and `zig`.
+Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, `vue`, `yaml`, and `zig`.
 
 `detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise. The extensions `.graphql`, `.graphqls` and `.gql` select `graphql`.
 
@@ -96,7 +96,7 @@ The definitions follow the effort of reading the code where the usual ones leave
 - An accessor without a body (`get;`) is no statement, because it only completes its property.
 - Tokens inside a Rust macro call add nothing, because only the macro defines what they mean.
 
-`measure` reads no functions or control flow in CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Vue, and text, so their complexity metrics are omitted (`undefined`).
+`measure` reads no functions or control flow in CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Vue, YAML, and text, so their complexity metrics are omitted (`undefined`).
 
 ### Linting and formatting
 
@@ -261,6 +261,16 @@ GraphQL operations, fragments and schema definitions use two spaces per level an
 - A short list of arguments, variables or input values uses commas to make the boundaries visible. In a long list, each entry gets a line instead. GraphQL treats both line breaks and commas as separators.
 - Long directives can start a new line beneath their field. A line protected by `# eslint-disable-next-line` or `# eslint-disable-line` can stay wider to avoid changing the code it covers.
 - The parser checks document syntax without loading a schema or resolving imports. Its recursion limit can reject extremely deep nesting. Above 300,000 syntax nodes in WebAssembly the formatter keeps the original document to leave memory for the caller.
+
+#### YAML
+
+`format('yaml', source)` uses two spaces per level for mappings and sequences. A sequence under a key indents its dashes to show which key owns the items. `detectLanguage` recognizes both `.yaml` and `.yml`.
+
+- A short flow collection stays together, as in `[one, two]` or `{ name: app, port: 80 }`. A long one breaks at its commas so the entries are easy to scan.
+- The formatter keeps key order, quote style, anchors, aliases, tags and document boundaries. This keeps the spelling of values such as `"on"` distinct from plain `on` even when applications use different YAML schemas.
+- Block scalar indentation can move with the containing mapping or sequence. Spaces and lines that are part of the value stay intact. Text inside a scalar never counts as a YAML comment.
+- The result must parse into the same sequence of YAML events with the same values. When a change cannot preserve those events, the formatter keeps the original text. Syntax checks cover the YAML stream without expanding aliases or validating application schemas.
+- The parser supports up to 512 nested collections. The formatter keeps the original text when layout would require more than 200 spaces of indentation.
 
 #### C and C++
 
