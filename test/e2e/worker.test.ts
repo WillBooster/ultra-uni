@@ -1984,7 +1984,10 @@ test.each([
   ],
   ['typescript', 'function f(rows: Row | Row[]) { rows = rows as Row[]; return rows; } f(1);'],
   ['typescript', 'class A extends B { override run(input: string) {} } new A().go();'],
-  ['typescript', 'export class C { constructor(private x: number) { on(() => { this.x = x; }); } }'],
+  [
+    'typescript',
+    'export class C { constructor(private x: number) { on(() => { this.x = x; }); } read() { return this.x; } }',
+  ],
   ['typescript', 'export class C { set #v(value: number) { save(value); } f() { this.#v = 1; } }'],
   ['javascript', 'for (const key in style) style[key]; /** @type {string} */ this.name; !function () {}();'],
   ['javascript', 'var undefined; export const f = (x) => { x = /** @type {Row} */ (x); return x === undefined; };'],
@@ -2073,6 +2076,19 @@ test.each([
   // The rules do not run on code with a syntax error.
   expect(reports).not.toContainEqual(expect.stringContaining('syntax-error'));
   expect(reports).not.toContainEqual(expect.stringContaining(report));
+});
+
+test('reports the unread private property passed to super as a parameter in Angular', async () => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'angular-server_events.ts');
+  const { body } = await call('lint', 'typescript', readFileSync(file, 'utf8'));
+  expect(body).toEqual({
+    result: expect.arrayContaining([
+      expect.objectContaining({
+        rule: 'no-unused-private-class-members',
+        start: expect.objectContaining({ line: 15 }),
+      }),
+    ]),
+  });
 });
 
 test('applies safe and unsafe fixes without renaming the parameters that JSDoc describes', async () => {

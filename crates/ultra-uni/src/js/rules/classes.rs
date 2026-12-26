@@ -77,7 +77,7 @@ struct OpenClass<'a> {
     members: HashMap<&'a str, PrivateMember>,
 }
 
-/// Reports `#x` members that nothing reads, in one pass over all classes.
+/// Reports unread private members, including TypeScript constructor parameter properties.
 // code-gauge-allow functionCognitiveComplexity -- one pass opens classes, records reads, and closes classes in order
 pub fn unused_private_members(ctx: &mut Ctx) {
     let ast = ctx.ast;
@@ -108,14 +108,11 @@ pub fn unused_private_members(ctx: &mut Ctx) {
                 declaring.entry(name).or_default().push(open.len());
             }
             open.push(OpenClass { body: id, members });
-        } else if ast.kind(id) == K::PrivateId
-            && let Some(&class) = declaring.get(ast.text(id)).and_then(|open| open.last())
-            && let Some(member) = open[class].members.get_mut(ast.text(id))
-            && let Some(parent) = ast.parent(id)
+        } else if let Some((name, access)) = private_access(ast, id)
+            && let Some(&class) = declaring.get(name).and_then(|open| open.last())
+            && let Some(member) = open[class].members.get_mut(name)
         {
-            let is_declaration =
-                ast.is(parent, &[K::Method, K::Field]) && ast.field_of(id) == F::Name;
-            member.used |= !is_declaration && (member.is_accessor || !is_only_written(ast, parent));
+            member.used |= member.is_accessor || !is_only_written(ast, access);
         }
     }
     for name in unused {
@@ -128,15 +125,45 @@ pub fn unused_private_members(ctx: &mut Ctx) {
     }
 }
 
+fn private_access<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'a str, Id)> {
+    match ast.kind(id) {
+        K::PrivateId => {
+            let parent = ast.parent(id)?;
+            if ast.is(parent, &[K::Method, K::Field]) && ast.field_of(id) == F::Name {
+                return None;
+            }
+            Some((ast.text(id), parent))
+        }
+        // Without type information a receiver can be another instance of the class.
+        K::Member | K::Subscript => {
+            let name = ast.property_name(id)?;
+            (!name.starts_with('#')).then_some((name, id))
+        }
+        K::ShorthandPattern => Some((ast.text(id), id)),
+        K::PairPattern => {
+            let key = ast.field(id, F::Key)?;
+            Some((ast.plain_string(key).unwrap_or_else(|| ast.text(key)), id))
+        }
+        _ => None,
+    }
+}
+
+fn is_ts_private(ast: &Ast, id: Id) -> bool {
+    ast.children(id)
+        .any(|part| ast.kind(part) == K::AccessModifier && ast.text(part) == "private")
+}
+
 fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMember> {
     let mut members: HashMap<&str, PrivateMember> = HashMap::new();
     for member in ast
         .children(body)
         .filter(|&member| ast.is(member, &[K::Method, K::Field]))
     {
-        if let Some(name) = ast
-            .field(member, F::Name)
-            .filter(|&name| ast.kind(name) == K::PrivateId)
+        let Some(name) = ast.field(member, F::Name) else {
+            continue;
+        };
+        if ast.kind(name) == K::PrivateId
+            || (ast.kind(name) == K::PropId && is_ts_private(ast, member))
         {
             let entry = members.entry(ast.text(name)).or_insert(PrivateMember {
                 name,
@@ -144,6 +171,24 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMembe
                 used: false,
             });
             entry.is_accessor |= ast.token(member, "set").is_some();
+        } else if ast.text(name) == "constructor"
+            && let Some(params) = ast.field(member, F::Parameters)
+        {
+            for param in ast.children(params).filter(|&p| is_ts_private(ast, p)) {
+                if let Some(name) = ast
+                    .field(param, F::Pattern)
+                    .filter(|&n| ast.kind(n) == K::Ident)
+                {
+                    members.insert(
+                        ast.text(name),
+                        PrivateMember {
+                            name,
+                            is_accessor: false,
+                            used: false,
+                        },
+                    );
+                }
+            }
         }
     }
     members
