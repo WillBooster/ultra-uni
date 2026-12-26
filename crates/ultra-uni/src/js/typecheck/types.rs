@@ -49,14 +49,13 @@ impl<'a> Type<'a> {
         }
     }
 
+    fn absent(&self) -> bool {
+        matches!(self, Self::Atom("null" | "undefined" | "void"))
+    }
+
     pub(super) fn without_null(self) -> Self {
         match self {
-            Self::Union(items) => Type::union(
-                items
-                    .iter()
-                    .filter(|item| !matches!(item, Self::Atom("undefined" | "null")))
-                    .cloned(),
-            ),
+            Self::Union(items) => Type::union(items.iter().filter(|item| !item.absent()).cloned()),
             other => other,
         }
     }
@@ -70,11 +69,8 @@ impl<'a> Type<'a> {
 
     pub(super) fn can_be_null(&self) -> bool {
         match self {
-            Self::Union(items) => items
-                .iter()
-                .any(|item| matches!(item, Self::Atom("null" | "undefined"))),
-            Self::Atom("null" | "undefined") => true,
-            _ => false,
+            Self::Union(items) => items.iter().any(Self::absent),
+            item => item.absent(),
         }
     }
 
@@ -235,6 +231,16 @@ impl<'a> Project<'a> {
                 None => ast.token(member, "?").is_some(),
             }
         })
+    }
+
+    pub(super) fn receiver(&self, site: Site, object: Site, ty: &Type<'a>) -> (Type<'a>, bool) {
+        if self.ast(site).field(site.id, F::OptionalChain).is_some()
+            || self.short_circuits.borrow().contains(&object)
+        {
+            (ty.clone().without_null(), true)
+        } else {
+            (ty.clone(), false)
+        }
     }
 
     pub(super) fn property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {

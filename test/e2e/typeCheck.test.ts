@@ -225,6 +225,9 @@ test.each([
   { file: 'yaml-tags.ts', code: 'TS18048', line: 119 },
   { file: 'yaml-tags.ts', code: 'TS18048', line: 121 },
   { file: 'yaml-tags.ts', code: 'TS18048', line: 125 },
+  { file: 'cordis-fiber.ts', code: 'TS2339', line: 433 },
+  { file: 'cordis-fiber.ts', code: 'TS2339', line: 545 },
+  { file: 'cordis-fiber.ts', code: 'TS2345', line: 512 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

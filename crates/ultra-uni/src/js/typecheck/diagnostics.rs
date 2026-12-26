@@ -513,9 +513,9 @@ impl<'a> Project<'a> {
                 format!("Global property '{name}' has no declared type."),
             ));
         }
+        let (receiver, optional) = self.receiver(site, object, &ty);
         if self.options.strict
-            && !self.short_circuits.borrow().contains(&object)
-            && ast.field(site.id, F::OptionalChain).is_none()
+            && !optional
             && let Union(items) = &ty
             && items
                 .iter()
@@ -533,7 +533,7 @@ impl<'a> Project<'a> {
                 ),
             ));
         }
-        if self.property(&ty, name).is_some() {
+        if self.property(&receiver, name).is_some() {
             return None;
         }
         Some(issue(

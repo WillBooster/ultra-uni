@@ -433,12 +433,9 @@ impl<'a> Project<'a> {
             {
                 return self.infer(site);
             }
-            let member = self.property(&ty, name).unwrap_or(Opaque);
-            if self.options.strict
-                && ty.can_be_null()
-                && (ast.field(site.id, F::OptionalChain).is_some()
-                    || self.short_circuits.borrow().contains(&object))
-            {
+            let (receiver, optional) = self.receiver(site, object, &ty);
+            let member = self.property(&receiver, name).unwrap_or(Opaque);
+            if self.options.strict && ty.can_be_null() && optional {
                 if !member.can_be_null() {
                     self.short_circuits.borrow_mut().insert(site);
                 }
