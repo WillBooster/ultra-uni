@@ -62,8 +62,8 @@ fn steps(ast: &Ast, assignment: Id) -> bool {
         return false;
     };
     // Functions inside do not run here, and scanning them again at each level is quadratic.
-    let mut nodes = own_nodes(ast, value).filter(|_| !ast.is_function(value));
-    ast.has_effects(value) || nodes.any(|part| ast.same(part, target))
+    ast.has_effects(value)
+        || !ast.is_function(value) && own_nodes(ast, value).any(|part| ast.same(part, target))
 }
 
 /// The left operand of `&&`, `||`, or `??` that decides the result alone, and how.
