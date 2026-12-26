@@ -6,6 +6,7 @@ use super::{F, K, Project, Site};
 pub(super) enum Type<'a> {
     /// No evidence for a diagnostic, distinct from the source-level type `unknown`.
     Opaque,
+    Evolving,
     Atom(&'static str),
     Literal(&'static str, &'a str),
     Parameter(Site),
@@ -25,6 +26,32 @@ pub(super) enum Type<'a> {
 }
 
 impl<'a> Type<'a> {
+    pub(super) fn awaited(self) -> Self {
+        match self {
+            Self::Promise(item) => (*item).clone(),
+            Self::Union(items) => Type::union(items.iter().map(|item| {
+                if let Self::Promise(inner) = item {
+                    (**inner).clone()
+                } else {
+                    item.clone()
+                }
+            })),
+            other => other,
+        }
+    }
+
+    pub(super) fn without_null(self) -> Self {
+        match self {
+            Self::Union(items) => Type::union(
+                items
+                    .iter()
+                    .filter(|item| !matches!(item, Self::Atom("undefined" | "null")))
+                    .cloned(),
+            ),
+            other => other,
+        }
+    }
+
     pub(super) fn wide(&self) -> Self {
         match self {
             Self::Literal(kind, _) => Self::Atom(kind),
@@ -68,7 +95,11 @@ impl<'a> Type<'a> {
     pub(super) fn unknown(&self) -> bool {
         matches!(
             self,
-            Self::Opaque | Self::Conditional(_) | Self::Parameter(_) | Self::Atom("any" | "never")
+            Self::Opaque
+                | Self::Evolving
+                | Self::Conditional(_)
+                | Self::Parameter(_)
+                | Self::Atom("any" | "never")
         )
     }
 
@@ -96,7 +127,7 @@ impl<'a> Type<'a> {
             Self::Shape(site) | Self::Applied(site, _) | Self::Parameter(site) => project
                 .field(*site, F::Name)
                 .map_or_else(|| "object".to_owned(), |name| project.text(name).to_owned()),
-            Self::Opaque => "any".into(),
+            Self::Opaque | Self::Evolving => "any".into(),
         }
     }
 }
@@ -121,7 +152,7 @@ impl<'a> Project<'a> {
             || actual.unknown()
             || matches!(
                 expected,
-                Opaque | Conditional(_) | Parameter(_) | Atom("any" | "unknown")
+                Opaque | Evolving | Conditional(_) | Parameter(_) | Atom("any" | "unknown")
             )
         {
             return true;

@@ -319,7 +319,7 @@ fn conditions(ast: &Ast, id: Id, stable: bool) -> Vec<(Id, bool)> {
         }
         if ast.kind(parent) == K::Case {
             guards.push((parent, true));
-        } else if ast.kind(parent) == K::Block {
+        } else if ast.is(parent, &[K::Block, K::Program]) {
             if previous_guards(ast, current, id, &mut guards) {
                 break;
             }

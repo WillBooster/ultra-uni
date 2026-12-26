@@ -21,7 +21,7 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         let result = if matches!(
             result,
-            Union(_) | Shape(_) | Applied(_, _) | Atom("unknown")
+            Union(_) | Shape(_) | Applied(_, _) | Evolving | Atom("unknown")
         ) && ast.is(site.id, &[K::Ident, K::Member, K::Subscript])
         {
             self.narrow(site, result)
@@ -133,15 +133,37 @@ impl<'a> Project<'a> {
         };
         if ast.kind(id) == K::OptionalParam {
             ty.optional()
-        } else if ast.is(id, &[K::Field, K::RequiredParam]) && ast.field(id, F::Type).is_none()
-            || ast.kind(id) == K::Declarator
-                && ast
-                    .parent(id)
-                    .is_some_and(|decl| ast.token(decl, "const").is_none())
-        {
+        } else if ast.field(id, F::Type).is_some() {
+            ty
+        } else if ast.is(id, &[K::Field, K::RequiredParam]) {
             ty.wide()
+        } else if ast.kind(id) == K::Declarator
+            && ast
+                .parent(id)
+                .is_some_and(|decl| ast.token(decl, "const").is_none())
+            && let Some(initializer) = self.field(site, F::Value)
+        {
+            if matches!(ty, Atom("null" | "undefined"))
+                && !ast.is(initializer.id, &[K::AsExpr, K::TypeAssertion])
+            {
+                return Evolving;
+            }
+            self.mutable_initializer(initializer, ty, 0)
         } else {
             ty
+        }
+    }
+
+    fn mutable_initializer(&self, site: Site, ty: Type<'a>, depth: usize) -> Type<'a> {
+        let ast = self.ast(site);
+        let id = ast.peel(site.id);
+        match ast.kind(id) {
+            K::AsExpr | K::TypeAssertion => ty,
+            K::Ternary if depth < 32 => Type::union(ast.children(id).skip(1).map(|item| {
+                let branch = site.at(item);
+                self.mutable_initializer(branch, self.infer(branch), depth + 1)
+            })),
+            _ => ty.wide(),
         }
     }
 
@@ -500,34 +522,6 @@ impl<'a> Project<'a> {
             Promise(Rc::new(result))
         } else {
             result
-        }
-    }
-}
-
-impl Type<'_> {
-    pub(super) fn awaited(self) -> Self {
-        match self {
-            Promise(item) => (*item).clone(),
-            Union(items) => Type::union(items.iter().map(|item| {
-                if let Promise(inner) = item {
-                    (**inner).clone()
-                } else {
-                    item.clone()
-                }
-            })),
-            other => other,
-        }
-    }
-
-    pub(super) fn without_null(self) -> Self {
-        match self {
-            Union(items) => Type::union(
-                items
-                    .iter()
-                    .filter(|item| !matches!(item, Atom("undefined" | "null")))
-                    .cloned(),
-            ),
-            other => other,
         }
     }
 }
