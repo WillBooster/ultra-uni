@@ -336,12 +336,14 @@ impl<'t> Search<'_, 't> {
         operands.reverse();
         if level == 4 {
             let used = width(&self.tree.source[self.range.start..node.start()]);
-            return Some(self.filled(
+            let breaks = self.filled(
                 operands,
                 self.indentation + used,
                 self.indentation + TAB,
                 " + ",
-            ));
+            );
+            // What is too long can be inside an operand or after them.
+            return (!breaks.is_empty()).then_some(breaks);
         }
         Some(operands[1..].iter().map(|operand| operand.start).collect())
     }

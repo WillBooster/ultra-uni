@@ -251,7 +251,7 @@ Go has one layout, that of `gofmt`, and a file in another one fails the checks o
 - A long condition of an `if`, `for`, or `switch` does not break between its operands, because they would line up with the body. A long string does not break either.
 - A last argument that is a function or a composite literal opens and closes on the lines of the parentheses, as Go programmers write it.
 - Short numbers and other short items fill each line.
-- A function body with several statements has one per line, because `gofmt` would keep `{ a(); b() }` on one line. An empty body is `{}`.
+- A function body with several statements has one per line, because `gofmt` would keep `{ a(); b() }` on one line. An empty body is `{}` if its header fits on one line.
 - Blank lines at the start and end of blocks and lists disappear, because they group nothing. One stays after a function header of several lines, where it sets the body apart.
 - A function of several lines has a blank line before and after it.
 - Imports are sorted only between blank lines and only as `gofmt` does. The comments of an import move with it.

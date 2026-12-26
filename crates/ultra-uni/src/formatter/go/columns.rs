@@ -5,6 +5,10 @@
 
 const TAB_WIDTH: usize = 8;
 
+/// The most spaces that a file gets. Each line of a column is as long as its longest one, so that a
+/// small file could otherwise take more memory than there is. Real files need less than 1 MiB.
+const PADDING_LIMIT: usize = 8 << 20;
+
 #[derive(Default)]
 pub struct Columns {
     text: String,
@@ -60,14 +64,15 @@ impl Columns {
         });
     }
 
-    /// The finished text.
+    /// The finished text, unless its columns are too large.
     // code-gauge-allow functionNcss -- one walk over the cells of a column
-    pub fn align(mut self) -> String {
+    pub fn align(mut self) -> Option<String> {
         if self.text.len() as u32 > self.lines.last().map_or(0, |line| line.end) {
             self.end_line(true);
         }
         let widths = self.widths();
         let mut output = String::with_capacity(self.text.len() + self.text.len() / 4);
+        let mut room = PADDING_LIMIT;
         let (mut position, mut cell) = (0, 0);
         for line in &self.lines {
             let start = output.len();
@@ -80,9 +85,11 @@ impl Columns {
                 let width = widths[cell] as usize;
                 if in_indentation {
                     let tabs = width.div_ceil(TAB_WIDTH);
+                    room = room.checked_sub(tabs)?;
                     output.extend(std::iter::repeat_n('\t', tabs));
                 } else {
                     let spaces = width.saturating_sub(text.chars().count());
+                    room = room.checked_sub(spaces)?;
                     output.extend(std::iter::repeat_n(' ', spaces));
                 }
                 position = end;
@@ -97,7 +104,7 @@ impl Columns {
             output.truncate(trimmed.max(if has_literal { literal_end } else { 0 }));
             output.push('\n');
         }
-        output
+        Some(output)
     }
 
     /// The width of the column of each cell.

@@ -102,5 +102,6 @@ fn print(tree: &SyntaxTree, lines: Lines) -> Result<(Output, Lines), Rejection> 
     if printer.is_too_deep {
         return Err(Rejection::TooDeep);
     }
-    Ok((printer.finish(), file.lines))
+    let output = printer.finish().ok_or(Rejection::TooLarge)?;
+    Ok((output, file.lines))
 }

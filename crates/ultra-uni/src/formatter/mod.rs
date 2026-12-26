@@ -240,6 +240,8 @@ pub enum Rejection {
     ParseFailed(String),
     SyntaxError,
     TooDeep,
+    /// The output would take too much memory.
+    TooLarge,
     /// Mixed line endings, some of which are in literals that keep them.
     MixedLineEndings,
     /// The formatter would drop, repeat, or reorder comments.

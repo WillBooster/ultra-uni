@@ -178,7 +178,8 @@ impl<'a> Printer<'a> {
         self.is_measuring && self.line > 1
     }
 
-    pub fn finish(mut self) -> Output {
+    /// The output, unless its columns are too large.
+    pub fn finish(mut self) -> Option<Output> {
         self.ends_statement = false;
         let end = Place {
             offset: usize::MAX,
@@ -187,11 +188,11 @@ impl<'a> Printer<'a> {
         };
         self.last = Token::End;
         self.write_before(end);
-        Output {
-            text: self.columns.align(),
+        Some(Output {
+            text: self.columns.align()?,
             constraints: self.constraints,
             starts: self.starts,
-        }
+        })
     }
 
     /// Runs `print` unless the code is nested too deeply for the stack.

@@ -313,6 +313,18 @@ test.each(['//lint:ignore SA1019 no other way', '// #nosec G107'])('keeps the li
   expect(await format(source)).toBe(source);
 });
 
+test('breaks a long call after a short sum', async () => {
+  const names = ['a', 'b'].map((name) => name.repeat(60));
+  expect(await format(`package p\n\nvar x, y = a + 1, f(${names.join(', ')})\n`)).toBe(
+    `package p\n\nvar x, y = a + 1, f(\n\t${names.join(',\n\t')},\n)\n`
+  );
+});
+
+test('does not align columns that would fill the memory', async () => {
+  const source = `package p\n\ntype T struct {\n\t${'F'.repeat(12_000)} int\n${'\t_ int\n'.repeat(12_000)}}\n`;
+  expect(await format(source)).toBe(source);
+});
+
 function switchCase(lines: string[]): string {
   return `package p\n\nfunc f() {\n\tswitch x {\n\tcase ${lines.join(',\n\t\t')}:\n\t}\n}\n`;
 }
