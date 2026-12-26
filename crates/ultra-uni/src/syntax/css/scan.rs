@@ -18,6 +18,9 @@ pub struct Header {
     pub open_quote: Option<(char, usize)>,
 }
 
+/// The functions whose argument can be a URL without quotes. The last two are for `@document`.
+pub const URL_FUNCTIONS: [&str; 3] = ["url", "url-prefix", "domain"];
+
 pub struct Scanner<'s> {
     pub source: &'s str,
     pub dialect: Dialect,
@@ -148,6 +151,18 @@ impl<'s> Scanner<'s> {
             }
         }
         Err(self.source.len())
+    }
+
+    /// Whether a hexadecimal escape ends at `at` that would take a space there as its end.
+    pub fn follows_open_escape(&self, at: usize) -> bool {
+        let before = &self.source.as_bytes()[..at];
+        let digits = before
+            .iter()
+            .rev()
+            .take(6)
+            .take_while(|byte| byte.is_ascii_hexdigit())
+            .count();
+        digits > 0 && before[..at - digits].ends_with(b"\\")
     }
 
     /// The end of the escape at `at`. The whitespace that ends a hexadecimal escape belongs to it
@@ -294,8 +309,9 @@ impl<'s> Scanner<'s> {
                     continue;
                 }
                 b'(' => {
-                    let url = self
-                        .follows_name(at, "url")
+                    let url = URL_FUNCTIONS
+                        .iter()
+                        .any(|name| self.follows_name(at, name))
                         .then(|| self.url_end(at))
                         .flatten();
                     if let Some((end, _)) = url {

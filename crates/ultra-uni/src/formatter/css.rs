@@ -241,7 +241,8 @@ impl Css {
     fn statement<'a>(&self, f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let mut parts = Vec::new();
         let mut has_block = false;
-        let mut has_end = false;
+        // LESS before 3.5 needs a semicolon after `@name: { ... }`.
+        let is_detached = node.kind() == "declaration" && node.text().starts_with('@');
         // Whether the next part starts a line because of a comment.
         let mut line_ended = false;
         let mut previous_kind = "";
@@ -253,7 +254,6 @@ impl Css {
                 continue;
             }
             if kind == "end" {
-                has_end = true;
                 continue;
             }
             let is_spaced = match kind {
@@ -280,7 +280,7 @@ impl Css {
                 line_ended = child.text().starts_with("//");
                 continue;
             }
-            has_block = kind == "block";
+            has_block = kind == "block" && !is_detached;
             parts.push(match kind {
                 "value" => self.value(f, node, child),
                 "prelude" => prelude(f, node, child),
@@ -291,8 +291,7 @@ impl Css {
                 parts.push(f.space());
             }
         }
-        // LESS before 3.5 needs the semicolon after a detached ruleset.
-        if !has_block || has_end {
+        if !has_block {
             if line_ended {
                 parts.push(f.hard_line());
             }

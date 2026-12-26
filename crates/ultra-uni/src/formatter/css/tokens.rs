@@ -137,7 +137,8 @@ fn attribute(text: &str) -> Cow<'_, str> {
         Some(quote) if value.len() > 1 && !value[1..value.len() - 1].contains(quote) => {
             Cow::Owned(normalize_quotes(value))
         }
-        None if !value.is_empty() && value.chars().all(is_name) => {
+        // Browsers drop a rule with another value, such as a number, unless it has quotes.
+        None if value.chars().all(is_name) && starts_identifier(value) => {
             Cow::Owned(format!("\"{value}\""))
         }
         _ => Cow::Borrowed(value),
@@ -146,6 +147,11 @@ fn attribute(text: &str) -> Cow<'_, str> {
     let space = if flag.is_empty() { "" } else { " " };
     let name = name.trim_ascii_end();
     Cow::Owned(format!("[{name}{operator}={value}{space}{flag}]"))
+}
+
+fn starts_identifier(text: &str) -> bool {
+    let start = text.strip_prefix('-').unwrap_or(text);
+    !start.is_empty() && !start.starts_with(|c: char| c.is_ascii_digit())
 }
 
 /// The arguments of `:nth-child()` in lower case and with spaces around the sign in the middle.

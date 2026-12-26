@@ -133,14 +133,21 @@ impl Parser<'_> {
         }
     }
 
+    // code-gauge-allow functionNcss -- one arm per kind of character
     /// Names, classes, and pseudo-classes without whitespace between them. Returns the name of a
     /// pseudo-class at the end.
     fn compound(&mut self) -> Option<&'static str> {
         let start = self.at;
         let mut at = start;
+        let mut is_wrong = false;
+        let mut escape_end = start;
         while let Some(byte) = self.scan.byte(at) {
+            is_wrong |= matches!(byte, b'=' | b'<' | b'^' | b'`');
             at = match byte {
-                b'\\' => self.scan.escape_end(at),
+                b'\\' => {
+                    escape_end = self.scan.escape_end(at);
+                    escape_end
+                }
                 b',' | b'(' | b')' | b'[' | b']' | b'{' | b'}' | b';' | b'"' | b'\'' | b'!'
                 | b'>' | b'+' | b'~' => break,
                 _ if is_space(byte) || self.scan.is_interpolation(at) => break,
@@ -155,7 +162,8 @@ impl Parser<'_> {
         let text = &self.source[start..at];
         let goes_on = matches!(self.scan.byte(at), Some(b'(' | b'"' | b'\''))
             || self.scan.is_interpolation(at);
-        if text.contains(['=', '<', '^', '`']) || text.ends_with([':', '.', '#']) && !goes_on {
+        let is_open = text.ends_with([':', '.', '#']) && escape_end != at && !goes_on;
+        if is_wrong || is_open {
             self.fail(start..at, "Unexpected syntax");
         }
         let is_number = text.starts_with(|c: char| c.is_ascii_digit() || c == '.')

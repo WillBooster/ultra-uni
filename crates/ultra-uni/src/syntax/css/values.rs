@@ -350,6 +350,10 @@ impl Parser<'_> {
                 spaced_if(is_infix && compares)
             }
         };
+        // A space after a hexadecimal escape would belong to it, as in `1px\0/IE8`.
+        if matches!(spacing, Spacing::Spaced) && self.scan.follows_open_escape(at) {
+            return Some((length, Spacing::AsWritten));
+        }
         Some((length, spacing))
     }
 
@@ -395,7 +399,13 @@ impl Parser<'_> {
         let is_call = is_glued && matches!(left, Left::Word | Left::Interpolation);
         let is_scss = self.dialect == Dialect::Scss;
         let mode = match context.mode {
-            _ if is_call && self.scan.follows_name(self.at, "selector") => Mode::Raw,
+            _ if is_call
+                && ["selector", "at-rule"]
+                    .iter()
+                    .any(|name| self.scan.follows_name(self.at, name)) =>
+            {
+                Mode::Raw
+            }
             Mode::Value(Slash::Tight) if self.dialect == Dialect::Css => Mode::Value(Slash::Spaced),
             Mode::Value(Slash::Tight) => Mode::Value(Slash::Division),
             mode => mode,

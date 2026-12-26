@@ -73,7 +73,7 @@ const less = `@import (reference) "base";
 @min: ~"(min-width: 768px)";
 @rules: {
   color: red;
-}
+};
 .border(@color; @width: 2px) when (iscolor(@color)) and (@width > 0) {
   border: (@width * 2) solid fade(@color, 20%);
 }
@@ -196,13 +196,6 @@ test('takes linear time for long runs in URLs', async () => {
   expect(await call('format', 'css', `a { b: ${'url(data:a b '.repeat(50_000)}}`)).toMatchObject({ status: 400 });
 });
 
-test('keeps a comment on the line of the brace, where it can be a directive of a linter', async () => {
-  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'bootstrap-_masthead.scss');
-  expect(await format('scss', readFileSync(file, 'utf8'))).toContain(
-    '#carbonads { // stylelint-disable-line selector-max-id\n'
-  );
-});
-
 test.each([
   { language: 'css', source: 'a: url(\n/* ) {' },
   { language: 'scss', source: 'a { b: #{/*}' },
@@ -213,11 +206,32 @@ test.each([
 });
 
 test('keeps the class names of @apply, which whitespace separates', async () => {
-  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'shadcn-ui-style-mira.css');
-  const source = readFileSync(file, 'utf8');
+  const source = readOssFile('shadcn-ui-style-mira.css');
   const formatted = (await format('css', source)) as string;
   expect(classNames(formatted)).toEqual(classNames(source));
 });
+
+test.each([
+  // A directive of a linter applies only to its line.
+  { file: 'bootstrap-_masthead.scss', kept: '#carbonads { // stylelint-disable-line selector-max-id\n' },
+  { file: 'cupdate-theme.css', kept: '--color-*: initial;' },
+  // LESS before 3.5 needs the semicolon.
+  { file: 'ipl-web-variables.less', kept: '\n};\n' },
+  // Browsers drop the rule, and quotes would make it apply.
+  { file: 'cfxnes-Button.css', kept: '&:not([tabindex=-1]):focus {' },
+  { file: 'shadowfox-userChrome.css', kept: 'url-prefix(https://discovery.addons.mozilla.org)' },
+  { file: 'reviewboard-responsive.less', kept: '@else();' },
+  { file: 'walletbeat-css-attributes.css', kept: '(--t <number>) returns <number> {' },
+  { file: 'basecoat-otp-invalid.css', kept: '@supports at-rule(@container) {' },
+  { file: 'dojox-RollingList.css', kept: '#zoom: 1;' },
+])('keeps $kept in $file', async ({ file, kept }) => {
+  const language = path.extname(file).slice(1);
+  expect(await format(language, readOssFile(file))).toContain(kept);
+});
+
+function readOssFile(file: string): string {
+  return readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8');
+}
 
 function classNames(code: string): string[][] {
   return [...code.matchAll(/@apply ([^;}]*)/g)].map(([, names]) => (names as string).trim().split(/\s+/));

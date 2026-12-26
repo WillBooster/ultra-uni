@@ -6,6 +6,7 @@
 //! `>` in a selector. Such a node is empty, so it has the same form in every layout. Comparing two
 //! trees thus finds every change of whitespace that could change the code.
 
+mod at_rules;
 mod scan;
 mod selectors;
 mod tokens;
@@ -14,7 +15,7 @@ mod values;
 use std::ops::Range;
 
 use self::scan::{Scanner, is_name, is_space};
-use self::values::{Context, Left, Mode};
+use self::values::Mode;
 use super::{SyntaxTree, TreeBuilder};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -76,17 +77,6 @@ struct Parser<'s> {
     /// Whether this is in an `:export` or `:import` rule of a CSS module, whose names are case
     /// sensitive.
     in_module_interface: bool,
-}
-
-/// The syntax of what comes between the name of an at-rule and its block.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Prelude {
-    Values(Mode),
-    /// The name of a mixin or a function, whose arguments can follow after whitespace.
-    Call,
-    Selectors,
-    /// Names between whitespace.
-    Utilities,
 }
 
 impl<'s> Parser<'s> {
@@ -161,8 +151,16 @@ impl<'s> Parser<'s> {
             header.colon = Some(colon);
         }
         let end = header.end;
-        let name = header.colon.and_then(|colon| self.property_name(colon));
-        if self.scan.byte(end) != Some(b'{') {
+        let has_block = self.scan.byte(end) == Some(b'{');
+        // Sass and people who support old browsers write `#zoom: 1`.
+        let is_id = self.scan.byte(start) == Some(b'#')
+            && !self.scan.is_interpolation(start)
+            && (has_block || self.dialect == Dialect::Less);
+        let name = header
+            .colon
+            .filter(|_| !is_id)
+            .and_then(|colon| self.property_name(colon));
+        if !has_block {
             match name {
                 Some(name) => {
                     let is_verbatim = is_custom || is_filter(&self.source[start..end]);
@@ -218,6 +216,7 @@ impl<'s> Parser<'s> {
     /// The name before the colon, if it is one.
     fn property_name(&self, colon: usize) -> Option<Range<usize>> {
         let start = self.at;
+        let is_custom = self.scan.starts_with(start, "--");
         let mut at = start;
         while at < colon {
             let byte = self.scan.byte(at)?;
@@ -225,7 +224,9 @@ impl<'s> Parser<'s> {
                 _ if self.scan.is_interpolation(at) => self.scan.nested_end(at).ok()?,
                 b'\\' => self.scan.escape_end(at),
                 _ if is_name(byte) || matches!(byte, b'$' | b'.' | b'+') => at + 1,
-                b'*' | b'!' if at == start => at + 1,
+                b'*' | b'!' | b'#' if at == start => at + 1,
+                // Tailwind resets a group of variables with `--color-*: initial`.
+                b'*' if is_custom => at + 1,
                 _ => break,
             };
         }
@@ -297,7 +298,7 @@ impl<'s> Parser<'s> {
         self.gap();
         self.token(1);
         self.value(text, is_custom, end);
-        self.end_statement(end);
+        self.end_with(end, text.starts_with('@'));
     }
 
     // code-gauge-allow functionCognitiveComplexity -- one branch per kind of value
@@ -345,9 +346,18 @@ impl<'s> Parser<'s> {
 
     /// Reads the block or the semicolon at `end`, where the open statement ends.
     fn end_statement(&mut self, end: usize) {
+        self.end_with(end, false);
+    }
+
+    fn end_with(&mut self, end: usize, is_detached: bool) {
         if self.skip_to(end) {
             match self.scan.byte(end) {
-                Some(b'{') => self.block(),
+                Some(b'{') => {
+                    self.block();
+                    if is_detached && self.scan.byte(self.at) == Some(b';') {
+                        self.word("end", 1);
+                    }
+                }
                 Some(b';') => self.word("end", 1),
                 _ => {}
             }
@@ -406,113 +416,6 @@ impl<'s> Parser<'s> {
         } else {
             self.fail_missing(trim_end(self.source).len(), '}');
         }
-        self.builder.close(self.at);
-    }
-
-    // code-gauge-allow functionNcss -- one branch per kind of at-rule
-    /// An at-rule, or a LESS variable or the call of one.
-    fn at_statement(&mut self) {
-        let start = self.at;
-        let mut name_end = self.scan.name_end(start + 1);
-        while self.scan.is_interpolation(name_end) {
-            let end = self.scan.nested_end(name_end).unwrap_or_else(|end| {
-                self.fail_missing(end, '}');
-                end
-            });
-            name_end = self.scan.name_end(end);
-        }
-        let name = self.source[start + 1..name_end].to_ascii_lowercase();
-        let plain_name = name.trim_start_matches(['-']);
-        let plain_name = ["webkit-", "moz-", "ms-", "o-"]
-            .iter()
-            .find_map(|prefix| plain_name.strip_prefix(prefix))
-            .unwrap_or(plain_name);
-        let has_blocks = self.dialect == Dialect::Less;
-        let header = self.scan.header(name_end, has_blocks, false);
-        if self.dialect == Dialect::Less {
-            let (colon, _) = self.scan.gap_end(name_end);
-            let is_variable = self.scan.byte(colon) == Some(b':')
-                && (self.scan.byte(header.end) != Some(b'{')
-                    || self.scan.gap_end(colon + 1).0 == header.end);
-            if is_variable {
-                self.declaration(start..name_end, header.end);
-                return;
-            }
-            if !is_css_at_rule(plain_name)
-                && matches!(self.scan.byte(name_end), Some(b'(' | b'['))
-                && self.scan.byte(header.end) != Some(b'{')
-            {
-                self.builder.open("call", start);
-                self.builder.open("selector", start);
-                self.leaf("name", start..name_end);
-                self.item_rest(header.end, Context::new(Mode::Script), Left::Word);
-                self.builder.close(self.at);
-                self.end_statement(header.end);
-                return;
-            }
-        }
-        self.builder.open("at_rule", start);
-        if name.is_empty() {
-            self.fail(start..start + 1, "Expected the name of an at-rule");
-        }
-        let kind = if is_css_at_rule(plain_name) {
-            "at_keyword"
-        } else {
-            "name"
-        };
-        self.leaf(kind, start..name_end);
-        self.prelude(plain_name, header.end);
-        if self.scan.byte(header.end) != Some(b'{')
-            && needs_block(plain_name)
-            && (plain_name != "mixin" || self.dialect == Dialect::Scss)
-        {
-            let end = trim_end(&self.source[..header.end]).len();
-            self.fail_missing(end, '{');
-        }
-        self.end_statement(header.end);
-    }
-
-    // code-gauge-allow functionNcss -- one arm per group of at-rules
-    fn prelude(&mut self, name: &str, end: usize) {
-        let (start, _) = self.scan.gap_end(self.at);
-        if start >= end {
-            return;
-        }
-        self.builder.open("prelude", self.at);
-        self.gap();
-        let syntax = match name {
-            "extend" | "nest" => Prelude::Selectors,
-            "apply" => Prelude::Utilities,
-            "at-root" if self.scan.byte(start) != Some(b'(') => Prelude::Selectors,
-            "media" | "supports" | "container" | "custom-media" | "layer" | "import"
-            | "at-root" => Prelude::Values(Mode::Query),
-            "include" | "mixin" | "function" => Prelude::Call,
-            "if" | "else" | "elseif" | "while" | "for" | "each" | "return" | "use" | "forward"
-            | "debug" | "warn" | "error" | "content" => Prelude::Values(Mode::Script),
-            _ => Prelude::Values(Mode::Raw),
-        };
-        match syntax {
-            Prelude::Values(mode) => self.items(end, mode),
-            Prelude::Call => {
-                self.builder.open("item", start);
-                self.call_head(end);
-                let context = Context {
-                    has_arguments: self.dialect == Dialect::Scss,
-                    ..Context::new(Mode::Script)
-                };
-                self.item_rest(end, context, Left::Word);
-                self.builder.close(self.at);
-                self.gap();
-                // A LESS or PostCSS mixin can take a list without parentheses.
-                if self.scan.byte(self.at) == Some(b',') {
-                    self.token(1);
-                    self.items(end, Mode::Script);
-                }
-            }
-            Prelude::Selectors => self.selectors(end, None),
-            Prelude::Utilities => self.utilities(end),
-        }
-        self.skip_to(end);
         self.builder.close(self.at);
     }
 
@@ -597,50 +500,4 @@ fn is_space_or_brace(byte: u8) -> bool {
 
 fn is_digit(c: char) -> bool {
     c.is_ascii_digit()
-}
-
-fn needs_block(name: &str) -> bool {
-    matches!(
-        name,
-        "container"
-            | "each"
-            | "else"
-            | "font-face"
-            | "for"
-            | "function"
-            | "if"
-            | "keyframes"
-            | "media"
-            | "mixin"
-            | "page"
-            | "supports"
-            | "while"
-    )
-}
-
-/// Whether CSS defines the at-rule or SCSS does, so that it is no LESS variable and its name has no
-/// letter case.
-fn is_css_at_rule(name: &str) -> bool {
-    needs_block(name)
-        || matches!(
-            name,
-            "charset"
-                | "counter-style"
-                | "custom-media"
-                | "custom-selector"
-                | "document"
-                | "font-feature-values"
-                | "font-palette-values"
-                | "import"
-                | "include"
-                | "layer"
-                | "namespace"
-                | "plugin"
-                | "position-try"
-                | "property"
-                | "scope"
-                | "starting-style"
-                | "view-transition"
-                | "viewport"
-        )
 }

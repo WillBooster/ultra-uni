@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::scan::{is_name, is_space};
+use super::scan::{URL_FUNCTIONS, is_name, is_space};
 use super::values::{Left, Mode};
 use super::{Dialect, Parser};
 
@@ -24,6 +24,8 @@ impl Parser<'_> {
         self.builder.close(self.at);
     }
 
+    // code-gauge-allow functionCognitiveComplexity -- one arm per kind of character
+    // code-gauge-allow functionNcss -- one arm per kind of character
     /// The end of the class name here. `open` has the brackets that are still to be closed.
     fn utility_end(&mut self, end: usize, open: &mut Vec<char>) -> usize {
         let mut at = self.at;
@@ -146,7 +148,9 @@ impl Parser<'_> {
         let end = self.word_end(start);
         let text = &self.source[start..end];
         if self.scan.byte(end) == Some(b'(') {
-            if text.eq_ignore_ascii_case("url")
+            if URL_FUNCTIONS
+                .iter()
+                .any(|name| text.eq_ignore_ascii_case(name))
                 && let Some((end, is_valid)) = self.scan.url_end(end)
             {
                 if !is_valid && self.dialect != Dialect::Less {

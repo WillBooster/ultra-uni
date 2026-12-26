@@ -138,7 +138,8 @@ The layout aims for lines of at most 100 columns and does not depend on the layo
 - A map that is the last argument of a call opens and closes on the lines of the parentheses, because lines with only a parenthesis show nothing.
 - An empty block is `{}`, because a second line would show nothing.
 - Hexadecimal colors and the names of properties are in lower case, units have their usual spelling, such as `px` and `kHz`, and numbers have a digit before the point and no zeros at the end of the fraction: `.50EM` becomes `0.5em`. The same value then always looks the same. Keywords and selectors keep their case, because some of them are case-sensitive.
-- Strings and attribute values have double quotes, as in the other languages, unless single quotes take fewer escapes.
+- Strings and attribute values have double quotes, as in the other languages, unless single quotes take fewer escapes. A value such as `[size=1]` gets none, because browsers ignore the rule and quotes would make it apply.
+- A detached ruleset of LESS ends with `};`, because LESS before 3.5 needs the semicolon.
 - A slash has spaces around it, as in `grid-area: 1 / 2`, except in `font: 12px/1.5 serif`, where it joins two parts of one item.
 - The value of a custom property keeps its numbers, colors, and quotes, because scripts can read them. A value with a block, `expression()`, and JavaScript in LESS keep their text too, because they are not CSS.
 - A comment after the brace that opens a block stays on that line, because it can be a directive of a linter for the line. A comment between a selector and its block moves there.
