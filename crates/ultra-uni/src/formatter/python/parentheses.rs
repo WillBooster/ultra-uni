@@ -118,6 +118,11 @@ pub fn outer<'a>(node: Node<'a>, inner: Node<'a>) -> impl Iterator<Item = Node<'
 /// show how the operands group, except around a single value.
 // code-gauge-allow functionNcss -- one arm per kind of parent
 fn is_redundant(node: Node, child: Node) -> bool {
+    // This is first, so that nested parentheses look for what is around them only once.
+    let kind = expressions::untyped(child).kind();
+    if kind == "parenthesized_expression" {
+        return true;
+    }
     let mut node = node;
     let parent = loop {
         match node.parent() {
@@ -128,10 +133,6 @@ fn is_redundant(node: Node, child: Node) -> bool {
             None => return false,
         }
     };
-    let kind = expressions::untyped(child).kind();
-    if kind == "parenthesized_expression" {
-        return true;
-    }
     match parent.kind() {
         "print_statement" | "exec_statement" | "interpolation" | "format_expression" => false,
         // `1, (yield 2)`
@@ -171,8 +172,10 @@ fn is_redundant(node: Node, child: Node) -> bool {
 
 /// Whether `node`, an attribute or a subscript, is a type or starts one.
 fn starts_type(node: Node) -> bool {
-    let mut parents = std::iter::successors(Some(node), |node| node.parent());
+    // The limit keeps the time linear for a deep chain, whose links all ask this.
+    let parents = std::iter::successors(Some(node), |node| node.parent());
     parents
+        .take(100)
         .find(|node| {
             !matches!(
                 node.kind(),
