@@ -271,6 +271,10 @@ test.each([
   { file: 'rxjs-observable-polyfill.ts', code: 'TS2578', line: 1208 },
   { file: 'rxjs-observable-polyfill.ts', code: 'TS2578', line: 1210 },
   { file: 'immer-immerClass.ts', code: 'TS2454', line: 156 },
+  { file: 'quill-clipboard.ts', code: 'TS2304', line: 128 },
+  { file: 'quill-clipboard.ts', code: 'TS2304', line: 557 },
+  { file: 'quill-clipboard.ts', code: 'TS2304', line: 581 },
+  { file: 'quill-clipboard.ts', code: 'TS2304', line: 611 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });
