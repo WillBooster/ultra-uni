@@ -186,14 +186,14 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 ### Formatting
 
-`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
+`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
 
 Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
 
 | Language                          | Additional formatting                                                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| C#, Java, PHP, Rust, Zig          | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| C#, PHP, Rust, Zig                | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
 | Kotlin                            | Inline spacing for operators, parameters, and argument lists                                                        |
 
 JavaScript, TypeScript, and TSX also format named imports and exports, object destructuring, and ternary expressions.
@@ -241,6 +241,29 @@ The layout aims for lines of at most 100 columns and does not depend on the layo
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the statement after it as written.
 
 `lint` also reports code that parses but that browsers do not read as it looks: `//` comments in CSS, a semicolon that makes browsers ignore the next rule, a declaration outside a rule, a missing value, a selector list that ends with a comma, punctuation that has no meaning in its place, and a no-break or ideographic space (U+00A0 or U+3000) where it looks like an ordinary one, for example in a class name or in an unquoted value. `format` accepts and keeps all of it.
+
+#### Java
+
+The layout aims for lines of at most 100 columns with an indentation of four spaces, which most Java code uses. It never adds or removes braces or parentheses, reorders imports or modifiers, or wraps comments. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
+
+- What does not fit is indented by one level on lines of its own, and the closing parenthesis goes back to the level of the line that opened it. Aligning code with a parenthesis would move it all when a name changes.
+- Arguments and parameters that do not fit get a line each. A block lambda, an anonymous class, or an array in the last position stays beside the parenthesis, and so does a text block with at most two short arguments around it. Otherwise, the elements of a list have a line each if one of them holds a text block, because the start of an element is hard to see behind the end of a text.
+- In a wrapped binary or conditional expression, the operator starts the next line so readers can see how it continues the expression. An assignment operator stays with its left-hand side so readers can see which variable receives the value below.
+- A concatenation of strings that does not fit fills its lines and starts a new one after a literal that ends with a newline and between two literals, so that it looks like its text.
+- Conditional operators in the `else` part of each other that do not fit have one line per case, like a table.
+- Calls on the result of each other that do not fit get a line each. So do more than two of them with arguments if one takes a function, because they are a pipeline even when they are short. The first call stays with a short name or a type, as in `Stream.of(a)`, and so does one without arguments, as in `list.stream()`.
+- A body has lines of its own, even without braces, because a debugger and a diff show lines. Empty bodies are `{}`.
+- A `throws` clause that needs a new line starts two levels deeper than the declaration to distinguish the exceptions from the body.
+- Annotations of types, methods, and fields have a line each, so that the declarations below each other line up. Parameter annotations stay beside their parameters if they fit. Field annotations that only tell whether the value can be null read as part of the type, so they stay beside the declaration when no other kind of annotation follows them.
+- A blank line surrounds each member with a body, but not the first and the last one. After a type header of several lines, such as the components of a record, one follows, because the members have the same indentation as the header.
+- Each enum constant has its own line, and a comma follows the last one unless members do. The rows of a two-dimensional array have a line each, unless one is empty. More than 32 rows of short values and other short values fill the lines, and keep their rows if all rows have the same length and fit.
+- Array initializers have no spaces inside their braces, as in `{1, 2}`, because most Java projects write them so.
+- The lines of a text block are aligned with its opening quotes if those start a line, and indented one level deeper than that line otherwise, but only by the whitespace that the compiler removes, so the value stays the same. A text block whose value could change stays as written.
+- A `//` comment at the end of a line that the layout joins with the next one moves to the end of the joined line. A `/* */` comment there stays near the code before it, but can change places with an operator, a comma, a semicolon, or an opening brace next to it.
+
+A statement or member after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` stays as written. So does every statement or member touched by a region between `// @formatter:off` and `// @formatter:on`. Without a second marker the region extends to the end of the file. The comments and blank lines around these regions get the usual indentation.
+
+If formatting requires more than 500 nested formatter calls, the entire file gets basic indentation and spacing. A method invocation and its argument list each use a level. A long sequence of additions can still wrap because the formatter walks the sequence in a loop.
 
 #### Python
 

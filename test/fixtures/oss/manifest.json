@@ -598,5 +598,41 @@
     "repository": "https://github.com/prisma/orm",
     "commit": "2708915d16ce977bc629ab6d2f923948c70c20dc",
     "path": "packages/2-sql-family/2-authoring/contract-ts/test/enum-type.member-defaults.test.ts"
+  },
+  {
+    "file": "spring-ai-AsyncMcpProgressMethodCallbackTests.java",
+    "repository": "https://github.com/spring-projects/spring-ai",
+    "commit": "5108ce58ca0295e3c0d6bf77ec6f5e5b26a850fc",
+    "path": "mcp/mcp-annotations/src/test/java/org/springframework/ai/mcp/annotation/method/progress/AsyncMcpProgressMethodCallbackTests.java"
+  },
+  {
+    "file": "spring-framework-JsonContentTests.java",
+    "repository": "https://github.com/spring-projects/spring-framework",
+    "commit": "e10abffd4398bfd17280ced2a992d348c8f0de8a",
+    "path": "spring-test/src/test/java/org/springframework/test/web/servlet/client/samples/JsonContentTests.java"
+  },
+  {
+    "file": "spring-framework-SetFactoryBean.java",
+    "repository": "https://github.com/spring-projects/spring-framework",
+    "commit": "4c134254642d88e058aa004bdaf44168e1be7bb2",
+    "path": "spring-beans/src/main/java/org/springframework/beans/factory/config/SetFactoryBean.java"
+  },
+  {
+    "file": "langchain4j-ExpandingQueryTransformer.java",
+    "repository": "https://github.com/langchain4j/langchain4j",
+    "commit": "957ea920f5f8ad26a36151a18d61a038a02f77a8",
+    "path": "langchain4j-core/src/main/java/dev/langchain4j/rag/query/transformer/ExpandingQueryTransformer.java"
+  },
+  {
+    "file": "gson-JsonParser.java",
+    "repository": "https://github.com/google/gson",
+    "commit": "e44a74aa314719656369f5f6773fe0d358f8a8cd",
+    "path": "gson/src/main/java/com/google/gson/JsonParser.java"
+  },
+  {
+    "file": "spring-framework-TestContextManagerListenerExecutionOrderTests.java",
+    "repository": "https://github.com/spring-projects/spring-framework",
+    "commit": "e10abffd4398bfd17280ced2a992d348c8f0de8a",
+    "path": "spring-test/src/test/java/org/springframework/test/context/TestContextManagerListenerExecutionOrderTests.java"
   }
 ]
