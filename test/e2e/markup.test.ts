@@ -71,3 +71,10 @@ test('preserves adjacent inline Vue children without introducing a visible space
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vueadmin-UserCard.vue'), 'utf8');
   expect(await format('vue', source)).toContain('<svg-icon icon-class="education" /><span>Education</span>');
 });
+
+test('preserves a Pug comparison in Vue while formatting the script', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/oax-index.vue'), 'utf8');
+  const output = await format('vue', source);
+  expect(output).toContain(source.slice(0, source.indexOf('</template>')));
+  expect(output).toContain('<script>\nimport ');
+});

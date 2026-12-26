@@ -3,9 +3,6 @@ use tree_sitter::{Node, Tree};
 use crate::tree;
 
 pub(super) fn template_view(source: &str, tree: &Tree) -> Option<String> {
-    if !source.contains("{{") {
-        return None;
-    }
     let mut view = Interpolations {
         source,
         visited: 0,
@@ -18,12 +15,17 @@ pub(super) fn template_view(source: &str, tree: &Tree) -> Option<String> {
         let Some(open) = block.named_child(0) else {
             continue;
         };
-        if block.kind() != "element"
-            || open.kind() != "start_tag"
-            || !open
-                .named_child(0)
-                .is_some_and(|tag| &source[tag.byte_range()] == "template")
-        {
+        if block.kind() != "element" || open.kind() != "start_tag" {
+            continue;
+        }
+        if !html_template(source, open) {
+            if let Some(close) = block
+                .named_children(&mut block.walk())
+                .last()
+                .filter(|node| node.kind() == "end_tag")
+            {
+                view.mask(open.end_byte(), close.start_byte());
+            }
             continue;
         }
         tree::walk(block, |node, _| {
@@ -41,18 +43,30 @@ pub(super) fn template_view(source: &str, tree: &Tree) -> Option<String> {
     Some(view.masked)
 }
 
+pub(crate) fn html_template(source: &str, open: Node) -> bool {
+    open.named_child(0)
+        .is_some_and(|tag| &source[tag.byte_range()] == "template")
+        && attribute(source, open, "lang").is_none_or(|lang| lang == "html")
+}
+
+pub(crate) fn attribute<'s>(source: &'s str, tag: Node, key: &str) -> Option<&'s str> {
+    let mut cursor = tag.walk();
+    let attr = tag.named_children(&mut cursor).find(|node| {
+        node.kind() == "attribute"
+            && node
+                .named_child(0)
+                .is_some_and(|name| source[name.byte_range()].eq_ignore_ascii_case(key))
+    })?;
+    Some(attr.named_child(1).map_or("", |value| {
+        source[value.byte_range()].trim_matches(['"', '\''])
+    }))
+}
+
 fn verbatim(source: &str, node: Node) -> bool {
-    if node.kind() != "element" {
-        return false;
-    }
-    let Some(open) = node.named_child(0) else {
-        return false;
-    };
-    let mut cursor = open.walk();
-    open.named_children(&mut cursor)
-        .filter(|attr| attr.kind() == "attribute")
-        .filter_map(|attr| attr.named_child(0))
-        .any(|key| &source[key.byte_range()] == "v-pre")
+    node.kind() == "element"
+        && node
+            .named_child(0)
+            .is_some_and(|open| attribute(source, open, "v-pre").is_some())
 }
 
 struct Interpolations<'a> {
@@ -80,10 +94,18 @@ impl Interpolations<'_> {
             if !body.contains('<') || !is_expression(body) {
                 continue;
             }
-            self.masked.push_str(&self.source[self.copied..start]);
-            self.masked.push_str(&body.replace('<', " "));
-            self.copied = end;
+            self.mask(start, end);
         }
+    }
+
+    fn mask(&mut self, start: usize, end: usize) {
+        if start < self.copied || !self.source[start..end].contains(['<', '&']) {
+            return;
+        }
+        self.masked.push_str(&self.source[self.copied..start]);
+        self.masked
+            .push_str(&self.source[start..end].replace(['<', '&'], " "));
+        self.copied = end;
     }
 }
 

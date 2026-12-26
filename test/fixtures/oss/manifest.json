@@ -1156,5 +1156,11 @@
     "repository": "https://github.com/PanJiaChen/vue-element-admin",
     "commit": "6858a9ad67483025f6a9432a926beb9327037be3",
     "path": "src/views/profile/components/UserCard.vue"
+  },
+  {
+    "file": "oax-index.vue",
+    "repository": "https://github.com/darosh/oax",
+    "commit": "f49444886142dc57d9892c42f4d39758aab4736f",
+    "path": "pages/index.vue"
   }
 ]

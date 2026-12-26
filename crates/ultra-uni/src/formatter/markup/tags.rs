@@ -1,5 +1,6 @@
 use super::{Node, Writer};
 use crate::formatter::{LINE_WIDTH, printer::text_width};
+use crate::parse::vue::{attribute, html_template};
 
 impl<'s> Writer<'s> {
     pub(super) fn tag(&mut self, node: Node, level: usize) {
@@ -231,14 +232,10 @@ impl<'s> Writer<'s> {
     }
 
     pub(super) fn preserve(&self, node: Node, level: usize) -> bool {
-        let name = self.name(node);
-        if self.vue && level == 0 && name != "template" {
-            return true;
-        }
         self.vue
-            && node.named_child(0).is_some_and(|tag| {
-                self.attribute(tag, "v-pre").is_some()
-                    || level == 0 && self.attribute(tag, "lang").is_some_and(|v| v != "html")
+            && node.named_child(0).is_some_and(|open| {
+                attribute(self.source, open, "v-pre").is_some()
+                    || level == 0 && !html_template(self.source, open)
             })
     }
 

@@ -1,4 +1,4 @@
-mod vue;
+pub(crate) mod vue;
 
 use std::cell::RefCell;
 

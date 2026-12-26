@@ -1,5 +1,6 @@
 use super::{Node, Writer};
 use crate::formatter::format_embedded;
+use crate::parse::vue::attribute;
 
 impl<'s> Writer<'s> {
     pub(super) fn embedded(&mut self, node: Node, level: usize) {
@@ -30,15 +31,13 @@ impl<'s> Writer<'s> {
     }
 
     fn language(&self, node: Node, open: Node) -> Option<&'static str> {
-        if self.attribute(open, "src").is_some() {
+        if attribute(self.source, open, "src").is_some() {
             return None;
         }
-        let lang = self
-            .attribute(open, "lang")
+        let lang = attribute(self.source, open, "lang")
             .unwrap_or("")
             .to_ascii_lowercase();
-        let mime = self
-            .attribute(open, "type")
+        let mime = attribute(self.source, open, "type")
             .unwrap_or("")
             .to_ascii_lowercase();
         match (node.kind(), lang.as_str(), mime.as_str()) {
@@ -54,19 +53,5 @@ impl<'s> Writer<'s> {
             ("style_element", "less", "") => Some("less"),
             _ => None,
         }
-    }
-
-    pub(super) fn attribute(&self, tag: Node, key: &str) -> Option<&'s str> {
-        let mut cursor = tag.walk();
-        let attr = tag.named_children(&mut cursor).find(|node| {
-            node.kind() == "attribute"
-                && node
-                    .named_child(0)
-                    .is_some_and(|name| self.text(name).eq_ignore_ascii_case(key))
-        })?;
-        Some(
-            attr.named_child(1)
-                .map_or("", |value| self.text(value).trim_matches(['"', '\''])),
-        )
     }
 }
