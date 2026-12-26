@@ -274,7 +274,7 @@ Lines aim for at most 100 columns, in the middle of the 80 to 120 that Ruby styl
 - Calls keep or omit their parentheses as written, because a DSL such as `validates :name, presence: true` reads differently from a function call. Parameters of a definition always have them.
 - The arguments of a call without parentheses start on its line. If all of them have the same form, they form a column, and otherwise the rest are indented by one level.
 - An `if` or `unless` modifier stays if its statement fits on one line. Otherwise the condition moves to the front of a block, because a reader must not miss it at the end. The modifier stays where the move could change which local variables exist.
-- Parentheses that change nothing go away around conditions, assigned and returned values, and whole statements. Those around an assignment in a condition, `and`, `or`, `not`, and operands stay, because they show an intention or a grouping.
+- Redundant parentheses go away around conditions, assigned and returned values, and whole statements. A condition can lose its outer parentheses even with `and`, `or`, or `not`. Around an assigned or returned value with these operators, parentheses stay to show the grouping. Parentheses around an assignment in a condition stay to signal intent.
 - An operator ends its line, because a line that starts with one would be a new statement. In a condition, the following lines are indented twice to stand apart from the body.
 - `if`, `case`, and similar values of an assignment start on the next line, so that `else` and `end` align with their keyword and not with the name.
 - `when 1 then "one"` stays on one line if every clause of the `case` is that short, like a table.
