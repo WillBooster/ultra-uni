@@ -80,7 +80,12 @@ pub struct Argument {
 }
 
 /// `is_broken` tells whether they get a line each even if they fit, unless one is hugged.
-pub fn arguments(f: &Formatter, arguments: Vec<Argument>, is_broken: bool) -> Doc {
+pub fn arguments(
+    f: &Formatter,
+    [open, close]: [&'static str; 2],
+    arguments: Vec<Argument>,
+    is_broken: bool,
+) -> Doc {
     let docs: Vec<Doc> = arguments.iter().map(|argument| argument.doc).collect();
     let hugged = arguments
         .iter()
@@ -94,8 +99,8 @@ pub fn arguments(f: &Formatter, arguments: Vec<Argument>, is_broken: bool) -> Do
         list(
             f,
             List {
-                open: "(",
-                close: ")",
+                open,
+                close,
                 edge: f.soft_line(),
                 items: docs.clone(),
                 trailing_comma: false,
@@ -110,7 +115,7 @@ pub fn arguments(f: &Formatter, arguments: Vec<Argument>, is_broken: bool) -> Do
     let mut items = others(&docs[..position]);
     items.push(hugged);
     items.extend(others(&docs[position + 1..]));
-    let parts = [f.text("("), f.join(f.text(", "), items), f.text(")")];
+    let parts = [f.text(open), f.join(f.text(", "), items), f.text(close)];
     let hugging = f.concat(parts);
     let chosen = f.conditional_group([hugging, hugging, list(true)]);
     propagate_break(f, hugging, chosen)

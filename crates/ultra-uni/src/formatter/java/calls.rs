@@ -144,7 +144,7 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         }),
     });
     let has_text = values.iter().any(|value| texts::is_text_block(*value));
-    layouts::arguments(f, arguments.collect(), has_text)
+    layouts::arguments(f, ["(", ")"], arguments.collect(), has_text)
 }
 
 /// Whether the last argument can stay next to the parentheses of the call.

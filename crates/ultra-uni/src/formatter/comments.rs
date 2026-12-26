@@ -76,6 +76,7 @@ impl<'t> Comments<'t> {
             line_ended &= index > 0 && same(contexts[index - 1].following, context.following);
             // The comment gets a line of its own, where it describes the code below.
             if line_ended
+                && !language.keeps_place(context.comment.text())
                 && let (Placement::Trailing(_), Some(following)) =
                     (placements[index], context.following)
             {

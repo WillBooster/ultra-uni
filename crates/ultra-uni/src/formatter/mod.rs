@@ -84,11 +84,13 @@
 //!   only in files without conditional directives.
 
 mod comments;
+mod csharp;
 mod css;
 mod doc;
 mod java;
 mod json;
 mod layouts;
+mod nodes;
 mod printer;
 mod quotes;
 mod verify;
@@ -121,6 +123,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         "json" | "jsonc" => &json::Json { json5: false },
         "json5" => &json::Json { json5: true },
         "java" => &java::Java,
+        "csharp" => &csharp::CSharp { has_arms: false },
         _ => return None,
     })
 }
@@ -175,6 +178,17 @@ pub trait LanguageFormatter: Sync {
     /// Whether a comment before a node keeps the node as written.
     fn is_ignore_comment(&self, text: &str) -> bool {
         IGNORE_MARKERS.contains(&text.trim_matches(|c: char| "/*#<!->".contains(c) || c == ' '))
+    }
+
+    /// Whether a comment stays on the side of a node that `place_comment` chose, whatever other
+    /// comments are there.
+    fn keeps_place(&self, _comment: &str) -> bool {
+        false
+    }
+
+    /// Whether the output can have commas after the last items of lists that the source lacks.
+    fn adds_commas(&self) -> bool {
+        true
     }
 
     /// How to compare `node` before and after formatting.
@@ -234,14 +248,9 @@ pub fn format(
     };
     let result = match tree {
         Some(tree) if mark.is_empty() && !text.contains("\r\n") => {
-            format_tree(rules, language, &SyntaxTree::from_tree_sitter(text, tree))
+            format_text(rules, language, text, Some(tree))
         }
-        _ => {
-            let normalized = text.replace("\r\n", "\n");
-            with_syntax(language, &normalized, |tree| {
-                format_tree(rules, language, tree)
-            })
-        }
+        _ => format_text(rules, language, &text.replace("\r\n", "\n"), None),
     };
     Some(result.and_then(|(formatted, has_multiline_literal)| {
         let breaks = text.matches('\n').count();
@@ -254,6 +263,32 @@ pub fn format(
         }
         Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
     }))
+}
+
+/// Formats `source`, which has no carriage returns before its line breaks.
+fn format_text(
+    rules: &dyn LanguageFormatter,
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+) -> Result<(String, bool), Rejection> {
+    let parsed;
+    let tree = match tree {
+        None if language == "csharp" => {
+            parsed = parse::parse(language, source).map_err(Rejection::ParseFailed)?;
+            parsed.1.as_ref()
+        }
+        tree => tree,
+    };
+    let Some(tree) = tree else {
+        return with_syntax(language, source, |tree| format_tree(rules, language, tree));
+    };
+    if language == "csharp"
+        && let Some(result) = csharp::directives::format(source, tree)
+    {
+        return result;
+    }
+    format_tree(rules, language, &SyntaxTree::from_tree_sitter(source, tree))
 }
 
 /// Formats a file that is a part of another one, such as the content of a `<style>` element, as
@@ -412,6 +447,10 @@ impl<'a> Deref for Formatter<'a> {
 impl<'a> Formatter<'a> {
     pub fn source(&self) -> &'a str {
         self.tree.source
+    }
+
+    pub fn adds_commas(&self) -> bool {
+        self.rules.adds_commas()
     }
 
     /// `node` with its leading and trailing comments.
@@ -609,6 +648,11 @@ impl<'a> Formatter<'a> {
             }
         }
         self.concat(parts)
+    }
+
+    /// The leading comments of `node` after what is before it, without a line break at the end.
+    pub fn comments_before(&self, node: Node<'a>) -> Doc {
+        self.trailing_comments(self.attached(node, |attached| &attached.leading))
     }
 
     fn trailing_comments(&self, trailing: &[usize]) -> Doc {

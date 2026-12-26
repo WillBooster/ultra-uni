@@ -294,6 +294,11 @@ impl Directives<'_> {
         crate::format::merge(ranges)
     }
 
+    /// Every directive line with its indentation and line terminator.
+    pub fn lines(&self) -> impl Iterator<Item = Range<usize>> {
+        (self.source.directives().iter()).map(|line| line.line_start..line.range.end)
+    }
+
     /// The text outside every directive line, in document order.
     pub fn outside_directive_lines(&self) -> Vec<Range<usize>> {
         let mut lines: Vec<_> = (self.headers.iter().map(Header::whole_lines))
