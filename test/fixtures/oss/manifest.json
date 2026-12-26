@@ -1294,5 +1294,11 @@
     "repository": "https://github.com/statelyai/xstate",
     "commit": "5dd9e258c93dfd5a9e2898ea97c9d8137552d1c2",
     "path": "packages/core/src/devTools.ts"
+  },
+  {
+    "file": "immer-immerClass.ts",
+    "repository": "https://github.com/immerjs/immer",
+    "commit": "06364d1444eb72619418154391762dc589c65890",
+    "path": "src/core/immerClass.ts"
   }
 ]

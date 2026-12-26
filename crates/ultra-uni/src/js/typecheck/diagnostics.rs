@@ -49,6 +49,7 @@ impl<'a> Project<'a> {
             result.extend(self.check_name(Site { file, id }, reference.access));
         }
     }
+
     fn check_initialization(&self, file: usize, result: &mut Vec<Issue>) {
         let input = &self.files[file];
         let ast = &input.ast;
@@ -76,9 +77,11 @@ impl<'a> Project<'a> {
                 .map(|r| r.id)
                 .min()
                 .unwrap_or(usize::MAX);
-            for reference in
-                uses().filter(|r| r.access == Access::Read && (id..first_write).contains(&r.id))
-            {
+            for reference in uses().filter(|r| {
+                r.access == Access::Read
+                    && (id..first_write).contains(&r.id)
+                    && !asserted(ast, r.id)
+            }) {
                 result.push(issue(
                     ast,
                     reference.id,
@@ -588,6 +591,12 @@ fn uninitialized_local(ast: &Ast, id: Id) -> bool {
         && ast.field(id, F::Value).is_none()
         && ast.field(id, F::Type).is_some()
         && ast.token(id, "!").is_none()
+}
+
+fn asserted(ast: &Ast, id: Id) -> bool {
+    ast.near_ancestors(id)
+        .find(|&node| ast.kind(node) != K::Paren)
+        .is_some_and(|node| ast.kind(node) == K::NonNull)
 }
 
 fn execution_scope(ast: &Ast, id: Id) -> Option<Id> {
