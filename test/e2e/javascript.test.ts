@@ -354,6 +354,10 @@ test.each([
     kept: /"__proto__" in \{\} \/\/ eslint-disable-line\n/,
   },
   {
+    file: 'typescript-dtsBundler.mjs',
+    kept: /\.some\(\(m\) => m\.kind[^]+\.\.\.\/\*\*\s*@type \{ts\.NodeArray<ts\.Modifier> \| undefined\}\s*\*\/ \(updated\.modifiers\) \?\? \[\]/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },
@@ -363,7 +367,7 @@ test.each([
   },
 ])('keeps the program and the comments of $file', async ({ file, isInSource = false, kept }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
-  const language = file.endsWith('.js') ? 'javascript' : file.endsWith('.ts') ? 'typescript' : 'tsx';
+  const language = file.endsWith('.ts') ? 'typescript' : file.endsWith('.tsx') ? 'tsx' : 'javascript';
   expect(await format(language, source)).toMatch(kept);
   // A rejected layout leaves the file as it is, which other patterns must not accept.
   expect(kept.test(source)).toBe(isInSource);

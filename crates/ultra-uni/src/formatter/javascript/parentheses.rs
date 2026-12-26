@@ -81,6 +81,7 @@ pub fn adds(node: Node) -> bool {
         && level_of(node).is_some()
         && !is_doubled(node)
         && need(node) != Redundant
+        && !has_cast_comment(node)
 }
 
 /// Whether the parentheses `node` are in the output.
@@ -130,9 +131,10 @@ fn is_syntax(node: Node) -> bool {
 
 /// Whether a JSDoc comment gives the parenthesized expression `node` a type.
 fn is_cast(node: Node) -> bool {
-    if node.kind() != "parenthesized_expression" {
-        return false;
-    }
+    node.kind() == "parenthesized_expression" && has_cast_comment(node)
+}
+
+fn has_cast_comment(node: Node) -> bool {
     let mut previous = node.previous();
     while let Some(before) = previous {
         if before.is_extra() {

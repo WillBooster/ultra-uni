@@ -808,5 +808,11 @@
     "repository": "https://github.com/zloirock/core-js",
     "commit": "ffb783b746849c2b14258e6bef6106f1dcab2a66",
     "path": "modules/_set-proto.js"
+  },
+  {
+    "file": "typescript-dtsBundler.mjs",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "c8a7d589e647e19c94150d9892909f3aa93e48eb",
+    "path": "scripts/dtsBundler.mjs"
   }
 ]
