@@ -540,6 +540,15 @@ export = ts`,
   interface FileTextChanges { fileName:string }
 }
 export = ts`,
+    'calls.ts': `import { getCodeFixes } from './code-fixes';
+import { getHoverInfo } from './hover';
+import type { Program } from 'typescript/lib/tsserverlibrary';
+declare const program: Program;
+declare const ts: typeof import('typescript/lib/tsserverlibrary');
+getCodeFixes("workflow.ts", 0, 1, 9008, program, ts);
+getCodeFixes("workflow.ts", 0, 1, 9008, program, 42);
+getHoverInfo("workflow.ts", 0, program, ts);
+getHoverInfo("workflow.ts", 0, program, 42);`,
     'consumer.ts': `import type { FileTextChanges } from 'typescript/lib/tsserverlibrary';
 declare const patch: FileTextChanges;
 const count: number = patch.fileName;`,
@@ -547,6 +556,10 @@ const count: number = patch.fileName;`,
   const { body } = await checkProject(files, { moduleResolution: 'bundler' });
   expect(body).toMatchObject({
     result: {
+      'calls.ts': [
+        { code: 'TS2345', start: { line: 7 } },
+        { code: 'TS2345', start: { line: 9 } },
+      ],
       'hover.ts': expect.not.arrayContaining([expect.objectContaining({ code: 'TS2305' })]),
       'code-fixes.ts': expect.not.arrayContaining([expect.objectContaining({ code: 'TS2305' })]),
       'consumer.ts': [{ code: 'TS2322', start: { line: 3, column: 7 } }],

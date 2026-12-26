@@ -182,7 +182,7 @@ impl<'a> Project<'a> {
             }
             K::ExportSpecifier => self
                 .forwarded(site)
-                .map_or(Opaque, |target| self.infer(target)),
+                .map_or(Opaque, |target| target.infer(self)),
             K::NestedTypeId | K::NestedId => {
                 let Some(first) = self.first(site) else {
                     return Opaque;
@@ -196,7 +196,7 @@ impl<'a> Project<'a> {
                 {
                     return self
                         .export(module, ast.text(key), true)
-                        .map_or(Opaque, |site| self.infer(site));
+                        .map_or(Opaque, |site| site.infer(self));
                 }
                 self.property(&ty, ast.text(key)).unwrap_or(Opaque)
             }
@@ -208,7 +208,7 @@ impl<'a> Project<'a> {
                     Module(module)
                 } else {
                     self.exported(module, name)
-                        .map_or(Opaque, |export| self.infer(export))
+                        .map_or(Opaque, |export| export.infer(self))
                 }
             }
 
@@ -224,7 +224,7 @@ impl<'a> Project<'a> {
             {
                 return self
                     .export(module, name, true)
-                    .map_or(Opaque, |target| self.infer(target));
+                    .map_or(Opaque, |target| target.infer(self));
             }
             let ty = self.infer(decl);
             let ast = self.ast(decl);

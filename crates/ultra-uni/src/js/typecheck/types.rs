@@ -255,10 +255,9 @@ impl<'a> Project<'a> {
             return parts.iter().find_map(nested);
         }
         if let Type::Module(module) = ty {
-            if let Some(export) = self.exported(*module, key) {
-                return Some(self.infer(export));
-            }
-            return nested(&self.infer(self.assigned_export(*module, false)?));
+            return self
+                .resolve_export(*module, key, false, nested)
+                .map(|binding| binding.infer(self));
         }
         self.direct_property(ty, key)
     }

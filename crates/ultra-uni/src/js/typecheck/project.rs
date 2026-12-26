@@ -11,6 +11,7 @@ impl<'a> Project<'a> {
             globals: Exports::default(),
             augmentations: HashMap::new(),
             primary_interfaces: HashMap::new(),
+            assignments: HashMap::new(),
             ambient: BTreeMap::new(),
             options,
             types: RefCell::default(),
@@ -119,6 +120,7 @@ impl<'a> Project<'a> {
         }
         self.index_script(input);
         self.namespace_interfaces(file, &input.ast);
+        self.index_assignments(file, input);
     }
 
     fn namespace_interfaces(&mut self, file: usize, ast: &Ast<'a>) {
@@ -334,79 +336,6 @@ impl<'a> Project<'a> {
         Some((Site { file, id: 0 }, ""))
     }
 
-    pub(super) fn exported(&self, module: Site, name: &str) -> Option<Site> {
-        self.export(module, name, false)
-    }
-
-    pub(super) fn export(&self, module: Site, name: &str, type_name: bool) -> Option<Site> {
-        let mut modules = vec![module];
-        let mut visited = HashSet::new();
-        while let Some(item) = modules.pop() {
-            if !visited.insert(item) {
-                continue;
-            }
-            let file = &self.files[item.file];
-            let found = if item.id != 0 {
-                self.ambient_member(item, name)
-            } else {
-                file.exports.lookup(name, type_name)
-            };
-            if found.is_some() {
-                return found;
-            }
-            if let Some(assigned) = self.assigned_export(item, true)
-                && !self
-                    .ast(assigned)
-                    .is(assigned.id, &[K::ImportClause, K::ImportSpecifier])
-            {
-                modules.extend(self.module_binding(assigned));
-            }
-            if item.id == 0 && name != "default" {
-                modules.extend(
-                    file.exports
-                        .stars
-                        .iter()
-                        .rev()
-                        .filter_map(|spec| self.module(item, spec)),
-                );
-            }
-        }
-        None
-    }
-
-    pub(super) fn assigned_export(&self, module: Site, namespace: bool) -> Option<Site> {
-        let ast = self.ast(module);
-        let assigned = match ast.kind(module.id) {
-            K::Program => self.files[module.file].exports.lookup("default", false)?,
-            K::Module => self.ambient_member(module, "default")?,
-            _ => return None,
-        };
-        ast.token(ast.parent(assigned.id)?, "=")?;
-        if ast.kind(assigned.id) != K::Ident {
-            return Some(assigned);
-        }
-        let name = self.text(assigned);
-        if module.id == 0 {
-            if let Some(local) = self.files[module.file]
-                .names
-                .reference(name, false, namespace)
-            {
-                return Some(local);
-            }
-        } else {
-            let body = ast.field(module.id, F::Body)?;
-            for (candidate, id) in ast.children(body).flat_map(|id| declarations(ast, id)) {
-                if candidate == name
-                    && !ast.is(id, &[K::Interface, K::TypeAlias])
-                    && (ast.kind(id) == K::Namespace) == namespace
-                {
-                    return Some(module.at(id));
-                }
-            }
-        }
-        self.declaration(assigned)
-    }
-
     pub(super) fn merged_value(&self, site: Site, name: &str) -> Option<Site> {
         let names = &self.files[site.file].names;
         let owner = self.text(self.field(site, F::Name)?);
@@ -425,51 +354,13 @@ impl<'a> Project<'a> {
             })
     }
 
-    fn ambient_member(&self, module: Site, name: &str) -> Option<Site> {
+    pub(super) fn ambient_member(&self, module: Site, name: &str) -> Option<Site> {
         let file = &self.files[module.file];
         let body = file.ast.field(module.id, F::Body)?;
         file.ast
             .children(body)
             .flat_map(|id| declarations(&file.ast, id))
             .find_map(|(candidate, id)| (candidate == name).then_some(module.at(id)))
-    }
-
-    pub(super) fn forwarded(&self, site: Site) -> Option<Site> {
-        let ast = self.ast(site);
-        let key = ast.field(site.id, F::Name)?;
-        let statement = ast.ancestors(site.id).nth(1)?;
-        if let Some(specifier) = ast.field(statement, F::Source) {
-            let module = self.module(site, ast.plain_string(specifier)?)?;
-            self.exported(module, ast.text(key))
-        } else {
-            self.declaration(site.at(key))
-        }
-    }
-
-    pub(super) fn module_binding(&self, site: Site) -> Option<Site> {
-        let ast = self.ast(site);
-        let statement = match ast.kind(site.id) {
-            K::Namespace | K::Module => return Some(site),
-            K::ImportType | K::ImportRequire => site.id,
-            K::NamespaceExport => ast.parent(site.id)?,
-            K::NamespaceImport | K::ImportSpecifier | K::ImportClause => ast
-                .ancestors(site.id)
-                .find(|&id| ast.kind(id) == K::ImportStatement)?,
-            _ => return None,
-        };
-        let source = ast.field(statement, F::Source)?;
-        self.module(site, ast.plain_string(source)?)
-    }
-
-    pub(super) fn imported(&self, site: Site) -> Option<(Site, &'a str)> {
-        let ast = self.ast(site);
-        let module = self.module_binding(site)?;
-        let name = match ast.kind(site.id) {
-            K::ImportSpecifier => ast.text(ast.field(site.id, F::Name)?),
-            K::NamespaceImport => "*",
-            _ => "default",
-        };
-        Some((module, name))
     }
 }
 
@@ -493,7 +384,7 @@ impl<'a> Exports<'a> {
         preferred.get(name).or_else(|| fallback.get(name)).copied()
     }
 
-    fn add(&mut self, name: &'a str, site: Site, kind: K) -> Site {
+    pub(super) fn add(&mut self, name: &'a str, site: Site, kind: K) -> Site {
         match kind {
             K::Namespace => {
                 self.namespaces.insert(name, site);
@@ -587,14 +478,16 @@ fn star_export<'a>(ast: &Ast<'a>, statement: Id) -> Option<&'a str> {
     ast.plain_string(ast.field(statement, F::Source)?)
 }
 
-fn declarations<'a>(ast: &Ast<'a>, mut id: Id) -> Vec<(&'a str, Id)> {
+pub(super) fn declarations<'a>(ast: &Ast<'a>, mut id: Id) -> Vec<(&'a str, Id)> {
     while ast.is(
         id,
         &[K::Ambient, K::ExportStatement, K::ExpressionStatement],
     ) {
         if ast.kind(id) == K::ExportStatement {
-            let default = ast.token(id, "default").is_some() || ast.token(id, "=").is_some();
-            if default {
+            if ast.token(id, "=").is_some() {
+                return Vec::new();
+            }
+            if ast.token(id, "default").is_some() {
                 return ast
                     .first(id)
                     .map(|item| vec![("default", item)])

@@ -4,6 +4,7 @@
 mod alternatives;
 mod calls;
 mod diagnostics;
+mod exports;
 mod flow;
 mod generics;
 mod infer;
@@ -103,6 +104,7 @@ struct Project<'a> {
     globals: Exports<'a>,
     augmentations: HashMap<Site, Vec<Site>>,
     primary_interfaces: HashMap<Site, Site>,
+    assignments: HashMap<Site, exports::Assignment>,
     ambient: BTreeMap<&'a str, Site>,
     options: Options,
     // None marks an inference in progress. References back to it cannot prove a mismatch.
