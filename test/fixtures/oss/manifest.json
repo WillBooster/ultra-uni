@@ -1282,5 +1282,17 @@
     "repository": "https://github.com/tauri-apps/plugins-workspace",
     "commit": "014cb2ce80d121d8517f71aec1ad446ee1aaa088",
     "path": "plugins/dialog/guest-js/index.ts"
+  },
+  {
+    "file": "xstate-index.ts",
+    "repository": "https://github.com/statelyai/xstate",
+    "commit": "5dd9e258c93dfd5a9e2898ea97c9d8137552d1c2",
+    "path": "packages/core/src/index.ts"
+  },
+  {
+    "file": "xstate-devTools.ts",
+    "repository": "https://github.com/statelyai/xstate",
+    "commit": "5dd9e258c93dfd5a9e2898ea97c9d8137552d1c2",
+    "path": "packages/core/src/devTools.ts"
   }
 ]

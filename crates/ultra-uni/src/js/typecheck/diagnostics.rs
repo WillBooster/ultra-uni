@@ -12,7 +12,6 @@ impl<'a> Project<'a> {
             let problem = match ast.kind(id) {
                 K::ImportStatement | K::ExportStatement | K::ImportType => self.check_module(site),
                 K::ImportSpecifier => self.check_import(site),
-                K::ExportSpecifier => self.check_reexport(site),
                 K::Declarator | K::Field => self.check_declaration(site),
                 K::Assign => self.check_assignment(site),
                 K::Call | K::New => self.check_call(site),
@@ -153,24 +152,6 @@ impl<'a> Project<'a> {
                 2307
             },
             format!("Cannot find module '{specifier}' or its type declarations."),
-        ))
-    }
-
-    fn check_reexport(&self, site: Site) -> Option<Issue> {
-        let ast = self.ast(site);
-        let stmt = ast.ancestors(site.id).nth(1)?;
-        if ast.token(site.id, "type").is_some() || ast.token(stmt, "type").is_some() {
-            return None;
-        }
-        let decl = self.forwarded(site)?;
-        if !self.ast(decl).is(decl.id, &[K::TypeAlias, K::Interface]) {
-            return None;
-        }
-        Some(issue(
-            ast,
-            site.id,
-            1205,
-            "Use 'export type' to re-export a type in an isolated module.".into(),
         ))
     }
 

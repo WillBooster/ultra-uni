@@ -364,6 +364,12 @@ test.each([
     code: 'TS2554',
     line: 62,
   },
+  {
+    paths: { 'index.ts': 'xstate-index.ts', 'devTools.ts': 'xstate-devTools.ts' },
+    file: 'index.ts',
+    code: 'TS1205',
+    line: 16,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [
