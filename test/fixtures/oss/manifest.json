@@ -676,5 +676,11 @@
     "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
     "commit": "a690570ae7a9786bed6cab227f50fecb0122f7d0",
     "path": "types/node/util/types.d.ts"
+  },
+  {
+    "file": "hypospray-tokens.ts",
+    "repository": "https://github.com/texel/hypospray",
+    "commit": "a76966233192483db15bb6ed75d7f2e3f7570fa8",
+    "path": "packages/core/src/tokens.ts"
   }
 ]

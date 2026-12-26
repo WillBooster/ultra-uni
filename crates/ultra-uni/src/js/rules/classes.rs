@@ -310,6 +310,7 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMembe
         } else if ast.kind(name) == K::PrivateId
             || (ast.kind(name) == K::PropId
                 && is_ts_private(ast, member)
+                && ast.token(member, "declare").is_none()
                 && !is_brand(ast, member, name)
                 && !ast.children(member).any(|id| ast.kind(id) == K::Decorator)
                 && !ast
