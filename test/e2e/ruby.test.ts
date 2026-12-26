@@ -365,7 +365,7 @@ test('formats a rescue with only a semicolon', async () => {
 });
 
 test('keeps parentheses needed by a negated command and removes them from a new block statement', async () => {
-  expect(await formatFixture('eri-tasks.rb')).toContain('.is_vented = (');
+  expect(await formatFixture('eri-tasks.rb')).toContain('.is_vented = (\n          ![');
   expect(await formatFixture('redmine-search_helper.rb')).toContain('unless links.empty?\n      "<ul>".html_safe +');
 });
 
