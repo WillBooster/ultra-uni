@@ -212,6 +212,8 @@ test.each([
   { file: 'playwright-registry.ts', code: 'TS2322', line: 1384 },
   { file: 'mermaid-pre-push.ts', code: 'TS2322', line: 132 },
   { file: 'babel-setPrototypeOf.ts', code: 'TS2578', line: 4 },
+  { file: 'playwright-teleReceiver.ts', code: 'TS18048', line: 337 },
+  { file: 'playwright-teleReceiver.ts', code: 'TS2345', line: 348 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

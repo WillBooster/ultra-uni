@@ -373,6 +373,10 @@ fn preceding_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
     if ast.kind(statement) == K::If {
         return guarded_initialization(ast, statement, id);
     }
+    direct_write(ast, statement, id)
+}
+
+fn direct_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
     if ast.kind(statement) != K::ExpressionStatement {
         return None;
     }
@@ -385,20 +389,18 @@ fn preceding_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
     Some(write)
 }
 
-fn guarded_initialization(ast: &Ast, mut statement: Id, id: Id) -> Option<Id> {
+fn guarded_initialization(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
     let condition = ast.peel(ast.field(statement, F::Condition)?);
     if ast.operator(condition) != "!" || !same_value(ast, ast.field(condition, F::Argument)?, id) {
         return None;
     }
-    statement = ast.field(statement, F::Consequence)?;
-    if ast.kind(statement) == K::Block {
-        statement = ast.children(statement).last()?
-    }
-    if ast.kind(statement) != K::ExpressionStatement {
-        return None;
-    }
-    let assign = ast.first(statement)?;
-    if ast.kind(assign) != K::Assign || !same_value(ast, ast.field(assign, F::Left)?, id) {
+    let body = ast.field(statement, F::Consequence)?;
+    let assign = if ast.kind(body) == K::Block {
+        last_write_in_block(ast, body, id)?
+    } else {
+        direct_write(ast, body, id)?
+    };
+    if ast.kind(assign) != K::Assign {
         return None;
     }
     let value = ast.field(assign, F::Right)?;
@@ -417,6 +419,25 @@ fn guarded_initialization(ast: &Ast, mut statement: Id, id: Id) -> Option<Id> {
         return None;
     }
     Some(id)
+}
+
+fn last_write_in_block(ast: &Ast, body: Id, id: Id) -> Option<Id> {
+    let mut candidate = None;
+    for statement in ast.children(body) {
+        if let Some(write) = direct_write(ast, statement, id) {
+            candidate = Some(write);
+        } else if candidate.is_some()
+            && ast.subtree(statement).any(|node| {
+                ast.is(node, &[K::Assign, K::AugAssign])
+                    && ast
+                        .field(node, F::Left)
+                        .is_some_and(|left| same_value(ast, left, id))
+            })
+        {
+            candidate = None;
+        }
+    }
+    candidate
 }
 
 fn accesses(ast: &Ast, mut expr: Id, value: Id) -> bool {
