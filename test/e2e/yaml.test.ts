@@ -43,6 +43,8 @@ test('keeps multiline YAML scalars stable inside broken flow mappings', async ()
   const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'cloud-custodian-namespace.yaml');
   const formatted = await format('yaml', readFileSync(file, 'utf8'));
   if (typeof formatted !== 'string') throw new Error('Expected formatted YAML');
+  expect(formatted).toContain('\n      body: {\n        string:');
+  expect(formatted).toContain("\n          '\n      }");
   expect(await format('yaml', formatted)).toBe(formatted);
 });
 
