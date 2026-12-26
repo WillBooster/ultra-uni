@@ -7,6 +7,9 @@ use super::docs::{is_go_build, is_plus_build};
 const OLD_SYNTAX_LIMIT: usize = 100;
 const DEPTH_LIMIT: usize = 100;
 
+/// Longer constraints stay as written, because each operator takes a level of recursion.
+const LENGTH_LIMIT: usize = 2000;
+
 #[derive(Clone, PartialEq, Debug)]
 enum Condition {
     Tag(String),
@@ -41,7 +44,9 @@ pub fn move_to_top(text: &str, lines: &[i32]) -> String {
     } else if let Some(&first) = old.first().filter(|&&first| first < top) {
         top = first;
     }
+    let length: usize = lines.iter().map(|&line| all[line as usize - 1].len()).sum();
     let condition = match new[..] {
+        _ if length > LENGTH_LIMIT => None,
         [] => old
             .iter()
             .map(|&at| read_old(all[at]))
@@ -66,7 +71,8 @@ pub fn move_to_top(text: &str, lines: &[i32]) -> String {
     output.push(String::new());
     for (index, line) in all.iter().enumerate().skip(top) {
         let follows_blank = output.last().is_some_and(String::is_empty);
-        if !new.contains(&index) && !old.contains(&index) && !(line.is_empty() && follows_blank) {
+        let is_moved = lines.binary_search(&(index as i32 + 1)).is_ok();
+        if !is_moved && !(line.is_empty() && follows_blank) {
             output.push((*line).to_owned());
         }
     }

@@ -247,7 +247,7 @@ test('keeps line breaks that end a statement apart from those that do not', asyn
   expect(await format(source)).toBe(source);
 });
 
-test('refuses code with syntax errors and survives endless nesting', async () => {
+test('refuses code with syntax errors and survives endless nesting', { timeout: 60_000 }, async () => {
   expect(await call('format', 'go', 'package p\n\nfunc f() { a( }\n')).toMatchObject({ status: 400 });
   for (const [open, close] of [
     ['(', ')'],
@@ -257,5 +257,8 @@ test('refuses code with syntax errors and survives endless nesting', async () =>
   ] as const) {
     const source = `package p\n\nvar x = ${open.repeat(20_000)}1${close.repeat(20_000)}\n`;
     expect(await call('format', 'go', source)).toMatchObject({ status: 200 });
+  }
+  for (const constraints of [`//go:build ${'a || '.repeat(30_000)}b\n`, '// +build a\n'.repeat(30_000)]) {
+    expect(await format(`${constraints}\npackage p\n`)).toBe(`${constraints}\npackage p\n`);
   }
 });
