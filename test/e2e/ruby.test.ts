@@ -311,6 +311,10 @@ test('counts the newline inside an embedded document before a case clause', asyn
   );
 });
 
+test('keeps the clause comment above the embedded document that follows it', async () => {
+  expect(await formatFixture('tk-variable.rb')).toContain('self.value\n      #    elsif val.kind_of?(Array)\n=begin');
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');

@@ -451,9 +451,6 @@ pub fn section<'a>(
         let lines = f.join(f.hard_line(), lines);
         parts.push(f.indent(f.concat([f.hard_line(), lines])));
     }
-    if clauses.is_empty() {
-        parts.push(f.indent(f.concat(std::mem::take(&mut last))));
-    }
     parts.extend(suite.after.map(|after| f.concat([f.hard_line(), after])));
     for clause in clauses {
         parts.extend([f.hard_line(), f.node(clause)]);

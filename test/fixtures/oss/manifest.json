@@ -766,5 +766,11 @@
     "repository": "https://github.com/MacRuby/MacRuby",
     "commit": "f76b9d6e99c18236db617e8aceb12c27d593a483",
     "path": "lib/rexml/xpath_parser.rb"
+  },
+  {
+    "file": "tk-variable.rb",
+    "repository": "https://github.com/ruby/tk",
+    "commit": "9df4519c8671eb19497ebd0e5c97fe118ac1b21b",
+    "path": "lib/tk/variable.rb"
   }
 ]
