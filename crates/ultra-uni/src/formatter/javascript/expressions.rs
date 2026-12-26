@@ -255,8 +255,8 @@ pub fn is_multiline_template(node: Node) -> bool {
     line_breaks(template) > in_expressions
 }
 
-/// A template keeps its text as written. Its expressions add line breaks to it only if they are
-/// longer than a line.
+/// Template text may contain another language. Only substitutions can be laid out,
+/// including breaks required by statements and comments within them.
 pub fn template<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let source = node.text();
     let mut parts = Vec::new();
