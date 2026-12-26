@@ -61,8 +61,8 @@ pub(super) enum Part<'a> {
         content: Doc,
         wrapped: Doc,
         otherwise: Doc,
-        /// Whether a forced break rules out printing `content` here.
-        must_be_flat: bool,
+        /// The value without its inline gap, for a move to the next line without parentheses.
+        next_line: Option<Doc>,
     },
     /// Contents whose groups stay flat.
     Flat(Doc),
@@ -293,7 +293,7 @@ impl<'a> Docs<'a> {
             content,
             wrapped,
             otherwise,
-            must_be_flat: false,
+            next_line: None,
         };
         self.add(part, self.forces_break(content))
     }
@@ -306,7 +306,7 @@ impl<'a> Docs<'a> {
             content: here,
             wrapped: self.indent(self.concat([HARD_LINE, content])),
             otherwise: here,
-            must_be_flat: true,
+            next_line: Some(content),
         };
         self.add(part, self.forces_break(content))
     }

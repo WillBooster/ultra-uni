@@ -670,5 +670,11 @@
     "repository": "https://github.com/ruby/drb",
     "commit": "2ad3d6c932555ba7240f17b3ef2295b3695279e3",
     "path": "lib/drb/ssl.rb"
+  },
+  {
+    "file": "brew-unreferenced_let.rb",
+    "repository": "https://github.com/Homebrew/brew",
+    "commit": "7b69e9a0f4a13f3dbf03e3174e532f2415bc285a",
+    "path": "Library/Homebrew/rubocops/unreferenced_let.rb"
   }
 ]

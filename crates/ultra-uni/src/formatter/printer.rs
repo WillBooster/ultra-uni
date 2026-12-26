@@ -167,8 +167,8 @@ impl Printer<'_> {
                 content,
                 wrapped,
                 otherwise,
-                must_be_flat,
-            } => self.wrap_if_fits(&mut inner, [content, wrapped, otherwise], must_be_flat),
+                next_line,
+            } => self.wrap_if_fits(&mut inner, [content, wrapped, otherwise], next_line),
             &Part::Flat(content) => {
                 inner.mode = Mode::Flat;
                 self.remeasures = false;
@@ -223,12 +223,12 @@ impl Printer<'_> {
         &self,
         command: &mut Command,
         [content, wrapped, otherwise]: [Doc; 3],
-        must_be_flat: bool,
+        next_line: Option<Doc>,
     ) -> Doc {
-        if self.fits_flat(*command, content, must_be_flat) {
+        if self.fits_flat(*command, content, next_line.is_some()) {
             command.mode = Mode::Flat;
             content
-        } else if self.fits_alone(content, command.indentation) {
+        } else if self.fits_alone(next_line.unwrap_or(content), command.indentation) {
             wrapped
         } else {
             otherwise
@@ -509,10 +509,13 @@ impl Printer<'_> {
                     content,
                     wrapped,
                     otherwise,
-                    ..
+                    next_line,
                 } = self.parts[doc.0 as usize]
             {
-                let wraps = self.fits_alone(content, indentation.unwrap_or_default());
+                let wraps = self.fits_alone(
+                    next_line.unwrap_or(content),
+                    indentation.unwrap_or_default(),
+                );
                 stack.push((mode, Item::Doc(if wraps { wrapped } else { otherwise })));
                 continue;
             }

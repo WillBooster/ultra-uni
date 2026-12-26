@@ -281,6 +281,10 @@ test('omits a trailing comma in multiline yield arguments for Ruby’s parse.y p
             )`);
 });
 
+test('moves an assigned value to the next line when it fills exactly 100 columns', async () => {
+  expect(await formatFixture('brew-unreferenced_let.rb')).toContain('MSG =\n          "Remove unreferenced');
+});
+
 test('formats a rescue with only a semicolon', async () => {
   expect(await formatFixture('net-protocol.rb')).toContain('rescue EOFError\n      end');
 });
