@@ -151,6 +151,7 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         let id = site.id;
         match ast.kind(id) {
+            K::Ident if ast.field_of(id) == F::Parameter => Opaque,
             K::TypeParam => Parameter(site),
             K::Object | K::ObjectType | K::Interface => Shape(site),
             K::Class | K::ClassDecl | K::AbstractClassDecl => Class(site),

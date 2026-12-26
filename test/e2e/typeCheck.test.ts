@@ -467,3 +467,18 @@ test('narrows an optional receiver after matching a required ID in a supplied de
     },
   });
 });
+
+test('a bare arrow parameter shadows a global declaration when checking its body', async () => {
+  const files = {
+    'npmPackage.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-npmPackage.ts'), 'utf8'),
+    'env.d.ts': 'declare const name: void;',
+  };
+  const { body } = await checkProject(files);
+  expect(body).toMatchObject({
+    result: {
+      'npmPackage.ts': expect.not.arrayContaining([
+        expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line: 122 }) }),
+      ]),
+    },
+  });
+});
