@@ -84,6 +84,41 @@ impl LanguageFormatter for JavaScript {
             && !is_removable(node)
     }
 
+    /// TypeScript ends `f<A | B>` at a line break, where the grammar goes on with comparisons.
+    fn is_misread(&self, node: Node) -> bool {
+        let is_part = |node: Node| {
+            node.kind() == "sequence_expression"
+                || node.kind() == "binary_expression"
+                    && !matches!(parentheses::operator(node), "&&" | "||" | "??")
+        };
+        if !is_part(node) || node.parent().is_some_and(is_part) {
+            return false;
+        }
+        let mut is_after_less = false;
+        let mut end_of_greater = None;
+        let mut stack = vec![node];
+        while let Some(part) = stack.pop() {
+            if part.is_extra() {
+                continue;
+            }
+            if let Some(end) = end_of_greater.take()
+                && node.text()[end - node.start()..part.start() - node.start()].contains('\n')
+            {
+                return true;
+            }
+            if is_part(part) {
+                let first = stack.len();
+                stack.extend(part.children());
+                stack[first..].reverse();
+            } else if part.kind() == "<" {
+                is_after_less = true;
+            } else if part.kind() == ">" && is_after_less {
+                end_of_greater = Some(part.end());
+            }
+        }
+        false
+    }
+
     fn place_comment<'a>(&self, context: &CommentContext<'a>) -> Option<Placement<'a>> {
         comments::place(context)
     }
@@ -405,8 +440,8 @@ fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
         "jsx_element" | "jsx_self_closing_element" => jsx::element(f, node),
         "jsx_opening_element" => jsx::opening_element(f, node),
-        "jsx_closing_element" | "jsx_namespace_name" => jsx::joined(f, node),
-        "jsx_attribute" => jsx::attribute(f, node),
+        "jsx_closing_element" | "jsx_namespace_name" => joined(f, node),
+        "jsx_attribute" => joined(f, node),
         "jsx_expression" => jsx::expression(f, node),
 
         "interface_declaration" => classes::interface(f, node),
@@ -419,7 +454,7 @@ fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         "function_type" | "constructor_type" | "call_signature" | "construct_signature" => {
             types::function_type(f, node)
         }
-        "array_type" | "optional_type" | "lookup_type" => types::postfix(f, node),
+        "array_type" | "optional_type" | "lookup_type" => joined(f, node),
 
         _ if node.first_child().is_none() => f.literal(node.text()),
         "regex" | "optional_chain" => f.text(node.text()),
@@ -457,6 +492,18 @@ fn join_pieces<'a>(f: &Formatter<'a>, children: impl IntoIterator<Item = Node<'a
         previous = Some(child);
     }
     f.concat(parts)
+}
+
+/// The parts of `node` without spaces between them.
+fn joined<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let parts = node.children().filter(|part| !part.is_extra()).map(|part| {
+        if part.is_named() {
+            f.node(part)
+        } else {
+            f.text(part.text())
+        }
+    });
+    f.concat(parts.collect::<Vec<_>>())
 }
 
 fn sticks_to_next(node: Node) -> bool {

@@ -87,7 +87,7 @@ pub fn pair<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if node.kind() == "pair_pattern" {
         return f.concat([f.node(key), f.text(": "), f.node(value)]);
     }
-    let has_short_key = key.end() - key.start() < 4;
+    let has_short_key = f.is_within(f.node(key), 3);
     assign(f, f.node(key), ":", value, has_short_key)
 }
 

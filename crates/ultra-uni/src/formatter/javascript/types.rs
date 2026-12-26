@@ -297,18 +297,3 @@ pub fn function_type<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     ));
     f.concat(parts)
 }
-
-/// `A[]`, `A?`, and `A[B]`.
-pub fn postfix<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let parts = node
-        .children()
-        .filter(|child| !child.is_extra())
-        .map(|child| {
-            if child.is_named() {
-                f.node(child)
-            } else {
-                f.text(child.text())
-            }
-        });
-    f.concat(parts.collect::<Vec<_>>())
-}

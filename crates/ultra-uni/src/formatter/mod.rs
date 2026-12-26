@@ -178,6 +178,12 @@ pub trait LanguageFormatter: Sync {
         IGNORE_MARKERS.contains(&text.trim_matches(|c: char| "/*#<!->".contains(c) || c == ' '))
     }
 
+    /// Whether the grammar reads `node` as other code than the language does. The file is then not
+    /// formatted, because the comparison of the trees cannot find what that breaks.
+    fn is_misread(&self, _node: Node) -> bool {
+        false
+    }
+
     /// How to compare `node` before and after formatting.
     fn normalize<'a>(&self, _node: Node<'a>) -> Normalized<'a> {
         Normalized::Keep
@@ -215,6 +221,8 @@ pub enum Rejection {
     ParseFailed(String),
     SyntaxError,
     TooDeep,
+    /// The grammar reads some of it as other code.
+    Misread,
     /// Mixed line endings, some of which are in literals that keep them.
     MixedLineEndings,
     /// The formatter would drop, repeat, or reorder comments.
@@ -364,6 +372,9 @@ fn print_node<'t>(
     node: Node<'t>,
     indentation: usize,
 ) -> Result<Printed, Rejection> {
+    if tree.nodes().any(|node| rules.is_misread(node)) {
+        return Err(Rejection::Misread);
+    }
     let formatter = Formatter {
         docs: Docs::new(),
         comments: Comments::new(rules, tree),

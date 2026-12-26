@@ -227,7 +227,14 @@ fn need(node: Node) -> Parentheses {
             kept(is_field(child, "left") || level == level::SEQUENCE)
         }
         "class_heritage" | "extends_clause" => {
-            kept(level < level::CALL || matches!(kind, "object" | "function_expression"))
+            // `extends B<T>` has the arguments in the clause, not in an expression.
+            kept(
+                level < level::CALL
+                    || matches!(
+                        kind,
+                        "object" | "function_expression" | "instantiation_expression"
+                    ),
+            )
         }
         "assignment_expression" | "augmented_assignment_expression" if is_field(child, "left") => {
             keep(is_parenthesized)

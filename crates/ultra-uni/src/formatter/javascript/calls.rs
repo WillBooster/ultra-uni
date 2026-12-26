@@ -252,7 +252,7 @@ fn is_titled_block<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> bool {
         |parameters| {
             !has_comments(f, parameters)
                 && parameters.code_children().count() <= 1
-                && parameters.end() - parameters.start() <= LINE_WIDTH / 4
+                && f.is_within(f.node(parameters), LINE_WIDTH / 4)
         },
     );
     (title.kind() == "string" || is_template(*title))
@@ -335,12 +335,15 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let rest = f.indent(f.concat(rest.collect::<Vec<_>>()));
     let expanded = f.concat([first, merged, rest]);
     let has_complex_call = call_count > 2 && links.iter().any(|link| is_complex_call(f, link));
+    if has_comments || has_complex_call {
+        return f.group(expanded);
+    }
     let breaks_early = groups
         .iter()
         .take(groups.len() - 1)
         .any(|group| group.iter().any(|link| f.forces_break(link.doc)))
         || f.forces_break(first);
-    if has_comments || has_complex_call || breaks_early {
+    if breaks_early {
         return f.group(expanded);
     }
     // Calls without arguments say little, so the last one can start on their line.
@@ -381,7 +384,7 @@ fn is_complex_call<'a>(f: &Formatter<'a>, link: &Link<'a>) -> bool {
         && child(link.node, "arguments").is_some_and(|arguments| {
             arguments
                 .code_children()
-                .any(|argument| !is_simple(bare(f, argument), 0))
+                .any(|argument| !is_simple(bare(f, argument)))
         })
 }
 
@@ -556,43 +559,48 @@ fn merges_first_group<'a>(
 }
 
 /// Whether an argument is understood at a glance, so that several calls can share a line.
-fn is_simple(node: Node, depth: usize) -> bool {
-    match node.kind() {
-        "template_string" => node.code_children().all(|child| {
-            child.kind() != "template_substitution"
-                || child.code_children().all(|inner| is_simple(inner, depth))
-        }),
-        "object" => node.code_children().all(|member| match member.kind() {
-            "pair" => child(member, "value").is_some_and(|value| is_simple(value, depth)),
-            "shorthand_property_identifier" => true,
-            _ => false,
-        }),
-        "array" => node
-            .code_children()
-            .all(|element| is_simple(element, depth)),
-        "call_expression" | "new_expression" => {
-            depth < 2
-                && child(node, "function")
-                    .or_else(|| child(node, "constructor"))
-                    .is_some_and(|callee| is_simple(callee, depth))
-                && child(node, "arguments").is_none_or(|arguments| {
-                    arguments
-                        .code_children()
-                        .all(|argument| is_simple(argument, depth + 1))
-                })
-        }
-        "member_expression" => child(node, "object").is_some_and(|object| is_simple(object, depth)),
-        "subscript_expression" => {
-            child(node, "object").is_some_and(|object| is_simple(object, depth))
-                && child(node, "index").is_some_and(|index| is_simple(index, depth))
-        }
-        "unary_expression" | "update_expression" => {
-            child(node, "argument").is_some_and(|argument| is_simple(argument, depth))
-        }
-        "non_null_expression" => node.code_children().all(|inner| is_simple(inner, depth)),
-        "import" => true,
-        _ => expressions::is_atom(node),
+fn is_simple(argument: Node) -> bool {
+    // With the number of calls around each node.
+    let mut stack = vec![(argument, 0)];
+    while let Some((node, depth)) = stack.pop() {
+        let is_call = matches!(node.kind(), "call_expression" | "new_expression");
+        let Some(parts) = parts_of_simple(node).filter(|_| !is_call || depth < 2) else {
+            return false;
+        };
+        stack.extend(parts.into_iter().map(|part| {
+            let is_inside_call = part.kind() == "arguments";
+            (part, depth + usize::from(is_inside_call))
+        }));
     }
+    true
+}
+
+/// The parts of `node` that have to be simple for it to be so, if it can be.
+fn parts_of_simple(node: Node) -> Option<Vec<Node>> {
+    let parts = match node.kind() {
+        "template_string" => node
+            .code_children()
+            .filter(|child| child.kind() == "template_substitution")
+            .collect(),
+        "template_substitution" | "object" | "array" | "arguments" | "non_null_expression" => {
+            node.code_children().collect()
+        }
+        "pair" => vec![child(node, "value")?],
+        "call_expression" | "new_expression" => {
+            let callee = child(node, "function").or_else(|| child(node, "constructor"))?;
+            [callee]
+                .into_iter()
+                .chain(child(node, "arguments"))
+                .collect()
+        }
+        "member_expression" => vec![child(node, "object")?],
+        "subscript_expression" => vec![child(node, "object")?, child(node, "index")?],
+        "unary_expression" | "update_expression" => vec![child(node, "argument")?],
+        "import" | "shorthand_property_identifier" => Vec::new(),
+        _ if expressions::is_atom(node) => Vec::new(),
+        _ => return None,
+    };
+    Some(parts)
 }
 
 /// Whether a chain of members holds a call.
@@ -628,7 +636,7 @@ pub fn is_poorly_breakable<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
                 let mut values = arguments.code_children();
                 let is_short = match (values.next(), values.next()) {
                     (None, _) => !f.has_dangling_comments(arguments),
-                    (Some(only), None) => is_short(only) && !has_comments(f, only),
+                    (Some(only), None) => is_short(f, only) && !has_comments(f, only),
                     _ => false,
                 };
                 if !is_short || child(current, "type_arguments").is_some() {
@@ -648,6 +656,6 @@ pub fn is_poorly_breakable<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     (1..=2).contains(&call_count) && matches!(current.kind(), "identifier" | "this")
 }
 
-fn is_short(node: Node) -> bool {
-    node.end() - node.start() <= LINE_WIDTH / 4 && expressions::is_atom(node)
+fn is_short<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    expressions::is_atom(node) && f.is_within(f.node(node), LINE_WIDTH / 4)
 }

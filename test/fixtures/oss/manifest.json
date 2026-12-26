@@ -184,5 +184,11 @@
     "repository": "https://github.com/benc-uk/doom-lite",
     "commit": "c83d248ff4d82fd8144674945c8435c9445612bd",
     "path": "levels/demo.json5"
+  },
+  {
+    "file": "tanstack-router-matches.test-d.tsx",
+    "repository": "https://github.com/TanStack/router",
+    "commit": "07a1652020ee22b7dafebaa847dae4cd8ad6ba62",
+    "path": "packages/vue-router/tests/Matches.test-d.tsx"
   }
 ]

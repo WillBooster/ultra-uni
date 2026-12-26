@@ -170,11 +170,12 @@ pub fn is_number(node: Node) -> bool {
 
 /// As many numbers on each line as fit.
 fn numbers<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Doc {
+    let id = f.group_id();
     let mut parts = Vec::new();
     for (index, &element) in elements.iter().enumerate() {
         let is_last = index + 1 == elements.len();
         let comma = if is_last {
-            f.if_break(f.text(","), f.empty())
+            f.if_group_breaks(id, f.text(","), f.empty())
         } else {
             f.text(",")
         };
@@ -190,7 +191,10 @@ fn numbers<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Doc {
             });
         }
     }
-    f.group(lists::bracketed(f, f.text("["), f.fill(parts), f.text("]")))
+    f.group_with_id(
+        id,
+        lists::bracketed(f, f.text("["), f.fill(parts), f.text("]")),
+    )
 }
 
 fn has_holes(node: Node) -> bool {
@@ -302,7 +306,12 @@ pub fn substitution<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 /// Whether `node` is a string, a template, or a name, which has no place to break.
-pub fn is_atom(node: Node) -> bool {
+pub fn is_atom(mut node: Node) -> bool {
+    while node.kind() == "unary_expression"
+        && let Some(argument) = child(node, "argument")
+    {
+        node = argument;
+    }
     match node.kind() {
         "string"
         | "number"
@@ -318,7 +327,6 @@ pub fn is_atom(node: Node) -> bool {
         "template_string" => node
             .code_children()
             .all(|child| child.kind() != "template_substitution"),
-        "unary_expression" => child(node, "argument").is_some_and(is_atom),
         "literal_type" | "predefined_type" | "type_identifier" => true,
         _ => is_field(node, "label"),
     }

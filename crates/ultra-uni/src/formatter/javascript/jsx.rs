@@ -359,7 +359,8 @@ pub fn opening_element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 || value.kind() == "jsx_expression"
                     && value.code_children().next().is_some_and(|value| {
                         let value = bare(f, value);
-                        value.kind() == "template_string" && value.text().contains('\n')
+                        value.kind() == "template_string"
+                            && super::expressions::is_multiline_template(value)
                     })
         })
     {
@@ -375,22 +376,6 @@ pub fn opening_element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         if is_closed { f.line() } else { f.soft_line() },
         f.text(if is_closed { "/>" } else { ">" }),
     ]))
-}
-
-/// The parts of `node` without spaces between them.
-pub fn joined<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let parts = node.children().filter(|part| !part.is_extra()).map(|part| {
-        if part.is_named() {
-            f.node(part)
-        } else {
-            f.text(part.text())
-        }
-    });
-    f.concat(parts.collect::<Vec<_>>())
-}
-
-pub fn attribute<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    joined(f, node)
 }
 
 pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

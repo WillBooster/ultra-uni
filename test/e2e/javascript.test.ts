@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call, format } from '../helpers/worker';
@@ -103,6 +106,13 @@ call(wrong);
   expect(await format('javascript', source)).toBe(formatted);
 });
 
+test('keeps type arguments that end a statement without a semicolon', async () => {
+  const file = path.resolve(import.meta.dirname, '../fixtures/oss/tanstack-router-matches.test-d.tsx');
+  expect(await format('tsx', readFileSync(file, 'utf8'))).toMatch(
+    /\.toEqualTypeOf ?< ?'search\.page' \| 'search\.search' ?>\n\n +expectTypeOf\(/
+  );
+});
+
 test('keeps every comment next to the code that it describes', async () => {
   const source = `/** doc */ function f(/* a */ a, b /* b */) { // start
   // only
@@ -165,6 +175,8 @@ return_(/* nothing */);
 test('formats long chains in time and code that is nested too deeply without failing', async () => {
   const chain = `x = ${'a && b || '.repeat(20_000)}c;\n`;
   expect(await format('javascript', chain)).toContain('(a && b) ||\n');
-  const nested = `x = ${'f(() => { '.repeat(2000)}${'})'.repeat(2000)};\n`;
-  expect(await call('format', 'javascript', nested)).toMatchObject({ status: 200 });
+  const functions = `x = ${'f(() => { '.repeat(2000)}${'})'.repeat(2000)};\n`;
+  expect(await call('format', 'javascript', functions)).toMatchObject({ status: 200 });
+  const argument = `a.b().c().d(${'['.repeat(20_000)}${']'.repeat(20_000)});\n`;
+  expect(await format('javascript', argument)).toBe(argument);
 });
