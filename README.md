@@ -329,12 +329,12 @@ The layout of C# is that of Java, with lines of at most 100 columns and the same
 - Braces have lines of their own, and so do `else`, `catch`, `finally`, and the `while` of a `do` loop, because the conventions of Microsoft ask for it. An empty body is `{ }` behind its header.
 - The accessors `{ get; set; }` stay on one line. In a property in which every accessor has one short statement, each accessor has one line. Otherwise all accessors have their braces on lines of their own, so that they look the same.
 - Attributes of types and members have a line each. Those of parameters stay beside them if the parameter fits.
-- Each `where` has a line of its own if there are several or the header does not fit. Base types that do not fit have a line each, and so does the call of `base` or `this` in a constructor, because it is code that runs.
+- A single `where` stays on the last line of the header if it fits. Multiple constraints and long lists of base types get one line per item. A constructor's `base` or `this` call starts on its own line to distinguish it from the signature. After wrapped parameters it follows the closing parenthesis, which already starts a new line.
 - An object initializer of more than 50 columns has a line for each member, because it reads like a list of assignments. Braces with short content have spaces inside, as in `{ 1, 2 }`, which is common in C#.
 - A comma follows the last element of an initializer, an enum, or a `switch` expression on several lines, so that adding one changes one line. Files with `#if` and other conditional directives keep their commas, because an arm can end the list.
 - A query has a line for each clause if it has more than three or does not fit, because each clause is a step.
 - `using` and `fixed` statements directly inside each other have the same indentation, because they are one list of resources.
-- A chain of several calls after `=>` starts below the header, so that the calls line up with their start.
+- A call chain that fits stays beside `=>`. A longer chain starts below the header so that the calls line up with their start.
 - The lines of a raw string move with its closing quotes, which keeps its value. All other strings, and the text between the braces of an interpolated string, stay as written.
 - `#region` and `#endregion` have the indentation of the code around them. Conditional directive lines stay as written. Other directives start at the first column so they stand out from the code. A blank line before a directive stays, except after an opening bracket.
 - Each active arm of `#if` gets the same layout as code outside. An arm that can never be active stays as written. When the configurations disagree on the layout between two directives, that segment stays as written.
