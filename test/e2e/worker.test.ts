@@ -2028,6 +2028,7 @@ test.each([
   ['javascript', 'core-js-replace-all.js', 'no-shadow-restricted-names'],
   ['javascript', 'd3-array-sum.js', 'no-cond-assign'],
   ['typescript', 'definitely-typed-clipRectangle.d.ts', 'no-unused-private-class-members'],
+  ['typescript', 'drizzle-session.ts', 'no-unused-vars at 37:'],
   ['typescript', 'excalidraw-mermaidAutoFix.ts', 'typescript/no-non-null-asserted-optional-chain'],
   ['typescript', 'hono-body-limit.ts', 'unicorn/no-invalid-fetch-options'],
   ['javascript', 'jquery-color.js', 'no-useless-escape'],

@@ -24,16 +24,19 @@ pub fn check(ctx: &mut Ctx) {
         .enumerate()
         .map(|(id, symbol)| scopes.refs_of(symbol).any(|r| is_use(ctx, id, symbol, r)))
         .collect();
-    // The last used parameter of each parameter list. A caller may need the ones before it.
+    // The last parameter of each list that something needs. A caller has to pass the ones before it.
     let mut last_used: HashMap<Id, Id> = HashMap::new();
-    for (symbol, _) in scopes
+    for (symbol, used) in scopes
         .symbols
         .iter()
         .zip(&used)
-        .filter(|(symbol, used)| **used && symbol.flags & flag::PARAM != 0)
+        .filter(|(symbol, _)| symbol.flags & flag::PARAM != 0)
     {
         for decl in &symbol.decls {
-            if let Some(list) = ast.parent(decl.node) {
+            if let Some(list) = ast
+                .parent(decl.node)
+                .filter(|_| *used || is_parameter_property(ast, decl.node))
+            {
                 let last = last_used.entry(list).or_default();
                 *last = decl.node.max(*last);
             }
@@ -312,12 +315,6 @@ fn is_exempt_parameter(ast: &Ast, parameter: Id, name: Id, last_used: &HashMap<I
     let Some(function) = function.filter(|&function| ast.is_function(function)) else {
         return true;
     };
-    // Only these kinds have modifiers, and a pattern can have thousands of children.
-    let is_property = ast.is(parameter, &[K::RequiredParam, K::OptionalParam])
-        && (ast
-            .children(parameter)
-            .any(|part| ast.is(part, &[K::AccessModifier, K::OverrideModifier]))
-            || ast.token(parameter, "readonly").is_some());
     if ast.kind(list) != K::Params {
         return false;
     }
@@ -341,11 +338,21 @@ fn is_exempt_parameter(ast: &Ast, parameter: Id, name: Id, last_used: &HashMap<I
             let names = ["err", "error", "_err", "_error", "e", "_"];
             names.contains(&ast.text(error))
         });
-    is_property
+    is_parameter_property(ast, parameter)
         || ast.token(function, "set").is_some()
         || error_handler
         || omits_property(ast, name)
         || last_used.get(&list).is_some_and(|&last| parameter < last)
+}
+
+/// Whether the parameter also declares a member, as in `constructor(private name: string)`.
+fn is_parameter_property(ast: &Ast, parameter: Id) -> bool {
+    // Only these kinds have modifiers, and a pattern can have thousands of children.
+    ast.is(parameter, &[K::RequiredParam, K::OptionalParam])
+        && (ast
+            .children(parameter)
+            .any(|part| ast.is(part, &[K::AccessModifier, K::OverrideModifier]))
+            || ast.token(parameter, "readonly").is_some())
 }
 
 fn may_implement_interface(ast: &Ast, function: Id) -> bool {

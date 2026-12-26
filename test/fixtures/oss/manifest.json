@@ -1,5 +1,11 @@
 [
   {
+    "file": "drizzle-session.ts",
+    "repository": "https://github.com/drizzle-team/drizzle-orm",
+    "commit": "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d",
+    "path": "drizzle-orm/src/pglite/session.ts"
+  },
+  {
     "file": "zstd-cover.c",
     "repository": "https://github.com/facebook/zstd",
     "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
