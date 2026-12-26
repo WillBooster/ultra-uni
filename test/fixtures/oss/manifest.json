@@ -616,5 +616,11 @@
     "repository": "https://github.com/spring-projects/spring-framework",
     "commit": "4c134254642d88e058aa004bdaf44168e1be7bb2",
     "path": "spring-beans/src/main/java/org/springframework/beans/factory/config/SetFactoryBean.java"
+  },
+  {
+    "file": "langchain4j-ExpandingQueryTransformer.java",
+    "repository": "https://github.com/langchain4j/langchain4j",
+    "commit": "957ea920f5f8ad26a36151a18d61a038a02f77a8",
+    "path": "langchain4j-core/src/main/java/dev/langchain4j/rag/query/transformer/ExpandingQueryTransformer.java"
   }
 ]

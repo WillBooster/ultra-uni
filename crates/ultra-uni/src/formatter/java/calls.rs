@@ -4,7 +4,7 @@ use super::{child, has_comments, parts, pieces, starts_with_comment_line, texts}
 use crate::{
     formatter::{
         Doc, Formatter,
-        layouts::{self, Argument, Chain, Link},
+        layouts::{self, Argument, CallArguments, Chain, Link},
     },
     syntax::Node,
 };
@@ -50,6 +50,12 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         f,
         Chain {
             head: f.node(head),
+            head_values: if head.kind() == "method_invocation" {
+                let arguments = child(head, "arguments");
+                call_arguments(arguments.into_iter().flat_map(Node::code_children))
+            } else {
+                CallArguments::Empty
+            },
             head_is_short: is_short_head(head, &nodes),
             head_ends_line: f.forces_break(f.trailing_comments(head)),
             head_can_break: head.first_child().is_some(),
@@ -124,15 +130,23 @@ fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
     Link {
         name: f.concat(name),
         arguments: arguments.map(|arguments| f.concat([f.node(arguments), trailing])),
-        has_arguments: !values.is_empty(),
-        takes_function: values
-            .iter()
-            .any(|value| matches!(value.kind(), "lambda_expression" | "method_reference")),
+        values: call_arguments(values.iter().copied()),
         hugs: hugs_last(f, &values) || hugged_text(f, &values).is_some(),
         sticks,
         comments,
         ends_line: f.forces_break(trailing),
     }
+}
+
+fn call_arguments<'a>(values: impl Iterator<Item = Node<'a>>) -> CallArguments {
+    let mut kind = CallArguments::Empty;
+    for value in values {
+        if matches!(value.kind(), "lambda_expression" | "method_reference") {
+            return CallArguments::WithFunction;
+        }
+        kind = CallArguments::Values;
+    }
+    kind
 }
 
 pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

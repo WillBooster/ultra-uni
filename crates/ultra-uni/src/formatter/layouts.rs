@@ -125,13 +125,19 @@ fn propagate_break(f: &Formatter, state: Doc, chosen: Doc) -> Doc {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CallArguments {
+    Empty,
+    Values,
+    WithFunction,
+}
+
 /// `.name`, `.name(...)`, or `[index]` after a value.
 pub struct Link {
     /// What is before the arguments of a call, and all of any other link.
     pub name: Doc,
     pub arguments: Option<Doc>,
-    pub has_arguments: bool,
-    pub takes_function: bool,
+    pub values: CallArguments,
     /// Whether the last argument can stay next to the parenthesis.
     pub hugs: bool,
     /// Whether it cannot start a line, as `[0]`.
@@ -144,6 +150,7 @@ pub struct Link {
 
 pub struct Chain {
     pub head: Doc,
+    pub head_values: CallArguments,
     /// Whether the first call reads as one unit with the head, as in `Stream.of(a)` or `sb.append(a)`.
     pub head_is_short: bool,
     pub head_ends_line: bool,
@@ -194,8 +201,11 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
     let named = f.flat(f.concat([chain.head, link_docs(f, before), last.name]));
     let broken = f.concat([named, last.arguments.unwrap_or(f.empty())]);
     let keeps_beside = groups.len() == 1;
-    if !has_comments && (groups.is_empty() || keeps_beside && !last.has_arguments) {
-        let has_earlier_arguments = before.iter().any(|link| link.has_arguments);
+    let has_earlier_arguments = before
+        .iter()
+        .any(|link| link.values != CallArguments::Empty);
+    let last_has_arguments = last.values != CallArguments::Empty;
+    if !has_comments && (groups.is_empty() || keeps_beside && !last_has_arguments) {
         let broken = if has_earlier_arguments {
             one_line
         } else {
@@ -217,9 +227,7 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
         rest: group_lines(f, &groups),
     };
     let expanded = lines.expanded(f, &chain, links[members..start].first());
-    let full_calls = links.iter().filter(|link| link.has_arguments).count();
-    let is_pipeline = full_calls > 2 && links.iter().any(|link| link.takes_function);
-    if has_comments || is_pipeline {
+    if has_comments || chain.is_pipeline() {
         return expanded;
     }
     let breaks_early = f.forces_break(chain.head)
@@ -230,7 +238,7 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
     if breaks_early {
         return if keeps_beside { one_line } else { expanded };
     }
-    let only_last_has_arguments = full_calls == 1 && last.has_arguments;
+    let only_last_has_arguments = last_has_arguments && !has_earlier_arguments;
     if only_last_has_arguments && keeps_beside && chain.head_can_break {
         let below = f.concat([f.flat(f.concat([receiver, first])), lines.rest]);
         let separate = f.concat([f.flat(receiver), lines.separate, lines.rest]);
@@ -246,6 +254,13 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
 }
 
 impl Chain {
+    fn is_pipeline(&self) -> bool {
+        let mut calls = std::iter::once(self.head_values)
+            .chain(self.links.iter().map(|link| link.values))
+            .filter(|values| *values != CallArguments::Empty);
+        calls.clone().nth(2).is_some() && calls.any(|values| values == CallArguments::WithFunction)
+    }
+
     fn wrap(
         &self,
         f: &Formatter,
@@ -302,9 +317,12 @@ fn first_line(chain: &Chain, has_comments: bool) -> (usize, usize) {
     let end = end_of_call(links, members);
     let first_call = &links[members..end];
     // A call without arguments, such as `stream()` or `builder()`, says little on its own line.
+    let no_values = first_call
+        .iter()
+        .all(|link| link.values == CallArguments::Empty);
     let stays = !has_comments
         && first_call.iter().any(|link| link.arguments.is_some())
-        && (chain.head_is_short || first_call.iter().all(|link| !link.has_arguments));
+        && (chain.head_is_short || no_values);
     (members, if stays { end } else { members })
 }
 
