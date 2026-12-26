@@ -262,5 +262,17 @@
     "repository": "https://github.com/fomantic/Fomantic-UI",
     "commit": "e36be886dc328aba2855a19f6290268792a3e9d2",
     "path": "src/themes/default/globals/colors.less"
+  },
+  {
+    "file": "dijit.css",
+    "repository": "https://github.com/dojo/dijit",
+    "commit": "c0ce86a534d5e2d96f79a8a5efab8f670e3bcee9",
+    "path": "themes/dijit.css"
+  },
+  {
+    "file": "reshaped-Text.module.css",
+    "repository": "https://github.com/reshaped-ui/reshaped",
+    "commit": "6f0c33d630a6cbb486275efb5f994df80bc4dd7c",
+    "path": "packages/reshaped/src/components/Text/Text.module.css"
   }
 ]

@@ -229,7 +229,9 @@ test.each([
   { file: 'fomantic-ui-colors.less', kept: 'borderColor: @formErrorBorder;' },
   { file: 'daisyui-global.css', kept: String.raw`dir\=rtl` },
   // A space after the escape would belong to it.
-  { file: 'designlab-main.css', kept: String.raw`margin-top: 0px\0/IE8+9;` },
+  { file: 'designlab-main.css', kept: '\n  margin-top: 0px\\0/IE8+9;\n' },
+  { file: 'dijit.css', kept: 'behavior: expression( /* if the font-family = inherit' },
+  { file: 'reshaped-Text.module.css', kept: '.--color-$(color) {' },
 ])('keeps $kept in $file', async ({ file, kept }) => {
   const language = path.extname(file).slice(1);
   expect(await format(language, readOssFile(file))).toContain(kept);

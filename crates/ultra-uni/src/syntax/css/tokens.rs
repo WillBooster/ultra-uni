@@ -160,10 +160,8 @@ impl Parser<'_> {
                 self.leaf("url", start..end);
                 return Left::Group;
             }
-            // The arguments are JavaScript, which old versions of Internet Explorer ran.
-            if text.eq_ignore_ascii_case("expression") {
-                let close = self.scan.brackets_end(end).min(limit);
-                self.leaf("raw", start..close);
+            if let Some(close) = self.scan.expression_end(end) {
+                self.leaf("raw", start..close.min(limit));
                 return Left::Group;
             }
         }

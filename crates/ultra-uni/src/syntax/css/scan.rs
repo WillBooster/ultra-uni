@@ -27,6 +27,8 @@ pub struct Scanner<'s> {
     /// The start of an unquoted URL that nothing closes, and where the search for its end stopped.
     /// No URL between them is searched for its end, which would take quadratic time.
     unclosed_url: Cell<(usize, usize)>,
+    /// Where the first `expression()` starts that nothing closes. The same holds for later ones.
+    unclosed_script: Cell<usize>,
 }
 
 impl<'s> Scanner<'s> {
@@ -35,6 +37,7 @@ impl<'s> Scanner<'s> {
             source,
             dialect,
             unclosed_url: Cell::new((0, 0)),
+            unclosed_script: Cell::new(usize::MAX),
         }
     }
 
@@ -318,6 +321,10 @@ impl<'s> Scanner<'s> {
                         at = end;
                         continue;
                     }
+                    if let Some(end) = self.expression_end(at) {
+                        at = end;
+                        continue;
+                    }
                     open.push(b')');
                 }
                 b'[' => open.push(b']'),
@@ -366,6 +373,29 @@ impl<'s> Scanner<'s> {
     pub fn script_end(&self, at: usize) -> Option<usize> {
         let length = self.source[at + 1..].find('`')?;
         Some(at + length + 2)
+    }
+
+    /// The end of `expression()` whose parenthesis is at `open`. Its argument is JavaScript, which
+    /// old versions of Internet Explorer ran.
+    pub fn expression_end(&self, open: usize) -> Option<usize> {
+        if open >= self.unclosed_script.get() || !self.follows_name(open, "expression") {
+            return None;
+        }
+        let end = self.brackets_end(open);
+        if end == self.source.len() && !self.source.ends_with(')') {
+            self.unclosed_script.set(open);
+            return None;
+        }
+        Some(end)
+    }
+
+    /// The end of a variable of PostCSS inside a name, such as `$(color)`.
+    pub fn variable_end(&self, at: usize) -> Option<usize> {
+        if self.dialect != Dialect::Css || !self.starts_with(at, "$(") {
+            return None;
+        }
+        let end = self.name_end(at + 2);
+        (end > at + 2 && self.byte(end) == Some(b')')).then_some(end + 1)
     }
 
     /// The position after the bracket that closes the one at `open`, whatever they hold.

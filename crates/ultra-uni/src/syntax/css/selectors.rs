@@ -133,6 +133,7 @@ impl Parser<'_> {
         }
     }
 
+    // code-gauge-allow functionCognitiveComplexity -- one arm per kind of character
     // code-gauge-allow functionNcss -- one arm per kind of character
     /// Names, classes, and pseudo-classes without whitespace between them. Returns the name of a
     /// pseudo-class at the end.
@@ -148,6 +149,7 @@ impl Parser<'_> {
                     escape_end = self.scan.escape_end(at);
                     escape_end
                 }
+                b'$' if let Some(end) = self.scan.variable_end(at) => end,
                 b',' | b'(' | b')' | b'[' | b']' | b'{' | b'}' | b';' | b'"' | b'\'' | b'!'
                 | b'>' | b'+' | b'~' => break,
                 _ if is_space(byte) || self.scan.is_interpolation(at) => break,

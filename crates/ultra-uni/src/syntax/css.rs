@@ -223,6 +223,7 @@ impl<'s> Parser<'s> {
             at = match byte {
                 _ if self.scan.is_interpolation(at) => self.scan.nested_end(at).ok()?,
                 b'\\' => self.scan.escape_end(at),
+                b'$' if let Some(end) = self.scan.variable_end(at) => end,
                 _ if is_name(byte) || matches!(byte, b'$' | b'.' | b'+') => at + 1,
                 b'*' | b'!' | b'#' if at == start => at + 1,
                 // Tailwind resets a group of variables with `--color-*: initial`.
