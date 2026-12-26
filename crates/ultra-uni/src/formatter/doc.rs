@@ -11,6 +11,7 @@ use std::{
     ops::Range,
 };
 
+use super::printer::text_width;
 use crate::syntax::push;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -78,6 +79,8 @@ pub(super) enum Part<'a> {
     LineSuffixBoundary,
     /// The end of a comment that nothing can follow on its line.
     LineCommentEnd,
+    /// Undoes the line break right before it and puts this separator, or that of a flat line, there.
+    Rejoin(Option<&'static str>),
     BreakParent,
 }
 
@@ -145,6 +148,60 @@ impl<'a> Docs<'a> {
         self.breaks.borrow()[doc.0 as usize]
     }
 
+    /// Whether `doc` has no forced break and takes at most `width` columns on one line.
+    // code-gauge-allow functionNcss -- one loop over a stack with one arm per kind of part
+    pub fn is_within(&self, doc: Doc, width: usize) -> bool {
+        let (parts, lists) = (self.parts.borrow(), self.lists.borrow());
+        let mut left = width;
+        let mut stack = vec![doc];
+        while let Some(doc) = stack.pop() {
+            if self.forces_break(doc) {
+                return false;
+            }
+            let used = match &parts[doc.0 as usize] {
+                Part::Text(text) | Part::Literal(text) if text.contains('\n') => return false,
+                Part::Text(text) | Part::Literal(text) => text_width(text),
+                Part::Source(start, end) => (end - start) as usize,
+                Part::Line => 1,
+                &(Part::Concat(slice) | Part::Fill(slice)) => {
+                    // A part takes no width only if it is a mark, so this ends soon.
+                    let docs = &lists[slice.start as usize..slice.end as usize];
+                    stack.extend(docs.iter().rev());
+                    0
+                }
+                &Part::Conditional(slice) => {
+                    stack.push(lists[slice.start as usize]);
+                    0
+                }
+                &(Part::Group { content, .. }
+                | Part::Comment(_, content)
+                | Part::Indent(content)
+                | Part::Align(_, content)
+                | Part::AlignHere(content)
+                | Part::DedentToRoot(content)
+                | Part::Flat(content)
+                | Part::WrapIfFits { content, .. }
+                | Part::LineSuffix(content)
+                | Part::IndentIfBreak(_, content)
+                | Part::IfBreak { flat: content, .. }) => {
+                    stack.push(content);
+                    0
+                }
+                Part::SoftLine
+                | Part::HardLine
+                | Part::LineSuffixBoundary
+                | Part::BreakParent
+                | Part::LineCommentEnd
+                | Part::Rejoin(_) => 0,
+            };
+            let Some(rest) = left.checked_sub(used) else {
+                return false;
+            };
+            left = rest;
+        }
+        true
+    }
+
     pub fn empty(&self) -> Doc {
         EMPTY
     }
@@ -196,6 +253,11 @@ impl<'a> Docs<'a> {
         self.add(Part::LineCommentEnd, false)
     }
 
+    /// Keeps what follows on the line of what is before it, even if a line break is between them.
+    pub fn rejoin(&self, separator: Option<&'static str>) -> Doc {
+        self.add(Part::Rejoin(separator), false)
+    }
+
     pub fn space(&self) -> Doc {
         SPACE
     }
@@ -245,6 +307,11 @@ impl<'a> Docs<'a> {
         self.add_group(content, None, false)
     }
 
+    /// Prints on one line whether or not it fits, except for what a forced break in it breaks.
+    pub fn flat(&self, content: Doc) -> Doc {
+        self.add(Part::Flat(content), self.forces_break(content))
+    }
+
     pub fn broken_group(&self, content: Doc) -> Doc {
         self.add_group(content, None, true)
     }
@@ -291,11 +358,6 @@ impl<'a> Docs<'a> {
             otherwise,
         };
         self.add(part, self.forces_break(content))
-    }
-
-    /// Prints `content` without line breaks, except those that it forces.
-    pub fn flat(&self, content: Doc) -> Doc {
-        self.add(Part::Flat(content), self.forces_break(content))
     }
 
     pub fn indent(&self, content: Doc) -> Doc {

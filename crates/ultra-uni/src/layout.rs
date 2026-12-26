@@ -210,6 +210,20 @@ fn ts_target_lines(source: &str, directives: &[Range<usize>]) -> Vec<Range<usize
     lines
 }
 
+/// Whether a JavaScript comment is about the code on the next line only.
+pub(crate) fn is_about_next_line(comment: &str) -> bool {
+    let text = comment.trim_start_matches(|c| js_whitespace(c) || matches!(c, '/' | '*'));
+    ts_directive(comment)
+        || text.starts_with("eslint-disable-next-line")
+        || text.starts_with("oxlint-disable-next-line")
+}
+
+/// Whether a JavaScript comment is about the code on its own line only.
+pub(crate) fn is_about_same_line(comment: &str) -> bool {
+    let text = comment.trim_start_matches(|c| js_whitespace(c) || matches!(c, '/' | '*'));
+    text.starts_with("eslint-disable-line") || text.starts_with("oxlint-disable-line")
+}
+
 fn ts_directive(comment: &str) -> bool {
     let line = if let Some(text) = comment.strip_prefix("//") {
         text.strip_prefix('/').unwrap_or(text)

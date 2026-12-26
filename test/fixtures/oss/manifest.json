@@ -402,6 +402,36 @@
     "path": "levels/demo.json5"
   },
   {
+    "file": "tanstack-router-matches.test-d.tsx",
+    "repository": "https://github.com/TanStack/router",
+    "commit": "07a1652020ee22b7dafebaa847dae4cd8ad6ba62",
+    "path": "packages/vue-router/tests/Matches.test-d.tsx"
+  },
+  {
+    "file": "kysely-readonly.test-d.ts",
+    "repository": "https://github.com/kysely-org/kysely",
+    "commit": "ed80b2c83e179a1eed486a4a7483a5785eeff776",
+    "path": "test/typings/test-d/readonly.test-d.ts"
+  },
+  {
+    "file": "angular-components-dialog-harness.ts",
+    "repository": "https://github.com/angular/components",
+    "commit": "142972f355c7f68dbd6daacf1ab4e82ae87e7e1e",
+    "path": "src/material/dialog/testing/dialog-harness.ts"
+  },
+  {
+    "file": "gogs-Landing.tsx",
+    "repository": "https://github.com/gogs/gogs",
+    "commit": "43bf2190ee540967c0564fddfd9ae8168a37d0c1",
+    "path": "web/src/pages/Landing.tsx"
+  },
+  {
+    "file": "t3code-ProviderCommitBatch.ts",
+    "repository": "https://github.com/pingdotgg/t3code",
+    "commit": "2b9b62d88df82fa37d6ae8be304bdcf75e93aeba",
+    "path": "apps/server/src/orchestration-v2/ProviderCommitBatch.ts"
+  },
+  {
     "file": "opencode-region.tsx",
     "repository": "https://github.com/sst/opencode",
     "commit": "7b3d4ce3a7dbd2a6d3637722a0d5f22a7d086937",
@@ -588,15 +618,135 @@
     "path": "findoctor/src/main/resources/static/admin-doctor/css/style_reservation.css"
   },
   {
-    "file": "django-humanize.py",
-    "repository": "https://github.com/django/django",
-    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
-    "path": "django/contrib/humanize/templatetags/humanize.py"
+    "file": "blog-project-FutureSelfCard.tsx",
+    "repository": "https://github.com/lichenxigk2002/blog-project",
+    "commit": "4e2cdb223b9778aae8803c4972d84be20b3bc362",
+    "path": "blogFrontend/src/pages/main/About/components/FutureSelfCard/FutureSelfCard.tsx"
+  },
+  {
+    "file": "solidified-source-LanguageSwitcher.tsx",
+    "repository": "https://github.com/saiwal/Solidified-Source",
+    "commit": "89139083779985f75ecebf0c5662db12b7c7adc9",
+    "path": "src/shared/views/LanguageSwitcher.tsx"
+  },
+  {
+    "file": "eagle-markdown-App.tsx",
+    "repository": "https://github.com/power-eagle/eagle-markdown",
+    "commit": "5fa6d5338e3afe44fc63c05e338d80b6ef525d17",
+    "path": "src/App.tsx"
+  },
+  {
+    "file": "synerunify-CustomizedNumberInput.tsx",
+    "repository": "https://github.com/QiusHosens/synerunify",
+    "commit": "be47d555e92864c22c947dcced28fa4b5a2e63a1",
+    "path": "admin/src/components/CustomizedNumberInput.tsx"
+  },
+  {
+    "file": "ip-address-tracker-Header.tsx",
+    "repository": "https://github.com/yakin-ts/ip-address-tracker",
+    "commit": "cec4dc56ae53b1fa62df819fd79cdd39b5b5c794",
+    "path": "src/component/Header.tsx"
   },
   {
     "file": "prisma-enum-type.ts",
     "repository": "https://github.com/prisma/orm",
     "commit": "2708915d16ce977bc629ab6d2f923948c70c20dc",
     "path": "packages/2-sql-family/2-authoring/contract-ts/test/enum-type.member-defaults.test.ts"
+  },
+  {
+    "file": "chartjs-helpers.segment.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "75ccd56ecb4f19b4ae28acec85cab66aa189c4d5",
+    "path": "src/helpers/helpers.segment.ts"
+  },
+  {
+    "file": "chartjs-scale.time.js",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "75ccd56ecb4f19b4ae28acec85cab66aa189c4d5",
+    "path": "src/scales/scale.time.js"
+  },
+  {
+    "file": "ti-broish-me.controller.ts",
+    "repository": "https://github.com/ti-broish/api",
+    "commit": "5bc94331450d183a25b20778d76fab3c07175a34",
+    "path": "src/me/api/me.controller.ts"
+  },
+  {
+    "file": "django-humanize.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/contrib/humanize/templatetags/humanize.py"
+  },
+  {
+    "file": "calcom-renderEmail.ts",
+    "repository": "https://github.com/calcom/cal.com",
+    "commit": "f54cedca20f59de526c432f06d26e26ecd71b9ee",
+    "path": "packages/emails/src/renderEmail.ts"
+  },
+  {
+    "file": "base-ui-useSyncedValues.ts",
+    "repository": "https://github.com/mui/base-ui",
+    "commit": "d87f30d2905df5ee3902d326ea1aaa9167a27a1f",
+    "path": "packages/utils/src/store/useSyncedValues.ts"
+  },
+  {
+    "file": "scira-page.tsx",
+    "repository": "https://github.com/garylab/scira",
+    "commit": "053258db64d90085a2dde0af9e610d17b4a3575e",
+    "path": "app/page.tsx"
+  },
+  {
+    "file": "endofie-useWindowSize.js",
+    "repository": "https://github.com/jchiatt/endofie",
+    "commit": "70245232947a50418796df1df3f047250409d376",
+    "path": "src/hooks/useWindowSize.js"
+  },
+  {
+    "file": "bootstrap-strength.js",
+    "repository": "https://github.com/twbs/bootstrap",
+    "commit": "1ad03a13b2e7d34cee40289282ddbfe941108d06",
+    "path": "js/tests/unit/strength.spec.js"
+  },
+  {
+    "file": "leaflet-Path.js",
+    "repository": "https://github.com/Leaflet/Leaflet",
+    "commit": "462326d476a68b498a706c3567e362d3d96766d0",
+    "path": "src/layer/vector/Path.js"
+  },
+  {
+    "file": "excalidraw-TTDDialog-types.ts",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+    "path": "packages/excalidraw/components/TTDDialog/types.ts"
+  },
+  {
+    "file": "webpack-WebpackOptions.ts",
+    "repository": "https://github.com/webpack/webpack",
+    "commit": "de6b7842804e7cbf072776f98cdafb31fc4a376f",
+    "path": "declarations/WebpackOptions.ts"
+  },
+  {
+    "file": "undici-client-errors.js",
+    "repository": "https://github.com/nodejs/undici",
+    "commit": "1c13124331979e1f251e0cf05026863b556a8784",
+    "path": "test/node-test/client-errors.js"
+  },
+  {
+    "file": "chartjs-helpers.rtl.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "75ccd56ecb4f19b4ae28acec85cab66aa189c4d5",
+    "path": "src/helpers/helpers.rtl.ts"
+  },
+  {
+    "file": "visibilityjs-index.js",
+    "repository": "https://github.com/ai/visibilityjs",
+    "commit": "08a5afd3f50812bd5cc5eb9a20a2cb00753969b6",
+    "path": "index.js"
+  },
+  {
+    "file": "vue-core-resolveType.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "2f58b13776679d67f1de87f45e148d72ea73ef9e",
+    "path": "packages/compiler-sfc/src/script/resolveType.ts"
   }
 ]

@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- the printer and width measurement share the command stack and part types
 //! The printer that fits a document into the line width.
 
 use unicode_width::UnicodeWidthStr;
@@ -29,7 +30,8 @@ enum Item {
     /// The parts of a concatenation that remain.
     Rest(Slice),
     Fill(Slice),
-    Newline,
+    /// With what a flat line would have in its place.
+    Newline(&'static str),
 }
 
 #[derive(Clone, Copy)]
@@ -37,6 +39,13 @@ struct Command {
     indentation: Indentation,
     mode: Mode,
     item: Item,
+}
+
+struct LastBreak {
+    /// The length of the text before it.
+    position: usize,
+    column: usize,
+    flat: &'static str,
 }
 
 struct Printer<'d> {
@@ -55,6 +64,7 @@ struct Printer<'d> {
     commands: Vec<Command>,
     suffixes: Vec<Command>,
     line_comment_end: Option<usize>,
+    last_break: Option<LastBreak>,
     /// Whether a hard line in a flat group ended the line that the group was measured on.
     remeasures: bool,
     printed: Printed,
@@ -92,6 +102,7 @@ pub(super) fn print(
         }],
         suffixes: Vec::new(),
         line_comment_end: None,
+        last_break: None,
         remeasures: false,
         printed: Printed {
             text: String::with_capacity(source.len()),
@@ -123,7 +134,7 @@ impl Printer<'_> {
                     }));
                 }
                 Item::Fill(slice) => self.fill(command, slice),
-                Item::Newline => self.newline(command.indentation),
+                Item::Newline(flat) => self.newline(command.indentation, flat),
             }
         }
     }
@@ -140,7 +151,7 @@ impl Printer<'_> {
             Part::SoftLine => return self.line(command, ""),
             Part::HardLine => {
                 self.remeasures |= command.mode == Mode::Flat;
-                return self.break_line(command);
+                return self.break_line(command, " ");
             }
             &Part::Concat(slice) => {
                 return self.commands.push(Command {
@@ -176,11 +187,12 @@ impl Printer<'_> {
                 });
             }
             Part::LineSuffixBoundary if self.suffixes.is_empty() => return,
-            Part::LineSuffixBoundary => return self.break_line(command),
+            Part::LineSuffixBoundary => return self.break_line(command, " "),
             Part::BreakParent => return,
             Part::LineCommentEnd => {
                 return self.line_comment_end = Some(self.printed.text.len());
             }
+            &Part::Rejoin(separator) => return self.rejoin(separator),
             &Part::Group {
                 content,
                 id,
@@ -249,9 +261,9 @@ impl Printer<'_> {
         self.literal(&source[start..end]);
     }
 
-    fn line(&mut self, command: Command, flat: &str) {
+    fn line(&mut self, command: Command, flat: &'static str) {
         if command.mode == Mode::Break {
-            return self.break_line(command);
+            return self.break_line(command, flat);
         }
         self.printed.text.push_str(flat);
         self.column += flat.len();
@@ -261,14 +273,14 @@ impl Printer<'_> {
     fn end_line_comment(&mut self, indentation: Indentation) {
         let end = self.line_comment_end.take();
         if end.is_some_and(|end| !self.printed.text[end..].contains('\n')) {
-            self.newline(indentation);
+            self.newline(indentation, " ");
         }
     }
 
     /// Ends the line after the suffixes that wait for its end.
-    fn break_line(&mut self, command: Command) {
+    fn break_line(&mut self, command: Command, flat: &'static str) {
         self.commands.push(Command {
-            item: Item::Newline,
+            item: Item::Newline(flat),
             ..command
         });
         self.release_suffixes();
@@ -306,10 +318,42 @@ impl Printer<'_> {
         }
     }
 
-    fn newline(&mut self, indentation: Indentation) {
+    /// Undoes the last line break if only operators follow it. Any other text after it is what
+    /// starts the line, so no break is between that and what comes next.
+    fn rejoin(&mut self, separator: Option<&str>) {
+        let Some(last) = self.last_break.take() else {
+            return;
+        };
+        let text = &mut self.printed.text;
+        let (before, after) = text.split_at(last.position);
+        let after = after.trim_start();
+        let is_operator = |c: char| c.is_ascii_punctuation() && !"()[]{}<_$\"'`".contains(c);
+        let is_after_comment = before.ends_with("*/")
+            || self
+                .line_comment_end
+                .is_some_and(|end| end >= last.position);
+        if is_after_comment
+            || before.ends_with('\n')
+            || !after.chars().all(|c| c == ' ' || is_operator(c))
+        {
+            return;
+        }
+        let joined = format!("{}{after}", separator.unwrap_or(last.flat));
+        text.truncate(last.position);
+        text.push_str(&joined);
+        self.column = last.column + text_width(&joined);
+    }
+
+    fn newline(&mut self, indentation: Indentation, flat: &'static str) {
         let text = &mut self.printed.text;
         let kept = text[self.trim_limit..].trim_end_matches([' ', '\t']).len();
+        let trimmed = text.len() - self.trim_limit - kept;
         text.truncate(self.trim_limit + kept);
+        self.last_break = Some(LastBreak {
+            position: text.len(),
+            column: self.column.saturating_sub(trimmed),
+            flat,
+        });
         text.push('\n');
         let (unit, count) = match self.indent {
             Indent::Spaces(width) => (' ', indentation.levels * width),
@@ -463,7 +507,7 @@ impl Printer<'_> {
                     }
                     continue;
                 }
-                Item::Newline => return true,
+                Item::Newline(_) => return true,
             };
             if mode == Mode::Break
                 && let Part::WrapIfFits {
@@ -513,7 +557,8 @@ impl Printer<'_> {
             Part::SoftLine
             | Part::BreakParent
             | Part::LineSuffixBoundary
-            | Part::LineCommentEnd => Measured::Width(0),
+            | Part::LineCommentEnd
+            | Part::Rejoin(_) => Measured::Width(0),
             Part::LineSuffix(_) => Measured::Suffix,
             &Part::Concat(slice) | &Part::Fill(slice) => {
                 Measured::Contents(mode, Item::Rest(slice))
@@ -566,7 +611,7 @@ fn measure_literal(text: &str, must_be_flat: bool) -> Measured {
     }
 }
 
-fn text_width(text: &str) -> usize {
+pub(super) fn text_width(text: &str) -> usize {
     if text.is_ascii() {
         text.len()
     } else {

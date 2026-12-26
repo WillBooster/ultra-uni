@@ -4,6 +4,12 @@ pub fn normalize_quotes(literal: &str) -> String {
     let inner = &literal[1..literal.len() - 1];
     let count = |quote: char| inner.matches(quote).count();
     let quote = if count('"') > count('\'') { '\'' } else { '"' };
+    requote(literal, quote)
+}
+
+/// Puts a string literal in `quote`.
+pub fn requote(literal: &str, quote: char) -> String {
+    let inner = &literal[1..literal.len() - 1];
     let mut normalized = String::with_capacity(literal.len() + 2);
     normalized.push(quote);
     let mut chars = inner.chars();

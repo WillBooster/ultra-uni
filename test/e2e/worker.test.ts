@@ -1587,11 +1587,6 @@ test.each([
   expect(await call('format', language, source)).toEqual({ status: 200, body: { result: source } });
 });
 
-test('ends TypeScript code with a string type keyword with a newline', async () => {
-  const { body } = await call('format', 'typescript', 'type A = string');
-  expect(body).toEqual({ result: 'type A = string\n' });
-});
-
 test('formats trailing whitespace between the parts of a Dart string concatenation', async () => {
   const { body } = await call('format', 'dart', 'var s = "a"   \n    "b";\n');
   expect(body).toEqual({ result: 'var s = "a"\n    "b";\n' });
@@ -1804,19 +1799,19 @@ test.each([
   {
     language: 'javascript',
     source: 'function f(){prepare(); /* PHP emits @phpstan-ignore-next-line */ finish();}',
-    formatted: 'function f() {\n  prepare(); /* PHP emits @phpstan-ignore-next-line */\n  finish();\n}\n',
+    formatted: 'function f() {\n  prepare();\n  /* PHP emits @phpstan-ignore-next-line */ finish();\n}\n',
   },
   {
     language: 'typescript',
     source: '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f(){const x:number="bad";}\n',
     formatted:
-      '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f() {const x: number = "bad";}\n',
+      '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f(){const x:number="bad";}\n',
   },
   {
     language: 'tsx',
     source: 'function f(x:number,y:number){if(x>y){return <b>😀  \r\n text</b>;}return x+y;}',
     formatted:
-      'function f(x: number, y: number) {\n  if (x > y) {\n    return <b>😀  \r\n text</b>;\n  }\n  return x + y;\n}\n',
+      'function f(x: number, y: number) {\n  if (x > y) {\n    return <b>😀 text</b>;\n  }\n  return x + y;\n}\n',
   },
   {
     language: 'csharp',

@@ -43,6 +43,7 @@ struct Event<'t> {
 }
 
 /// Made one by one, because a list for each tree would take more memory than the trees.
+// code-gauge-allow functionNcss -- each normalization updates the same traversal stack
 fn events<'t>(
     language: &dyn LanguageFormatter,
     tree: &'t SyntaxTree<'t>,
@@ -83,13 +84,16 @@ fn events<'t>(
                         text,
                     });
                 }
-                Normalized::Keep => {
+                kept @ (Normalized::Keep | Normalized::KeepWith(_)) => {
                     open.push((end, depth + 1));
                     index = node.index() + 1;
                     return Some(Event {
                         depth,
                         kind: node.kind(),
-                        text: text_outside_children(node),
+                        text: match kept {
+                            Normalized::KeepWith(text) => text,
+                            _ => text_outside_children(node),
+                        },
                     });
                 }
             }
