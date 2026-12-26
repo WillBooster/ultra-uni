@@ -231,7 +231,7 @@ fn ts_target_lines(source: &str, directives: &[Range<usize>]) -> Vec<Range<usize
     lines
 }
 
-fn ts_directive(comment: &str) -> bool {
+pub(crate) fn ts_directive(comment: &str) -> bool {
     let line = if let Some(text) = comment.strip_prefix("//") {
         text.strip_prefix('/').unwrap_or(text)
     } else {

@@ -1,0 +1,285 @@
+//! Functions, methods, arrow functions, and their parameters.
+
+use super::{
+    Grouping, List, bare, child, expressions::is_multiline_template, has_comments, has_token,
+    is_field, join_pieces, optional, unparenthesized,
+};
+use crate::{
+    formatter::{Doc, Formatter},
+    syntax::Node,
+};
+
+/// Where an arrow function stands.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ArrowPlace {
+    Plain,
+    /// It starts on the line of the call that it is the last argument of, so its parameters must
+    /// not break.
+    LastArgument,
+}
+
+pub fn function<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    function_with(f, node, false)
+}
+
+pub fn function_with<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
+    let mut parts = Vec::new();
+    if has_token(node, "async") {
+        parts.push(f.text("async "));
+    }
+    parts.push(f.text("function"));
+    if has_token(node, "*") {
+        parts.push(f.text("*"));
+    }
+    parts.push(f.space());
+    parts.push(optional(f, child(node, "name")));
+    parts.push(signature(f, node, is_flat));
+    parts.push(match child(node, "body") {
+        Some(body) => f.concat([f.space(), f.node(body)]),
+        None => f.text(";"),
+    });
+    f.concat(parts)
+}
+
+pub fn method<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let before = node
+        .children()
+        .take_while(|child| !is_field(*child, "parameters") && !is_field(*child, "type_parameters"))
+        .filter(|child| !child.is_extra() && !is_field(*child, "decorator"));
+    let mut parts = vec![
+        super::classes::decorators(f, node),
+        join_pieces(f, before),
+        signature(f, node, false),
+    ];
+    if let Some(body) = child(node, "body") {
+        parts.extend([f.space(), f.node(body)]);
+    }
+    f.concat(parts)
+}
+
+/// Type parameters, parameters, and the return type. The parameters break first.
+pub fn signature<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
+    let parameters = child(node, "parameters").map_or(f.empty(), |parameters| {
+        if is_flat && !has_comments(f, parameters) {
+            flat_parameters(f, parameters)
+        } else {
+            f.node(parameters)
+        }
+    });
+    let result = optional(f, child(node, "return_type"));
+    f.concat([
+        optional(f, child(node, "type_parameters")),
+        before_result(f, parameters, f.empty(), result),
+    ])
+}
+
+/// `parameters`, `arrow`, and `result`, whose lines break only if those of the parameters do not
+/// suffice.
+pub fn before_result(f: &Formatter, parameters: Doc, arrow: Doc, result: Doc) -> Doc {
+    let parameters = if f.forces_break(result) {
+        f.group(parameters)
+    } else {
+        parameters
+    };
+    f.group(f.concat([parameters, arrow, result]))
+}
+
+// code-gauge-allow duplicateLines -- the fields of a `List`, whose values differ
+pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let parameters: Vec<Node> = node.code_children().collect();
+    if hugs_parameter(f, &parameters) {
+        return flat_parameters(f, node);
+    }
+    // Such parameters are fields of the class.
+    let declares_fields = parameters.len() > 1
+        && parameters.iter().any(|parameter| {
+            parameter
+                .code_children()
+                .any(|child| child.kind() == "accessibility_modifier")
+        });
+    super::list(
+        f,
+        &List {
+            node,
+            open: "(",
+            close: ")",
+            items: &parameters,
+            separator: ",",
+            edge: f.soft_line(),
+            trailing_separator: !parameters.last().is_some_and(|last| is_rest(*last)),
+            grouping: if declares_fields {
+                Grouping::Broken
+            } else {
+                Grouping::Outer
+            },
+        },
+    )
+}
+
+fn flat_parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let parameters: Vec<Node> = node.code_children().collect();
+    let separator = f.text(", ");
+    let printed = f.join(
+        separator,
+        parameters.iter().map(|parameter| f.node(*parameter)),
+    );
+    let printed = if hugs_parameter(f, &parameters) {
+        printed
+    } else {
+        f.flat(printed)
+    };
+    f.concat([f.text("("), printed, f.text(")")])
+}
+
+pub fn is_rest(parameter: Node) -> bool {
+    parameter.kind() == "rest_pattern"
+        || child(parameter, "pattern").is_some_and(|pattern| pattern.kind() == "rest_pattern")
+}
+
+/// Whether the only parameter is an object, whose braces can stay next to the parentheses.
+fn hugs_parameter<'a>(f: &Formatter<'a>, parameters: &[Node<'a>]) -> bool {
+    let [parameter] = parameters else {
+        return false;
+    };
+    if has_comments(f, *parameter) {
+        return false;
+    }
+    let pattern = child(*parameter, "pattern").unwrap_or(*parameter);
+    let annotation = child(*parameter, "type").and_then(|it| it.code_children().next());
+    let is_object_type = annotation.is_some_and(|it| it.kind() == "object_type");
+    match pattern.kind() {
+        "object_pattern" => child(*parameter, "value").is_none_or(is_empty_object),
+        "assignment_pattern" => {
+            child(pattern, "left").is_some_and(|left| left.kind() == "object_pattern")
+                && child(pattern, "right").is_some_and(is_empty_object)
+        }
+        _ => is_object_type && child(*parameter, "value").is_none(),
+    }
+}
+
+fn is_empty_object(node: Node) -> bool {
+    node.kind() == "object" && node.code_children().next().is_none()
+}
+
+pub fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let before = node
+        .children()
+        .take_while(|child| child.kind() != "=")
+        .filter(|child| !child.is_extra() && !is_field(*child, "decorator"));
+    let mut parts = Vec::new();
+    for decorator in node
+        .code_children()
+        .filter(|child| is_field(*child, "decorator"))
+    {
+        parts.extend([f.node(decorator), f.line()]);
+    }
+    parts.push(join_pieces(f, before));
+    if let Some(value) = child(node, "value") {
+        parts.extend([f.text(" = "), f.node(value)]);
+    }
+    f.group(f.concat(parts))
+}
+
+/// The name in a parameter list that only holds a name, which an arrow function can have without
+/// parentheses.
+pub fn bare_parameter(parameters: Node) -> Option<Node> {
+    if parameters
+        .parent()
+        .is_none_or(|parent| parent.kind() != "arrow_function")
+    {
+        return None;
+    }
+    let mut names = parameters.code_children();
+    let (first, None) = (names.next()?, names.next()) else {
+        return None;
+    };
+    let name = if first.kind() == "required_parameter" {
+        let mut parts = first.children().filter(|part| !part.is_extra());
+        let (part, None) = (parts.next()?, parts.next()) else {
+            return None;
+        };
+        part
+    } else {
+        first
+    };
+    (name.kind() == "identifier").then_some(name)
+}
+
+// code-gauge-allow functionNcss -- the parts of one layout
+pub fn arrow<'a>(f: &Formatter<'a>, node: Node<'a>, place: ArrowPlace) -> Doc {
+    let is_flat = place == ArrowPlace::LastArgument;
+    let mut heads = vec![arrow_head(f, node, is_flat)];
+    let mut last = node;
+    while let Some(body) = child(last, "body") {
+        let next = bare(f, body);
+        if next.kind() != "arrow_function" || has_comments(f, next) {
+            break;
+        }
+        heads.push(arrow_head(f, next, is_flat));
+        last = next;
+    }
+    let Some(body) = child(last, "body") else {
+        return super::pieces(f, node);
+    };
+    let separator = f.concat([f.text(" =>"), f.line()]);
+    let mut heads = heads.into_iter();
+    let first = heads.next().unwrap_or(f.empty());
+    let rest = heads.map(|head| f.concat([separator, head]));
+    let rest = f.concat(rest.collect::<Vec<_>>());
+    let head = f.group(f.concat([first, f.indent(rest), f.text(" =>")]));
+    let doc = f.node(body);
+    if super::starts_with_comment_line(f, body) {
+        let below = f.indent(f.concat([f.hard_line(), doc]));
+        return f.concat([head, below]);
+    }
+    if hugs_body(f, body) {
+        return f.group(f.concat([head, f.space(), doc]));
+    }
+    let doc = if bare(f, body).kind() == "ternary_expression" {
+        f.concat([
+            f.if_break(f.empty(), f.text("(")),
+            doc,
+            f.if_break(f.empty(), f.text(")")),
+        ])
+    } else {
+        doc
+    };
+    let below = f.indent(f.concat([f.line(), doc]));
+    let end = if is_flat {
+        f.concat([f.if_break(f.text(","), f.empty()), f.soft_line()])
+    } else {
+        f.empty()
+    };
+    let below = f.group(f.concat([below, end]));
+    f.group(f.concat([head, below]))
+}
+
+/// Whether the body starts on the line of the arrow even if it does not fit there.
+fn hugs_body<'a>(f: &Formatter<'a>, body: Node<'a>) -> bool {
+    let body = unparenthesized(f, body);
+    matches!(
+        body.kind(),
+        "statement_block"
+            | "object"
+            | "array"
+            | "jsx_element"
+            | "jsx_self_closing_element"
+            | "sequence_expression"
+    ) || body.kind() == "template_string" && is_multiline_template(body)
+        || body.kind() == "call_expression"
+            && child(body, "arguments")
+                .is_some_and(|arguments| arguments.kind() == "template_string")
+}
+
+fn arrow_head<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
+    let start = if has_token(node, "async") {
+        f.text("async ")
+    } else {
+        f.empty()
+    };
+    let signature = match child(node, "parameter") {
+        Some(parameter) => f.concat([f.text("("), f.node(parameter), f.text(")")]),
+        None => signature(f, node, is_flat),
+    };
+    f.concat([start, signature])
+}

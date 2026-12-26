@@ -207,6 +207,11 @@ impl<'t> Node<'t> {
         (self.data().subtree_end > self.index + 1).then(|| self.at(self.index + 1))
     }
 
+    /// The node before this one in preorder: the parent, or the end of the previous sibling.
+    pub fn previous(self) -> Option<Self> {
+        (self.index > 0).then(|| self.at(self.index - 1))
+    }
+
     pub fn next_sibling(self) -> Option<Self> {
         let next = self.data().subtree_end;
         ((next as usize) < self.tree.len() && self.at(next).parent_index() == self.parent_index())

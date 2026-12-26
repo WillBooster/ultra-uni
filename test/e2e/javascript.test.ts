@@ -1,0 +1,170 @@
+import { expect, test } from 'vitest';
+
+import { call, format } from '../helpers/worker';
+
+const script = `"use strict";
+var a = 1,
+  b = [1, 2];
+[a, b].forEach(function (x) {
+  if (x) return;
+  else log(x);
+});
+(function () {
+  for (var i = ("a" in b) ? 1 : 2; i; i--);
+})();
+const size =
+  a < 10 ? "small or at least not large"
+  : a < 100 ? "medium or at least not small"
+  : "large or at least not medium";
+const { rows, total } = await loadRows({ table: "users", limit: 100 });
+const names = rows
+  .filter((row) => row.isActive && row.name !== "")
+  .map((row) => \`\${row.name}: \${row.count + 1}\`)
+  .join("/");
+useEffect(() => {
+  setTitle((names && total > 0) || fallback);
+}, [names, total]);
+`;
+
+const typed = `import type { Row } from "./rows";
+
+type Kind =
+  | "an-alternative-that-is-long"
+  | "another-alternative-that-is-long"
+  | "a-third-alternative-that-is-long";
+
+export abstract class Table<T extends Row = Row> extends Base implements Iterable<T> {
+  @Input({ required: true })
+  rows!: readonly T[];
+
+  constructor(
+    private readonly kind: Kind,
+    protected size = 0,
+  ) {
+    super();
+  }
+
+  abstract find<K extends keyof T>(key: K, value: T[K]): T | undefined;
+}
+`;
+
+const element = `const page = (
+  <Layout title="Users" onClose={() => close()}>
+    {isReady ? (
+      <Table rows={rows} columns={columns} emptyText="There is nothing to show" onSelect={select} />
+    ) : (
+      <Spinner />
+    )}
+    Showing {rows.length} of <b>{total}</b> users, which is a text that is longer than one line of{" "}
+    <i>code</i>.
+  </Layout>
+);
+`;
+
+test.each([
+  { language: 'javascript', formatted: script },
+  { language: 'typescript', formatted: typed },
+  { language: 'tsx', formatted: element },
+])('formats $language the same however it was laid out', async ({ language, formatted }) => {
+  expect(await format(language, formatted)).toBe(formatted);
+  if (language !== 'tsx') {
+    const spread = formatted.replaceAll(/([,{]|=>) /g, '$1\n\t');
+    expect(await format(language, spread)).toBe(formatted);
+  }
+  const indented = formatted.replaceAll(/^ +/gm, '\t').replaceAll('\n', '\r\n');
+  expect(await format(language, indented)).toBe(formatted);
+});
+
+test('keeps the meaning of code without semicolons, of parentheses, and of directives', async () => {
+  const source = `'use strict'
+const a = b
+;[1].map(f)
+;(a = b, c)
+x = (a?.b).c + (-1) ** 2 + (function() {})()
+y = new (f())(), z = (a && b) || (c)
+w = /** @type {A} */ (v), ({ u } = t)
+for (const k of (p, q)) ;
+if ((m = n)) throw new E
+// @ts-expect-error
+call(wrong)
+`;
+  const formatted = `"use strict";
+const a = b;
+[1].map(f);
+a = b, c;
+x = (a?.b).c + (-1) ** 2 + (function () {})();
+y = new (f())(), z = (a && b) || c;
+w = /** @type {A} */ (v), { u } = t;
+for (const k of (p, q));
+if ((m = n)) throw new E();
+// @ts-expect-error
+call(wrong);
+`;
+  expect(await format('javascript', source)).toBe(formatted);
+});
+
+test('keeps every comment next to the code that it describes', async () => {
+  const source = `/** doc */ function f(/* a */ a, b /* b */) { // start
+  // only
+}
+const x = { // first
+  a: 1, // one
+
+  /* two */ b: 2
+  // last
+}, y = [ // empty
+]
+if (x) { g() } // yes
+// no
+else { h() }
+switch (x) {
+  // one
+  case 1:
+    g()
+    // falls through
+  default: // rest
+}
+return_(/* nothing */)
+`;
+  const formatted = `/** doc */ function f(/* a */ a, b /* b */) {
+  // start
+  // only
+}
+const x = {
+    // first
+    a: 1, // one
+
+    /* two */ b: 2,
+    // last
+  },
+  y = [
+    // empty
+  ];
+if (x) {
+  g();
+}
+// yes
+// no
+else {
+  h();
+}
+switch (x) {
+  // one
+  case 1:
+    g();
+    // falls through
+  default:
+    // rest
+}
+return_(/* nothing */);
+`;
+  expect(await format('javascript', source)).toBe(formatted);
+  expect(await format('javascript', formatted)).toBe(formatted);
+});
+
+test('formats long chains in time and code that is nested too deeply without failing', async () => {
+  const chain = `x = ${'a && b || '.repeat(20_000)}c;\n`;
+  expect(await format('javascript', chain)).toContain('(a && b) ||\n');
+  const nested = `x = ${'f(() => { '.repeat(2000)}${'})'.repeat(2000)};\n`;
+  expect(await call('format', 'javascript', nested)).toMatchObject({ status: 200 });
+});

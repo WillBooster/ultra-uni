@@ -74,13 +74,16 @@ fn events<'t>(
                         text,
                     });
                 }
-                Normalized::Keep => {
+                kept @ (Normalized::Keep | Normalized::KeepWith(_)) => {
                     open.push((end, depth + 1));
                     index = node.index() + 1;
                     return Some(Event {
                         depth,
                         kind: node.kind(),
-                        text: text_outside_children(node),
+                        text: match kept {
+                            Normalized::KeepWith(text) => text,
+                            _ => text_outside_children(node),
+                        },
                     });
                 }
             }

@@ -59,14 +59,20 @@ struct Printer<'d> {
     printed: Printed,
 }
 
+pub(super) struct Page {
+    pub width: usize,
+    pub indent: Indent,
+    /// The columns before the first line, which later lines start with.
+    pub indentation: usize,
+}
+
 /// Prints `root` without recursion, so its depth is not limited.
 pub(super) fn print(
     docs: &Docs,
     root: Doc,
     source: &str,
     comment_starts: &[usize],
-    width: usize,
-    indent: Indent,
+    page: &Page,
 ) -> Printed {
     let (parts, lists, breaks) = (
         docs.parts.borrow(),
@@ -79,13 +85,16 @@ pub(super) fn print(
         parts: &parts,
         breaks: &breaks,
         lists: &lists,
-        width,
-        indent,
+        width: page.width,
+        indent: page.indent,
         group_modes: vec![Mode::Flat; docs.groups.get() as usize],
-        column: 0,
+        column: page.indentation,
         trim_limit: 0,
         commands: vec![Command {
-            indentation: Indentation::default(),
+            indentation: Indentation {
+                levels: 0,
+                align: page.indentation,
+            },
             mode: Mode::Break,
             item: Item::Doc(root),
         }],
@@ -175,6 +184,10 @@ impl Printer<'_> {
             }
             &Part::Indent(content) => {
                 inner.indentation.levels += 1;
+                content
+            }
+            &Part::Flat(content) => {
+                inner.mode = Mode::Flat;
                 content
             }
             &Part::IndentIfBreak(id, content) => {
@@ -448,6 +461,7 @@ impl Printer<'_> {
                 Mode::Flat => self.lists[slice.start as usize],
                 Mode::Break => self.lists[slice.end as usize - 1],
             }),
+            &Part::Flat(content) => Measured::Contents(Mode::Flat, Item::Doc(content)),
             &Part::IfBreak {
                 group,
                 broken,
@@ -484,7 +498,7 @@ fn measure_literal(text: &str, must_be_flat: bool) -> Measured {
     }
 }
 
-fn text_width(text: &str) -> usize {
+pub(super) fn text_width(text: &str) -> usize {
     if text.is_ascii() {
         text.len()
     } else {
@@ -500,7 +514,12 @@ mod tests {
     fn printed(indent: Indent, build: impl FnOnce(&Docs<'static>) -> Doc) -> String {
         let docs = Docs::new();
         let root = build(&docs);
-        print(&docs, root, "", &[], 10, indent).text
+        let page = Page {
+            width: 10,
+            indent,
+            indentation: 0,
+        };
+        print(&docs, root, "", &[], &page).text
     }
 
     #[test]

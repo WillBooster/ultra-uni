@@ -3,12 +3,7 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { call } from '../helpers/worker';
-
-async function format(language: string, source: string): Promise<unknown> {
-  const { body } = await call('format', language, source);
-  return (body as { result?: string }).result ?? body;
-}
+import { call, format } from '../helpers/worker';
 
 function readOssFixture(file: string): string {
   return readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8');

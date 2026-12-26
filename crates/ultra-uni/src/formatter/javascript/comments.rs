@@ -1,0 +1,209 @@
+//! Where comments go.
+
+use super::{child, is_field, is_removable, parentheses};
+use crate::{
+    formatter::{CommentContext, Placement, default_placement},
+    syntax::Node,
+};
+
+/// The place of a comment that the default placement would put badly. Comments on parentheses that
+/// are not printed go to what is in them.
+pub fn place<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
+    let context = CommentContext {
+        preceding: context.preceding.map(parentheses::without_dropped),
+        following: context.following.map(parentheses::without_dropped),
+        ..*context
+    };
+    Some(place_specially(&context).unwrap_or_else(|| default_placement(&context)))
+}
+
+// code-gauge-allow functionNcss -- one arm per kind of parent
+// code-gauge-allow functionCognitiveComplexity -- one arm per kind of parent
+fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
+    let kind = context.enclosing.kind();
+    if let (Some(preceding), Some(following)) = (context.preceding, context.following) {
+        if !context.starts_line
+            && !is_line_comment(context.comment)
+            && matches!(following.kind(), "class_body" | "interface_body")
+        {
+            return Some(Placement::Trailing(preceding));
+        }
+        // `classes::class` prints the comments of the name before `export`.
+        if preceding.kind() == "decorator"
+            && is_field(following, "name")
+            && !context.ends_line
+            && follows_token(context)
+        {
+            return Some(Placement::Leading(following));
+        }
+    }
+    if let Some(following) = context.following
+        && is_controlled_body(context.enclosing, following)
+        && (context.ends_line || context.starts_line || is_line_comment(context.comment))
+    {
+        return Some(at_start_of(following));
+    }
+    if context.ends_line
+        && !context.starts_line
+        && context.following.is_none()
+        && let Some(statement) = unterminated_statement(context.comment)
+    {
+        let alternative = statement
+            .parent()
+            .filter(|_| is_field(statement, "consequence"))
+            .and_then(|parent| child(parent, "alternative"));
+        return Some(match alternative {
+            Some(alternative) => Placement::Leading(alternative),
+            None => Placement::Trailing(statement),
+        });
+    }
+    match kind {
+        // The operator stays on the line of the name, so the comment describes the value.
+        "variable_declarator"
+        | "assignment_expression"
+        | "augmented_assignment_expression"
+        | "pair"
+        | "pair_pattern"
+        | "field_definition"
+        | "type_alias_declaration"
+        | "enum_assignment"
+        | "assignment_pattern"
+        | "object_assignment_pattern"
+            if !context.precedes_token =>
+        {
+            context.following.map(Placement::Leading)
+        }
+        "ternary_expression" | "conditional_type" | "arrow_function" if !context.precedes_token => {
+            context.following.map(Placement::Leading)
+        }
+        // The last operand before the operator has the comment.
+        "binary_expression" => {
+            let mut operand = context.preceding.filter(|_| context.precedes_token)?;
+            let operator = parentheses::operator(context.enclosing);
+            while operand.kind() == "binary_expression"
+                && parentheses::is_flat_pair(operator, parentheses::operator(operand))
+                && let Some(right) = child(operand, "right")
+            {
+                operand = right;
+            }
+            Some(Placement::Trailing(operand))
+        }
+        "union_type" | "intersection_type" => match context.following {
+            Some(following) if context.starts_line => Some(Placement::Leading(following)),
+            _ => None,
+        },
+        // `else`, `catch`, and `finally` take the comments before them.
+        "if_statement" | "try_statement" => match context.following {
+            Some(following) if following.kind().ends_with("_clause") => {
+                Some(Placement::Leading(following))
+            }
+            _ => None,
+        },
+        "meta_property" => Some(Placement::Trailing(context.enclosing)),
+        "switch_body" | "switch_case" | "switch_default" => place_in_switch(context),
+        _ => None,
+    }
+}
+
+/// The outermost statement that ends with `comment`. Without a semicolon, a comment after a
+/// statement is in it.
+fn unterminated_statement(comment: Node) -> Option<Node> {
+    let mut statement = None;
+    let mut current = comment;
+    while let Some(parent) = current.parent() {
+        let is_list = matches!(
+            parent.kind(),
+            "program" | "statement_block" | "switch_case" | "switch_default"
+        );
+        if parent.end() != comment.end() || is_list {
+            break;
+        }
+        if parent.kind().ends_with("_statement") || parent.kind().ends_with("_declaration") {
+            statement = Some(parent);
+        }
+        current = parent;
+    }
+    statement
+}
+
+fn is_line_comment(comment: Node) -> bool {
+    !comment.text().starts_with("/*")
+}
+
+/// Whether a token, such as `export`, is right before the comments that `context` is one of.
+fn follows_token(context: &CommentContext) -> bool {
+    context
+        .enclosing
+        .children()
+        .take_while(|child| child.start() < context.comment.start())
+        .filter(|child| !child.is_extra())
+        .last()
+        .is_some_and(|child| !child.is_named())
+}
+
+/// Whether `body` is a block that `owner` runs, such as the body of a function or a loop.
+fn is_controlled_body(owner: Node, body: Node) -> bool {
+    match body.kind() {
+        "statement_block" => {
+            is_field(body, "body") && !owner.kind().starts_with("switch_")
+                || is_field(body, "consequence")
+                || owner.kind() == "else_clause"
+        }
+        "class_body" | "interface_body" | "enum_body" | "switch_body" => true,
+        "if_statement" => {
+            owner.kind() == "else_clause"
+                && child(body, "consequence")
+                    .is_some_and(|consequence| consequence.kind() == "statement_block")
+        }
+        _ => false,
+    }
+}
+
+fn at_start_of<'a>(body: Node<'a>) -> Placement<'a> {
+    let body = if body.kind() == "if_statement" {
+        child(body, "consequence").unwrap_or(body)
+    } else {
+        body
+    };
+    match body.code_children().find(|child| !is_removable(*child)) {
+        Some(first) => Placement::Leading(first),
+        None => Placement::Dangling(body),
+    }
+}
+
+/// A comment between two cases describes the case below it, unless it is indented like the
+/// statements above it, as `// falls through` is.
+fn place_in_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
+    let is_case = |node: &Node| matches!(node.kind(), "switch_case" | "switch_default");
+    let previous = if context.enclosing.kind() == "switch_body" {
+        context.preceding.filter(is_case)?
+    } else if context.following.is_none() {
+        context.enclosing
+    } else {
+        return None;
+    };
+    if context.starts_line
+        && let Some(next) = context.following
+        && column(context.enclosing, context.comment) <= column(context.enclosing, next)
+    {
+        return Some(Placement::Leading(next));
+    }
+    let last = previous
+        .code_children()
+        .filter(|child| is_field(*child, "body") && !is_removable(*child))
+        .last();
+    Some(match last {
+        Some(last) => Placement::Trailing(last),
+        None if context.starts_line => Placement::Dangling(previous),
+        None => match child(previous, "value") {
+            Some(value) => Placement::Trailing(value),
+            None => Placement::Dangling(previous),
+        },
+    })
+}
+
+/// The distance of `node` from the start of its line, or from the start of `owner`.
+fn column(owner: Node, node: Node) -> usize {
+    let before = &owner.text()[..node.start() - owner.start()];
+    before.len() - before.rfind('\n').map_or(0, |at| at + 1)
+}

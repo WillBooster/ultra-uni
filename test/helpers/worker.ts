@@ -30,6 +30,12 @@ export async function call(
   return { status: response.status, body: await response.json() };
 }
 
+/** The formatted code, or the whole response if there is none. */
+export async function format(language: string, source: string): Promise<unknown> {
+  const { body } = await call('format', language, source);
+  return (body as { result?: string }).result ?? body;
+}
+
 export async function supportedLanguages(): Promise<unknown> {
   const response = await miniflare.dispatchFetch('http://localhost');
   return response.json();

@@ -211,7 +211,7 @@ fn neighbors<'t>(
 
 /// A comment on its own line describes the code below it, and one at the end of a line the code
 /// before it. One in the middle of a line belongs to the code that it touches.
-fn default_placement<'t>(context: &CommentContext<'t>) -> Placement<'t> {
+pub fn default_placement<'t>(context: &CommentContext<'t>) -> Placement<'t> {
     let leading = context.following.map(Placement::Leading);
     let trailing = context.preceding.map(Placement::Trailing);
     let preferred = if !context.starts_line && (context.ends_line || context.precedes_token) {

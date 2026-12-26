@@ -1,0 +1,98 @@
+//! Strings, numbers, and property names.
+
+use std::borrow::Cow;
+
+use super::{is_field, is_string_statement};
+use crate::{formatter::normalize_quotes, syntax::Node};
+
+/// A string in double quotes, or in the quotes that need fewer escapes.
+pub fn canonical_string(node: Node<'_>) -> Cow<'_, str> {
+    let text = node.text();
+    if text.len() < 2 {
+        return Cow::Borrowed(text);
+    }
+    let inner = &text[1..text.len() - 1];
+    // Neither an attribute nor a directive has escapes for quotes.
+    let has_no_escapes = node
+        .parent()
+        .is_some_and(|parent| parent.kind() == "jsx_attribute" || is_string_statement(parent));
+    if !has_no_escapes {
+        return Cow::Owned(normalize_quotes(text));
+    }
+    if inner.contains(['"', '\'']) && !(is_attribute(node) && !inner.contains('"')) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(format!("\"{inner}\""))
+}
+
+fn is_attribute(node: Node) -> bool {
+    node.parent()
+        .is_some_and(|parent| parent.kind() == "jsx_attribute")
+}
+
+/// Whether `node` is a property name whose quotes have no meaning.
+pub fn is_key(node: Node) -> bool {
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    match parent.kind() {
+        "pair" | "pair_pattern" => is_field(node, "key"),
+        "property_signature" | "enum_assignment" | "enum_body" => is_field(node, "name"),
+        // In a class, a quoted name can be an ordinary method called "constructor", and TypeScript
+        // does not check that quoted fields are initialized.
+        "method_definition" | "method_signature" => {
+            is_field(node, "name")
+                && parent
+                    .parent()
+                    .is_some_and(|owner| owner.kind() != "class_body")
+        }
+        _ => false,
+    }
+}
+
+/// A property name without the quotes that it does not need.
+pub fn canonical_key(node: Node<'_>) -> Cow<'_, str> {
+    let text = node.text();
+    if node.kind() != "string" || text.len() < 2 {
+        return Cow::Borrowed(text);
+    }
+    let name = &text[1..text.len() - 1];
+    let is_part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$');
+    // `new()` in a type is a constructor.
+    if name.starts_with(|c: char| is_part(c) && !c.is_ascii_digit())
+        && name.chars().all(is_part)
+        && name != "new"
+    {
+        return Cow::Borrowed(name);
+    }
+    Cow::Owned(normalize_quotes(text))
+}
+
+/// A number in lower case with a digit on each side of its point, or without the point.
+pub fn canonical_number(text: &str) -> Cow<'_, str> {
+    let lower = text.to_ascii_lowercase();
+    let formatted = if lower.starts_with("0x") || lower.starts_with("0b") || lower.starts_with("0o")
+    {
+        lower
+    } else {
+        let (digits, exponent) = match lower.split_once('e') {
+            Some((digits, exponent)) => (digits, Some(exponent)),
+            None => (lower.as_str(), None),
+        };
+        let mut formatted = String::with_capacity(lower.len() + 1);
+        if digits.starts_with('.') {
+            formatted.push('0');
+        }
+        formatted.push_str(digits.strip_suffix('.').unwrap_or(digits));
+        if let Some(exponent) = exponent {
+            formatted.push('e');
+            formatted.push_str(exponent.strip_prefix('+').unwrap_or(exponent));
+        }
+        formatted
+    };
+    if formatted == text {
+        Cow::Borrowed(text)
+    } else {
+        Cow::Owned(formatted)
+    }
+}

@@ -94,15 +94,13 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 
 For JavaScript object properties and methods, `duplicate-key` compares unescaped identifiers, unescaped quoted names, and plain decimal integers from 0 through `Number.MAX_SAFE_INTEGER`. A getter and setter may share a name.
 
-`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
+`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
 
-| Language                               | Additional formatting                                                                                               |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| CSS, Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| C#, Java, PHP, Rust, Zig               | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin, Python                         | Inline spacing for operators, parameters, and argument lists                                                        |
-
-JavaScript, TypeScript, and TSX also format named imports and exports, object destructuring, and ternary expressions.
+| Language                 | Additional formatting                                                                                               |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| CSS, Dart                | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
+| C#, Java, PHP, Rust, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Kotlin, Python           | Inline spacing for operators, parameters, and argument lists                                                        |
 
 For example, `format('javascript', 'function add(a,b){return a+b;}')` returns:
 
@@ -111,6 +109,24 @@ function add(a, b) {
   return a + b;
 }
 ```
+
+#### JavaScript, JSX, TypeScript, and TSX
+
+The layout aims for lines of at most 100 columns with two-space indentation. The result does not depend on the layout of the input, except for blank lines, of which one stays between statements, members, and entries, the lines that comments are on, and code after `@ts-ignore` or `@ts-expect-error`. The output is parsed again. If it is not the same program with the same comments, the file only gets the whitespace cleanup above.
+
+- An object stays on one line if it takes at most 50 columns. Longer ones have one member per line, because their structure is hard to see. An object in an array stays on one line if it fits, like a row of a table.
+- A chain of ternaries, or of conditional types, has one line per case, like a table: `n < 10 ? "small"`, then `: n < 100 ? "medium"`, then `: "large"`.
+- Statements end with semicolons, and lists on several lines end with a comma, so that adding a line does not change the one before it.
+- Parentheses show the order of operators that are often confused, such as `(a && b) || c`, `(a + b) % c`, and `(a = b)` as a value. Other redundant ones are removed. Those of JSDoc casts stay.
+- Strings have double quotes unless single quotes take fewer escapes, and property names have quotes only where they need them. Each name is decided by itself, so that adding one does not change the others.
+- Parameters of arrow functions always have parentheses, so that adding a type or a second parameter does not add them.
+- A decorator is above what it decorates, except in a parameter list, so that members start in the same column.
+- A chain of calls has one call per line if it does not fit on one line, or if it has more than two calls and one of them takes a function.
+- A template keeps its text. An expression in it stays on one line unless it is longer than a line. Code of other languages in templates stays as written.
+- JSX text fills the lines. Spaces that count in the output are kept, and ones that would be at the end of a line are written as `{" "}`.
+- Imports, members, and class names keep their order, and bodies without braces stay without them, because these are not matters of layout.
+- A one-line statement after `@ts-ignore` or `@ts-expect-error`, which cover one line, stays on one line.
+- A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the code after it as written.
 
 #### JSON, JSON with comments, and JSON5
 

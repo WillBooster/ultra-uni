@@ -61,6 +61,12 @@
 //! running `examples/format_directory.rs` on real files. It also formats each result a second time,
 //! and its output directory can be compared with what the yardstick makes of the same files.
 //!
+//! ## Code inside files of other languages
+//!
+//! [`format_fragment`] formats JavaScript or TypeScript, such as that of a `<script>` element or an
+//! attribute, at an indentation. Statements are printed without a line break at the end, and an
+//! expression without the parentheses that it could need as a statement.
+//!
 //! ## Languages with a preprocessor (C, C++, C#)
 //!
 //! `format` in `lib.rs` uses a registered formatter for a file without conditional directives.
@@ -83,6 +89,7 @@
 
 mod comments;
 mod doc;
+mod javascript;
 mod json;
 mod printer;
 mod quotes;
@@ -97,10 +104,10 @@ use std::{
 use tree_sitter::Tree;
 
 use self::comments::{Attached, Comments};
-pub use self::comments::{CommentContext, Placement};
+pub use self::comments::{CommentContext, Placement, default_placement};
 pub use self::doc::{Doc, Docs, GroupId, Indent};
 use self::printer::Printed;
-pub use self::quotes::normalize_quotes;
+pub use self::quotes::{normalize_quotes, requote};
 use crate::{
     parse,
     syntax::{Node, SyntaxTree},
@@ -113,6 +120,14 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         // accept only comments.
         "json" | "jsonc" => &json::Json { json5: false },
         "json5" => &json::Json { json5: true },
+        "javascript" | "typescript" => &javascript::JavaScript {
+            tsx: false,
+            in_attribute: false,
+        },
+        "tsx" => &javascript::JavaScript {
+            tsx: true,
+            in_attribute: false,
+        },
         _ => return None,
     })
 }
@@ -184,6 +199,8 @@ pub trait LanguageFormatter: Sync {
 pub enum Normalized<'a> {
     /// Compare its kind, its text, and its children.
     Keep,
+    /// Compare its kind, this text instead of its own, and its children.
+    KeepWith(Cow<'a, str>),
     /// Ignore it and its children, as for an optional comma.
     Skip,
     /// Compare only its children, as for redundant parentheses.
@@ -242,6 +259,56 @@ pub fn format(
     }))
 }
 
+/// JavaScript or TypeScript inside a file of another language.
+#[derive(Clone, Copy)]
+pub struct Fragment {
+    pub kind: FragmentKind,
+    /// The columns that every line starts with. The caller prints those of the first line.
+    pub indentation: usize,
+    /// Whether it is between double quotes, so its strings have single quotes.
+    pub in_attribute: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FragmentKind {
+    /// A program or a list of statements.
+    Statements,
+    Expression,
+}
+
+/// Formats a part of a file of another language, without a line break at the end.
+pub fn format_fragment(
+    language: &str,
+    source: &str,
+    fragment: Fragment,
+) -> Result<String, Rejection> {
+    let rules = javascript::JavaScript {
+        tsx: language == "tsx",
+        in_attribute: fragment.in_attribute,
+    };
+    // The line break ends a comment at the end.
+    let wrap = |source: &str| match fragment.kind {
+        FragmentKind::Statements => source.to_owned(),
+        FragmentKind::Expression => format!("_ = ({source}\n)"),
+    };
+    let source = wrap(&source.replace("\r\n", "\n"));
+    with_syntax(language, &source, |tree| {
+        if !tree.is_formattable() {
+            return Err(Rejection::SyntaxError);
+        }
+        let root = match fragment.kind {
+            FragmentKind::Statements => tree.root(),
+            FragmentKind::Expression => {
+                javascript::wrapped_expression(tree.root()).ok_or(Rejection::SyntaxError)?
+            }
+        };
+        let mut printed = print_node(&rules, tree, root, fragment.indentation)?.text;
+        printed.truncate(printed.trim_end_matches('\n').len());
+        check(&rules, language, tree, &wrap(&printed))?;
+        Ok(printed)
+    })
+}
+
 fn with_syntax<R>(
     language: &str,
     source: &str,
@@ -264,8 +331,22 @@ fn format_tree(
         return Err(Rejection::SyntaxError);
     }
     // The document is gone before the output is parsed, because large files take much memory.
-    let printed = print_tree(rules, tree)?;
-    with_syntax(language, &printed.text, |after| {
+    let mut printed = print_node(rules, tree, tree.root(), 0)?;
+    if !printed.text.is_empty() && !printed.text.ends_with('\n') {
+        printed.text.push('\n');
+    }
+    check(rules, language, tree, &printed.text)?;
+    Ok((printed.text, printed.has_multiline_literal))
+}
+
+/// Rejects `printed` unless it is the same code with the same comments as `tree`.
+fn check(
+    rules: &dyn LanguageFormatter,
+    language: &str,
+    tree: &SyntaxTree,
+    printed: &str,
+) -> Result<(), Rejection> {
+    with_syntax(language, printed, |after| {
         if !verify::same_code(rules, tree, after) {
             return Err(Rejection::CodeChanged);
         }
@@ -273,11 +354,16 @@ fn format_tree(
             return Err(Rejection::CommentsChanged);
         }
         Ok(())
-    })?;
-    Ok((printed.text, printed.has_multiline_literal))
+    })
 }
 
-fn print_tree(rules: &dyn LanguageFormatter, tree: &SyntaxTree) -> Result<Printed, Rejection> {
+/// Prints `node`, which has all comments of `tree` in it, from the column `indentation` on.
+fn print_node<'t>(
+    rules: &dyn LanguageFormatter,
+    tree: &'t SyntaxTree<'t>,
+    node: Node<'t>,
+    indentation: usize,
+) -> Result<Printed, Rejection> {
     let formatter = Formatter {
         docs: Docs::new(),
         comments: Comments::new(rules, tree),
@@ -287,24 +373,24 @@ fn print_tree(rules: &dyn LanguageFormatter, tree: &SyntaxTree) -> Result<Printe
         too_deep: Cell::new(false),
         printed: RefCell::new(vec![UNPRINTED; tree.len()]),
     };
-    let root = formatter.node(tree.root());
+    let root = formatter.node(node);
     if formatter.too_deep.get() {
         return Err(Rejection::TooDeep);
     }
     let comments = &formatter.comments;
-    let mut printed = printer::print(
+    let printed = printer::print(
         &formatter.docs,
         root,
         tree.source,
         &comments.starts,
-        rules.line_width(),
-        rules.indent(),
+        &printer::Page {
+            width: rules.line_width(),
+            indent: rules.indent(),
+            indentation,
+        },
     );
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
         return Err(Rejection::CommentsChanged);
-    }
-    if !printed.text.is_empty() && !printed.text.ends_with('\n') {
-        printed.text.push('\n');
     }
     Ok(printed)
 }
@@ -388,8 +474,25 @@ impl<'a> Formatter<'a> {
             })
     }
 
+    pub fn leading_comment_texts(&self, node: Node<'a>) -> impl Iterator<Item = &'a str> {
+        self.attached(node, |attached| &attached.leading)
+            .iter()
+            .map(|&index| self.comments.nodes[index].text())
+    }
+
     pub fn has_leading_comments(&self, node: Node<'a>) -> bool {
         !self.attached(node, |attached| &attached.leading).is_empty()
+    }
+
+    pub fn has_trailing_comments(&self, node: Node<'a>) -> bool {
+        !self
+            .attached(node, |attached| &attached.trailing)
+            .is_empty()
+    }
+
+    /// The trailing comments of `node`, for callers that print the parts of `node` themselves.
+    pub fn trailing_comments_of(&self, node: Node<'a>) -> Doc {
+        self.trailing_comments(self.attached(node, |attached| &attached.trailing))
     }
 
     /// Whether the leading comments of `node` put it on a line of its own.
@@ -493,8 +596,14 @@ impl<'a> Formatter<'a> {
                 _ => self.concat([self.hard_line(), self.hard_line()]),
             };
             let separated = self.concat([separator, self.comment(index)]);
+            // A block comment right after the code can have code after it, whether or not the source
+            // has it on the same line. One after a comma has to wait for the comma.
+            let can_continue = self.rules.is_block_comment(text)
+                && !self.tree.source[..comment.start()]
+                    .trim_end()
+                    .ends_with(',');
             let ends_line = breaks > 0
-                || self.comments.lines[index].only_comments_follow
+                || self.comments.lines[index].only_comments_follow && !can_continue
                 || text.contains('\n');
             line_ended = !self.rules.is_block_comment(text);
             if ends_line {
@@ -626,5 +735,28 @@ mod tests {
             format_arrays(&drops_elements, "[1, 2]\n"),
             Err(Rejection::CodeChanged)
         );
+    }
+
+    #[test]
+    fn formats_fragments_at_an_indentation() {
+        let format = |kind, in_attribute, source: &str| {
+            let fragment = Fragment {
+                kind,
+                indentation: 8,
+                in_attribute,
+            };
+            format_fragment("javascript", source, fragment)
+        };
+        assert_eq!(
+            format(FragmentKind::Statements, false, "if(a){b(`\n`)}\n\nc()").as_deref(),
+            Ok("if (a) {\n          b(`\n`);\n        }\n\n        c();")
+        );
+        let expression = |source: &str| format(FragmentKind::Expression, true, source);
+        assert_eq!(
+            expression("{a:'b',\"c-d\":(e)} // f").as_deref(),
+            Ok("{ a: 'b', 'c-d': e } // f")
+        );
+        assert_eq!(expression("a), (b"), Err(Rejection::SyntaxError));
+        assert_eq!(expression("a; b"), Err(Rejection::SyntaxError));
     }
 }
