@@ -682,5 +682,11 @@
     "repository": "https://github.com/texel/hypospray",
     "commit": "a76966233192483db15bb6ed75d7f2e3f7570fa8",
     "path": "packages/core/src/tokens.ts"
+  },
+  {
+    "file": "semantic-components-combobox-base.ts",
+    "repository": "https://github.com/gridatek/semantic-components",
+    "commit": "60e02b63c02f8df7eb3a7be42f654e5aa5499378",
+    "path": "packages/ui/src/lib/components/combobox/combobox-base.ts"
   }
 ]

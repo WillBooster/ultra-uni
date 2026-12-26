@@ -261,7 +261,9 @@ fn has_template_bindings(ast: &Ast, body: Id) -> bool {
             {
                 match ast.property_name(name).unwrap_or_else(|| ast.text(name)) {
                     "Component" => true,
-                    "Directive" => has_host_metadata(ast, call),
+                    "Directive" => {
+                        ast.kind(class) == K::AbstractClassDecl || has_host_metadata(ast, call)
+                    }
                     _ => false,
                 }
             } else {
