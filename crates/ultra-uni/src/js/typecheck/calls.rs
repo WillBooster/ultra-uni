@@ -29,7 +29,7 @@ impl<'a> Project<'a> {
     }
 
     fn function_result(&self, site: Site, function: Site) -> Type<'a> {
-        let function = self.select_signature(site, function).0;
+        let function = self.resolved_signature(site, function);
         let returns = self.returns(function);
         returns.substitute(|key| self.type_argument(function, site, key))
     }
@@ -62,11 +62,7 @@ impl<'a> Project<'a> {
             let Some(site) = call else {
                 return first;
             };
-            let (selected, issue) = self.select_signature(site, first);
-            if let Some(issue) = issue {
-                self.construction_issues.borrow_mut().insert(site, issue);
-            }
-            selected
+            self.resolved_signature(site, first)
         });
         if matches!(value, Class(_)) {
             return Some(self.constructed_class(decl, call));
@@ -141,7 +137,7 @@ impl<'a> Project<'a> {
             Function(function) => function,
             Shape(_) | Applied(_, _) | Class(_) if ast.kind(site.id) == K::New => {
                 self.infer(site);
-                return self.construction_issues.borrow_mut().remove(&site);
+                return self.call_issue(site);
             }
             Atom("number" | "string" | "boolean" | "bigint")
             | Literal(_, _)
@@ -156,7 +152,12 @@ impl<'a> Project<'a> {
             }
             other => self.callable(&other)?,
         };
-        self.select_signature(site, function).1
+        self.resolved_signature(site, function);
+        self.call_issue(site)
+    }
+
+    fn call_issue(&self, site: Site) -> Option<Issue> {
+        self.call_signatures.borrow_mut().get_mut(&site)?.1.take()
     }
 
     pub(super) fn callable(&self, ty: &Type<'a>) -> Option<Site> {
@@ -181,7 +182,18 @@ impl<'a> Project<'a> {
             .map(|id| decl.at(id))
     }
 
-    pub(super) fn select_signature(&self, site: Site, function: Site) -> (Site, Option<Issue>) {
+    fn resolved_signature(&self, site: Site, function: Site) -> Site {
+        if let Some(&(signature, _)) = self.call_signatures.borrow().get(&site) {
+            return signature;
+        }
+        let (signature, issue) = self.select_signature(site, function);
+        self.call_signatures
+            .borrow_mut()
+            .insert(site, (signature, issue));
+        signature
+    }
+
+    fn select_signature(&self, site: Site, function: Site) -> (Site, Option<Issue>) {
         let ast = self.ast(site);
         let args = ast.args(site.id);
         if args.iter().any(|&id| ast.kind(id) == K::Spread)

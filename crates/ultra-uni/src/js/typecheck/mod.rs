@@ -107,7 +107,7 @@ struct Project<'a> {
     types: RefCell<HashMap<Site, Option<Inferred<'a>>>>,
     height: Cell<usize>,
     short_circuits: RefCell<HashSet<Site>>,
-    construction_issues: RefCell<HashMap<Site, Issue>>,
+    call_signatures: RefCell<HashMap<Site, (Site, Option<Issue>)>>,
     depth: Cell<usize>,
 }
 
