@@ -1,5 +1,5 @@
-// code-gauge-allow-file fileNcss -- the formatter interface and its implementation share the same tree and document lifetimes
 //! Formatters that lay code out by line width.
+// code-gauge-allow-file fileNcss -- the syntax and comment operations share the formatter's node and document caches
 //!
 //! # Writing a formatter
 //!
@@ -44,6 +44,8 @@
 //! - Text must not hold whitespace that is there for alignment. Use lines and indentation.
 //! - `Node::field` and `Node::children` visit the children one by one, so calling them once per
 //!   child or comment of a long list takes quadratic time.
+//! - `layouts.rs` has the shapes that languages share, such as argument lists, chains of calls, and
+//!   assignments. Use them, so that the same idea looks the same.
 //! - Join statements with [`Formatter::join_lines`], which keeps blank lines.
 //!
 //! ## Comments
@@ -92,11 +94,14 @@
 mod comments;
 mod css;
 mod doc;
+mod java;
 mod javascript;
 mod json;
+mod layouts;
 mod printer;
 mod python;
 mod quotes;
+mod regions;
 mod verify;
 
 use std::{
@@ -112,6 +117,7 @@ pub use self::comments::{CommentContext, Placement, default_placement};
 pub use self::doc::{Doc, Docs, GroupId, Indent};
 use self::printer::Printed;
 pub use self::quotes::{normalize_quotes, requote};
+use self::regions::Region;
 use crate::{
     parse,
     syntax::{Node, SyntaxTree, css::parse_declarations},
@@ -126,6 +132,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         // accept only comments.
         "json" | "jsonc" => &json::Json { json5: false },
         "json5" => &json::Json { json5: true },
+        "java" => &java::Java,
         "javascript" | "typescript" => &javascript::JavaScript {
             tsx: false,
             in_attribute: false,
@@ -144,6 +151,10 @@ pub const LINE_WIDTH: usize = 100;
 
 /// How deep [`Formatter::node`] can nest. The WebAssembly stack limits it.
 pub const MAX_DEPTH: u32 = 500;
+
+/// How often the output is formatted again, at most, if that changes it. A comment that moves can
+/// end up where another rule places it.
+const MAX_REPEATS: u32 = 4;
 
 /// Stands for no document in less memory than an `Option`.
 const UNPRINTED: Doc = Doc(u32::MAX);
@@ -184,6 +195,10 @@ pub trait LanguageFormatter: Sync {
         text.starts_with("/*")
     }
 
+    fn can_continue_after(&self, _comment: Node) -> bool {
+        false
+    }
+
     /// What separates a comment from the code before it on its line.
     fn comment_gap(&self) -> &'static str {
         " "
@@ -197,6 +212,17 @@ pub trait LanguageFormatter: Sync {
     /// Whether the code after a comment always goes on the next line, even if a block comment is on
     /// the same line in the source.
     fn ends_line(&self, _context: &CommentContext) -> bool {
+        false
+    }
+
+    /// Whether a comment can move to where another rule places it, so that the output has to be
+    /// formatted again until it stays the same.
+    fn moves_comments(&self) -> bool {
+        false
+    }
+
+    /// Whether [`layouts::lines`] prints the parts of `node`.
+    fn has_lines(&self, _node: Node) -> bool {
         false
     }
 
@@ -492,6 +518,7 @@ fn format_tree(
 /// Prints `root`, which has all comments of `tree` in it, with its lines after the first one
 /// indented by `levels`, and checks the result with `reparse`, which runs a check on the tree of a
 /// text.
+// code-gauge-allow functionNcss -- one verification loop covers both directive preservation and moving comments
 fn format_part<'t>(
     rules: &dyn LanguageFormatter,
     tree: &'t SyntaxTree<'t>,
@@ -508,24 +535,45 @@ fn format_part<'t>(
     if !rules.is_sound(tree, false) {
         return Err(Rejection::Unsound);
     }
-    // The document is gone before the output is parsed, because large files take much memory.
-    let mut keep = Vec::new();
-    loop {
-        let printed = print_node(rules, tree, root, levels, &keep)?;
+    let check = |text: &str| {
+        let mut next = None;
         let mut moved = Vec::new();
-        reparse(&printed.text, &mut |after| {
+        reparse(text, &mut |after| {
             verify::check(rules, tree, after)?;
             moved = rules.changed_coverage(tree, after);
+            if rules.moves_comments() && moved.is_empty() {
+                next = print_node(rules, after, after.root(), levels, &[]).ok();
+            }
             Ok(())
         })?;
-        if moved.is_empty() {
-            return Ok(Output::new(rules, tree, root, printed));
-        }
-        if !keep.is_empty() {
+        Ok((next, moved))
+    };
+    // The document is gone before the output is parsed, because large files take much memory.
+    let mut printed = print_node(rules, tree, root, levels, &[])?;
+    let (mut next, moved) = check(&printed.text)?;
+    if !moved.is_empty() {
+        printed = print_node(rules, tree, root, levels, &moved)?;
+        let (retry, remaining) = check(&printed.text)?;
+        if !remaining.is_empty() {
             return Err(Rejection::CommentsChanged);
         }
-        keep = moved;
+        next = retry;
     }
+    for _ in 0..MAX_REPEATS {
+        let Some(changed) = next.filter(|next| next.text != printed.text) else {
+            break;
+        };
+        // What the last pass made is right, even if this one is not.
+        let Ok((after_changed, remaining)) = check(&changed.text) else {
+            break;
+        };
+        if !remaining.is_empty() {
+            break;
+        }
+        printed = changed;
+        next = after_changed;
+    }
+    Ok(Output::new(rules, tree, root, printed))
 }
 
 fn print_node<'t>(
@@ -541,9 +589,11 @@ fn print_node<'t>(
     if tree.nodes().any(|node| rules.is_misread(node)) {
         return Err(Rejection::Misread);
     }
+    let comments = Comments::new(rules, tree);
     let formatter = Formatter {
         docs: Docs::new(),
-        comments: Comments::new(rules, tree),
+        regions: regions::regions(rules, &comments.nodes),
+        comments,
         keep,
         tree,
         rules,
@@ -589,6 +639,7 @@ pub struct Formatter<'a> {
     tree: &'a SyntaxTree<'a>,
     comments: Comments<'a>,
     keep: &'a [Preserved],
+    regions: Vec<Region<'a>>,
     rules: &'a dyn LanguageFormatter,
     depth: Cell<u32>,
     too_deep: Cell<bool>,
@@ -612,9 +663,12 @@ impl<'a> Formatter<'a> {
 
     /// `node` with its leading and trailing comments.
     pub fn node(&self, node: Node<'a>) -> Doc {
+        if self.is_ignored(node) {
+            return self.as_written(node, node);
+        }
         let content = self.node_without_leading_comments(node);
         if self.has_leading_comments(node) {
-            self.concat([self.leading_comments(node), content])
+            self.prepend(self.leading_comments(node), content)
         } else {
             content
         }
@@ -639,7 +693,7 @@ impl<'a> Formatter<'a> {
             }
         });
         let doc = if self.has_trailing_comments(node) {
-            self.concat([content, self.trailing_comments(node)])
+            self.concat_with_head([content, self.trailing_comments(node)], self.head(content))
         } else {
             content
         };
@@ -702,8 +756,12 @@ impl<'a> Formatter<'a> {
     /// The source text of `range` as written, including its comments, as for a region that a
     /// comment excludes from formatting.
     pub fn verbatim(&self, range: Range<usize>) -> Doc {
+        self.source_range(range, false)
+    }
+
+    fn source_range(&self, range: Range<usize>, keep_indent: bool) -> Doc {
         let breaks = self.tree.source[range.clone()].contains('\n');
-        self.docs.source(range, breaks)
+        self.docs.source_range(range, breaks, keep_indent)
     }
 
     /// Whether a comment asks to keep `node` as written.
@@ -715,6 +773,45 @@ impl<'a> Formatter<'a> {
 
     pub fn is_ignore_comment(&self, comment: Node) -> bool {
         self.rules.is_ignore_comment(comment.text())
+    }
+
+    /// Whether markers exclude a part of `node` that has no block of its own.
+    pub fn is_excluded(&self, node: Node<'a>) -> bool {
+        self.regions
+            .iter()
+            .any(|region| region.touches(node) && !region.is_in_block(self.rules, node))
+    }
+
+    /// Whether markers exclude the code between two nodes.
+    pub fn are_joined(&self, before: Node<'a>, after: Node<'a>) -> bool {
+        self.regions
+            .iter()
+            .any(|region| region.joins(before, after))
+    }
+
+    /// The source text from `first` to `last` with the comments around it.
+    pub fn as_written(&self, first: Node<'a>, last: Node<'a>) -> Doc {
+        let leading = self.attached(first, |attached| &attached.leading);
+        // The last statement of a case, for example, can have the comments after the case.
+        let last_parts = std::iter::successors(Some(last), |part| part.code_children().last())
+            .collect::<Vec<_>>();
+        let trailing = last_parts.iter().rev().flat_map(|part| {
+            self.attached(*part, |attached| &attached.trailing)
+                .iter()
+                .map(|&index| (self.comments.nodes[index], self.comment(index)))
+        });
+        // The text has the other ones.
+        let before = leading.partition_point(|&index| self.comments.starts[index] < first.start());
+        let after = trailing.filter(|(comment, _)| comment.start() >= last.end());
+        let keep_indent = self
+            .regions
+            .iter()
+            .any(|region| region.contains_start(first));
+        self.concat([
+            self.comments_before(&leading[..before]),
+            self.source_range(first.start()..last.end(), keep_indent),
+            self.comments_after(&after.collect::<Vec<_>>()),
+        ])
     }
 
     pub fn has_leading_comments(&self, node: Node<'a>) -> bool {
@@ -730,6 +827,13 @@ impl<'a> Formatter<'a> {
     /// Whether the leading comments of `node` put it on a line of its own.
     pub fn has_comment_line_before(&self, node: Node<'a>) -> bool {
         self.attached(node, |attached| &attached.leading)
+            .iter()
+            .any(|&index| self.comments.lines[index].ends)
+    }
+
+    /// Whether a comment after `node` ends its line.
+    pub fn has_comment_line_after(&self, node: Node<'a>) -> bool {
+        self.attached(node, |attached| &attached.trailing)
             .iter()
             .any(|&index| self.comments.lines[index].ends)
     }
@@ -767,8 +871,48 @@ impl<'a> Formatter<'a> {
     /// The comments that `node` has to print itself, each on its own line, without a line break
     /// at either end.
     pub fn dangling_comments(&self, node: Node<'a>) -> Doc {
+        self.comment_lines(self.attached(node, |attached| &attached.dangling))
+    }
+
+    /// The dangling comments of `node` that are on the line of its opening bracket, each after a
+    /// space, and the others as [`Formatter::dangling_comments`] prints them, if there are any.
+    pub fn bracket_comments(&self, node: Node<'a>) -> (Doc, Option<Doc>) {
+        let comments = self.attached(node, |attached| &attached.dangling);
+        let mut line_ended = false;
+        let count = comments
+            .iter()
+            .take_while(|&&index| {
+                let is_beside =
+                    !line_ended && self.newlines_before(self.comments.starts[index]) == 0;
+                line_ended = !self
+                    .rules
+                    .is_block_comment(self.comments.nodes[index].text());
+                is_beside
+            })
+            .count();
+        let (beside, below) = comments.split_at(count);
+        let beside = beside.iter().flat_map(|&index| {
+            let is_block = self
+                .rules
+                .is_block_comment(self.comments.nodes[index].text());
+            let end = if is_block {
+                self.empty()
+            } else {
+                self.break_parent()
+            };
+            let comment = self.concat([self.space(), self.comment(index)]);
+            [self.line_suffix(comment), end]
+        });
+        let beside = std::iter::once(self.line_suffix_boundary()).chain(beside);
+        let beside = self.concat(beside.collect::<Vec<_>>());
+        let below = (!below.is_empty()).then(|| self.comment_lines(below));
+        (beside, below)
+    }
+
+    // code-gauge-allow duplicateLines -- the comments before a node end their lines differently
+    fn comment_lines(&self, comments: &[usize]) -> Doc {
         let mut parts = Vec::new();
-        for &index in self.attached(node, |attached| &attached.dangling) {
+        for &index in comments {
             let comment = self.comments.nodes[index];
             if !parts.is_empty() {
                 parts.push(self.hard_line());
@@ -801,12 +945,16 @@ impl<'a> Formatter<'a> {
 
     /// The blank lines in the source before `node` and its leading comments.
     pub fn blank_lines_before(&self, node: Node<'a>) -> usize {
-        let start = self
-            .attached(node, |attached| &attached.leading)
-            .first()
-            .map_or(node.start(), |&index| self.comments.starts[index]);
-        self.newlines_before(start.min(node.start()))
+        self.newlines_before(self.start_with_comments(node))
             .saturating_sub(1)
+    }
+
+    /// Where `node` or the first of its leading comments starts.
+    pub fn start_with_comments(&self, node: Node<'a>) -> usize {
+        self.attached(node, |attached| &attached.leading)
+            .first()
+            .map_or(node.start(), |&index| self.comments.starts[index])
+            .min(node.start())
     }
 
     fn attached(&self, node: Node<'a>, select: impl FnOnce(&Attached) -> &Vec<usize>) -> &[usize] {
@@ -818,8 +966,12 @@ impl<'a> Formatter<'a> {
 
     /// The leading comments of `node` with the space or line break after each.
     pub fn leading_comments(&self, node: Node<'a>) -> Doc {
+        self.comments_before(self.attached(node, |attached| &attached.leading))
+    }
+
+    fn comments_before(&self, leading: &[usize]) -> Doc {
         let mut parts = Vec::new();
-        for &index in self.attached(node, |attached| &attached.leading) {
+        for &index in leading {
             let comment = self.comments.nodes[index];
             parts.push(self.comment(index));
             if !self.comments.lines[index].ends {
@@ -858,22 +1010,27 @@ impl<'a> Formatter<'a> {
                 _ => self.concat([self.hard_line(), self.hard_line()]),
             };
             let separated = self.concat([separator, doc]);
-            // A block comment right after the code can have code after it, whether or not the source
-            // has it on the same line. One after a comma has to wait for the comma.
-            let can_continue = self.rules.is_block_comment(text)
-                && !self.tree.source[..comment.start()]
-                    .trim_end()
-                    .ends_with(',');
             let index = self.comments.starts.binary_search(&comment.start());
+            let line = index.ok().map(|index| &self.comments.lines[index]);
             let ends_line = breaks > 0
-                || index.is_ok_and(|index| self.comments.lines[index].only_comments_follow)
-                    && !can_continue
+                || line.is_some_and(|line| line.only_comments_follow)
+                    && !self.rules.can_continue_after(comment)
                 || text.contains('\n');
             line_ended = !self.rules.is_block_comment(text);
-            if ends_line {
+            // Before a part that the layout can move to the next line, the comment ends its line only
+            // if the layout breaks there, so it has to look the same either way.
+            let waits = ends_line
+                && (breaks > 0
+                    || line_ended
+                    || !line.is_some_and(|line| line.is_inside_expression));
+            if waits {
                 parts.push(self.break_parent());
             }
-            waiting |= ends_line;
+            if waits && !waiting {
+                // Two line comments on one line would become one.
+                parts.push(self.line_suffix_boundary());
+            }
+            waiting |= waits;
             parts.push(if waiting {
                 self.line_suffix(separated)
             } else {

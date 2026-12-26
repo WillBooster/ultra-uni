@@ -19,6 +19,7 @@ mod types;
 use std::borrow::Cow;
 
 use self::{
+    comments::{is_bracketed_list, prints_dangling_comments},
     lists::{Grouping, List, empty_list, list},
     literals::{canonical_key, canonical_number, canonical_string},
 };
@@ -46,6 +47,14 @@ pub fn wrapped_expression(program: Node) -> Option<Node> {
 }
 
 impl LanguageFormatter for JavaScript {
+    fn can_continue_after(&self, comment: Node) -> bool {
+        // A comment after a comma has to wait for that comma.
+        self.is_block_comment(comment.text())
+            && !comment.source()[..comment.start()]
+                .trim_end()
+                .ends_with(',')
+    }
+
     // With 236,012 nodes a layout of the TypeScript compiler already needs 123 MiB of
     // WebAssembly memory, leaving little of a Worker's 128 MiB for the caller.
     fn wasm_node_limit(&self) -> usize {
@@ -329,35 +338,6 @@ fn starts_with_comment_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
         };
     }
     false
-}
-
-fn prints_dangling_comments(node: Node) -> bool {
-    is_bracketed_list(node)
-        || matches!(
-            node.kind(),
-            "program" | "jsx_expression" | "switch_case" | "switch_default"
-        )
-}
-
-fn is_bracketed_list(node: Node) -> bool {
-    matches!(
-        node.kind(),
-        "statement_block"
-            | "class_body"
-            | "switch_body"
-            | "object"
-            | "object_pattern"
-            | "array"
-            | "array_pattern"
-            | "arguments"
-            | "formal_parameters"
-            | "named_imports"
-            | "export_clause"
-            | "object_type"
-            | "interface_body"
-            | "enum_body"
-            | "tuple_type"
-    )
 }
 
 // code-gauge-allow functionNcss -- one arm per kind of node

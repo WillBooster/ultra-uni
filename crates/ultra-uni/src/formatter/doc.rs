@@ -39,7 +39,11 @@ pub(super) enum Part<'a> {
     /// Text printed exactly, whose line breaks take no indentation.
     Literal(Cow<'a, str>),
     /// Source text, including the comments in it.
-    Source(u32, u32),
+    Source {
+        start: u32,
+        end: u32,
+        keep_indent: bool,
+    },
     /// The comment with this index and its printed form.
     Comment(u32, Doc),
     /// A line break, or in a flat group a space.
@@ -47,7 +51,8 @@ pub(super) enum Part<'a> {
     /// A line break, or in a flat group nothing.
     SoftLine,
     HardLine,
-    Concat(Slice),
+    // EMPTY keeps the variant at three words on wasm32 even when no head is needed.
+    Concat(Slice, Doc),
     /// Alternates contents and separators.
     Fill(Slice),
     Group {
@@ -63,12 +68,19 @@ pub(super) enum Part<'a> {
         wrapped: Doc,
         otherwise: Doc,
     },
+    MoveBelow {
+        head: Doc,
+        with_rest: bool,
+        below: Doc,
+        otherwise: Doc,
+    },
     /// Contents whose groups stay flat.
     Flat(Doc),
     Indent(Doc),
     Align(u32, Doc),
     AlignHere(Doc),
     DedentToRoot(Doc),
+    HangingIndent(Doc),
     IfBreak {
         group: Option<GroupId>,
         broken: Doc,
@@ -159,9 +171,9 @@ impl<'a> Docs<'a> {
             let used = match &parts[doc.0 as usize] {
                 Part::Text(text) | Part::Literal(text) if text.contains('\n') => return false,
                 Part::Text(text) | Part::Literal(text) => text_width(text),
-                Part::Source(start, end) => (end - start) as usize,
+                Part::Source { start, end, .. } => (end - start) as usize,
                 Part::Line => 1,
-                &(Part::Concat(slice) | Part::Fill(slice)) => {
+                &(Part::Concat(slice, _) | Part::Fill(slice)) => {
                     // A part takes no width only if it is a mark, so this ends soon.
                     let docs = &lists[slice.start as usize..slice.end as usize];
                     stack.extend(docs.iter().rev());
@@ -173,12 +185,14 @@ impl<'a> Docs<'a> {
                 }
                 &(Part::Group { content, .. }
                 | Part::Comment(_, content)
+                | Part::WrapIfFits { content, .. }
+                | Part::MoveBelow { below: content, .. }
                 | Part::Indent(content)
                 | Part::Align(_, content)
                 | Part::AlignHere(content)
                 | Part::DedentToRoot(content)
+                | Part::HangingIndent(content)
                 | Part::Flat(content)
-                | Part::WrapIfFits { content, .. }
                 | Part::LineSuffix(content)
                 | Part::IndentIfBreak(_, content)
                 | Part::IfBreak { flat: content, .. }) => {
@@ -188,8 +202,8 @@ impl<'a> Docs<'a> {
                 Part::SoftLine
                 | Part::HardLine
                 | Part::LineSuffixBoundary
-                | Part::BreakParent
-                | Part::LineCommentEnd => 0,
+                | Part::LineCommentEnd
+                | Part::BreakParent => 0,
             };
             let Some(rest) = left.checked_sub(used) else {
                 return false;
@@ -238,7 +252,18 @@ impl<'a> Docs<'a> {
 
     /// The source text of `range` as written. The comments in it count as printed.
     pub(super) fn source(&self, range: Range<usize>, breaks: bool) -> Doc {
-        self.add(Part::Source(range.start as u32, range.end as u32), breaks)
+        self.source_range(range, breaks, false)
+    }
+
+    pub(super) fn source_range(&self, range: Range<usize>, breaks: bool, keep_indent: bool) -> Doc {
+        self.add(
+            Part::Source {
+                start: range.start as u32,
+                end: range.end as u32,
+                keep_indent,
+            },
+            breaks,
+        )
     }
 
     pub(super) fn comment_mark(&self, index: usize, content: Doc) -> Doc {
@@ -271,8 +296,25 @@ impl<'a> Docs<'a> {
     }
 
     pub fn concat(&self, docs: impl IntoIterator<Item = Doc>) -> Doc {
+        self.concat_with_head(docs, None)
+    }
+
+    /// The opening part that a surrounding layout can try to fit on one line.
+    pub fn head(&self, doc: Doc) -> Option<Doc> {
+        match self.parts.borrow()[doc.0 as usize] {
+            Part::Concat(_, head) if head != EMPTY => Some(head),
+            _ => None,
+        }
+    }
+
+    pub fn concat_with_head(&self, docs: impl IntoIterator<Item = Doc>, head: Option<Doc>) -> Doc {
         let (slice, breaks) = self.list(docs);
-        self.add(Part::Concat(slice), breaks)
+        self.add(Part::Concat(slice, head.unwrap_or(EMPTY)), breaks)
+    }
+
+    pub fn prepend(&self, prefix: Doc, value: Doc) -> Doc {
+        let head = self.head(value).map(|head| self.concat([prefix, head]));
+        self.concat_with_head([prefix, value], head)
     }
 
     pub fn join(&self, separator: Doc, docs: impl IntoIterator<Item = Doc>) -> Doc {
@@ -352,6 +394,18 @@ impl<'a> Docs<'a> {
         self.add(part, self.forces_break(content))
     }
 
+    /// Move a space-separated value down one line when only there its head fits.
+    /// Measure what follows too when the head is the whole value.
+    pub fn move_below(&self, head: Doc, with_rest: bool, below: Doc, otherwise: Doc) -> Doc {
+        let part = Part::MoveBelow {
+            head,
+            with_rest,
+            below,
+            otherwise,
+        };
+        self.add(part, self.forces_break(below))
+    }
+
     pub fn indent(&self, content: Doc) -> Doc {
         self.add(Part::Indent(content), self.forces_break(content))
     }
@@ -369,6 +423,11 @@ impl<'a> Docs<'a> {
 
     pub fn dedent_to_root(&self, content: Doc) -> Doc {
         self.add(Part::DedentToRoot(content), self.forces_break(content))
+    }
+
+    /// Indents `content` unless it starts a line, so that its later lines are deeper than that one.
+    pub fn hanging_indent(&self, content: Doc) -> Doc {
+        self.add(Part::HangingIndent(content), self.forces_break(content))
     }
 
     /// `broken` if the enclosing group breaks, `flat` otherwise. A hard line in either one

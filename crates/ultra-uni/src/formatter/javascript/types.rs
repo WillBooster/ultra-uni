@@ -283,6 +283,7 @@ pub fn type_parameters<'a>(f: &Formatter<'a>, node: Node<'a>, tsx: bool) -> Doc 
     angle_brackets(f, node, &parameters, true)
 }
 
+// code-gauge-allow duplicateLines -- angle brackets have their own separators and grouping in a type argument list
 fn angle_brackets<'a>(
     f: &Formatter<'a>,
     node: Node<'a>,

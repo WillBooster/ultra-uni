@@ -630,6 +630,132 @@
     "path": "packages/common/http/testing/src/backend.ts"
   },
   {
+    "file": "spring-ai-AsyncMcpProgressMethodCallbackTests.java",
+    "repository": "https://github.com/spring-projects/spring-ai",
+    "commit": "5108ce58ca0295e3c0d6bf77ec6f5e5b26a850fc",
+    "path": "mcp/mcp-annotations/src/test/java/org/springframework/ai/mcp/annotation/method/progress/AsyncMcpProgressMethodCallbackTests.java"
+  },
+  {
+    "file": "spring-framework-JsonContentTests.java",
+    "repository": "https://github.com/spring-projects/spring-framework",
+    "commit": "e10abffd4398bfd17280ced2a992d348c8f0de8a",
+    "path": "spring-test/src/test/java/org/springframework/test/web/servlet/client/samples/JsonContentTests.java"
+  },
+  {
+    "file": "spring-framework-SetFactoryBean.java",
+    "repository": "https://github.com/spring-projects/spring-framework",
+    "commit": "4c134254642d88e058aa004bdaf44168e1be7bb2",
+    "path": "spring-beans/src/main/java/org/springframework/beans/factory/config/SetFactoryBean.java"
+  },
+  {
+    "file": "langchain4j-ExpandingQueryTransformer.java",
+    "repository": "https://github.com/langchain4j/langchain4j",
+    "commit": "957ea920f5f8ad26a36151a18d61a038a02f77a8",
+    "path": "langchain4j-core/src/main/java/dev/langchain4j/rag/query/transformer/ExpandingQueryTransformer.java"
+  },
+  {
+    "file": "gson-JsonParser.java",
+    "repository": "https://github.com/google/gson",
+    "commit": "e44a74aa314719656369f5f6773fe0d358f8a8cd",
+    "path": "gson/src/main/java/com/google/gson/JsonParser.java"
+  },
+  {
+    "file": "spring-framework-TestContextManagerListenerExecutionOrderTests.java",
+    "repository": "https://github.com/spring-projects/spring-framework",
+    "commit": "e10abffd4398bfd17280ced2a992d348c8f0de8a",
+    "path": "spring-test/src/test/java/org/springframework/test/context/TestContextManagerListenerExecutionOrderTests.java"
+  },
+  {
+    "file": "algorithms-CircularLookSchedulingTest.java",
+    "repository": "https://github.com/TheAlgorithms/Java",
+    "commit": "4961ef3e965924f1b119c947560a49bede267a81",
+    "path": "src/test/java/com/thealgorithms/scheduling/diskscheduling/CircularLookSchedulingTest.java"
+  },
+  {
+    "file": "spring-framework-AbstractBindingResult.java",
+    "repository": "https://github.com/spring-projects/spring-framework",
+    "commit": "e10abffd4398bfd17280ced2a992d348c8f0de8a",
+    "path": "spring-context/src/main/java/org/springframework/validation/AbstractBindingResult.java"
+  },
+  {
+    "file": "kafka-RocksDBTimestampedStoreTest.java",
+    "repository": "https://github.com/apache/kafka",
+    "commit": "0eeb2d928c8de53eabcedb9b7b8009b99a5ec417",
+    "path": "streams/src/test/java/org/apache/kafka/streams/state/internals/RocksDBTimestampedStoreTest.java"
+  },
+  {
+    "file": "guava-Multimaps.java",
+    "repository": "https://github.com/google/guava",
+    "commit": "8828ed0cfa6f7c2b396982d87648854f5e8fc7a1",
+    "path": "guava/src/com/google/common/collect/Multimaps.java"
+  },
+  {
+    "file": "jenkins-HistoryPageFilterCaseSensitiveSearchTest.java",
+    "repository": "https://github.com/jenkinsci/jenkins",
+    "commit": "3c5028769c2469b47475ba71dd0f9b9ccbd64c41",
+    "path": "test/src/test/java/jenkins/widgets/HistoryPageFilterCaseSensitiveSearchTest.java"
+  },
+  {
+    "file": "vertx-DefaultConnectionPool.java",
+    "repository": "https://github.com/eclipse-vertx/vert.x",
+    "commit": "78be7bcc6f9de327b7507fa7cb4b68702af957ab",
+    "path": "vertx-core/src/main/java/io/vertx/core/internal/pool/DefaultConnectionPool.java"
+  },
+  {
+    "file": "spring-ai-SseWebClientWebFluxServerIT.java",
+    "repository": "https://github.com/spring-projects/spring-ai",
+    "commit": "5108ce58ca0295e3c0d6bf77ec6f5e5b26a850fc",
+    "path": "auto-configurations/mcp/spring-ai-autoconfigure-mcp-server-webflux/src/test/java/org/springframework/ai/mcp/server/webflux/autoconfigure/SseWebClientWebFluxServerIT.java"
+  },
+  {
+    "file": "commons-lang-DateUtilsTest.java",
+    "repository": "https://github.com/apache/commons-lang",
+    "commit": "9f8fbc028f3d2b85c851fd1f194331cbe2eb0bd2",
+    "path": "src/test/java/org/apache/commons/lang3/time/DateUtilsTest.java"
+  },
+  {
+    "file": "kafka-AsyncKafkaConsumerTest.java",
+    "repository": "https://github.com/apache/kafka",
+    "commit": "56f70ed34ca882c8fc4ea68b4c83851630dc5686",
+    "path": "clients/src/test/java/org/apache/kafka/clients/consumer/internals/AsyncKafkaConsumerTest.java"
+  },
+  {
+    "file": "guava-CollectCollectors.java",
+    "repository": "https://github.com/google/guava",
+    "commit": "8828ed0cfa6f7c2b396982d87648854f5e8fc7a1",
+    "path": "guava/src/com/google/common/collect/CollectCollectors.java"
+  },
+  {
+    "file": "netty-Socket.java",
+    "repository": "https://github.com/netty/netty",
+    "commit": "da7e3dd7721f261a822729682531e7b5bc1e3267",
+    "path": "transport-native-unix-common/src/main/java/io/netty/channel/unix/Socket.java"
+  },
+  {
+    "file": "kafka-StickyTaskAssignor.java",
+    "repository": "https://github.com/apache/kafka",
+    "commit": "56f70ed34ca882c8fc4ea68b4c83851630dc5686",
+    "path": "group-coordinator/src/main/java/org/apache/kafka/coordinator/group/streams/assignor/StickyTaskAssignor.java"
+  },
+  {
+    "file": "guava-FilteredCollectionsTestUtil.java",
+    "repository": "https://github.com/google/guava",
+    "commit": "8828ed0cfa6f7c2b396982d87648854f5e8fc7a1",
+    "path": "android/guava-tests/test/com/google/common/collect/FilteredCollectionsTestUtil.java"
+  },
+  {
+    "file": "kafka-RequestResponseTest.java",
+    "repository": "https://github.com/apache/kafka",
+    "commit": "56f70ed34ca882c8fc4ea68b4c83851630dc5686",
+    "path": "clients/src/test/java/org/apache/kafka/common/requests/RequestResponseTest.java"
+  },
+  {
+    "file": "kafka-Printed.java",
+    "repository": "https://github.com/apache/kafka",
+    "commit": "56f70ed34ca882c8fc4ea68b4c83851630dc5686",
+    "path": "streams/src/main/java/org/apache/kafka/streams/kstream/Printed.java"
+  },
+  {
     "file": "tanstack-router-matches.test-d.tsx",
     "repository": "https://github.com/TanStack/router",
     "commit": "07a1652020ee22b7dafebaa847dae4cd8ad6ba62",

@@ -269,3 +269,32 @@ fn column(owner: Node, node: Node) -> usize {
     let before = &owner.text()[..node.start() - owner.start()];
     before.len() - before.rfind('\n').map_or(0, |at| at + 1)
 }
+
+pub fn prints_dangling_comments(node: Node) -> bool {
+    is_bracketed_list(node)
+        || matches!(
+            node.kind(),
+            "program" | "jsx_expression" | "switch_case" | "switch_default"
+        )
+}
+
+pub fn is_bracketed_list(node: Node) -> bool {
+    matches!(
+        node.kind(),
+        "statement_block"
+            | "class_body"
+            | "switch_body"
+            | "object"
+            | "object_pattern"
+            | "array"
+            | "array_pattern"
+            | "arguments"
+            | "formal_parameters"
+            | "named_imports"
+            | "export_clause"
+            | "object_type"
+            | "interface_body"
+            | "enum_body"
+            | "tuple_type"
+    )
+}
