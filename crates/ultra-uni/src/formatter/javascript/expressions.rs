@@ -94,7 +94,7 @@ fn is_typed_pattern(node: Node) -> bool {
 }
 
 /// Whether `node` is in an expression of a template or in code that a comment keeps on one line.
-fn stays_on_one_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+pub fn stays_on_one_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     node.first_answer("stays_on_one_line", Node::parent, |node| {
         match node.kind() {
             "template_substitution" | "template_type" => Some(true),

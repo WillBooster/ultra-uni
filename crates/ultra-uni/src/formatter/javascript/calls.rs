@@ -342,7 +342,9 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let rest = rest.iter().map(|group| on_line(group));
     let rest = f.indent(f.concat(rest.collect::<Vec<_>>()));
     let expanded = f.concat([first, merged, rest]);
-    let has_complex_call = call_count > 2 && links.iter().any(|link| is_complex_call(f, link));
+    let has_complex_call = call_count > 2
+        && links.iter().any(|link| is_complex_call(f, link))
+        && !expressions::stays_on_one_line(f, node);
     if has_comments || has_complex_call {
         return f.group(expanded);
     }

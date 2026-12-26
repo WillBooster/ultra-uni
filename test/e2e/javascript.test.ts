@@ -148,7 +148,7 @@ test.each([
   },
   {
     file: 'angular-components-dialog-harness.ts',
-    kept: /class MatDialogHarness\n {2}\/\/ @breaking-change .+\n {2}extends ContentContainerComponentHarness</,
+    kept: /from "@angular\/cdk\/testing";\n[^]+class MatDialogHarness\n {2}\/\/ @breaking-change .+\n {2}extends ContentContainerComponentHarness</,
   },
 ])('keeps the program and the comments of $file', async ({ file, kept }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
