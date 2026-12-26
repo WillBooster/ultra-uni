@@ -168,6 +168,11 @@ test('counts a statically imported call as the first stage of a pipeline', async
   );
 });
 
+test('includes an unqualified empty call when wrapping a two-call chain', async () => {
+  const result = await formatFixture('spring-framework-AbstractBindingResult.java');
+  expect(result).toContain('getMessageCodesResolver()\n            .resolveMessageCodes(');
+});
+
 test('keeps a single call beside its receiver when only its argument needs to wrap', async () => {
   const result = await formatFixture('algorithms-CircularLookSchedulingTest.java');
   expect(result).toContain('System.out.println(\n            "Final CircularLookScheduling Position: "');

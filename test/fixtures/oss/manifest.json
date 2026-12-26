@@ -640,5 +640,11 @@
     "repository": "https://github.com/TheAlgorithms/Java",
     "commit": "4961ef3e965924f1b119c947560a49bede267a81",
     "path": "src/test/java/com/thealgorithms/scheduling/diskscheduling/CircularLookSchedulingTest.java"
+  },
+  {
+    "file": "spring-framework-AbstractBindingResult.java",
+    "repository": "https://github.com/spring-projects/spring-framework",
+    "commit": "e10abffd4398bfd17280ced2a992d348c8f0de8a",
+    "path": "spring-context/src/main/java/org/springframework/validation/AbstractBindingResult.java"
   }
 ]

@@ -123,7 +123,7 @@ pub struct Link {
 
 pub struct Chain {
     pub head: Doc,
-    pub head_values: CallArguments,
+    pub head_values: Option<CallArguments>,
     pub head_ends_line: bool,
     pub links: Vec<Link>,
 }
@@ -147,7 +147,10 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
             .iter()
             .any(|link| link.comments.is_some() || link.ends_line);
     let groups = call_groups(&links[members..]);
-    if !has_comments && let [only] = groups[..] {
+    if !has_comments
+        && chain.head_values.is_none()
+        && let [only] = groups[..]
+    {
         return continue_line(f, receiver, f.soft_line(), link_docs(f, only));
     }
     let lines = groups.iter().map(|group| {
@@ -155,17 +158,21 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
         f.concat([f.soft_line(), comments, link_docs(f, group)])
     });
     let suffix = f.indent(f.concat(lines));
-    let calls = if has_comments || chain.is_pipeline() {
-        f.broken_group(suffix)
+    if has_comments || chain.is_pipeline() {
+        return f.concat([receiver, f.broken_group(suffix)]);
+    }
+    if chain.head_values.is_some() {
+        f.group(f.concat([receiver, suffix]))
     } else {
-        f.group(suffix)
-    };
-    f.concat([receiver, calls])
+        f.concat([receiver, f.group(suffix)])
+    }
 }
 
 impl Chain {
     fn is_pipeline(&self) -> bool {
-        let mut calls = std::iter::once(self.head_values)
+        let mut calls = self
+            .head_values
+            .into_iter()
             .chain(self.links.iter().map(|link| link.values))
             .filter(|values| *values != CallArguments::Empty);
         calls.clone().nth(2).is_some() && calls.any(|values| values == CallArguments::WithFunction)

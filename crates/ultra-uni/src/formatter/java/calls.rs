@@ -41,11 +41,8 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         f,
         Chain {
             head: f.node(head),
-            head_values: if head.kind() == "method_invocation" {
-                call_arguments(child(head, "arguments"))
-            } else {
-                CallArguments::Empty
-            },
+            head_values: (head.kind() == "method_invocation")
+                .then(|| call_arguments(child(head, "arguments"))),
             head_ends_line: f.forces_break(f.trailing_comments(head)),
             links: links.collect(),
         },
