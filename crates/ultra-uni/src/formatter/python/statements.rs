@@ -284,8 +284,10 @@ fn assignment<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 fn assigned<'a>(f: &Formatter<'a>, value: Node<'a>, unpacks: bool) -> Doc {
     let inner = parentheses::unwrapped(f, value);
     match inner.kind() {
-        "tuple" | "expression_list" if unpacks => brackets::bare_tuple(f, inner),
-        "yield" => expressions::fixed(f, inner),
+        "tuple" | "expression_list" if unpacks && !parentheses::needs_lines(f, value) => {
+            let content = brackets::bare_tuple(f, inner);
+            parentheses::with_outer_comments(f, value, inner, content)
+        }
         _ => parentheses::optional(f, value),
     }
 }

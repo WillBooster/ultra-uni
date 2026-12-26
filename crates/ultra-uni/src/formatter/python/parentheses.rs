@@ -10,6 +10,10 @@ use crate::{
     syntax::Node,
 };
 
+/// How many ancestors a node looks at, so that a deep nest whose layers all do so takes linear
+/// time.
+const MAX_ANCESTORS: usize = 200;
+
 /// The expression in redundant parentheses around `node`, or `node` itself.
 pub fn unwrapped<'a>(f: &Formatter<'a>, node: Node<'a>) -> Node<'a> {
     let mut inner = node;
@@ -30,33 +34,33 @@ pub fn place_first_comment<'a>(node: Node<'a>, child: Node<'a>) -> Option<Placem
     if !is_removable(node, child) {
         return None;
     }
+    let enclosing = node;
     let mut node = node;
-    while let Some(parent) = node.parent() {
-        let is_operand = expressions::rank(parent).is_some();
-        let operands = || {
-            parent
-                .code_children()
-                .map(|operand| (operand, operand.index()))
-        };
-        let previous = operands()
-            .take_while(|&(_, index)| index < node.index())
-            .last();
-        match (parent.kind(), previous) {
-            ("parenthesized_expression", _) if is_removable(parent, node) => node = parent,
-            (
-                "binary_operator" | "boolean_operator" | "comparison_operator",
-                Some((operand, _)),
-            ) => {
-                return Some(Placement::Trailing(operand));
-            }
-            ("attribute" | "call" | "subscript", None) => node = parent,
-            (_, None)
-                if is_operand && parent.first_child().map(Node::index) == Some(node.index()) =>
-            {
-                node = parent;
-            }
-            _ => break,
+    for (depth, parent) in ancestors(node).enumerate() {
+        if depth + 1 == MAX_ANCESTORS {
+            return Some(Placement::Leading(enclosing));
         }
+        let is_first = || parent.code_children().next().map(Node::index) == Some(node.index());
+        let is_inside = match parent.kind() {
+            "parenthesized_expression" => is_removable(parent, node),
+            "attribute" | "call" | "subscript" => is_first(),
+            "binary_operator"
+            | "boolean_operator"
+            | "comparison_operator"
+            | "conditional_expression"
+                if !is_first() =>
+            {
+                return previous_operand(parent, node).map(Placement::Trailing);
+            }
+            _ => {
+                expressions::rank(parent).is_some()
+                    && parent.first_child().map(Node::index) == Some(node.index())
+            }
+        };
+        if !is_inside {
+            break;
+        }
+        node = parent;
     }
     Some(Placement::Leading(node))
 }
@@ -67,8 +71,12 @@ pub fn place_last_comment<'a>(node: Node<'a>, child: Node<'a>) -> Option<Placeme
     if !is_removable(node, child) {
         return None;
     }
+    let enclosing = node;
     let mut node = node;
-    while let Some(parent) = node.parent() {
+    for (depth, parent) in ancestors(node).enumerate() {
+        if depth + 1 == MAX_ANCESTORS {
+            return Some(Placement::Trailing(enclosing));
+        }
         let rest = &parent.source()[node.end()..parent.end()];
         let is_last = match parent.kind() {
             "parenthesized_expression" => is_removable(parent, node),
@@ -82,6 +90,23 @@ pub fn place_last_comment<'a>(node: Node<'a>, child: Node<'a>) -> Option<Placeme
         node = parent;
     }
     Some(Placement::Trailing(node))
+}
+
+/// The operand of `parent` before `node`, found from its end because a comparison can be long.
+fn previous_operand<'a>(parent: Node<'a>, node: Node<'a>) -> Option<Node<'a>> {
+    let is_child = |node: &Node| node.parent().map(Node::index) == Some(parent.index());
+    let previous = |node: &Node<'a>| {
+        let last = node.at_index(node.index() - 1);
+        std::iter::successors(Some(last), |node| node.parent())
+            .take_while(|node| node.index() != parent.index())
+            .find(is_child)
+    };
+    std::iter::successors(previous(&node), previous)
+        .find(|node| node.is_named() && !node.is_extra())
+}
+
+fn ancestors<'a>(node: Node<'a>) -> impl Iterator<Item = Node<'a>> {
+    std::iter::successors(node.parent(), |node| node.parent()).take(MAX_ANCESTORS)
 }
 
 /// Whether the parentheses `node` around `child` say nothing and no comment depends on them.
@@ -172,10 +197,8 @@ fn is_redundant(node: Node, child: Node) -> bool {
 
 /// Whether `node`, an attribute or a subscript, is a type or starts one.
 fn starts_type(node: Node) -> bool {
-    // The limit keeps the time linear for a deep chain, whose links all ask this.
-    let parents = std::iter::successors(Some(node), |node| node.parent());
-    parents
-        .take(100)
+    std::iter::once(node)
+        .chain(ancestors(node))
         .find(|node| {
             !matches!(
                 node.kind(),

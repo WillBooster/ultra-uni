@@ -192,13 +192,20 @@ test('adds no line breaks to a replacement field, which Python before 3.12 rejec
 });
 
 test('keeps the parentheses that hold comments in a return type', async () => {
-  const source = `def load(path) -> (
+  const source = `def load( path ) -> (
+        # When it exists
+        str
+        # Otherwise
+        |   None
+):
+  pass
+`;
+  expect(await format(source)).toBe(`def load(path) -> (
     # When it exists
     str
     # Otherwise
     | None
 ):
     pass
-`;
-  expect(await format(source)).toBe(source);
+`);
 });
