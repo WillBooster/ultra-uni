@@ -1582,5 +1582,11 @@
     "repository": "https://github.com/sinatra/sinatra",
     "commit": "2e3f79139154b8bfdaad7ad516f35dcb0e70446a",
     "path": "lib/sinatra/show_exceptions.rb"
+  },
+  {
+    "file": "mail-address_lists_parser.rb",
+    "repository": "https://github.com/mikel/mail",
+    "commit": "d645d7b5b7d03218b0bc8971ef041c991a63f5f7",
+    "path": "lib/mail/parsers/address_lists_parser.rb"
   }
 ]

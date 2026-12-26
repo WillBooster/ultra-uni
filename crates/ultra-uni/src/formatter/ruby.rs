@@ -22,6 +22,10 @@ use crate::syntax::{Node, SyntaxTree};
 pub struct Ruby;
 
 impl LanguageFormatter for Ruby {
+    fn wasm_node_limit(&self) -> usize {
+        240_000
+    }
+
     fn indent(&self) -> Indent {
         Indent::Spaces(2)
     }

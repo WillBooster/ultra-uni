@@ -455,6 +455,7 @@ The formatter also handles some Python 2 syntax, including `print "a"`. The unde
 
 Lines aim for at most 100 columns, in the middle of the 80 to 120 that Ruby style guides ask for. A comment at the end of a line does not count, and a long string or a statement that stays as written can be longer. Layout depends on width, with exceptions for blank lines, block delimiters, final commas in calls, and the lines that comments are on.
 
+- Above 240,000 syntax nodes, WebAssembly builds limit formatting to whitespace cleanup. This leaves room for the parser on large files such as generated tables. Native Rust builds still apply the full layout.
 - Indentation is two spaces, one statement per line. An empty definition such as `class Failure < StandardError; end` and a short group of statements in parentheses use semicolons to fit on one line.
 - Blocks keep their delimiters because changing them can change which call owns the block or which class RDoc associates with a method. `do…end` always takes several lines, and a block in braces fits on one line only if it is short.
 - A chain of calls stays on one line if it fits, or if only its last block needs more. Otherwise each call with arguments or a block starts a line with its period, because the order of the steps is what a reader looks for. Names before the first such call stay with it.
