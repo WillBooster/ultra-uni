@@ -1,8 +1,8 @@
 //! One syntax tree for every formatter, whichever parser produced it: a tree-sitter grammar or a
 //! hand-written parser for a language without one.
 //!
-//! Nodes are stored in preorder, so following a parent or a sibling takes constant time, unlike
-//! `tree_sitter::Node`, which searches from the root.
+//! Parent and next-sibling lookups take constant time. Finding the previous sibling takes one
+//! step per edge up from its last descendant in preorder.
 
 pub mod css;
 pub mod json;
@@ -87,6 +87,12 @@ impl<'t> SyntaxTree<'t> {
     /// Every node in preorder.
     pub fn nodes(&'t self) -> impl Iterator<Item = Node<'t>> {
         (0..self.nodes.len()).map(|index| self.node(index))
+    }
+
+    /// The first position of a node that starts at or after `offset`.
+    pub fn first_node_at(&self, offset: usize) -> usize {
+        self.nodes
+            .partition_point(|node| (node.start as usize) < offset)
     }
 
     pub fn len(&self) -> usize {
