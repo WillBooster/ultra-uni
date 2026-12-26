@@ -856,5 +856,11 @@
     "repository": "https://github.com/zloirock/core-js",
     "commit": "be62cf60113d99c87464c4ddbe695be56d31cb2c",
     "path": "packages/core-js/internals/math-trunc.js"
+  },
+  {
+    "file": "vitest-when.ts",
+    "repository": "https://github.com/vitest-dev/vitest",
+    "commit": "8871f2e50492ab68f314ed04dbe07704439cdc43",
+    "path": "packages/vitest/src/integrations/mock/when.ts"
   }
 ]

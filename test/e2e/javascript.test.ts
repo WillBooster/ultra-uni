@@ -377,6 +377,10 @@ test.each([
     kept: /"use strict";[^]+Math\.trunc \|\| function trunc\(x\) \{\n {2}var n = \+x;\n {2}return .+\n\};/,
   },
   {
+    file: 'vitest-when.ts',
+    kept: /\n +\(type\) satisfies never;\n/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /\n {2}outermostContext,[^]+-next-line eqeqeq\n +if \( isIE && preferredDoc != document &&\n/,
   },

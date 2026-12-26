@@ -187,7 +187,7 @@ fn need(node: Node) -> Parentheses {
     };
     let is_parenthesized = child.index() != node.index();
     let kind = node.kind();
-    if is_parenthesized && exposes_in(node) {
+    if is_parenthesized && (exposes_in(node) || hides_declaration(node, child, parent)) {
         return Meaningful;
     }
     if starts_statement(node, child) {
@@ -516,6 +516,36 @@ fn is_same_sign(node: Node, parent: Node) -> bool {
                 .is_some_and(|first| is_field(first, "operator")),
             _ => false,
         }
+}
+
+/// At the start of a statement TypeScript reads `type satisfies never` as a type
+/// declaration, even though the grammar accepts it as an expression.
+fn hides_declaration(node: Node, child: Node, parent: Node) -> bool {
+    if !is_type_operation(node.kind())
+        && !(node.kind() == "identifier" && is_type_operation(parent.kind()))
+    {
+        return false;
+    }
+    let starts_with_keyword = node.first_answer(
+        "starts_with_declaration_keyword",
+        |node| node.code_children().next(),
+        |node| match node.kind() {
+            "as_expression" | "satisfies_expression" | "parenthesized_expression" => None,
+            "identifier" => Some(matches!(
+                node.text(),
+                "type" | "module" | "namespace" | "using"
+            )),
+            _ => Some(false),
+        },
+    );
+    starts_with_keyword
+        && child.first_answer("starts_expression_statement", Node::parent, |node| {
+            let parent = node.parent()?;
+            if parent.kind() == "expression_statement" {
+                return Some(true);
+            }
+            (parent.start() != node.start()).then_some(false)
+        })
 }
 
 /// Whether `node`, in the parentheses `child` if it has any, would start a statement, or the body
