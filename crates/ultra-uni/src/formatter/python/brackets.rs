@@ -24,15 +24,9 @@ pub fn collection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if elements.is_empty() {
         return enclosed(f, node, brackets, f.empty());
     }
-    let is_number = |node: &Node| {
-        let node = &expressions::without_parentheses(*node);
-        let value = node.field("argument").unwrap_or(*node);
-        matches!(value.kind(), "integer" | "float")
-            && matches!(node.kind(), "integer" | "float" | "unary_operator")
-    };
-    if elements.iter().all(is_number) {
+    if let Some(numbers) = numbers(f, &elements) {
         let content = f.concat([
-            json::numbers(f, &elements),
+            json::numbers(f, &numbers),
             f.if_break(f.text(","), f.empty()),
         ]);
         return enclosed(f, node, brackets, content);
@@ -47,6 +41,21 @@ pub fn collection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         }
     });
     enclosed(f, node, brackets, separated)
+}
+
+/// `elements` without redundant parentheses if all of them are numbers.
+fn numbers<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Option<Vec<Node<'a>>> {
+    let number = |&element: &Node<'a>| {
+        let inner = parentheses::unwrapped(f, element);
+        let value = match inner.kind() {
+            "unary_operator" => expressions::without_parentheses(inner.field("argument")?),
+            _ => inner,
+        };
+        let is_commented =
+            parentheses::outer(element, inner).any(|node| parentheses::has_comments(f, node));
+        (matches!(value.kind(), "integer" | "float") && !is_commented).then_some(inner)
+    };
+    elements.iter().map(number).collect()
 }
 
 fn sibling<'a>(f: &Formatter<'a>, element: Node<'a>, has_many: bool) -> Doc {
