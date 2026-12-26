@@ -18,6 +18,10 @@ All-in-one metrics, linter, and formatter for multiple languages, built for WebA
 
 Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and Next.js or vinext apps, both in server code and in client components. It loads its WebAssembly binary on import, so the functions need no setup call.
 
+In Cloudflare Workers the `workerd` entry point checks the memory needed to parse, analyze and format a file. When a check fails, the call throws an error with the message `Worker memory budget exceeded`. This also applies to `fix`. Treat it as a resource error and keep the original file. A later call on a smaller input can use the same Worker. Node.js, Bun and browser imports leave these checks disabled.
+
+The Worker checks live Wasm heap allocations against 104 MiB. It estimates additional space from node counts before layout, JavaScript analysis and syntax tree output, and from the number of diagnostics or function records before serialization. This leaves room in a 128 MiB isolate for the module, stack, JavaScript and output buffers. These estimates can be conservative. Checks run at intervals and cannot guarantee that the entire application fits, particularly with concurrent requests, large individual allocations or a large response. WebAssembly retains allocated pages for reuse.
+
 On Node.js, the package reads its WebAssembly binary from beside its own module, so a framework server build must keep the package external:
 
 - Next.js: set `serverExternalPackages: ['ultra-uni']` in `next.config`.

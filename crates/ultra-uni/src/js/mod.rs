@@ -69,6 +69,10 @@ pub fn check(
     source_type: SourceType,
     enabled: impl Fn(&str) -> bool,
 ) -> Vec<Finding> {
+    let nodes = tree.root_node().descendant_count();
+    if !crate::worker::has_room(nodes.saturating_mul(std::mem::size_of::<ast::Node>())) {
+        return Vec::new();
+    }
     let ast = Ast::new(source, tree.root_node());
     drop(tree);
     let scopes = Scopes::new(&ast);

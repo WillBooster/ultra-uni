@@ -1,0 +1,99 @@
+//! The workerd entry point opts into cooperative cancellation. There can be
+//! multiple attempts in one API call (notably fix and conditional parsing).
+//! An abandoned attempt must not look like success or a syntax error.
+
+use std::ops::ControlFlow;
+
+use tree_sitter::{ParseOptions, Parser, Tree};
+use wasm_bindgen::prelude::*;
+
+#[cfg(target_arch = "wasm32")]
+mod allocation;
+
+pub const ERROR: &str = "Worker memory budget exceeded";
+const CANCELLED: &str = "Parsing was cancelled";
+
+// Leave 24 MiB of the isolate's 128 MiB for the module, stack, allocator
+// overhead, JavaScript and response buffers. These are estimates, not a
+// guarantee about the memory used by the rest of the application.
+#[cfg(target_arch = "wasm32")]
+const HEAP_LIMIT: usize = 104 * 1024 * 1024;
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen(skip_typescript)]
+pub fn enable_worker_budget() {
+    allocation::enable();
+}
+
+pub fn run<T>(operation: impl FnOnce() -> Result<T, JsError>) -> Result<T, JsError> {
+    let result = operation();
+    #[cfg(target_arch = "wasm32")]
+    if enabled() && allocation::take_exceeded() {
+        return Err(JsError::new(ERROR));
+    }
+    result
+}
+
+pub fn parse(parser: &mut Parser, source: &str) -> Result<Tree, String> {
+    if !enabled() {
+        return parser.parse(source).ok_or_else(|| CANCELLED.to_owned());
+    }
+    if !has_room(0) {
+        return Err(ERROR.to_owned());
+    }
+    let input = source.as_bytes();
+    let mut progress = |_: &tree_sitter::ParseState| {
+        if has_room(0) {
+            ControlFlow::Continue(())
+        } else {
+            ControlFlow::Break(())
+        }
+    };
+    let options = ParseOptions::new().progress_callback(&mut progress);
+    let result = parser.parse_with_options(
+        &mut |at, _| input.get(at..).unwrap_or_default(),
+        Some(options),
+    );
+    result.ok_or_else(|| {
+        // Without reset, Tree-sitter resumes a cancelled parse on the next input.
+        parser.reset();
+        CANCELLED.to_owned()
+    })
+}
+
+pub fn sexp(nodes: usize, render: impl FnOnce() -> String) -> Result<String, JsError> {
+    // The growing S-expression, its JavaScript copy and a serialized
+    // response can coexist. Allow three copies of a typical node name.
+    if has_room(nodes.saturating_mul(36)) {
+        Ok(render())
+    } else {
+        Err(JsError::new(ERROR))
+    }
+}
+
+pub fn report(entries: usize) -> Result<(), JsError> {
+    // A typical diagnostic or function record takes 150–225 bytes of JSON.
+    // Its growing Wasm buffer and the JS string and objects can overlap.
+    if has_room(entries.saturating_mul(768)) {
+        Ok(())
+    } else {
+        Err(JsError::new(ERROR))
+    }
+}
+
+fn enabled() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return allocation::enabled();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
+}
+
+pub fn has_room(additional: usize) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return allocation::allows(additional);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = additional;
+        true
+    }
+}

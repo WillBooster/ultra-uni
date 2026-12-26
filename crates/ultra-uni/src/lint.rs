@@ -283,10 +283,11 @@ pub fn syntax_errors(
     source: &str,
     errors: impl IntoIterator<Item = (Range<usize>, String)>,
 ) -> Vec<Diagnostic> {
-    let lines = LineIndex::new(source);
+    let lines = OnceCell::new();
     errors
         .into_iter()
         .map(|(range, message)| {
+            let lines = lines.get_or_init(|| LineIndex::new(source));
             let content = source[range.clone()].trim_end_matches(['\n', '\r']).len();
             Diagnostic::new(
                 "syntax-error",

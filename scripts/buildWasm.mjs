@@ -55,9 +55,10 @@ const exports = `export { detectLanguage, fix, format, lint, measure, supportedL
 const entryPoints = {
   // Wrangler turns a `.wasm` import into a compiled WebAssembly.Module.
   'workerd.js': `import wasmModule from './ultra_uni_bg.wasm';
-import { initSync } from './ultra_uni.js';
+import { enable_worker_budget, initSync } from './ultra_uni.js';
 
 initSync({ module: wasmModule });
+enable_worker_budget();
 `,
   // Reads the binary synchronously so that `require('ultra-uni')` works. The path avoids
   // `new URL(<literal>, import.meta.url)`, which bundlers such as Next.js replace with an asset

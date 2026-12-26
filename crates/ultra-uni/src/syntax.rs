@@ -288,6 +288,7 @@ pub struct TreeBuilder<'t> {
     tree: SyntaxTree<'t>,
     open: Vec<u32>,
     names: HashMap<&'t str, u16>,
+    cancelled: bool,
 }
 
 impl<'t> TreeBuilder<'t> {
@@ -303,6 +304,7 @@ impl<'t> TreeBuilder<'t> {
             },
             open: Vec::new(),
             names: HashMap::new(),
+            cancelled: false,
         }
     }
 
@@ -329,6 +331,13 @@ impl<'t> TreeBuilder<'t> {
 
     fn open_node(&mut self, kind: &'t str, start: usize, named: bool) {
         let index = self.tree.nodes.len() as u32;
+        if self.cancelled || index != 0 && index.is_multiple_of(2048) && !crate::worker::has_room(0)
+        {
+            // Some parsers also use the builder's open depth to limit nesting.
+            self.cancelled = true;
+            self.open.push(NO_PARENT);
+            return;
+        }
         let kind = self.name(kind);
         let node = NodeData {
             kind,
@@ -352,6 +361,9 @@ impl<'t> TreeBuilder<'t> {
 
     pub fn close(&mut self, end: usize) {
         let index = self.open.pop().expect("a node is open");
+        if self.cancelled {
+            return;
+        }
         let subtree_end = self.tree.nodes.len() as u32;
         let data = &mut self.tree.nodes[index as usize];
         data.end |= end as u32;
@@ -365,11 +377,17 @@ impl<'t> TreeBuilder<'t> {
 
     /// Names the field that the latest node fills.
     pub fn set_field(&mut self, field: &'t str) {
+        if self.cancelled {
+            return;
+        }
         let field = self.name(field);
         self.latest().field = field;
     }
 
     fn set_extra(&mut self) {
+        if self.cancelled {
+            return;
+        }
         self.latest().parent |= FLAG;
     }
 
@@ -390,6 +408,12 @@ impl<'t> TreeBuilder<'t> {
     }
 
     pub fn error(&mut self, range: Range<usize>, message: String, tolerated: bool) {
+        if self.cancelled
+            || self.tree.errors.len().is_multiple_of(2048) && !crate::worker::has_room(0)
+        {
+            self.cancelled = true;
+            return;
+        }
         self.tree.errors.push(SyntaxError {
             range,
             message,
@@ -399,6 +423,16 @@ impl<'t> TreeBuilder<'t> {
 
     pub fn finish(self) -> SyntaxTree<'t> {
         debug_assert!(self.open.is_empty(), "every node is closed");
+        if self.cancelled {
+            let mut stopped = Self::new(self.tree.source);
+            stopped.leaf("ERROR", 0..self.tree.source.len());
+            stopped.tree.errors.push(SyntaxError {
+                range: 0..0,
+                message: crate::worker::ERROR.to_owned(),
+                tolerated: false,
+            });
+            return stopped.tree;
+        }
         self.tree
     }
 }

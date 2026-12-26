@@ -20,6 +20,7 @@ mod rules;
 pub mod syntax;
 mod tree;
 mod whitespace;
+mod worker;
 
 use std::{cell::OnceCell, ops::Range};
 
@@ -208,12 +209,15 @@ pub fn syntax_tree(
     #[wasm_bindgen(unchecked_param_type = "Language | (string & {})")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
-    if let Some(tree) = parse::custom_syntax(language, source) {
-        return Ok(tree.to_sexp());
-    }
-    let (_, tree) = parse(language, source)?;
-    let tree = tree.ok_or_else(|| JsError::new(&format!("{language} has no syntax tree")))?;
-    Ok(tree.root_node().to_sexp())
+    worker::run(|| {
+        if let Some(tree) = parse::custom_syntax(language, source) {
+            return worker::sexp(tree.len(), || tree.to_sexp());
+        }
+        let (_, tree) = parse(language, source)?;
+        let tree = tree.ok_or_else(|| JsError::new(&format!("{language} has no syntax tree")))?;
+        let root = tree.root_node();
+        worker::sexp(root.descendant_count(), || root.to_sexp())
+    })
 }
 
 #[wasm_bindgen(unchecked_return_type = "Metrics")]
@@ -221,7 +225,13 @@ pub fn measure(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<JsValue, JsError> {
-    to_js(&measure_source(language, source)?)
+    worker::run(|| {
+        let metrics = measure_source(language, source)?;
+        if let Some(complexity) = &metrics.complexity {
+            worker::report(complexity.functions.len())?;
+        }
+        to_js(&metrics)
+    })
 }
 
 #[derive(Serialize)]
@@ -274,10 +284,13 @@ pub fn lint(
     source: &str,
     #[wasm_bindgen(unchecked_optional_param_type = "LintOptions")] options: JsValue,
 ) -> Result<JsValue, JsError> {
-    let options = read_options(&options)?;
-    let mut diagnostics = diagnose(language, source, options.source_type)?;
-    options.apply(&mut diagnostics);
-    to_js(&diagnostics)
+    worker::run(|| {
+        let options = read_options(&options)?;
+        let mut diagnostics = diagnose(language, source, options.source_type)?;
+        options.apply(&mut diagnostics);
+        worker::report(diagnostics.len())?;
+        to_js(&diagnostics)
+    })
 }
 
 /// Applies the fixes that `lint` marks as safe, and with `unsafe: true` the others too. Returns
@@ -288,12 +301,14 @@ pub fn fix(
     source: &str,
     #[wasm_bindgen(unchecked_optional_param_type = "FixOptions")] options: JsValue,
 ) -> Result<String, JsError> {
-    let options = read_options(&options)?;
-    // Reports an unsupported language, so that the parser below cannot fail for that reason.
-    parse(language, "")?;
-    Ok(lint::fix(source, language, &options, |text| {
-        parse(language, text).ok()?.1
-    }))
+    worker::run(|| {
+        let options = read_options(&options)?;
+        // Reports an unsupported language, so that the parser below cannot fail for that reason.
+        parse(language, "")?;
+        Ok(lint::fix(source, language, &options, |text| {
+            parse(language, text).ok()?.1
+        }))
+    })
 }
 
 fn read_options(options: &JsValue) -> Result<lint::Options, JsError> {
@@ -311,6 +326,7 @@ fn diagnose(
     source_type: js::SourceType,
 ) -> Result<Vec<lint::Diagnostic>, JsError> {
     if let Some(tree) = parse::custom_syntax(language, source) {
+        worker::report(tree.errors.len())?;
         let hidden: Vec<_> = if language == "graphql" {
             tree.nodes()
                 .filter(|node| node.kind() == "string")
@@ -358,6 +374,10 @@ pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
+    worker::run(|| format_source(language, source))
+}
+
+fn format_source(language: &str, source: &str) -> Result<String, JsError> {
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),

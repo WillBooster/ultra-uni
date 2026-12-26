@@ -745,7 +745,11 @@ fn print_node<'t>(
     levels: usize,
     keep: &[Preserved],
 ) -> Result<Printed, Rejection> {
-    if layout_too_large(rules.wasm_node_limit(), tree.len()) {
+    // A wide CSS or JSON tree can require another 32–36 bytes per node
+    // for its document, caches and output before verification.
+    if layout_too_large(rules.wasm_node_limit(), tree.len())
+        || !crate::worker::has_room(tree.len().saturating_mul(36))
+    {
         return Err(Rejection::TooLarge);
     }
     if tree.nodes().any(|node| rules.is_misread(node)) {

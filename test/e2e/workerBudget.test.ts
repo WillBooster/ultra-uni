@@ -1,0 +1,90 @@
+import { execFileSync } from 'node:child_process';
+
+import { expect, test } from 'vitest';
+
+import { call } from '../helpers/worker';
+
+const overBudget = { status: 400, body: { error: 'Worker memory budget exceeded' } };
+const calls = 180_000;
+const source = 'n();'.repeat(calls) + 'debugger;';
+
+test.each(['format', 'lint', 'measure', 'fix', 'syntaxTree'])(
+  'cancels an oversized %s parse and starts the next Worker call from scratch',
+  { timeout: 30_000 },
+  async (operation) => {
+    expect(await call(operation, 'javascript', source)).toEqual(overBudget);
+    expect(await call('lint', 'javascript', 'debugger;')).toMatchObject({
+      status: 200,
+      body: { result: [{ rule: 'no-debugger' }] },
+    });
+  }
+);
+
+test('the Worker rejects a layout that would outgrow a stylesheet it can lint', { timeout: 30_000 }, async () => {
+  const css = '.a{b:c}'.repeat(200_000);
+  expect(await call('format', 'css', css)).toEqual(overBudget);
+  expect(await call('lint', 'css', css)).toEqual({ status: 200, body: { result: [] } });
+});
+
+test(
+  'the Worker reports an exhausted syntax builder instead of partial line metrics',
+  { timeout: 30_000 },
+  async () => {
+    expect(await call('measure', 'css', '.a{b:c}'.repeat(450_000))).toEqual(overBudget);
+    expect(await call('measure', 'css', '.a{b:c}')).toMatchObject({
+      status: 200,
+      body: { result: { lines: { code: 1 } } },
+    });
+  }
+);
+
+test('the Worker budgets the diagnostics that the caller will receive', { timeout: 30_000 }, async () => {
+  const warnings = 'debugger;'.repeat(150_000);
+  expect(await call('lint', 'javascript', warnings)).toEqual(overBudget);
+  expect(await call('lint', 'javascript', warnings, { rules: { 'no-debugger': 'off' } })).toEqual({
+    status: 200,
+    body: { result: [] },
+  });
+});
+
+const stressList = initializerList(200_000);
+const zeroComplexity = { cyclomaticComplexity: 0, cognitiveComplexity: 0 };
+
+test('the Worker can measure a long initializer list after a larger request', { timeout: 60_000 }, async () => {
+  const larger = await call('measure', 'cpp', stressList);
+  if (larger.status === 200) {
+    expect(larger.body).toMatchObject({ result: zeroComplexity });
+  } else {
+    expect(larger).toEqual(overBudget);
+  }
+  expect(await call('measure', 'cpp', initializerList(100_000))).toMatchObject({
+    status: 200,
+    body: { result: zeroComplexity },
+  });
+});
+
+function initializerList(count: number): string {
+  return `char data[] = {${'char(83),'.repeat(count)}};\n`;
+}
+
+test.each([
+  { language: 'javascript', input: source, expected: { ncss: calls + 1 } },
+  { language: 'cpp', input: stressList, expected: zeroComplexity },
+])(
+  'Node measures large $language files without the Worker budget',
+  { timeout: 60_000 },
+  ({ language, input, expected }) => {
+    const script = `
+    import { readFileSync } from 'node:fs';
+    import { measure } from './dist/node.js';
+    process.stdout.write(JSON.stringify(measure(process.argv[1], readFileSync(0, 'utf8'))));
+  `;
+    const result = execFileSync('node', ['--input-type=module', '--eval', script, language], {
+      input,
+      encoding: 'utf8',
+      timeout: 60_000,
+      killSignal: 'SIGKILL',
+    });
+    expect(JSON.parse(result)).toMatchObject(expected);
+  }
+);
