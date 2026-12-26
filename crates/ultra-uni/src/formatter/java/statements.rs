@@ -65,6 +65,7 @@ fn controlled<'a>(f: &Formatter<'a>, body: Option<Node<'a>>) -> Doc {
 pub fn if_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut docs = Vec::new();
     let mut current = node;
+    let mut trailing = Vec::new();
     loop {
         let consequence = current.field("consequence");
         docs.extend([
@@ -83,13 +84,15 @@ pub fn if_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             docs.push(f.hard_line());
         }
         docs.push(f.text("else"));
-        if alternative.kind() != "if_statement" || super::has_comments(f, alternative) {
+        if alternative.kind() != "if_statement" || f.has_leading_comments(alternative) {
             docs.push(controlled(f, Some(alternative)));
             break;
         }
         docs.push(f.space());
+        trailing.push(f.trailing_comments(alternative));
         current = alternative;
     }
+    docs.extend(trailing.into_iter().rev());
     f.concat(docs)
 }
 

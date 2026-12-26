@@ -21,6 +21,8 @@ enum Mode {
 struct Indentation {
     levels: usize,
     align: usize,
+    /// Whether it is the one of a [`Part::HangingIndent`].
+    hangs: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -50,6 +52,8 @@ struct Printer<'d> {
     indent: Indent,
     group_modes: Vec<Mode>,
     column: usize,
+    /// The indentation of the current line, or of the line that a literal on it started on.
+    line: Indentation,
     /// The end of the last literal, before which whitespace is not trimmed.
     trim_limit: usize,
     commands: Vec<Command>,
@@ -84,6 +88,7 @@ pub(super) fn print(
         indent,
         group_modes: vec![Mode::Flat; docs.groups.get() as usize],
         column: 0,
+        line: Indentation::default(),
         trim_limit: 0,
         commands: vec![Command {
             indentation: Indentation::default(),
@@ -244,31 +249,22 @@ impl Printer<'_> {
         }
     }
 
-    /// The indentation of what follows on the lines after the current one, which is one level
-    /// deeper than that line if it has text already. The documents around can have levels that no
-    /// line shows. A line that starts with the end of a text on several lines is as deep as the text,
-    /// so that the next text is not deeper than that one.
+    /// The indentation of what hangs from the current line: one level deeper than the line if it has
+    /// code already. The documents around can have levels that no line shows. What starts on the
+    /// last line of something that hangs is as deep as that, so that several in a row line up.
     fn hanging_indentation(&self, surrounding: Indentation) -> Indentation {
-        let text = &self.printed.text;
-        let line = &text[text.rfind('\n').map_or(0, |end| end + 1)..];
-        let code = line.trim_start_matches([' ', '\t']);
-        if code.is_empty() {
-            return surrounding;
-        }
-        let columns: usize = line[..line.len() - code.len()]
-            .chars()
-            .map(|space| {
-                if space == '\t' {
-                    self.indent.width()
-                } else {
-                    1
-                }
-            })
-            .sum();
-        Indentation {
-            levels: columns / self.indent.width() + usize::from(!code.starts_with("\"\"\"")),
-            align: columns % self.indent.width(),
-        }
+        let text = self.printed.text.trim_end_matches([' ', '\t']);
+        let mut indentation = if text.is_empty() || text.ends_with('\n') {
+            surrounding
+        } else {
+            let line = self.line;
+            Indentation {
+                levels: line.levels + usize::from(!line.hangs),
+                ..line
+            }
+        };
+        indentation.hangs = true;
+        indentation
     }
 
     fn text(&mut self, text: &str) {
@@ -350,6 +346,7 @@ impl Printer<'_> {
 
     fn newline(&mut self, indentation: Indentation) {
         self.trim();
+        self.line = indentation;
         let text = &mut self.printed.text;
         text.push('\n');
         let (unit, count) = match self.indent {

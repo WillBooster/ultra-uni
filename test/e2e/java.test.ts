@@ -162,7 +162,9 @@ test('indents a text block only as far as its value allows', async () => {
   f
   ${quotes} : ${quotes}
   g
-  ${quotes};
+    g${quotes}.h(${quotes}
+  i
+  ${quotes});
 }
 `;
   expect(await format(source)).toBe(`class A {
@@ -181,7 +183,9 @@ test('indents a text block only as far as its value allows', async () => {
         f
         ${quotes} : ${quotes}
         g
-        ${quotes};
+          g${quotes}.h(${quotes}
+        i
+        ${quotes});
 }
 `);
 });
@@ -202,6 +206,10 @@ void f(/* f */) { if (a) b(); // g
 // h
 else c(/* i */ 1, // j
 2); /* k */
+if (a) b();
+else if (b) { }
+// k2
+else if (c) c(); // k3
 switch (a) { default:
 // m
 }
@@ -284,6 +292,12 @@ class  C { }
                 /* i */ 1, // j
                 2
             ); /* k */
+        if (a)
+            b();
+        else if (b) {}
+        // k2
+        else if (c)
+            c(); // k3
         switch (a) {
             default:
                 // m
