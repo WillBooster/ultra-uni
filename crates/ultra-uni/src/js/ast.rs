@@ -217,6 +217,8 @@ pub struct Node {
     pub named: bool,
     /// Whether the node is part of a `declare` statement.
     pub ambient: bool,
+    /// One bit for each field that a child fills.
+    fields: u32,
     pub start: u32,
     pub end: u32,
     parent: u32,
@@ -311,6 +313,7 @@ impl<'a> Ast<'a> {
             field: cursor.field_name().map_or(F::None, F::from_name),
             named: node.is_named(),
             ambient: kind == K::Ambient,
+            fields: 0,
             start: node.start_byte() as u32,
             end: node.end_byte() as u32,
             parent: NONE,
@@ -324,6 +327,7 @@ impl<'a> Ast<'a> {
             *latest = id;
             new.parent = *parent as u32;
             new.ambient |= self.nodes[*parent].ambient;
+            self.nodes[*parent].fields |= 1 << new.field as u32;
         }
         self.nodes.push(new);
     }
@@ -456,6 +460,10 @@ impl<'a> Ast<'a> {
     }
 
     pub fn field(&self, id: Id, field: F) -> Option<Id> {
+        // Rules ask for fields that a node with thousands of children does not have.
+        if self.nodes[id].fields & 1 << field as u32 == 0 {
+            return None;
+        }
         self.tokens(id)
             .find(|&child| self.nodes[child].field == field)
     }

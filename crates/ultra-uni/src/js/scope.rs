@@ -83,13 +83,14 @@ pub struct Ref {
 }
 
 struct Scope {
-    node: Id,
     /// The last node of the tree that belongs to it.
     end: Id,
     /// The last scope nested in this one; scopes are numbered in preorder.
     last: u32,
     /// The scope that `var` declarations in this one belong to.
     hoisting: u32,
+    /// The scope of the nearest conditional type, which `infer` declares its names in.
+    conditional: Option<u32>,
 }
 
 pub struct Scopes<'a> {
@@ -187,13 +188,22 @@ impl<'a> Builder<'a, '_> {
     fn push_until(&mut self, node: Id, end: Id, hoists: bool) {
         let id = self.scopes.len() as u32;
         let hoisting = if hoists { id } else { self.hoisting_scope() };
+        let conditional = if self.ast.kind(node) == K::ConditionalType {
+            Some(id)
+        } else {
+            self.conditional_scope()
+        };
         self.open.push(id);
         self.scopes.push(Scope {
-            node,
             end,
             last: 0,
             hoisting,
+            conditional,
         });
+    }
+
+    fn conditional_scope(&self) -> Option<u32> {
+        self.scopes[*self.open.last()? as usize].conditional
     }
 
     fn pop(&mut self) {
@@ -357,10 +367,7 @@ impl<'a> Builder<'a, '_> {
             }
             K::TypeParam => self.declare_named(id, flag::TYPE_PARAM),
             K::InferType => {
-                let mut open = self.open.iter().rev().copied();
-                let scope = open
-                    .find(|&scope| ast.kind(self.scopes[scope as usize].node) == K::ConditionalType)
-                    .unwrap_or(self.current());
+                let scope = self.conditional_scope().unwrap_or(self.current());
                 if let Some(name) = ast.first(id) {
                     self.declare(name, id, flag::TYPE_PARAM, scope);
                 }

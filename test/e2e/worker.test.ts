@@ -2032,6 +2032,7 @@ test.each([
   ['typescript', 'hono-body-limit.ts', 'unicorn/no-invalid-fetch-options'],
   ['javascript', 'jquery-color.js', 'no-useless-escape'],
   ['javascript', 'jquery-selector.js', 'no-constant-binary-expression'],
+  ['tsx', 'material-ui-Step.tsx', 'no-unused-expressions at 5:'],
   ['tsx', 'material-ui-Team.tsx', 'no-unsafe-optional-chaining'],
   ['typescript', 'mermaid-d3-sankey.ts', 'no-self-compare'],
   ['typescript', 'mermaid-pre-push.ts', 'unicorn/no-useless-spread'],

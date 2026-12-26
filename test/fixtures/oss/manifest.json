@@ -282,6 +282,12 @@
     "path": "src/selector.js"
   },
   {
+    "file": "material-ui-Step.tsx",
+    "repository": "https://github.com/mui/material-ui",
+    "commit": "048d5d49f7f98987dd3cf05bb71189ce456469a0",
+    "path": "packages/mui-material/src/Step/Step.spec.tsx"
+  },
+  {
     "file": "material-ui-Team.tsx",
     "repository": "https://github.com/mui/material-ui",
     "commit": "048d5d49f7f98987dd3cf05bb71189ce456469a0",

@@ -76,6 +76,8 @@ pub fn statement(ctx: &mut Ctx, id: Id) {
                     | K::Update
                     | K::Await
                     | K::Yield => true,
+                    // Type tests check only that the element compiles, and Solid renders it at once.
+                    K::JsxElement | K::JsxSelfClosing => true,
                     // The read may run a getter or subscribe to a value, or a comment on it declares the property.
                     K::Ident | K::Member | K::Subscript => true,
                     K::Unary => {
