@@ -209,7 +209,7 @@ pub fn syntax_tree(
     #[wasm_bindgen(unchecked_param_type = "Language | (string & {})")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
-    worker::run(|| {
+    worker::text(|| {
         if let Some(tree) = parse::custom_syntax(language, source) {
             return worker::sexp(tree.len(), || tree.to_sexp());
         }
@@ -301,7 +301,7 @@ pub fn fix(
     source: &str,
     #[wasm_bindgen(unchecked_optional_param_type = "FixOptions")] options: JsValue,
 ) -> Result<String, JsError> {
-    worker::run(|| {
+    worker::text(|| {
         let options = read_options(&options)?;
         // Reports an unsupported language, so that the parser below cannot fail for that reason.
         parse(language, "")?;
@@ -374,7 +374,7 @@ pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
-    worker::run(|| format_source(language, source))
+    worker::text(|| format_source(language, source))
 }
 
 fn format_source(language: &str, source: &str) -> Result<String, JsError> {
@@ -615,5 +615,8 @@ extern "C" {
 }
 
 fn to_js(value: &impl Serialize) -> Result<JsValue, JsError> {
-    Ok(parse_json(&serde_json::to_string(value)?))
+    let json = serde_json::to_string(value)?;
+    // The decoded JSON and the JS objects built from it coexist during parsing.
+    worker::response(json.len().saturating_mul(3))?;
+    Ok(parse_json(&json))
 }

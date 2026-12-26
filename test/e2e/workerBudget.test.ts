@@ -31,6 +31,9 @@ test(
   { timeout: 30_000 },
   async () => {
     expect(await call('measure', 'css', '.a{b:c}'.repeat(450_000))).toEqual(overBudget);
+    // After cancellation, Wasm retains pages that cannot hold the JS result.
+    expect(await call('lint', 'javascript', 'debugger;'.repeat(120_000))).toEqual(overBudget);
+    expect(await call('syntaxTree', 'json', `[${'{"k":0},'.repeat(225_000)}0]`)).toEqual(overBudget);
     expect(await call('measure', 'css', '.a{b:c}')).toMatchObject({
       status: 200,
       body: { result: { lines: { code: 1 } } },

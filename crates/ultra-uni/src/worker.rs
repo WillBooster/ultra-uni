@@ -25,6 +25,13 @@ pub fn enable_worker_budget() {
     allocation::enable();
 }
 
+pub fn text(operation: impl FnOnce() -> Result<String, JsError>) -> Result<String, JsError> {
+    let result = run(operation)?;
+    // Allow two bytes per character in the JS string.
+    response(result.len().saturating_mul(2))?;
+    Ok(result)
+}
+
 pub fn run<T>(operation: impl FnOnce() -> Result<T, JsError>) -> Result<T, JsError> {
     let result = operation();
     #[cfg(target_arch = "wasm32")]
@@ -79,6 +86,21 @@ pub fn report(entries: usize) -> Result<(), JsError> {
     } else {
         Err(JsError::new(ERROR))
     }
+}
+
+pub fn response(js_bytes: usize) -> Result<(), JsError> {
+    // After rendering, Wasm can reuse its free pages but JS cannot. Count
+    // all retained pages, including any growth during serialization.
+    #[cfg(target_arch = "wasm32")]
+    if enabled() {
+        let retained = core::arch::wasm32::memory_size::<0>().saturating_mul(65536);
+        if retained.saturating_add(js_bytes) > 128 * 1024 * 1024 {
+            return Err(JsError::new(ERROR));
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = js_bytes;
+    Ok(())
 }
 
 fn enabled() -> bool {
