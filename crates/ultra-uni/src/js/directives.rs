@@ -26,12 +26,7 @@ pub fn regions<'a>(source: &'a str, root: Node) -> Regions<'a> {
     });
     let mut switches = Switches::new();
     let mut lines: HashMap<Option<&str>, Vec<Range<usize>>> = HashMap::new();
-    let breaks: Vec<usize> = source.match_indices('\n').map(|(at, _)| at).collect();
-    let line_of = |byte| {
-        let after = breaks.partition_point(|&at| at < byte);
-        let start = after.checked_sub(1).map_or(0, |before| breaks[before] + 1);
-        start..breaks.get(after).copied().unwrap_or(source.len())
-    };
+    let line_of = line_finder(source);
     for comment in comments {
         let Some((name, rules)) = parse(&source[comment.clone()]) else {
             continue;
@@ -62,6 +57,17 @@ pub fn regions<'a>(source: &'a str, root: Node) -> Regions<'a> {
         ranges.dedup();
     }
     Regions { switches, lines }
+}
+
+/// Returns a function that finds the line of a byte, without its line feed.
+fn line_finder(source: &str) -> impl Fn(usize) -> Range<usize> {
+    let breaks: Vec<usize> = source.match_indices('\n').map(|(at, _)| at).collect();
+    let length = source.len();
+    move |byte| {
+        let after = breaks.partition_point(|&at| at < byte);
+        let start = after.checked_sub(1).map_or(0, |before| breaks[before] + 1);
+        start..breaks.get(after).copied().unwrap_or(length)
+    }
 }
 
 /// The part of a comment after `eslint-` or `oxlint-`, and the rules it lists.
