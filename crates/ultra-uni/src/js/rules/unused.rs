@@ -119,7 +119,13 @@ fn only_declares(ast: &Ast) -> bool {
             .first(id)
             .is_some_and(|value| ast.kind(value) == K::Namespace),
         K::Declarator => ast.nodes[id].ambient || ast.field(id, F::Value).is_none(),
-        K::ClassDecl => !super::classes::has_code(ast, id),
+        // A declaration file needs `declare` or `export` before a class.
+        K::ClassDecl => {
+            let is_exported = ast
+                .parent(id)
+                .is_some_and(|parent| ast.kind(parent) == K::ExportStatement);
+            (is_exported || ast.nodes[id].ambient) && !super::classes::has_code(ast, id)
+        }
         K::FunctionDecl | K::GeneratorDecl => false,
         _ => true,
     })

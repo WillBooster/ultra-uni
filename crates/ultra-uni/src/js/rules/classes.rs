@@ -78,6 +78,7 @@ struct OpenClass<'a> {
 }
 
 /// Reports `#x` members that nothing reads, in one pass over all classes.
+// code-gauge-allow functionCognitiveComplexity -- one pass opens classes, records reads, and closes classes in order
 pub fn unused_private_members(ctx: &mut Ctx) {
     let ast = ctx.ast;
     let mut open: Vec<OpenClass> = Vec::new();

@@ -74,6 +74,7 @@ fn is_exhaustiveness_check(ctx: &Ctx, symbol: &Symbol) -> bool {
 }
 
 /// The method in the file that a member such as `this.start` names.
+// code-gauge-allow functionNcss -- finding the owner and finding its member are two steps of one lookup
 fn method_named(ctx: &Ctx, member: Id) -> Option<Id> {
     let ast = ctx.ast;
     let name = ast.property_name(member)?;
