@@ -301,6 +301,10 @@ test('separates a comment introducing the next case from the previous branch', a
   );
 });
 
+test('keeps a comment after a final semicolon on its statement', async () => {
+  expect(await formatFixture('squib-embedding_utils.rb')).toContain('if idx.nil?\n            break # done searching');
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');

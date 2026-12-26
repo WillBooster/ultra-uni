@@ -159,6 +159,9 @@ fn place_comment<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         };
     }
     if has_header(kind) {
+        if !starts_line && let Some(statement) = preceding.and_then(last_statement) {
+            return Some(Placement::Trailing(statement));
+        }
         return match following {
             Some(clause) if is_clause(clause.kind()) => {
                 let is_case = matches!(kind, "case" | "case_match");
@@ -185,6 +188,25 @@ fn place_comment<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         }
         _ => None,
     }
+}
+
+// A trailing semicolon can put a statement's comment outside its suite.
+fn last_statement(mut suite: Node) -> Option<Node> {
+    while suite.kind() == "elsif" {
+        suite = suite
+            .field("alternative")
+            .or_else(|| suite.field("consequence"))?;
+    }
+    if !matches!(
+        suite.kind(),
+        "then" | "else" | "body_statement" | "block_body" | "do"
+    ) {
+        return None;
+    }
+    suite
+        .code_children()
+        .filter(|node| node.kind() != "empty_statement")
+        .last()
 }
 
 fn empty_ensure(node: Node) -> Option<Node> {
