@@ -1414,5 +1414,11 @@
     "repository": "https://github.com/immerjs/immer",
     "commit": "06364d1444eb72619418154391762dc589c65890",
     "path": "src/utils/common.ts"
+  },
+  {
+    "file": "typescript-es2015.core.d.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
+    "path": "src/lib/es2015.core.d.ts"
   }
 ]

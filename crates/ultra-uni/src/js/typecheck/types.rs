@@ -366,13 +366,26 @@ impl<'a> Project<'a> {
 
     fn builtin_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
         use Type::*;
+        let library = |name: &str| {
+            self.globals
+                .types
+                .get(name)
+                .and_then(|&owner| self.member(owner, key, false))
+        };
         match ty {
             Iteration(_) if key == "done" => Some(Atom("boolean")),
             Iteration(values) if key == "value" => Some(Type::union(values.iter().cloned())),
-            Window => Some(
-                self.globals
-                    .lookup("Window", true)
-                    .and_then(|site| self.member(site, key, false))
+            Window => Some(library("Window").unwrap_or(Opaque)),
+            Function(site) => Some(
+                self.merged_value(*site, key)
+                    .map(|member| self.infer(member))
+                    .or_else(|| {
+                        self.options
+                            .strict
+                            .then(|| library("CallableFunction"))
+                            .flatten()
+                    })
+                    .or_else(|| library("Function"))
                     .unwrap_or(Opaque),
             ),
             Array(_) | Tuple(_) | Atom("string") | Literal("string", _) if key == "length" => {

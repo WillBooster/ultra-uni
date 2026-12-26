@@ -385,6 +385,16 @@ test.each([
     code: 'TS2345',
     line: 56,
   },
+  {
+    paths: {
+      'helper.ts': 'babel-setPrototypeOf.ts',
+      'lib.es5.d.ts': 'typescript-es5.d.ts',
+      'lib.es2015.core.d.ts': 'typescript-es2015.core.d.ts',
+    },
+    file: 'helper.ts',
+    code: 'TS2578',
+    line: 6,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [
