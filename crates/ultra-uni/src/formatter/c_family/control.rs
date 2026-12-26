@@ -157,28 +157,25 @@ impl Parser<'_, '_> {
             let (head, start) = self.head(next);
             let (body, after) = self.body_of(start, end);
             parts.extend([head, body]);
-            let mut has_block = self.starts_block(start);
             next = after;
-            loop {
-                if next >= end || self.text(next) != "else" {
-                    return Item {
-                        doc: d.concat(parts),
-                        next,
-                        kind: ItemKind::Other,
-                    };
-                }
+            if next < end && self.text(next) == "else" {
+                let has_block = self.starts_block(start);
                 parts.push(if has_block { d.space() } else { d.hard_line() });
                 parts.push(self.token(next));
                 next += 1;
                 if self.text(next) == "if" && next < end && !self.has_line_before(next) {
                     parts.push(d.space());
-                    break;
+                    continue;
                 }
-                has_block = self.starts_block(next);
                 let (body, after) = self.body_of(next, end);
                 parts.push(body);
                 next = after;
             }
+            return Item {
+                doc: d.concat(parts),
+                next,
+                kind: ItemKind::Other,
+            };
         }
     }
 

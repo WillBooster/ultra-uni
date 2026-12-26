@@ -308,6 +308,130 @@ int run() {
 }
 `,
   },
+  {
+    title: 'C++ code that can be a declaration or an expression',
+    language: 'cpp',
+    source: `import <boost/small_vector.hpp>;
+#if HAS_INCLUDE(<filesystem>) && B
+#endif
+#define NAME(x) std::string_view{x}
+template<class T>using V=Pick<sizeof(T)==4,int,Pick<sizeof(T)==8,long,void>>;
+template<class T,EnableIf<is_a<T>()&&is_b<T>()>* =nullptr>void f(Pair<A,B> pair);
+constexpr bool all=(true&&...&&is_c<T>::value);
+using Large=std::enable_if_t<is_a<T>&&(sizeof(T)>4)>;
+HOOK(int,run,(request*r,server*s))
+template<class T>void f(T t)requires(sizeof(T)>1){{lock l(m);x();}y();}
+void g(own<Config>&& =Config::make()){
+check(low<value,value>high);
+CHECK(events==std::vector<std::string>({"start_object()","key(pi)",
+"number_float(3.141)","key(happy)",
+"boolean(true)","key(name)"}));
+out<<"a"<<
+//b
+"c";
+}
+`,
+    formatted: `import <boost/small_vector.hpp>;
+#if HAS_INCLUDE(<filesystem>) && B
+#endif
+#define NAME(x) std::string_view{x}
+template <class T>
+using V = Pick<sizeof(T) == 4, int, Pick<sizeof(T) == 8, long, void>>;
+template <class T, EnableIf<is_a<T>() && is_b<T>()> * = nullptr>
+void f(Pair<A, B> pair);
+constexpr bool all = (true && ... && is_c<T>::value);
+using Large = std::enable_if_t<is_a<T> && (sizeof(T) > 4)>;
+HOOK(int, run, (request *r, server *s))
+template <class T>
+void f(T t) requires(sizeof(T) > 1) {
+  {
+    lock l(m);
+    x();
+  }
+  y();
+}
+
+void g(own<Config> && = Config::make()) {
+  check(low < value, value > high);
+  CHECK(
+    events ==
+      std::vector<std::string>({
+        "start_object()", "key(pi)",
+        "number_float(3.141)", "key(happy)",
+        "boolean(true)", "key(name)"
+      })
+  );
+  out << "a"
+    <<
+    //b
+    "c";
+}
+`,
+  },
+  {
+    title: 'C macros in place of commas and statements',
+    language: 'c',
+    source: `#define LAST(a) g(a) \\
+
+#define panic_on(a) ({if(a){halt(1);}})
+static PyMethodDef methods[]={
+MD5_COPY_METHODDEF
+MD5_UPDATE_METHODDEF
+{NULL,NULL},
+// {"old", 1},
+};
+static PyObject*size(PyObject*Py_UNUSED(self),void*closure){
+unsigned count=size_t&MASK;
+typeof(*lines)*line;
+if(a)
+if(b)c();
+else d();
+else if(flags&MASK)e();
+Py_BEGIN_ALLOW_THREADS
+play(sound);
+asm volatile("yield":::"memory");
+asm("lock; cmpxchgl %2, %1\\n":"=q"(result_of_the_operation),"+m"(*pointer_to_value):"r"(new_value));
+puts("relkind IN (" CppAsString2(RELKIND_RELATION) ", " CppAsString2(RELKIND_PARTITIONED_TABLE) ")");
+}
+`,
+    formatted: `#define LAST(a) g(a)
+
+#define panic_on(a) \\
+  ({                \\
+    if (a) {        \\
+      halt(1);      \\
+    }               \\
+  })
+static PyMethodDef methods[] = {
+  MD5_COPY_METHODDEF
+  MD5_UPDATE_METHODDEF
+  {NULL, NULL},
+  // {"old", 1},
+};
+static PyObject *size(PyObject *Py_UNUSED(self), void *closure) {
+  unsigned count = size_t & MASK;
+  typeof(*lines) *line;
+  if (a)
+    if (b)
+      c();
+    else
+      d();
+  else if (flags & MASK)
+    e();
+  Py_BEGIN_ALLOW_THREADS
+  play(sound);
+  asm volatile("yield" ::: "memory");
+  asm(
+    "lock; cmpxchgl %2, %1\\n"
+    : "=q" (result_of_the_operation), "+m" (*pointer_to_value)
+    : "r" (new_value)
+  );
+  puts(
+    "relkind IN (" CppAsString2(RELKIND_RELATION) ", " CppAsString2(RELKIND_PARTITIONED_TABLE) ")"
+  );
+}
+`,
+  },
 ])('lays out $title', async ({ language, source, formatted }) => {
   expect(await format(language, source)).toBe(formatted);
   expect(await format(language, source.replaceAll('\n', '\r\n').replace('raw\r\n', 'raw\n'))).toBe(formatted);
@@ -345,12 +469,29 @@ test.each([
   ['an operand', 'int x = (1 + );\n'],
   ['a semicolon after a cast', 'void f(void) {\n  x = (int)y\n  z = 1;\n}\n'],
   ['a semicolon in the braces of a condition', 'void f(void) {\n  if (a) { b() }\n}\n'],
+  ['a semicolon before an unused value', 'void f(void) {\n  int n = 1\n  (void)x;\n}\n'],
+  ['a semicolon before a type in capitals', 'void f(void) {\n  int n = 0\n  FILE *f;\n}\n'],
   ['a semicolon after an increment', 'void f(void) {\n  i++\n  j = 1;\n}\n'],
 ])('throws on C without %s', async (_, source) => {
   expect(await call('format', 'c', source)).toEqual({
     status: 400,
     body: { error: 'Cannot format code with syntax errors' },
   });
+});
+
+test.each([
+  ['assembly before a brace', 'int f(int v) {\n  _asm mov eax, v\n  _asm bswap eax\n}\n'],
+  [
+    'an Objective-C class',
+    '@interface Message () {\n @package\n  Storage *storage_;\n}\n- (void)merge:(Input *)input;\n@end\n',
+  ],
+  [
+    'a namespace with an attribute',
+    'namespace std VISIBILITY(default) {\ntemplate <typename T>\ninline typename enable_if<a, b>::type swap(T &x, T &y) {\n  x.swap(y);\n}\n}\n',
+  ],
+  ['a brace in the text for a macro', 'void f() {\n  SHADER(0, void main() {  );\n  SHADER(0, }              );\n}\n'],
+])('accepts %s', async (_, source) => {
+  expect(await call('format', 'cpp', source)).toEqual({ status: 200, body: { result: source } });
 });
 
 test('keeps code on the line of a comment for a linter', async () => {
@@ -375,7 +516,10 @@ test('keeps code on the line of a comment for a linter', async () => {
 
 test('throws on an arm after #else', async () => {
   const source = '#if A\nint a;\n#else\nint b;\n#elif B\nint c;\n#endif\n';
-  expect(await call('format', 'c', source)).toEqual({ status: 400, body: { error: 'Unexpected #elif after #else' } });
+  expect(await call('format', 'c', source)).toEqual({
+    status: 400,
+    body: { error: 'Unexpected #elif after #else' },
+  });
 });
 
 test.each([
@@ -386,6 +530,7 @@ test.each([
   ],
   ['blocks', `void f() {${'{'.repeat(5000)}${'}'.repeat(5000)}}\n`],
   ['else-if branches', `void f() {if (a) b();${'else if (a) b();'.repeat(5000)}}\n`],
+  ['semicolons', `int x${';'.repeat(50_000)}\n`],
   ['comments on one line', `int x;${'/* a */'.repeat(20_000)}\n`],
 ])('formats thousands of %s', async (_, source) => {
   expect(await call('format', 'cpp', source)).toMatchObject({ status: 200 });

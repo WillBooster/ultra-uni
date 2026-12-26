@@ -1,12 +1,7 @@
 //! Lays out statements and declarations. `expressions.rs` lays out what is in them.
 // code-gauge-allow-file fileNcss -- one parser for statements, whose methods call each other recursively
 
-use super::{
-    expressions::{LONG_TABLE, Shape},
-    lexer::Kind,
-    names,
-    view::View,
-};
+use super::{expressions::Shape, lexer::Kind, lists::LONG_TABLE, names, view::View};
 use crate::formatter::doc::{Doc, Docs};
 
 /// What a range of tokens is, where the tokens alone leave a choice.
@@ -124,6 +119,8 @@ pub struct Parser<'d, 'a> {
     /// How many blocks of several lines are printed. A document hides such lines in a choice of
     /// layouts, so the code around it counts them.
     pub blocks: usize,
+    /// How many braced lists that take several lines are printed as the last argument of a call.
+    pub broken_lists: usize,
     pub depth: usize,
     /// The token whose comments are already printed.
     introduced: usize,
@@ -144,6 +141,7 @@ impl<'d, 'a> Parser<'d, 'a> {
             failed: false,
             notes: Notes::default(),
             blocks: 0,
+            broken_lists: 0,
             depth: 0,
             introduced: usize::MAX,
         }
@@ -268,6 +266,30 @@ impl<'d, 'a> Parser<'d, 'a> {
             return self.d.concat([self.d.break_parent(), introduction]);
         }
         introduction
+    }
+
+    /// The comments and directives before the bracket that closes a list at `index`, with the line
+    /// breaks before them.
+    pub fn closing_comments(&mut self, index: usize) -> Doc {
+        let d = self.d;
+        let range = self.leading_range(index);
+        if range.is_empty() {
+            return d.empty();
+        }
+        let line = match self.v.seen_token(range.start).newlines {
+            0 => d.line(),
+            1 => d.hard_line(),
+            _ => d.concat([d.hard_line(), d.hard_line()]),
+        };
+        let comments = self.introduction(index, true);
+        self.introduced = index;
+        d.concat([line, comments])
+    }
+
+    /// Whether the first comment or directive before the token has a line of its own.
+    pub fn starts_with_line(&self, index: usize) -> bool {
+        let first = self.leading_range(index).start;
+        first < self.v.position(index) && self.v.seen_token(first).newlines > 0
     }
 
     /// The comments and directives before a statement, each with the line break after it. `end`
@@ -474,7 +496,10 @@ impl<'d, 'a> Parser<'d, 'a> {
         let mut has_braces = false;
         let mut index = 0;
         while index < self.v.len() {
-            if matches!(self.text(index), "struct" | "class" | "union" | "enum") {
+            if matches!(
+                self.text(index),
+                "struct" | "class" | "union" | "enum" | "namespace" | "extern"
+            ) {
                 return false;
             }
             if self.text(index) == "{" {
@@ -510,8 +535,11 @@ impl<'d, 'a> Parser<'d, 'a> {
         }
         let is_literal =
             close == open + 2 && matches!(self.kind(open + 1), Kind::Number | Kind::Text);
+        let follows_type = self.v.is_name(open.wrapping_sub(1))
+            || self.text(start - usize::from(start > 0)) == ">";
         is_operand
             || start == 0
+            || follows_type
             || self.text(start - 1) == ","
             || is_literal
             || self.text(open + 1) == "."
@@ -529,6 +557,11 @@ impl<'d, 'a> Parser<'d, 'a> {
 
     /// Braces with statements, at `open`.
     pub fn block(&mut self, open: usize) -> Doc {
+        self.block_in(open, Context::Function)
+    }
+
+    /// Braces with statements inside an expression, such as those of a `requires` expression.
+    pub fn nested_block(&mut self, open: usize) -> Doc {
         let introducer = match open.checked_sub(1) {
             Some(before) if self.text(before) == ")" => self.v.mate(before).checked_sub(1),
             before => before,
@@ -645,7 +678,7 @@ impl<'d, 'a> Parser<'d, 'a> {
     fn item_unchecked(&mut self, index: usize, end: usize, context: Context) -> Item {
         let d = self.d;
         let next = self.text(index + 1);
-        if let Some(stop) = self.v.asm_end(index) {
+        if let Some(stop) = self.v.foreign_end(index) {
             return self.foreign(index, stop.min(end));
         }
         let after = self.after_attributes(index);
@@ -684,9 +717,6 @@ impl<'d, 'a> Parser<'d, 'a> {
             "default" if next == ":" => self.case(index, end),
             "namespace" => self.namespace(index, end),
             "inline" if next == "namespace" => self.namespace(index, end),
-            "@" if matches!(next, "interface" | "implementation" | "protocol") => {
-                self.foreign(index, self.objective_c_end(index, end))
-            }
             "extern" if self.kind(index + 1) == Kind::Text && self.text(index + 2) == "{" => {
                 self.namespace(index, end)
             }
@@ -743,16 +773,6 @@ impl<'d, 'a> Parser<'d, 'a> {
             doc: d.concat([attributes, d.space(), item.doc]),
             ..item
         }
-    }
-
-    /// The end of a class of Objective-C, which starts at `index`.
-    fn objective_c_end(&self, index: usize, end: usize) -> usize {
-        (index..end)
-            .find(|&at| {
-                self.text(at) == "@" && self.text(at + 1) == "end"
-                    || self.text(at) == ";" && self.text(index + 1) == "protocol" && at < index + 4
-            })
-            .map_or(end, |at| at + 1 + usize::from(self.text(at) == "@"))
     }
 
     /// Code in another language, which stays as written.
@@ -900,6 +920,10 @@ impl<'d, 'a> Parser<'d, 'a> {
         if self.text(next) == "::" {
             next += 1;
         }
+        if names::takes_type(self.text(next)) && self.text(next + 1) == "(" {
+            let after = self.v.mate(next + 1) + 1;
+            return self.v.is_word(after) || matches!(self.text(after), "*" | "&" | "&&");
+        }
         if !self.v.is_name(next) {
             return matches!(self.text(next), "decltype" | "alignas" | "[")
                 && self.text(next + 1) != "&"
@@ -935,6 +959,9 @@ impl<'d, 'a> Parser<'d, 'a> {
     fn is_pointer_declaration(&self, star: usize, end: usize, is_condition: bool) -> bool {
         let is_known = self.v.names.is_type(self.text(star - 1));
         let is_double = self.text(star) == "&&";
+        if !self.v.cpp && self.text(star) != "*" {
+            return false;
+        }
         let mut next = star;
         while matches!(self.text(next), "*" | "&" | "&&" | "const" | "restrict") {
             next += 1;
@@ -956,7 +983,7 @@ impl<'d, 'a> Parser<'d, 'a> {
             "=" | ":" => true,
             "(" => is_known || !is_double && !is_condition,
             "[" | "," | ";" | "{" => !is_double || is_known,
-            _ => after >= end && (is_known || !is_double && !is_condition),
+            _ => after >= end && !is_condition && (is_known || !is_double),
         }
     }
 

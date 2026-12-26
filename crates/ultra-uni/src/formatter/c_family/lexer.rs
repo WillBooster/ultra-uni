@@ -89,7 +89,12 @@ pub fn lex(source: &str, dialect: Dialect) -> Option<Vec<Token>> {
             continue;
         }
         let is_directive = byte == b'#' && line_start && !dialect.in_directive;
-        let (kind, length) = if is_directive {
+        let header = (byte == b'<' && dialect.cpp && follows_import(source, &tokens))
+            .then(|| header_length(&source[at..]))
+            .flatten();
+        let (kind, length) = if let Some(length) = header {
+            (Kind::Text, length)
+        } else if is_directive {
             (
                 Kind::Directive,
                 directive_length(&source[at..], dialect.cpp),
@@ -108,6 +113,32 @@ pub fn lex(source: &str, dialect: Dialect) -> Option<Vec<Token>> {
         at += length;
     }
     Some(tokens)
+}
+
+/// Whether the tokens end with the `import` of a statement that can name a header.
+fn follows_import(source: &str, tokens: &[Token]) -> bool {
+    let mut before = tokens.iter().rev().filter(|token| !token.is_comment());
+    let mut is_next = |word: &str| {
+        before
+            .next()
+            .is_some_and(|token| token.text(source) == word)
+    };
+    is_next("import") && {
+        let first = before.next();
+        let first = match first {
+            Some(token) if token.text(source) == "export" => before.next(),
+            first => first,
+        };
+        first.is_none_or(|token| {
+            token.kind == Kind::Directive || matches!(token.text(source), ";" | "}")
+        })
+    }
+}
+
+/// The length of a name such as `<a/b.h>`, whose spaces count.
+fn header_length(text: &str) -> Option<usize> {
+    let line = text.lines().next()?;
+    line.find('>').map(|end| end + 1)
 }
 
 /// The length of a backslash and the line break that it hides.

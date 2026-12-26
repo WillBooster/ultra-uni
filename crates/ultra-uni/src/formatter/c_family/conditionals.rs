@@ -113,6 +113,9 @@ pub fn keep_prose(tokens: &mut Vec<Token>, source: &str) -> Result<(), Rejection
         });
         for arm in &group.arms {
             let content = arm.directive + 1..arm.end;
+            if content.is_empty() {
+                continue;
+            }
             let covered = |index: usize| {
                 kept.iter()
                     .any(|&(start, end)| (start..end).contains(&index))

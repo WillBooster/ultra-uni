@@ -9,6 +9,10 @@ use super::{
 
 const UNMATCHED: u32 = u32::MAX;
 
+/// The text of a brace that is a part of the text that a macro takes, as in `SHADER(void main() {);`.
+/// It is no bracket for the layout.
+const LONE_BRACE: &str = "`";
+
 /// How deep brackets can nest. The parser and the printer recurse for each level.
 const MAX_NESTING: usize = 150;
 
@@ -39,6 +43,8 @@ pub struct View<'a> {
     depths: Vec<u8>,
     /// The code tokens that open brackets which nest too deep.
     pub deep: Vec<usize>,
+    /// The code tokens that are [`LONE_BRACE`]s.
+    pub lone_braces: Vec<usize>,
 }
 
 impl<'a> View<'a> {
@@ -63,12 +69,20 @@ impl<'a> View<'a> {
             seen,
             code,
             deep: Vec::new(),
+            lone_braces: Vec::new(),
         };
         let mut open: Vec<usize> = Vec::new();
         for index in 0..view.len() {
             view.depths.push(open.len().min(255) as u8);
+            if view.is_lone_brace(index, open.last()) {
+                view.lone_braces.push(index);
+                continue;
+            }
             match view.text(index) {
                 "(" | "[" | "{" => {
+                    view.has_statements[index] = view.text(index) == "{"
+                        && (names::starts_statement(view.text(index + 1))
+                            || view.text(index + 1) == "try");
                     open.push(index);
                     if open.len() == MAX_NESTING {
                         view.deep.push(index);
@@ -84,6 +98,12 @@ impl<'a> View<'a> {
                     }
                     view.mates[start] = index as u32;
                     view.mates[index] = start as u32;
+                    if let Some(&outer) = open.last()
+                        && view.has_statements[start]
+                        && view.starts_with_block(outer, start)
+                    {
+                        view.has_statements[outer] = true;
+                    }
                 }
                 ";" => {
                     if let Some(&start) = open.last() {
@@ -94,6 +114,35 @@ impl<'a> View<'a> {
             }
         }
         open.is_empty().then_some(view)
+    }
+
+    /// Whether the brace is the end or the start of an argument of a macro, where `open` is the
+    /// innermost open bracket.
+    fn is_lone_brace(&self, index: usize, open: Option<&usize>) -> bool {
+        let is_in_macro = || {
+            open.is_some_and(|&open| {
+                let name = self.text(open.wrapping_sub(1));
+                self.text(open) == "("
+                    && (names::is_macro_name(name)
+                        || name.len() == 1 && name.starts_with(char::is_uppercase))
+            })
+        };
+        match self.text(index) {
+            "{" => self.text(index + 1) == ")" && is_in_macro(),
+            "}" => matches!(self.text(index - usize::from(index > 0)), "," | "(") && is_in_macro(),
+            _ => false,
+        }
+    }
+
+    /// Whether the braces at `outer` start with those at `inner`, which hold statements, or with a
+    /// macro that takes them.
+    fn starts_with_block(&self, outer: usize, inner: usize) -> bool {
+        let is_macro = || {
+            self.text(inner - 1) == ")"
+                && self.mate(inner - 1) == outer + 2
+                && self.is_name(outer + 1)
+        };
+        self.text(outer) == "{" && (inner == outer + 1 || is_macro())
     }
 
     /// The number of code tokens.
@@ -112,6 +161,7 @@ impl<'a> View<'a> {
             return "";
         }
         match self.token(index).text(self.source) {
+            "{" | "}" | "<%" | "%>" if self.lone_braces.binary_search(&index).is_ok() => LONE_BRACE,
             "<:" => "[",
             ":>" => "]",
             "<%" => "{",
@@ -181,9 +231,31 @@ impl<'a> View<'a> {
         self.has_statements[open]
     }
 
+    /// The end of the code in another language that starts at `index`, if any.
+    pub fn foreign_end(&self, index: usize) -> Option<usize> {
+        self.asm_end(index).or_else(|| self.objective_c_end(index))
+    }
+
+    /// The end of the class of Objective-C that starts at `index`, if any.
+    fn objective_c_end(&self, index: usize) -> Option<usize> {
+        let keyword = self.text(index + 1);
+        if self.text(index) != "@"
+            || !matches!(keyword, "interface" | "implementation" | "protocol")
+        {
+            return None;
+        }
+        let end = (index..self.len()).find_map(|at| match self.text(at) {
+            "@" if self.text(at + 1) == "end" => Some(at + 2),
+            // `@protocol Name;`
+            ";" if keyword == "protocol" && at < index + 4 => Some(at + 1),
+            _ => None,
+        });
+        Some(end.unwrap_or(self.len()))
+    }
+
     /// The end of the assembly code of Microsoft's compiler that starts at `index`, if any. Its
     /// line breaks separate the instructions.
-    pub fn asm_end(&self, index: usize) -> Option<usize> {
+    fn asm_end(&self, index: usize) -> Option<usize> {
         let keyword = self.text(index);
         let next = self.text(index + 1);
         if !names::is_asm(keyword) || matches!(next, "(" | "volatile" | "goto" | "inline" | "") {
@@ -302,20 +374,99 @@ impl<'a> View<'a> {
         is_certain: bool,
         content: Operators,
     ) -> bool {
-        if self.lacks_operand(index + 1) {
+        if index + 1 >= limit.min(self.len()) || self.lacks_operand(index + 1) {
             return true;
         }
         let is_shift =
             self.text(index + 1) == ">" && self.touches_next(index) && index + 1 != limit;
         // `c<T>>` cannot end an operand, and `a < b.c > (d)` would compare a truth value.
-        // `f(x < low, x > high)`
-        let repeats = content.separates
-            && self.text(index - 2) == ","
-            && self.text(index - 1) == self.text(open - 1);
-        let is_nested = self.text(index - 1) == ">" && self.touches_next(index - 1);
+        // `f(x < low, y > high)`
+        let compares_twice =
+            content.separates && self.starts_operand(index + 1) && self.is_in_expression(open);
+        let is_nested = self.text(index - 1) == ">";
         let compares = content.compares || content.selects && content.separates;
-        let is_list = !repeats && !content.joins && (is_nested || !compares);
+        let is_list = !compares_twice && !content.joins && (is_nested || !compares);
         (is_certain || is_list && !is_shift) && self.can_follow_template(index + 1, is_certain)
+    }
+
+    /// Whether a value, which no template argument list can precede in an expression, is at `index`.
+    fn starts_operand(&self, index: usize) -> bool {
+        match self.text(index) {
+            "(" => !self.touches_next(index - 1),
+            "-" | "+" | "!" | "~" => self.touches_next(index),
+            _ => self.is_name(index),
+        }
+    }
+
+    /// Whether the token is in the arguments of a call or in a braced list, and not in the
+    /// parameters of a function.
+    fn is_in_expression(&self, index: usize) -> bool {
+        let Some(open) = self.outer_bracket(index) else {
+            return false;
+        };
+        match self.text(open) {
+            "[" => true,
+            "(" => {
+                let mut name = open.wrapping_sub(1);
+                if !self.is_name(name) {
+                    return false;
+                }
+                while name > 1 && matches!(self.text(name - 1), "::" | "." | "->") {
+                    name -= 2;
+                }
+                let before = name.checked_sub(1).map_or("", |at| self.text(at));
+                let is_constructor = matches!(before, ";" | "{" | "}" | ":" | "")
+                    && (matches!(self.text(self.mate(open) + 1), "{" | ":" | "")
+                        || !self
+                            .outer_bracket(name)
+                            .is_some_and(|open| self.has_code(open)));
+                !is_constructor
+                    && (!self.is_word(name.wrapping_sub(1)) || before == "return")
+                    && !matches!(before, "*" | "&" | "&&" | ">" | "~")
+            }
+            _ => !self.has_statements[open] && self.is_list(open),
+        }
+    }
+
+    /// Whether the braces at `open` are the body of a function or of a statement.
+    fn has_code(&self, open: usize) -> bool {
+        self.text(open) == "{"
+            && !self.is_list(open)
+            && self.introduction(open).all(|text| !is_scope(text))
+    }
+
+    /// Whether the braces at `open` hold values.
+    fn is_list(&self, open: usize) -> bool {
+        let before = open.checked_sub(1).map_or("", |at| self.text(at));
+        !matches!(
+            before,
+            ")" | ";" | "{" | "}" | "" | "else" | "do" | "try" | "const"
+        ) && self.introduction(open).all(|text| !is_scope(text))
+    }
+
+    /// The tokens before `open` in its statement, the last one first.
+    fn introduction(&self, open: usize) -> impl Iterator<Item = &'a str> {
+        const LONGEST: usize = 100;
+        (0..open)
+            .rev()
+            .take(LONGEST)
+            .map(|at| self.text(at))
+            .take_while(|text| !matches!(*text, ";" | "{" | "}"))
+    }
+
+    /// The bracket around the token at `index`, unless it is far away.
+    fn outer_bracket(&self, index: usize) -> Option<usize> {
+        const LONGEST: usize = 500;
+        let mut at = index;
+        for _ in 0..LONGEST {
+            at = at.checked_sub(1)?;
+            match self.text(at) {
+                "(" | "[" | "{" => return Some(at),
+                ")" | "]" | "}" => at = self.mate(at),
+                _ => {}
+            }
+        }
+        None
     }
 
     /// Whether the name at `index` can only be that of a template.
@@ -335,6 +486,8 @@ impl<'a> View<'a> {
             "," | ")" | "]" | "{" | "}" | ";" | "..." => true,
             "::" => self.touches_next(index - 1),
             "(" => self.text(index + 1) == ")",
+            // An unnamed parameter such as `Enable<A == B> * = nullptr`.
+            "*" | "&" | "&&" => matches!(self.text(index + 1), "=" | "," | ">" | ")" | "..."),
             _ => false,
         }
     }
@@ -374,6 +527,13 @@ impl<'a> View<'a> {
                 && !(matches!(self.text(index), "=" | "-" | "!" | "~" | "+")
                     && self.touches_next(index - 1))
     }
+}
+
+fn is_scope(word: &str) -> bool {
+    matches!(
+        word,
+        "class" | "struct" | "union" | "enum" | "namespace" | "extern"
+    )
 }
 
 impl View<'_> {
@@ -427,7 +587,7 @@ impl View<'_> {
     /// Whether the bracket that closes a list is on a new line after comments that are not, such as
     /// the name of an unused parameter. The list can be joined into one line then.
     fn follows_inline_comments(&self, index: usize) -> bool {
-        matches!(self.text(index), ")" | "]" | ">")
+        matches!(self.text(index), ")" | "]" | "}" | ">")
             && self.trivia(index).all(|position| {
                 let token = self.seen_token(position);
                 token.kind == Kind::BlockComment && token.newlines == 0

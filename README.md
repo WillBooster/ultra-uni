@@ -223,7 +223,7 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 
 #### C and C++
 
-The layout aims for lines of at most 100 columns with an indentation of two spaces, which most clang-format styles use. It never adds or removes braces, reorders `#include` lines, or wraps comments. It changes only whitespace, with two exceptions: a `//` comment after code can move behind an opening brace, comma, `&&`, `||`, `|`, `+`, or `==` that starts the next line, because these end lines, and a backslash that continues a line outside directives goes away. Line endings become LF, except in a file whose raw strings span lines that end with CRLF, because these are part of the string. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
+The layout aims for lines of at most 100 columns with an indentation of two spaces, which most clang-format styles use. It never adds or removes braces, reorders `#include` lines, or wraps comments. It changes only whitespace, with two exceptions: a `//` comment after code can move behind an opening brace, comma, `&&`, `||`, `|`, `+`, or `==` that starts the next line, because these end lines, and a backslash that continues a line outside directives, or a directive with an empty line, goes away. Line endings become LF, except in a file whose raw strings span lines that end with CRLF, because these are part of the string. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
 
 - `*` and `&` stick to the name (`int *p, &r`), because they belong to it and not to the type. C and C++ agree, because headers are shared.
 - Opening braces end the line that they belong to. Empty bodies are `{}`.
@@ -238,6 +238,8 @@ The layout aims for lines of at most 100 columns with an indentation of two spac
 - The contents of namespaces and `extern "C"` are not indented, because they often span the file.
 - Numbers and other short values fill the lines, and keep their rows if all rows have the same length and fit. A list of up to 32 rows such as `{1, 2}` has a line for each, and a longer one fills the lines. A trailing comma keeps a list on several lines.
 - String literals beside each other have a line each.
+- The operand lists of inline assembly that does not fit get a line each, with the colon in front.
+- A macro in a braced list that stands for entries with their commas, such as `NAME_METHODDEF`, keeps a line of its own.
 - Comments that end consecutive lines share a column.
 - A blank line separates definitions that take several lines.
 
@@ -245,7 +247,7 @@ Conditional directives do not stop the layout, even if an arm holds half of a st
 
 Code on one line stays on one line, however long it is, if a comment there or before it is for a linter or a coverage tool, such as `// NOLINT`, `// NOLINTNEXTLINE`, `// NOSONAR`, or `// LCOV_EXCL_LINE`, because the tool looks for the comment on that line.
 
-These stay as written: a statement after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, unbalanced code in `#if 0`, Microsoft assembly blocks, Objective-C classes, code nested deeper than 150 levels, and a single function or type of several hundred thousand tokens, whose layout would take too much memory for a Worker.
+These stay as written: a statement after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, unbalanced code in `#if 0`, Microsoft assembly blocks, Objective-C classes, the arguments of a macro that have a brace without its counterpart, code nested deeper than 150 levels, and a single function or type of several hundred thousand tokens, whose layout would take too much memory for a Worker.
 
 A macro can make valid code look incomplete to the grammar, so `format` throws only on a missing bracket or operand, or where a semicolon or comma seems to be missing and adding it removes an error of the grammar. A call without a semicolon of a macro that the file does not define can look like that too. Files of more than 2 MiB are checked for brackets only, because of the memory limit of a Worker.
 

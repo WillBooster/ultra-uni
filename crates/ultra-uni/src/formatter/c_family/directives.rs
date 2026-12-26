@@ -5,7 +5,7 @@ use unicode_width::UnicodeWidthStr;
 use super::{
     conditionals::Group,
     fragment,
-    lexer::{Dialect, Kind, directive_name, lex},
+    lexer::{Dialect, Kind, Token, directive_name, lex},
     names::Names,
     same_directive,
 };
@@ -86,6 +86,7 @@ pub fn is_guarded(groups: &[Group], directives: &[&str]) -> bool {
 
 /// Prints the directive at `position` among those of the file.
 pub fn print(source: &str, position: usize, hashes: &Hashes, names: &Names, cpp: bool) -> Printed {
+    let source = without_last_splice(source, cpp);
     let name = directive_name(source);
     let hash = format!("#{}", " ".repeat(hashes.spaces(position)));
     let after = source[1..].trim_start_matches([' ', '\t']);
@@ -103,6 +104,9 @@ pub fn print(source: &str, position: usize, hashes: &Hashes, names: &Names, cpp:
         return written;
     }
     let (content, comment) = split_comment(rest, cpp);
+    if comment.is_some() && content.trim_end().ends_with('\\') {
+        return written;
+    }
     let head = format!("{hash}{name}");
     let text = match name {
         "define" => define(&head, content, names, cpp),
@@ -122,6 +126,23 @@ pub fn print(source: &str, position: usize, hashes: &Hashes, names: &Names, cpp:
         text,
         comment: comment.map(str::to_owned),
     }
+}
+
+/// The directive without a splice at its end, which would join the next line of code to it. The
+/// source has an empty line there, which the layout can remove.
+pub fn without_last_splice(directive: &str, cpp: bool) -> &str {
+    let dialect = Dialect {
+        cpp,
+        in_directive: true,
+    };
+    let ends_with_comment = || {
+        lex(directive, dialect)
+            .is_none_or(|tokens| tokens.last().is_some_and(|last| last.is_comment()))
+    };
+    if !directive.ends_with('\\') || ends_with_comment() {
+        return directive;
+    }
+    directive.trim_end_matches(|c: char| c == '\\' || c.is_whitespace())
 }
 
 fn trim_lines(text: &str) -> String {
@@ -151,8 +172,11 @@ fn condition(head: &str, content: &str, names: &Names, cpp: bool) -> Option<Stri
     if content.contains("/*") && content.contains('\n') {
         return None;
     }
-    // `__has_include(<a/b.h>)` holds a path.
-    if content.contains("__has_include") || content.contains("__has_embed") {
+    let dialect = Dialect {
+        cpp,
+        in_directive: true,
+    };
+    if has_header_name(content, &lex(content, dialect)?) {
         return None;
     }
     let lines = fragment(content, names, cpp, true)?;
@@ -203,12 +227,20 @@ fn define(head: &str, content: &str, names: &Names, cpp: bool) -> Option<String>
     None
 }
 
+/// Whether an argument is a path such as that of `__has_include(<a/b.h>)`, whose spaces count.
+fn has_header_name(content: &str, tokens: &[Token]) -> bool {
+    tokens
+        .windows(2)
+        .any(|pair| matches!(pair[0].text(content), "(" | ",") && pair[1].text(content) == "<")
+}
+
 /// Whether the spaces in the body of a macro have no meaning. A program can turn any other body
 /// into a string, such as a path or a version.
-fn is_code(body: &str, tokens: &[super::lexer::Token], has_parameters: bool) -> bool {
+fn is_code(body: &str, tokens: &[Token], has_parameters: bool) -> bool {
     if tokens.iter().any(|token| {
         matches!(token.kind, Kind::LineComment | Kind::Broken) || token.text(body).contains('\n')
-    }) {
+    }) || has_header_name(body, tokens)
+    {
         return false;
     }
     let mut depth = 0;

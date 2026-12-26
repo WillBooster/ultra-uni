@@ -284,6 +284,14 @@ fn is_builtin_type(word: &str) -> bool {
     )
 }
 
+/// Words that name the type in the parentheses after them.
+pub fn takes_type(word: &str) -> bool {
+    matches!(
+        word,
+        "decltype" | "typeof" | "typeof_unqual" | "__typeof" | "__typeof__" | "_Atomic"
+    )
+}
+
 /// Words that start a declaration.
 pub fn is_specifier(word: &str) -> bool {
     is_type_keyword(word)
@@ -442,8 +450,16 @@ fn macro_definition(directive: &str) -> Option<&str> {
         .then(|| definition.trim_start_matches(is_space))
 }
 
-/// Whether a name looks like that of a macro.
+/// Whether a name looks like that of a macro, which can start with that of a library as in
+/// `Py_BEGIN_ALLOW_THREADS`.
 pub fn is_macro_name(name: &str) -> bool {
+    const SHORTEST: usize = 5;
+    let rest = name.trim_start_matches('_').split_once('_');
+    is_uppercase_name(name)
+        || rest.is_some_and(|(_, rest)| rest.len() >= SHORTEST && is_uppercase_name(rest))
+}
+
+fn is_uppercase_name(name: &str) -> bool {
     name.len() > 1
         && name.chars().any(|c| c.is_ascii_uppercase())
         // A digit can come before the only lowercase letter, as in `SIZE_1x1`.

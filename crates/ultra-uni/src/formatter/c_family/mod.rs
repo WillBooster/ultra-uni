@@ -15,6 +15,7 @@ mod directives;
 mod errors;
 mod expressions;
 mod lexer;
+mod lists;
 mod names;
 mod output;
 mod parser;
@@ -308,6 +309,7 @@ fn same_directive(a: &str, b: &str, cpp: bool) -> bool {
         cpp,
         in_directive: true,
     };
+    let [a, b] = [a, b].map(|text| directives::without_last_splice(text, cpp));
     let read = |text| lexer::lex(text, dialect);
     let (Some(left), Some(right)) = (read(a), read(b)) else {
         let content = |text: &str| text.trim_start_matches(['#', ' ', '\t']).to_owned();

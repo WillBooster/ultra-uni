@@ -55,9 +55,12 @@ pub fn suspicions(view: &View, found: &mut Vec<Suspicion>) {
     // For the code outside brackets and inside each open one.
     let mut scopes = vec![Scope::new(Content::Declarations, 0)];
     let mut index = 0;
+    // The end of code that is not checked, which nothing after it can complete.
+    let mut resumed = 0;
     while index < view.len() {
-        if let Some(end) = view.asm_end(index).or_else(|| objective_c_end(view, index)) {
+        if let Some(end) = view.foreign_end(index) {
             index = end;
+            resumed = end;
             let scope = scopes.last_mut().expect("the file has a scope");
             *scope = Scope::new(scope.content, index);
             continue;
@@ -67,9 +70,9 @@ pub fn suspicions(view: &View, found: &mut Vec<Suspicion>) {
             .trivia(index)
             .any(|position| !view.seen_token(position).is_comment());
         let scope = *scopes.last().expect("the file has a scope");
-        if index > 0 && !follows_directive && lacks_something(view, index, scope) {
+        if index > resumed && !follows_directive && lacks_something(view, index, scope) {
             // The error can be in the head of the statement that follows.
-            let next = (index + 1).min(view.len() - 1);
+            let next = (view.mate_or(index) + 1).min(view.len() - 1);
             let after = view.token(view.mate_or(next));
             let before = view.token(index - 1);
             let missing = match (view.text(index), scope.content) {
@@ -175,7 +178,8 @@ impl Scope {
         let ends_statement = match view.text(close) {
             // The head of a statement, or a macro that is one or controls the next.
             ")" => {
-                let is_macro = view.names.is_macro(view.text(name));
+                let is_macro =
+                    view.names.is_macro(view.text(name)) && !names::is_asm(view.text(self.start));
                 let follows_macros =
                     (self.start..name).all(|index| view.names.is_macro(view.text(index)));
                 // `if constexpr (a)`
@@ -215,7 +219,14 @@ fn content(view: &View, open: usize, scope: Scope) -> Content {
             .take(LONGEST)
             .map(|index| view.text(index))
     };
+    let first = view.text(scope.start);
     match before(view, open, 1) {
+        // `namespace std VISIBILITY(default) {`
+        ")" if first == "namespace"
+            || first == "inline" && view.text(scope.start + 1) == "namespace" =>
+        {
+            Content::Declarations
+        }
         ")" => {
             let name = before(view, view.mate(open - 1), 1);
             let is_name = view.is_word(view.mate(open - 1).wrapping_sub(1));
@@ -263,20 +274,6 @@ fn is_lambda(view: &View, open: usize) -> bool {
         .is_some_and(|end| view.text(end) == "]" && before(view, view.mate(end), 1) != "operator")
 }
 
-/// The end of the Objective-C class at `index`, if any.
-fn objective_c_end(view: &View, index: usize) -> Option<usize> {
-    let starts = view.text(index) == "@"
-        && matches!(
-            view.text(index + 1),
-            "interface" | "implementation" | "protocol"
-        );
-    starts.then(|| {
-        (index + 1..view.len())
-            .find(|&at| view.text(at) == "end" && view.text(at - 1) == "@")
-            .map_or(view.len(), |end| end + 1)
-    })
-}
-
 /// The token `offset` tokens before `index`.
 fn before<'a>(view: &View<'a>, index: usize, offset: usize) -> &'a str {
     index.checked_sub(offset).map_or("", |at| view.text(at))
@@ -308,6 +305,16 @@ fn lacks_something(view: &View, index: usize, scope: Scope) -> bool {
                 && index > scope.start
                 && ends_statement(view, index, scope)
         }
+        // `(void)x;` and `[[maybe_unused]] int y;`
+        "(" | "["
+            if view.token(index).newlines > 0
+                && (view.text(index + 1) == "void" && view.text(index + 2) == ")"
+                    || view.text(index + 1) == "[") =>
+        {
+            scope.content == Content::Statements
+                && index > scope.start
+                && ends_statement(view, index, scope)
+        }
         _ if view.is_word(index) => starts_another(view, index, scope),
         _ => {
             view.kind(index) == Kind::Number
@@ -321,9 +328,9 @@ fn lacks_something(view: &View, index: usize, scope: Scope) -> bool {
 /// Whether the token before `index` is an operator without its last operand, and not a part of a
 /// name such as `operator>>=`.
 fn lacks_operand(view: &View, index: usize) -> bool {
-    let is_punctuation = |at: usize| view.kind(at) == Kind::Punctuation;
-    let start = (0..index).rev().find(|&at| !is_punctuation(at));
-    is_binary(view.text(index - 1)) && start.is_none_or(|at| view.text(at) != "operator")
+    const LONGEST_OPERATOR: usize = 3;
+    is_binary(view.text(index - 1))
+        && !(2..=LONGEST_OPERATOR + 1).any(|offset| before(view, index, offset) == "operator")
 }
 
 /// Whether an operator always needs an operand after it.
@@ -359,7 +366,9 @@ fn starts_another(view: &View, index: usize, scope: Scope) -> bool {
         || names::operator_word(text).is_some()
         || names::follows_parameters(text)
             && !(text == "const" && (scope.has_value || before(view, index, 1) != ")"))
-        || view.names.is_macro(text) && !precedes_declaration(view, index)
+        || view.names.is_macro(text)
+            && !precedes_declaration(view, index)
+            && !(scope.content == Content::Statements && names_type(view, index))
     {
         return false;
     }
@@ -371,7 +380,10 @@ fn starts_another(view: &View, index: usize, scope: Scope) -> bool {
     match scope.content {
         Content::Values => view.kind(index - 1) == Kind::Number && !view.names.is_macro(text),
         Content::List | Content::Enumerators => {
-            starts_line && ends_operand(view, index - 1, scope) && view.is_name(index)
+            starts_line
+                && ends_operand(view, index - 1, scope)
+                && view.is_name(index)
+                && !(view.kind(index - 1) == Kind::Text && view.text(index + 1) == "(")
         }
         _ if !starts_line => {
             view.kind(index - 1) == Kind::Number
@@ -402,8 +414,22 @@ fn precedes_declaration(view: &View, index: usize) -> bool {
         && !view.names.is_macro(view.text(name))
 }
 
+/// Whether a line starts with the type of a variable at `index`, such as `FILE *input;`.
+fn names_type(view: &View, index: usize) -> bool {
+    let mut name = index + 1;
+    while view.text(name) == "*" {
+        name += 1;
+    }
+    view.token(index).newlines > 0
+        && view.is_name(name)
+        && matches!(view.text(name + 1), ";" | "=" | "," | "[")
+}
+
 /// Whether a name that can be qualified and parameters are at `index`.
 fn names_function(view: &View, mut index: usize) -> bool {
+    if view.text(index) == "operator" {
+        return true;
+    }
     loop {
         index = match view.text(index + 1) {
             "<" => view.skip(index + 1),
@@ -419,6 +445,9 @@ fn names_function(view: &View, mut index: usize) -> bool {
 /// Whether the statement can end before `index` and lacks only its semicolon.
 fn ends_statement(view: &View, index: usize, scope: Scope) -> bool {
     let last = index - 1;
+    if view.kind(last) == Kind::Text && continues_literal(view, index) {
+        return false;
+    }
     let is_block = scope.content == Content::Statements;
     match view.text(last) {
         ")" => {
@@ -426,6 +455,12 @@ fn ends_statement(view: &View, index: usize, scope: Scope) -> bool {
             let name = open.wrapping_sub(1);
             if view.is_word(name) && before(view, name, 1) == "}" {
                 // `} MACRO_AFTER_TABLE(a)`
+                false
+            } else if scope.has_value
+                && view.text(index) == view.text(name)
+                && view.text(index + 1) == "("
+            {
+                // `char text[] = TEXT("a") TEXT("b");`
                 false
             } else if open > scope.start
                 && (view.is_word(name) || matches!(view.text(name), ">" | "]"))
@@ -450,6 +485,12 @@ fn ends_statement(view: &View, index: usize, scope: Scope) -> bool {
         _ if last == scope.start => matches!(view.kind(last), Kind::Number),
         _ => ends_operand(view, last, scope),
     }
+}
+
+/// Whether a macro that expands to a string is at `index`, between two literals.
+fn continues_literal(view: &View, index: usize) -> bool {
+    let end = view.mate_or(index + 1);
+    view.is_name(index) && view.text(end) == ")" && view.kind(end + 1) == Kind::Text
 }
 
 /// Whether the token ends an operand.
