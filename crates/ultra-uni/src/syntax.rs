@@ -1,19 +1,23 @@
-//! One syntax tree for every formatter, whichever parser produced it: a tree-sitter grammar or a
-//! hand-written parser for a language without one.
+//! One syntax tree for every formatter, built from a Tree-sitter grammar or another parser.
 //!
 //! Parent and next-sibling lookups take constant time. Finding the previous sibling takes one
 //! step per edge up from its last descendant in preorder.
 
 pub mod css;
+pub mod graphql;
 pub mod json;
+pub mod markdown;
+pub mod yaml;
 
 use std::{cell::RefCell, collections::HashMap, ops::Range};
 
 use tree_sitter::Tree;
 
+use crate::paged::Paged;
+
 pub struct SyntaxTree<'t> {
     pub source: &'t str,
-    nodes: Vec<NodeData>,
+    nodes: Paged<NodeData>,
     /// The distinct kinds and field names, which nodes refer to by position.
     names: Vec<&'t str>,
     pub errors: Vec<SyntaxError>,
@@ -292,7 +296,7 @@ impl<'t> TreeBuilder<'t> {
         Self {
             tree: SyntaxTree {
                 source,
-                nodes: Vec::new(),
+                nodes: Paged::default(),
                 names: Vec::new(),
                 errors: Vec::new(),
                 answers: RefCell::default(),
@@ -334,7 +338,7 @@ impl<'t> TreeBuilder<'t> {
             parent: self.open.last().copied().unwrap_or(NO_PARENT),
             subtree_end: index + 1,
         };
-        push(&mut self.tree.nodes, node);
+        self.tree.nodes.push(node);
         self.open.push(index);
     }
 
@@ -397,12 +401,4 @@ impl<'t> TreeBuilder<'t> {
         debug_assert!(self.open.is_empty(), "every node is closed");
         self.tree
     }
-}
-
-/// Grows by half instead of doubling, which keeps the peak memory of large files low.
-pub(crate) fn push<T>(list: &mut Vec<T>, item: T) {
-    if list.len() == list.capacity() {
-        list.reserve_exact(list.len() / 2 + 16);
-    }
-    list.push(item);
 }

@@ -245,11 +245,7 @@ fn is_statement_by_context(current: &Step, cursor: &TreeCursor, path: &[Step]) -
         (kind, "container_field") => kind != "enum_declaration",
         // Dart's `int f() => 1`, whose expression is the one statement that braces would hold.
         (
-            "function_declaration"
-            | "method_declaration"
-            | "getter_declaration"
-            | "setter_declaration"
-            | "local_function_declaration",
+            "function_declaration" | "method_declaration" | "local_function_declaration",
             "function_body",
         ) => node.child(0).is_some_and(|token| token.kind() == "=>"),
         ("try_statement", "block") => is_dart_handler(cursor, parent),

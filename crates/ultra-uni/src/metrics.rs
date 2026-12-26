@@ -146,9 +146,11 @@ struct LogicalOperator<'t> {
 }
 
 /// The complexity of `tree`, parsed from `source`.
-pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
+pub fn complexity(source: &str, tree: Tree, profile: &Profile) -> Complexity {
+    let scan = scan(source, tree.root_node(), profile, &|_| 0, &[]);
+    drop(tree);
     let mut merged = Merged::default();
-    merged.add(scan(source, tree.root_node(), profile, &|_| 0, &[]));
+    merged.add(scan);
     merged.complexity(source)
 }
 
@@ -572,16 +574,17 @@ impl Scanner<'_> {
     }
 
     fn operator_of(&self, node: Node) -> Option<&'static str> {
-        let text = if !node.is_named() {
-            node.kind()
-        } else if Some(node.kind()) == self.profile.operator_node {
-            &self.source[node.byte_range()]
-        } else {
-            return None;
-        };
-        (self.profile.logical_operators.iter())
-            .find(|&&operator| operator == text)
+        let kind = node.kind();
+        if node.is_named() {
+            return self.profile.named_operators.iter().find_map(|&(name, op)| {
+                (kind == name && &self.source[node.byte_range()] == op).then_some(op)
+            });
+        }
+        self.profile
+            .logical_operators
+            .iter()
             .copied()
+            .find(|&operator| operator == kind)
     }
 
     /// Where the innermost operand next to a logical operator starts, and the connective beyond

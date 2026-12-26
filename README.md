@@ -53,9 +53,9 @@ syntaxTree('typescript', 'const x = 1;');
 
 Every function throws on an unsupported language, and `syntaxTree` also throws for `text`, which has no grammar.
 
-Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, and `zig`.
+Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `markdown`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, `vue`, `yaml`, and `zig`.
 
-`detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise.
+`detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise. The extensions `.graphql`, `.graphqls` and `.gql` select `graphql`.
 
 Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax diagnostics, and formatting requires a successful parse.
 
@@ -96,7 +96,7 @@ The definitions follow the effort of reading the code where the usual ones leave
 - An accessor without a body (`get;`) is no statement, because it only completes its property.
 - Tokens inside a Rust macro call add nothing, because only the macro defines what they mean.
 
-`measure` reads no functions or control flow in CSS, SCSS, LESS, HTML, JSON, JSP, and text, so their complexity metrics are omitted (`undefined`).
+`measure` reads no functions or control flow in CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Markdown, Vue, YAML, and text, so their complexity metrics are omitted (`undefined`).
 
 ### Linting and formatting
 
@@ -125,6 +125,8 @@ lint('javascript', source, { rules: { 'no-debugger': 'error', 'no-unused-vars': 
 
 JavaScript, TypeScript, and TSX also have the rules below, which are all on by default. They keep the names and the usual meaning they have in ESLint and its plugins.
 
+By default, `lint` and `fix` use `sourceType: 'auto'`. A script can share its top-level names with other scripts on the page, so `no-unused-vars` and `no-unassigned-vars` skip those names. When the caller knows the file is a module, pass `{ sourceType: 'module' }` to check those bindings even without an `import` or `export`. Removing an unused variable still requires `unsafe: true`. Other languages ignore this option.
+
 - ESLint: `constructor-super`, `for-direction`, `getter-return`, `no-async-promise-executor`, `no-caller`, `no-class-assign`, `no-compare-neg-zero`, `no-cond-assign`, `no-const-assign`, `no-constant-binary-expression`, `no-constant-condition`, `no-control-regex`, `no-debugger`, `no-delete-var`, `no-dupe-class-members`, `no-dupe-else-if`, `no-dupe-keys`, `no-duplicate-case`, `no-empty-character-class`, `no-empty-pattern`, `no-empty-static-block`, `no-eval`, `no-extra-boolean-cast`, `no-func-assign`, `no-global-assign`, `no-import-assign`, `no-invalid-regexp`, `no-irregular-whitespace`, `no-loss-of-precision`, `no-misleading-character-class`, `no-new-native-nonconstructor`, `no-nonoctal-decimal-escape`, `no-obj-calls`, `no-self-assign`, `no-self-compare`, `no-setter-return`, `no-shadow-restricted-names`, `no-sparse-arrays`, `no-this-before-super`, `no-unassigned-vars`, `no-unreachable`, `no-unsafe-finally`, `no-unsafe-negation`, `no-unsafe-optional-chaining`, `no-unused-expressions`, `no-unused-labels`, `no-unused-private-class-members`, `no-unused-vars`, `no-useless-backreference`, `no-useless-catch`, `no-useless-escape`, `no-useless-rename`, `no-with`, `use-isnan`, `valid-typeof`
 - `oxc`: `oxc/bad-array-method-on-arguments`, `oxc/bad-char-at-comparison`, `oxc/bad-comparison-sequence`, `oxc/bad-match-all-arg`, `oxc/bad-min-max-func`, `oxc/bad-object-literal-comparison`, `oxc/bad-replace-all-arg`, `oxc/const-comparisons`, `oxc/double-comparisons`, `oxc/missing-throw`, `oxc/number-arg-out-of-range`, `oxc/only-used-in-recursion`, `oxc/uninvoked-array-callback`
 - `typescript`: `typescript/no-extra-non-null-assertion`, `typescript/no-misused-new`, `typescript/no-non-null-asserted-optional-chain`, `typescript/no-this-alias`, `typescript/no-unnecessary-parameter-property-assignment`, `typescript/no-wrapper-object-types`, `typescript/prefer-as-const`, `typescript/prefer-namespace-keyword`
@@ -136,7 +138,7 @@ A finding should mean that the code needs a change, so some rules differ from th
 
 | Rule                                                                            | Difference                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Reason                                                                                                                                                                                       |
 | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `no-unused-vars`                                                                | Accepts names that start with `_`, properties left out of a rest (`const { a, ...rest } = b`), Express error handlers with four parameters, parameters of `override` methods and of public instance methods in a class that `implements` an interface, JSX factories (`React`, `h`, and names in `@jsx` comments), ambient declarations, unexported types of a file that has only types and declarations, and top-level names of a script (a file with no top-level `import` or `export`, no `#!` line, and no use of the global `require`, `module`, or `exports`) | The name is needed although nothing in the source reads it                                                                                                                                   |
+| `no-unused-vars`                                                                | Accepts names that start with `_`, properties left out of a rest (`const { a, ...rest } = b`), Express error handlers with four parameters, parameters of `override` methods and of public instance methods in a class that `implements` an interface, JSX factories (`React`, `h`, and names in `@jsx` comments), ambient declarations, unexported types of a file that has only types and declarations, and top-level names of scripts in `auto` mode (no top-level `import` or `export`, no `#!` line, and no use of a global `require`, `module`, or `exports`) | The name is needed although nothing in the source reads it                                                                                                                                   |
 | `no-empty-pattern`                                                              | Accepts `{}` and `[]` as a parameter                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | They skip a parameter that the function does not need                                                                                                                                        |
 | `no-unused-private-class-members`                                               | Checks ECMAScript private members, TypeScript private parameter properties and ordinary private fields written via `this` in functions outside construction. A type query is not a runtime read. Skips declaration-only classes, decorated ordinary TypeScript private fields and TypeScript members of `@Component`, `@Directive` and local bases.                                                                                                                                                                                                                 | Readers outside the file can use ordinary TypeScript methods and initialization-only fields.                                                                                                 |
 | `getter-return`                                                                 | Accepts a bare `return` beside one with a value, a getter that ends in a call or an assignment to a variable, and in TypeScript one that ends in a `switch` without a default                                                                                                                                                                                                                                                                                                                                                                                       | A bare `return` says that there is no value, the call may always throw, the assignment records that something read the property, and the `switch` may cover every case                       |
@@ -149,7 +151,7 @@ A finding should mean that the code needs a change, so some rules differ from th
 | `no-cond-assign`                                                                | Accepts `while (item = items.next())`, `while (node = node.parent)`, and `if (a.on = !a.on)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | They compute the next value, which nobody writes for a comparison                                                                                                                            |
 | `no-func-assign`                                                                | Accepts a function that replaces itself                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | It does its set-up only once                                                                                                                                                                 |
 | `no-self-assign`                                                                | Accepts `x = x as T`, `x = /** @type {T} */ (x)`, and `a[0] = a[0]`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | The first two narrow the type of the variable; a reactive array can observe the last one, and tests check whether it does                                                                    |
-| `no-unassigned-vars`                                                            | Accepts `let x!: T`, `var undefined`, top-level names of a script, and the variable of a JSX `ref={x}`                                                                                                                                                                                                                                                                                                                                                                                                                                                              | Something else assigns it, such as the Solid compiler                                                                                                                                        |
+| `no-unassigned-vars`                                                            | Accepts `let x!: T`, `var undefined`, top-level names of scripts in `auto` mode (as for `no-unused-vars`), and the variable of a JSX `ref={x}`                                                                                                                                                                                                                                                                                                                                                                                                                      | Something else assigns it, such as the Solid compiler                                                                                                                                        |
 | `no-constant-binary-expression`                                                 | Accepts `(x = new X()) && f(x)` and `0 && (module.exports = { a })`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `&&` only puts the assignment first; Node.js reads the export names from the second form                                                                                                     |
 | `no-unreachable`                                                                | Reports adjacent statements once and accepts a `break` after a `return`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | One mistake needs one finding                                                                                                                                                                |
 | `no-constant-condition`                                                         | Accepts loops that a boolean or number literal keeps running, such as `while (true)`, or runs once, such as `do … while (false)`, assertions such as `false as boolean`, and placeholders such as `"_DEV_"`                                                                                                                                                                                                                                                                                                                                                         | They are deliberate; the assertion says that the value may differ; a build replaces the placeholders                                                                                         |
@@ -191,13 +193,13 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
 
-Formatting throws on syntax errors. Tree-based formatters reparse layout changes and keep the previous layout when the syntax tree would change. The [C and C++](#c-and-c) formatter compares tokens, including comments, because conditional directives can split a statement across branches. Rust macro token trees keep their inline layout.
+Formatting throws on syntax errors. Tree-based formatters reparse layout changes and keep the previous layout when the trees differ after accounting for the language's layout rules. For example, [Rust](#rust) allows optional trailing commas and braces around a single expression in a match arm or closure. The [C and C++](#c-and-c) formatter compares tokens, including comments, because conditional directives can split a statement across branches. Rust macro token trees keep their inline layout.
 
-| Language       | Additional formatting                                                                                               |
-| -------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Dart           | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| PHP, Rust, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin         | Inline spacing for operators, parameters, and argument lists                                                        |
+| Language | Additional formatting                                                                                               |
+| -------- | ------------------------------------------------------------------------------------------------------------------- |
+| Dart     | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
+| Zig      | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Kotlin   | Inline spacing for operators, parameters, and argument lists                                                        |
 
 For example, `format('javascript', 'function add(a,b){return a+b;}')` returns:
 
@@ -206,6 +208,15 @@ function add(a, b) {
   return a + b;
 }
 ```
+
+#### HTML and Vue
+
+HTML and Vue templates use two spaces per level and aim for 100 columns. Block elements start new lines to show the page hierarchy. A long start tag has one attribute per line, with the closing delimiter aligned to the tag. The order and spelling of attributes, including the quoted values, stay intact. Void elements retain their closing style.
+
+- Spaces around inline elements can change rendered text. Adjacent inline tags therefore sometimes share a long line. Plain prose can wrap at spaces. Interpolations, comments and preformatted contents such as `pre` and `textarea` stay as written. Slot content can supply text to another component, so the formatter preserves the spacing between its children. An inline `white-space` rule protects the contents of its element unless the value is known to collapse whitespace. A local stylesheet with such a rule protects spacing across the markup because a selector can apply to multiple elements.
+- Each top-level Vue block stands apart, in its original order. JavaScript, TypeScript and supported style sheets use their own formatter. Component scripts and styles start at the left margin to give the code the same space as a standalone file. Embedded code in HTML is indented one level inside the tag.
+- Unsupported script types and custom Vue blocks keep their bodies. A Content Security Policy in a meta tag can depend on the exact bytes of inline code, so pages with one keep all inline script and style bodies unchanged. The Vue parser treats less-than signs in a recognized interpolation as part of its expression. Other template dialects such as Angular and Jinja can produce syntax errors. When a template directive appears to span several HTML nodes, the file keeps its original layout because a tag there could be part of a string. A comment containing only `prettier-ignore`, `oxfmt-ignore` or `ultra-uni-ignore` preserves the next element.
+- Files with more than 96 levels of markup, and WebAssembly inputs with more than 300,000 syntax nodes, keep their original layout to limit stack and memory use.
 
 #### JavaScript, JSX, TypeScript, and TSX
 
@@ -245,6 +256,24 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 
 `lint` reports syntax that the language does not have as `syntax-error`: comments, trailing commas, and other JSON5 syntax in `json`, and JSON5 syntax other than comments and trailing commas in `jsonc`. `format` still accepts such files, and files without a value, and removes trailing commas.
 
+#### GraphQL
+
+GraphQL operations, fragments and schema definitions use two spaces per level and aim for 100 columns. A blank line separates definitions, and each selected field, schema field and enum member has its own line. Descriptions stay above the definitions they describe. String contents, including the whitespace inside a block string, stay intact.
+
+- A short list of arguments, variables or input values uses commas to make the boundaries visible. In a long list, each entry gets a line instead. GraphQL treats both line breaks and commas as separators.
+- Long directives can start a new line beneath their field. A line protected by `# eslint-disable-next-line` or `# eslint-disable-line` can stay wider to avoid changing the code it covers.
+- The parser checks document syntax without loading a schema or resolving imports. Its recursion limit can reject extremely deep nesting. Above 300,000 syntax nodes in WebAssembly the formatter keeps the original document to leave memory for the caller.
+
+#### YAML
+
+`format('yaml', source)` uses two spaces per level for mappings and sequences. A sequence under a key indents its dashes to show which key owns the items. `detectLanguage` recognizes both `.yaml` and `.yml`.
+
+- A short flow collection stays together, as in `[one, two]` or `{ name: app, port: 80 }`. A long one breaks at its commas so the entries are easy to scan.
+- The formatter keeps key order, quote style, anchors, aliases, tags and document boundaries. This keeps the spelling of values such as `"on"` distinct from plain `on` even when applications use different YAML schemas.
+- Block scalar indentation can move with the containing mapping or sequence. Spaces and lines that are part of the value stay intact. Text inside a scalar never counts as a YAML comment.
+- The result must parse into the same sequence of YAML events with the same values. When a change cannot preserve those events, the formatter keeps the original text. Syntax checks cover the YAML stream without expanding aliases or validating application schemas.
+- The parser supports up to 512 nested collections. The formatter keeps the original text when layout would require more than 200 spaces of indentation.
+
 #### C and C++
 
 The layout aims for lines of at most 100 columns with an indentation of two spaces, which most clang-format styles use. It never adds or removes braces, reorders `#include` lines, or wraps comments. It changes only whitespace, with two exceptions: a `//` comment after code can move behind an opening brace, comma, `&&`, `||`, `|`, `+`, or `==` that starts the next line, because these end lines, and a backslash that continues a line outside directives, or a directive with an empty line, goes away. Line endings become LF, except in a file whose raw strings span lines that end with CRLF, because these are part of the string. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
@@ -273,7 +302,7 @@ Code on one line stays on one line, however long it is, if a comment there or be
 
 These stay as written: a statement after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, unbalanced code in `#if 0`, Microsoft assembly blocks, Objective-C classes, the arguments of a macro that have a brace without its counterpart, code nested deeper than 150 levels, and a single function or type of several hundred thousand tokens, whose layout would take too much memory for a Worker.
 
-A macro can make valid code look incomplete to the grammar, so `format` throws only on a missing bracket or operand, or where a semicolon or comma seems to be missing and adding it removes an error of the grammar. A call without a semicolon of a macro that the file does not define can look like that too. Files of more than 2 MiB are checked for brackets only, because of the memory limit of a Worker.
+A macro can make valid code look incomplete to the grammar, so `format` throws only on a missing bracket or operand, or where adding a missing semicolon or comma resolves a suspected syntax error. A call alone on a line without a semicolon can be a macro. The formatter checks the macro names in the file and the spelling of the name, but a macro defined elsewhere can still look like an incomplete statement. Files of more than 2 MiB are checked for brackets only, because of the memory limit of a Worker.
 
 #### CSS, SCSS, and LESS
 
@@ -358,6 +387,50 @@ Like Java, C# uses four spaces per level and aims for 100 columns. It keeps the 
 
 The comments that keep code as written are the same as for Java.
 
+#### Rust
+
+Rust follows the four-space indentation and 100-column target of rustfmt's 2024 style. The formatter measures the room left after a prefix, including a function's return type when it lays out the parameters.
+
+- Long signatures put each parameter on its own line. A trailing comma keeps an added parameter on a line of its own. A variadic `...` stays last without a comma.
+- Calls, arrays and method chains normally use at most 60 columns on one line, leaving room for the rest of the expression. Short array elements can share a line. A long chain generally puts each method on its own line so the sequence of operations is easy to follow.
+- Match guards stay with their patterns. A long arm body can use a block so its extent remains clear even when it spans several lines.
+- Imports stay in the order written to keep groups, attributes and comments together. Macro arguments keep their inline layout because the macro defines their syntax. Indentation can change around a multiline string, but the string's contents stay the same.
+- `#[rustfmt::skip]` keeps the following item or statement as written, apart from indentation and trailing whitespace. `#![rustfmt::skip]` at the top level skips the file.
+- A construct with no safe layout can keep its original spacing. To bound work on deeply nested input, each statement has a budget for alternative layouts, and a file whose syntax tree exceeds 500 levels keeps its layout.
+- Above 320,000 syntax nodes, the WebAssembly build uses whitespace cleanup to leave memory for the caller in a Worker. Parsing alone can still exceed a Worker's memory limit on very large files.
+
+#### Markdown
+
+Use `markdown` for `.md`, `.markdown`, `.mdown`, `.mkd` and `.mkdn`. Markdown accepts any text. Its syntax tree describes blocks and inline elements, without interpreting syntax in examples. Each `link_definition` node represents the first definition of a label, the one that resolves links. Formatting preserves repeated definitions in the source.
+
+- One blank line separates blocks. Single-line headings use leading hashes so their level is visible on the same line. Prose keeps its line breaks for small diffs, including hard breaks made with a backslash or two spaces.
+- Bullets use a dash, alternating with a star where adjacent lists would merge. In tight lists, nested markers align with the parent item text. Loose lists keep their indentation so paragraphs stay with their items. Explicit numbers keep the author’s sequence. Underscores distinguish emphasis from bold where the delimiters are interchangeable.
+- GitHub-style tables line up by display width, including wide characters. A very sparse table keeps its layout when alignment would expand it to more than eight times its size.
+- Front matter, raw HTML, indented code and link definitions carry meaning for other tools and keep their content.
+- To protect the next top-level block, use `<!-- prettier-ignore -->`, `<!-- oxfmt-ignore -->` or `<!-- ultra-uni-ignore -->`. To protect a region, surround it with `<!-- prettier-ignore-start -->` and `<!-- prettier-ignore-end -->`. Each directive must be a top-level HTML comment in a block of its own. Put any explanation in a separate comment before the directive.
+- Top-level fences marked with just a JavaScript, TypeScript, JSON or CSS language identifier use the corresponding formatter. A label can also be a property copied from an object. Examples with a top-level label, a syntax error or extra fence options keep their layout.
+- Markdown reparses the document and checks that the same blocks, links, text and comments remain, accounting for the formatted examples. If the structure changes or another pass would make further changes, the document stays as written.
+
+After raw HTML such as a `div`, leave a blank line before the directive. Otherwise Markdown can read it as part of the same HTML block.
+
+```markdown
+<div>Introduction</div>
+
+<!-- prettier-ignore -->
+#    Heading as written
+```
+
+#### PHP
+
+PHP uses four spaces and a width of 100 columns. The width is a target. A long string, template, comment or protected statement can be wider.
+
+- A class or named function opens its body on a new line, so that its methods and statements are easy to scan. When the parameters take several lines, the opening brace follows the closing parenthesis and return type. Control structures and closures keep the brace on their header line.
+- Long argument lists and arrays put one entry on each line. A trailing comma also selects that layout, so adding another entry changes only one line. A sequence of calls can break before each `->` or `?->`. Spaces around operators and array arrows stay single so renaming a key leaves other lines alone.
+- Visibility, braces around statements, quotes and trailing commas stay as written. Adding these could change behavior or require a different PHP version. The formatter leaves template output, heredoc bodies and everything from `__halt_compiler` onward intact.
+- A line directive such as `@phpstan-ignore-next-line` or `phpcs:ignore` must keep covering the same code. When wrapping would move that code, the formatter retries with the affected statement as written.
+- A relative source position such as `__LINE__ - 17` can point to a different statement after wrapping. PHP files using such offsets get whitespace cleanup only. Plain logging with `__LINE__` still follows the location of the log call.
+- In WebAssembly, above 240,000 syntax nodes PHP uses the simpler spacing and indentation pass to leave memory for the caller. File size alone tells little about the memory used by nested expressions.
+
 #### Python
 
 The layout is close to the one that Black and Ruff made common, and lines aim for at most 88 columns like theirs, because most Python code is written for that width. A comment at the end of a line does not count, and a long string, a long name, or a statement that stays as written can be longer. The result does not depend on the layout of the input, except for blank lines and the lines that comments are on.
@@ -374,9 +447,9 @@ The layout is close to the one that Black and Ruff made common, and lines aim fo
 - A definition has two blank lines around it at the top level and one inside a class or a function. Definitions whose body is only `...` can stay together, because overloads and stubs read as one group. Elsewhere, one blank line stays, or two at the top level.
 - `# fmt: off`, `# fmt: on`, and `# fmt: skip`, their `yapf` equivalents, and `ultra-uni-ignore` keep statements as written.
 - A statement with a comment in an unusual place, such as between the parameters of a `lambda`, stays as written.
-- A file with tabs after spaces at the start of a line can stay as written, because the parser and Python may disagree on how deep that line is.
+- A tab after spaces advances to the next multiple of eight columns. Python 3 can reject mixed indentation that Python 2 accepts.
 
-Python 2 code such as `print "a"` also works.
+The formatter also handles some Python 2 syntax, including `print "a"`. The underlying Python grammar targets Python 3, so `syntaxTree` and `lint` can report errors on Python 2 code.
 
 #### Ruby
 

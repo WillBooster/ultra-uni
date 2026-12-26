@@ -6,6 +6,42 @@
     "path": "drizzle-orm/src/pglite/session.ts"
   },
   {
+    "file": "vscode-pull_request_template.md",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": ".github/pull_request_template.md"
+  },
+  {
+    "file": "awesome-copilot-power-bi.instructions.md",
+    "repository": "https://github.com/github/awesome-copilot",
+    "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+    "path": "instructions/power-bi-security-rls-best-practices.instructions.md"
+  },
+  {
+    "file": "rust-blog-annual-survey.md",
+    "repository": "https://github.com/rust-lang/blog.rust-lang.org",
+    "commit": "6e934174a3c3609d740f6322d60edc3f7db57d64",
+    "path": "content/2023-Rust-Annual-Survey-2023-results/index.md"
+  },
+  {
+    "file": "crunchy-containers-pull_request_template.md",
+    "repository": "https://github.com/CrunchyData/crunchy-containers",
+    "commit": "c7398a94d2419a05172b16d977c07f8794b62288",
+    "path": "PULL_REQUEST_TEMPLATE.md"
+  },
+  {
+    "file": "rust-blog-release-1.101.0.md",
+    "repository": "https://github.com/rust-lang/blog.rust-lang.org",
+    "commit": "6e934174a3c3609d740f6322d60edc3f7db57d64",
+    "path": "content/Rust-1.101.0.md"
+  },
+  {
+    "file": "jni-sys-lib.rs",
+    "repository": "https://github.com/jni-rs/jni-sys",
+    "commit": "65ea279041232aec345dbd9483b3956c788862aa",
+    "path": "src/lib.rs"
+  },
+  {
     "file": "zstd-cover.c",
     "repository": "https://github.com/facebook/zstd",
     "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
@@ -22,6 +58,12 @@
     "repository": "https://github.com/bulletphysics/bullet3",
     "commit": "d3afe76132fc76b0f9b2359cbaef47a3766e7fbb",
     "path": "examples/SharedMemory/plugins/eglPlugin/eglRendererPlugin.cpp"
+  },
+  {
+    "file": "opencv-registry.impl.hpp",
+    "repository": "https://github.com/opencv/opencv",
+    "commit": "49486f61fb25722cbcf586b7f4320921d46fb38e",
+    "path": "modules/highgui/src/registry.impl.hpp"
   },
   {
     "file": "curl-curl_setup.h",
@@ -1132,6 +1174,216 @@
     "repository": "https://github.com/kubernetes/api",
     "commit": "04391d92e2153a9d05f4c2d158e66be42b732f44",
     "path": "core/v1/generated.pb.go"
+  },
+  {
+    "file": "pyes-aggs.py",
+    "repository": "https://github.com/aparo/pyes",
+    "commit": "96965174760cb5aa5c92eac7ccff346fb5d53cf1",
+    "path": "tests/test_aggs.py"
+  },
+  {
+    "file": "payload-FormsManager.tsx",
+    "repository": "https://github.com/payloadcms/payload",
+    "commit": "c3bb921197a77055b2870b1f63206c935adb3893",
+    "path": "packages/ui/src/elements/BulkUpload/FormsManager/index.tsx"
+  },
+  {
+    "file": "zig-encoder.zig",
+    "repository": "https://github.com/ziglang/zig",
+    "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
+    "path": "src/arch/riscv64/encoder.zig"
+  },
+  {
+    "file": "django-sites-management.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/contrib/sites/management.py"
+  },
+  {
+    "file": "lazygit-diff_paths.go",
+    "repository": "https://github.com/jesseduffield/lazygit",
+    "commit": "2edbc5edcdf0fe93cdb046454191a621ed71dcbb",
+    "path": "pkg/gui/controllers/diff_paths.go"
+  },
+  {
+    "file": "gonum-io.go",
+    "repository": "https://github.com/gonum/gonum",
+    "commit": "59d9820db4e7844945d9717b57982ba7248bffbe",
+    "path": "mat/io.go"
+  },
+  {
+    "file": "django-fields-json.py",
+    "repository": "https://github.com/django/django",
+    "commit": "dab0a5c47f159eb58472110dcbc10bd4a9b01adb",
+    "path": "django/db/models/fields/json.py"
+  },
+  {
+    "file": "numpy-char_codes.py",
+    "repository": "https://github.com/numpy/numpy",
+    "commit": "70fa99843c75ae12434805bb4b1b07b94598c5c9",
+    "path": "numpy/_typing/_char_codes.py"
+  },
+  {
+    "file": "time-utc_offset.rs",
+    "repository": "https://github.com/time-rs/time",
+    "commit": "3ce1048391093bfd058b06140357856a9a9e06e1",
+    "path": "time/src/utc_offset.rs"
+  },
+  {
+    "file": "django-fastcgi.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/core/servers/fastcgi.py"
+  },
+  {
+    "file": "django-make-messages.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/bin/make-messages.py"
+  },
+  {
+    "file": "django-management.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/core/management.py"
+  },
+  {
+    "file": "scons-install.py",
+    "repository": "https://github.com/SCons/scons",
+    "commit": "aa8c3a4fe2c22d95f23b0ab52cd483b55c370ae6",
+    "path": "src/engine/SCons/Tool/install.py"
+  },
+  {
+    "file": "django-basehttp.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/core/servers/basehttp.py"
+  },
+  {
+    "file": "ipython-PyColorize.py",
+    "repository": "https://github.com/ipython/ipython",
+    "commit": "858d539befd50a1bcb700f217061e72cc4fed859",
+    "path": "IPython/utils/PyColorize.py"
+  },
+  {
+    "file": "ffmpeg-adpcm.c",
+    "repository": "https://github.com/FFmpeg/FFmpeg",
+    "commit": "b08d7969c550a804a59511c7b83f2dd8cc0499b8",
+    "path": "libavcodec/adpcm.c"
+  },
+  {
+    "file": "sympy-groebnertools.py",
+    "repository": "https://github.com/sympy/sympy",
+    "commit": "bc35cf9e9b34d407b89e178c878977aa602a3dae",
+    "path": "sympy/polys/groebnertools.py"
+  },
+  {
+    "file": "yii2-exception.php",
+    "repository": "https://github.com/yiisoft/yii2",
+    "commit": "0813af32d011fe1b73031e4a92e74e3e223594d2",
+    "path": "framework/views/errorHandler/exception.php"
+  },
+  {
+    "file": "wordpress-block.php",
+    "repository": "https://github.com/WordPress/WordPress",
+    "commit": "ec24ee6087dad52052c7d8a11d50c24c9ba89a3b",
+    "path": "wp-includes/blocks/block.php"
+  },
+  {
+    "file": "symfony-HttpKernel.php",
+    "repository": "https://github.com/symfony/symfony",
+    "commit": "6f841c00f41e5c037d40e1d739e2dc602c8f289d",
+    "path": "src/Symfony/Component/HttpKernel/HttpKernel.php"
+  },
+  {
+    "file": "wordpress-formatting.php",
+    "repository": "https://github.com/WordPress/WordPress",
+    "commit": "ec24ee6087dad52052c7d8a11d50c24c9ba89a3b",
+    "path": "wp-includes/formatting.php"
+  },
+  {
+    "file": "doctrine-UnitOfWork.php",
+    "repository": "https://github.com/doctrine/orm",
+    "commit": "2153ccb10d3891fb2d8c25fab5c625b7621717bb",
+    "path": "src/UnitOfWork.php"
+  },
+  {
+    "file": "elk-Notification.vue",
+    "repository": "https://github.com/elk-zone/elk",
+    "commit": "8b6ffc779891afa4282fd50545e90719a5e575b7",
+    "path": "app/components/nav/button/Notification.vue"
+  },
+  {
+    "file": "flask-admin-row_actions.html",
+    "repository": "https://github.com/flask-admin/flask-admin",
+    "commit": "c515eab3d696f8cea58b2699b7dd286aa9ccdf00",
+    "path": "flask_admin/templates/bootstrap4/admin/model/row_actions.html"
+  },
+  {
+    "file": "vueadmin-UserCard.vue",
+    "repository": "https://github.com/PanJiaChen/vue-element-admin",
+    "commit": "6858a9ad67483025f6a9432a926beb9327037be3",
+    "path": "src/views/profile/components/UserCard.vue"
+  },
+  {
+    "file": "oax-index.vue",
+    "repository": "https://github.com/darosh/oax",
+    "commit": "f49444886142dc57d9892c42f4d39758aab4736f",
+    "path": "pages/index.vue"
+  },
+  {
+    "file": "collabora-index.html",
+    "repository": "https://github.com/CollaboraOnline/collabora-online-sdk-examples",
+    "commit": "dc55f596ec9bad460a2aac46eafac658b945e9e7",
+    "path": "webapp/python/templates/index.html"
+  },
+  {
+    "file": "cleanarchitecture-Timer.vue",
+    "repository": "https://github.com/phongnguyend/Practical.CleanArchitecture",
+    "commit": "2d45404141bd16d16b15c24efb4644ba3d7be731",
+    "path": "src/UIs/vuejs/src/components/Timer.vue"
+  },
+  {
+    "file": "uptime-Tooltip.vue",
+    "repository": "https://github.com/louislam/uptime-kuma",
+    "commit": "90ad84f78c9f4ae9a00b0dc38cc90496694e6b73",
+    "path": "src/components/Tooltip.vue"
+  },
+  {
+    "file": "workledger-index.html",
+    "repository": "https://github.com/gruberb/workledger",
+    "commit": "0f90730cb66667350fc83c09c676aab86b3d240a",
+    "path": "index.html"
+  },
+  {
+    "file": "fixinator-index.html",
+    "repository": "https://github.com/foundeo/fixinator-gui",
+    "commit": "b0d88a065072e7a47ef568fcac1bd3af95978e58",
+    "path": "index.html"
+  },
+  {
+    "file": "uptime-Tag.vue",
+    "repository": "https://github.com/louislam/uptime-kuma",
+    "commit": "90ad84f78c9f4ae9a00b0dc38cc90496694e6b73",
+    "path": "src/components/Tag.vue"
+  },
+  {
+    "file": "helm-charts-modbus-values.yaml",
+    "repository": "https://github.com/prometheus-community/helm-charts",
+    "commit": "fbc1d736086848c15c4527424aa35f2542389485",
+    "path": "charts/prometheus-modbus-exporter/values.yaml"
+  },
+  {
+    "file": "cloud-custodian-namespace.yaml",
+    "repository": "https://github.com/cloud-custodian/cloud-custodian",
+    "commit": "fbcad7bb54e85243bdf429f58a8843a46e159944",
+    "path": "tools/c7n_kube/tests/data/flights/NamespaceTest.test_ns_delete.yaml"
+  },
+  {
+    "file": "azure-pipelines-react.yml",
+    "repository": "https://github.com/microsoft/azure-pipelines-yaml",
+    "commit": "d5eca15fd05fcdc88ca4db88c5c7cbda0fd687a7",
+    "path": "templates/node.js-react-webapp-to-linux-on-azure.yml"
   },
   {
     "file": "minitest-server_plugin.rb",

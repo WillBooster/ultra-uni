@@ -12,7 +12,7 @@ use std::{
 };
 
 use super::printer::text_width;
-use crate::syntax::push;
+use crate::paged::Paged;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Doc(pub(super) u32);
@@ -31,6 +31,26 @@ impl GroupId {
 pub(super) struct Slice {
     pub start: u32,
     pub end: u32,
+}
+
+impl Slice {
+    pub fn docs(
+        self,
+        list: &Paged<Doc>,
+    ) -> impl ExactSizeIterator<Item = Doc> + DoubleEndedIterator + '_ {
+        (self.start..self.end).map(|index| list[index as usize])
+    }
+
+    pub fn split_first(self, list: &Paged<Doc>) -> Option<(Doc, Slice)> {
+        if self.start == self.end {
+            return None;
+        }
+        let rest = Slice {
+            start: self.start + 1,
+            ..self
+        };
+        Some((list[self.start as usize], rest))
+    }
 }
 
 #[derive(Clone)]
@@ -110,12 +130,12 @@ const HARD_LINE: Doc = Doc(4);
 const BREAK_PARENT: Doc = Doc(5);
 
 pub struct Docs<'a> {
-    pub(super) parts: RefCell<Vec<Part<'a>>>,
+    pub(super) parts: RefCell<Paged<Part<'a>>>,
     /// Whether each part forces the groups around it to break.
     pub(super) breaks: RefCell<Vec<bool>>,
     /// The texts of one ASCII character, which repeat most.
     characters: [Cell<Option<Doc>>; 128],
-    pub(super) lists: RefCell<Vec<Doc>>,
+    pub(super) lists: RefCell<Paged<Doc>>,
     pub(super) groups: Cell<u32>,
 }
 
@@ -142,8 +162,8 @@ impl<'a> Docs<'a> {
 
     fn add(&self, part: Part<'a>, breaks: bool) -> Doc {
         let mut parts = self.parts.borrow_mut();
-        push(&mut parts, part);
-        push(&mut self.breaks.borrow_mut(), breaks);
+        parts.push(part);
+        self.breaks.borrow_mut().push(breaks);
         Doc(parts.len() as u32 - 1)
     }
 
@@ -154,7 +174,7 @@ impl<'a> Docs<'a> {
         let mut lists = self.lists.borrow_mut();
         let start = lists.len() as u32;
         for doc in docs {
-            push(&mut lists, doc);
+            lists.push(doc);
         }
         let end = lists.len() as u32;
         (Slice { start, end }, breaks)
@@ -187,8 +207,7 @@ impl<'a> Docs<'a> {
                 Part::Line => 1,
                 &(Part::Concat(slice, _) | Part::Fill(slice)) => {
                     // A part takes no width only if it is a mark, so this ends soon.
-                    let docs = &lists[slice.start as usize..slice.end as usize];
-                    stack.extend(docs.iter().rev());
+                    stack.extend(slice.docs(&lists).rev());
                     0
                 }
                 &Part::Conditional(slice) => {

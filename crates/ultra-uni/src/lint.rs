@@ -65,6 +65,8 @@ enum Level {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Options {
+    #[serde(default, rename = "sourceType")]
+    pub source_type: js::SourceType,
     #[serde(default)]
     rules: HashMap<String, Level>,
     /// Whether `fix` also applies the fixes that may change what the program does.
@@ -132,13 +134,16 @@ pub fn lint(
     source: &str,
     code: &str,
     hidden: &[Range<usize>],
-    tree: Option<&Tree>,
+    tree: Option<Tree>,
+    source_type: js::SourceType,
 ) -> Vec<Diagnostic> {
     let lines = OnceCell::new();
     // Masking replaces each hidden byte, so UTF-16 columns must be counted in the original.
     let position = |byte| lines.get_or_init(|| LineIndex::new(source)).position(byte);
     let mut diagnostics = Vec::new();
+    let whitespace = lintable_whitespace(language, code, tree.as_ref(), hidden);
     let suppressions = tree
+        .as_ref()
         .filter(|_| js::supports(language))
         .map(|tree| js::suppressions(code, tree.root_node()));
     let is_suppressed = |rule: &str, start: usize| {
@@ -161,7 +166,7 @@ pub fn lint(
         });
         // Rules would misread the parts around a syntax error.
         if js::supports(language) && !diagnostics.iter().any(|d| d.rule == "syntax-error") {
-            let findings = js::check(language, code, tree.root_node(), |_| true);
+            let findings = js::check(language, code, tree, source_type, |_| true);
             let findings = findings
                 .into_iter()
                 .filter(|finding| !is_suppressed(finding.rule, finding.range.start));
@@ -182,8 +187,7 @@ pub fn lint(
             }));
         }
     }
-    let protected = protected_ranges(language, code, tree, hidden);
-    for mut range in trailing_whitespace(code, &protected) {
+    for mut range in whitespace {
         if range.end == code.len() && range.end < source.len() {
             continue;
         }
@@ -203,6 +207,21 @@ pub fn lint(
     }
     diagnostics.sort_by_key(|diagnostic| (diagnostic.start.line, diagnostic.start.column));
     diagnostics
+}
+
+fn lintable_whitespace(
+    language: &str,
+    code: &str,
+    tree: Option<&Tree>,
+    hidden: &[Range<usize>],
+) -> Vec<Range<usize>> {
+    // Masking introduces padding on many lines. If none remains outside the mask,
+    // there is no need to walk the entire tree for literals in each configuration.
+    if !hidden.is_empty() && tree.is_some() && trailing_whitespace(code, hidden).is_empty() {
+        return Vec::new();
+    }
+    let protected = protected_ranges(language, code, tree, hidden);
+    trailing_whitespace(code, &protected)
 }
 
 /// Rounds of fixes, since one fix can overlap or enable another.
@@ -228,7 +247,7 @@ pub fn fix(
             return text;
         };
         let is_suppressed = js::suppressions(&text, tree.root_node());
-        let fixes: Vec<js::Fix> = js::check(language, &text, tree.root_node(), |rule| {
+        let fixes: Vec<js::Fix> = js::check(language, &text, tree, options.source_type, |rule| {
             options.is_enabled(rule)
         })
         .into_iter()

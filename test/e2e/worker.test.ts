@@ -208,7 +208,7 @@ fn f(x: i32) i32 {
 `,
 };
 
-test('lists every Exercode language plus LESS, SCSS, TSX, and the JSON family', async () => {
+test('lists the supported languages in identifier order', async () => {
   expect(await supportedLanguages()).toEqual({
     languages: [
       'c',
@@ -217,6 +217,7 @@ test('lists every Exercode language plus LESS, SCSS, TSX, and the JSON family', 
       'css',
       'dart',
       'go',
+      'graphql',
       'haskell',
       'html',
       'java',
@@ -227,6 +228,7 @@ test('lists every Exercode language plus LESS, SCSS, TSX, and the JSON family', 
       'jsp',
       'kotlin',
       'less',
+      'markdown',
       'php',
       'python',
       'ruby',
@@ -235,6 +237,8 @@ test('lists every Exercode language plus LESS, SCSS, TSX, and the JSON family', 
       'text',
       'tsx',
       'typescript',
+      'vue',
+      'yaml',
       'zig',
     ],
   });
@@ -925,6 +929,21 @@ test('scores the logical operator in a C# #elif condition inside a method', asyn
   });
 });
 
+test('keeps the same C++ conditional configurations when grouped definitions need separate views', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'opencv-registry.impl.hpp');
+  const { status, body } = await call('lint', 'cpp', readFileSync(file, 'utf8'));
+  expect(status).toBe(200);
+  expect(body).toMatchObject({
+    result: expect.not.arrayContaining([
+      expect.objectContaining({
+        rule: 'syntax-error',
+        start: { line: 42, column: 9 },
+        end: { line: 43, column: 40 },
+      }),
+    ]),
+  });
+});
+
 test('measures a file as written and flags it when its conditional directives cannot be analyzed', async () => {
   const source = '#if 1 / 0\nint f(int x) { if (x) return 1; return 0; }\n#endif\n';
   expect(await call('measure', 'c', source)).toMatchObject({
@@ -1540,7 +1559,7 @@ test('trims whitespace after a self-closing HTML pre', async () => {
 
 test('trims line-end whitespace inside multi-line HTML text', async () => {
   const { body } = await call('format', 'html', '<p>\nHello   \nworld\n</p>\n');
-  expect(body).toEqual({ result: '<p>\nHello\nworld\n</p>\n' });
+  expect(body).toEqual({ result: '<p>\n  Hello\n  world\n</p>\n' });
 });
 
 test("keeps an unclosed HTML pre's trailing whitespace but trims the whitespace after its closed parent", async () => {
@@ -1568,6 +1587,20 @@ test.each([
 ])('keeps whitespace inside a $construct', async ({ language, source }) => {
   expect(await call('lint', language, source)).toEqual({ status: 200, body: { result: [] } });
   expect(await call('format', language, source)).toEqual({ status: 200, body: { result: source } });
+});
+
+test('accepts a negative integer constant in Rust type arguments', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/time-utc_offset.rs'), 'utf8');
+  expect(await call('format', 'rust', source)).toMatchObject({
+    body: { result: expect.stringContaining('ri8<-25, 25>') },
+  });
+});
+
+test('keeps the two stars of Zig array repetition together', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/zig-encoder.zig'), 'utf8');
+  expect(await call('format', 'zig', source)).toMatchObject({
+    body: { result: expect.stringContaining('.{.none} ** 3') },
+  });
 });
 
 test('formats trailing whitespace between the parts of a Dart string concatenation', async () => {
@@ -1875,6 +1908,34 @@ test('reports a missing quote after a multibyte property name', async () => {
     status: 200,
     body: { result: [{ rule: 'syntax-error' }] },
   });
+});
+
+test.each(['javascript', 'typescript', 'tsx'])(
+  'checks top-level bindings in %s when the caller selects module mode',
+  async (language) => {
+    const shared = 'let value;\nconsume(value);\n';
+    const source = 'const unused = 1;\n' + shared;
+    const options = { sourceType: 'module' };
+    expect(await call('lint', language, source)).toMatchObject({ body: { result: [] } });
+    expect(await call('lint', language, source, options)).toMatchObject({
+      body: {
+        result: [
+          { rule: 'no-unused-vars', severity: 'warning', start: { line: 1, column: 7 }, fix: 'unsafe' },
+          { rule: 'no-unassigned-vars', start: { line: 2, column: 5 } },
+        ],
+      },
+    });
+    expect(await call('fix', language, source, options)).toMatchObject({ body: { result: source } });
+    expect(await call('fix', language, source, { ...options, unsafe: true })).toMatchObject({
+      body: { result: shared },
+    });
+  }
+);
+
+test('rejects an object as the source type before an unsafe fix can remove a shared name', async () => {
+  // oxlint-disable-next-line unicorn/no-null -- JSON null is the payload Serde accepts for a tagged unit variant.
+  const options = { sourceType: { module: null }, unsafe: true };
+  expect(await call('fix', 'javascript', 'const shared = 1;', options)).toMatchObject({ status: 400 });
 });
 
 test('applies safe fixes, and unsafe ones only on request', async () => {

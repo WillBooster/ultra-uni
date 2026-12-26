@@ -13,6 +13,7 @@ mod lint;
 mod merge;
 mod metrics;
 mod ncss;
+mod paged;
 mod parse;
 mod preprocessor;
 mod rules;
@@ -20,7 +21,7 @@ pub mod syntax;
 mod tree;
 mod whitespace;
 
-use std::ops::Range;
+use std::{cell::OnceCell, ops::Range};
 
 use serde::Serialize;
 use tree_sitter::{SourceView, Tree};
@@ -32,13 +33,13 @@ use crate::preprocessor::Recovery;
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &str = r#"
 export type Language =
-  | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'go' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
-  | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
-  | 'typescript' | 'zig';
+  | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'go' | 'graphql' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
+  | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'markdown' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
+  | 'typescript' | 'vue' | 'yaml' | 'zig';
 
 export interface Metrics {
   lines: { total: number; code: number; comment: number; blank: number };
-  /** The metrics below are omitted for CSS, SCSS, LESS, HTML, JSON, JSP, and text, in which no functions or control flow are read. */
+  /** The metrics below are omitted for CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Markdown, Vue, YAML, and text, in which no functions or control flow are read. */
   functionCount?: number;
   cyclomaticComplexity?: number;
   cognitiveComplexity?: number;
@@ -79,6 +80,8 @@ export interface Diagnostic {
 }
 
 export interface LintOptions {
+  /** Check top-level JavaScript, TypeScript and TSX bindings as module-local even without imports or exports. Defaults to 'auto'. */
+  sourceType?: 'auto' | 'module';
   /** Turns rules off or sets their severity. Every rule is on by default. */
   rules?: Partial<Record<Rule, Severity | 'off'>>;
 }
@@ -205,7 +208,7 @@ pub fn syntax_tree(
     #[wasm_bindgen(unchecked_param_type = "Language | (string & {})")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
-    if let Some(tree) = parse::by_hand(language, source) {
+    if let Some(tree) = parse::custom_syntax(language, source) {
         return Ok(tree.to_sexp());
     }
     let (_, tree) = parse(language, source)?;
@@ -232,7 +235,7 @@ struct Metrics {
 }
 
 fn measure_source(language: &str, source: &str) -> Result<Metrics, JsError> {
-    if let Some(tree) = parse::by_hand(language, source) {
+    if let Some(tree) = parse::custom_syntax(language, source) {
         return Ok(Metrics {
             lines: lines::measure_syntax_lines(&tree),
             complexity: None,
@@ -260,7 +263,7 @@ fn measure_source(language: &str, source: &str) -> Result<Metrics, JsError> {
         });
     metrics.directives_ignored = configured.is_err();
     metrics.complexity = Some(
-        (configured.ok().flatten()).unwrap_or_else(|| metrics::complexity(source, &tree, profile)),
+        (configured.ok().flatten()).unwrap_or_else(|| metrics::complexity(source, tree, profile)),
     );
     Ok(metrics)
 }
@@ -272,7 +275,7 @@ pub fn lint(
     #[wasm_bindgen(unchecked_optional_param_type = "LintOptions")] options: JsValue,
 ) -> Result<JsValue, JsError> {
     let options = read_options(&options)?;
-    let mut diagnostics = diagnose(language, source)?;
+    let mut diagnostics = diagnose(language, source, options.source_type)?;
     options.apply(&mut diagnostics);
     to_js(&diagnostics)
 }
@@ -302,59 +305,66 @@ fn read_options(options: &JsValue) -> Result<lint::Options, JsError> {
     Ok(options)
 }
 
-fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsError> {
-    if let Some(tree) = parse::by_hand(language, source) {
+fn diagnose(
+    language: &str,
+    source: &str,
+    source_type: js::SourceType,
+) -> Result<Vec<lint::Diagnostic>, JsError> {
+    if let Some(tree) = parse::custom_syntax(language, source) {
+        let hidden: Vec<_> = if language == "graphql" {
+            tree.nodes()
+                .filter(|node| node.kind() == "string")
+                .map(|node| node.range())
+                .collect()
+        } else if language == "markdown" {
+            syntax::markdown::protected(&tree)
+        } else if language == "yaml" {
+            syntax::yaml::literal_ranges(&tree)
+        } else {
+            Vec::new()
+        };
         let errors = tree.errors.into_iter();
         let mut diagnostics =
             lint::syntax_errors(source, errors.map(|error| (error.range, error.message)));
-        diagnostics.extend(lint::lint(language, source, source, &[], None));
+        diagnostics.extend(lint::lint(
+            language,
+            source,
+            source,
+            &hidden,
+            None,
+            source_type,
+        ));
         return Ok(lint::sorted(diagnostics));
     }
     let (_, written) = parse(language, source)?;
     let Some(directives) = directives(language, source, written.as_ref(), Recovery::Repair)? else {
         let (code, tree) = parse_code(language, source, written)?;
-        return Ok(lint::lint(language, source, code, &[], tree.as_ref()));
+        return Ok(lint::lint(language, source, code, &[], tree, source_type));
     };
-    let problems = directives.problems.iter();
-    let mut diagnostics = lint::syntax_errors(
-        source,
-        problems.map(|problem| (problem.range.clone(), problem.message.clone())),
-    );
-    // Every configuration hides the directive lines from the parser, so their written text is
-    // checked for trailing whitespace once.
-    let outside = directives.outside_directive_lines();
-    diagnostics.extend(lint::lint(language, source, source, &outside, None));
-    for selection in directives.coverage().map_err(js_error)?.selections {
-        let view = view(source, directives.excluded(&selection)).map_err(js_error)?;
-        let (_, tree) = parse(language, view.code())?;
-        let hidden = directives.hidden(&selection);
-        diagnostics.extend(lint::lint(
-            language,
-            source,
-            view.code(),
-            &hidden,
-            tree.as_ref(),
-        ));
-    }
-    Ok(lint::sorted(diagnostics))
+    let nodes = written.map_or(0, |tree| tree.root_node().descendant_count());
+    directives.diagnose(nodes).map_err(js_error)
 }
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
 /// and `jsonc`, even where `lint` reports them. Syntax-aware layout edits must preserve the parse
-/// tree. In C and C++ they preserve the tokens instead, and comments can move behind an operator or
+/// tree. HTML and Vue compare normalized markup, so indentation can add or remove whitespace-only
+/// text nodes from `syntaxTree`. In C and C++ the edits preserve tokens, and comments can move behind an operator or
 /// brace. There, a syntax error of the grammar throws only if the code also looks incomplete at the
 /// same place without it, because macros can make valid code look broken. Conditional directives
 /// must pair up. The token layout needs balanced brackets in at least one view of the code and
 /// skips unbalanced code in `#if 0`.
-/// HTML whitespace cleanup may add a trailing text node for the final newline.
 #[wasm_bindgen]
 pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
     // Parsing comes later, because the trees of large files take much memory.
-    if let Some(Ok(formatted)) = formatter::format_tokens(language, source) {
-        return Ok(formatted);
+    match formatter::format_tokens(language, source) {
+        Some(Ok(formatted)) => return Ok(formatted),
+        Some(Err(formatter::Rejection::IncompleteStatement)) => {
+            return Err(JsError::new(SYNTAX_ERROR));
+        }
+        _ => {}
     }
     let (_, written) = parse(language, source)?;
     let (code, tree) = parse_code(language, source, written)?;
@@ -364,6 +374,9 @@ pub fn format(
     match formatter::format_prepared(language, original, tree.as_ref(), directives.as_ref()) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
+        Some(Err(_)) if matches!(language, "graphql" | "html" | "markdown" | "vue") => {
+            return Ok(source.to_owned());
+        }
         Some(Err(_)) | None => {}
     }
     if let Some(directives) = directives {
@@ -372,7 +385,7 @@ pub fn format(
     let reparse = |text: &str| -> Result<Option<Reparsed>, JsError> {
         Ok(parse(language, text)?.1.map(|tree| (tree, Vec::new())))
     };
-    let formatted = format_code(language, original, tree, &[], reparse)?;
+    let formatted = format_code(language, original, tree, None, reparse)?;
     Ok(format!(
         "{}{}",
         keep_crlf(language == "csharp", source, formatted),
@@ -416,7 +429,7 @@ fn format_configurations(
     directives: &preprocessor::Directives,
 ) -> Result<String, JsError> {
     let selections = directives.format_selections().map_err(js_error)?;
-    let mut trees = Vec::with_capacity(selections.len());
+    let mut structures = Vec::with_capacity(selections.len());
     let mut results = Vec::with_capacity(selections.len());
     for selection in selections {
         let excluded = directives.excluded(selection);
@@ -429,18 +442,25 @@ fn format_configurations(
                 Some(other) => project_selection(language, &other, selection, text),
                 None => Ok(None),
             };
-        let formatted = format_code(language, source, Some(tree.clone()), &hidden, reparse)?;
+        let structure = tree::Structure::new(&tree);
+        let formatted = format_code(
+            language,
+            source,
+            Some(tree),
+            Some((&hidden, &structure)),
+            reparse,
+        )?;
+        structures.push(structure);
         results.push((formatted, hidden));
-        trees.push(tree);
     }
     let combined = whitespace::agree(source, &results);
     if combined != source {
         let Some(other) = read_matching(language, directives, &combined).map_err(js_error)? else {
             return Ok(source.to_owned());
         };
-        for (selection, tree) in selections.iter().zip(&trees) {
+        for (selection, structure) in selections.iter().zip(&structures) {
             match project_selection(language, &other, selection, &combined)? {
-                Some((candidate, _)) if tree::same_structure(tree, &candidate) => {}
+                Some((candidate, _)) if structure.matches(&candidate) => {}
                 _ => return Ok(source.to_owned()),
             }
         }
@@ -499,30 +519,31 @@ fn format_code(
     language: &str,
     source: &str,
     tree: Option<Tree>,
-    hidden: &[Range<usize>],
+    configuration: Option<(&[Range<usize>], &tree::Structure)>,
     reparse: impl Fn(&str) -> Result<Option<Reparsed>, JsError>,
 ) -> Result<String, JsError> {
     if tree.as_ref().is_some_and(lint::has_syntax_errors) {
         return Err(JsError::new(SYNTAX_ERROR));
     }
+    let hidden = configuration.map_or(&[][..], |(ranges, _)| ranges);
     let formatted = format::format(language, source, tree.as_ref(), hidden);
     let Some(mut cleaned) = tree else {
         return Ok(formatted);
     };
+    let original = OnceCell::new();
+    let validate = |tree: Tree, text: &str| -> Result<Option<Reparsed>, JsError> {
+        let expected = match configuration {
+            Some((_, structure)) => structure,
+            None => original.get_or_init(|| tree::Structure::new(&tree)),
+        };
+        drop(tree);
+        Ok(reparse(text)?.filter(|(candidate, _)| expected.matches(candidate)))
+    };
     let mut hidden = hidden.to_vec();
     if formatted != source {
-        let Some((candidate, candidate_hidden)) = reparse(&formatted)? else {
+        let Some((candidate, candidate_hidden)) = validate(cleaned, &formatted)? else {
             return Ok(source.to_owned());
         };
-        // HTML represents the final newline after a tag as a separate text node.
-        let valid = if language == "html" {
-            !lint::has_syntax_errors(&candidate)
-        } else {
-            tree::same_structure(&cleaned, &candidate)
-        };
-        if !valid {
-            return Ok(source.to_owned());
-        }
         cleaned = candidate;
         hidden = candidate_hidden;
     }
@@ -530,9 +551,10 @@ fn format_code(
     else {
         return Ok(formatted);
     };
-    Ok(match reparse(&styled)? {
-        Some((candidate, _)) if tree::same_structure(&cleaned, &candidate) => styled,
-        _ => formatted,
+    Ok(if validate(cleaned, &styled)?.is_some() {
+        styled
+    } else {
+        formatted
     })
 }
 
@@ -544,7 +566,7 @@ fn parse_code<'a>(
 ) -> Result<(&'a str, Option<Tree>), JsError> {
     if language == "php"
         && let Some(tree) = &tree
-        && let Some(offset) = format::php_halt_start(tree.root_node(), source)
+        && let Some(offset) = format::php_halt_start(tree.root_node())
     {
         let code = &source[..offset];
         let (_, prefix) = parse(language, code)?;

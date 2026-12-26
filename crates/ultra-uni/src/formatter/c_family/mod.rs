@@ -23,6 +23,7 @@ mod view;
 
 use std::{borrow::Cow, ops::Range};
 
+pub use self::errors::syntax_error_ranges;
 use self::{
     lexer::{Dialect, Kind, Token},
     names::Names,
@@ -163,7 +164,7 @@ fn layout(
         return Err(Rejection::SyntaxError);
     }
     if errors::confirms(source, &suspicions, errors_of) {
-        return Err(Rejection::SyntaxError);
+        return Err(Rejection::IncompleteStatement);
     }
     output::keep_covered_lines(source, tokens, &mut gaps);
     output::keep_disabled(source, tokens, &mut gaps);

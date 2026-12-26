@@ -1,6 +1,9 @@
+mod python;
+pub(crate) mod vue;
+
 use std::cell::RefCell;
 
-use tree_sitter::{Parser, Tree};
+use tree_sitter::{Language, Parser, Tree};
 
 use crate::language::{self, LanguageSpec};
 use crate::syntax::SyntaxTree;
@@ -16,7 +19,17 @@ pub fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>
     let Some(grammar) = &spec.grammar else {
         return Ok((spec, None));
     };
-    let tree = PARSER.with_borrow_mut(|parser| -> Result<Tree, String> {
+    let mut tree = read(grammar, source)?;
+    if language == "vue"
+        && let Some(view) = vue::template_view(source, &tree)
+    {
+        tree = read(grammar, &view)?;
+    }
+    Ok((spec, Some(tree)))
+}
+
+fn read(grammar: &Language, source: &str) -> Result<Tree, String> {
+    PARSER.with_borrow_mut(|parser| -> Result<Tree, String> {
         if parser.language().as_deref() != Some(grammar) {
             parser
                 .set_language(grammar)
@@ -25,12 +38,11 @@ pub fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>
         parser
             .parse(source)
             .ok_or_else(|| "Parsing was cancelled".to_owned())
-    })?;
-    Ok((spec, Some(tree)))
+    })
 }
 
-/// The tree of a language that has a hand-written parser instead of a grammar.
-pub fn by_hand<'s>(language: &str, source: &'s str) -> Option<SyntaxTree<'s>> {
+/// The syntax tree for a language that uses a parser other than Tree-sitter.
+pub fn custom_syntax<'s>(language: &str, source: &'s str) -> Option<SyntaxTree<'s>> {
     let parser = language::resolve(language)?.parser?;
     Some(parser(source))
 }
@@ -41,12 +53,27 @@ pub fn with_syntax<R>(
     source: &str,
     run: impl FnOnce(Option<&SyntaxTree>) -> R,
 ) -> Result<R, String> {
-    if let Some(tree) = by_hand(language, source) {
+    if let Some(tree) = custom_syntax(language, source) {
         return Ok(run(Some(&tree)));
     }
     let (_, tree) = parse(language, source)?;
-    let tree = tree
-        .as_ref()
-        .map(|tree| SyntaxTree::from_tree_sitter(source, tree));
-    Ok(run(tree.as_ref()))
+    Ok(match tree {
+        Some(tree) => with_tree(language, source, &tree, |tree| run(Some(tree))),
+        None => run(None),
+    })
+}
+
+pub fn with_tree<R>(
+    language: &str,
+    source: &str,
+    tree: &Tree,
+    run: impl FnOnce(&SyntaxTree) -> R,
+) -> R {
+    let recovered = if language == "python" && tree.root_node().has_error() {
+        python::legacy(source, tree)
+    } else {
+        None
+    };
+    let tree = recovered.as_ref().unwrap_or(tree);
+    run(&SyntaxTree::from_tree_sitter(source, tree))
 }

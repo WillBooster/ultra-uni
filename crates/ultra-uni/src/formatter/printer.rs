@@ -1,10 +1,10 @@
-// code-gauge-allow-file fileNcss -- the printer and its width simulation must handle the same document parts
 //! The printer that fits a document into the line width.
 // code-gauge-allow-file fileNcss -- measuring and printing share the command stack and line state
 
 use unicode_width::UnicodeWidthStr;
 
 use super::doc::{Doc, Docs, GroupId, Indent, Part, Slice};
+use crate::paged::Paged;
 
 pub(super) struct Printed {
     pub text: String,
@@ -47,9 +47,9 @@ struct Printer<'d> {
     source: &'d str,
     /// The start of each comment, in document order.
     comment_starts: &'d [usize],
-    parts: &'d [Part<'d>],
+    parts: &'d Paged<Part<'d>>,
     breaks: &'d [bool],
-    lists: &'d [Doc],
+    lists: &'d Paged<Doc>,
     width: usize,
     indent: Indent,
     group_modes: Vec<Mode>,
@@ -129,11 +129,19 @@ impl Printer<'_> {
             match command.item {
                 Item::Doc(doc) => self.part(command, doc),
                 Item::Rest(slice) => {
-                    let docs = &self.lists[slice.start as usize..slice.end as usize];
-                    self.commands.extend(docs.iter().rev().map(|&doc| Command {
-                        item: Item::Doc(doc),
+                    let Some((first, rest)) = slice.split_first(self.lists) else {
+                        continue;
+                    };
+                    if rest.start != rest.end {
+                        self.commands.push(Command {
+                            item: Item::Rest(rest),
+                            ..command
+                        });
+                    }
+                    self.commands.push(Command {
+                        item: Item::Doc(first),
                         ..command
-                    }));
+                    });
                 }
                 Item::Fill(slice) => self.fill(command, slice),
                 Item::Newline if self.after_line.is_empty() => self.newline(command.indentation),
@@ -443,29 +451,26 @@ impl Printer<'_> {
     }
 
     fn choose_state(&self, command: Command, slice: Slice) -> Command {
-        let states = &self.lists[slice.start as usize..slice.end as usize];
+        let mut states = slice.docs(self.lists);
+        let first = states.next().expect("a conditional group has a state");
         let state = |doc: Doc, mode| Command {
             mode,
             item: Item::Doc(doc),
             ..command
         };
-        if !self.breaks[states[0].0 as usize] && self.fits_flat(command, states[0], false) {
-            return state(states[0], Mode::Flat);
+        if !self.breaks[first.0 as usize] && self.fits_flat(command, first, false) {
+            return state(first, Mode::Flat);
         }
-        let (last, others) = states
-            .split_last()
-            .expect("a conditional group has a state");
-        others
-            .iter()
-            .skip(1)
-            .map(|&doc| state(doc, Mode::Break))
+        let last = states.next_back().unwrap_or(first);
+        states
+            .map(|doc| state(doc, Mode::Break))
             .find(|&candidate| self.fits(&[candidate], true, false))
-            .unwrap_or(state(*last, Mode::Break))
+            .unwrap_or(state(last, Mode::Break))
     }
 
     fn fill(&mut self, command: Command, slice: Slice) {
-        let docs = &self.lists[slice.start as usize..slice.end as usize];
-        let Some(&content) = docs.first() else {
+        let mut docs = slice.docs(self.lists);
+        let Some(content) = docs.next() else {
             return;
         };
         let with = |doc: Doc, mode| Command {
@@ -475,16 +480,16 @@ impl Printer<'_> {
         };
         let is_flat = command.mode == Mode::Flat && !self.remeasures;
         let fits = |next: &[Command], with_rest| is_flat || self.fits(next, with_rest, true);
-        let content_mode = if fits(&[with(content, Mode::Flat)], docs.len() == 1) {
+        let content_mode = if fits(&[with(content, Mode::Flat)], docs.len() == 0) {
             Mode::Flat
         } else {
             Mode::Break
         };
-        if let Some(&separator) = docs.get(1) {
-            let separator_mode = match docs.get(2) {
-                Some(&next) => {
+        if let Some(separator) = docs.next() {
+            let separator_mode = match docs.next() {
+                Some(next) => {
                     let pair = [next, separator, content].map(|doc| with(doc, Mode::Flat));
-                    if content_mode == Mode::Flat && fits(&pair, docs.len() == 3) {
+                    if content_mode == Mode::Flat && fits(&pair, docs.len() == 0) {
                         Mode::Flat
                     } else {
                         Mode::Break
@@ -574,11 +579,9 @@ impl Printer<'_> {
             let doc = match item {
                 Item::Doc(doc) => doc,
                 Item::Rest(slice) | Item::Fill(slice) => {
-                    if slice.start < slice.end {
-                        // One at a time, because a long list rarely fits.
-                        let start = slice.start + 1;
-                        stack.push((mode, Item::Rest(Slice { start, ..slice })));
-                        stack.push((mode, Item::Doc(self.lists[slice.start as usize])));
+                    if let Some((first, rest)) = slice.split_first(self.lists) {
+                        stack.push((mode, Item::Rest(rest)));
+                        stack.push((mode, Item::Doc(first)));
                     }
                     continue;
                 }

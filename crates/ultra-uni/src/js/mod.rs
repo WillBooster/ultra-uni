@@ -13,7 +13,8 @@ mod scope;
 
 use std::ops::Range;
 
-use tree_sitter::Node;
+use serde::Deserialize;
+use tree_sitter::{Node, Tree};
 
 pub use fix::apply;
 pub use rules::RULES;
@@ -22,6 +23,26 @@ use ast::{Ast, Id, K};
 use flow::Flow;
 use guards::Guards;
 use scope::Scopes;
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(try_from = "String")]
+pub enum SourceType {
+    #[default]
+    Auto,
+    Module,
+}
+
+impl TryFrom<String> for SourceType {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "auto" => Ok(Self::Auto),
+            "module" => Ok(Self::Module),
+            _ => Err("sourceType must be 'auto' or 'module'"),
+        }
+    }
+}
 
 pub struct Fix {
     /// Whether the fix keeps the behavior of the program.
@@ -44,10 +65,12 @@ pub fn supports(language: &str) -> bool {
 pub fn check(
     language: &str,
     source: &str,
-    root: Node,
+    tree: Tree,
+    source_type: SourceType,
     enabled: impl Fn(&str) -> bool,
 ) -> Vec<Finding> {
-    let ast = Ast::new(source, root);
+    let ast = Ast::new(source, tree.root_node());
+    drop(tree);
     let scopes = Scopes::new(&ast);
     let flow = Flow::new(&ast);
     let guards = Guards::new(&ast, &scopes, &flow);
@@ -57,7 +80,7 @@ pub fn check(
         flow: &flow,
         guards: &guards,
         typescript: language != "javascript",
-        is_script: is_script(&ast, &scopes),
+        is_script: matches!(source_type, SourceType::Auto) && is_script(&ast, &scopes),
         quote: ast.quote(),
         findings: Vec::new(),
     };
@@ -85,7 +108,7 @@ fn is_script(ast: &Ast, scopes: &Scopes) -> bool {
 }
 
 /// Whether an `eslint-disable` or `oxlint-disable` comment covers a finding of a rule at a byte.
-pub fn suppressions(source: &str, root: Node) -> impl Fn(&str, usize) -> bool {
+pub fn suppressions<'s>(source: &'s str, root: Node) -> impl Fn(&str, usize) -> bool + use<'s> {
     let regions = directives::regions(source, root);
     move |rule, start| regions.disables(rule, start)
 }

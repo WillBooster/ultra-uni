@@ -141,7 +141,7 @@ pub fn ends_with_braces(node: Node) -> bool {
             .code_children()
             .any(|child| child.kind() == "class_body"),
         "array_creation_expression" => child(node, "value").is_some(),
-        "switch_expression" | "array_initializer" | "element_value_array_initializer" => true,
+        "switch_expression" | "array_initializer" => true,
         "lambda_expression" => child(node, "body").is_some_and(|body| body.kind() == "block"),
         "cast_expression" => child(node, "value").is_some_and(ends_with_braces),
         _ => false,

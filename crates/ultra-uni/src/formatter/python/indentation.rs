@@ -1,5 +1,4 @@
-//! Whether Python sees the blocks that the grammar sees. The grammar counts every tab as eight
-//! columns, but Python moves to the next multiple of eight.
+//! Whether the block indentation matches the rules of the selected Python version.
 
 use crate::syntax::{Node, SyntaxTree};
 

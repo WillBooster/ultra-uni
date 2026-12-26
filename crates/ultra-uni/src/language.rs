@@ -1,8 +1,8 @@
 use tree_sitter::{Language, Node};
 
-use crate::syntax::{SyntaxTree, css, json};
+use crate::syntax::{SyntaxTree, css, graphql, json, markdown, yaml};
 
-/// Identifiers follow Exercode's judge language IDs, plus `less`, `scss`, `tsx`, and the JSON family.
+/// Identifiers follow Exercode's judge language IDs, plus `graphql`, `less`, `markdown`, `scss`, `tsx`, `vue`, `yaml`, and the JSON family.
 pub const LANGUAGE_IDS: &[&str] = &[
     "c",
     "cpp",
@@ -10,6 +10,7 @@ pub const LANGUAGE_IDS: &[&str] = &[
     "css",
     "dart",
     "go",
+    "graphql",
     "haskell",
     "html",
     "java",
@@ -20,6 +21,7 @@ pub const LANGUAGE_IDS: &[&str] = &[
     "jsp",
     "kotlin",
     "less",
+    "markdown",
     "php",
     "python",
     "ruby",
@@ -28,6 +30,8 @@ pub const LANGUAGE_IDS: &[&str] = &[
     "text",
     "tsx",
     "typescript",
+    "vue",
+    "yaml",
     "zig",
 ];
 
@@ -59,9 +63,8 @@ pub struct Profile {
     pub pattern_cases: &'static [&'static str],
     /// Operators that evaluate their right operand only for some values of the left one.
     pub logical_operators: &'static [&'static str],
-    /// The named kind whose text is the operator, for grammars that do not give each operator a
-    /// token kind of its own.
-    pub operator_node: Option<&'static str>,
+    /// Logical operators that share a named token kind with other operators.
+    pub named_operators: &'static [(&'static str, &'static str)],
     /// Declarations, statements, and clauses, except `else`.
     pub statements: &'static [&'static str],
     /// Kinds whose children are statements, for grammars without a kind for each statement.
@@ -110,19 +113,19 @@ const BASE: Profile = Profile {
     stacks_labels: false,
     pattern_cases: &[],
     logical_operators: &["&&", "||"],
-    operator_node: None,
+    named_operators: &[],
     statements: &[],
     statement_lists: &[],
     bare_bodies: &[],
     uncounted: &[],
 };
 
-pub type HandWrittenParser = for<'s> fn(&'s str) -> SyntaxTree<'s>;
+pub type SyntaxParser = for<'s> fn(&'s str) -> SyntaxTree<'s>;
 
 pub struct LanguageSpec {
     pub grammar: Option<Language>,
-    /// The hand-written parser of a language without a grammar.
-    pub parser: Option<HandWrittenParser>,
+    /// A parser that builds our syntax tree without Tree-sitter.
+    pub parser: Option<SyntaxParser>,
     /// `None` for languages without functions or control flow, such as markup and style sheets.
     pub profile: Option<&'static Profile>,
 }
@@ -136,7 +139,7 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
         "dart" => (Some(tree_sitter_dart::LANGUAGE.into()), Some(&DART)),
         "go" => (Some(tree_sitter_go::LANGUAGE.into()), Some(&GO)),
         "haskell" => (Some(tree_sitter_haskell::LANGUAGE.into()), Some(&HASKELL)),
-        "html" => (Some(tree_sitter_html::LANGUAGE.into()), None),
+        "html" | "vue" => (Some(tree_sitter_html::LANGUAGE.into()), None),
         "java" => (Some(tree_sitter_java::LANGUAGE.into()), Some(&JAVA)),
         "javascript" => (
             Some(tree_sitter_javascript::LANGUAGE.into()),
@@ -150,7 +153,8 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
         "python" => (Some(tree_sitter_python::LANGUAGE.into()), Some(&PYTHON)),
         "ruby" => (Some(tree_sitter_ruby::LANGUAGE.into()), Some(&RUBY)),
         "rust" => (Some(tree_sitter_rust::LANGUAGE.into()), Some(&RUST)),
-        "css" | "json" | "json5" | "jsonc" | "less" | "scss" | "text" => (None, None),
+        "css" | "graphql" | "json" | "json5" | "jsonc" | "less" | "markdown" | "scss" | "text"
+        | "yaml" => (None, None),
         "tsx" => (
             Some(tree_sitter_typescript::LANGUAGE_TSX.into()),
             Some(&JAVASCRIPT),
@@ -164,19 +168,22 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
     };
     Some(LanguageSpec {
         grammar,
-        parser: hand_written_parser(id),
+        parser: syntax_parser(id),
         profile,
     })
 }
 
-fn hand_written_parser(id: &str) -> Option<HandWrittenParser> {
+fn syntax_parser(id: &str) -> Option<SyntaxParser> {
     match id {
         "css" => Some(css::parse_css),
+        "graphql" => Some(graphql::parse),
         "json" => Some(json::parse_json),
         "json5" => Some(json::parse_json5),
         "jsonc" => Some(json::parse_jsonc),
         "less" => Some(css::parse_less),
+        "markdown" => Some(markdown::parse),
         "scss" => Some(css::parse_scss),
+        "yaml" => Some(yaml::parse),
         _ => None,
     }
 }
@@ -323,7 +330,8 @@ const CSHARP: Profile = Profile {
     switches: &["switch_statement", "switch_expression"],
     cases: &["switch_section", "switch_expression_arm"],
     pattern_cases: &["switch_section", "switch_expression_arm"],
-    logical_operators: &["&&", "||", "??", "??="],
+    logical_operators: &["&&", "||", "??"],
+    named_operators: &[("assignment_operator", "??=")],
     stacks_labels: true,
     top_level: TopLevel::With(&["global_statement"]),
     statements: &[
@@ -386,11 +394,10 @@ const DART: Profile = Profile {
     functions: &[
         "function_declaration",
         "method_declaration",
-        "getter_declaration",
-        "setter_declaration",
         "local_function_declaration",
         "function_expression",
     ],
+    optional_body_functions: &["function_declaration"],
     branches: &[
         "if_statement",
         "if_element",
@@ -407,10 +414,17 @@ const DART: Profile = Profile {
         "switch_expression_case",
     ],
     pattern_cases: &["switch_statement_case", "switch_expression_case"],
-    logical_operators: &["&&", "||", "??", "??="],
+    logical_operators: &[],
+    named_operators: &[
+        ("and_operator", "&&"),
+        ("or_operator", "||"),
+        ("if_null_operator", "??"),
+        ("compound_assignment_operator", "??="),
+    ],
     stacks_labels: true,
     statements: &[
-        "import_or_export",
+        "library_import",
+        "library_export",
         "library_name",
         "part_directive",
         "part_of_directive",
@@ -424,12 +438,6 @@ const DART: Profile = Profile {
         "declaration",
         "function_declaration",
         "method_declaration",
-        "getter_declaration",
-        "setter_declaration",
-        "external_function_declaration",
-        "external_getter_declaration",
-        "external_setter_declaration",
-        "external_variable_declaration",
         "top_level_variable_declaration",
         "local_function_declaration",
         "local_variable_declaration",
@@ -483,7 +491,6 @@ const GO: Profile = Profile {
         "short_var_declaration",
         "expression_statement",
         "send_statement",
-        "receive_statement",
         "inc_statement",
         "dec_statement",
         "assignment_statement",
@@ -514,7 +521,8 @@ const HASKELL: Profile = Profile {
     switches: &["case", "multi_way_if", "lambda_case", "lambda_cases"],
     cases: &["alternative", "guards"],
     pattern_cases: &["alternative", "guards"],
-    operator_node: Some("operator"),
+    logical_operators: &[],
+    named_operators: &[("operator", "&&"), ("operator", "||")],
     statements: &[
         "signature",
         "kind_signature",
@@ -573,19 +581,13 @@ const JAVA: Profile = Profile {
         "package_declaration",
         "import_declaration",
         "module_declaration",
-        "requires_module_directive",
-        "exports_module_directive",
-        "opens_module_directive",
-        "uses_module_directive",
-        "provides_module_directive",
+        "module_directive",
         "class_declaration",
         "interface_declaration",
         "enum_declaration",
         "annotation_type_declaration",
-        "annotation_type_element_declaration",
         "record_declaration",
         "field_declaration",
-        "constant_declaration",
         "method_declaration",
         "constructor_declaration",
         "compact_constructor_declaration",
@@ -779,7 +781,8 @@ const PHP: Profile = Profile {
         "match_conditional_expression",
         "match_default_expression",
     ],
-    logical_operators: &["&&", "||", "and", "or", "??", "??="],
+    logical_operators: &["&&", "||", "and", "or", "??"],
+    named_operators: &[("assignment_operator", "??=")],
     stacks_labels: true,
     top_level: TopLevel::WithoutOnly(&[
         "php_tag",
@@ -856,9 +859,6 @@ const PYTHON: Profile = Profile {
     statements: &[
         "import_statement",
         "import_from_statement",
-        "future_import_statement",
-        "print_statement",
-        "exec_statement",
         "assert_statement",
         "expression_statement",
         "return_statement",
@@ -1003,12 +1003,7 @@ const ZIG: Profile = Profile {
         "while_statement",
         "else_clause",
     ],
-    uncounted: &[
-        "block_expression",
-        "block",
-        "labeled_statement",
-        "labeled_type_expression",
-    ],
+    uncounted: &["block"],
     statements: &[
         "variable_declaration",
         "function_declaration",
@@ -1067,13 +1062,11 @@ mod tests {
                         && is_node_kind(&tree_sitter_typescript::LANGUAGE_TSX.into(), kind, true);
                 assert!(exists, "{id}: {kind}");
             }
-            match profile.operator_node {
-                Some(kind) => assert!(is_node_kind(&grammar, kind, true), "{id}: {kind}"),
-                None => {
-                    for kind in profile.logical_operators {
-                        assert!(is_node_kind(&grammar, kind, false), "{id}: {kind}");
-                    }
-                }
+            for kind in profile.logical_operators {
+                assert!(is_node_kind(&grammar, kind, false), "{id}: {kind}");
+            }
+            for (kind, _) in profile.named_operators {
+                assert!(is_node_kind(&grammar, kind, true), "{id}: {kind}");
             }
         }
     }

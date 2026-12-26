@@ -3,10 +3,8 @@
 
 use std::ops::Range;
 
-use super::JavaScript;
 use crate::{
     formatter::{LanguageFormatter, Preserved, verify},
-    layout::{is_about_next_line, is_about_same_line},
     syntax::{Node, SyntaxTree},
 };
 
@@ -20,16 +18,15 @@ struct Coverage {
 }
 
 pub(super) fn changed_coverage(
-    language: &JavaScript,
+    language: &dyn LanguageFormatter,
     before: &SyntaxTree,
     after: &SyntaxTree,
+    target: fn(Node) -> Option<bool>,
 ) -> Vec<Preserved> {
-    let source = before.source;
-    if !source.contains("-disable-") && !source.contains("@ts-") {
-        return Vec::new();
-    }
     let mut keep = Vec::new();
-    for (original, printed) in coverage(language, before).zip(coverage(language, after)) {
+    for (original, printed) in
+        coverage(language, before, target).zip(coverage(language, after, target))
+    {
         if original.tokens != printed.tokens || original.empty != printed.empty {
             let node = enclosing_statement(before.node(original.owner));
             let last = before.node(original.last);
@@ -37,7 +34,7 @@ pub(super) fn changed_coverage(
                 last.kind() == "{"
                     && matches!(
                         body.kind(),
-                        "statement_block" | "class_body" | "switch_body" | "interface_body"
+                        "statement_block" | "class_body" | "switch_body" | "interface_body" | "compound_statement" | "declaration_list" | "switch_block"
                     )
                     && body.index() > node.index()
                     // A nested callback on a continuation line has the source's indentation,
@@ -60,7 +57,11 @@ pub(super) fn changed_coverage(
     keep
 }
 
-fn coverage<'t>(language: &JavaScript, tree: &'t SyntaxTree<'t>) -> impl Iterator<Item = Coverage> {
+fn coverage<'t>(
+    language: &dyn LanguageFormatter,
+    tree: &'t SyntaxTree<'t>,
+    target: fn(Node) -> Option<bool>,
+) -> impl Iterator<Item = Coverage> {
     let mut lines = code_lines(language, tree).peekable();
     let mut current = lines.next();
     let mut breaks = tree.source.match_indices(BREAKS).peekable();
@@ -68,10 +69,7 @@ fn coverage<'t>(language: &JavaScript, tree: &'t SyntaxTree<'t>) -> impl Iterato
     tree.nodes()
         .filter(|&node| language.is_comment(node))
         .filter_map(move |comment| {
-            let next = is_about_next_line(comment.text());
-            if !next && !is_about_same_line(comment.text()) {
-                return None;
-            }
+            let next = target(comment)?;
             while breaks.next_if(|(at, _)| *at < comment.end()).is_some() {
                 row += 1;
             }
@@ -101,7 +99,7 @@ fn coverage<'t>(language: &JavaScript, tree: &'t SyntaxTree<'t>) -> impl Iterato
 }
 
 fn code_lines<'t>(
-    language: &JavaScript,
+    language: &dyn LanguageFormatter,
     tree: &'t SyntaxTree<'t>,
 ) -> impl Iterator<Item = (usize, Range<usize>, usize, usize)> {
     let mut tokens = positions(language, tree).peekable();
@@ -130,7 +128,7 @@ fn code_lines<'t>(
 /// The program comparison checks all JSX text at the enclosing element. Its
 /// non-whitespace characters can move between lines independently of the tags.
 fn positions<'t>(
-    language: &JavaScript,
+    language: &dyn LanguageFormatter,
     tree: &'t SyntaxTree<'t>,
 ) -> impl Iterator<Item = (usize, Node<'t>)> {
     let mut verified = verify::tokens(language, tree).peekable();
@@ -161,6 +159,11 @@ fn enclosing_statement(mut node: Node) -> Node {
             && matches!(
                 parent.kind(),
                 "program"
+                    | "document"
+                    | "selection_set"
+                    | "fields_definition"
+                    | "enum_values_definition"
+                    | "input_fields_definition"
                     | "statement_block"
                     | "class_body"
                     | "object"
@@ -168,6 +171,11 @@ fn enclosing_statement(mut node: Node) -> Node {
                     | "interface_body"
                     | "switch_case"
                     | "switch_default"
+                    | "compound_statement"
+                    | "declaration_list"
+                    | "switch_block"
+                    | "case_statement"
+                    | "default_statement"
             )
         {
             break;

@@ -6,8 +6,6 @@ use crate::syntax::Node;
 #[derive(Clone, Copy)]
 pub enum Expression<'a> {
     Node(Node<'a>),
-    /// The function of a call with type arguments: `f[int]` in `f[int](x)`.
-    Instance(Node<'a>),
     /// The types of a union up to the second node: `a | b` in `a | b | c`.
     Union(Node<'a>, Node<'a>),
     /// The type of a variadic parameter with its dots.
@@ -105,10 +103,7 @@ pub struct List<'a> {
 impl<'a> Expression<'a> {
     pub fn start(self) -> usize {
         match self {
-            Self::Node(node)
-            | Self::Instance(node)
-            | Self::Union(node, _)
-            | Self::Embedded(node) => node.start(),
+            Self::Node(node) | Self::Union(node, _) | Self::Embedded(node) => node.start(),
             Self::Variadic(node) => token(node, "..."),
             Self::TypeOf(node) => field(node, "value").start(),
         }
@@ -117,7 +112,6 @@ impl<'a> Expression<'a> {
     pub fn end(self) -> usize {
         match self {
             Self::Node(node) | Self::Variadic(node) | Self::Union(_, node) => node.end(),
-            Self::Instance(node) => field(node, "type_arguments").end(),
             Self::Embedded(node) => field(node, "type").end(),
             Self::TypeOf(node) => token(node, ")") + 1,
         }
@@ -127,11 +121,10 @@ impl<'a> Expression<'a> {
     pub fn key(self) -> u64 {
         let (node, variant) = match self {
             Self::Node(node) => (node, 0),
-            Self::Instance(node) => (node, 1),
-            Self::Variadic(node) => (node, 2),
-            Self::Embedded(node) => (node, 3),
-            Self::TypeOf(node) => (node, 4),
-            Self::Union(_, last) => (last, 5),
+            Self::Variadic(node) => (node, 1),
+            Self::Embedded(node) => (node, 2),
+            Self::TypeOf(node) => (node, 3),
+            Self::Union(_, last) => (last, 4),
         };
         node.index() as u64 | variant << 32
     }
@@ -139,10 +132,6 @@ impl<'a> Expression<'a> {
     pub fn form(self) -> Form<'a> {
         match self {
             Self::Node(node) => form_of_node(node),
-            Self::Instance(node) => Form::Index {
-                operand: Self::Node(field(node, "function")),
-                indices: list(field(node, "type_arguments")),
-            },
             Self::Variadic(node) => Form::Dots(Self::Node(field(node, "type"))),
             Self::Embedded(node) => Form::Star(Self::Node(field(node, "type"))),
             Self::TypeOf(node) => Form::Assertion {
@@ -253,21 +242,13 @@ fn form_of_node(node: Node) -> Form {
             operand: get("operand"),
             indices: List {
                 open: token(node, "["),
-                items: vec![get("index")],
+                items: node.code_children().skip(1).map(Into::into).collect(),
                 close: node.end() - 1,
             },
         },
         "generic_type" => Form::Index {
             operand: get("type"),
             indices: list(field(node, "type_arguments")),
-        },
-        "type_instantiation_expression" => Form::Index {
-            operand: get("type"),
-            indices: List {
-                open: token(node, "["),
-                items: node.code_children().skip(1).map(Into::into).collect(),
-                close: node.end() - 1,
-            },
         },
         "slice_expression" => {
             let colons = node.children().filter(|child| child.kind() == ":").count();
@@ -292,28 +273,11 @@ fn form_of_node(node: Node) -> Form {
                 *last = only_child(*last);
             }
             Form::Call {
-                function: match node.field("type_arguments") {
-                    Some(_) => Expression::Instance(node),
-                    None => get("function"),
-                },
+                function: get("function"),
                 arguments,
                 dots,
             }
         }
-        "type_conversion_expression" => Form::Call {
-            function: get("type"),
-            arguments: List {
-                open: node
-                    .children()
-                    .filter(|child| child.kind() == "(")
-                    .map(Node::start)
-                    .next()
-                    .expect("a conversion has a parenthesis"),
-                items: vec![get("operand")],
-                close: node.end() - 1,
-            },
-            dots: None,
-        },
         "composite_literal" => Form::Composite {
             kind: Some(get("type")),
             elements: list(field(node, "body")),
@@ -323,11 +287,10 @@ fn form_of_node(node: Node) -> Form {
             elements: list(node),
         },
         "array_type" => Form::Array {
-            length: Length::Value(get("length")),
-            element: get("element"),
-        },
-        "implicit_length_array_type" => Form::Array {
-            length: Length::Dots,
+            length: match field(node, "length") {
+                token if token.kind() == "..." => Length::Dots,
+                length => Length::Value(length.into()),
+            },
             element: get("element"),
         },
         "slice_type" => Form::Array {

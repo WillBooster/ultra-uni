@@ -3,9 +3,14 @@
 use super::{child, is_field, is_removable, parentheses, without_dropped};
 use crate::{
     formatter::{CommentContext, Placement, default_placement},
-    layout::is_about_same_line,
+    layout::{is_about_next_line, is_about_same_line},
     syntax::Node,
 };
+
+pub(super) fn directive(comment: Node) -> Option<bool> {
+    let next = is_about_next_line(comment.text());
+    (next || is_about_same_line(comment.text())).then_some(next)
+}
 
 /// The place of a comment that the default placement would put badly. Comments on parentheses that
 /// are not printed go to what is in them.
