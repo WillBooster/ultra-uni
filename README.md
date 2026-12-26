@@ -182,6 +182,7 @@ The layout is close to the one that Black and Ruff made common, and lines aim fo
 - A definition has two blank lines around it at the top level and one inside a class or a function. Definitions whose body is only `...` can stay together, because overloads and stubs read as one group. Elsewhere, one blank line stays, or two at the top level.
 - `# fmt: off`, `# fmt: on`, and `# fmt: skip`, their `yapf` equivalents, and `ultra-uni-ignore` keep statements as written.
 - A statement with a comment in an unusual place, such as between the parameters of a `lambda`, stays as written.
+- A file with tabs after spaces at the start of a line can stay as written, because the parser and Python may disagree on how deep that line is.
 
 Python 2 code such as `print "a"` also works.
 

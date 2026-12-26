@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call } from '../helpers/worker';
@@ -213,5 +216,12 @@ test('keeps the parentheses that hold comments in a return type', async () => {
 test('keeps a block on the line of its header with `# fmt: skip`', async () => {
   expect(await format('if a :  b=1  # fmt: skip\nelif c :  d=1\nelse :  e=1; f=2  # fmt: skip\n')).toBe(
     'if a :  b=1  # fmt: skip\nelif c:\n    d = 1\nelse :  e=1; f=2  # fmt: skip\n'
+  );
+});
+
+test('keeps statements in their block where the grammar and Python see different depths of tabs', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'django-humanize.py');
+  expect(await format(readFileSync(file, 'utf8'))).toContain(
+    "    \tnew_value = value / 1000000.0\n        return ngettext('%(value).1f million'"
   );
 });

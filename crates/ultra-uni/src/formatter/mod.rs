@@ -185,6 +185,12 @@ pub trait LanguageFormatter: Sync {
         IGNORE_MARKERS.contains(&text.trim_matches(|c: char| "/*#<!->".contains(c) || c == ' '))
     }
 
+    /// Whether the language has the structure of `tree`, which can come from a grammar that
+    /// accepts more.
+    fn is_sound(&self, _tree: &SyntaxTree, _is_output: bool) -> bool {
+        true
+    }
+
     /// How to compare `node` before and after formatting.
     fn normalize<'a>(&self, _node: Node<'a>) -> Normalized<'a> {
         Normalized::Keep
@@ -227,6 +233,8 @@ pub enum Rejection {
     MixedLineEndings,
     /// The formatter would drop, repeat, or reorder comments.
     CommentsChanged,
+    /// The language reads the source or the output differently than the grammar.
+    Unsound,
     /// The output would not parse to the same code.
     CodeChanged,
 }
@@ -345,9 +353,15 @@ fn format_part(
     if !tree.is_formattable() {
         return Err(Rejection::SyntaxError);
     }
+    if !rules.is_sound(tree, false) {
+        return Err(Rejection::Unsound);
+    }
     // The document is gone before the output is parsed, because large files take much memory.
     let printed = print_tree(rules, tree, levels)?;
     reparse(&printed.text, &mut |after| {
+        if !rules.is_sound(after, true) {
+            return Err(Rejection::Unsound);
+        }
         if !verify::same_code(rules, tree, after) {
             return Err(Rejection::CodeChanged);
         }

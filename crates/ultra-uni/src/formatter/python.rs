@@ -4,6 +4,7 @@
 mod blocks;
 mod brackets;
 mod expressions;
+mod indentation;
 mod numbers;
 mod parentheses;
 mod patterns;
@@ -16,7 +17,7 @@ use super::{
     CommentContext, Doc, Formatter, IGNORE_MARKERS, Indent, LanguageFormatter, Normalized,
     Placement,
 };
-use crate::syntax::Node;
+use crate::syntax::{Node, SyntaxTree};
 
 pub struct Python;
 
@@ -61,6 +62,10 @@ impl LanguageFormatter for Python {
 
     fn is_ignore_comment(&self, text: &str) -> bool {
         IGNORE_MARKERS.contains(&text.trim_start_matches('#').trim())
+    }
+
+    fn is_sound(&self, tree: &SyntaxTree, is_output: bool) -> bool {
+        indentation::is_consistent(tree, is_output)
     }
 
     fn normalize<'a>(&self, node: Node<'a>) -> Normalized<'a> {

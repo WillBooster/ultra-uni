@@ -286,5 +286,11 @@
     "repository": "https://github.com/dimitrisstyl7/software-engineering-project",
     "commit": "60d4590f9cc90a5d949db0d4a57515ec1152bfc2",
     "path": "findoctor/src/main/resources/static/admin-doctor/css/style_reservation.css"
+  },
+  {
+    "file": "django-humanize.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/contrib/humanize/templatetags/humanize.py"
   }
 ]
