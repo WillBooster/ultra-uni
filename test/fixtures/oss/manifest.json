@@ -874,5 +874,11 @@
     "repository": "https://github.com/jitsi/jitsi-meet",
     "commit": "73e50274373c842a530db6bb2edb1f05d760b19e",
     "path": "react/features/device-selection/functions.web.ts"
+  },
+  {
+    "file": "supabase-component-props.tsx",
+    "repository": "https://github.com/supabase/supabase",
+    "commit": "8110c060f80469254a97f5a7c2f0486213faa5dc",
+    "path": "apps/design-system/components/component-props.tsx"
   }
 ]

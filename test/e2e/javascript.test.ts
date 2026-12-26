@@ -389,6 +389,10 @@ test.each([
     kept: /processExternalDeviceRequest\( \/\/ eslint-disable-line max-params\n {2}dispatch: IStore\["dispatch"\],[^]+if \(request\.type !== "devices"\) \{\n {4}return false;/,
   },
   {
+    file: 'supabase-component-props.tsx',
+    kept: /from "ui";[^]+\{\/\*\s*\n +\/\/ @ts-ignore \*\/\}\n +<TableCell>\{prop\.required \? "Yes" : "No"\}<\/TableCell>/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /\n {2}outermostContext,[^]+-next-line eqeqeq\n +if \( isIE && preferredDoc != document &&\n/,
   },

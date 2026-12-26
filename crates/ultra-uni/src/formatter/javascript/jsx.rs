@@ -398,7 +398,11 @@ pub fn opening_element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let Some(value) = node.code_children().next() else {
         let comments = f.dangling_comments(node);
-        if !f.forces_break(comments) {
+        if node
+            .children()
+            .filter(|child| child.is_extra())
+            .all(|comment| f.rules.is_block_comment(comment.text()))
+        {
             return f.concat([f.text("{"), comments, f.text("}")]);
         }
         return f.concat([
