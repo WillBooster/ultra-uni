@@ -700,5 +700,11 @@
     "repository": "https://github.com/rails/rails",
     "commit": "14df83ce7560d85379a129a37acb6b07e3f78cfb",
     "path": "activemodel/lib/active_model/attribute_registration.rb"
+  },
+  {
+    "file": "rubygems-tar_header.rb",
+    "repository": "https://github.com/rubygems/rubygems",
+    "commit": "f924db7bda3685f8ae72b27e68f4cd1b833915b3",
+    "path": "lib/rubygems/package/tar_header.rb"
   }
 ]

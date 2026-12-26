@@ -277,6 +277,12 @@ test('formats the body of a struct whose declaration has an RDoc modifier', asyn
   expect(output).toContain('attributes[name] = attribute.with_type(\n');
 });
 
+test('keeps a modifier inside the final argument on the line of the constant', async () => {
+  const output = await formatFixture('rubygems-tar_header.rb');
+  expect(output).toContain('EMPTY = new({ # :nodoc:');
+  expect(output).toContain('PACK_FORMAT = (\n    "a100" + # name');
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');

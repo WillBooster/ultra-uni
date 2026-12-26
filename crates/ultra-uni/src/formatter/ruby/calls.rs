@@ -309,11 +309,13 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         };
         return f.flat(f.concat([f.text(open), content, f.text(close)]));
     }
-    let is_commented = !f.comments_in(node.range()).is_empty();
     let hugged = elements
         .split_last()
         .filter(|(last, others)| {
-            !is_commented && opens_line(**last) && !others.iter().any(|other| is_open(*other))
+            opens_line(**last)
+                && !others.iter().any(|other| is_open(*other))
+                && f.comments_in(node.start()..last.start()).is_empty()
+                && f.comments_in(last.end()..node.end()).is_empty()
         })
         .map(|(last, others)| {
             let others = others
