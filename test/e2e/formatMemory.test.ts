@@ -9,13 +9,27 @@ test.each([
   ['go', 'kubernetes-generated.pb.go'],
 ])('formats a large %s file within the Worker memory budget', { timeout: 30_000 }, (language, file) => {
   const input = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file));
+  checkMemory('format(process.argv[1], readFileSync(0, "utf8"));', [language], input);
+});
+
+test('lays out wide JSON and minified CSS in one Worker memory budget', { timeout: 30_000 }, () => {
+  checkMemory(String.raw`
+    const rows = '[\n' + '{"k":0},\n'.repeat(149999) + '{"k":0}\n]\n';
+    const css = '.row{display:block;color:red}'.repeat(90000);
+    assert.ok(format('json', rows).endsWith('  { "k": 0 }\n]\n'));
+    assert.ok(format('css', css).endsWith('.row {\n  display: block;\n  color: red;\n}\n'));
+  `);
+});
+
+function checkMemory(commands: string, args: string[] = [], input?: Buffer): void {
   const script = `
+    import assert from "node:assert/strict";
     import { readFileSync } from "node:fs";
     import { format, initSync } from "./dist/ultra_uni.js";
     const { memory } = initSync({ module: readFileSync("./dist/ultra_uni_bg.wasm") });
-    format(process.argv[1], readFileSync(0, "utf8"));
+    ${commands}
     process.stdout.write(String(memory.buffer.byteLength));
   `;
-  const bytes = execFileSync('node', ['--input-type=module', '--eval', script, language], { input, encoding: 'utf8' });
+  const bytes = execFileSync('node', ['--input-type=module', '--eval', script, ...args], { input, encoding: 'utf8' });
   expect(Number(bytes)).toBeLessThan(128 * 1024 * 1024);
-});
+}
