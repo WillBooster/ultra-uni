@@ -55,18 +55,30 @@ impl<'a> Type<'a> {
     }
 
     pub(super) fn without_null(self) -> Self {
-        self.retain(|item| !item.absent())
+        self.map_alternatives(|item| {
+            if item.absent() {
+                Self::Atom("never")
+            } else {
+                item
+            }
+        })
     }
 
     pub(super) fn when(self, truth: bool) -> Self {
-        self.retain(|item| item.truth().is_none_or(|value| value == truth))
+        use Type::*;
+        self.map_alternatives(|item| match (item, truth) {
+            (Atom("string"), false) => Literal("string", ""),
+            (Atom("number"), false) => Literal("number", "0"),
+            (Atom("boolean"), false) => Literal("boolean", "false"),
+            (value, _) if value.truth().is_some_and(|known| known != truth) => Atom("never"),
+            (value, _) => value,
+        })
     }
 
-    fn retain(self, keep: impl Fn(&Self) -> bool) -> Self {
+    fn map_alternatives(self, project: impl Fn(Self) -> Self) -> Self {
         match self {
-            Self::Union(items) => Self::union(items.iter().filter(|item| keep(item)).cloned()),
-            value if keep(&value) => value,
-            _ => Self::Atom("never"),
+            Self::Union(items) => Self::union(items.iter().cloned().map(project)),
+            other => project(other),
         }
     }
 
