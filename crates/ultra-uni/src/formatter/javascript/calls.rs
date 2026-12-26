@@ -109,6 +109,9 @@ fn hug<'a>(
         parts.extend([f.flat(doc), comma]);
     }
     let value = bare(f, hugged);
+    if functions::has_broken_parameters(f, value) {
+        return broken;
+    }
     let content = match value.kind() {
         "arrow_function" => functions::arrow(f, value, ArrowPlace::LastArgument),
         "function_expression" | "generator_function" => functions::function_with(f, value, true),

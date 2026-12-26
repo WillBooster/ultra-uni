@@ -208,5 +208,11 @@
     "repository": "https://github.com/gogs/gogs",
     "commit": "43bf2190ee540967c0564fddfd9ae8168a37d0c1",
     "path": "web/src/pages/Landing.tsx"
+  },
+  {
+    "file": "t3code-ProviderCommitBatch.ts",
+    "repository": "https://github.com/pingdotgg/t3code",
+    "commit": "2b9b62d88df82fa37d6ae8be304bdcf75e93aeba",
+    "path": "apps/server/src/orchestration-v2/ProviderCommitBatch.ts"
   }
 ]

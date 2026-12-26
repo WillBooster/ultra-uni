@@ -67,10 +67,34 @@ pub fn signature<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
         }
     });
     let result = optional(f, child(node, "return_type"));
+    let type_parameters = optional(f, child(node, "type_parameters"));
     f.concat([
-        optional(f, child(node, "type_parameters")),
+        if is_flat {
+            f.flat(type_parameters)
+        } else {
+            type_parameters
+        },
         before_result(f, parameters, f.empty(), result),
     ])
+}
+
+/// Whether the parameters of a function, or of the arrow functions that it returns, need several
+/// lines.
+pub fn has_broken_parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    let breaks = |part: Option<Node<'a>>| part.is_some_and(|part| f.forces_break(f.node(part)));
+    let is_broken = |function: Node<'a>| {
+        breaks(child(function, "type_parameters"))
+            || child(function, "parameters").is_some_and(|parameters| {
+                let items: Vec<Node> = parameters.code_children().collect();
+                !hugs_parameter(f, &items) && breaks(Some(parameters))
+            })
+    };
+    std::iter::successors(Some(node), |function| {
+        child(*function, "body")
+            .map(|body| bare(f, body))
+            .filter(|body| body.kind() == "arrow_function")
+    })
+    .any(is_broken)
 }
 
 /// `parameters`, `arrow`, and `result`, whose lines break only if those of the parameters do not

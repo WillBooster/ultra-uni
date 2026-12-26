@@ -159,6 +159,17 @@ test.each([
   expect(await format(file.endsWith('x') ? 'tsx' : 'typescript', source)).toMatch(kept);
 });
 
+test('gives each parameter of a long generic function argument its own line', async () => {
+  const file = path.resolve(import.meta.dirname, '../fixtures/oss/t3code-ProviderCommitBatch.ts');
+  const formatted = String(await format('typescript', readFileSync(file, 'utf8')));
+  expect(formatted).toContain(`
+      function* <A extends { readonly type: string }, E, R, E2, R2>(
+        source: Stream.Stream<A, E, R>,
+        process: (event: A) => Effect.Effect<void, E2, R2>,
+`);
+  expect(await format('typescript', formatted)).toBe(formatted);
+});
+
 test('keeps every comment next to the code that it describes', async () => {
   const source = `/** doc */ function f(/* a */ a, b /* b */) { // start
   // only
