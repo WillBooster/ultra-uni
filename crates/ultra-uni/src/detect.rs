@@ -18,6 +18,7 @@ const LANGUAGES: &[Names] = &[
     names("css", &["css"], &[]),
     names("dart", &["dart"], &[]),
     names("go", &["go"], &[]),
+    names("graphql", &["gql", "graphql", "graphqls"], &[]),
     names("haskell", &["hs"], &[]),
     names("html", &["htm", "html", "xht", "xhtml"], &[]),
     names("java", &["java"], &[]),

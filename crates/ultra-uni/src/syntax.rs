@@ -1,10 +1,10 @@
-//! One syntax tree for every formatter, whichever parser produced it: a tree-sitter grammar or a
-//! hand-written parser for a language without one.
+//! One syntax tree for every formatter, built from a Tree-sitter grammar or another parser.
 //!
 //! Parent and next-sibling lookups take constant time. Finding the previous sibling takes one
 //! step per edge up from its last descendant in preorder.
 
 pub mod css;
+pub mod graphql;
 pub mod json;
 pub mod yaml;
 

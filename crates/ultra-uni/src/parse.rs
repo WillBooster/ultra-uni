@@ -31,8 +31,8 @@ pub fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>
     Ok((spec, Some(tree)))
 }
 
-/// The tree of a language that has a hand-written parser instead of a grammar.
-pub fn by_hand<'s>(language: &str, source: &'s str) -> Option<SyntaxTree<'s>> {
+/// The syntax tree for a language that uses a parser other than Tree-sitter.
+pub fn custom_syntax<'s>(language: &str, source: &'s str) -> Option<SyntaxTree<'s>> {
     let parser = language::resolve(language)?.parser?;
     Some(parser(source))
 }
@@ -43,7 +43,7 @@ pub fn with_syntax<R>(
     source: &str,
     run: impl FnOnce(Option<&SyntaxTree>) -> R,
 ) -> Result<R, String> {
-    if let Some(tree) = by_hand(language, source) {
+    if let Some(tree) = custom_syntax(language, source) {
         return Ok(run(Some(&tree)));
     }
     let (_, tree) = parse(language, source)?;
