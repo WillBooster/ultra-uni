@@ -1108,5 +1108,11 @@
     "repository": "https://github.com/NLog/NLog",
     "commit": "4314494f797bc89f5f0446bed3e67c32236cf9a1",
     "path": "src/NLog/Internal/MruCache.cs"
+  },
+  {
+    "file": "powertoys-DocumentationGeneration.cs",
+    "repository": "https://github.com/microsoft/PowerToys",
+    "commit": "bc4e1883ba70751c937d0da3dc10166436ded72b",
+    "path": "src/dsc/PowerToys.Settings.DSC.Schema.Generator/DocumentationGeneration.cs"
   }
 ]

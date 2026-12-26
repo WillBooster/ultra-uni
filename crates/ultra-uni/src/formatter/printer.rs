@@ -151,7 +151,8 @@ impl Printer<'_> {
             } => return self.source(start as usize, end as usize, keep_indent),
             Part::Line => return self.line(command, " "),
             Part::SoftLine => return self.line(command, ""),
-            Part::HardLine => {
+            &Part::HardLine { literal } => {
+                self.printed.has_multiline_literal |= literal;
                 self.remeasures |= command.mode == Mode::Flat;
                 return self.break_line(command);
             }
@@ -597,8 +598,8 @@ impl Printer<'_> {
             &Part::Source { start, end, .. } => {
                 measure_literal(&self.source[start as usize..end as usize], must_be_flat)
             }
-            Part::HardLine | Part::FreshLine if must_be_flat => Measured::Breaks,
-            Part::HardLine | Part::FreshLine => Measured::LineEnd(0),
+            Part::HardLine { .. } | Part::FreshLine if must_be_flat => Measured::Breaks,
+            Part::HardLine { .. } | Part::FreshLine => Measured::LineEnd(0),
             Part::Line | Part::SoftLine if mode == Mode::Break => Measured::LineEnd(0),
             Part::LineSuffixBoundary if has_suffix => Measured::LineEnd(0),
             Part::Line => Measured::Width(1),

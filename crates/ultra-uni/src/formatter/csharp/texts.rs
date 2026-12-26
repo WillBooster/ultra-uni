@@ -22,11 +22,12 @@ pub fn literal<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     };
     let mut lines = lines.into_iter();
     let first = f.text(lines.next().unwrap_or_default());
+    let newline = f.literal_line();
     let rest = lines.map(|line| {
         if line.is_empty() {
-            f.hard_line()
+            newline
         } else {
-            f.concat([f.hard_line(), f.literal(line)])
+            f.concat([newline, f.literal(line)])
         }
     });
     // A comment that waits for the end of the line would go into the text.

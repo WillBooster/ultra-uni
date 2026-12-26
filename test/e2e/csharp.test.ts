@@ -206,6 +206,15 @@ test('reports a syntax error on a line starting with a multibyte token inside a 
   expect(await format(source)).toEqual({ error: 'Cannot format code with syntax errors' });
 });
 
+test('preserves CRLF inside a reindented raw string', async () => {
+  // PowerToys checks out *.cs as CRLF.
+  const source = readFileSync(
+    path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'powertoys-DocumentationGeneration.cs'),
+    'utf8'
+  ).replaceAll(/\r?\n/g, '\r\n');
+  expect(await format(source)).toContain('| Name | Type | Description | Available |\r\n');
+});
+
 test('keeps the values of strings and every comment', async () => {
   const quotes = '"""';
   const source = `class A{
