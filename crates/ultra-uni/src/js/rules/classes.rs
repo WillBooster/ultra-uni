@@ -153,8 +153,8 @@ fn report_unused(ctx: &mut Ctx, unused: Vec<(Id, Id)>) {
             continue;
         }
         if ast.kind(name) != K::PrivateId
-            && let Some(class) = ast.parent(body).and_then(|id| ast.field(id, F::Name))
-            && reads.contains(&(ast.text(class), ast.text(name)))
+            && let Some(class) = ast.parent(body)
+            && class_types(ast, class).any(|ty| reads.contains(&(ast.text(ty), ast.text(name))))
         {
             continue;
         }
@@ -165,6 +165,17 @@ fn report_unused(ctx: &mut Ctx, unused: Vec<(Id, Id)>) {
             format!("No runtime read of the private member `{text}` was found"),
         );
     }
+}
+
+fn class_types(ast: &Ast, class: Id) -> impl Iterator<Item = Id> {
+    let interfaces = ast
+        .children(class)
+        .filter(|&id| ast.kind(id) == K::ClassHeritage)
+        .flat_map(|id| ast.children(id))
+        .filter(|&id| ast.kind(id) == K::ImplementsClause)
+        .flat_map(|id| ast.children(id))
+        .filter(|&id| ast.kind(id) == K::TypeId);
+    ast.field(class, F::Name).into_iter().chain(interfaces)
 }
 
 /// A companion type guard can read a private tag through an untyped parameter.
@@ -340,6 +351,7 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id, template: bool) -> HashMap<&'a s
                 && is_ts_private(ast, member)
                 && ast.token(member, "declare").is_none()
                 && !is_brand(ast, member, name)
+                && !is_json_hook(ast, member, name)
                 && !ast.children(member).any(|id| ast.kind(id) == K::Decorator)
                 && !ast
                     .previous(member)
@@ -363,6 +375,15 @@ fn private_parameters<'a>(ast: &'a Ast, constructor: Id) -> impl Iterator<Item =
         .filter(|&param| is_ts_private(ast, param))
         .filter_map(|param| ast.field(param, F::Pattern))
         .filter(|&name| ast.kind(name) == K::Ident)
+}
+
+fn is_json_hook(ast: &Ast, member: Id, name: Id) -> bool {
+    ast.text(name) == "toJSON"
+        && ast.token(member, "static").is_none()
+        && (ast.kind(member) == K::Method
+            || ast
+                .field(member, F::Value)
+                .is_some_and(|value| ast.is_function(value)))
 }
 
 fn is_brand(ast: &Ast, member: Id, name: Id) -> bool {

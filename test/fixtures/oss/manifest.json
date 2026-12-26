@@ -712,5 +712,17 @@
     "repository": "https://github.com/angular/components",
     "commit": "142972f355c7f68dbd6daacf1ab4e82ae87e7e1e",
     "path": "src/material/datepicker/date-selection-model.ts"
+  },
+  {
+    "file": "playwright-channelOwner.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "e37c0154b5ba3016ff215a628dd05238c6c993e7",
+    "path": "packages/playwright-core/src/client/channelOwner.ts"
+  },
+  {
+    "file": "react-router-utils.ts",
+    "repository": "https://github.com/remix-run/react-router",
+    "commit": "be57755bccfb62233f3dbf456317a30ceadbe2b0",
+    "path": "packages/react-router/lib/router/utils.ts"
   }
 ]
