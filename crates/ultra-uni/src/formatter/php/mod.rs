@@ -38,9 +38,17 @@ impl LanguageFormatter for Php {
             }
             return f.verbatim(node.range());
         }
-        expressions::expression(f, node)
+        let doc = expressions::expression(f, node)
             .or_else(|| statements::statement(f, node))
-            .unwrap_or_else(|| pieces(f, node, parts(node)))
+            .unwrap_or_else(|| pieces(f, node, parts(node)));
+        // The grammar can hide adjacent closing and opening tags in the statement terminator.
+        if node.kind().ends_with("_statement")
+            && let Some(last) = node.children().last()
+            && !f.source()[last.end()..node.end()].trim().is_empty()
+        {
+            return f.concat([doc, f.verbatim(last.end()..node.end())]);
+        }
+        doc
     }
 
     fn has_lines(&self, node: Node) -> bool {
@@ -72,7 +80,11 @@ impl LanguageFormatter for Php {
 
     fn place_comment<'a>(&self, context: &CommentContext<'a>) -> Option<Placement<'a>> {
         if context.follows_token
-            && context.enclosing.kind() == "binary_expression"
+            && !context.precedes_token
+            && matches!(
+                context.enclosing.kind(),
+                "binary_expression" | "conditional_expression"
+            )
             && let Some(right) = context.following
         {
             return Some(Placement::Leading(right));

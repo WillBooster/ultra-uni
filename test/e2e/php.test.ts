@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { format } from '../helpers/worker';
@@ -65,4 +68,18 @@ ${protectedLine}
 test('keeps the rendered bytes around PHP islands', async () => {
   const source = "<?php $user=['name'=>'guest']; ?><i>  <?= $user[ 'name' ] ?>   </i>\r\n";
   expect(await format('php', source)).toBe("<?php $user = ['name' => 'guest']; ?><i>  <?= $user['name'] ?>   </i>\r\n");
+});
+
+test('wraps long calls even when adjacent PHP tags terminate a statement', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'yii2-exception.php');
+  const output = await format('php', readFileSync(file, 'utf8'));
+  expect(output).toContain('$this->beginPage() ?>\n<?php');
+  expect(output).toContain('->createHttpStatusLink(\n');
+});
+
+test('keeps the translator comment on its conditional branch on a second pass', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'wordpress-block.php');
+  const output = await format('php', readFileSync(file, 'utf8'));
+  expect(output).toContain('? // translators:');
+  expect(await format('php', String(output))).toBe(output);
 });

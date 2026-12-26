@@ -1138,5 +1138,17 @@
     "repository": "https://github.com/kubernetes/api",
     "commit": "04391d92e2153a9d05f4c2d158e66be42b732f44",
     "path": "core/v1/generated.pb.go"
+  },
+  {
+    "file": "yii2-exception.php",
+    "repository": "https://github.com/yiisoft/yii2",
+    "commit": "0813af32d011fe1b73031e4a92e74e3e223594d2",
+    "path": "framework/views/errorHandler/exception.php"
+  },
+  {
+    "file": "wordpress-block.php",
+    "repository": "https://github.com/WordPress/WordPress",
+    "commit": "ec24ee6087dad52052c7d8a11d50c24c9ba89a3b",
+    "path": "wp-includes/blocks/block.php"
   }
 ]
