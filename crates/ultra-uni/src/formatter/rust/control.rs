@@ -277,7 +277,7 @@ impl<'t> Layout<'t> {
                 _ => return None,
             }
         }
-        let mut head = self.attributes(&attributes, shape)?;
+        let mut head = self.attributes(&attributes, shape);
         if !head.is_empty() {
             head.push_str(&shape.line_break());
         }

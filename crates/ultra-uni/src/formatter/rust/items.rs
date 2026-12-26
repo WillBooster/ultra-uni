@@ -67,7 +67,7 @@ impl<'t> Layout<'t> {
             .children()
             .take_while(|child| child.start() < item.start())
             .collect();
-        let mut result = self.attributes(&before, shape)?;
+        let mut result = self.attributes(&before, shape);
         let last = before.last()?;
         if last.is_extra() && self.has_blank_between(self.end(*last), item.start()) {
             result.push('\n');
@@ -257,7 +257,7 @@ impl<'t> Layout<'t> {
                     if attributes.is_empty() {
                         return Some(text);
                     }
-                    let attributes = self.attributes(attributes, shape)?;
+                    let attributes = self.attributes(attributes, shape);
                     Some(attributes + &shape.line_break() + &text)
                 })
             })

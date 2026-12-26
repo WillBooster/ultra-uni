@@ -140,7 +140,7 @@ impl<'t> Layout<'t> {
         if before.iter().any(|&node| super::attributes::is_skip(node)) {
             return Some(self.verbatim(&[node], shape.indentation()));
         }
-        let mut result = self.attributes(&before, shape)?;
+        let mut result = self.attributes(&before, shape);
         result.push_str(&shape.line_break());
         // A block below its attribute is no value on one line.
         let is_statement = is_statement || value.kind() == "block";
@@ -361,7 +361,7 @@ impl<'t> Layout<'t> {
         };
         if node.kind() == "field_declaration" && !attributes.is_empty() {
             // As in rustfmt, except that where the author put them makes no difference.
-            return Some(self.attributes(attributes, shape)? + &shape.line_break() + &text);
+            return Some(self.attributes(attributes, shape) + &shape.line_break() + &text);
         }
         self.with_attributes(attributes, start, text, shape)
     }
@@ -409,7 +409,7 @@ impl<'t> Layout<'t> {
         if attributes.is_empty() {
             return Some(text);
         }
-        let attributes = self.attributes(&attributes, shape)?;
+        let attributes = self.attributes(&attributes, shape);
         Some(attributes + &shape.line_break() + &text)
     }
 

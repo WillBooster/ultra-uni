@@ -27,10 +27,10 @@ pub fn skips_file(root: Node) -> bool {
 
 impl<'t> Layout<'t> {
     /// Attributes and the comments among them, each on a line of its own.
-    pub fn attributes(&self, nodes: &[Node<'t>], shape: Shape) -> Option<String> {
-        Some(self.remarks(nodes, shape.indentation(), |node| {
+    pub fn attributes(&self, nodes: &[Node<'t>], shape: Shape) -> String {
+        self.remarks(nodes, shape.indentation(), |node| {
             self.attribute(node, shape)
-        }))
+        })
     }
 
     pub fn attribute(&self, node: Node<'t>, shape: Shape) -> String {
@@ -143,7 +143,7 @@ impl<'t> Layout<'t> {
         let Some(last) = attributes.last() else {
             return Some(text);
         };
-        let result = self.attributes(attributes, shape)?;
+        let result = self.attributes(attributes, shape);
         let is_beside = !is_multi_line(&result)
             && !result.starts_with("//")
             && self.breaks_between(self.end(*last), start) == 0
