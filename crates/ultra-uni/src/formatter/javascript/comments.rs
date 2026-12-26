@@ -237,7 +237,16 @@ fn place_in_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     };
     if context.starts_line
         && let Some(next) = context.following
-        && column(context.enclosing, context.comment) <= column(context.enclosing, next)
+        && context
+            .comment
+            .first_answer("leads_case", Node::previous, |comment| {
+                let follows_comment = comment.previous().is_some_and(|previous| {
+                    previous.is_extra()
+                        && !comment.source()[previous.end()..comment.start()].contains('\n')
+                });
+                (!follows_comment)
+                    .then(|| column(context.enclosing, comment) <= column(context.enclosing, next))
+            })
     {
         return Some(Placement::Leading(next));
     }

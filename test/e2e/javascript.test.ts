@@ -393,6 +393,10 @@ test.each([
     kept: /from "ui";[^]+\{\/\*\s*\n +\/\/ @ts-ignore \*\/\}\n +<TableCell>\{prop\.required \? "Yes" : "No"\}<\/TableCell>/,
   },
   {
+    file: 'babylon-webgpuCacheSampler.ts',
+    kept: /\n {6}\/\* case Constants\.TEXTURE_LINEAR_LINEAR_MIPLINEAR: \*\/\s+\/\/ same value as below\n {6}case Constants\.TEXTURE_TRILINEAR_SAMPLINGMODE:/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /\n {2}outermostContext,[^]+-next-line eqeqeq\n +if \( isIE && preferredDoc != document &&\n/,
   },
