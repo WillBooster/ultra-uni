@@ -20,7 +20,14 @@ pub fn place<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
 /// it.
 fn place_directive<'a>(context: &CommentContext<'a>, mark: directives::Mark) -> Placement<'a> {
     let trailing = context.preceding.filter(|_| !context.follows_token);
-    let trailing = trailing.map(Placement::Trailing);
+    let trailing = trailing.and_then(|node| {
+        if node.kind() == "switch_section" {
+            // With the other comments there, so that they stay in order.
+            end_of_section(node)
+        } else {
+            Some(Placement::Trailing(node))
+        }
+    });
     let leading = context.following.filter(|_| !context.precedes_token);
     let leading = leading.map(Placement::Leading);
     let preferred = if mark.ends_arm() {
@@ -206,8 +213,16 @@ fn place_in_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     {
         return Some(Placement::Leading(next));
     }
+    if context.starts_line {
+        end_of_section(section)
+    } else {
+        section.code_children().last().map(Placement::Trailing)
+    }
+}
+
+fn end_of_section<'a>(section: Node<'a>) -> Option<Placement<'a>> {
     let last = section.code_children().last()?;
-    Some(if is_statement(last) || !context.starts_line {
+    Some(if is_statement(last) {
         Placement::Trailing(last)
     } else {
         Placement::Dangling(section)

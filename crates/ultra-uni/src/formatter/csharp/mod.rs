@@ -47,6 +47,10 @@ impl LanguageFormatter for CSharp {
         true
     }
 
+    fn has_lines(&self, node: Node) -> bool {
+        comments::has_lines(node)
+    }
+
     fn adds_commas(&self) -> bool {
         !self.has_arms
     }

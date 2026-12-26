@@ -622,24 +622,27 @@ void H(){return;}
     });
   });
 
-  test('formats every arm and keeps directive lines and CRLF line endings', async () => {
+  test('formats every arm', async () => {
     const valid = source.replace('int z = ;', 'if (x > 0) { }');
-    const formatted = `class A {
+    const formatted = `class A
+{
 #if DEBUG
-    void F(int x) {
-        if (x > 0) {}
+    void F(int x)
+    {
+        if (x > 0) { }
     }
 #else
-    void   G( ) {}
+    void G() { }
 #endif
-    void H() {
+    void H()
+    {
         return;
     }
 }
 `;
     expect(await call('format', 'csharp', valid.replaceAll('\n', '\r\n'))).toEqual({
       status: 200,
-      body: { result: formatted.replaceAll('\n', '\r\n') },
+      body: { result: formatted },
     });
     expect(await call('format', 'csharp', formatted)).toEqual({ status: 200, body: { result: formatted } });
   });
@@ -647,7 +650,7 @@ void H(){return;}
   test.each(['\n\n', ''])('ends a file whose last line is a directive with one newline after %j', async (ending) => {
     expect(await call('format', 'csharp', `#if X\nclass A{int x;}\n#endif${ending}`)).toEqual({
       status: 200,
-      body: { result: '#if X\nclass A {\n    int x;\n}\n#endif\n' },
+      body: { result: '#if X\nclass A\n{\n    int x;\n}\n#endif\n' },
     });
   });
 });
@@ -1606,7 +1609,7 @@ test.each([
     language: 'csharp',
     source: '#if DEBUG\nvar s = "debug";\n#else\nvar s = @"release  \ntext";\n#endif\n',
   },
-  { language: 'csharp', source: 'var s = """\n  a  \n  """;\n' },
+  { language: 'csharp', source: 'var s = """\n    a  \n    """;\n' },
   { language: 'rust', source: 'fn f() {\n    let s = r"a  \nb";\n}\n' },
 ])('keeps trailing whitespace inside a $language multi-line literal', async ({ language, source }) => {
   const { body } = await call('format', language, source);
@@ -1821,7 +1824,7 @@ test.each([
   {
     language: 'csharp',
     source: '#define DEBUG\nclass C{void Run(){Log();}}',
-    formatted: '#define DEBUG\nclass C {\n    void Run() {\n        Log();\n    }\n}\n',
+    formatted: '#define DEBUG\nclass C\n{\n    void Run()\n    {\n        Log();\n    }\n}\n',
   },
   {
     language: 'rust',

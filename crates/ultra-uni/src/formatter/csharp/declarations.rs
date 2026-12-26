@@ -423,11 +423,17 @@ fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>, brackets: [&'static str; 2]
 fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let (attributes, rest): (Vec<Node>, Vec<Node>) =
         parts(node).partition(|part| part.kind() == "attribute_list");
+    let has_text = attributes.iter().any(|part| texts::has_multiline(*part));
     let attributes = attributes
         .into_iter()
         .map(|part| f.concat([f.node(part), f.line()]));
     let attributes = f.concat(attributes.collect::<Vec<_>>());
-    f.group(f.concat([attributes, join_pieces(f, rest)]))
+    let content = f.concat([attributes, join_pieces(f, rest)]);
+    if has_text {
+        f.broken_group(content)
+    } else {
+        f.group(content)
+    }
 }
 
 /// `<A, B>`

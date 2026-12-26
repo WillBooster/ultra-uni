@@ -289,7 +289,7 @@ pub fn lambda<'a>(f: &Formatter<'a>, node: Node<'a>, is_hugged: bool) -> Doc {
     let Some(body) = node.field("body") else {
         return pieces(f, node);
     };
-    let head = join_pieces(f, parts(node).take_while(|part| !is_field(*part, "body")));
+    let head = signature(f, node);
     // Lines for the parameters would hide where the arguments of the call end.
     let head = if is_hugged { f.flat(head) } else { head };
     if body.kind() == "block" {
@@ -306,6 +306,25 @@ pub fn lambda<'a>(f: &Formatter<'a>, node: Node<'a>, is_hugged: bool) -> Doc {
     let edge = if is_hugged { f.soft_line() } else { f.empty() };
     let below = f.indent(f.concat([f.line(), content]));
     f.concat([head, f.group(f.concat([below, edge]))])
+}
+
+/// `static async (x) =>`
+fn signature<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let (parameters, before): (Vec<Node>, Vec<Node>) = parts(node)
+        .take_while(|part| !is_field(*part, "body"))
+        .partition(|part| is_field(*part, "parameters") || part.kind() == "=>");
+    // The grammar has no node for the opening parenthesis of `(x, out y) =>`.
+    let lacks_parenthesis = parameters.iter().any(|part| part.kind() == ")");
+    f.concat([
+        join_pieces(f, before.iter().copied()),
+        if before.is_empty() {
+            f.empty()
+        } else {
+            f.space()
+        },
+        f.text(if lacks_parenthesis { "(" } else { "" }),
+        join_pieces(f, parameters),
+    ])
 }
 
 /// `delegate (int x) { … }`

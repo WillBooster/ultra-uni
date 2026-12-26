@@ -1,6 +1,6 @@
 //! Operators, assignments, initializers, patterns, and queries.
 
-use super::{calls, declarations, join_pieces, pieces, sticks, texts};
+use super::{calls, declarations, directives, join_pieces, pieces, sticks, texts};
 use crate::{
     formatter::{
         Doc, Formatter, LINE_WIDTH,
@@ -101,8 +101,10 @@ fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let follows_lines = previous.is_some_and(texts::is_multiline);
         previous = Some(right);
         let mark = f.text(operator);
+        let comments = f.comments_in(f.start_with_comments(right)..right.start());
+        let has_directive = comments.iter().any(|it| directives::is_mark(it.text()));
         // The operator after the comment, so that the comment is not between it and its operand.
-        if f.has_comment_line_before(right) {
+        if f.has_comment_line_before(right) && !has_directive {
             TextPart {
                 operator: f.concat([f.leading_comments(right), mark]),
                 operand: f.node_without_leading_comments(right),
@@ -424,12 +426,14 @@ fn is_element(node: Node) -> bool {
 
 /// The values between braces. The group around them decides about their lines.
 fn initializer<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let values: Vec<Node> = node.code_children().collect();
+    // `this` has no name in the grammar.
+    let is_value = |part: &Node| !matches!(part.kind(), "{" | "}" | ",");
+    let values: Vec<Node> = parts(node).filter(is_value).collect();
     if values.is_empty() && !f.has_dangling_comments(node) {
         return f.text("{ }");
     }
     if is_object(node) {
-        return braced_list(f, node, true, true);
+        return braced_list(f, node, !is_element(node), true);
     }
     let is_table = values.iter().all(|value| value.kind() == node.kind());
     if fills_lines(f, node, &values) && (!is_table || values.len() > MAX_ROWS) {
@@ -457,30 +461,28 @@ fn initializer<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// short one stays on one line.
 fn braced_list<'a>(f: &Formatter<'a>, node: Node<'a>, adds_comma: bool, is_object: bool) -> Doc {
     let nodes = parts(node).skip_while(|part| part.kind() != "{").skip(1);
-    let items = items(f, nodes.take_while(|part| part.kind() != "}"), adds_comma);
+    let nodes = nodes.take_while(|part| part.kind() != "}");
+    let items = items(f, node, nodes, adds_comma);
     if items.is_empty() {
         return declarations::block(f, node, None);
     }
     let content = f.concat(items);
     let is_long = is_object && !f.is_within(content, SHORT_OBJECT)
         || texts::separates(&node.code_children().collect::<Vec<_>>());
-    let end = if f.has_dangling_comments(node) {
-        f.concat([f.hard_line(), f.dangling_comments(node)])
-    } else {
-        f.empty()
-    };
     f.concat([
         if is_long { f.break_parent() } else { f.empty() },
         f.text("{"),
-        f.indent(f.concat([f.line(), content, end])),
+        f.indent(f.concat([f.line(), content])),
         f.line(),
         f.text("}"),
     ])
 }
 
-/// The items between the commas in `nodes`, with the commas and the lines between them.
+/// The items of `list` between the commas in `nodes`, with the commas, the lines between them, and
+/// the comments after the last comma.
 fn items<'a>(
     f: &Formatter<'a>,
+    list: Node<'a>,
     nodes: impl Iterator<Item = Node<'a>>,
     adds_comma: bool,
 ) -> Vec<Doc> {
@@ -510,6 +512,9 @@ fn items<'a>(
     }
     if adds_comma && f.adds_commas() && !docs.is_empty() {
         docs.push(f.if_break(f.text(","), f.empty()));
+    }
+    if !docs.is_empty() && f.has_dangling_comments(list) {
+        docs.extend([f.hard_line(), f.dangling_comments(list)]);
     }
     docs
 }
@@ -558,7 +563,7 @@ fn recursive_pattern<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// Items between brackets, on one line or on a line each, without a comma after the last one.
 fn plain_list<'a>(f: &Formatter<'a>, node: Node<'a>, [open, close]: [&'static str; 2]) -> Doc {
     let nodes = parts(node).skip(1).take_while(|part| part.kind() != close);
-    let items = items(f, nodes, false);
+    let items = items(f, node, nodes, false);
     if items.is_empty() {
         return empty_list(f, node, open, close);
     }
@@ -589,7 +594,7 @@ fn collection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return f.group(layouts::bracketed(f, f.text("["), content, f.text("]")));
     }
     let nodes = parts(node).skip(1).take_while(|part| part.kind() != "]");
-    let items = f.concat(items(f, nodes, true));
+    let items = f.concat(items(f, node, nodes, true));
     let is_row = |value: &Node| {
         let only = value.code_children().next();
         only.is_some_and(|only| only.kind() == "collection_expression")

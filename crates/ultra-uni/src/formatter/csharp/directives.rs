@@ -270,8 +270,11 @@ impl File<'_> {
                 None => text.push_str(&self.source[self.segment(index)]),
             }
             if let Some(directive) = self.directives.get(index) {
-                let is_separate = directive.ends_arm() && self.has_blank_end(index);
-                if is_separate && layout.is_some() && !text.ends_with("\n\n") {
+                // A blank line does not stay after an opening bracket.
+                let is_separate = (directive.ends_arm()
+                    || !text.trim_end().ends_with(['{', '(', '[']))
+                    && self.has_blank_end(index);
+                if is_separate && layout.is_some() && !text.is_empty() && !text.ends_with("\n\n") {
                     text.push('\n');
                 }
                 if directive.is_indented()
