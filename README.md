@@ -267,7 +267,7 @@ Python 2 code such as `print "a"` also works.
 Lines aim for at most 100 columns, in the middle of the 80 to 120 that Ruby style guides ask for. A comment at the end of a line does not count, and a long string or a statement that stays as written can be longer. The result does not depend on the layout of the input, except for blank lines, `do…end`, and the lines that comments are on.
 
 - Indentation is two spaces, one statement per line. An empty definition such as `class Failure < StandardError; end` and a short group of statements in parentheses use semicolons to fit on one line.
-- `do…end` always takes several lines, because it announces a body. A short block in braces stays on one line, and a longer one becomes `do…end` where both belong to the same call. A lambda keeps its delimiters.
+- `do…end` always takes several lines, because it announces a body. A short block in braces stays on one line, and a longer one becomes `do…end` where both belong to the same call. Braces stay when the receiver assigns a constant, because RDoc can mistake the block's `end` for the end of the class. A lambda keeps its delimiters.
 - A chain of calls stays on one line if it fits, or if only its last block needs more. Otherwise each call with arguments or a block starts a line with its period, because the order of the steps is what a reader looks for. Names before the first such call stay with it.
 - `expect(value).to eq(other)` breaks before `.to`, where the sentence has its pause.
 - Elements, arguments, and parameters that do not fit have a line each, and a trailing comma where Ruby allows one, so that adding an entry changes one line. A last array, hash, or lambda opens on the line of the call instead. Numbers and the words of `%w[…]` fill each line.

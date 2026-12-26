@@ -406,8 +406,7 @@ pub fn block<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     }
 }
 
-/// Whether `do` and `end` around `block` would belong to the same call as the braces do: the call
-/// is a statement, or its value is assigned by one, and no argument comes between the two.
+/// Whether `do` and `end` preserve the block's binding and RDoc's enclosing class.
 fn takes_do(block: Node) -> bool {
     let Some(call) = block.parent().filter(|call| call.kind() == "call") else {
         return false;
@@ -421,7 +420,7 @@ fn takes_do(block: Node) -> bool {
             return false;
         };
         match parent.kind() {
-            kind if is_suite(kind) => return true,
+            kind if is_suite(kind) => return !receiver(call).is_some_and(assigns_constant),
             "assignment" | "operator_assignment" => node = parent,
             "if_modifier" | "unless_modifier" if node.field_name() == Some("body") => {
                 node = parent;
@@ -429,4 +428,16 @@ fn takes_do(block: Node) -> bool {
             _ => return false,
         }
     }
+}
+
+// RDoc's Ruby parser can mistake the block's `end` for the end of the enclosing class
+// when the receiver declares a constant, as in `(Registry = {}).tap { ... }`.
+fn assigns_constant(node: Node) -> bool {
+    (node.index()..node.subtree_end()).any(|index| {
+        let inner = node.at_index(index);
+        matches!(inner.kind(), "assignment" | "operator_assignment")
+            && inner
+                .field("left")
+                .is_some_and(|target| matches!(target.kind(), "constant" | "scope_resolution"))
+    })
 }

@@ -309,6 +309,14 @@ test('keeps the clause comment above the embedded document that follows it', asy
   expect(await formatFixture('tk-variable.rb')).toContain('self.value\n      #    elsif val.kind_of?(Array)\n=begin');
 });
 
+test('keeps braces after a constant assignment so RDoc keeps the enclosing class', async () => {
+  const output = await formatFixture('tk-variable.rb');
+  expect(output).toContain(
+    '(Tk_VARIABLE_ID = ["v".freeze, "00000"]).instance_eval {\n    @mutex = Mutex.new\n\n    def mutex\n'
+  );
+  expect(output).toContain('TkCore::INTERP.init_ip_env do\n');
+});
+
 test('keeps an embedded document inside the final conditional branch', async () => {
   const output = await formatFixture('rubytk-tk.rb');
   expect(output).toContain('else\n            RUN_EVENTLOOP_ON_MAIN_THREAD = false\n=begin\n            ip.delete');
