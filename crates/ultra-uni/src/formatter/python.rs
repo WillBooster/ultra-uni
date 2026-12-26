@@ -83,8 +83,9 @@ fn place_comment<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         "binary_operator"
         | "boolean_operator"
         | "comparison_operator"
-        | "union_type"
         | "conditional_expression" => return preceding.map(Placement::Trailing),
+        // The operands are in nodes of their own, which the layout of a chain of operators skips.
+        "union_type" => return preceding.map(expressions::untyped).map(Placement::Trailing),
         // Printed before the period of a method call that starts a line.
         "attribute" if context.starts_line => return Some(Placement::Dangling(enclosing)),
         "parenthesized_expression" if context.starts_line && preceding.is_none() => {

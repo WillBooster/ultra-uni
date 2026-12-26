@@ -163,7 +163,7 @@ def g():
 
     Indented.
     """
-    x = [u"a", b"\xff", Rb"\d", f'{a["k"]}', 'say "hi"', "it's", "ab"]
+    x = [u"a", b"\xff", bR"\d", f'{a["k"]}', 'say "hi"', "it's", "ab"]
 
 
 def g():

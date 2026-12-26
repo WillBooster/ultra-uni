@@ -12,8 +12,9 @@ use crate::{
 /// The parts of a string literal, or of the backticks of Python 2, which hold an expression.
 struct Literal<'a> {
     node: Node<'a>,
-    /// Lowercase and with the `r` first, except for `R`, which some highlighters read as "not a
-    /// regular expression", and `U`, which means something else than `u` to `ast`.
+    /// Lowercase, except for `R`, which some highlighters read as "not a regular expression", and
+    /// `U`, which means something else than `u` to `ast`. The `r` is first, but Python 2 accepts
+    /// it only after `b` and `u`.
     prefix: String,
     quote: &'a str,
     content: &'a str,
@@ -41,7 +42,11 @@ impl<'a> Literal<'a> {
             }
         };
         let mut prefix: Vec<char> = prefix.chars().map(lower).collect();
-        prefix.sort_by_key(|c| !c.eq_ignore_ascii_case(&'r'));
+        prefix.sort_by_key(|c| match c.to_ascii_lowercase() {
+            'b' | 'u' => 0,
+            'r' => 1,
+            _ => 2,
+        });
         Self {
             node,
             prefix: prefix.into_iter().collect(),

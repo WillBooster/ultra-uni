@@ -385,8 +385,13 @@ pub fn is_simple(node: Node, attributes: bool) -> bool {
 
 /// Whether `node`, an attribute, belongs to the result of a call or a subscript.
 fn follows_call(node: Node) -> bool {
-    node.field("object")
-        .is_some_and(|object| matches!(object.kind(), "call" | "subscript"))
+    let mut object = node.field("object");
+    while let Some(parentheses) =
+        object.filter(|object| object.kind() == "parenthesized_expression")
+    {
+        object = parentheses.code_children().next();
+    }
+    object.is_some_and(|object| matches!(object.kind(), "call" | "subscript"))
 }
 
 /// Attributes, calls, and subscripts of one value. A chain of method calls has a line for each
@@ -417,10 +422,11 @@ fn chain<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
     for (index, &link) in links.iter().rev().enumerate() {
         match link.kind() {
             "attribute" | "member_type" => {
-                if line_ended && !f.has_dangling_comments(link) {
+                let breaks = lines == Lines::Break && is_long && follows_call(link);
+                if line_ended && !breaks && !f.has_dangling_comments(link) {
                     parts.push(f.hard_line());
                 }
-                parts.push(period(f, link, is_long && follows_call(link), lines));
+                parts.push(period(f, link, breaks));
                 if link
                     .first_child()
                     .is_some_and(|value| value.kind() == "integer")
@@ -446,7 +452,7 @@ fn chain<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
     lines.group(f, f.concat(parts))
 }
 
-fn period<'a>(f: &Formatter<'a>, link: Node<'a>, breaks: bool, lines: Lines) -> Doc {
+fn period<'a>(f: &Formatter<'a>, link: Node<'a>, breaks: bool) -> Doc {
     let name = link
         .code_children()
         .nth(1)
@@ -456,7 +462,7 @@ fn period<'a>(f: &Formatter<'a>, link: Node<'a>, breaks: bool, lines: Lines) -> 
         let comments = f.dangling_comments(link);
         return f.concat([f.hard_line(), comments, f.hard_line(), name]);
     }
-    if breaks && lines == Lines::Break {
+    if breaks {
         return f.concat([f.soft_line(), name]);
     }
     name
