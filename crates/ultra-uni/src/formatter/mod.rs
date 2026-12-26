@@ -328,6 +328,7 @@ pub enum Normalized<'a> {
 pub enum Rejection {
     ParseFailed(String),
     SyntaxError,
+    IncompleteStatement,
     TooDeep,
     /// The output would take too much memory.
     TooLarge,
@@ -481,7 +482,9 @@ fn format_text(
     {
         return result;
     }
-    format_syntax(rules, language, &SyntaxTree::from_tree_sitter(source, tree))
+    parse::with_tree(language, source, tree, |tree| {
+        format_syntax(rules, language, tree)
+    })
 }
 
 /// Like [`format`] for a language whose formatter reads tokens instead of a tree, or `None` for any
@@ -491,7 +494,7 @@ pub fn format_tokens(language: &str, source: &str) -> Option<Result<String, Reje
         return None;
     }
     let errors_of = |text: &str| match parse::parse(language, text) {
-        Ok((_, Some(tree))) => crate::lint::syntax_error_ranges(&tree),
+        Ok((_, Some(tree))) => c_family::syntax_error_ranges(&tree),
         _ => std::iter::once(0..text.len()).collect(),
     };
     let configurations = |text: &str| configurations(language, text);
@@ -1330,6 +1333,41 @@ mod tests {
             format_arrays(&drops_elements, "[1, 2]\n"),
             Err(Rejection::CodeChanged)
         );
+    }
+
+    #[test]
+    fn keeps_tuple_operands_in_python_arithmetic_grouped() {
+        let source = include_str!("../../../../test/fixtures/oss/django-fields-json.py");
+        let output = format("python", source, None).unwrap().unwrap();
+        assert!(output.contains("template % ((sql, json_path) * 2)"));
+    }
+
+    #[test]
+    fn formats_python_type_aliases_with_comments() {
+        let source = include_str!("../../../../test/fixtures/oss/numpy-char_codes.py");
+        let output = format("python", source, None).unwrap().unwrap();
+        assert!(output.contains("_Float16Codes, _Float32Codes, _Float64Codes, _LongDoubleCodes"));
+        let protected_alias = source
+            .lines()
+            .skip(63)
+            .take(6)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains(&protected_alias));
+    }
+
+    #[test]
+    fn keeps_go_conditions_with_named_composite_literals_parenthesized() {
+        let source = include_str!("../../../../test/fixtures/oss/gonum-io.go");
+        let output = format("go", source, None).unwrap().unwrap();
+        assert!(output.contains("if (header != storage{"));
+    }
+
+    #[test]
+    fn formats_calls_with_multiple_go_type_arguments() {
+        let source = include_str!("../../../../test/fixtures/oss/lazygit-diff_paths.go");
+        let output = format("go", source, None).unwrap().unwrap();
+        assert!(output.contains("filesInDir[T, PT]("));
     }
 
     #[test]

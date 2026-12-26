@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call } from '../helpers/worker';
@@ -457,6 +460,11 @@ void f() {
 }
 `;
   expect(await format('cpp', source)).toBe(source);
+});
+
+test('accepts successive loops in one variadic macro argument', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'ffmpeg-adpcm.c');
+  expect(await format('c', readFileSync(file, 'utf8'))).toBeTypeOf('string');
 });
 
 test.each([
