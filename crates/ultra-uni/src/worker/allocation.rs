@@ -19,10 +19,14 @@ pub fn allows(additional: usize) -> bool {
     if !enabled() {
         return true;
     }
-    if LIVE.load(Relaxed).saturating_add(additional) > super::HEAP_LIMIT {
+    if !fits(additional) {
         EXCEEDED.store(true, Relaxed);
     }
     !EXCEEDED.load(Relaxed)
+}
+
+pub fn fits(additional: usize) -> bool {
+    LIVE.load(Relaxed).saturating_add(additional) <= super::HEAP_LIMIT
 }
 
 pub fn take_exceeded() -> bool {

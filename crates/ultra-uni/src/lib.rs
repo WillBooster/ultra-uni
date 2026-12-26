@@ -211,12 +211,14 @@ pub fn syntax_tree(
 ) -> Result<String, JsError> {
     worker::text(|| {
         if let Some(tree) = parse::custom_syntax(language, source) {
-            return worker::sexp(tree.len(), || tree.to_sexp());
+            if !worker::has_room(tree.len().saturating_mul(36)) {
+                return Err(JsError::new(worker::ERROR));
+            }
+            return Ok(tree.to_sexp());
         }
         let (_, tree) = parse(language, source)?;
         let tree = tree.ok_or_else(|| JsError::new(&format!("{language} has no syntax tree")))?;
-        let root = tree.root_node();
-        worker::sexp(root.descendant_count(), || root.to_sexp())
+        worker::grammar_sexp(tree.root_node())
     })
 }
 

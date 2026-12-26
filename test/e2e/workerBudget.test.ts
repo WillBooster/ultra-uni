@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 import { expect, test } from 'vitest';
 
@@ -7,6 +8,14 @@ import { call } from '../helpers/worker';
 const overBudget = { status: 400, body: { error: 'Worker memory budget exceeded' } };
 const calls = 180_000;
 const source = 'n();'.repeat(calls) + 'debugger;';
+
+test('the Worker can return a large grammar tree with many anonymous tokens', { timeout: 30_000 }, async () => {
+  const input = readFileSync(new URL('../fixtures/oss/mail-address_lists_parser.rb', import.meta.url), 'utf8');
+  expect(await call('syntaxTree', 'ruby', input)).toMatchObject({
+    status: 200,
+    body: { result: expect.stringContaining('(program') },
+  });
+});
 
 test.each(['format', 'lint', 'measure', 'fix', 'syntaxTree'])(
   'cancels an oversized %s parse and starts the next Worker call from scratch',

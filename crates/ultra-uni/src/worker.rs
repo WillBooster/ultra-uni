@@ -68,14 +68,32 @@ pub fn parse(parser: &mut Parser, source: &str) -> Result<Tree, String> {
     })
 }
 
-pub fn sexp(nodes: usize, render: impl FnOnce() -> String) -> Result<String, JsError> {
-    // The growing S-expression, its JavaScript copy and a serialized
-    // response can coexist. Allow three copies of a typical node name.
-    if has_room(nodes.saturating_mul(36)) {
-        Ok(render())
+pub fn grammar_sexp(root: tree_sitter::Node) -> Result<String, JsError> {
+    let bytes = root.descendant_count().saturating_mul(36);
+    #[cfg(target_arch = "wasm32")]
+    let bytes = if enabled() && !allocation::fits(bytes) && !root.has_error() {
+        // A grammar tree can be mostly anonymous punctuation. Before
+        // rejecting it, count the named nodes and field labels it prints.
+        let mut size = 0usize;
+        let mut deepest = 0;
+        crate::tree::walk_cursor(root, |cursor, depth| {
+            let node = cursor.node();
+            deepest = deepest.max(depth);
+            if node.is_named() {
+                let field = cursor.field_name().map_or(0, |name| name.len() + 2);
+                size = size.saturating_add(node.kind().len() + field + 3);
+            }
+            true
+        });
+        size.saturating_mul(3)
+            .saturating_add(deepest.saturating_mul(128))
     } else {
-        Err(JsError::new(ERROR))
+        bytes
+    };
+    if !has_room(bytes) {
+        return Err(JsError::new(ERROR));
     }
+    Ok(root.to_sexp())
 }
 
 pub fn report(entries: usize) -> Result<(), JsError> {
