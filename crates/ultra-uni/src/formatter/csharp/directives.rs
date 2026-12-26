@@ -10,7 +10,7 @@ use tree_sitter::Tree;
 
 use super::CSharp;
 use crate::{
-    formatter::{Rejection, format_syntax, with_syntax},
+    formatter::{Output, Rejection, format_syntax, with_syntax},
     preprocessor::{self, Recovery},
 };
 
@@ -81,7 +81,7 @@ struct Layout {
 }
 
 /// Formats `source`, which has no carriage returns, or returns `None` if it has no directives.
-pub fn format(source: &str, tree: &Tree) -> Option<Result<(String, bool), Rejection>> {
+pub fn format(source: &str, tree: &Tree) -> Option<Result<Output, Rejection>> {
     if !source.contains('#') {
         return None;
     }
@@ -139,10 +139,7 @@ struct File<'a> {
 }
 
 impl File<'_> {
-    fn format(
-        &self,
-        conditionals: Option<&preprocessor::Directives>,
-    ) -> Result<(String, bool), Rejection> {
+    fn format(&self, conditionals: Option<&preprocessor::Directives>) -> Result<Output, Rejection> {
         let hidden = match conditionals {
             Some(conditionals) => {
                 let coverage = conditionals.coverage().map_err(Rejection::ParseFailed)?;
@@ -159,7 +156,11 @@ impl File<'_> {
         for hidden in &hidden {
             keeps_crlf |= self.lay_out(hidden, conditionals.is_some(), &mut layouts)?;
         }
-        Ok((self.join(&layouts), keeps_crlf))
+        Ok(Output {
+            text: self.join(&layouts),
+            has_multiline_literal: keeps_crlf,
+            is_draft: false,
+        })
     }
 
     /// The code before the directive `index`, or after the last one.
@@ -183,10 +184,10 @@ impl File<'_> {
     ) -> Result<bool, Rejection> {
         let (view, shown) = self.project(hidden);
         let rules = CSharp { has_arms };
-        let (text, has_multiline_literal) = with_syntax("csharp", &view, |tree| {
+        let output = with_syntax("csharp", &view, |tree| {
             format_syntax(&rules, "csharp", tree)
         })?;
-        let segments = self.split(&text).ok_or(Rejection::CommentsChanged)?;
+        let segments = self.split(&output.text).ok_or(Rejection::CommentsChanged)?;
         for (index, (text, indentation)) in segments.into_iter().enumerate() {
             if !shown[index] {
                 continue;
@@ -206,7 +207,7 @@ impl File<'_> {
                 });
             }
         }
-        Ok(has_multiline_literal)
+        Ok(output.has_multiline_literal)
     }
 
     fn project(&self, hidden: &[Range<usize>]) -> (String, Vec<bool>) {

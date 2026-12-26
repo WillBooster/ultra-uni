@@ -3,11 +3,10 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { call } from '../helpers/worker';
+import { format as formatSource } from '../helpers/worker';
 
-async function format(source: string): Promise<unknown> {
-  const { body } = await call('format', 'csharp', source);
-  return (body as { result?: string }).result ?? body;
+function format(source: string): Promise<unknown> {
+  return formatSource('csharp', source);
 }
 
 const formatted = `using System;
