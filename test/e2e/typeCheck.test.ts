@@ -240,6 +240,7 @@ test.each([
   { file: 'playwright-teleReceiver.ts', code: 'TS2339', line: 830 },
   { file: 'typescript-moduleNameResolver.ts', code: 'TS2322', line: 137 },
   { file: 'typescript-moduleNameResolver.ts', code: 'TS2345', line: 141 },
+  { file: 'vue-core-resolveType.ts', code: 'TS18048', line: 1105 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

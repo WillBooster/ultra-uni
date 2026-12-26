@@ -142,14 +142,16 @@ fn after_branch(
             Some(initialized)
         }
         K::If => {
-            initialized &= !ast
+            let test = ast
                 .field(statement, F::Condition)
-                .is_some_and(|test| writes_to(ast, test, id));
+                .map(|test| ast.peel(test));
+            initialized &= !test.is_some_and(|test| writes_to(ast, test, id));
             let branch = |field| {
-                ast.field(statement, field)
-                    .map_or(Some(initialized), |child| {
-                        after_branch(ast, child, id, initialized, depth + 1)
-                    })
+                let known =
+                    initialized || test.is_some_and(|test| non_null_branch(ast, test, id, field));
+                ast.field(statement, field).map_or(Some(known), |child| {
+                    after_branch(ast, child, id, known, depth + 1)
+                })
             };
             match (branch(F::Consequence), branch(F::Alternative)) {
                 (None, other) | (other, None) => other,
@@ -162,6 +164,17 @@ fn after_branch(
             }
             Some(initialized && !writes_to(ast, statement, id))
         }
+    }
+}
+
+fn non_null_branch(ast: &Ast, test: Id, id: Id, branch: F) -> bool {
+    if ast.operator(test) == "!" {
+        branch == F::Alternative
+            && ast
+                .field(test, F::Argument)
+                .is_some_and(|arg| same_value(ast, ast.peel(arg), id))
+    } else {
+        branch == F::Consequence && same_value(ast, test, id)
     }
 }
 
