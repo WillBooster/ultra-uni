@@ -1,4 +1,4 @@
-use super::{Ast, F, Id, K, exits, same_value};
+use super::{Ast, F, Id, K, Project, Site, Type, exits, same_value};
 
 pub(super) fn conditions(ast: &Ast, id: Id, stable: bool) -> Vec<(Id, bool)> {
     let mut guards = Vec::new();
@@ -50,63 +50,20 @@ fn previous_guards(ast: &Ast, current: Id, id: Id, guards: &mut Vec<(Id, bool)>)
         let Some(previous) = ast.previous(sibling) else {
             break;
         };
-        if ast.kind(previous) == K::If
+        if ast.is(previous, &[K::If, K::Try]) && writes_to(ast, previous, id) {
+            guards.push((previous, true));
+        } else if ast.kind(previous) == K::If
             && exits(ast, previous)
             && let Some(test) = ast.field(previous, F::Condition)
         {
             guards.push((test, false));
-        }
-        if let Some(write) = preceding_write(ast, previous, id) {
+        } else if let Some(write) = direct_write(ast, previous, id) {
             guards.push((write, true));
-            if ast.kind(write) != K::If {
-                return true;
-            }
+            return true;
         }
         sibling = previous;
     }
     false
-}
-
-fn preceding_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
-    if ast.kind(statement) == K::If {
-        return guarded_initialization(ast, statement, id)
-            .or_else(|| conditional_value(ast, statement, id).map(|_| statement));
-    }
-    if ast.kind(statement) == K::Try {
-        let handler = ast.field(statement, F::Handler)?;
-        if !exits(ast, handler)
-            || ast
-                .field(statement, F::Finalizer)
-                .is_some_and(|body| writes_to(ast, body, id))
-        {
-            return None;
-        }
-        let body = ast.field(statement, F::Body)?;
-        return last_write(ast, body, id, |item| direct_write(ast, item, id));
-    }
-    direct_write(ast, statement, id)
-}
-
-pub(super) fn conditional_value(ast: &Ast, statement: Id, id: Id) -> Option<(Id, Id)> {
-    if ast.field(statement, F::Alternative).is_some() {
-        return None;
-    }
-    let mut body = ast.field(statement, F::Consequence)?;
-    if ast.kind(body) == K::Block {
-        let mut statements = ast.children(body);
-        body = statements.next()?;
-        if statements.next().is_some() {
-            return None;
-        }
-    }
-    let write = direct_write(ast, body, id)?;
-    if ast.kind(write) != K::Assign {
-        return None;
-    }
-    Some((
-        ast.field(statement, F::Condition)?,
-        ast.field(write, F::Right)?,
-    ))
 }
 
 fn direct_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
@@ -149,85 +106,88 @@ fn writes_binding(ast: &Ast, node: Id, id: Id) -> bool {
             .is_some_and(|left| same_value(ast, left, id))
 }
 
-fn guarded_initialization(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
-    let condition = ast.peel(ast.field(statement, F::Condition)?);
-    if ast.operator(condition) != "!" || !same_value(ast, ast.field(condition, F::Argument)?, id) {
-        return None;
-    }
-    let body = ast.field(statement, F::Consequence)?;
-    let initialized = after_branch(ast, body, id, false, 0).unwrap_or(true);
-    let unchanged = ast
-        .field(statement, F::Alternative)
-        .is_none_or(|other| after_branch(ast, other, id, true, 0).unwrap_or(true));
-    (initialized && unchanged).then_some(id)
-}
-
-fn after_branch(
-    ast: &Ast,
-    statement: Id,
-    id: Id,
-    mut initialized: bool,
-    depth: usize,
-) -> Option<bool> {
-    if depth >= 16 {
-        return Some(false);
-    }
-    match ast.kind(statement) {
-        K::Throw | K::Return | K::Continue | K::Break => None,
-        K::Block | K::Else => {
-            for child in ast.children(statement) {
-                initialized = after_branch(ast, child, id, initialized, depth + 1)?;
-            }
-            Some(initialized)
-        }
-        K::If => {
-            let test = ast
-                .field(statement, F::Condition)
-                .map(|test| ast.peel(test));
-            initialized &= !test.is_some_and(|test| writes_to(ast, test, id));
-            let branch = |field| {
-                let known =
-                    initialized || test.is_some_and(|test| non_null_branch(ast, test, id, field));
-                ast.field(statement, field).map_or(Some(known), |child| {
-                    after_branch(ast, child, id, known, depth + 1)
-                })
-            };
-            match (branch(F::Consequence), branch(F::Alternative)) {
-                (None, other) | (other, None) => other,
-                (Some(yes), Some(no)) => Some(yes && no),
-            }
-        }
-        _ => {
-            if let Some(write) = direct_write(ast, statement, id) {
-                return Some(non_null_assignment(ast, write));
-            }
-            Some(initialized && !writes_to(ast, statement, id))
-        }
-    }
-}
-
-fn non_null_branch(ast: &Ast, test: Id, id: Id, branch: F) -> bool {
-    if ast.operator(test) == "!" {
-        branch == F::Alternative
-            && ast
-                .field(test, F::Argument)
-                .is_some_and(|arg| same_value(ast, ast.peel(arg), id))
-    } else {
-        branch == F::Consequence && same_value(ast, test, id)
-    }
-}
-
 fn writes_to(ast: &Ast, statement: Id, id: Id) -> bool {
     ast.subtree(statement)
         .any(|node| writes_binding(ast, node, id))
 }
 
-fn non_null_assignment(ast: &Ast, assign: Id) -> bool {
-    ast.kind(assign) == K::Assign
-        && ast.field(assign, F::Right).is_some_and(|value| {
-            matches!(
-                ast.kind(value),
-                K::New | K::Object | K::Array | K::Str | K::Number | K::Arrow | K::Function
-            )
-        })
+impl<'a> Project<'a> {
+    pub(super) fn after_branch(
+        &self,
+        site: Site,
+        stmt: Id,
+        mut ty: Type<'a>,
+        declared: &Type<'a>,
+        depth: usize,
+    ) -> Option<Type<'a>> {
+        if depth >= 16 {
+            return Some(declared.clone());
+        }
+        let ast = self.ast(site);
+        match ast.kind(stmt) {
+            K::Throw | K::Return | K::Continue | K::Break => None,
+            K::Block | K::Else => {
+                for child in ast.children(stmt) {
+                    ty = self.after_branch(site, child, ty, declared, depth + 1)?;
+                }
+                Some(ty)
+            }
+            K::If => self.after_if(site, stmt, ty, declared, depth),
+            K::Try
+                if ast
+                    .field(stmt, F::Handler)
+                    .is_some_and(|handler| exits(ast, handler))
+                    && !ast
+                        .field(stmt, F::Finalizer)
+                        .is_some_and(|body| writes_to(ast, body, site.id))
+                    && let Some(body) = ast.field(stmt, F::Body) =>
+            {
+                self.after_branch(site, body, ty, declared, depth + 1)
+            }
+            _ if let Some(write) = direct_write(ast, stmt, site.id) => {
+                Some(self.after_write(site, write, ty, declared))
+            }
+            _ => {
+                let mut writes = ast
+                    .subtree(stmt)
+                    .filter(|&id| writes_binding(ast, id, site.id))
+                    .peekable();
+                if writes.peek().is_none() {
+                    return Some(ty);
+                }
+                let alternatives =
+                    writes.map(|write| self.after_write(site, write, ty.clone(), declared));
+                Some(Type::union(std::iter::once(ty.clone()).chain(alternatives)))
+            }
+        }
+    }
+
+    fn after_if(
+        &self,
+        site: Site,
+        stmt: Id,
+        ty: Type<'a>,
+        declared: &Type<'a>,
+        depth: usize,
+    ) -> Option<Type<'a>> {
+        let ast = self.ast(site);
+        let Some(test) = ast.field(stmt, F::Condition) else {
+            return Some(declared.clone());
+        };
+        let branch = |field| {
+            let input = if writes_to(ast, test, site.id) {
+                declared.clone()
+            } else {
+                self.assume(site, ty.clone(), test, field == F::Consequence)
+            };
+            match ast.field(stmt, field) {
+                Some(child) => self.after_branch(site, child, input, declared, depth + 1),
+                None => Some(input),
+            }
+        };
+        match (branch(F::Consequence), branch(F::Alternative)) {
+            (None, other) | (other, None) => other,
+            (Some(yes), Some(no)) => Some(Type::union([yes, no])),
+        }
+    }
 }

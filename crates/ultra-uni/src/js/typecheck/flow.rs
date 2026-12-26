@@ -18,21 +18,15 @@ impl<'a> Project<'a> {
 
     fn narrow_at(&self, read: Site, site: Site, mut ty: Type<'a>) -> Type<'a> {
         let ast = self.ast(site);
+        let declared = ty.clone();
         let guards = conditions(ast, read.id, self.stable_reference(read));
         for (test, positive) in guards.into_iter().rev() {
             ty = match ast.kind(test) {
-                _ if test == read.id => ty.without_null(),
                 K::ForIn => self.assigned_element(site, test).unwrap_or(ty),
                 K::Default => self.switch_default(site, test, ty),
-                K::If => {
-                    let Some((condition, value)) =
-                        conditions::conditional_value(ast, test, site.id)
-                    else {
-                        continue;
-                    };
-                    let unchanged = self.assume(site, ty, condition, false);
-                    Type::union([self.infer(site.at(value)), unchanged])
-                }
+                K::If | K::Try => self
+                    .after_branch(site, test, ty, &declared, 0)
+                    .unwrap_or(Atom("never")),
                 _ => self.assume(site, ty, test, positive),
             };
         }
@@ -74,7 +68,9 @@ impl<'a> Project<'a> {
             "==" | "===" | "!=" | "!==" | "instanceof" | "in" => self.refine(site, ty, test, truth),
             _ if ast.kind(test) == K::Case => self.case_type(site, test, ty),
             _ if ast.kind(test) == K::Call => self.call_guard(site, test, ty, truth),
-            _ if ast.is(test, &[K::Assign, K::AugAssign]) => self.after_write(site, test, ty),
+            _ if ast.is(test, &[K::Assign, K::AugAssign]) => {
+                self.after_write(site, test, ty.clone(), &ty)
+            }
             _ if same_value(ast, test, site.id) => ty.when(truth),
             _ if let Some(key) = self.guard_key(site, test) => {
                 let value = if truth { ty.without_null() } else { ty };
@@ -250,7 +246,7 @@ impl<'a> Project<'a> {
         Some(self.infer(function.at(ast.field(predicate, F::Type)?)))
     }
 
-    fn after_write(&self, site: Site, test: Id, ty: Type<'a>) -> Type<'a> {
+    fn after_write(&self, site: Site, test: Id, ty: Type<'a>, declared: &Type<'a>) -> Type<'a> {
         let ast = self.ast(site);
         let Some(right) = ast.field(test, F::Right) else {
             return ty;
@@ -259,10 +255,10 @@ impl<'a> Project<'a> {
         if matches!(ast.operator(test), "??=" | "||=") {
             return Type::union([ty.without_null(), rhs]);
         }
-        if ast.kind(test) == K::Assign && self.compatible(&rhs, &ty) {
+        if ast.kind(test) == K::Assign && self.compatible(&rhs, declared) {
             return rhs;
         }
-        ty
+        declared.clone()
     }
 
     fn refine(&self, site: Site, ty: Type<'a>, test: Id, truth: bool) -> Type<'a> {
