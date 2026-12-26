@@ -46,8 +46,13 @@ pub fn is_directive_statement(node: Node, source: &str, profile: &Profile) -> bo
 
 /// Whether the node is Rust's statement around a block that only limits a scope.
 fn is_bare_block(node: Node) -> bool {
-    node.kind() == "expression_statement"
-        && node.child(0).is_some_and(|child| child.kind() == "block")
+    let mut expression = (node.kind() == "expression_statement")
+        .then(|| node.child(0))
+        .flatten();
+    while let Some(attributed) = expression.filter(|it| it.kind() == "attributed_expression") {
+        expression = attributed.child_by_field_name("value");
+    }
+    expression.is_some_and(|expression| expression.kind() == "block")
 }
 
 /// Whether a node of a statement kind declares or does something of its own.

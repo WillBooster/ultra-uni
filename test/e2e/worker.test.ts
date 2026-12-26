@@ -1144,8 +1144,8 @@ test.each([
   {
     construct: 'the code in a bare Rust block',
     language: 'rust',
-    source: "fn f() { { a(); } 'b: { c(); } d() }\n",
-    ncss: 4,
+    source: "fn f() { { a(); } #[cfg(x)] #[cfg(y)] 'b: { c(); } #[cfg(x)] d(); #[cfg(y)] { e() } }\n",
+    ncss: 5,
   },
   { construct: 'code before Ruby data', language: 'ruby', source: 'puts DATA.read\n__END__\nx\n', ncss: 1 },
 ])('counts only $construct as statements', async ({ language, source, ncss }) => {
