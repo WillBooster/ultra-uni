@@ -190,5 +190,11 @@
     "repository": "https://github.com/shadcn-ui/ui",
     "commit": "7d685c2bd1f478c9227ccf762c5724d98d15bbcd",
     "path": "apps/v4/registry/styles/style-mira.css"
+  },
+  {
+    "file": "bootstrap-_masthead.scss",
+    "repository": "https://github.com/twbs/bootstrap",
+    "commit": "25aa8cc0b32f0d1a54be575347e6d84b70b1acd7",
+    "path": "site/src/scss/_masthead.scss"
   }
 ]

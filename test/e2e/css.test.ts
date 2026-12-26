@@ -64,8 +64,7 @@ $fonts: Arial, sans-serif !default;
   @include button($color: red, $size: 2px) {
     @extend %placeholder;
   }
-} @else if $b {
-  // why
+} @else if $b { // why
   @debug "#{f("x")}";
 }
 `;
@@ -154,6 +153,7 @@ test.each([
   { language: 'css', source: '.a { width: calc(1px; b: c }', message: 'Missing )', line: 1, column: 21 },
   { language: 'css', source: '.a { color red }', message: 'Missing :', line: 1, column: 11 },
   { language: 'css', source: '.a { content: "x; }\n.b { c: d }', message: 'Missing "', line: 1, column: 20 },
+  { language: 'css', source: '.a { @apply p-(2; }', message: 'Missing )', line: 1, column: 19 },
   { language: 'css', source: '.a { b: c } }', message: 'Unexpected }', line: 1, column: 13 },
   { language: 'scss', source: '@include a(1, 2', message: 'Missing )', line: 1, column: 16 },
   { language: 'less', source: '@a: 1\n@b: 2;', message: 'Missing ;', line: 1, column: 6 },
@@ -188,6 +188,19 @@ test('handles brackets and blocks that are nested without end', async () => {
   ] as const) {
     expect(await call('format', language, open.repeat(100_000))).toMatchObject({ status: 400 });
   }
+});
+
+test('takes linear time for long runs in URLs', async () => {
+  const spaces = ' '.repeat(200_000);
+  expect(await format('css', `a { b: url(x${spaces}); }`)).toBe('a {\n  b: url(x);\n}\n');
+  expect(await call('format', 'css', `a { b: ${'url(data:a b '.repeat(50_000)}}`)).toMatchObject({ status: 400 });
+});
+
+test('keeps a comment on the line of the brace, where it can be a directive of a linter', async () => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'bootstrap-_masthead.scss');
+  expect(await format('scss', readFileSync(file, 'utf8'))).toContain(
+    '#carbonads { // stylelint-disable-line selector-max-id\n'
+  );
 });
 
 test.each([

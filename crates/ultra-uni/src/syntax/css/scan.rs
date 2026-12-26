@@ -21,9 +21,9 @@ pub struct Header {
 pub struct Scanner<'s> {
     pub source: &'s str,
     pub dialect: Dialect,
-    /// Where an unquoted URL starts that nothing closes. No later one is searched for its end,
-    /// which would take quadratic time.
-    unclosed_url: Cell<usize>,
+    /// The start of an unquoted URL that nothing closes, and where the search for its end stopped.
+    /// No URL between them is searched for its end, which would take quadratic time.
+    unclosed_url: Cell<(usize, usize)>,
 }
 
 impl<'s> Scanner<'s> {
@@ -31,7 +31,7 @@ impl<'s> Scanner<'s> {
         Self {
             source,
             dialect,
-            unclosed_url: Cell::new(usize::MAX),
+            unclosed_url: Cell::new((0, 0)),
         }
     }
 
@@ -200,7 +200,8 @@ impl<'s> Scanner<'s> {
     /// The end of the unquoted URL whose parenthesis is at `open`, or `None` if the parentheses
     /// hold an expression, such as a string. The flag tells whether the URL is valid.
     pub fn url_end(&self, open: usize) -> Option<(usize, bool)> {
-        if open >= self.unclosed_url.get() {
+        let (unclosed, stop) = self.unclosed_url.get();
+        if (unclosed..stop).contains(&open) {
             return None;
         }
         let start = self.space_end(open + 1);
@@ -227,18 +228,23 @@ impl<'s> Scanner<'s> {
                     valid = false;
                     depth += usize::from(byte == b'(');
                 }
+                b'{' | b'}' if is_data => break,
                 b'"' | b'\'' | b'(' | b'{' | b'}' => return None,
-                _ if is_space(byte) && self.byte(self.space_end(at)) != Some(b')') => {
-                    if !is_data && self.dialect != Dialect::Less {
-                        return None;
+                _ if is_space(byte) => {
+                    at = self.space_end(at);
+                    if self.byte(at) != Some(b')') {
+                        if !is_data && self.dialect != Dialect::Less {
+                            return None;
+                        }
+                        valid = false;
                     }
-                    valid = false;
+                    continue;
                 }
                 _ => {}
             }
             at += 1;
         }
-        self.unclosed_url.set(open);
+        self.unclosed_url.set((open, at));
         None
     }
 

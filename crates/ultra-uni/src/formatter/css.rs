@@ -51,9 +51,35 @@ impl LanguageFormatter for Css {
         is_statement(node) || matches!(node.kind(), "item" | "selector")
     }
 
-    /// A comment between a selector and its block goes into the block, where it has a line.
+    /// A comment after the brace that opens a block stays there, because it can be a directive of
+    /// a linter for that line. A comment between a selector and its block goes to the same place.
+    /// If several comments are there, they go into the block, where they have lines.
     fn place_comment<'a>(&self, context: &CommentContext<'a>) -> Option<Placement<'a>> {
+        let comment = context.comment;
+        let is_on_line = !context.starts_line && !comment.text().contains('\n');
+        if context.enclosing.kind() == "block" {
+            let open = context.enclosing.first_child()?;
+            let is_first = open.next_sibling().map(Node::index) == Some(comment.index());
+            if !is_first || ends_with_comment(context.enclosing) {
+                return None;
+            }
+            return (is_on_line && context.ends_line).then_some(Placement::Trailing(open));
+        }
         let block = following_block(context)?;
+        let is_only = context.preceding.is_some_and(|preceding| {
+            let start = context.enclosing.start();
+            let between = preceding.end() - start..comment.start() - start;
+            context.enclosing.text()[between].trim().is_empty()
+        });
+        let open = block.first_child().filter(|open| open.kind() == "{");
+        if let Some(open) = open
+            && is_on_line
+            && is_only
+            && comment.next_sibling().is_none()
+            && open.next_sibling().is_none_or(|next| !next.is_extra())
+        {
+            return Some(Placement::Trailing(open));
+        }
         let first = block.children().find(|&child| is_statement(child));
         Some(first.map_or(Placement::Dangling(block), Placement::Leading))
     }
@@ -80,6 +106,15 @@ fn following_block<'a>(context: &CommentContext<'a>) -> Option<Node<'a>> {
     }
     let next = context.enclosing.next_sibling();
     next.filter(|next| next.kind() == "block")
+}
+
+/// Whether a comment is between `block` and the selector list or the prelude before it.
+fn ends_with_comment(block: Node) -> bool {
+    let mut siblings = block.parent().into_iter().flat_map(Node::children);
+    siblings
+        .find(|header| matches!(header.kind(), "selector_list" | "prelude"))
+        .and_then(|header| header.children().last())
+        .is_some_and(Node::is_extra)
 }
 
 fn following(node: Node) -> impl Iterator<Item = Node> {
@@ -181,12 +216,19 @@ impl Css {
         if let Some(raw) = node.first_child().filter(|child| child.kind() == "raw") {
             return f.node(raw);
         }
+        let open = node.first_child().map_or(f.text("{"), |open| f.node(open));
         let is_empty = !node.children().any(is_statement) && !f.has_dangling_comments(node);
         if is_empty {
-            return f.text("{}");
+            let has_comment = node.children().any(Node::is_extra);
+            let line = if has_comment {
+                f.hard_line()
+            } else {
+                f.empty()
+            };
+            return f.concat([open, line, f.text("}")]);
         }
         f.concat([
-            f.text("{"),
+            open,
             f.indent(f.concat([f.hard_line(), self.statements(f, node)])),
             f.hard_line(),
             f.text("}"),

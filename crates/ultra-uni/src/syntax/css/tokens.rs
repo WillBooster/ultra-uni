@@ -11,26 +11,53 @@ impl Parser<'_> {
     /// such as `p-2!` or `transition-[color,opacity]` would break it.
     pub fn utilities(&mut self, end: usize) {
         self.builder.open("item", self.at);
+        let mut open = Vec::new();
         while self.at < end {
-            let start = self.at;
-            let mut at = start;
-            while at < end
-                && !self.scan.byte(at).is_some_and(is_space)
-                && !self.scan.starts_with(at, "/*")
-            {
-                let is_nested = matches!(self.scan.byte(at), Some(b'"' | b'\''))
-                    || self.scan.is_interpolation(at);
-                at = if is_nested {
-                    self.scan.nested_end(at).unwrap_or_else(|end| end)
-                } else {
-                    self.scan.next(at)
-                };
-            }
-            self.leaf("name", start..at.min(end));
+            let name_end = self.utility_end(end, &mut open);
+            self.leaf("name", self.at..name_end);
             let (next, has_space) = self.scan.gap_end(self.at);
             self.gap_in_item(has_space && next < end);
         }
+        if let Some(close) = open.pop() {
+            self.fail_missing(self.at, close);
+        }
         self.builder.close(self.at);
+    }
+
+    /// The end of the class name here. `open` has the brackets that are still to be closed.
+    fn utility_end(&mut self, end: usize, open: &mut Vec<char>) -> usize {
+        let mut at = self.at;
+        while at < end && !self.scan.starts_with(at, "/*") {
+            let next = self.scan.next(at);
+            let is_interpolation = self.scan.is_interpolation(at);
+            at = match self.source.as_bytes()[at] {
+                byte if is_space(byte) => break,
+                b'\\' => self.scan.next(next.min(self.source.len())),
+                quote if is_interpolation || matches!(quote, b'"' | b'\'') => {
+                    self.scan.nested_end(at).unwrap_or_else(|stop| {
+                        let close = if is_interpolation { '}' } else { quote.into() };
+                        self.fail_missing(stop.min(end), close);
+                        stop
+                    })
+                }
+                b'(' => {
+                    open.push(')');
+                    next
+                }
+                b'[' => {
+                    open.push(']');
+                    next
+                }
+                close @ (b')' | b']') => {
+                    if open.pop() != Some(close.into()) {
+                        self.fail(at..next, "Unexpected syntax");
+                    }
+                    next
+                }
+                _ => next,
+            };
+        }
+        at.min(end)
     }
 
     pub fn string(&mut self, limit: usize, is_glued: bool, mode: Mode) {
