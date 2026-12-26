@@ -468,7 +468,7 @@ impl<'a> Project<'a> {
                 (Atom("number"), Atom("number")) => Atom("number"),
                 _ => Opaque,
             },
-            "||" => Type::union([get(F::Left).without_null(), get(F::Right)]),
+            "||" => Type::union([get(F::Left).truthy(), get(F::Right)]),
             "??" => Type::union([get(F::Left).without_null(), get(F::Right)]),
             "&&" => Type::union([get(F::Left), get(F::Right)]),
             _ => Opaque,

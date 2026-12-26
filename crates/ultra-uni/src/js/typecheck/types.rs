@@ -61,6 +61,21 @@ impl<'a> Type<'a> {
         }
     }
 
+    pub(super) fn truthy(self) -> Self {
+        let falsy = |item: &Self| match item {
+            Self::Literal("boolean", "false")
+            | Self::Literal("bigint", "0n")
+            | Self::Literal("string", "") => true,
+            Self::Literal("number", text) => text.parse::<f64>() == Ok(0.0),
+            _ => item.absent(),
+        };
+        match self {
+            Self::Union(items) => Self::union(items.iter().filter(|item| !falsy(item)).cloned()),
+            value if falsy(&value) => Self::Atom("never"),
+            value => value,
+        }
+    }
+
     pub(super) fn wide(&self) -> Self {
         match self {
             Self::Literal(kind, _) => Self::Atom(kind),
@@ -83,6 +98,8 @@ impl<'a> Type<'a> {
         let mut combined = Vec::new();
         for ty in types {
             match ty {
+                Self::Atom("any") => return Self::Atom("any"),
+                Self::Atom("never") => continue,
                 Self::Union(choices) => combined.extend(choices.iter().cloned()),
                 other => combined.push(other),
             }
