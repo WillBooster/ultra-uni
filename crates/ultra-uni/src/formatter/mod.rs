@@ -3,10 +3,10 @@
 //!
 //! # Writing a formatter
 //!
-//! Add a file here with a type that implements [`LanguageFormatter`], and return it from
-//! [`resolve`]. `json.rs` is a complete small example, and `python.rs` one of a language with
-//! statements and operators. A language that `resolve` does not know keeps the
-//! whitespace cleanup of `format.rs` and `layout.rs`.
+//! Start at [`format`] to see how each language reaches its formatter. [`resolve`] registers
+//! implementations of [`LanguageFormatter`]. `json.rs` is a complete small example, and
+//! `python.rs` shows a language with statements and operators. C, C++ and Go have separate
+//! paths through [`format_tokens`] and [`format_tree`].
 //!
 //! ## What the output should look like
 //!
