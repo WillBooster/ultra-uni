@@ -97,6 +97,14 @@ test('the Worker budgets YAML flow layout separately from parsing', { timeout: 3
   expect(await call('format', 'yaml', '[1,2]')).toEqual({ status: 200, body: { result: '[1, 2]\n' } });
 });
 
+test('the Worker streams YAML literals when checking trailing whitespace', { timeout: 30_000 }, async () => {
+  const source = `[${'"x",'.repeat(2_100_000)}"a  \n b"] \n`;
+  expect(await call('lint', 'yaml', source)).toMatchObject({
+    status: 200,
+    body: { result: [{ rule: 'trailing-whitespace', start: { line: 2 } }] },
+  });
+});
+
 test('the Worker checks Markdown density before the first event', async () => {
   const list = '- item\n'.repeat(1_000_000);
   expect(await call('format', 'markdown', list)).toEqual(overBudget);

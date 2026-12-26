@@ -176,25 +176,9 @@ fn label(tag: &Tag) -> &'static str {
     }
 }
 
-pub(crate) fn protected(tree: &SyntaxTree) -> Vec<Range<usize>> {
-    let mut ranges = Vec::new();
-    let mut end = 0;
-    for node in tree.nodes() {
-        if node.start() >= end
-            && matches!(
-                node.kind(),
-                "code"
-                    | "code_block"
-                    | "html"
-                    | "html_block"
-                    | "math"
-                    | "front_matter"
-                    | "hard_break"
-            )
-        {
-            ranges.push(node.range());
-            end = node.end();
-        }
-    }
-    ranges
+pub(crate) fn is_protected(kind: &str) -> bool {
+    matches!(
+        kind,
+        "code" | "code_block" | "html" | "html_block" | "math" | "front_matter" | "hard_break"
+    )
 }

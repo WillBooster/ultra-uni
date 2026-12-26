@@ -6,6 +6,7 @@ use tree_sitter::{Node, Tree};
 
 use crate::format::{protected_ranges, trailing_whitespace};
 use crate::js;
+use crate::syntax;
 use crate::tree::walk;
 
 #[derive(Serialize, PartialEq, Eq)]
@@ -128,7 +129,6 @@ pub struct Position {
 /// Lints the parsed prefix `code` of the parser text for `source`. Positions refer to `source`, and
 /// `hidden` text is not linted.
 // code-gauge-allow functionCognitiveComplexity -- suppression and severity apply to each finding of one traversal
-// code-gauge-allow functionNcss -- suppression and severity apply to each finding of one traversal
 pub fn lint(
     language: &str,
     source: &str,
@@ -190,11 +190,80 @@ pub fn lint(
         }
     }
     let before_whitespace = diagnostics.len();
-    for mut range in protected
-        .iter()
-        .flat_map(|ranges| trailing_whitespace(code, ranges))
+    if let Some(ranges) = protected {
+        append_whitespace(
+            &mut diagnostics,
+            source.len(),
+            code,
+            trailing_whitespace(code, &ranges),
+            position,
+            is_suppressed,
+        );
+    }
+    if before_whitespace != 0
+        && crate::worker::has_room(std::mem::size_of_val(diagnostics.as_slice()))
     {
-        if range.end == code.len() && range.end < source.len() {
+        diagnostics.sort_by_key(|diagnostic| (diagnostic.start.line, diagnostic.start.column));
+    }
+    diagnostics
+}
+
+pub fn custom_whitespace(
+    language: &str,
+    tree: &syntax::SyntaxTree,
+    options: &Options,
+) -> Vec<Diagnostic> {
+    if !options.is_enabled("trailing-whitespace") {
+        return Vec::new();
+    }
+    let mut literals = tree
+        .nodes()
+        .filter(|node| match language {
+            "graphql" => node.kind() == "string",
+            "markdown" => syntax::markdown::is_protected(node.kind()),
+            "yaml" => syntax::yaml::is_literal(node.kind()),
+            _ => false,
+        })
+        .peekable();
+    let ranges = trailing_whitespace(tree.source, &[]).filter_map(|mut range| {
+        while let Some(node) = literals.peek().filter(|node| node.start() <= range.start) {
+            if node.end() >= range.end {
+                return None;
+            }
+            range.start = range.start.max(node.end());
+            literals.next();
+        }
+        Some(range)
+    });
+    let lines = OnceCell::new();
+    let position = |byte| {
+        lines
+            .get_or_init(|| LineIndex::new(tree.source))
+            .position(byte)
+    };
+    let mut diagnostics = Vec::new();
+    append_whitespace(
+        &mut diagnostics,
+        tree.source.len(),
+        tree.source,
+        ranges,
+        position,
+        |_, _| false,
+    );
+    diagnostics
+}
+
+fn append_whitespace(
+    diagnostics: &mut Vec<Diagnostic>,
+    source_len: usize,
+    code: &str,
+    ranges: impl Iterator<Item = Range<usize>>,
+    position: impl Fn(usize) -> Position,
+    is_suppressed: impl Fn(&str, usize) -> bool,
+) {
+    let before_whitespace = diagnostics.len();
+    for mut range in ranges {
+        if range.end == code.len() && range.end < source_len {
             continue;
         }
         // `format` converts CRLF, but a CRLF line ending alone is not trailing whitespace.
@@ -206,7 +275,7 @@ pub fn lint(
         }
         let accepted = diagnostics.len() - before_whitespace;
         if accepted.is_multiple_of(2048) && crate::worker::report(accepted).is_err() {
-            return Vec::new();
+            return;
         }
         diagnostics.push(Diagnostic::new(
             "trailing-whitespace",
@@ -215,12 +284,6 @@ pub fn lint(
             position(range.end),
         ));
     }
-    if before_whitespace != 0
-        && crate::worker::has_room(std::mem::size_of_val(diagnostics.as_slice()))
-    {
-        diagnostics.sort_by_key(|diagnostic| (diagnostic.start.line, diagnostic.start.column));
-    }
-    diagnostics
 }
 
 fn whitespace_protection(

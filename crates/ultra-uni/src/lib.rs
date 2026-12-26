@@ -327,22 +327,12 @@ fn diagnose(
 ) -> Result<Vec<lint::Diagnostic>, JsError> {
     if let Some(tree) = parse::custom_syntax(language, source) {
         worker::report(tree.errors.len())?;
-        let hidden: Vec<_> = if language == "graphql" {
-            tree.nodes()
-                .filter(|node| node.kind() == "string")
-                .map(|node| node.range())
-                .collect()
-        } else if language == "markdown" {
-            syntax::markdown::protected(&tree)
-        } else if language == "yaml" {
-            syntax::yaml::literal_ranges(&tree)
-        } else {
-            Vec::new()
-        };
+        let mut diagnostics = lint::custom_whitespace(language, &tree, options);
         let errors = tree.errors.into_iter();
-        let mut diagnostics =
-            lint::syntax_errors(source, errors.map(|error| (error.range, error.message)));
-        diagnostics.extend(lint::lint(language, source, source, &hidden, None, options));
+        diagnostics.extend(lint::syntax_errors(
+            source,
+            errors.map(|error| (error.range, error.message)),
+        ));
         return Ok(lint::sorted(diagnostics));
     }
     let (_, written) = parse(language, source)?;
