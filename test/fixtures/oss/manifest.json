@@ -1168,5 +1168,11 @@
     "repository": "https://github.com/darosh/oax",
     "commit": "f49444886142dc57d9892c42f4d39758aab4736f",
     "path": "pages/index.vue"
+  },
+  {
+    "file": "collabora-index.html",
+    "repository": "https://github.com/CollaboraOnline/collabora-online-sdk-examples",
+    "commit": "dc55f596ec9bad460a2aac46eafac658b945e9e7",
+    "path": "webapp/python/templates/index.html"
   }
 ]

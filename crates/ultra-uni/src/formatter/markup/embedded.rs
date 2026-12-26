@@ -41,11 +41,9 @@ impl<'s> Writer<'s> {
             .unwrap_or("")
             .to_ascii_lowercase();
         match (node.kind(), lang.as_str(), mime.as_str()) {
-            (
-                "script_element",
-                "" | "js" | "jsx" | "javascript",
-                "" | "module" | "text/javascript" | "application/javascript",
-            ) => Some("javascript"),
+            ("script_element", "" | "js" | "jsx" | "javascript", kind) if javascript(kind) => {
+                Some("javascript")
+            }
             ("script_element", "ts" | "typescript", "" | "module") => Some("typescript"),
             ("script_element", "tsx", "" | "module") => Some("tsx"),
             ("style_element", "" | "css", "" | "text/css") => Some("css"),
@@ -54,4 +52,27 @@ impl<'s> Writer<'s> {
             _ => None,
         }
     }
+}
+
+fn javascript(kind: &str) -> bool {
+    matches!(kind, "" | "module")
+        || matches!(
+            kind.trim_matches(super::space),
+            "application/ecmascript"
+                | "application/javascript"
+                | "application/x-ecmascript"
+                | "application/x-javascript"
+                | "text/ecmascript"
+                | "text/javascript"
+                | "text/javascript1.0"
+                | "text/javascript1.1"
+                | "text/javascript1.2"
+                | "text/javascript1.3"
+                | "text/javascript1.4"
+                | "text/javascript1.5"
+                | "text/jscript"
+                | "text/livescript"
+                | "text/x-ecmascript"
+                | "text/x-javascript"
+        )
 }

@@ -78,3 +78,9 @@ test('preserves a Pug comparison in Vue while formatting the script', async () =
   expect(output).toContain(source.slice(0, source.indexOf('</template>')));
   expect(output).toContain('<script>\nimport ');
 });
+
+test('formats inline HTML scripts with a classic JavaScript MIME alias', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/collabora-index.html'), 'utf8');
+  const output = await format('html', source);
+  expect(output).toContain('console.log("loading ... " + formElem.action);');
+});
