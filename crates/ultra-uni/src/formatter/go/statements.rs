@@ -521,7 +521,10 @@ fn has_open_literal(root: Node) -> bool {
             "parenthesized_expression" | "parenthesized_type" => {}
             "composite_literal" => {
                 let kind = field(node, "type").kind();
-                if matches!(kind, "type_identifier" | "qualified_type") {
+                if matches!(
+                    kind,
+                    "identifier" | "selector_expression" | "index_expression"
+                ) {
                     return true;
                 }
             }

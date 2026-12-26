@@ -1162,5 +1162,11 @@
     "repository": "https://github.com/jesseduffield/lazygit",
     "commit": "2edbc5edcdf0fe93cdb046454191a621ed71dcbb",
     "path": "pkg/gui/controllers/diff_paths.go"
+  },
+  {
+    "file": "gonum-io.go",
+    "repository": "https://github.com/gonum/gonum",
+    "commit": "59d9820db4e7844945d9717b57982ba7248bffbe",
+    "path": "mat/io.go"
   }
 ]

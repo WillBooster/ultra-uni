@@ -14,21 +14,21 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.151"
 smtlite = "=0.2.0"
 tree-sitter = { package = "willbooster-tree-sitter", version = "=58.0.4" }
-tree-sitter-c = { package = "willbooster-tree-sitter-c", version = "=94.0.0" }
+tree-sitter-c = { package = "willbooster-tree-sitter-c", version = "=95.0.0" }
 tree-sitter-c-sharp = { package = "willbooster-tree-sitter-c-sharp", version = "=57.0.0" }
 tree-sitter-cpp = { package = "willbooster-tree-sitter-cpp", version = "=76.0.2" }
 tree-sitter-dart = { package = "willbooster-tree-sitter-dart", version = "=35.0.0" }
 tree-sitter-embedded-template = { package = "willbooster-tree-sitter-embedded-template", version = "=19.0.0" }
 tree-sitter-go = { package = "willbooster-tree-sitter-go", version = "=26.0.0" }
-tree-sitter-haskell = { package = "willbooster-tree-sitter-haskell", version = "=38.0.3" }
-tree-sitter-html = { package = "willbooster-tree-sitter-html", version = "=27.0.2" }
+tree-sitter-haskell = { package = "willbooster-tree-sitter-haskell", version = "=39.0.0" }
+tree-sitter-html = { package = "willbooster-tree-sitter-html", version = "=28.0.0" }
 tree-sitter-java = { package = "willbooster-tree-sitter-java", version = "=54.0.0" }
 tree-sitter-javascript = { package = "willbooster-tree-sitter-javascript", version = "=43.0.0" }
 tree-sitter-kotlin = { package = "willbooster-tree-sitter-kotlin", version = "=35.0.0" }
-tree-sitter-php = { package = "willbooster-tree-sitter-php", version = "=37.0.2" }
+tree-sitter-php = { package = "willbooster-tree-sitter-php", version = "=38.0.0" }
 tree-sitter-python = { package = "willbooster-tree-sitter-python", version = "=43.0.0" }
-tree-sitter-ruby = { package = "willbooster-tree-sitter-ruby", version = "=42.0.1" }
-tree-sitter-rust = { package = "willbooster-tree-sitter-rust", version = "=39.0.2" }
+tree-sitter-ruby = { package = "willbooster-tree-sitter-ruby", version = "=43.0.0" }
+tree-sitter-rust = { package = "willbooster-tree-sitter-rust", version = "=40.0.0" }
 tree-sitter-typescript = { package = "willbooster-tree-sitter-typescript", version = "=60.0.0" }
 tree-sitter-zig = { package = "willbooster-tree-sitter-zig", version = "=27.0.1" }
 unicode-width = "=0.2.2"

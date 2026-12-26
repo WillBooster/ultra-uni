@@ -1321,6 +1321,13 @@ mod tests {
     }
 
     #[test]
+    fn keeps_go_conditions_with_named_composite_literals_parenthesized() {
+        let source = include_str!("../../../../test/fixtures/oss/gonum-io.go");
+        let output = format("go", source, None).unwrap().unwrap();
+        assert!(output.contains("if (header != storage{"));
+    }
+
+    #[test]
     fn formats_calls_with_multiple_go_type_arguments() {
         let source = include_str!("../../../../test/fixtures/oss/lazygit-diff_paths.go");
         let output = format("go", source, None).unwrap().unwrap();
