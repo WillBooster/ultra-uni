@@ -9,7 +9,7 @@ use crate::{
     syntax::Node,
 };
 
-/// The parts of a string literal.
+/// The parts of a string literal, or of the backticks of Python 2, which hold an expression.
 struct Literal<'a> {
     node: Node<'a>,
     /// Lowercase and with the `r` first, except for `R`, which some highlighters read as "not a
@@ -22,7 +22,7 @@ struct Literal<'a> {
 impl<'a> Literal<'a> {
     fn new(node: Node<'a>) -> Self {
         let text = node.text();
-        let prefix_end = text.find(['"', '\'']).unwrap_or(0);
+        let prefix_end = text.find(['"', '\'', '`']).unwrap_or(0);
         let (prefix, quoted) = text.split_at(prefix_end);
         let width = if ["\"\"\"", "'''"]
             .iter()
@@ -58,6 +58,10 @@ impl<'a> Literal<'a> {
         self.has('r')
     }
 
+    fn is_expression(&self) -> bool {
+        self.quote == "`"
+    }
+
     fn is_triple(&self) -> bool {
         self.quote.len() == 3
     }
@@ -91,6 +95,9 @@ impl<'a> Literal<'a> {
     // code-gauge-allow functionNcss -- one rule per kind of string
     // code-gauge-allow functionCognitiveComplexity -- one rule per kind of string
     fn with_preferred_quotes(&self) -> (&'static str, Vec<String>) {
+        if self.is_expression() {
+            return ("`", vec![self.content.to_owned()]);
+        }
         let segments = self.segments();
         let written = match self.quote {
             "\"" => "\"",
@@ -251,7 +258,10 @@ fn layouts<'a>(f: &Formatter<'a>, node: Node<'a>) -> (Doc, Doc) {
 fn joined<'a>(f: &Formatter<'a>, strings: &[Node<'a>]) -> Option<Doc> {
     let literals: Vec<Literal> = strings.iter().map(|&string| Literal::new(string)).collect();
     let is_joinable = |literal: &Literal| {
-        !literal.is_triple() && !literal.has('u') && !literal.content.contains('\n')
+        !literal.is_triple()
+            && !literal.is_expression()
+            && !literal.has('u')
+            && !literal.content.contains('\n')
     };
     let agree = |letter| {
         let mut letters = literals.iter().map(|literal| literal.has(letter));
@@ -353,6 +363,12 @@ pub fn value(node: Node) -> String {
     for (index, literal) in strings.iter().enumerate() {
         if index > 0 && must_stay_apart(&strings[index - 1], literal) {
             value.push('\0');
+        }
+        if literal.is_expression() {
+            value.push_str("\0`");
+            value.push_str(literal.content);
+            value.push_str("\0`");
+            continue;
         }
         if literal.is_raw() != is_raw {
             is_raw = !is_raw;

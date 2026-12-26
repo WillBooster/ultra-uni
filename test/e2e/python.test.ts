@@ -171,3 +171,8 @@ def g():
       As written."""
 `);
 });
+
+test('keeps the expressions that Python 2 has in backticks', async () => {
+  const source = 'x = `"""é` + `1L`\n';
+  expect(await format(source)).toBe(source);
+});
