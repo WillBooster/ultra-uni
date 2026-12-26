@@ -204,7 +204,7 @@ function add(a, b) {
 
 #### JavaScript, JSX, TypeScript, and TSX
 
-The layout aims for lines of at most 100 columns with two-space indentation. The result does not depend on the layout of the input, except for blank lines, of which one stays between statements and class members, and usually between the entries of a list on several lines, the lines that comments are on, and code after `@ts-ignore` or `@ts-expect-error`. The output is parsed again. If it is not the same program with the same comments, the layout is not used: the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
+The layout aims for lines of at most 100 columns with two-space indentation. The result does not depend on the layout of the input, except for blank lines, of which one stays between statements and class members, and usually between the entries of a list on several lines, the lines that comments are on, and code after comments about the next line. The output is parsed again. If it is not the same program with the same comments, the layout is not used: the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
 
 These are the main choices and their reasons, not every rule. Code can get a different layout where the usual one would change the program or be hard to read.
 
@@ -219,7 +219,7 @@ These are the main choices and their reasons, not every rule. Code can get a dif
 - A template keeps its text. An expression in it stays on one line unless it is longer than a line or has statements or comments that need lines of their own. Code of other languages in templates stays as written.
 - JSX text fills the lines and breaks only between words, because `{" "}` is a child of its own and is neither added nor removed. No line break is added or removed beside a full-width or no-break space at the edge of a word, because some compilers drop such a space there. In an element on several lines, `{" "}` ends a line unless a space or another `{" "}` follows it.
 - Imports, members, and class names keep their order, and bodies without braces stay without them, because these are not matters of layout.
-- A one-line statement, child of a JSX element, or opening tag after `@ts-ignore` or `@ts-expect-error`, which cover one line, stays on one line.
+- Code on the line that `@ts-ignore`, `@ts-expect-error`, `eslint-disable-next-line`, or `oxlint-disable-next-line` covers stays on that line, even if it is long. Only an expression that goes on below that line can still break in it. `eslint-disable-line` and `oxlint-disable-line` stay at the end of the line that opens a block or an object.
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the code after it as written.
 
 #### JSON, JSON with comments, and JSON5

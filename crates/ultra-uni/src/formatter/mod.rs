@@ -594,10 +594,13 @@ impl<'a> Formatter<'a> {
         self.rules.is_ignore_comment(comment.text())
     }
 
-    pub fn leading_comment_texts(&self, node: Node<'a>) -> impl Iterator<Item = &'a str> {
-        self.attached(node, |attached| &attached.leading)
-            .iter()
-            .map(|&index| self.comments.nodes[index].text())
+    /// Whether a comment before or after `node` is attached to a node in it, so that
+    /// [`Formatter::verbatim`] would lose it.
+    pub fn has_outer_comments(&self, node: Node<'a>) -> bool {
+        (node.index() + 1..node.subtree_end())
+            .filter_map(|index| self.comments.attached.get(&index))
+            .flat_map(|attached| attached.leading.iter().chain(&attached.trailing))
+            .any(|&index| !node.range().contains(&self.comments.nodes[index].start()))
     }
 
     pub fn has_leading_comments(&self, node: Node<'a>) -> bool {
@@ -646,6 +649,15 @@ impl<'a> Formatter<'a> {
             }
         }
         self.concat(parts)
+    }
+
+    /// The dangling comments of `node` for the end of the line that it starts on.
+    pub fn comments_at_line_end(&self, node: Node<'a>) -> Doc {
+        let comments = self
+            .attached(node, |attached| &attached.dangling)
+            .iter()
+            .map(|&index| self.concat([self.space(), self.comment(index)]));
+        self.line_suffix(self.concat(comments.collect::<Vec<_>>()))
     }
 
     /// `nodes` on lines of their own, keeping at most one blank line between them.

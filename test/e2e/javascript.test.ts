@@ -173,12 +173,20 @@ test.each([
     kept: /from "[^]+\{\/\* @ts-ignore \*\/\}\n +<form className=".+" onSubmit=\{handleSubmit\}>\n/,
   },
   {
+    file: 'chartjs-helpers.segment.ts',
+    kept: /from "[^]+\/\/ eslint-disable-next-line .+\nexport type Segment = \{ start: number; .+ \};\n/,
+  },
+  {
+    file: 'chartjs-scale.time.js',
+    kept: /from "[^]+\n {2}parse\(raw, index\) \{ \/\/ eslint-disable-line no-unused-vars\n/,
+  },
+  {
     file: 'gogs-Landing.tsx',
     kept: /from "react-i18next";\n[^]+align-baseline"> <\/span>\n/,
   },
 ])('keeps the program and the comments of $file', async ({ file, kept }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
-  expect(await format(file.endsWith('x') ? 'tsx' : 'typescript', source)).toMatch(kept);
+  expect(await format(file.endsWith('.ts') ? 'typescript' : 'tsx', source)).toMatch(kept);
 });
 
 test('gives each parameter of a long generic function argument its own line', async () => {

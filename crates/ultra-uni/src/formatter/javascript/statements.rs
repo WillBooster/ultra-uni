@@ -90,7 +90,7 @@ fn condition<'a>(f: &Formatter<'a>, node: Option<Node<'a>>) -> Doc {
     let Some(content) = node
         .code_children()
         .next()
-        .filter(|_| !has_comments(f, node))
+        .filter(|_| !has_comments(f, node) && !super::is_covered_by_comment(f, node))
     else {
         return f.node(node);
     };

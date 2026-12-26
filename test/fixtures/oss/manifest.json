@@ -652,5 +652,17 @@
     "repository": "https://github.com/prisma/orm",
     "commit": "2708915d16ce977bc629ab6d2f923948c70c20dc",
     "path": "packages/2-sql-family/2-authoring/contract-ts/test/enum-type.member-defaults.test.ts"
+  },
+  {
+    "file": "chartjs-helpers.segment.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "75ccd56ecb4f19b4ae28acec85cab66aa189c4d5",
+    "path": "src/helpers/helpers.segment.ts"
+  },
+  {
+    "file": "chartjs-scale.time.js",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "75ccd56ecb4f19b4ae28acec85cab66aa189c4d5",
+    "path": "src/scales/scale.time.js"
   }
 ]

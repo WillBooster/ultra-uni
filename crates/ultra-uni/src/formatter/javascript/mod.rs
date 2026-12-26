@@ -24,7 +24,7 @@ use self::{
 use super::{
     CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, requote,
 };
-use crate::{layout::ts_directive, syntax::Node};
+use crate::{layout::is_about_next_line, syntax::Node};
 
 pub struct JavaScript {
     /// Whether `<T>` before a parameter list would start an element.
@@ -63,14 +63,19 @@ impl LanguageFormatter for JavaScript {
         if f.has_dangling_comments(node) && !prints_dangling_comments(node) {
             doc = f.concat([doc, f.space(), f.dangling_comments(node)]);
         }
+        if comments::can_have_opening_comment(node) && f.has_dangling_comments(node) {
+            doc = f.concat([f.comments_at_line_end(node), doc]);
+        }
         if parentheses::adds(node) {
             doc = parentheses::wrap(f, node, doc);
         }
-        if is_suppressed_line(f, node) {
-            return if f.forces_break(doc) {
-                f.verbatim(node.range())
-            } else {
+        if is_covered_by_comment(f, node) {
+            return if !f.forces_break(doc) {
                 f.flat(doc)
+            } else if f.has_outer_comments(node) {
+                doc
+            } else {
+                f.verbatim(node.range())
             };
         }
         doc
@@ -192,15 +197,28 @@ impl LanguageFormatter for JavaScript {
     }
 }
 
-/// Whether `node` is one line after `@ts-expect-error`, which covers only the next line.
-fn is_suppressed_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    // The first line of an element with children is often its opening tag.
-    let target = match node.kind() {
-        "jsx_opening_element" => node.parent().unwrap_or(node),
-        _ => node,
-    };
-    (f.leading_comment_texts(target).any(ts_directive) || jsx::follows_directive(target))
-        && !node.text().contains('\n')
+/// Whether `node` is on the line that a comment such as `@ts-expect-error` or
+/// `eslint-disable-next-line` covers, from which nothing may move.
+fn is_covered_by_comment<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    let has_break = |start: usize, end: usize| f.source()[start..end].contains('\n');
+    // Nodes come one after the other in the text, so this reads each part of it once.
+    let starts_line =
+        |node: Node| has_break(node.previous().map_or(0, |it| it.start()), node.start());
+    let is_on_line = node.first_answer("is_covered_by_comment", Node::previous, |node| {
+        if jsx::follows_directive(node) {
+            return Some(true);
+        }
+        match node.previous() {
+            Some(comment) if comment.is_extra() => {
+                if is_about_next_line(comment.text()) {
+                    return Some(true);
+                }
+                (has_break(comment.end(), node.start()) && !starts_line(comment)).then_some(false)
+            }
+            _ => starts_line(node).then_some(false),
+        }
+    });
+    is_on_line && !node.text().contains('\n')
 }
 
 fn skip_if(condition: bool) -> Normalized<'static> {

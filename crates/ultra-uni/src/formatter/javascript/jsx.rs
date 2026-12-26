@@ -8,7 +8,7 @@
 use super::{bare, child, has_comments, lists, optional, parentheses};
 use crate::{
     formatter::{Doc, Formatter},
-    layout::ts_directive,
+    layout::is_about_next_line,
     syntax::Node,
 };
 
@@ -164,7 +164,7 @@ pub fn follows_directive(node: Node) -> bool {
         };
         if comment
             .children()
-            .any(|child| child.is_extra() && ts_directive(child.text()))
+            .any(|child| child.is_extra() && is_about_next_line(child.text()))
         {
             return true;
         }

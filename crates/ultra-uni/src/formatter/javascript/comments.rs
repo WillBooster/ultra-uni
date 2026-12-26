@@ -3,6 +3,7 @@
 use super::{child, is_field, is_removable, parentheses, without_dropped};
 use crate::{
     formatter::{CommentContext, Placement, default_placement},
+    layout::is_about_same_line,
     syntax::Node,
 };
 
@@ -38,6 +39,13 @@ pub fn place<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
 // code-gauge-allow functionCognitiveComplexity -- one arm per kind of parent
 fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let kind = context.enclosing.kind();
+    if context.preceding.is_none()
+        && !context.starts_line
+        && can_have_opening_comment(context.enclosing)
+        && is_about_same_line(context.comment.text())
+    {
+        return Some(Placement::Dangling(context.enclosing));
+    }
     if let (Some(preceding), Some(following)) = (context.preceding, context.following) {
         if !context.starts_line
             && !is_line_comment(context.comment)
@@ -127,6 +135,15 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         "switch_body" | "switch_case" | "switch_default" => place_in_switch(context),
         _ => None,
     }
+}
+
+/// Whether `node` has brackets around some code, so that a comment can be after the first one:
+/// `{ // eslint-disable-line`.
+pub fn can_have_opening_comment(node: Node) -> bool {
+    matches!(
+        node.kind(),
+        "statement_block" | "class_body" | "object" | "object_type" | "array"
+    ) && node.code_children().next().is_some()
 }
 
 /// The outermost statement that ends with `comment`, apart from a semicolon below it. Such a

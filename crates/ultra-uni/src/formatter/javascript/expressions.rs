@@ -99,7 +99,7 @@ pub fn stays_on_one_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
         match node.kind() {
             "template_substitution" | "template_type" => Some(true),
             "statement_block" | "class_body" | "program" => Some(false),
-            _ => super::is_suppressed_line(f, node).then_some(true),
+            _ => super::is_covered_by_comment(f, node).then_some(true),
         }
     })
 }
