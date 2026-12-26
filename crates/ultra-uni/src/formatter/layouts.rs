@@ -438,7 +438,8 @@ pub fn block<'a>(
 /// Statements or members on lines of their own. A blank line stays between them, and there is one
 /// wherever `separates` tells so. Tokens, such as extra semicolons, stay on the line before them.
 ///
-/// The ones between `@formatter:off` and `@formatter:on`, which editors know, stay as written.
+/// The ones between `@formatter:off` and `@formatter:on`, which editors know, stay as written, and
+/// so does one with these markers in the middle.
 pub fn lines<'a>(
     f: &Formatter<'a>,
     nodes: &[Node<'a>],
@@ -474,6 +475,12 @@ pub fn lines<'a>(
                 f.leading_comments(node),
                 f.verbatim(node.start()..last.end()),
                 f.trailing_comments_of(last),
+            ]);
+        } else if f.has_comment_in_line(node, |text| text.contains("@formatter:off")) {
+            parts.extend([
+                f.leading_comments(node),
+                f.verbatim(node.range()),
+                f.trailing_comments_of(node),
             ]);
         } else {
             parts.push(f.node(node));

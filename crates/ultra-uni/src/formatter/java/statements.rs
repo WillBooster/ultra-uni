@@ -233,6 +233,9 @@ pub fn switch_rule<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return pieces(f, node);
     };
     let left = f.concat([f.node(label), f.text(" ->")]);
+    if f.has_comment_line_before(body) {
+        return f.concat([left, f.indent(f.concat([f.hard_line(), f.node(body)]))]);
+    }
     let value = body
         .code_children()
         .next()

@@ -174,7 +174,13 @@ else c(/* i */ 1, // j
 2); /* k */
 switch (a) { default:
 // m
-} }
+}
+switch (a) { default -> // n
+b(); }
+int[]  n = {
+      // @formatter:off
+      1,0
+}; }
 }
 // l`;
   const expected = `/* a */ class A { // b
@@ -200,6 +206,15 @@ switch (a) { default:
             default:
                 // m
         }
+        switch (a) {
+            default ->
+                // n
+                b();
+        }
+        int[]  n = {
+      // @formatter:off
+      1,0
+};
     }
 }
 // l
@@ -213,6 +228,6 @@ test('handles Java that is nested deeply or very long', async () => {
   const nested = wrap(`${'('.repeat(20_000)}1${')'.repeat(20_000)}`);
   expect(await format(nested)).toBe(nested);
   const lambdas = await format(wrap(`${'f(a, x -> '.repeat(60)}1${')'.repeat(60)}`));
-  expect(lambdas).toContain('x ->');
+  expect(lambdas).toContain('f(a, x ->\n        f(a, x ->\n');
   expect(await format(wrap(`a${' + b'.repeat(20_000)}`))).toContain('\n        + b\n');
 });

@@ -172,6 +172,11 @@ pub trait LanguageFormatter: Sync {
         false
     }
 
+    /// Whether [`layouts::lines`] prints the parts of `node`.
+    fn has_lines(&self, _node: Node) -> bool {
+        false
+    }
+
     /// Whether a comment before a node keeps the node as written.
     fn is_ignore_comment(&self, text: &str) -> bool {
         IGNORE_MARKERS.contains(&text.trim_matches(|c: char| "/*#<!->".contains(c) || c == ' '))
@@ -472,6 +477,24 @@ impl<'a> Formatter<'a> {
         self.attached(node, |attached| &attached.leading)
             .iter()
             .map(|&index| self.comments.nodes[index].text())
+    }
+
+    /// Whether one of the comments in `node` that `matches` accepts is outside its inner nodes with
+    /// lines of their own.
+    pub fn has_comment_in_line(&self, node: Node<'a>, matches: impl Fn(&str) -> bool) -> bool {
+        let first = self
+            .comments
+            .starts
+            .partition_point(|&at| at < node.start());
+        self.comments.nodes[first..]
+            .iter()
+            .take_while(|comment| comment.start() < node.end())
+            .filter(|comment| matches(comment.text()))
+            .any(|comment| {
+                std::iter::successors(comment.parent(), |outer| outer.parent())
+                    .take_while(|outer| outer.index() >= node.index())
+                    .all(|outer| !self.rules.has_lines(outer))
+            })
     }
 
     pub fn has_leading_comments(&self, node: Node<'a>) -> bool {

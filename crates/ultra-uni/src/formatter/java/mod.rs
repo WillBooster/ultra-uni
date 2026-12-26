@@ -33,6 +33,10 @@ impl LanguageFormatter for Java {
             && comments::has_lines(context.enclosing)
     }
 
+    fn has_lines(&self, node: Node) -> bool {
+        node.kind() != "enum_body" && comments::has_lines(node)
+    }
+
     fn normalize<'a>(&self, node: Node<'a>) -> Normalized<'a> {
         match node.kind() {
             "," | ";" if is_optional_separator(node) => Normalized::Skip,

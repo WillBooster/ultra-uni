@@ -104,6 +104,7 @@ fn place_in_kind<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         | "element_value_pair"
         | "resource"
         | "lambda_expression"
+        | "switch_rule"
         | "ternary_expression"
             if !context.precedes_token =>
         {

@@ -114,13 +114,20 @@ fn is_type_qualifier(annotation: Node) -> bool {
 
 /// The parts of `node` with a line break after annotations that are above the others.
 fn declaration_parts<'a>(f: &Formatter<'a>, parts: impl Iterator<Item = Node<'a>>) -> Doc {
+    let (modifiers, rest) = split_declaration(f, parts);
+    f.concat([modifiers, rest])
+}
+
+/// The modifiers with what separates them from the other parts, and those.
+fn split_declaration<'a>(f: &Formatter<'a>, parts: impl Iterator<Item = Node<'a>>) -> (Doc, Doc) {
     let mut parts = parts.peekable();
     let Some(modifiers) = parts.next_if(|part| part.kind() == "modifiers") else {
-        return join_pieces(f, parts);
+        return (f.empty(), join_pieces(f, parts));
     };
     let ends_line = is_above(modifiers) && modifiers.code_children().all(is_annotation);
     let separator = if ends_line { f.hard_line() } else { f.space() };
-    f.concat([f.node(modifiers), separator, join_pieces(f, parts)])
+    let modifiers = f.concat([f.node(modifiers), separator]);
+    (modifiers, join_pieces(f, parts))
 }
 
 /// A declaration with modifiers and no other layout.
@@ -164,10 +171,12 @@ pub fn type_declaration<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             "superclass" | "super_interfaces" | "extends_interfaces" | "permits"
         )
     };
-    let head = declaration_parts(
+    let (modifiers, head) = split_declaration(
         f,
         parts(node).filter(|part| !is_heritage(part) && !is_field(*part, "body")),
     );
+    let head_id = f.group_id();
+    let head = f.group_with_id(head_id, head);
     let heritage: Vec<Doc> = node
         .code_children()
         .filter(is_heritage)
@@ -187,8 +196,9 @@ pub fn type_declaration<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     // A blank line separates a header on several lines from the members, which have the same
     // indentation.
     let gap = f.if_group_breaks(id, f.soft_line(), f.empty());
+    let gap = f.if_group_breaks(head_id, f.soft_line(), gap);
     let body = f.concat([f.leading_comments(body), body_after(f, body, gap)]);
-    f.concat([head, header, f.space(), body])
+    f.concat([modifiers, head, header, f.space(), body])
 }
 
 pub fn heritage<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
