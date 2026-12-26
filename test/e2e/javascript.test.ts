@@ -349,10 +349,13 @@ test.each([
   expect(kept.test(source)).toBe(isInSource);
 });
 
-test('keeps the same layout for documented alternatives in Webpack options', async () => {
-  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/webpack-WebpackOptions.ts'), 'utf8');
+test.each([
+  ['webpack-WebpackOptions.ts', '| /** Enable/disable the built-in async WebAssembly support. */ boolean;'],
+  ['vscode-textModelResolverService.ts', '/* TS Fail */'],
+])('keeps the same layout for the commented union in %s', async (file, comment) => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const output = String(await format('typescript', source));
-  expect(output).toContain('| /** Enable/disable the built-in async WebAssembly support. */ boolean;');
+  expect(output).toContain(comment);
   expect(await format('typescript', output)).toBe(output);
 });
 

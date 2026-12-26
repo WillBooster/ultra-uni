@@ -73,7 +73,12 @@ pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let doc = f.node_without_leading_comments(operand);
         // As in `(a && b) || c`.
         let doc = if operand.kind() == "intersection_type" {
-            f.concat([f.text("("), doc, f.text(")")])
+            // A line suffix will follow the closing parenthesis.
+            let inside = f
+                .trailing(operand)
+                .first()
+                .is_some_and(|first| !f.forces_break(f.comments_after(&[*first])));
+            wrap(f, doc, inside)
         } else {
             doc
         };
@@ -246,10 +251,15 @@ pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return doc;
     }
     let core = super::without_dropped(inner);
-    if core.kind() == "union_type" || has_comments(f, core) {
-        return lists::parenthesized(f, doc);
+    wrap(f, doc, core.kind() == "union_type" || has_comments(f, core))
+}
+
+fn wrap(f: &Formatter, doc: Doc, break_around: bool) -> Doc {
+    if break_around {
+        lists::parenthesized(f, doc)
+    } else {
+        f.concat([f.text("("), doc, f.text(")")])
     }
-    f.concat([f.text("("), doc, f.text(")")])
 }
 
 /// TypeScript rejects a comma after the last argument.
