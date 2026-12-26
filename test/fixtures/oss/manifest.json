@@ -448,5 +448,41 @@
     "repository": "https://github.com/sindresorhus/type-fest",
     "commit": "3e079170b4a928a045d02d10af7a1c5c8c044f2c",
     "path": "source/tsconfig-json.d.ts"
+  },
+  {
+    "file": "core-js-to-fixed.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "9386a13bdef89f33edc51c973e2c4ee75f843944",
+    "path": "tests/unit-global/es.number.to-fixed.js"
+  },
+  {
+    "file": "fastify-reply.ts",
+    "repository": "https://github.com/fastify/fastify",
+    "commit": "683453c4734ec0e15e11de66d1ce659a232a9776",
+    "path": "test/types/reply.tst.ts"
+  },
+  {
+    "file": "react-checkPassiveEvents.js",
+    "repository": "https://github.com/facebook/react",
+    "commit": "599f5cd016e136d27f191af4312be13d20284397",
+    "path": "packages/react-dom-bindings/src/events/checkPassiveEvents.js"
+  },
+  {
+    "file": "redux-toolkit-retry.ts",
+    "repository": "https://github.com/reduxjs/redux-toolkit",
+    "commit": "69820b1eeba213891b8b32c113358c8b748801c6",
+    "path": "packages/toolkit/src/query/tests/retry.test-d.ts"
+  },
+  {
+    "file": "sveltekit-types.d.ts",
+    "repository": "https://github.com/sveltejs/kit",
+    "commit": "6e0ebfaf9af1d66c4cab07596514b0175162a75c",
+    "path": "packages/kit/src/core/sync/create_manifest_data/types.d.ts"
+  },
+  {
+    "file": "vue-watch.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "2f58b13776679d67f1de87f45e148d72ea73ef9e",
+    "path": "packages/reactivity/__tests__/watch.spec.ts"
   }
 ]

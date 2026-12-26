@@ -74,6 +74,10 @@ fn equality(operator: &str) -> bool {
 fn sequence(ctx: &mut Ctx, id: Id, left: Id, right: Id) {
     let ast = ctx.ast;
     let equal = equality(ast.operator(id));
+    // The grammar reads `f<T>` before a line break as two comparisons.
+    if ctx.typescript && ast.operator(id) == ">" && ast.operator(left) == "<" {
+        return;
+    }
     let compares = ast.kind(left) == K::Binary && is_boolean(ast, left);
     if compares && equality(ast.operator(left)) == equal && !(equal && is_boolean(ast, right)) {
         ctx.report(

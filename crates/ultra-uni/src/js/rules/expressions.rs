@@ -280,7 +280,10 @@ pub fn assignment(ctx: &mut Ctx, id: Id) {
                 }
             }
             (K::Ident, K::Ident) | (K::Member | K::Subscript, K::Member | K::Subscript)
-                if ast.same(left, right) && !ast.has_effects(left) && !has_setter(ast, left) =>
+                if ast.same(left, right)
+                    && !ast.has_effects(left)
+                    && !has_setter(ast, left)
+                    && !is_element(ast, left) =>
             {
                 let text = ast.text(left);
                 ctx.report(
@@ -292,6 +295,12 @@ pub fn assignment(ctx: &mut Ctx, id: Id) {
             _ => {}
         }
     }
+}
+
+/// Whether the target is `a[0]`; code writes such an element back to notify a reactive array.
+fn is_element(ast: &Ast, target: Id) -> bool {
+    ast.field(target, F::Index)
+        .is_some_and(|index| ast.kind(index) == K::Number)
 }
 
 /// Whether assigning the same value to the property is known to act, such as reloading the page.

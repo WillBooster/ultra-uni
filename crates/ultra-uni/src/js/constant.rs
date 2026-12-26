@@ -67,6 +67,9 @@ impl Ctx<'_, '_> {
     fn truth(&self, id: Id, depth: u32) -> Option<bool> {
         let ast = self.ast;
         let depth = depth.checked_sub(1)?;
+        if self.is_widened(id) {
+            return None;
+        }
         let id = ast.peel_types(id);
         let side = |field| {
             ast.field(id, field)
@@ -192,11 +195,29 @@ impl Ctx<'_, '_> {
         }
     }
 
+    /// Whether an assertion such as `false as boolean` states that the value may be another one.
+    fn is_widened(&self, id: Id) -> bool {
+        let ast = self.ast;
+        let id = ast.peel(id);
+        let kept = match ast.kind(id) {
+            K::AsExpr => ast.children(id).last(),
+            K::TypeAssertion => ast.first(id),
+            _ => None,
+        };
+        kept.is_some_and(|kept| {
+            let text = ast.text(kept).trim_matches(['<', '>']);
+            matches!(text, "boolean" | "number" | "string" | "any" | "unknown")
+        })
+    }
+
     fn constant(&self, id: Id, depth: u32) -> bool {
         let ast = self.ast;
         let Some(depth) = depth.checked_sub(1) else {
             return false;
         };
+        if self.is_widened(id) {
+            return false;
+        }
         let id = ast.peel_types(id);
         let side = |field| {
             ast.field(id, field)

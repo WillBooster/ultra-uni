@@ -630,6 +630,16 @@ impl<'a> Ast<'a> {
         )
     }
 
+    /// Whether the parameter also declares a member, as in `constructor(private name: string)`.
+    pub fn is_parameter_property(&self, parameter: Id) -> bool {
+        // Only these kinds have modifiers, and a pattern can have thousands of children.
+        self.is(parameter, &[K::RequiredParam, K::OptionalParam])
+            && (self
+                .children(parameter)
+                .any(|part| self.is(part, &[K::AccessModifier, K::OverrideModifier]))
+                || self.token(parameter, "readonly").is_some())
+    }
+
     pub fn is_loop(&self, id: Id) -> bool {
         matches!(self.kind(id), K::For | K::ForIn | K::While | K::Do)
     }

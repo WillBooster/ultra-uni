@@ -372,8 +372,9 @@ pub fn function(ctx: &mut Ctx, id: Id) {
     }
 }
 
-/// Whether a path certainly reaches the end of a function body. A call at the end may always throw, and
-/// a TypeScript `switch` without a default may cover every case.
+/// Whether a path certainly reaches the end of a function body with nothing to show for it. A call at
+/// the end may always throw, an assignment to a variable records the read, and a TypeScript
+/// `switch` without a default may cover every case.
 // code-gauge-allow functionCognitiveComplexity -- one flat match states how each kind of last statement can end
 // code-gauge-allow functionNcss -- one flat match states how each kind of last statement can end
 fn falls_through(ctx: &Ctx, body: Id) -> bool {
@@ -391,7 +392,15 @@ fn falls_through(ctx: &Ctx, body: Id) -> bool {
             },
             K::ExpressionStatement => {
                 let value = ast.first(id).map(|value| ast.peel_types(value));
-                if !value.is_some_and(|value| ast.is(value, &[K::Call, K::Await])) {
+                let is_accepted = value.is_some_and(|value| match ast.kind(value) {
+                    K::Call | K::Await => true,
+                    K::Assign | K::AugAssign | K::Update => ast
+                        .field(value, F::Left)
+                        .or_else(|| ast.field(value, F::Argument))
+                        .is_some_and(|target| ast.kind(target) == K::Ident),
+                    _ => false,
+                });
+                if !is_accepted {
                     return true;
                 }
             }

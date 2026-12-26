@@ -201,12 +201,7 @@ pub fn parameter_property(ctx: &mut Ctx, id: Id) {
     // Code in a nested block or function may run after the member changed.
     let function = ast.ancestors(id).nth(2);
     let declares_property = symbol.decls.iter().take(MAX_DECLARATIONS).any(|decl| {
-        ast.is(decl.node, &[K::RequiredParam, K::OptionalParam])
-            && ast.ancestors(decl.node).nth(1) == function
-            && (ast
-                .children(decl.node)
-                .any(|part| ast.kind(part) == K::AccessModifier)
-                || ast.token(decl.node, "readonly").is_some())
+        ast.ancestors(decl.node).nth(1) == function && ast.is_parameter_property(decl.node)
     });
     if !declares_property {
         return;

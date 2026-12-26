@@ -35,7 +35,7 @@ pub fn check(ctx: &mut Ctx) {
         for decl in &symbol.decls {
             if let Some(list) = ast
                 .parent(decl.node)
-                .filter(|_| *used || is_parameter_property(ast, decl.node))
+                .filter(|_| *used || ast.is_parameter_property(decl.node))
             {
                 let last = last_used.entry(list).or_default();
                 *last = decl.node.max(*last);
@@ -44,6 +44,7 @@ pub fn check(ctx: &mut Ctx) {
     }
     let mut effects: HashMap<Id, bool> = HashMap::new();
     let export_lists = export_lists(ast);
+    let only_declares = ctx.typescript && only_declares(ast);
     for (symbol, used) in scopes.symbols.iter().zip(&used) {
         let Some(decl) = symbol.decls.first() else {
             continue;
@@ -58,7 +59,7 @@ pub fn check(ctx: &mut Ctx) {
             || symbol
                 .decls
                 .iter()
-                .all(|decl| is_implicit_export(ast, decl.node, &export_lists))
+                .all(|decl| is_implicit_export(ast, decl.node, only_declares, &export_lists))
         {
             continue;
         }
@@ -95,18 +96,44 @@ pub fn check(ctx: &mut Ctx) {
     }
 }
 
-/// The blocks that contain `export { a }`.
+/// The blocks that contain `export { a }`, `export default a`, or `export = a`.
 fn export_lists(ast: &Ast) -> HashSet<Id> {
-    (0..ast.nodes.len())
-        .filter(|&id| ast.kind(id) == K::ExportClause)
-        .filter_map(|clause| ast.parent(ast.parent(clause)?))
+    ast.children(0)
+        .chain((0..ast.nodes.len()).filter(|&id| ast.kind(id) == K::ExportClause))
+        .filter_map(|id| match ast.kind(id) {
+            K::ExportClause => ast.parent(ast.parent(id)?),
+            K::ExportStatement
+                if ast.field(id, F::Value).is_some() || ast.token(id, "=").is_some() =>
+            {
+                ast.parent(id)
+            }
+            _ => None,
+        })
         .collect()
 }
 
-/// Whether a namespace of a declaration file exports the declaration although it has no `export`.
+/// Whether the file has only types and declarations, so that it may be a declaration file.
+fn only_declares(ast: &Ast) -> bool {
+    (0..ast.nodes.len()).all(|id| match ast.kind(id) {
+        K::ExpressionStatement => ast
+            .first(id)
+            .is_some_and(|value| ast.kind(value) == K::Namespace),
+        K::Declarator => ast.nodes[id].ambient || ast.field(id, F::Value).is_none(),
+        K::ClassDecl => !super::classes::has_code(ast, id),
+        K::FunctionDecl | K::GeneratorDecl => false,
+        _ => true,
+    })
+}
+
+/// Whether a declaration file exports the declaration although it has no `export`.
 /// Such a file looks like any other, so this accepts every declaration without code, and nested
 /// namespaces whatever they contain.
-fn is_implicit_export(ast: &Ast, node: Id, export_lists: &HashSet<Id>) -> bool {
+fn is_implicit_export(
+    ast: &Ast,
+    node: Id,
+    only_declares: bool,
+    export_lists: &HashSet<Id>,
+) -> bool {
     let (statement, has_code) = match ast.kind(node) {
         K::Interface | K::TypeAlias | K::FunctionSig | K::Enum | K::Module => (node, false),
         // The grammar reads some of these as an expression.
@@ -124,10 +151,11 @@ fn is_implicit_export(ast: &Ast, node: Id, export_lists: &HashSet<Id>) -> bool {
     };
     !has_code
         && ast.parent(statement).is_some_and(|block| {
-            ast.is(
-                ast.parent(block).unwrap_or(block),
-                &[K::Namespace, K::Module],
-            ) && !export_lists.contains(&block)
+            let is_exporting = match ast.parent(block) {
+                Some(namespace) => ast.is(namespace, &[K::Namespace, K::Module]),
+                None => only_declares,
+            };
+            is_exporting && !export_lists.contains(&block)
         })
 }
 
@@ -338,21 +366,11 @@ fn is_exempt_parameter(ast: &Ast, parameter: Id, name: Id, last_used: &HashMap<I
             let names = ["err", "error", "_err", "_error", "e", "_"];
             names.contains(&ast.text(error))
         });
-    is_parameter_property(ast, parameter)
+    ast.is_parameter_property(parameter)
         || ast.token(function, "set").is_some()
         || error_handler
         || omits_property(ast, name)
         || last_used.get(&list).is_some_and(|&last| parameter < last)
-}
-
-/// Whether the parameter also declares a member, as in `constructor(private name: string)`.
-fn is_parameter_property(ast: &Ast, parameter: Id) -> bool {
-    // Only these kinds have modifiers, and a pattern can have thousands of children.
-    ast.is(parameter, &[K::RequiredParam, K::OptionalParam])
-        && (ast
-            .children(parameter)
-            .any(|part| ast.is(part, &[K::AccessModifier, K::OverrideModifier]))
-            || ast.token(parameter, "readonly").is_some())
 }
 
 fn may_implement_interface(ast: &Ast, function: Id) -> bool {

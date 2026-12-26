@@ -364,7 +364,7 @@ fn number_format(ctx: &mut Ctx, name: &str, args: &[Id]) {
         "toPrecision" => (1, 100),
         _ => (0, 100),
     };
-    if !(f64::from(low)..=f64::from(high)).contains(&value) {
+    if !(f64::from(low)..=f64::from(high)).contains(&value.trunc()) {
         ctx.report(
             "oxc/number-arg-out-of-range",
             argument,
