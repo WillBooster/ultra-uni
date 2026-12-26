@@ -1,0 +1,218 @@
+import { expect, test } from 'vitest';
+
+import { call } from '../helpers/worker';
+
+async function format(source: string): Promise<unknown> {
+  const { body } = await call('format', 'java', source);
+  return (body as { result?: string }).result ?? body;
+}
+
+function wrap(value: string): string {
+  return `class A {\n    int x = ${value};\n}\n`;
+}
+
+const formatted = `package shop.orders;
+
+import static java.util.stream.Collectors.toList;
+import java.util.List;
+
+/** Orders. */
+@Entity
+@Table(name = "orders", indexes = @Index(columnList = "customer"))
+public final class OrderService<K extends Comparable<K> & Cloneable, V>
+    extends AbstractService<OrderRepository, Customer>
+    implements Service<Order>, AutoCloseable {
+
+    static final int[] DAYS = {31, 28, 31, 30};
+    static final int[][] MOVES = {
+        {0, 1},
+        {1, 0},
+    };
+    @Inject
+    private Clock clock;
+    private @Nullable String name;
+
+    enum Size {
+        SMALL(1),
+        LARGE(2) {
+            @Override
+            int weight() {
+                return 3;
+            }
+        };
+
+        private final int factor;
+
+        Size(int factor) {
+            this.factor = factor;
+        }
+    }
+
+    sealed interface Shape permits Circle, Square {}
+
+    record Circle(double radius) implements Shape {
+        Circle {
+            if (radius < 0)
+                throw new IllegalArgumentException("The radius must not be negative: " + radius);
+        }
+    }
+
+    public OrderService(Clock clock) {}
+
+    @Override
+    public <T extends Order> List<T> find(
+        @PathVariable("customer") long customer,
+        @RequestParam(defaultValue = "20") int size
+    ) throws NotFoundException {
+        List<T> found = repository.stream()
+            .filter(order -> order.getCustomer() == customer && !order.isCancelled())
+            .map(order -> {
+                order.touch(clock);
+                return (T) order;
+            })
+            .collect(toList());
+        executor.submit(() -> {
+            log(found);
+        });
+        if (
+            found.isEmpty()
+            && customer != Customers.ANONYMOUS
+            && (size > 0 || configuration.allowsEmptyPages(customer))
+        ) {
+            throw new NotFoundException(
+                "No orders of " + customer + " were found, although the size is " + size + ".\\n"
+                + "Try another customer."
+            );
+        } else if (size == 1) {
+            return found;
+        } else {
+            size++;
+        }
+        String label = found.isEmpty() ? "none" : "some";
+        String amount =
+            size < 10 ? "few"
+            : size < 1000 ? "many orders of one customer"
+            : "a number of orders that no customer has";
+        for (int i = 0, j = size; i < j; i++, j--) {}
+        outer:
+        for (Order order : found)
+            process(order);
+        try (Reader in = open(name); Writer out = create(name)) {
+            in.transferTo(out);
+        } catch (IOException | IllegalStateException e) {
+            throw e;
+        } finally {
+            close();
+        }
+        switch (size) {
+            case 1, 2:
+                break;
+            default:
+                return null;
+        }
+        return switch (shape) {
+            case Circle(var radius) when radius > 1 -> List.of();
+            case Square square -> {
+                yield found;
+            }
+            default -> found;
+        };
+    }
+}
+`;
+
+test('formats Java the same however it was laid out', async () => {
+  expect(await format(formatted)).toBe(formatted);
+  const withoutBlankLines = formatted.replaceAll(/\n+/g, '\n');
+  for (const source of [
+    formatted.replaceAll(/\s*\n\s*/g, ' '),
+    formatted.replaceAll(/(?<=[;{}]) *(?=\n)/g, '\r\n').replaceAll(/^ +/gm, '\t\t\t'),
+  ]) {
+    expect(((await format(source)) as string).replaceAll(/\n+/g, '\n')).toBe(withoutBlankLines);
+  }
+});
+
+test('indents a text block only as far as its value allows', async () => {
+  const quotes = '"""';
+  const source = `class A {
+  String a = ${quotes}
+      <p>
+        \\${quotes}
+      </p>  
+      ${quotes};
+  String b = f(${quotes}
+\ta
+    \tb${quotes}, 1);
+}
+`;
+  expect(await format(source)).toBe(`class A {
+    String a = ${quotes}
+        <p>
+          \\${quotes}
+        </p>
+        ${quotes};
+    String b = f(${quotes}
+        a
+           \tb${quotes}, 1);
+}
+`);
+});
+
+test('keeps every comment and the code that a comment excludes', async () => {
+  const source = `/* a */ class A // b
+{ // c
+int x = 1, /* d */ y; // e
+// @formatter:off
+int[]  m = { 1,0,
+             0,1 };
+// @formatter:on
+// ultra-uni-ignore
+int  z  = 1;
+void f(/* f */) { if (a) b(); // g
+// h
+else c(/* i */ 1, // j
+2); /* k */
+switch (a) { default:
+// m
+} }
+}
+// l`;
+  const expected = `/* a */ class A { // b
+    // c
+    int x = 1, /* d */ y; // e
+    // @formatter:off
+    int[]  m = { 1,0,
+             0,1 };
+    // @formatter:on
+    // ultra-uni-ignore
+    int  z  = 1;
+
+    void f(/* f */) {
+        if (a)
+            b(); // g
+        // h
+        else
+            c(
+                /* i */ 1, // j
+                2
+            ); /* k */
+        switch (a) {
+            default:
+                // m
+        }
+    }
+}
+// l
+`;
+  expect(await format(source)).toBe(expected);
+  expect(await format(expected)).toBe(expected);
+});
+
+test('handles Java that is nested deeply or very long', async () => {
+  // Beyond the depth that recursion can print, the layout stays.
+  const nested = wrap(`${'('.repeat(20_000)}1${')'.repeat(20_000)}`);
+  expect(await format(nested)).toBe(nested);
+  const lambdas = await format(wrap(`${'f(a, x -> '.repeat(60)}1${')'.repeat(60)}`));
+  expect(lambdas).toContain('x ->');
+  expect(await format(wrap(`a${' + b'.repeat(20_000)}`))).toContain('\n        + b\n');
+});

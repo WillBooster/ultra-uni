@@ -116,7 +116,7 @@ For JavaScript object properties and methods, `duplicate-key` compares unescaped
 | Language                          | Additional formatting                                                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| C#, Java, PHP, Rust, Zig          | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| C#, PHP, Rust, Zig                | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
 | Kotlin, Python                    | Inline spacing for operators, parameters, and argument lists                                                        |
 
 JavaScript, TypeScript, and TSX also format named imports and exports, object destructuring, and ternary expressions.
@@ -164,6 +164,26 @@ The layout aims for lines of at most 100 columns and does not depend on the layo
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the statement after it as written.
 
 `lint` also reports code that parses but that browsers do not read as it looks: `//` comments in CSS, a semicolon that makes browsers ignore the next rule, a declaration outside a rule, a missing value, a selector list that ends with a comma, punctuation that has no meaning in its place, and a no-break or ideographic space (U+00A0 or U+3000) where it looks like an ordinary one, for example in a class name or in an unquoted value. `format` accepts and keeps all of it.
+
+#### Java
+
+The layout aims for lines of at most 100 columns with an indentation of four spaces, which most Java code uses. It never adds or removes braces or parentheses, reorders imports or modifiers, or wraps comments. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
+
+- What does not fit is indented by one level on lines of its own, and the closing parenthesis goes back to the level of the line that opened it. Aligning code with a parenthesis would move it all when a name changes.
+- Arguments and parameters that do not fit get a line each. A block lambda, an anonymous class, or an array in the last position stays beside the parenthesis, and so does a text block with at most two short arguments around it.
+- An operator starts its line, as the style guides of Google and Oracle ask for, so that the first characters of a line tell how it continues the one before.
+- A concatenation of strings fills its lines and starts a new one after a literal that ends with a newline and between two literals, so that it looks like its text.
+- Conditional operators in the `else` part of each other have one line per case, like a table.
+- Calls on the result of each other that do not fit get a line each. So do more than two of them with arguments if one takes a function, because they are a pipeline even when they are short. The first call stays with a short name or a type, as in `Stream.of(a)`, and so does one without arguments, as in `list.stream()`.
+- A body has lines of its own, even without braces, because a debugger and a diff show lines. Empty bodies are `{}`.
+- Annotations of types, methods, and fields have a line each, so that the declarations below each other line up. Annotations of parameters, and of fields if they only tell whether the value can be null, stay beside them, because they read as a part of the type.
+- A blank line surrounds each member with a body, but not the first and the last one. After a type header of several lines, one follows, because the members have the same indentation as the header.
+- Each enum constant has its own line and a comma after it. The rows of a two-dimensional array have a line each. Other short values fill the lines, and keep their rows if all rows have the same length and fit.
+- Array initializers have no spaces inside their braces, as in `{1, 2}`, because most Java projects write them so.
+- The lines of a text block are indented one level deeper than the line it starts on, but only by the whitespace that the compiler removes, so the value stays the same. A text block whose value could change stays as written.
+- A comment in the middle of code that has to stay on one line moves before that code.
+
+These stay as written: a statement or member after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, and those between `// @formatter:off` and `// @formatter:on`, which other formatters know too. Code nested deeper than 500 levels gets only the indentation and spacing of the table above for C#.
 
 Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
 

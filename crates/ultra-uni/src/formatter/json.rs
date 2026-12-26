@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use super::{
-    CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement,
+    CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, layouts,
     normalize_quotes,
 };
 use crate::syntax::Node;
@@ -88,22 +88,7 @@ impl Json {
             let comments = f.indent(f.concat([f.hard_line(), f.dangling_comments(node)]));
             return f.concat([f.text(open), comments, f.hard_line(), f.text(close)]);
         }
-        let comma = if self.json5 {
-            f.if_break(f.text(","), f.empty())
-        } else {
-            f.empty()
-        };
-        let content = f.concat([
-            f.text(open),
-            f.indent(f.concat([edge, body, comma])),
-            edge,
-            f.text(close),
-        ]);
-        if broken {
-            f.broken_group(content)
-        } else {
-            f.group(content)
-        }
+        layouts::enclosed(f, [open, close], edge, body, self.json5, broken)
     }
 
     /// One node per line, or all of them on one line, keeping blank lines only in the former.

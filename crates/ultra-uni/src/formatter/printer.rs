@@ -177,6 +177,10 @@ impl Printer<'_> {
                 inner.indentation.levels += 1;
                 content
             }
+            &Part::Flat(content) => {
+                inner.mode = Mode::Flat;
+                content
+            }
             &Part::IndentIfBreak(id, content) => {
                 let breaks = self.mode_of(Some(id), command.mode) == Mode::Break;
                 inner.indentation.levels += usize::from(breaks);
@@ -448,6 +452,7 @@ impl Printer<'_> {
                 Mode::Flat => self.lists[slice.start as usize],
                 Mode::Break => self.lists[slice.end as usize - 1],
             }),
+            &Part::Flat(content) => Measured::Contents(Mode::Flat, Item::Doc(content)),
             &Part::IfBreak {
                 group,
                 broken,
@@ -484,7 +489,7 @@ fn measure_literal(text: &str, must_be_flat: bool) -> Measured {
     }
 }
 
-fn text_width(text: &str) -> usize {
+pub(super) fn text_width(text: &str) -> usize {
     if text.is_ascii() {
         text.len()
     } else {

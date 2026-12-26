@@ -42,6 +42,8 @@
 //! - Text must not hold whitespace that is there for alignment. Use lines and indentation.
 //! - `Node::field` and `Node::children` visit the children one by one, so calling them once per
 //!   child or comment of a long list takes quadratic time.
+//! - `layouts.rs` has the shapes that languages share, such as argument lists, chains of calls, and
+//!   assignments. Use them, so that the same idea looks the same.
 //! - Join statements with [`Formatter::join_lines`], which keeps blank lines.
 //!
 //! ## Comments
@@ -84,7 +86,9 @@
 mod comments;
 mod css;
 mod doc;
+mod java;
 mod json;
+mod layouts;
 mod printer;
 mod quotes;
 mod verify;
@@ -98,7 +102,7 @@ use std::{
 use tree_sitter::Tree;
 
 use self::comments::{Attached, Comments};
-pub use self::comments::{CommentContext, Placement};
+pub use self::comments::{CommentContext, Placement, default_placement};
 pub use self::doc::{Doc, Docs, GroupId, Indent};
 use self::printer::Printed;
 pub use self::quotes::normalize_quotes;
@@ -116,6 +120,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         // accept only comments.
         "json" | "jsonc" => &json::Json { json5: false },
         "json5" => &json::Json { json5: true },
+        "java" => &java::Java,
         _ => return None,
     })
 }
@@ -463,8 +468,25 @@ impl<'a> Formatter<'a> {
             })
     }
 
+    pub fn leading_comment_texts(&self, node: Node<'a>) -> impl Iterator<Item = &'a str> {
+        self.attached(node, |attached| &attached.leading)
+            .iter()
+            .map(|&index| self.comments.nodes[index].text())
+    }
+
     pub fn has_leading_comments(&self, node: Node<'a>) -> bool {
         !self.attached(node, |attached| &attached.leading).is_empty()
+    }
+
+    pub fn has_trailing_comments(&self, node: Node<'a>) -> bool {
+        !self
+            .attached(node, |attached| &attached.trailing)
+            .is_empty()
+    }
+
+    /// The trailing comments of `node`, for callers that print the parts of `node` themselves.
+    pub fn trailing_comments_of(&self, node: Node<'a>) -> Doc {
+        self.trailing_comments(self.attached(node, |attached| &attached.trailing))
     }
 
     /// Whether the leading comments of `node` put it on a line of its own.
@@ -483,8 +505,47 @@ impl<'a> Formatter<'a> {
     /// The comments that `node` has to print itself, each on its own line, without a line break
     /// at either end.
     pub fn dangling_comments(&self, node: Node<'a>) -> Doc {
+        self.comment_lines(self.attached(node, |attached| &attached.dangling))
+    }
+
+    /// The dangling comments of `node` that are on the line of its opening bracket, each after a
+    /// space, and the others as [`Formatter::dangling_comments`] prints them, if there are any.
+    pub fn bracket_comments(&self, node: Node<'a>) -> (Doc, Option<Doc>) {
+        let comments = self.attached(node, |attached| &attached.dangling);
+        let mut line_ended = false;
+        let count = comments
+            .iter()
+            .take_while(|&&index| {
+                let is_beside =
+                    !line_ended && self.newlines_before(self.comments.starts[index]) == 0;
+                line_ended = !self
+                    .rules
+                    .is_block_comment(self.comments.nodes[index].text());
+                is_beside
+            })
+            .count();
+        let (beside, below) = comments.split_at(count);
+        let beside = beside.iter().flat_map(|&index| {
+            let is_block = self
+                .rules
+                .is_block_comment(self.comments.nodes[index].text());
+            let end = if is_block {
+                self.empty()
+            } else {
+                self.break_parent()
+            };
+            let comment = self.concat([self.space(), self.comment(index)]);
+            [self.line_suffix(comment), end]
+        });
+        let beside = self.concat(beside.collect::<Vec<_>>());
+        let below = (!below.is_empty()).then(|| self.comment_lines(below));
+        (beside, below)
+    }
+
+    // code-gauge-allow duplicateLines -- the comments before a node end their lines differently
+    fn comment_lines(&self, comments: &[usize]) -> Doc {
         let mut parts = Vec::new();
-        for &index in self.attached(node, |attached| &attached.dangling) {
+        for &index in comments {
             let comment = self.comments.nodes[index];
             if !parts.is_empty() {
                 parts.push(self.hard_line());
@@ -575,7 +636,10 @@ impl<'a> Formatter<'a> {
             if ends_line {
                 parts.push(self.break_parent());
             }
-            waiting |= ends_line;
+            // Before a part that the layout can move to the next line, the comment ends its line only
+            // if the layout breaks there, so its width has to count either way.
+            waiting |=
+                ends_line && (breaks > 0 || line_ended || !self.is_inside_expression(comment));
             parts.push(if waiting {
                 self.line_suffix(separated)
             } else {
@@ -583,6 +647,13 @@ impl<'a> Formatter<'a> {
             });
         }
         self.concat(parts)
+    }
+
+    /// Whether an operator or a closing bracket follows `comment`.
+    fn is_inside_expression(&self, comment: Node<'a>) -> bool {
+        self.source()[comment.end()..]
+            .trim_start()
+            .starts_with(|c| ")]?:&|=<>+-*%.".contains(c))
     }
 
     fn comment(&self, index: usize) -> Doc {
