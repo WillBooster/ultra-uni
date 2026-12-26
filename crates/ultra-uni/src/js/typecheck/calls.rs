@@ -14,26 +14,11 @@ impl<'a> Project<'a> {
             return Iteration(yields);
         }
         let value = self.infer(site.at(callee));
+        if ast.kind(site.id) == K::New {
+            return self.instance(value, Some(site)).unwrap_or(Opaque);
+        }
         if let Some(function) = self.callable(&value) {
             return self.function_result(site, function);
-        }
-        if ast.kind(site.id) == K::New {
-            let value = value.instance_shape();
-            let value = if let Shape(decl) = &value
-                && let Some(args) = ast
-                    .children(site.id)
-                    .find(|&id| ast.kind(id) == K::TypeArgs)
-            {
-                Applied(
-                    *decl,
-                    ast.children(args)
-                        .map(|id| self.infer(site.at(id)))
-                        .collect(),
-                )
-            } else {
-                value
-            };
-            return self.instance(value);
         }
         match ast.text(callee) {
             "Number" | "parseInt" | "parseFloat" => Atom("number"),
@@ -49,30 +34,61 @@ impl<'a> Project<'a> {
         returns.substitute(|key| self.type_argument(function, site, key))
     }
 
-    fn instance(&self, value: Type<'a>) -> Type<'a> {
+    pub(super) fn this_type(&self, site: Site) -> Type<'a> {
+        let ast = self.ast(site);
+        let mut class_value = false;
+        for id in ast.ancestors(site.id) {
+            if ast.is(id, &[K::ClassDecl, K::Class, K::AbstractClassDecl]) {
+                return if class_value {
+                    Class(site.at(id))
+                } else {
+                    Shape(site.at(id))
+                };
+            }
+            if ast.is(id, &[K::Method, K::Field]) {
+                class_value = ast.token(id, "static").is_some();
+            }
+        }
+        Opaque
+    }
+
+    pub(super) fn instance(&self, value: Type<'a>, call: Option<Site>) -> Option<Type<'a>> {
         let (decl, args) = match &value {
+            Class(decl) => return Some(self.constructed_class(*decl, call)),
             Applied(decl, args) => (*decl, args.as_ref()),
             Shape(decl) => (*decl, &[][..]),
-            _ => return value,
+            _ => return None,
         };
-        let Some(constructor) = self
-            .constructor(decl)
-            .filter(|site| self.ast(*site).kind(site.id) == K::ConstructSig)
-        else {
-            return value;
-        };
-        let Some(ty) = self.annotation(constructor) else {
-            return Opaque;
-        };
-        let result = self.infer(ty);
-        if let Parameter(parameter) = result {
-            return self
-                .type_parameter_index(decl, parameter)
+        let constructor = self.constructor(decl)?;
+        let signature = call.map_or(constructor, |site| {
+            self.select_signature(site, constructor).0
+        });
+        let result = self.infer(self.annotation(signature)?);
+        Some(result.substitute(|key| {
+            self.type_parameter_index(decl, key)
                 .and_then(|i| args.get(i))
                 .cloned()
-                .unwrap_or(Opaque);
+                .or_else(|| call.map(|site| self.type_argument(signature, site, key)))
+                .unwrap_or(Opaque)
+        }))
+    }
+
+    fn constructed_class(&self, decl: Site, call: Option<Site>) -> Type<'a> {
+        let Some(site) = call else { return Shape(decl) };
+        let ast = self.ast(site);
+        if let Some(args) = ast
+            .children(site.id)
+            .find(|&id| ast.kind(id) == K::TypeArgs)
+        {
+            Applied(
+                decl,
+                ast.children(args)
+                    .map(|id| self.infer(site.at(id)))
+                    .collect(),
+            )
+        } else {
+            Shape(decl)
         }
-        result
     }
 
     pub(super) fn parameters(&self, function: Site) -> Vec<Site> {
@@ -95,9 +111,7 @@ impl<'a> Project<'a> {
         let callee = ast.callee(site.id)?;
         let function = match self.infer(site.at(callee)) {
             Function(function) => function,
-            Shape(decl) | Applied(decl, _) | MergedClass(decl, _)
-                if ast.kind(site.id) == K::New =>
-            {
+            Shape(decl) | Applied(decl, _) | Class(decl) if ast.kind(site.id) == K::New => {
                 self.constructor(decl)?
             }
             Atom("number" | "string" | "boolean" | "bigint")
@@ -132,7 +146,7 @@ impl<'a> Project<'a> {
 
     fn constructor(&self, decl: Site) -> Option<Site> {
         let ast = self.ast(decl);
-        let body = ast.field(decl.id, F::Body)?;
+        let body = ast.field(decl.id, F::Body).unwrap_or(decl.id);
         ast.children(body)
             .find(|&id| {
                 ast.kind(id) == K::ConstructSig
@@ -174,12 +188,12 @@ impl<'a> Project<'a> {
     // code-gauge-allow functionNcss -- keep both directions of one overload search together
     fn overloads(&self, function: Site) -> Vec<Site> {
         let ast = self.ast(function);
-        if ast.kind(function.id) == K::CallSig
+        if ast.is(function.id, &[K::CallSig, K::ConstructSig])
             && let Some(owner) = ast.parent(function.id)
         {
             return ast
                 .children(owner)
-                .filter(|&id| ast.kind(id) == K::CallSig)
+                .filter(|&id| ast.kind(id) == ast.kind(function.id))
                 .map(|id| function.at(id))
                 .collect();
         }
@@ -204,6 +218,7 @@ impl<'a> Project<'a> {
                 index
             };
             (ast.is(id, &[K::MethodSig, K::FunctionSig])
+                && ast.token(id, "static").is_some() == ast.token(function.id, "static").is_some()
                 && ast
                     .field(id, F::Name)
                     .is_some_and(|other| ast.text(name) == ast.text(other)))

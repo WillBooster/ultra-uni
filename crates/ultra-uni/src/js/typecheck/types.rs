@@ -11,7 +11,7 @@ pub(super) enum Type<'a> {
     Literal(&'static str, &'a str),
     Parameter(Site),
     Shape(Site),
-    MergedClass(Site, Site),
+    Class(Site),
     Applied(Site, Rc<[Self]>),
     Function(Site),
     Module(Site),
@@ -30,7 +30,7 @@ pub(super) enum Type<'a> {
 impl<'a> Type<'a> {
     pub(super) fn instance_shape(self) -> Self {
         match self {
-            Self::MergedClass(site, _) => Self::Shape(site),
+            Self::Class(site) => Self::Shape(site),
             other => other,
         }
     }
@@ -130,7 +130,7 @@ impl<'a> Type<'a> {
             Self::Intersection(_) => "intersection".into(),
             Self::Conditional(_) => "conditional".into(),
             Self::Shape(site)
-            | Self::MergedClass(site, _)
+            | Self::Class(site)
             | Self::Augmented(site)
             | Self::Applied(site, _)
             | Self::Parameter(site) => project
@@ -182,7 +182,7 @@ impl<'a> Project<'a> {
             (Tuple(a), Tuple(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| compare(x, y))
             }
-            (Shape(a), Shape(b)) if a == b => true,
+            (Class(a), Class(b)) | (Shape(a), Shape(b)) if a == b => true,
             (Generator(a), Generator(b)) => compare(&a[0], &b[0]) && compare(&a[1], &b[1]),
             (_, Shape(b) | Applied(b, _)) => self.matches_shape(actual, expected, *b, &mut compare),
             (Function(_), Function(_)) | (Window, Window) => true,
@@ -217,6 +217,9 @@ impl<'a> Project<'a> {
                 member,
                 &[K::PropertySignature, K::Field, K::MethodSig, K::Method],
             ) {
+                return true;
+            }
+            if ast.token(member, "static").is_some() {
                 return true;
             }
             let Some(key) = self.member_name(b.at(member)) else {
@@ -277,14 +280,11 @@ impl<'a> Project<'a> {
     fn direct_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
         use Type::*;
         match ty {
-            Shape(site) => self.member(*site, key),
-            MergedClass(site, module) => self
-                .namespace_value(*module, key)
-                .map(|value| self.infer(value))
-                .or_else(|| self.member(*site, key)),
-            Augmented(site) => self.member(*site, key).or(Some(Opaque)),
+            Shape(site) => self.member(*site, key, false),
+            Class(site) => self.member(*site, key, true),
+            Augmented(site) => self.member(*site, key, false).or(Some(Opaque)),
             Applied(site, args) => {
-                let value = self.member(*site, key)?;
+                let value = self.member(*site, key, false)?;
                 Some(value.substitute(|param| {
                     self.type_parameter_index(*site, param)
                         .and_then(|index| args.get(index))
@@ -305,7 +305,7 @@ impl<'a> Project<'a> {
             Window => Some(
                 self.globals
                     .lookup("Window", true)
-                    .and_then(|site| self.member(site, key))
+                    .and_then(|site| self.member(site, key, false))
                     .unwrap_or(Opaque),
             ),
             Array(_) | Tuple(_) | Atom("string") | Literal("string", _) if key == "length" => {
@@ -322,7 +322,7 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn member(&self, site: Site, key: &str) -> Option<Type<'a>> {
+    fn member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
         let mut pending = vec![site];
         let mut visited = std::collections::HashSet::new();
         let mut partial = false;
@@ -333,7 +333,10 @@ impl<'a> Project<'a> {
             if visited.len() > 256 {
                 return Some(Type::Opaque);
             }
-            if let Some(value) = self.own_member(owner, key) {
+            if class_value && let Some(member) = self.merged_value(owner, key) {
+                return Some(self.infer(member));
+            }
+            if let Some(value) = self.own_member(owner, key, class_value) {
                 return Some(value);
             }
             if let Some(extra) = self.augmentations.get(&owner) {
@@ -356,7 +359,7 @@ impl<'a> Project<'a> {
         let mut partial = false;
         for clause in ast.children(site.id) {
             let mut add = |id| match self.infer(site.at(id)) {
-                Type::Applied(base, _) | Type::Shape(base) | Type::MergedClass(base, _) => {
+                Type::Applied(base, _) | Type::Shape(base) | Type::Class(base) => {
                     pending.push(base)
                 }
                 _ => partial = true,
@@ -378,11 +381,11 @@ impl<'a> Project<'a> {
         partial
     }
 
-    fn own_member(&self, site: Site, key: &str) -> Option<Type<'a>> {
+    fn own_member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
         let ast = self.ast(site);
         let body = ast.field(site.id, F::Body).unwrap_or(site.id);
         if key == "prototype" {
-            return self.prototype(site, body);
+            return self.prototype(site, body, class_value);
         }
         if matches!(
             key,
@@ -396,14 +399,17 @@ impl<'a> Project<'a> {
             return Some(Type::Opaque);
         }
         let mut incomplete = false;
-        for member in ast.children(body) {
+        for member in ast
+            .children(body)
+            .filter(|&id| class_value == ast.token(id, "static").is_some())
+        {
             if ast.kind(member) == K::CallSig && matches!(key, "call" | "bind" | "apply") {
                 return Some(Type::Opaque);
             }
             if ast.is(member, &[K::IndexSig, K::Spread]) {
                 incomplete = true;
             }
-            if let Some(ty) = self.parameter_property(site.at(member), key) {
+            if !class_value && let Some(ty) = self.parameter_property(site.at(member), key) {
                 return Some(ty);
             }
             if self.member_name(site.at(member)) != Some(key) {
@@ -419,10 +425,10 @@ impl<'a> Project<'a> {
         incomplete.then_some(Type::Opaque)
     }
 
-    fn prototype(&self, site: Site, body: usize) -> Option<Type<'a>> {
+    fn prototype(&self, site: Site, body: usize, class_value: bool) -> Option<Type<'a>> {
         let ast = self.ast(site);
         if ast.is(site.id, &[K::Class, K::ClassDecl, K::AbstractClassDecl]) {
-            return Some(Type::Shape(site));
+            return class_value.then_some(Type::Shape(site));
         }
         ast.children(body)
             .find(|&id| ast.kind(id) == K::ConstructSig)

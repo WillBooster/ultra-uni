@@ -310,18 +310,13 @@ impl<'a> Project<'a> {
         None
     }
 
-    pub(super) fn class_value(&self, site: Site) -> Type<'a> {
+    pub(super) fn merged_value(&self, site: Site, name: &str) -> Option<Site> {
         let names = &self.files[site.file].names;
-        if let Some(name) = self.field(site, F::Name).map(|name| self.text(name))
-            && names.values.get(name) == Some(&site)
-            && let Some(namespace) = names.namespaces.get(name)
-        {
-            return Type::MergedClass(site, *namespace);
+        let owner = self.text(self.field(site, F::Name)?);
+        if names.values.get(owner) != Some(&site) {
+            return None;
         }
-        Type::Shape(site)
-    }
-
-    pub(super) fn namespace_value(&self, module: Site, name: &str) -> Option<Site> {
+        let module = *names.namespaces.get(owner)?;
         let ast = self.ast(module);
         let body = ast.field(module.id, F::Body)?;
         ast.children(body)

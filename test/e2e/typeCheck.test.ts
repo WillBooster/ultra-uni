@@ -228,6 +228,8 @@ test.each([
   { file: 'cordis-fiber.ts', code: 'TS2339', line: 433 },
   { file: 'cordis-fiber.ts', code: 'TS2339', line: 545 },
   { file: 'cordis-fiber.ts', code: 'TS2345', line: 512 },
+  { file: 'pi-client.ts', code: 'TS2554', line: 120 },
+  { file: 'pi-client.ts', code: 'TS2554', line: 135 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });
@@ -274,6 +276,24 @@ test.each([
     file: 'dependencies.ts',
     code: 'TS2307',
     line: 29,
+  },
+  {
+    paths: { 'errors.ts': 'pi-errors.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    file: 'errors.ts',
+    code: 'TS2322',
+    line: 28,
+  },
+  {
+    paths: { 'unix.ts': 'pi-unix.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    file: 'unix.ts',
+    code: 'TS2554',
+    line: 133,
+  },
+  {
+    paths: { 'unix.ts': 'pi-unix.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    file: 'unix.ts',
+    code: 'TS2322',
+    line: 109,
   },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(

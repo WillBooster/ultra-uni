@@ -107,10 +107,7 @@ impl<'a> Project<'a> {
             K::Binary => self.binary(site),
             K::Call | K::New => self.call_result(site),
             K::Await => first().awaited(),
-            K::This => ast
-                .ancestors(id)
-                .find(|&parent| ast.is(parent, &[K::ClassDecl, K::Class, K::AbstractClassDecl]))
-                .map_or(Opaque, |item| Shape(site.at(item))),
+            K::This => self.this_type(site),
             _ => self.literal_or_declaration(site),
         }
     }
@@ -219,8 +216,8 @@ impl<'a> Project<'a> {
         let id = site.id;
         match ast.kind(id) {
             K::TypeParam => Parameter(site),
-            K::Object | K::ObjectType | K::Interface | K::Class => Shape(site),
-            K::ClassDecl | K::AbstractClassDecl => self.class_value(site),
+            K::Object | K::ObjectType | K::Interface => Shape(site),
+            K::Class | K::ClassDecl | K::AbstractClassDecl => Class(site),
             K::Namespace | K::Module => Module(site),
             K::Method | K::MethodSig if ast.token(id, "get").is_some() => self.returns(site),
 
