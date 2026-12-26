@@ -202,7 +202,7 @@ impl Printer<'_> {
                 content
             }
             &Part::HangingIndent(content) => {
-                inner.indentation.levels += usize::from(!self.is_at_start());
+                inner.indentation = self.hanging_indentation(command.indentation);
                 content
             }
             &Part::DedentToRoot(content) => {
@@ -219,9 +219,31 @@ impl Printer<'_> {
         self.commands.push(inner);
     }
 
-    fn is_at_start(&self) -> bool {
-        let text = self.printed.text.trim_end_matches([' ', '\t']);
-        text.is_empty() || text.ends_with('\n')
+    /// The indentation of what follows on the lines after the current one, which is one level
+    /// deeper than that line if it has text already. The documents around can have levels that no
+    /// line shows. A line that starts with the end of a text on several lines is as deep as the text,
+    /// so that the next text is not deeper than that one.
+    fn hanging_indentation(&self, surrounding: Indentation) -> Indentation {
+        let text = &self.printed.text;
+        let line = &text[text.rfind('\n').map_or(0, |end| end + 1)..];
+        let code = line.trim_start_matches([' ', '\t']);
+        if code.is_empty() {
+            return surrounding;
+        }
+        let columns: usize = line[..line.len() - code.len()]
+            .chars()
+            .map(|space| {
+                if space == '\t' {
+                    self.indent.width()
+                } else {
+                    1
+                }
+            })
+            .sum();
+        Indentation {
+            levels: columns / self.indent.width() + usize::from(!code.starts_with("\"\"\"")),
+            align: columns % self.indent.width(),
+        }
     }
 
     fn text(&mut self, text: &str) {

@@ -305,7 +305,8 @@ class  C { }
     }
 
     boolean g = h == 1 /* r */ || i == 2 /* s */ || i == 3;
-    @Nullable String t; // t
+    @Nullable // t
+    String t;
     int u, // u
         v; // v
 
