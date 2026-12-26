@@ -1,6 +1,8 @@
 //! TypeScript types.
 
-use super::{Grouping, List, child, has_comments, has_token, is_field, list, lists, optional};
+use super::{
+    Grouping, List, bare, child, has_comments, has_token, is_field, list, lists, optional,
+};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -19,11 +21,11 @@ fn operands<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Node<'a>> {
     loop {
         let mut children = current.code_children();
         let (first, second) = (children.next(), children.next());
-        operands.extend(second);
-        let Some(first) = first else {
+        operands.extend(second.map(|second| bare(f, second)));
+        let Some(first) = first.map(|first| bare(f, first)) else {
             break;
         };
-        if first.kind() != node.kind() || has_comments(f, first) {
+        if first.kind() != node.kind() {
             operands.push(first);
             break;
         }
@@ -34,33 +36,15 @@ fn operands<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Node<'a>> {
 }
 
 /// Whether a union is an object that may be missing, whose braces stay on the line.
-// code-gauge-allow functionCognitiveComplexity -- one loop that counts the operands
-pub fn hugs_union(node: Node) -> bool {
-    let mut has_object = false;
-    let mut count = 0;
-    let mut current = node;
-    loop {
-        let mut children = current.code_children();
-        let (first, second) = (children.next(), children.next());
-        for operand in [first, second].into_iter().flatten() {
-            if operand.kind() == node.kind() {
-                continue;
-            }
-            count += 1;
-            if operand.kind() == "object_type" {
-                if has_object {
-                    return false;
-                }
-                has_object = true;
-            } else if !matches!(operand.text(), "null" | "undefined" | "void") {
-                return false;
-            }
-        }
-        match first.filter(|first| first.kind() == node.kind()) {
-            Some(first) => current = first,
-            None => return has_object || count == 1,
-        }
-    }
+pub fn hugs_union<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    let operands = operands(f, node);
+    let mut others = operands
+        .iter()
+        .filter(|operand| !matches!(operand.text(), "null" | "undefined" | "void"));
+    others
+        .next()
+        .is_some_and(|other| other.kind() == "object_type")
+        && others.next().is_none()
 }
 
 // code-gauge-allow functionNcss -- the layouts of one kind of node, from the simplest
@@ -69,7 +53,7 @@ pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if let [only] = operands[..] {
         return f.node(only);
     }
-    if hugs_union(node) {
+    if hugs_union(f, node) {
         return f.join(
             f.text(" | "),
             operands.iter().map(|operand| f.node(*operand)),
@@ -116,6 +100,16 @@ pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.group(f.indent(f.concat([f.soft_line(), content])))
 }
 
+pub fn annotation<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    match node.code_children().next() {
+        Some(value) if super::starts_with_comment_line(f, value) => {
+            let below = f.indent(f.concat([f.hard_line(), f.node(value)]));
+            f.concat([f.text(":"), below])
+        }
+        _ => super::pieces(f, node),
+    }
+}
+
 pub fn intersection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let operands = operands(f, node);
     let is_object = |operand: Node| operand.kind() == "object_type";
@@ -125,6 +119,9 @@ pub fn intersection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let doc = f.node(operand);
         match previous {
             None => parts.push(doc),
+            Some(_) if f.has_comment_line_before(operand) => {
+                parts.push(f.indent(f.concat([f.text(" &"), f.hard_line(), doc])));
+            }
             Some(previous) if is_object(previous) || is_object(operand) => {
                 parts.extend([f.text(" & "), doc]);
             }
@@ -137,9 +134,18 @@ pub fn intersection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.group(f.concat(parts))
 }
 
+/// Whether the parentheses around a type are printed.
+pub fn prints_parentheses(node: Node) -> bool {
+    keeps_parentheses(node) || is_intersection_in_union(node)
+}
+
 /// Whether the parentheses around a type are printed and compared.
 pub fn keeps_parentheses(node: Node) -> bool {
-    let Some(inner) = node.code_children().next() else {
+    let Some(inner) = node.code_children().next().map(operand) else {
+        return true;
+    };
+    let node = outermost(node);
+    let Some(parent) = node.parent() else {
         return true;
     };
     let is_simple = matches!(
@@ -158,26 +164,20 @@ pub fn keeps_parentheses(node: Node) -> bool {
             | "parenthesized_type"
     );
     // `(): () => A => { ... }` is hard to read.
-    let is_returned = node.parent().is_some_and(|parent| {
-        is_field(parent, "return_type")
-            && matches!(inner.kind(), "function_type" | "constructor_type")
-    });
+    let is_returned = is_field(parent, "return_type")
+        && matches!(inner.kind(), "function_type" | "constructor_type");
     let stands_alone = !is_returned
-        && node.parent().is_some_and(|parent| {
-            matches!(
-                parent.kind(),
-                "type_annotation"
-                    | "type_alias_declaration"
-                    | "type_arguments"
-                    | "opting_type_annotation"
-                    | "parenthesized_type"
-            )
-        });
+        && matches!(
+            parent.kind(),
+            "type_annotation"
+                | "type_alias_declaration"
+                | "type_arguments"
+                | "opting_type_annotation"
+                | "parenthesized_type"
+        );
     // `operators::conditional` prints these itself.
     let is_nested_condition = inner.kind() == "conditional_type"
-        && node
-            .parent()
-            .is_some_and(|parent| parent.kind() == "conditional_type")
+        && parent.kind() == "conditional_type"
         && matches!(node.field_name(), Some("consequence" | "alternative"));
     !is_simple
         && !is_nested_condition
@@ -188,16 +188,34 @@ pub fn keeps_parentheses(node: Node) -> bool {
 /// Whether `node` is `(a & b)` in `(a & b) | c`, whose parentheses are printed whether or not the
 /// source has them.
 fn is_intersection_in_union(node: Node) -> bool {
-    let mut inner = node;
+    let mut inner = operand(node);
     while inner.kind() == "parenthesized_type"
         && let Some(next) = inner.code_children().next()
     {
-        inner = next;
+        inner = operand(next);
     }
     inner.kind() == "intersection_type"
-        && node
+        && outermost(node)
             .parent()
             .is_some_and(|parent| parent.kind() == "union_type")
+}
+
+/// `node` without the unions and intersections around it that only have one operand.
+fn operand(mut node: Node) -> Node {
+    while is_single_operand(node)
+        && let Some(inner) = node.code_children().next()
+    {
+        node = inner;
+    }
+    node
+}
+
+/// `node` with the unions and intersections around it that only have one operand.
+fn outermost(mut node: Node) -> Node {
+    while let Some(parent) = node.parent().filter(|parent| is_single_operand(*parent)) {
+        node = parent;
+    }
+    node
 }
 
 pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -205,7 +223,7 @@ pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return f.text(node.text());
     };
     let doc = f.node(inner);
-    if !keeps_parentheses(node) && !is_intersection_in_union(node) {
+    if !prints_parentheses(node) {
         return doc;
     }
     if inner.kind() == "union_type" {

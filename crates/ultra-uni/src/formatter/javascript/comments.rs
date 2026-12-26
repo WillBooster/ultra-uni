@@ -1,6 +1,6 @@
 //! Where comments go.
 
-use super::{child, is_field, is_removable, parentheses};
+use super::{child, is_field, is_removable, parentheses, without_dropped};
 use crate::{
     formatter::{CommentContext, Placement, default_placement},
     syntax::Node,
@@ -9,9 +9,26 @@ use crate::{
 /// The place of a comment that the default placement would put badly. Comments on parentheses that
 /// are not printed go to what is in them.
 pub fn place<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
+    let kind = context.enclosing.kind();
+    let is_list = matches!(kind, "union_type" | "intersection_type");
+    // The nodes of a list nest, but only its operands are printed.
+    let operand = |node: Node<'a>, of: fn(Node<'a>) -> Option<Node<'a>>| {
+        let mut node = without_dropped(node);
+        while is_list
+            && node.kind() == kind
+            && let Some(inner) = of(node)
+        {
+            node = without_dropped(inner);
+        }
+        node
+    };
     let context = CommentContext {
-        preceding: context.preceding.map(parentheses::without_dropped),
-        following: context.following.map(parentheses::without_dropped),
+        preceding: context
+            .preceding
+            .map(|node| operand(node, |node| node.code_children().last())),
+        following: context
+            .following
+            .map(|node| operand(node, |node| node.code_children().next())),
         ..*context
     };
     Some(place_specially(&context).unwrap_or_else(|| default_placement(&context)))
@@ -76,9 +93,11 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         "ternary_expression" | "conditional_type" | "arrow_function" if !context.precedes_token => {
             context.following.map(Placement::Leading)
         }
-        // The last operand before the operator has the comment.
+        // The last operand before the comment has it, whichever side of the operator it is on.
         "binary_expression" => {
-            let mut operand = context.preceding.filter(|_| context.precedes_token)?;
+            let is_after_operand =
+                context.precedes_token || context.ends_line && !context.starts_line;
+            let mut operand = context.preceding.filter(|_| is_after_operand)?;
             let operator = parentheses::operator(context.enclosing);
             while operand.kind() == "binary_expression"
                 && parentheses::is_flat_pair(operator, parentheses::operator(operand))

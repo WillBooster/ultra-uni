@@ -261,13 +261,28 @@ fn has_comments<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     f.has_leading_comments(node) || f.has_trailing_comments(node) || f.has_dangling_comments(node)
 }
 
-/// The expression in `node` without the parentheses that are not printed and have no comments.
-fn bare<'a>(f: &Formatter<'a>, mut node: Node<'a>) -> Node<'a> {
-    let is_dropped = |node: Node| match node.kind() {
+/// Whether only what is in `node` is printed.
+fn is_dropped(node: Node) -> bool {
+    match node.kind() {
         "parenthesized_expression" => !parentheses::is_printed(node),
-        "parenthesized_type" => !types::keeps_parentheses(node),
-        _ => false,
-    };
+        "parenthesized_type" => !types::prints_parentheses(node),
+        _ => types::is_single_operand(node),
+    }
+}
+
+/// `node` without what is not printed around it.
+fn without_dropped(mut node: Node) -> Node {
+    while is_dropped(node)
+        && let Some(inner) = node.code_children().next()
+    {
+        node = inner;
+    }
+    node
+}
+
+/// The expression or type in `node` without what is not printed around it, unless that has
+/// comments.
+fn bare<'a>(f: &Formatter<'a>, mut node: Node<'a>) -> Node<'a> {
     while is_dropped(node)
         && !has_comments(f, node)
         && let Some(inner) = node.code_children().next()
@@ -296,10 +311,8 @@ fn starts_with_comment_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
         if f.has_comment_line_before(node) {
             return true;
         }
-        current = if node.kind() == "parenthesized_expression" {
-            (!parentheses::is_printed(node))
-                .then(|| node.code_children().next())
-                .flatten()
+        current = if is_dropped(node) {
+            node.code_children().next()
         } else {
             node.first_child()
                 .filter(|first| first.is_named() && first.start() == node.start())
@@ -448,6 +461,7 @@ fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         "enum_declaration" => pieces(f, node),
         "enum_body" => expressions::enum_body(f, node),
         "type_arguments" => types::type_arguments(f, node),
+        "type_annotation" => types::annotation(f, node),
         "union_type" => types::union(f, node),
         "intersection_type" => types::intersection(f, node),
         "parenthesized_type" => types::parenthesized(f, node),

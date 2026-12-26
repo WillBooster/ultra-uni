@@ -84,7 +84,7 @@ const a = b
 ;[1].map(f)
 ;(a = b, c)
 x = (a?.b).c + (-1) ** 2 + (function() {})()
-y = new (f())(), z = (a && b) || (c)
+y = new (f()).A(), z = (a && b) || (c)
 w = /** @type {A} */ (v), ({ u } = t)
 for (const k of (p, q)) ;
 if ((m = n)) throw new E
@@ -96,7 +96,7 @@ const a = b;
 [1].map(f);
 a = b, c;
 x = (a?.b).c + (-1) ** 2 + (function () {})();
-y = new (f())(), z = (a && b) || c;
+y = new (f()).A(), z = (a && b) || c;
 w = /** @type {A} */ (v), { u } = t;
 for (const k of (p, q));
 if ((m = n)) throw new E();
@@ -135,6 +135,9 @@ switch (x) {
   default: // rest
 }
 return_(/* nothing */)
+const sum = a + // first
+  b + // second
+  c
 `;
   const formatted = `/** doc */ function f(/* a */ a, b /* b */) {
   // start
@@ -167,9 +170,38 @@ switch (x) {
     // rest
 }
 return_(/* nothing */);
+const sum =
+  a + // first
+  b + // second
+  c;
 `;
   expect(await format('javascript', source)).toBe(formatted);
   expect(await format('javascript', formatted)).toBe(formatted);
+
+  const types = `type Login = 0 // email
+  | 1 // phone
+  | 2
+type Merged = { a: 1 }
+  // Second.
+  & { b: 2 }
+type Kept = (
+  // Why.
+  | A
+)
+`;
+  const formattedTypes = `type Login =
+  | 0 // email
+  | 1 // phone
+  | 2;
+type Merged = { a: 1 } &
+  // Second.
+  { b: 2 };
+type Kept =
+  // Why.
+  A;
+`;
+  expect(await format('typescript', types)).toBe(formattedTypes);
+  expect(await format('typescript', formattedTypes)).toBe(formattedTypes);
 });
 
 test('formats long chains in time and code that is nested too deeply without failing', async () => {

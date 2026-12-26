@@ -142,17 +142,6 @@ pub fn context(node: Node) -> Option<Node> {
     parent
 }
 
-/// `node` without the parentheses that are not printed.
-pub fn without_dropped(mut node: Node) -> Node {
-    while node.kind() == "parenthesized_expression"
-        && !is_printed(node)
-        && let Some(inner) = node.code_children().next()
-    {
-        node = inner;
-    }
-    node
-}
-
 fn innermost(mut node: Node) -> Node {
     while is_ordinary(node)
         && let Some(inner) = node.code_children().next()
@@ -427,12 +416,26 @@ fn in_target(node: Node, child: Node, parent: Node, level: u8) -> Parentheses {
         _ => {
             level < level::CALL
                 || is_parenthesized
-                    && parent.kind() == "new_expression"
+                    && is_constructor(child)
                     && has_in_chain(node, |link| link.kind() == "call_expression")
                 || is_parenthesized && node.kind() == "instantiation_expression"
         }
     };
     if is_helpful { Helpful } else { Redundant }
+}
+
+/// Whether `node` is, or starts, what `new` applies to, as in `new (f()).A()`.
+fn is_constructor(mut node: Node) -> bool {
+    while is_target(node)
+        && let Some(parent) = node.parent()
+    {
+        match parent.kind() {
+            "new_expression" => return true,
+            "member_expression" | "subscript_expression" | "non_null_expression" => node = parent,
+            _ => return false,
+        }
+    }
+    false
 }
 
 fn has_child(node: Node, field: &str) -> bool {
@@ -449,7 +452,7 @@ fn has_in_chain(node: Node, test: impl Fn(Node) -> bool) -> bool {
         current = match link.kind() {
             "call_expression" => child(link, "function"),
             "member_expression" | "subscript_expression" => child(link, "object"),
-            "non_null_expression" => link.code_children().next(),
+            "non_null_expression" | "parenthesized_expression" => link.code_children().next(),
             _ => None,
         };
     }

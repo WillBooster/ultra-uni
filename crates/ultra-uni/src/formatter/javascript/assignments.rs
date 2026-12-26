@@ -144,7 +144,7 @@ fn layout<'a>(f: &Formatter<'a>, right: Node<'a>, has_short_left: bool) -> Layou
     }
     match value.kind() {
         "binary_expression" if operators::is_breakable_binary(f, value) => return Layout::Below,
-        "union_type" if !super::types::hugs_union(value) => return Layout::Below,
+        "union_type" if !super::types::hugs_union(f, value) => return Layout::Below,
         "conditional_type" => return Layout::Below,
         "ternary_expression"
             if operators::has_breakable_condition(f, value)
