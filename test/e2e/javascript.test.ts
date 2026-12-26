@@ -278,7 +278,7 @@ test.each([
   },
   {
     file: 'chartjs-scale.time.js',
-    kept: /from "[^]+\n {2}parse\(raw, index\) \{ \/\/ eslint-disable-line no-unused-vars\n/,
+    kept: /from "[^]+const UNITS = \/\*\* @type Unit\[\] \*\/ \/\* #__PURE__ \*\/ \(Object\.keys\(INTERVALS\)\);[^]+\n {2}parse\(raw, index\) \{ \/\/ eslint-disable-line no-unused-vars\n/,
   },
   {
     file: 'calcom-renderEmail.ts',

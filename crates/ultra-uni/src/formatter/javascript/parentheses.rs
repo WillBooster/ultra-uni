@@ -134,11 +134,10 @@ fn is_cast(node: Node) -> bool {
     while let Some(before) = previous {
         if before.is_extra() {
             let text = before.text();
-            return text.starts_with("/**")
-                && (text.contains("@type") || text.contains("@satisfies"));
-        }
-        // The nodes that start with the parentheses come first in preorder.
-        if before.start() != node.start() {
+            if text.starts_with("/**") && (text.contains("@type") || text.contains("@satisfies")) {
+                return true;
+            }
+        } else if before.start() != node.start() {
             return false;
         }
         previous = before.previous();
