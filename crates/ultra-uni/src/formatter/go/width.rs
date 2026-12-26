@@ -23,6 +23,9 @@ const SHORT_ITEM: usize = 12;
 /// A single item gets a line of its own only from this width on.
 const LONG_ITEM: usize = 20;
 
+/// Lists that are only together long enough break from this width on.
+const LONG_LIST: usize = 40;
+
 struct Search<'a, 't> {
     tree: &'t SyntaxTree<'t>,
     lines: &'a Lines,
@@ -32,6 +35,8 @@ struct Search<'a, 't> {
     indentation: usize,
     /// How much of the line is beyond the limit.
     excess: usize,
+    /// The least width of the content of a list that breaks.
+    least: usize,
 }
 
 /// Where in the source new lines should start. `starts` has the output lines of the code that
@@ -71,6 +76,7 @@ pub fn find_breaks(
             range: start..end,
             indentation,
             excess,
+            least: excess,
         };
         breaks.extend(search.breaks().unwrap_or_default());
     }
@@ -101,6 +107,16 @@ impl<'t> Search<'_, 't> {
     fn breaks(&self) -> Option<Vec<usize>> {
         self.breaks_between_items()
             .or_else(|| self.find(0..self.tree.len()))
+            .or_else(|| {
+                let least = LONG_LIST.min(self.excess);
+                let range = self.range.clone();
+                let search = Search {
+                    range,
+                    least,
+                    ..*self
+                };
+                search.find(0..self.tree.len())
+            })
     }
 
     /// Gives the items of a list that starts on an earlier line a line each.
@@ -298,7 +314,7 @@ impl<'t> Search<'_, 't> {
         }
         let content = width(&self.tree.source[list.open + 1..list.close]);
         let is_worthwhile = list.items.len() > 1 || content >= LONG_ITEM;
-        if content < self.excess || !is_worthwhile {
+        if content < self.least || !is_worthwhile {
             return None;
         }
         let before = &self.tree.source[self.range.start..last.start()];

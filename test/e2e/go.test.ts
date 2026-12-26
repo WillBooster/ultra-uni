@@ -246,6 +246,34 @@ test.each([
   expect(await format(`\uFEFF${source.replaceAll('\n', '\r\n')}`)).toBe(expected);
 });
 
+test('gives the arrow of nested channels to the leftmost one', async () => {
+  const types = [
+    'chan<- chan error',
+    'chan<- chan<- chan int',
+    'chan (<-chan int)',
+    'chan<- <-chan int',
+    '<-chan chan<- int',
+  ];
+  const source = `package p\n\n${types.map((type) => `var c ${type}`).join('\n\n')}\n`;
+  expect(await format(source)).toBe(source);
+});
+
+test('breaks a line whose lists are too long only together', async () => {
+  const start = 'func fetch(sources []profileSource, tool plugin.ObjTool, transport http.RoundTripper';
+  const end = ') (*profile.Profile, *profile.Profile, plugin.MappingSources, plugin.MappingSources, bool, error) {}';
+  expect(await format(`package p\n\n${start}, fetcher plugin.Fetcher, ui plugin.UI${end}\n`)).toBe(`package p
+
+func fetch(
+\tsources []profileSource,
+\ttool plugin.ObjTool,
+\ttransport http.RoundTripper,
+\tfetcher plugin.Fetcher,
+\tui plugin.UI,
+) (*profile.Profile, *profile.Profile, plugin.MappingSources, plugin.MappingSources, bool, error) {
+}
+`);
+});
+
 test('keeps line breaks that end a statement apart from those that do not', async () => {
   const source = 'package p\n\nfunc f() int {\n\tx := a.\n\t\tb(1,\n\t\t\t2)\n\tx\n\t-y\n\treturn\n\t1 +\n\t\tx\n}\n';
   expect(await format(source)).toBe(source);

@@ -343,12 +343,18 @@ fn form_of_node(node: Node) -> Form {
             value: get("value"),
         },
         "channel_type" => {
-            let arrow = node.children().find(|child| child.kind() == "<-");
-            let receives_only = arrow.is_some_and(|arrow| arrow.start() == node.start());
+            let value = field(node, "value");
+            let receives_only = starts_with_arrow(node) && !is_arrow_of_parent(node);
+            let arrow = if starts_with_arrow(node) {
+                None
+            } else {
+                node.children().find(|child| child.kind() == "<-")
+            };
+            let of_value = || (!receives_only && starts_with_arrow(value)).then(|| value.start());
             Form::Channel {
-                arrow: arrow.map(Node::start),
+                arrow: arrow.map(Node::start).or_else(of_value),
                 receives_only,
-                value: get("value"),
+                value: value.into(),
             }
         }
         "int_literal"
@@ -375,6 +381,22 @@ pub fn field<'a>(node: Node<'a>, name: &str) -> Node<'a> {
 
 pub fn only_child(node: Node) -> Node {
     node.code_children().next().expect("the node has a child")
+}
+
+fn starts_with_arrow(node: Node) -> bool {
+    node.kind() == "channel_type" && node.first_child().is_some_and(|child| child.kind() == "<-")
+}
+
+/// Go gives an arrow to the leftmost `chan` that can take it, so `chan<- chan T` sends channels.
+/// The grammar gives it to the second `chan`.
+fn is_arrow_of_parent(node: Node) -> bool {
+    let mut parent = node.parent();
+    while let Some(channel) = parent.filter(|&parent| starts_with_arrow(parent)) {
+        parent = channel.parent();
+    }
+    parent.is_some_and(|parent| {
+        parent.kind() == "channel_type" && !parent.children().any(|child| child.kind() == "<-")
+    })
 }
 
 /// Where the token `text` of `node` starts.
