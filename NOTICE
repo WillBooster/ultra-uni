@@ -183,3 +183,17 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Browser global names
+
+The lists in crates/ultra-uni/src/js/typecheck/dom contain top-level names
+extracted from the TypeScript DOM declarations. The extraction discards
+implementations, comments, signatures and member names and partitions the
+remaining identifiers according to runtime availability.
+
+TypeScript, Copyright (c) Microsoft Corporation, Apache License 2.0
+https://github.com/microsoft/TypeScript/blob/c63de15a992d37f0d6cec03ac7631872838602cb/src/lib/dom.generated.d.ts
+
+The TypeScript license and third-party notices are in typescript-LICENSE.txt
+and typescript-ThirdPartyNoticeText.txt in dist/ in the package and under
+test/fixtures/oss/LICENSES/ in the source tree.

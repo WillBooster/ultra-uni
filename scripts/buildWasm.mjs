@@ -49,6 +49,10 @@ execFileSync(
   { stdio: 'inherit' }
 );
 
+for (const notice of ['typescript-LICENSE.txt', 'typescript-ThirdPartyNoticeText.txt']) {
+  fs.copyFileSync(path.join(rootDir, 'test/fixtures/oss/LICENSES', notice), path.join(distDir, notice));
+}
+
 // Each entry point loads the one wasm binary the way its runtime allows, and `package.json`
 // selects the entry point with export conditions.
 const exports = `export { detectLanguage, fix, format, lint, measure, supportedLanguages, syntaxTree, typeCheck } from './ultra_uni.js';\n`;

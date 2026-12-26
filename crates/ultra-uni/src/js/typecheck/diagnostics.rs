@@ -115,6 +115,7 @@ impl<'a> Project<'a> {
             return None;
         }
         let type_name = self.globals.types.contains_key(name)
+            || self.options.browser && dom_type_only(name)
             || matches!(
                 name,
                 "IteratorResult" | "IteratorReturnResult" | "IteratorYieldResult"
@@ -503,7 +504,7 @@ impl<'a> Project<'a> {
             && ast.is_ident(object.id, "globalThis")
             && self.declaration(object).is_none()
             && !is_builtin(name, self.options.browser)
-            && self.globals.lookup(name, false).is_none()
+            && !self.globals.values.contains_key(name)
         {
             return Some(issue(
                 ast,
@@ -650,7 +651,6 @@ pub(super) fn is_builtin(name: &str, browser: bool) -> bool {
             | "ArrayLike"
             | "PropertyDescriptorMap"
             | "WeakKey"
-            | "VoidFunction"
             | "ErrorConstructor"
             | "PropertyDescriptor"
             | "ProxyHandler"
@@ -750,125 +750,17 @@ pub(super) fn is_builtin(name: &str, browser: bool) -> bool {
             | "decodeURI"
             | "encodeURIComponent"
             | "decodeURIComponent"
-    ) || browser
-        && matches!(
-            name,
-            "ErrorEvent"
-                | "PromiseRejectionEvent"
-                | "AbortController"
-                | "AbortSignal"
-                | "AlgorithmIdentifier"
-                | "AnimationEvent"
-                | "BodyInit"
-                | "BufferSource"
-                | "CSSStyleSheet"
-                | "ChildNode"
-                | "ClipboardEvent"
-                | "CloseEvent"
-                | "CompositionEvent"
-                | "CompressionStream"
-                | "CryptoKey"
-                | "CustomEvent"
-                | "DOMException"
-                | "DocumentFragment"
-                | "EcKeyImportParams"
-                | "EcdsaParams"
-                | "FocusEvent"
-                | "FormData"
-                | "FormDataEntryValue"
-                | "FormDataEvent"
-                | "HTMLFormElement"
-                | "HTMLInputElement"
-                | "HTMLSelectElement"
-                | "HTMLStyleElement"
-                | "Headers"
-                | "HeadersInit"
-                | "HmacImportParams"
-                | "InputEvent"
-                | "JsonWebKey"
-                | "MathMLElement"
-                | "MessageEvent"
-                | "NodeListOf"
-                | "PointerEvent"
-                | "ReadableStream"
-                | "ReadableStreamDefaultReader"
-                | "RequestInit"
-                | "RsaHashedImportParams"
-                | "RsaPssParams"
-                | "SVGElement"
-                | "SubmitEvent"
-                | "Text"
-                | "TouchEvent"
-                | "TransformStream"
-                | "TransitionEvent"
-                | "WheelEvent"
-                | "WritableStream"
-                | "WritableStreamDefaultWriter"
-                | "atob"
-                | "btoa"
-                | "caches"
-                | "queueMicrotask"
-                | "HTMLCanvasElement"
-                | "CanvasRenderingContext2D"
-                | "HTMLDivElement"
-                | "HTMLImageElement"
-                | "CanvasGradient"
-                | "HTMLButtonElement"
-                | "HTMLVideoElement"
-                | "CanvasPattern"
-                | "CanvasImageSource"
-                | "EventTarget"
-                | "ParentNode"
-                | "DragEvent"
-                | "MutationObserver"
-                | "ResizeObserver"
-                | "EventListener"
-                | "WebGLRenderingContext"
-                | "structuredClone"
-                | "window"
-                | "self"
-                | "document"
-                | "navigator"
-                | "console"
-                | "location"
-                | "localStorage"
-                | "sessionStorage"
-                | "history"
-                | "Window"
-                | "Document"
-                | "DOMParser"
-                | "CSSStyleDeclaration"
-                | "HTMLParagraphElement"
-                | "HTMLTableRowElement"
-                | "Element"
-                | "HTMLElement"
-                | "Event"
-                | "MouseEvent"
-                | "KeyboardEvent"
-                | "Node"
-                | "URL"
-                | "URLSearchParams"
-                | "fetch"
-                | "Request"
-                | "Response"
-                | "setTimeout"
-                | "clearTimeout"
-                | "setInterval"
-                | "clearInterval"
-                | "performance"
-                | "crypto"
-                | "requestAnimationFrame"
-                | "cancelAnimationFrame"
-                | "Image"
-                | "Audio"
-                | "TextDecoder"
-                | "TextEncoder"
-                | "Blob"
-                | "File"
-                | "WebSocket"
-                | "XMLHttpRequest"
-                | "alert"
-                | "confirm"
-                | "prompt"
-        )
+    ) || browser && dom_value(name)
+}
+
+fn dom_value(name: &str) -> bool {
+    static VALUES: std::sync::LazyLock<Vec<&str>> =
+        std::sync::LazyLock::new(|| include_str!("dom/values.txt").lines().collect());
+    VALUES.binary_search(&name).is_ok()
+}
+
+fn dom_type_only(name: &str) -> bool {
+    static TYPES: std::sync::LazyLock<Vec<&str>> =
+        std::sync::LazyLock::new(|| include_str!("dom/types.txt").lines().collect());
+    TYPES.binary_search(&name).is_ok()
 }

@@ -269,6 +269,10 @@ test.each([
   { file: 'quill-clipboard.ts', code: 'TS2304', line: 557 },
   { file: 'quill-clipboard.ts', code: 'TS2304', line: 581 },
   { file: 'quill-clipboard.ts', code: 'TS2304', line: 611 },
+  { file: 'payload-FormsManager.tsx', code: 'TS2304', line: 48 },
+  { file: 'payload-FormsManager.tsx', code: 'TS2304', line: 366 },
+  { file: 'scira-page.tsx', code: 'TS2304', line: 697 },
+  { file: 'scira-page.tsx', code: 'TS2304', line: 2546 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });
