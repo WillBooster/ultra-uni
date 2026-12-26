@@ -132,13 +132,15 @@ pub fn lint(
     source: &str,
     code: &str,
     hidden: &[Range<usize>],
-    tree: Option<&Tree>,
+    tree: Option<Tree>,
 ) -> Vec<Diagnostic> {
     let lines = OnceCell::new();
     // Masking replaces each hidden byte, so UTF-16 columns must be counted in the original.
     let position = |byte| lines.get_or_init(|| LineIndex::new(source)).position(byte);
     let mut diagnostics = Vec::new();
+    let whitespace = lintable_whitespace(language, code, tree.as_ref(), hidden);
     let suppressions = tree
+        .as_ref()
         .filter(|_| js::supports(language))
         .map(|tree| js::suppressions(code, tree.root_node()));
     let is_suppressed = |rule: &str, start: usize| {
@@ -161,7 +163,7 @@ pub fn lint(
         });
         // Rules would misread the parts around a syntax error.
         if js::supports(language) && !diagnostics.iter().any(|d| d.rule == "syntax-error") {
-            let findings = js::check(language, code, tree.root_node(), |_| true);
+            let findings = js::check(language, code, tree, |_| true);
             let findings = findings
                 .into_iter()
                 .filter(|finding| !is_suppressed(finding.rule, finding.range.start));
@@ -182,7 +184,7 @@ pub fn lint(
             }));
         }
     }
-    for mut range in lintable_whitespace(language, code, tree, hidden) {
+    for mut range in whitespace {
         if range.end == code.len() && range.end < source.len() {
             continue;
         }
@@ -242,14 +244,12 @@ pub fn fix(
             return text;
         };
         let is_suppressed = js::suppressions(&text, tree.root_node());
-        let fixes: Vec<js::Fix> = js::check(language, &text, tree.root_node(), |rule| {
-            options.is_enabled(rule)
-        })
-        .into_iter()
-        .filter(|finding| !is_suppressed(finding.rule, finding.range.start))
-        .filter_map(|finding| finding.fix)
-        .filter(|fix| fix.safe || options.allows_unsafe)
-        .collect();
+        let fixes: Vec<js::Fix> = js::check(language, &text, tree, |rule| options.is_enabled(rule))
+            .into_iter()
+            .filter(|finding| !is_suppressed(finding.rule, finding.range.start))
+            .filter_map(|finding| finding.fix)
+            .filter(|fix| fix.safe || options.allows_unsafe)
+            .collect();
         let parses = |fixed: &String| parse(fixed).is_some_and(|tree| !has_syntax_errors(&tree));
         let fixed = js::apply(&text, &fixes).filter(parses).or_else(|| {
             if fixes.len() > MAX_PARSES {

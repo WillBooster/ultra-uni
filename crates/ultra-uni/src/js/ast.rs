@@ -264,7 +264,7 @@ impl<'a> Ast<'a> {
     pub fn new(src: &'a str, root: TsNode) -> Self {
         let mut ast = Self {
             src,
-            nodes: Vec::new(),
+            nodes: Vec::with_capacity(root.descendant_count()),
             comments: Vec::new(),
             typed: HashSet::new(),
             documented: HashSet::new(),

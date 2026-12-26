@@ -45,29 +45,47 @@ pub fn first_code_child(node: Node) -> Option<Node> {
         .find(|child| !child.is_extra())
 }
 
-pub fn same_structure(before: &Tree, after: &Tree) -> bool {
-    let mut a = before.walk();
-    let mut b = after.walk();
-    loop {
-        let left = a.node();
-        let right = b.node();
-        if left.kind_id() != right.kind_id()
-            || left.child_count() != right.child_count()
-            || left.is_missing() != right.is_missing()
-            || left.has_error() != right.has_error()
-        {
-            return false;
+/// A preorder sequence with child counts identifies the whole ordered tree.
+/// Keeping this instead of a Tree lets us free its arena before reparsing.
+pub struct Structure(Vec<Shape>);
+
+#[derive(PartialEq, Eq)]
+struct Shape {
+    kind: u16,
+    children: u32,
+    missing: bool,
+    has_error: bool,
+}
+
+impl Structure {
+    pub fn new(tree: &Tree) -> Self {
+        let root = tree.root_node();
+        let mut nodes = Vec::with_capacity(root.descendant_count());
+        walk(root, |node, _| {
+            nodes.push(Shape::of(node));
+            true
+        });
+        Self(nodes)
+    }
+
+    pub fn matches(&self, other: &Tree) -> bool {
+        let mut expected = self.0.iter();
+        let mut matches = true;
+        walk(other.root_node(), |node, _| {
+            matches = matches && expected.next() == Some(&Shape::of(node));
+            matches
+        });
+        matches && expected.next().is_none()
+    }
+}
+
+impl Shape {
+    fn of(node: Node) -> Self {
+        Self {
+            kind: node.kind_id(),
+            children: node.child_count(),
+            missing: node.is_missing(),
+            has_error: node.has_error(),
         }
-        if a.goto_first_child() {
-            b.goto_first_child();
-            continue;
-        }
-        while !a.goto_next_sibling() {
-            if !a.goto_parent() {
-                return true;
-            }
-            b.goto_parent();
-        }
-        b.goto_next_sibling();
     }
 }

@@ -153,7 +153,7 @@ impl Directives<'_> {
             source,
             input.code(),
             &hidden,
-            tree.as_ref(),
+            tree,
         )))
     }
 
