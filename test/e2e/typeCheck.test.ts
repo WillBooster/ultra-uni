@@ -230,6 +230,10 @@ test.each([
   { file: 'cordis-fiber.ts', code: 'TS2345', line: 512 },
   { file: 'pi-client.ts', code: 'TS2554', line: 120 },
   { file: 'pi-client.ts', code: 'TS2554', line: 135 },
+  { file: 'vinext-cache.ts', code: 'TS2339', line: 763 },
+  { file: 'vinext-cache.ts', code: 'TS2339', line: 766 },
+  { file: 'playwright-teleReceiver.ts', code: 'TS18048', line: 277 },
+  { file: 'playwright-teleReceiver.ts', code: 'TS18048', line: 281 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

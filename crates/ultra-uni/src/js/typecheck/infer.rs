@@ -356,6 +356,7 @@ impl<'a> Project<'a> {
         {
             return parts[0].clone();
         }
+        let (key, ty) = self.pattern_narrowing(site, decl, ty);
         let value = self.property(&ty, key).unwrap_or(Opaque);
         if let Some(pattern) = ast
             .field(decl.id, F::Name)

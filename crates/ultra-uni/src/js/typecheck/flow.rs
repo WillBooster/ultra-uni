@@ -1,4 +1,5 @@
 mod conditions;
+mod discriminants;
 
 use super::{Access, Ast, F, Id, K, Project, Site, Type, infer::primitive};
 use Type::*;
@@ -13,12 +14,7 @@ enum Guard<'a> {
 impl<'a> Project<'a> {
     pub(super) fn narrow(&self, site: Site, mut ty: Type<'a>) -> Type<'a> {
         let ast = self.ast(site);
-        let stable = self.files[site.file].scopes.as_ref().is_some_and(|scopes| {
-            scopes
-                .resolve(site.id)
-                .is_some_and(|index| !scopes.symbols[index].written)
-        });
-        let guards = conditions(ast, site.id, stable);
+        let guards = conditions(ast, site.id, self.stable_reference(site));
         for (test, positive) in guards.into_iter().rev() {
             ty = match ast.kind(test) {
                 K::ForIn => self.assigned_element(site, test).unwrap_or(ty),
@@ -65,6 +61,18 @@ impl<'a> Project<'a> {
             _ if ast.kind(test) == K::Case => self.case_type(site, test, ty),
             _ if ast.kind(test) == K::Call => self.call_guard(site, test, ty, truth),
             _ if ast.is(test, &[K::Assign, K::AugAssign]) => self.after_write(site, test, ty),
+            _ if ast.kind(test) == K::Member
+                && ast
+                    .field(test, F::Object)
+                    .is_some_and(|object| same_value(ast, object, site.id)) =>
+            {
+                let value = if truth { ty.without_null() } else { ty };
+                if let Some(name) = ast.property_name(test) {
+                    self.boolean_property(value, name, truth)
+                } else {
+                    value
+                }
+            }
             _ if truth && accesses(ast, test, site.id) => ty.without_null(),
             _ => ty,
         }
