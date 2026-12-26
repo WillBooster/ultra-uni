@@ -289,6 +289,9 @@ pub fn format(
     tree: Option<&Tree>,
 ) -> Option<Result<String, Rejection>> {
     let rules = resolve(language)?;
+    if tree.is_some_and(|tree| layout_too_large(rules, tree.root_node().descendant_count())) {
+        return Some(Err(Rejection::TooLarge));
+    }
     let (mark, text) = match source.strip_prefix('\u{feff}') {
         Some(text) => ("\u{feff}", text),
         None => ("", source),
@@ -516,7 +519,7 @@ fn print_node<'t>(
     node: Node<'t>,
     levels: usize,
 ) -> Result<Printed, Rejection> {
-    if cfg!(target_arch = "wasm32") && tree.len() > rules.wasm_node_limit() {
+    if layout_too_large(rules, tree.len()) {
         return Err(Rejection::TooLarge);
     }
     if tree.nodes().any(|node| rules.is_misread(node)) {
@@ -557,6 +560,10 @@ fn print_node<'t>(
         printed.text.push('\n');
     }
     Ok(printed)
+}
+
+fn layout_too_large(rules: &dyn LanguageFormatter, nodes: usize) -> bool {
+    cfg!(target_arch = "wasm32") && nodes > rules.wasm_node_limit()
 }
 
 /// The state of formatting one file. It derefs to [`Docs`] for the document builders.
