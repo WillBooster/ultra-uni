@@ -62,7 +62,12 @@
 //! running `examples/format_directory.rs` on real files. It also formats each result a second time,
 //! and its output directory can be compared with what the yardstick makes of the same files.
 //!
-//! ## Languages with a preprocessor (C, C++, C#)
+//! ## C and C++
+//!
+//! `c_family/` reads tokens instead of a tree, because no grammar can read what macros and
+//! directives do to statements. Its module documentation explains how it works.
+//!
+//! ## C#
 //!
 //! `format` in `lib.rs` uses a registered formatter for a file without conditional directives.
 //! A file with them still goes through `format_configurations`: it formats a covering set of
@@ -82,6 +87,7 @@
 //!   that it shows as written, whatever the others do. Make other changes, such as adding braces,
 //!   only in files without conditional directives.
 
+mod c_family;
 mod comments;
 mod css;
 mod doc;
@@ -106,6 +112,7 @@ use self::printer::Printed;
 pub use self::quotes::normalize_quotes;
 use crate::{
     parse,
+    preprocessor::{self, Recovery},
     syntax::{Node, SyntaxTree, css::parse_declarations},
 };
 
@@ -251,6 +258,15 @@ pub fn format(
     source: &str,
     tree: Option<&Tree>,
 ) -> Option<Result<String, Rejection>> {
+    format_tokens(language, source).or_else(|| format_tree(language, source, tree))
+}
+
+/// Like [`format`] for a language whose formatter reads a tree.
+pub fn format_tree(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+) -> Option<Result<String, Rejection>> {
     let rules = resolve(language)?;
     let (mark, text) = match source.strip_prefix('\u{feff}') {
         Some(text) => ("\u{feff}", text),
@@ -258,12 +274,12 @@ pub fn format(
     };
     let result = match tree {
         Some(tree) if mark.is_empty() && !text.contains("\r\n") => {
-            format_tree(rules, language, &SyntaxTree::from_tree_sitter(text, tree))
+            format_syntax(rules, language, &SyntaxTree::from_tree_sitter(text, tree))
         }
         _ => {
             let normalized = text.replace("\r\n", "\n");
             with_syntax(language, &normalized, |tree| {
-                format_tree(rules, language, tree)
+                format_syntax(rules, language, tree)
             })
         }
     };
@@ -278,6 +294,37 @@ pub fn format(
         }
         Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
     }))
+}
+
+/// Like [`format`] for a language whose formatter reads tokens instead of a tree, or `None` for any
+/// other language.
+pub fn format_tokens(language: &str, source: &str) -> Option<Result<String, Rejection>> {
+    if !matches!(language, "c" | "cpp") {
+        return None;
+    }
+    let errors_of = |text: &str| match parse::parse(language, text) {
+        Ok((_, Some(tree))) => crate::lint::syntax_error_ranges(&tree),
+        _ => std::iter::once(0..text.len()).collect(),
+    };
+    let configurations = |text: &str| configurations(language, text);
+    Some(c_family::format(
+        source,
+        language == "cpp",
+        configurations,
+        errors_of,
+    ))
+}
+
+/// What each of a covering set of preprocessor configurations hides in `source`.
+fn configurations(language: &str, source: &str) -> Option<Vec<Vec<Range<usize>>>> {
+    let (_, tree) = parse::parse(language, source).ok()?;
+    let root = tree.as_ref()?.root_node();
+    let directives = preprocessor::read(source, language, root, Recovery::Fail).ok()??;
+    let selections = directives.coverage().ok()?.selections;
+    let hidden = selections
+        .iter()
+        .map(|selection| directives.excluded(selection));
+    Some(hidden.collect())
 }
 
 /// Formats a file that is a part of another one, such as the content of a `<style>` element, as
@@ -333,7 +380,7 @@ fn with_syntax<R>(
 }
 
 /// The formatted text and whether it has a literal with a line break.
-fn format_tree(
+fn format_syntax(
     rules: &dyn LanguageFormatter,
     language: &str,
     tree: &SyntaxTree,
@@ -756,7 +803,7 @@ mod tests {
 
     fn format_arrays(rules: &Arrays, source: &str) -> Result<String, Rejection> {
         with_syntax("javascript", source, |tree| {
-            format_tree(rules, "javascript", tree)
+            format_syntax(rules, "javascript", tree)
         })
         .map(|(text, _)| text)
     }
