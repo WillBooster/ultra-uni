@@ -254,6 +254,12 @@ test('keeps the RDoc modifier on the method definition line', async () => {
   expect(await formatFixture('drb-ssl.rb')).toContain('def stream; @ssl; end # :nodoc:');
 });
 
+test('encloses parameters when RDoc protects the unparenthesized first line', async () => {
+  expect(await formatFixture('rdoc-ruby.rb')).toContain(
+    'def parse_class_regular(container, declaration_context, single, # :nodoc:'
+  );
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');

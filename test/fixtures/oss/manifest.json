@@ -676,5 +676,11 @@
     "repository": "https://github.com/Homebrew/brew",
     "commit": "7b69e9a0f4a13f3dbf03e3174e532f2415bc285a",
     "path": "Library/Homebrew/rubocops/unreferenced_let.rb"
+  },
+  {
+    "file": "rdoc-ruby.rb",
+    "repository": "https://github.com/ruby/ruby",
+    "commit": "7b4ea5bb73df1524444f2f61ab5d32e30e94b6f2",
+    "path": "lib/rdoc/parser/ruby.rb"
   }
 ]

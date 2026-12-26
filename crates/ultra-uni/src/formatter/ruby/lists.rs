@@ -176,7 +176,12 @@ pub fn aligned<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Doc {
 /// Parameters between parentheses.
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if keeps_lines(f, node) {
-        return suites::written(f, node);
+        let written = suites::written(f, node);
+        return if calls::has_parentheses(node) {
+            written
+        } else {
+            f.concat([f.text("("), written, f.text(")")])
+        };
     }
     let elements: Vec<Node> = node.code_children().collect();
     if elements.is_empty() && !f.has_dangling_comments(node) {
