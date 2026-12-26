@@ -6,7 +6,7 @@
 //! Start at [`format`] to see how each language reaches its formatter. [`resolve`] registers
 //! implementations of [`LanguageFormatter`]. `json.rs` is a complete small example, and
 //! `python.rs` shows a language with statements and operators. C, C++ and Go have separate
-//! paths through [`format_tokens`] and [`format_tree`].
+//! paths through [`format_tokens`] and [`format_prepared`].
 //!
 //! ## What the output should look like
 //!
@@ -83,26 +83,14 @@
 //!
 //! ## C#
 //!
-//! `format` in `lib.rs` uses a registered formatter for a file without conditional directives.
-//! A file with them still goes through `format_configurations`: it formats a covering set of
-//! configurations, and `whitespace::agree` keeps each whitespace change that every configuration
-//! showing that whitespace makes. No registered formatter takes part in that yet. One that does,
-//! called from `format_code`, has to meet these conditions:
-//!
-//! - It prints from the original source. Each tree comes from a view that masks hidden text
-//!   (directive lines and inactive arms) with spaces.
-//! - It prints each hidden range byte for byte, with its line endings and starting column, and
-//!   once. [`Docs::source`] copies the bytes, but the formatter itself has to end up in that
-//!   column and to print each range once: no check notices. An attached comment is no substitute,
-//!   because it is trimmed and indented.
-//! - It checks the output against the same configuration of the output, which the `reparse`
-//!   callback of `format_configurations` parses. [`format`] parses the text of all arms at once.
-//! - It changes only whitespace. If one configuration changes more, `agree` keeps all whitespace
-//!   that it shows as written, whatever the others do. Make other changes, such as adding braces,
-//!   only in files without conditional directives.
+//! Each preprocessor directive acts as a comment while the layouts of the active configurations
+//! are built. A segment that would have different layouts in different configurations stays
+//! as written. If the width-based layout fails validation, `format_configurations` in `lib.rs`
+//! checks whitespace edits against all configurations.
 
 mod c_family;
 mod comments;
+mod csharp;
 mod css;
 mod doc;
 mod go;
@@ -110,6 +98,7 @@ mod java;
 mod javascript;
 mod json;
 mod layouts;
+mod nodes;
 mod printer;
 mod python;
 mod quotes;
@@ -147,6 +136,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         "json" | "jsonc" => &json::Json { json5: false },
         "json5" => &json::Json { json5: true },
         "java" => &java::Java,
+        "csharp" => &csharp::CSharp { has_arms: false },
         "javascript" | "typescript" => &javascript::JavaScript {
             tsx: false,
             in_attribute: false,
@@ -243,6 +233,17 @@ pub trait LanguageFormatter: Sync {
     /// Whether a comment before a node keeps the node as written.
     fn is_ignore_comment(&self, text: &str) -> bool {
         IGNORE_MARKERS.contains(&text.trim_matches(|c: char| "/*#<!->".contains(c) || c == ' '))
+    }
+
+    /// Whether a comment stays on the side of a node that `place_comment` chose, whatever other
+    /// comments are there.
+    fn keeps_place(&self, _comment: &str) -> bool {
+        false
+    }
+
+    /// Whether the output can have commas after the last items of lists that the source lacks.
+    fn adds_commas(&self) -> bool {
+        true
     }
 
     /// Whether the grammar reads `node` as other code than the language does. The file is then not
@@ -352,6 +353,23 @@ pub fn format_tree(
     source: &str,
     tree: Option<&Tree>,
 ) -> Option<Result<String, Rejection>> {
+    let directives = if let Some(tree) = tree.filter(|_| language == "csharp") {
+        match preprocessor::read(source, language, tree.root_node(), Recovery::Fail) {
+            Ok(directives) => directives,
+            Err(error) => return Some(Err(Rejection::ParseFailed(error))),
+        }
+    } else {
+        None
+    };
+    format_prepared(language, source, tree, directives.as_ref())
+}
+
+pub(super) fn format_prepared(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+    directives: Option<&preprocessor::Directives>,
+) -> Option<Result<String, Rejection>> {
     if language == "go" {
         return Some(format_go(source, tree));
     }
@@ -366,14 +384,9 @@ pub fn format_tree(
         .map_or(("", source), |text| ("\u{feff}", text));
     let result = match tree {
         Some(tree) if mark.is_empty() && !text.contains("\r\n") => {
-            format_syntax(rules, language, &SyntaxTree::from_tree_sitter(text, tree))
+            format_text(rules, language, text, Some((tree, directives)))
         }
-        _ => {
-            let normalized = text.replace("\r\n", "\n");
-            with_syntax(language, &normalized, |tree| {
-                format_syntax(rules, language, tree)
-            })
-        }
+        _ => format_text(rules, language, &text.replace("\r\n", "\n"), None),
     };
     let result = result.and_then(|output| {
         if !output.is_draft {
@@ -420,6 +433,40 @@ fn format_go(source: &str, tree: Option<&Tree>) -> Result<String, Rejection> {
     }
     let text = source.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     with_syntax("go", &text, |tree| go::format(tree, &reparse))
+}
+
+/// Formats `source`, which has no carriage returns before its line breaks.
+fn format_text(
+    rules: &dyn LanguageFormatter,
+    language: &str,
+    source: &str,
+    prepared: Option<(&Tree, Option<&preprocessor::Directives>)>,
+) -> Result<Output, Rejection> {
+    let parsed;
+    let scanned;
+    let (tree, directives) = match prepared {
+        Some(prepared) => prepared,
+        None if language == "csharp" => {
+            parsed = parse::parse(language, source)
+                .map_err(Rejection::ParseFailed)?
+                .1
+                .ok_or(Rejection::SyntaxError)?;
+            scanned = preprocessor::read(source, language, parsed.root_node(), Recovery::Fail)
+                .map_err(Rejection::ParseFailed)?;
+            (&parsed, scanned.as_ref())
+        }
+        None => {
+            return with_syntax(language, source, |tree| {
+                format_syntax(rules, language, tree)
+            });
+        }
+    };
+    if language == "csharp"
+        && let Some(result) = csharp::directives::format(source, tree, directives)
+    {
+        return result;
+    }
+    format_syntax(rules, language, &SyntaxTree::from_tree_sitter(source, tree))
 }
 
 /// Like [`format`] for a language whose formatter reads tokens instead of a tree, or `None` for any
@@ -743,6 +790,10 @@ impl<'a> Formatter<'a> {
         self.tree.source
     }
 
+    pub fn adds_commas(&self) -> bool {
+        self.rules.adds_commas()
+    }
+
     /// `node` with its leading and trailing comments.
     pub fn node(&self, node: Node<'a>) -> Doc {
         if self.is_ignored(node) {
@@ -928,18 +979,12 @@ impl<'a> Formatter<'a> {
 
     /// The comments attached to `node` as dangling, with their printed forms.
     pub fn dangling(&self, node: Node<'a>) -> Vec<(Node<'a>, Doc)> {
-        self.attached(node, |attached| &attached.dangling)
-            .iter()
-            .map(|&index| (self.comments.nodes[index], self.comment(index)))
-            .collect()
+        self.printed_comments(node, |attached| &attached.dangling)
     }
 
     /// The comments that trail `node`, with their printed forms.
     pub fn trailing(&self, node: Node<'a>) -> Vec<(Node<'a>, Doc)> {
-        self.attached(node, |attached| &attached.trailing)
-            .iter()
-            .map(|&index| (self.comments.nodes[index], self.comment(index)))
-            .collect()
+        self.printed_comments(node, |attached| &attached.trailing)
     }
 
     /// The comments in `range`, whichever nodes they are attached to.
@@ -1046,6 +1091,17 @@ impl<'a> Formatter<'a> {
             .map_or(&[], |attached| select(attached))
     }
 
+    fn printed_comments(
+        &self,
+        node: Node<'a>,
+        select: impl FnOnce(&Attached) -> &Vec<usize>,
+    ) -> Vec<(Node<'a>, Doc)> {
+        self.attached(node, select)
+            .iter()
+            .map(|&index| (self.comments.nodes[index], self.comment(index)))
+            .collect()
+    }
+
     /// The leading comments of `node` with the space or line break after each.
     pub fn leading_comments(&self, node: Node<'a>) -> Doc {
         self.comments_before(self.attached(node, |attached| &attached.leading))
@@ -1055,6 +1111,9 @@ impl<'a> Formatter<'a> {
         let mut parts = Vec::new();
         for &index in leading {
             let comment = self.comments.nodes[index];
+            if self.rules.keeps_place(comment.text()) {
+                parts.push(self.fresh_line());
+            }
             parts.push(self.comment(index));
             if !self.comments.lines[index].ends {
                 parts.push(self.space());
@@ -1066,6 +1125,11 @@ impl<'a> Formatter<'a> {
             }
         }
         self.concat(parts)
+    }
+
+    /// The leading comments of `node` after what is before it, without a line break at the end.
+    pub fn comments_beside(&self, node: Node<'a>) -> Doc {
+        self.comments_after(&self.printed_comments(node, |attached| &attached.leading))
     }
 
     /// The trailing comments of `node`, for callers that print its parts without
@@ -1083,15 +1147,15 @@ impl<'a> Formatter<'a> {
         let mut line_ended = false;
         for &(comment, doc) in comments {
             let text = comment.text();
+            if self.rules.keeps_place(text) {
+                parts.extend([self.fresh_line(), doc]);
+                line_ended = true;
+                continue;
+            }
             let breaks = self
                 .newlines_before(comment.start())
                 .max(usize::from(line_ended));
-            let separator = match breaks {
-                0 => self.text(self.rules.comment_gap()),
-                1 => self.hard_line(),
-                _ => self.concat([self.hard_line(), self.hard_line()]),
-            };
-            let separated = self.concat([separator, doc]);
+            let separated = self.concat([self.comment_separator(breaks), doc]);
             let index = self.comments.starts.binary_search(&comment.start());
             let line = index.ok().map(|index| &self.comments.lines[index]);
             let ends_line = breaks > 0
@@ -1120,6 +1184,14 @@ impl<'a> Formatter<'a> {
             });
         }
         self.concat(parts)
+    }
+
+    fn comment_separator(&self, breaks: usize) -> Doc {
+        match breaks {
+            0 => self.text(self.rules.comment_gap()),
+            1 => self.hard_line(),
+            _ => self.concat([self.hard_line(), self.hard_line()]),
+        }
     }
 
     fn comment(&self, index: usize) -> Doc {
