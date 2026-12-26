@@ -49,7 +49,7 @@ pub(super) fn follows_covered_code<'a>(f: &Formatter<'a>, node: Node<'a>) -> boo
         return false;
     }
     let is_first = |token: Node| {
-        !token.is_named() && !matches!(token.kind(), "(" | "[" | "{" | "<") && starts_line(token)
+        !token.is_named() && !matches!(token.kind(), "(" | "[" | "{" | "<") && is_first_token(token)
     };
     node.first_answer("follows_covered_code", Node::previous, |node| {
         // A separator between elements can be text.
@@ -63,6 +63,13 @@ pub(super) fn follows_covered_code<'a>(f: &Formatter<'a>, node: Node<'a>) -> boo
         (previous.end() <= node.start())
             .then(|| starts_on_covered_line(f, node) && !is_first(previous))
     })
+}
+
+fn is_first_token(mut token: Node) -> bool {
+    while let Some(parent) = token.parent().filter(|it| it.start() == token.start()) {
+        token = parent;
+    }
+    starts_line(token)
 }
 
 /// Whether a line break is between the start of `node` and that of the node before it.

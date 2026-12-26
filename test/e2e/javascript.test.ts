@@ -330,6 +330,10 @@ test.each([
     kept: /from "[^]+console\.log\(.+warning title=Playwright.+\); \/\/ eslint-disable-line no-console\n +else/,
   },
   {
+    file: 'playwright-teleReceiver.ts',
+    kept: /if \(result\.status === "interrupted"\) \{\n +\+\+interrupted; \/\/ eslint-disable-line/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },
