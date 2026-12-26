@@ -247,6 +247,18 @@ test('keeps a Python 2 print statement and its operand on the same line', async 
   expect(await format(readFileSync(file, 'utf8'))).toContain('print "Creating example.com Site object"');
 });
 
+test('accepts Python 2 prints alongside redirected output', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'django-fastcgi.py');
+  const output = await format(readFileSync(file, 'utf8'));
+  expect(output).toContain('print FASTCGI_HELP');
+  expect(output).toContain('print >> sys.stderr, "ERROR: %s" % e');
+});
+
+test('accepts consecutive Python 2 prints in a block', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'django-make-messages.py');
+  expect(await format(readFileSync(file, 'utf8'))).toContain('print "and application) directory?"');
+});
+
 test('keeps Python 2 code valid', async () => {
   const items = "open('a-rather-long-name-of-a-file') as source, open('another-long-name-of-a-file', 'w') as target";
   expect(await format(`with ${items}:\n    print ('a') % 'b', 'c',\n    print 'd'\n`)).toBe(

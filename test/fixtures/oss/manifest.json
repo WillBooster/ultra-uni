@@ -1186,5 +1186,17 @@
     "repository": "https://github.com/time-rs/time",
     "commit": "3ce1048391093bfd058b06140357856a9a9e06e1",
     "path": "time/src/utc_offset.rs"
+  },
+  {
+    "file": "django-fastcgi.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/core/servers/fastcgi.py"
+  },
+  {
+    "file": "django-make-messages.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/bin/make-messages.py"
   }
 ]

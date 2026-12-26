@@ -54,8 +54,6 @@ fn starts_statement(node: Node, source: &str) -> bool {
     {
         return false;
     }
-    std::iter::successors(node.parent(), |node| node.parent())
-        .take(4)
-        .take_while(|outer| outer.start_byte() == node.start_byte())
-        .any(|outer| outer.kind() == "expression_statement" || outer.is_error())
+    node.parent()
+        .is_some_and(|parent| parent.kind() == "expression_statement" || parent.is_error())
 }
