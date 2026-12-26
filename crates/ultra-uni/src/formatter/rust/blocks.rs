@@ -396,8 +396,7 @@ fn separate(lines: &mut [Line]) {
             continue;
         }
         if let Some(before) = previous
-            && (lines[index].stands_alone && is_code(&lines[before])
-                || lines[before].stands_alone && is_code(&lines[index]))
+            && (lines[index].stands_alone || lines[before].stands_alone)
             && !lines[before + 1..=index]
                 .iter()
                 .any(|line| line.has_blank_before)
@@ -406,10 +405,6 @@ fn separate(lines: &mut [Line]) {
         }
         previous = Some(index);
     }
-}
-
-fn is_code(line: &Line) -> bool {
-    line.is_item && !line.is_comment
 }
 
 fn stands_alone(node: Node) -> bool {
