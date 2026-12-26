@@ -88,6 +88,16 @@ pub fn report(entries: usize) -> Result<(), JsError> {
     }
 }
 
+pub fn source_copy(source: &str) -> Result<(), JsError> {
+    // Rewriting can overlap the original JS string and a fresh Wasm
+    // buffer of similar size, in addition to the live Wasm input.
+    if has_room(source.len().saturating_mul(2)) {
+        Ok(())
+    } else {
+        Err(JsError::new(ERROR))
+    }
+}
+
 pub fn response(js_bytes: usize) -> Result<(), JsError> {
     // After rendering, Wasm can reuse its free pages but JS cannot. Count
     // all retained pages, including any growth during serialization.

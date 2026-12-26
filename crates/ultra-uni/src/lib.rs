@@ -305,6 +305,7 @@ pub fn fix(
         let options = read_options(&options)?;
         // Reports an unsupported language, so that the parser below cannot fail for that reason.
         parse(language, "")?;
+        worker::source_copy(source)?;
         Ok(lint::fix(source, language, &options, |text| {
             parse(language, text).ok()?.1
         }))
@@ -361,6 +362,7 @@ pub fn format(
 }
 
 fn format_source(language: &str, source: &str) -> Result<String, JsError> {
+    worker::source_copy(source)?;
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),
@@ -376,7 +378,7 @@ fn format_source(language: &str, source: &str) -> Result<String, JsError> {
     let directives = directives(language, original, tree.as_ref(), Recovery::Fail)?;
     match formatter::format_prepared(language, original, tree.as_ref(), directives.as_ref()) {
         Some(Err(_)) if !worker::has_room(0) => return Err(JsError::new(worker::ERROR)),
-        Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
+        Some(Ok(formatted)) => return append_data(formatted, &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
         Some(Err(_)) if matches!(language, "graphql" | "html" | "markdown" | "vue") => {
             return Ok(source.to_owned());
@@ -390,11 +392,20 @@ fn format_source(language: &str, source: &str) -> Result<String, JsError> {
         Ok(parse(language, text)?.1.map(|tree| (tree, Vec::new())))
     };
     let formatted = format_code(language, original, tree, None, reparse)?;
-    Ok(format!(
-        "{}{}",
-        keep_crlf(language == "csharp", source, formatted),
-        &source[code.len()..]
-    ))
+    let formatted = keep_crlf(language == "csharp", source, formatted);
+    append_data(formatted, &source[code.len()..])
+}
+
+fn append_data(mut formatted: String, data: &str) -> Result<String, JsError> {
+    let size = formatted.len().saturating_add(data.len());
+    if size > formatted.capacity() {
+        if !worker::has_room(size) {
+            return Err(JsError::new(worker::ERROR));
+        }
+        formatted.reserve_exact(data.len());
+    }
+    formatted.push_str(data);
+    Ok(formatted)
 }
 
 const SYNTAX_ERROR: &str = "Cannot format code with syntax errors";
