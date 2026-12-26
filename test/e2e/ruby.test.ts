@@ -283,6 +283,12 @@ test('keeps a modifier inside the final argument on the line of the constant', a
   expect(output).toContain('PACK_FORMAT = (\n    "a100" + # name');
 });
 
+test('keeps the RDoc yield modifier with the final parameter of a multiline method header', async () => {
+  expect(await formatFixture('net-ftp.rb')).toContain(
+    'def getbinaryfile(remotefile, localfile = File.basename(remotefile), blocksize = DEFAULT_BLOCKSIZE, &block) # :yield: data'
+  );
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');

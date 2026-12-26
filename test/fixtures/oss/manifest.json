@@ -706,5 +706,11 @@
     "repository": "https://github.com/rubygems/rubygems",
     "commit": "f924db7bda3685f8ae72b27e68f4cd1b833915b3",
     "path": "lib/rubygems/package/tar_header.rb"
+  },
+  {
+    "file": "net-ftp.rb",
+    "repository": "https://github.com/ruby/net-ftp",
+    "commit": "4d48bec568251d0a94190b7508106fb8ca4b7c1c",
+    "path": "lib/net/ftp.rb"
   }
 ]

@@ -408,7 +408,9 @@ pub fn section<'a>(
             }
         }
     }
-    let is_checked = has_line_directive(f, owner, owner.start());
+    let is_checked = comments
+        .iter()
+        .any(|(comment, _)| is_line_directive(comment.text()));
     let mut parts = vec![if is_checked { f.flat(header) } else { header }];
     parts.extend(comments.into_iter().map(|(_, doc)| header_comment(f, doc)));
     let Some(container) = container else {
