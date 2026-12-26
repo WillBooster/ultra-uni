@@ -278,6 +278,12 @@ test.each([
     code: 'TS5097',
     line: 3,
   },
+  {
+    paths: { 'fiber.ts': 'cordis-fiber.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    file: 'fiber.ts',
+    code: 'TS2339',
+    line: 163,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [

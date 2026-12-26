@@ -257,7 +257,7 @@ impl<'a> Project<'a> {
             });
         }
         if op == "instanceof" && same_value(ast, left, site.id) {
-            let target = self.infer(site.at(right));
+            let target = self.infer(site.at(right)).instance_shape();
             if equal {
                 return target;
             }

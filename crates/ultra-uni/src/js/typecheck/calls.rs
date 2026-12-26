@@ -18,6 +18,7 @@ impl<'a> Project<'a> {
             return self.function_result(site, function);
         }
         if ast.kind(site.id) == K::New {
+            let value = value.instance_shape();
             let value = if let Shape(decl) = &value
                 && let Some(args) = ast
                     .children(site.id)
@@ -94,7 +95,9 @@ impl<'a> Project<'a> {
         let callee = ast.callee(site.id)?;
         let function = match self.infer(site.at(callee)) {
             Function(function) => function,
-            Shape(decl) | Applied(decl, _) if ast.kind(site.id) == K::New => {
+            Shape(decl) | Applied(decl, _) | MergedClass(decl, _)
+                if ast.kind(site.id) == K::New =>
+            {
                 self.constructor(decl)?
             }
             Atom("number" | "string" | "boolean" | "bigint")

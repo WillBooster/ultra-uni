@@ -19,7 +19,9 @@ impl<'a> Project<'a> {
         let outer_height = self.height.replace(0);
         let result = self.expression(site);
         let ast = self.ast(site);
-        let result = if matches!(
+        let result = if ast.is(site.id, &[K::TypeId, K::NestedTypeId]) {
+            result.instance_shape()
+        } else if matches!(
             result,
             Union(_) | Shape(_) | Applied(_, _) | Evolving | Atom("unknown" | "string")
         ) && ast.is(
@@ -109,7 +111,7 @@ impl<'a> Project<'a> {
                 .ancestors(id)
                 .find(|&parent| ast.is(parent, &[K::ClassDecl, K::Class, K::AbstractClassDecl]))
                 .map_or(Opaque, |item| Shape(site.at(item))),
-            _ => self.declaration_or_literal(site),
+            _ => self.literal_or_declaration(site),
         }
     }
 
@@ -195,7 +197,7 @@ impl<'a> Project<'a> {
         Some(self.infer(param))
     }
 
-    fn declaration_or_literal(&self, site: Site) -> Type<'a> {
+    fn literal_or_declaration(&self, site: Site) -> Type<'a> {
         let ast = self.ast(site);
         let id = site.id;
         match ast.kind(id) {
@@ -208,13 +210,17 @@ impl<'a> Project<'a> {
             K::True | K::False => Literal("boolean", ast.text(id)),
             K::Null => Atom("null"),
             K::Primitive => primitive(ast.text(id)),
+            _ => self.declaration_type(site),
+        }
+    }
+
+    fn declaration_type(&self, site: Site) -> Type<'a> {
+        let ast = self.ast(site);
+        let id = site.id;
+        match ast.kind(id) {
             K::TypeParam => Parameter(site),
-            K::Object
-            | K::ObjectType
-            | K::Interface
-            | K::Class
-            | K::ClassDecl
-            | K::AbstractClassDecl => Shape(site),
+            K::Object | K::ObjectType | K::Interface | K::Class => Shape(site),
+            K::ClassDecl | K::AbstractClassDecl => self.class_value(site),
             K::Namespace | K::Module => Module(site),
             K::Method | K::MethodSig if ast.token(id, "get").is_some() => self.returns(site),
 

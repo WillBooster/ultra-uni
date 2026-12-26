@@ -297,6 +297,29 @@ impl<'a> Project<'a> {
         None
     }
 
+    pub(super) fn class_value(&self, site: Site) -> Type<'a> {
+        let names = &self.files[site.file].names;
+        if let Some(name) = self.field(site, F::Name).map(|name| self.text(name))
+            && names.values.get(name) == Some(&site)
+            && let Some(namespace) = names.namespaces.get(name)
+        {
+            return Type::MergedClass(site, *namespace);
+        }
+        Type::Shape(site)
+    }
+
+    pub(super) fn namespace_value(&self, module: Site, name: &str) -> Option<Site> {
+        let ast = self.ast(module);
+        let body = ast.field(module.id, F::Body)?;
+        ast.children(body)
+            .filter(|&id| ast.kind(id) == K::ExportStatement)
+            .flat_map(|id| declarations(ast, id))
+            .find_map(|(candidate, id)| {
+                (candidate == name && !ast.is(id, &[K::Interface, K::TypeAlias]))
+                    .then_some(module.at(id))
+            })
+    }
+
     fn ambient_member(&self, module: Site, name: &str) -> Option<Site> {
         let file = &self.files[module.file];
         let body = file.ast.field(module.id, F::Body)?;

@@ -11,6 +11,7 @@ pub(super) enum Type<'a> {
     Literal(&'static str, &'a str),
     Parameter(Site),
     Shape(Site),
+    MergedClass(Site, Site),
     Applied(Site, Rc<[Self]>),
     Function(Site),
     Module(Site),
@@ -27,6 +28,13 @@ pub(super) enum Type<'a> {
 }
 
 impl<'a> Type<'a> {
+    pub(super) fn instance_shape(self) -> Self {
+        match self {
+            Self::MergedClass(site, _) => Self::Shape(site),
+            other => other,
+        }
+    }
+
     pub(super) fn awaited(self) -> Self {
         match self {
             Self::Promise(item) => (*item).clone(),
@@ -126,6 +134,7 @@ impl<'a> Type<'a> {
             Self::Intersection(_) => "intersection".into(),
             Self::Conditional(_) => "conditional".into(),
             Self::Shape(site)
+            | Self::MergedClass(site, _)
             | Self::Augmented(site)
             | Self::Applied(site, _)
             | Self::Parameter(site) => project
@@ -263,6 +272,10 @@ impl<'a> Project<'a> {
         use Type::*;
         match ty {
             Shape(site) => self.member(*site, key),
+            MergedClass(site, module) => self
+                .namespace_value(*module, key)
+                .map(|value| self.infer(value))
+                .or_else(|| self.member(*site, key)),
             Augmented(site) => self.member(*site, key).or(Some(Opaque)),
             Applied(site, args) => {
                 let value = self.member(*site, key)?;
@@ -274,6 +287,13 @@ impl<'a> Project<'a> {
                 }))
             }
             Module(site) => self.exported(*site, key).map(|target| self.infer(target)),
+            _ => self.builtin_property(ty, key),
+        }
+    }
+
+    fn builtin_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
+        use Type::*;
+        match ty {
             Iteration(_) if key == "done" => Some(Atom("boolean")),
             Iteration(values) if key == "value" => Some(Type::union(values.iter().cloned())),
             Window => Some(
@@ -330,7 +350,9 @@ impl<'a> Project<'a> {
         let mut partial = false;
         for clause in ast.children(site.id) {
             let mut add = |id| match self.infer(site.at(id)) {
-                Type::Applied(base, _) | Type::Shape(base) => pending.push(base),
+                Type::Applied(base, _) | Type::Shape(base) | Type::MergedClass(base, _) => {
+                    pending.push(base)
+                }
                 _ => partial = true,
             };
             match ast.kind(clause) {
