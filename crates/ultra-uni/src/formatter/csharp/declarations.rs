@@ -1,6 +1,6 @@
 //! Namespaces, types, their members, and variables.
 
-use super::{calls, expressions, join_pieces, pieces};
+use super::{calls, expressions, join_pieces, pieces, texts};
 use crate::{
     formatter::{
         Doc, Formatter,
@@ -414,7 +414,7 @@ fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>, brackets: [&'static str; 2]
             edge: f.soft_line(),
             items,
             trailing_comma: false,
-            is_broken: false,
+            is_broken: texts::separates(&node.code_children().collect::<Vec<_>>()),
         },
     )
 }

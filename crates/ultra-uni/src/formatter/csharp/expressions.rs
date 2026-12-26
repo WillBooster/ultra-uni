@@ -462,7 +462,8 @@ fn braced_list<'a>(f: &Formatter<'a>, node: Node<'a>, adds_comma: bool, is_objec
         return declarations::block(f, node, None);
     }
     let content = f.concat(items);
-    let is_long = is_object && !f.is_within(content, SHORT_OBJECT);
+    let is_long = is_object && !f.is_within(content, SHORT_OBJECT)
+        || texts::separates(&node.code_children().collect::<Vec<_>>());
     let end = if f.has_dangling_comments(node) {
         f.concat([f.hard_line(), f.dangling_comments(node)])
     } else {
@@ -594,7 +595,7 @@ fn collection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         only.is_some_and(|only| only.kind() == "collection_expression")
     };
     let content = layouts::bracketed(f, f.text("["), items, f.text("]"));
-    if values.len() > 1 && values.iter().all(is_row) {
+    if values.len() > 1 && values.iter().all(is_row) || texts::separates(&values) {
         f.broken_group(content)
     } else {
         f.group(content)

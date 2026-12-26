@@ -38,6 +38,12 @@ pub fn literal<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.conditional_group([block])
 }
 
+/// Whether the elements of a list need a line each because one of them has a string on several
+/// lines: behind the end of a text, the start of the next element is hard to see.
+pub fn separates(elements: &[Node]) -> bool {
+    elements.len() > 1 && elements.iter().any(|element| has_multiline(*element))
+}
+
 /// Whether `node` has a string on several lines.
 pub fn has_multiline(node: Node) -> bool {
     let text = node.text();

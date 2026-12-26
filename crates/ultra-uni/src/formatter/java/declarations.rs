@@ -1,6 +1,6 @@
 //! Types, their members, and variables.
 
-use super::{child, expressions, is_field, join_pieces, parts, pieces};
+use super::{child, expressions, is_field, join_pieces, parts, pieces, texts};
 use crate::{
     formatter::{
         Doc, Formatter,
@@ -47,6 +47,7 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         | "annotation_type_element_declaration" => method(f, node),
         "enum_constant"
         | "formal_parameter"
+        | "record_component"
         | "spread_parameter"
         | "catch_formal_parameter"
         | "package_declaration"
@@ -157,26 +158,29 @@ pub fn modified<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 /// A parameter whose annotations have a line each if they do not fit beside the type.
 fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let mut parts = parts(node).peekable();
-    let Some(modifiers) = parts.next_if(|part| {
-        part.kind() == "modifiers"
-            && part.code_children().next().is_some_and(is_annotation)
-            && !super::has_comments(f, *part)
-    }) else {
-        return declaration_parts(f, parts);
-    };
     let mut docs = Vec::new();
-    for modifier in modifiers.code_children() {
-        docs.push(f.node(modifier));
-        docs.push(if f.has_comment_line_after(modifier) {
-            f.hard_line()
-        } else if is_annotation(modifier) {
-            f.line()
+    let mut parts = parts(node).peekable();
+    // The components of records have their annotations without a node around them.
+    while let Some(part) = parts.next_if(|part| {
+        is_annotation(*part) || part.kind() == "modifiers" && !super::has_comments(f, *part)
+    }) {
+        let modifiers: Vec<Node> = if is_annotation(part) {
+            vec![part]
         } else {
-            f.space()
-        });
+            part.code_children().collect()
+        };
+        for modifier in modifiers {
+            docs.push(f.node(modifier));
+            docs.push(if f.has_comment_line_after(modifier) {
+                f.hard_line()
+            } else if is_annotation(modifier) {
+                f.line()
+            } else {
+                f.space()
+            });
+        }
     }
-    docs.push(join_pieces(f, parts));
+    docs.push(declaration_parts(f, parts));
     f.group(f.concat(docs))
 }
 
@@ -380,7 +384,8 @@ pub fn throws<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let items: Vec<Doc> = node.code_children().map(|part| f.node(part)).collect();
+    let parts: Vec<Node> = node.code_children().collect();
+    let items: Vec<Doc> = parts.iter().map(|part| f.node(*part)).collect();
     if items.is_empty() {
         return super::empty_list(f, node, "(", ")");
     }
@@ -392,7 +397,7 @@ pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             edge: f.soft_line(),
             items,
             trailing_comma: false,
-            is_broken: false,
+            is_broken: texts::separates(&parts),
         },
     )
 }

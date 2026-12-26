@@ -13,7 +13,7 @@ use crate::{
 /// The width of parentheses at the start of a chain that need no lines of their own.
 const SHORT_HEAD: usize = 60;
 
-/// The width of a string beside which a call always starts.
+/// The width of a string after which a call never needs a line.
 const SHORT_STRING: usize = 60;
 
 /// The width of an only argument for which a call is not worth more lines.
@@ -57,6 +57,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             head_is_short: is_short_head(head, &nodes),
             head_ends_line: f.forces_break(f.trailing_comments(head)),
             head_can_break: head.first_child().is_some(),
+            head_is_long_string: is_long_string(head),
             links: links.collect(),
         },
     )
@@ -115,10 +116,14 @@ fn is_short_head(head: Node, links: &[Node]) -> bool {
                 is_type(head.text()) || head.text().len() <= INDENT_WIDTH
             }
             "this" | "base" | "predefined_type" => true,
-            "string_literal" => head.text().len() <= SHORT_STRING,
+            "string_literal" => !is_long_string(head),
             _ => false,
         },
     }
+}
+
+fn is_long_string(node: Node) -> bool {
+    node.kind() == "string_literal" && node.text().len() > SHORT_STRING
 }
 
 fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
