@@ -96,6 +96,8 @@ For JavaScript object properties and methods, `duplicate-key` compares unescaped
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
 
+Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
+
 | Language                               | Additional formatting                                                                                               |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | CSS, Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
@@ -143,8 +145,6 @@ The layout is close to the one that Black and Ruff made common, and lines aim fo
 - A statement with a comment in an unusual place, such as between the parameters of a `lambda`, stays as written.
 
 Python 2 code such as `print "a"` also works.
-
-Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
 
 ## Development
 
