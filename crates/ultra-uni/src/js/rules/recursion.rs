@@ -1,9 +1,6 @@
 use super::super::Ctx;
 use super::super::ast::{Ast, F, K};
-use super::super::scope::{Access, flag};
-
-/// How many declarations of one function to look at for each call.
-const MAX_DECLARATIONS: usize = 100;
+use super::super::scope::{Access, MAX_DECLARATIONS, flag};
 
 /// Reports parameters that a function only passes on to itself. Methods are left out, because an
 /// override may use the parameter.

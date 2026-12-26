@@ -1,5 +1,6 @@
 use super::super::Ctx;
 use super::super::ast::{Ast, F, Id, K};
+use super::super::scope::MAX_DECLARATIONS;
 use super::expressions::is_optional;
 use super::literals::string_value;
 
@@ -199,7 +200,7 @@ pub fn parameter_property(ctx: &mut Ctx, id: Id) {
     };
     // Code in a nested block or function may run after the member changed.
     let function = ast.ancestors(id).nth(2);
-    let declares_property = symbol.decls.iter().any(|decl| {
+    let declares_property = symbol.decls.iter().take(MAX_DECLARATIONS).any(|decl| {
         ast.is(decl.node, &[K::RequiredParam, K::OptionalParam])
             && ast.ancestors(decl.node).nth(1) == function
             && (ast

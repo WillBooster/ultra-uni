@@ -6,6 +6,9 @@ use super::ast::{Ast, F, Id, K};
 
 pub type SymbolId = usize;
 
+/// How many declarations of one name to look at for each of its uses.
+pub const MAX_DECLARATIONS: usize = 100;
+
 /// What a symbol is, as bits because declarations of one name merge (e.g., a class and a namespace).
 pub mod flag {
     pub const VAR: u16 = 1;

@@ -11,6 +11,9 @@ const MAX_EARLIER_CONDITIONS: usize = 100;
 /// How many pairs of nodes to compare for each condition, because generated conditions can be huge.
 const MAX_COMPARED_NODES: usize = 30_000;
 
+/// How large a value of a `case` to compare. Values can contain further `switch` statements.
+const MAX_CASE_NODES: usize = 1_000;
+
 /// Reports an `else if` whose condition an earlier one of the chain covers.
 pub fn duplicate_condition(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
@@ -193,6 +196,9 @@ pub fn switch(ctx: &mut Ctx, id: Id) {
                 value,
                 "`switch` compares with `===`, so this case never matches; use `Number.isNaN(x)`",
             );
+        }
+        if ast.last(value) - value > MAX_CASE_NODES {
+            continue;
         }
         // Quotes and spaces do not change the value.
         let key: String = match super::literals::string_value(ast, ast.peel(value)) {

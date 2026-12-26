@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::super::ast::{Ast, F, Id, K, Node};
-use super::super::scope::{Access, Ref, Symbol, SymbolId, flag};
+use super::super::scope::{Access, MAX_DECLARATIONS, Ref, Symbol, SymbolId, flag};
 use super::super::{Ctx, Fix, whole_line};
 use super::bindings::is_exported;
 
@@ -150,9 +150,6 @@ fn jsx_factories<'a>(ctx: &Ctx<'a, '_>) -> HashSet<&'a str> {
     }
     factories
 }
-
-/// How many declarations of a name to look at for each use.
-const MAX_DECLARATIONS: usize = 100;
 
 fn is_use(ctx: &Ctx, id: SymbolId, symbol: &Symbol, reference: &Ref) -> bool {
     let ast = ctx.ast;

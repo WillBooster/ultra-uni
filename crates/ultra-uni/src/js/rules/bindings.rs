@@ -2,7 +2,7 @@
 
 use super::super::Ctx;
 use super::super::ast::{Ast, F, Id, K};
-use super::super::scope::{Access, Symbol, flag};
+use super::super::scope::{Access, MAX_DECLARATIONS, Symbol, flag};
 use super::expressions::is_after_type_comment;
 
 /// Globals of the language that a program must not replace.
@@ -103,11 +103,12 @@ pub fn check(ctx: &mut Ctx) {
 
 fn write(ctx: &mut Ctx, symbol: &Symbol, id: Id) {
     // `declare class X` beside `function X` only describes the function.
-    if symbol.decls.len() > 1
-        && symbol
-            .decls
-            .iter()
-            .any(|decl| ctx.ast.nodes[decl.node].ambient)
+    if symbol.decls.len() > MAX_DECLARATIONS
+        || symbol.decls.len() > 1
+            && symbol
+                .decls
+                .iter()
+                .any(|decl| ctx.ast.nodes[decl.node].ambient)
     {
         return;
     }
@@ -152,8 +153,8 @@ fn write(ctx: &mut Ctx, symbol: &Symbol, id: Id) {
 /// Reports a write to a member of a namespace import, which is read-only.
 fn namespace_write(ctx: &mut Ctx, symbol: &Symbol, id: Id) {
     let ast = ctx.ast;
-    let imported = |kind| symbol.decls.iter().any(|decl| ast.kind(decl.node) == kind);
-    if !imported(K::NamespaceImport) {
+    let mut decls = symbol.decls.iter().take(MAX_DECLARATIONS);
+    if !decls.any(|decl| ast.kind(decl.node) == K::NamespaceImport) {
         return;
     }
     let Some(member) = ast.parent(id).filter(|&member| {
