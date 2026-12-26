@@ -922,5 +922,11 @@
     "repository": "https://github.com/ruby/net-imap",
     "commit": "357f3b5aee4d2140635b6ba242fbb952491e2d28",
     "path": "lib/net/imap/vanished_data.rb"
+  },
+  {
+    "file": "securerandom.rb",
+    "repository": "https://github.com/ruby/securerandom",
+    "commit": "65fb8ddcc34f8d3b85aaa39b76554b686c3df280",
+    "path": "lib/securerandom.rb"
   }
 ]

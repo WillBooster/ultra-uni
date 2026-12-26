@@ -238,8 +238,9 @@ pub fn condition_first<'a>(
     // `a if b unless c`
     let outer = std::iter::successors(Some(node), |node| {
         let parent = node.parent()?;
-        let is_modifier = matches!(parent.kind(), "if_modifier" | "unless_modifier");
-        (is_modifier && node.field_name() == Some("body")).then_some(parent)
+        (matches!(parent.kind(), "if_modifier" | "unless_modifier")
+            && node.field_name() == Some("body"))
+        .then_some(parent)
     });
     let is_statement = outer
         .last()
@@ -266,8 +267,14 @@ pub fn condition_first<'a>(
             _ => false,
         })
     };
+    // Moving a declaration under a condition can separate it from the documentation RDoc reads.
     let changes_scope = nodes_in(condition).any(assigns)
-        || nodes_in(body).any(|node| assigns(node) && !is_only_target(node));
+        || nodes_in(body).any(|node| {
+            matches!(
+                node.kind(),
+                "class" | "module" | "method" | "singleton_method" | "singleton_class"
+            ) || assigns(node) && !is_only_target(node)
+        });
     if !is_statement || changes_scope || !f.comments_in(node.range()).is_empty() {
         return None;
     }

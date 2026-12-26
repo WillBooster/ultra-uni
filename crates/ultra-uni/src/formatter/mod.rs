@@ -1025,6 +1025,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keeps_rdoc_next_to_a_conditional_method_definition() {
+        let source = include_str!("../../../../test/fixtures/oss/securerandom.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains("after dropping to support Ruby 3.2\n    def alphanumeric("));
+    }
+
+    #[test]
     fn keeps_the_constructor_summary_after_a_superclass_call_visible_to_rdoc() {
         let source = include_str!("../../../../test/fixtures/oss/net-imap-vanished_data.rb");
         let output = format("ruby", source, None).unwrap().unwrap();
