@@ -2042,6 +2042,7 @@ test.each([
   ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 118:'],
   ['typescript', 'semantic-components-calendar-clear.ts', 'no-unused-private-class-members at 24:'],
   ['typescript', 'semantic-components-calendar-clear.ts', 'no-unused-private-class-members at 32:'],
+  ['typescript', 'definitely-typed-node-util-types.d.ts', 'typescript/no-wrapper-object-types at 457:'],
   ['typescript', 'angular-http.ts', 'no-unused-private-class-members at 36:'],
   ['typescript', 'jchat-my-model.directive.ts', 'no-unused-private-class-members at 22:'],
   ['typescript', 'jchat-my-model.directive.ts', 'no-unused-private-class-members at 27:'],

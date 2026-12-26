@@ -670,5 +670,11 @@
     "repository": "https://github.com/gridatek/semantic-components",
     "commit": "60e02b63c02f8df7eb3a7be42f654e5aa5499378",
     "path": "packages/ui/src/lib/components/calendar/calendar-clear.ts"
+  },
+  {
+    "file": "definitely-typed-node-util-types.d.ts",
+    "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "commit": "a690570ae7a9786bed6cab227f50fecb0122f7d0",
+    "path": "types/node/util/types.d.ts"
   }
 ]
