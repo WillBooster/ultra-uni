@@ -59,6 +59,7 @@ fn parse(source: &str, dialect: Dialect, in_rule: bool) -> SyntaxTree<'_> {
     };
     parser.builder.open("stylesheet", 0);
     parser.prologue();
+    parser.conflict_marker(0);
     parser.statements(false);
     parser.builder.close(source.len());
     parser.builder.finish()
@@ -431,7 +432,11 @@ impl<'s> Parser<'s> {
     /// Adds the comments at the current position, which moves past them and the whitespace.
     fn gap(&mut self) {
         loop {
-            self.at = self.scan.space_end(self.at);
+            let end = self.scan.space_end(self.at);
+            if end > self.at {
+                self.conflict_marker(end);
+            }
+            self.at = end;
             if self.scan.byte(self.at) != Some(b'/') {
                 return;
             }
@@ -474,6 +479,12 @@ impl<'s> Parser<'s> {
         }
         self.at = range.end;
         self.builder.leaf(kind, range);
+    }
+
+    fn conflict_marker(&mut self, at: usize) {
+        if self.scan.is_conflict_marker(at) {
+            self.fail(at..at + 7, "Resolve this merge conflict");
+        }
     }
 
     fn space(&mut self) {

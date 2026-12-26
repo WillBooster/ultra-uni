@@ -154,8 +154,6 @@ test.each([
   { language: 'css', source: '.a { color red }', message: 'Missing :', line: 1, column: 11 },
   { language: 'css', source: '.a { content: "x; }\n.b { c: d }', message: 'Missing "', line: 1, column: 20 },
   { language: 'css', source: '.a { @apply p-(2; }', message: 'Missing )', line: 1, column: 19 },
-  { language: 'css', source: '<<<<<<< HEAD\n.a { b: c }', message: 'Unexpected syntax', line: 1, column: 1 },
-  { language: 'css', source: '>>>>>>> main\n.a { b: c }', message: 'Unexpected syntax', line: 1, column: 1 },
   { language: 'css', source: '.a { b: c } }', message: 'Unexpected }', line: 1, column: 13 },
   { language: 'scss', source: '@include a(1, 2', message: 'Missing )', line: 1, column: 16 },
   { language: 'less', source: '@a: 1\n@b: 2;', message: 'Missing ;', line: 1, column: 6 },
@@ -237,6 +235,15 @@ test.each([
 ])('keeps $kept in $file', async ({ file, kept }) => {
   const language = path.extname(file).slice(1);
   expect(await format(language, readOssFile(file))).toContain(kept);
+});
+
+test('refuses a file with a merge conflict', async () => {
+  const source = readOssFile('anima-source-_fonts.scss');
+  const { body } = await call('lint', 'scss', source);
+  const errors = (body as { result: { rule: string; start: { line: number } }[] }).result;
+  const lines = errors.filter(({ rule }) => rule === 'syntax-error').map(({ start }) => start.line);
+  expect(lines).toEqual([28, 32, 36]);
+  expect(await call('format', 'scss', source)).toMatchObject({ status: 400 });
 });
 
 function readOssFile(file: string): string {

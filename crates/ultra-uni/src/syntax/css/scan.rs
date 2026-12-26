@@ -57,6 +57,19 @@ impl<'s> Scanner<'s> {
             .unwrap_or(self.source.len())
     }
 
+    /// Whether the line at `at` is a marker of a merge conflict, which would lose its line if it
+    /// were read as operators.
+    pub fn is_conflict_marker(&self, at: usize) -> bool {
+        let bytes = self.source.as_bytes();
+        let Some(marker) = bytes.get(at..at + 7) else {
+            return false;
+        };
+        matches!(marker[0], b'<' | b'=' | b'>' | b'|')
+            && marker.iter().all(|byte| *byte == marker[0])
+            && (at == 0 || bytes[at - 1] == b'\n')
+            && bytes.get(at + 7).is_none_or(|&byte| is_space(byte))
+    }
+
     pub fn space_end(&self, at: usize) -> usize {
         let is_code = |byte: &u8| !is_space(*byte);
         let rest = &self.source.as_bytes()[at..];
@@ -312,16 +325,7 @@ impl<'s> Scanner<'s> {
                     continue;
                 }
                 b'(' => {
-                    let url = URL_FUNCTIONS
-                        .iter()
-                        .any(|name| self.follows_name(at, name))
-                        .then(|| self.url_end(at))
-                        .flatten();
-                    if let Some((end, _)) = url {
-                        at = end;
-                        continue;
-                    }
-                    if let Some(end) = self.expression_end(at) {
+                    if let Some(end) = self.opaque_call_end(at) {
                         at = end;
                         continue;
                     }
@@ -373,6 +377,17 @@ impl<'s> Scanner<'s> {
     pub fn script_end(&self, at: usize) -> Option<usize> {
         let length = self.source[at + 1..].find('`')?;
         Some(at + length + 2)
+    }
+
+    /// The end of the call whose parenthesis is at `open`, if its argument has another syntax.
+    fn opaque_call_end(&self, open: usize) -> Option<usize> {
+        let is_url = URL_FUNCTIONS
+            .iter()
+            .any(|name| self.follows_name(open, name));
+        if is_url && let Some((end, _)) = self.url_end(open) {
+            return Some(end);
+        }
+        self.expression_end(open)
     }
 
     /// The end of `expression()` whose parenthesis is at `open`. Its argument is JavaScript, which

@@ -274,5 +274,11 @@
     "repository": "https://github.com/reshaped-ui/reshaped",
     "commit": "6f0c33d630a6cbb486275efb5f994df80bc4dd7c",
     "path": "packages/reshaped/src/components/Text/Text.module.css"
+  },
+  {
+    "file": "anima-source-_fonts.scss",
+    "repository": "https://github.com/Lokusok/anima-source",
+    "commit": "3df824c7ab87866a1a23f695342d2e5837ad0d1b",
+    "path": "src/scss/_fonts.scss"
   }
 ]

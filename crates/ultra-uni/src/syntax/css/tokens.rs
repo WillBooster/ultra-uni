@@ -131,7 +131,6 @@ impl Parser<'_> {
     }
 
     // code-gauge-allow functionCognitiveComplexity -- one branch per kind of word
-    // code-gauge-allow functionNcss -- one branch per kind of word
     /// A word, a color, or a URL.
     pub fn name(&mut self, limit: usize, is_glued: bool, mode: Mode) -> Left {
         let start = self.at;
