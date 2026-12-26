@@ -2,7 +2,10 @@
 
 use super::{child, declarations};
 use crate::{
-    formatter::{CommentContext, Placement},
+    formatter::{
+        CommentContext, Placement,
+        nodes::{self, ends_line, place_in_line},
+    },
     syntax::Node,
 };
 
@@ -11,10 +14,6 @@ pub fn place<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     place_in_header(context)
         .or_else(|| place_in_line(context))
         .or_else(|| place_in_kind(context))
-}
-
-fn ends_line(context: &CommentContext) -> bool {
-    context.ends_line || context.comment.text().starts_with("//")
 }
 
 /// A comment beside the header of a block or between the parts of a statement with blocks.
@@ -57,27 +56,6 @@ fn place_in_header<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     None
 }
 
-/// A comment where the code around it has to stay on one line.
-fn place_in_line<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
-    let enclosing = context.enclosing;
-    if !ends_line(context) && !context.starts_line {
-        return None;
-    }
-    if let Some(following) = context.following
-        && following.kind() == "argument_list"
-    {
-        return Some(match following.code_children().next() {
-            Some(first) => Placement::Leading(first),
-            None => Placement::Dangling(following),
-        });
-    }
-    let is_before_end = super::next_part(context.comment).is_some_and(|it| it.kind() == ";");
-    if is_before_end && context.following.is_none() && !context.starts_line {
-        return Some(Placement::Trailing(enclosing));
-    }
-    None
-}
-
 /// A comment in a node that needs a rule of its own.
 fn place_in_kind<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let enclosing = context.enclosing;
@@ -97,16 +75,7 @@ fn place_in_kind<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         return Some(Placement::Trailing(enclosing));
     }
     match enclosing.kind() {
-        "if_statement" if context.precedes_token => {
-            let body = context.preceding.filter(|preceding| {
-                preceding.field_name() == Some("consequence") && ends_line(context)
-            })?;
-            Some(if context.starts_line || body.kind() == "block" {
-                Placement::Dangling(enclosing)
-            } else {
-                Placement::Trailing(body)
-            })
-        }
+        "if_statement" if context.precedes_token => nodes::before_else(context, true),
         // The operator stays on the line of the name, so the comment describes the value.
         "variable_declarator"
         | "assignment_expression"
@@ -185,43 +154,22 @@ fn place_in_operation<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>>
     Some(Placement::Trailing(operand))
 }
 
-/// A comment between two cases describes the case below it, unless it is indented like the
-/// statements above it, as `// falls through` is.
 fn place_in_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
-    let group = if context.enclosing.kind() == "switch_block" {
-        context.preceding?
-    } else if context.following.is_none() {
-        context.enclosing
-    } else {
-        return None;
-    };
-    let next = context.following.or_else(|| super::next_part(group));
-    if context.starts_line
-        && let Some(next) = next.filter(|next| next.is_named())
-        && let Some(owner) = group.parent()
-        && column(owner, context.comment) <= column(owner, next)
-    {
-        return Some(Placement::Leading(next));
-    }
-    if group.kind() == "switch_rule" {
-        return Some(Placement::Trailing(group));
-    }
-    let last = group.code_children().last()?;
-    if last.kind() != "switch_label" {
-        return Some(Placement::Trailing(last));
-    }
-    let has_empty_statement = group.children().any(|part| part.kind() == ";");
-    Some(if context.starts_line {
-        Placement::Dangling(group)
-    } else if has_empty_statement {
-        Placement::Trailing(group)
-    } else {
-        Placement::Trailing(last)
+    nodes::place_in_switch(context, "switch_block", |group| {
+        if group.kind() == "switch_rule" {
+            return Some(Placement::Trailing(group));
+        }
+        let last = group.code_children().last()?;
+        if last.kind() != "switch_label" {
+            return Some(Placement::Trailing(last));
+        }
+        let has_empty_statement = group.children().any(|part| part.kind() == ";");
+        Some(if context.starts_line {
+            Placement::Dangling(group)
+        } else if has_empty_statement {
+            Placement::Trailing(group)
+        } else {
+            Placement::Trailing(last)
+        })
     })
-}
-
-/// The distance of `node` from the start of its line, or from the start of `owner`.
-fn column(owner: Node, node: Node) -> usize {
-    let before = &owner.text()[..node.start() - owner.start()];
-    before.len() - before.rfind('\n').map_or(0, |at| at + 1)
 }
