@@ -127,6 +127,9 @@ test.each([
   'toha-education.html',
   'papermod-header.html',
   'github-toc-layout.html',
+  'doks-single.html',
+  'doks-header.html',
+  'toha-post-series.html',
 ])('accepts template markup in %s', async (file) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const response = await call('lint', 'html', source);

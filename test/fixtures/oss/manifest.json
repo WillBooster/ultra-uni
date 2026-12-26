@@ -60,6 +60,24 @@
     "path": "src/dev-toc/layout.html"
   },
   {
+    "file": "doks-single.html",
+    "repository": "https://github.com/gethyas/doks-core",
+    "commit": "fcd23934dca9c75082af186b91f486ff491a600e",
+    "path": "layouts/single.html"
+  },
+  {
+    "file": "doks-header.html",
+    "repository": "https://github.com/gethyas/doks-core",
+    "commit": "fcd23934dca9c75082af186b91f486ff491a600e",
+    "path": "layouts/_partials/header/header.html"
+  },
+  {
+    "file": "toha-post-series.html",
+    "repository": "https://github.com/hugo-toha/toha",
+    "commit": "b09b4a1b63eaa42a44c0c82e64930506029779ca",
+    "path": "layouts/partials/blog/post-series.html"
+  },
+  {
     "file": "vscode-pull_request_template.md",
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",

@@ -106,18 +106,26 @@ fn contains_offset(starts: &[usize], range: &Range<usize>) -> bool {
 }
 
 fn control_marker(text: &str) -> bool {
-    text.contains("{%") || text.contains("{{#") || text.contains("{{/") || text.contains("{{-")
+    text.contains("{%")
+        || text.contains("{{#")
+        || text.contains("{{/")
+        || matches!(
+            action(text, "{{", "}}").and_then(|body| body.split_whitespace().next()),
+            Some("if" | "else" | "with" | "range" | "end")
+        )
 }
 
 fn else_marker(text: &str) -> bool {
-    [("{%", "%}"), ("{{", "}}")]
-        .into_iter()
-        .any(|(open, close)| {
-            text.trim()
-                .strip_prefix(open)
-                .and_then(|text| text.strip_suffix(close))
-                .is_some_and(|body| body.trim_matches(['-', '+', '~']).trim() == "else")
-        })
+    action(text, "{%", "%}") == Some("else") || action(text, "{{", "}}") == Some("else")
+}
+
+fn action<'s>(text: &'s str, open: &str, close: &str) -> Option<&'s str> {
+    let (_, last) = text.trim_end().rsplit_once(open)?;
+    Some(
+        last.strip_suffix(close)?
+            .trim_matches(['-', '+', '~'])
+            .trim(),
+    )
 }
 
 fn required_before_close<'t>(source: &str, mut parent: Node<'t>) -> Option<Node<'t>> {
