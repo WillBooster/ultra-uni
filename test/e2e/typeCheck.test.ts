@@ -285,6 +285,7 @@ test.each([
   { file: 'vinext-shims.ts', code: 'TS2339', line: 15_947 },
   { file: 'zod-util.ts', code: 'TS18048', line: 965 },
   { file: 'zod-schemas.ts', code: 'TS2339', line: 648 },
+  { file: 'zod-from-json-schema.ts', code: 'TS2339', line: 908 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

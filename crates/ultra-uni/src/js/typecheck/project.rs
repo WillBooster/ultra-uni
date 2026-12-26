@@ -67,8 +67,14 @@ impl<'a> Project<'a> {
         drop(tree);
         let file = self.files.len();
         let scopes = checked.then(|| Scopes::new(&ast));
+        let exit_tests = if checked {
+            super::flow::exit_tests(&ast)
+        } else {
+            HashMap::new()
+        };
         let mut input = File {
             path,
+            exit_tests,
             ast,
             scopes,
             checked,

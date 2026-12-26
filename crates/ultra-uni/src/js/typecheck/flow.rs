@@ -20,7 +20,7 @@ impl<'a> Project<'a> {
     fn narrow_at(&self, read: Site, site: Site, mut ty: Type<'a>) -> Type<'a> {
         let ast = self.ast(site);
         let declared = ty.clone();
-        let guards = conditions(ast, read.id, self.stable_reference(read));
+        let guards = conditions(&self.files[read.file], read.id, self.stable_reference(read));
         for (test, positive) in guards.into_iter().rev() {
             ty = match ast.kind(test) {
                 K::ForIn => self.assigned_element(site, test).unwrap_or(ty),
@@ -167,7 +167,7 @@ impl<'a> Project<'a> {
 
     pub(super) fn yielded(&self, site: Site, object: Site) -> bool {
         let ast = self.ast(site);
-        conditions(ast, site.id, false)
+        conditions(&self.files[site.file], site.id, false)
             .iter()
             .any(|&(guard, truth)| {
                 let check = ast.peel(guard);
@@ -576,6 +576,21 @@ fn expand_boolean<'a>(
     }
     terms.push(Check(left, truth));
     true
+}
+
+pub(super) fn exit_tests(ast: &Ast) -> std::collections::HashMap<Id, Vec<Id>> {
+    let mut tests = std::collections::HashMap::new();
+    for (id, node) in ast.nodes.iter().enumerate() {
+        if node.kind == K::If
+            && let Some(block) = ast.parent(id)
+            && ast.is(block, &[K::Program, K::Block])
+            && exits(ast, id)
+            && let Some(condition) = ast.field(id, F::Condition)
+        {
+            tests.entry(block).or_insert_with(Vec::new).push(condition);
+        }
+    }
+    tests
 }
 
 pub(super) fn exits(ast: &Ast, statement: Id) -> bool {

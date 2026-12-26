@@ -1,6 +1,8 @@
+use super::super::File;
 use super::{Ast, F, Id, K, Project, Site, Type, exits};
 
-pub(super) fn conditions(ast: &Ast, id: Id, stable: bool) -> Vec<(Id, bool)> {
+pub(super) fn conditions(file: &File, id: Id, stable: bool) -> Vec<(Id, bool)> {
+    let ast = &file.ast;
     let mut guards = Vec::new();
     let mut current = id;
     for parent in ast.near_ancestors(id) {
@@ -10,7 +12,9 @@ pub(super) fn conditions(ast: &Ast, id: Id, stable: bool) -> Vec<(Id, bool)> {
         if ast.is(parent, &[K::Case, K::Default]) {
             guards.push((parent, true));
         } else if ast.is(parent, &[K::Block, K::Program]) {
-            if previous_guards(ast, current, id, &mut guards) {
+            if stable {
+                stable_guards(file, parent, current, &mut guards);
+            } else if previous_guards(ast, current, id, &mut guards) {
                 break;
             }
         } else if let Some(guard) = controlling_test(ast, parent, current) {
@@ -19,6 +23,19 @@ pub(super) fn conditions(ast: &Ast, id: Id, stable: bool) -> Vec<(Id, bool)> {
         current = parent;
     }
     guards
+}
+
+fn stable_guards(file: &File, parent: Id, current: Id, guards: &mut Vec<(Id, bool)>) {
+    if let Some(tests) = file.exit_tests.get(&parent) {
+        let end = tests.partition_point(|&test| test < current);
+        guards.extend(
+            tests[..end]
+                .iter()
+                .rev()
+                .take(32 - guards.len())
+                .map(|&test| (test, false)),
+        );
+    }
 }
 
 fn controlling_test(ast: &Ast, parent: Id, current: Id) -> Option<(Id, bool)> {

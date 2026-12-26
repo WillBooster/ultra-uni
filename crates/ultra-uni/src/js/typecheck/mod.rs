@@ -93,6 +93,7 @@ struct File<'a> {
     names: Exports<'a>,
     module: bool,
     checked: bool,
+    exit_tests: HashMap<Id, Vec<Id>>,
     esm: bool,
 }
 
