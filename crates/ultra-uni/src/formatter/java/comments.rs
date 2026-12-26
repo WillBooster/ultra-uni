@@ -140,6 +140,11 @@ fn place_in_kind<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
 /// follows, because that semicolon goes away.
 fn body_of_constants<'a>(context: &CommentContext<'a>) -> Option<Node<'a>> {
     let members = context.preceding.unwrap_or(context.enclosing);
+    if members.kind() == "enum_constant" {
+        let precedes_members =
+            (context.following).is_some_and(|node| node.kind() == "enum_body_declarations");
+        return members.parent().filter(|_| precedes_members);
+    }
     let is_after_constants = members.kind() == "enum_body_declarations"
         && (members.code_children().next().is_none()
             || context.preceding.is_none() && !context.starts_line && ends_line(context));
@@ -164,7 +169,15 @@ fn is_inside_line(context: &CommentContext) -> bool {
             context.preceding.is_none() || follows("modifiers") || is_before_types
         }
         "switch_rule" => context.precedes_token,
-        "modifiers" => follows("visibility") || follows("modifier"),
+        "modifiers" => {
+            !declarations::is_above(context.enclosing)
+                || follows("visibility")
+                || follows("modifier")
+        }
+        // Each variable can have a line of its own.
+        "local_variable_declaration" | "field_declaration" | "constant_declaration" => {
+            !follows("variable_declarator")
+        }
         kind => is_line(kind),
     }
 }

@@ -169,6 +169,11 @@ impl Printer<'_> {
                 inner.mode = self.start_group(command, content, id, broken);
                 content
             }
+            Part::Comment(..) if !self.suffixes.is_empty() => {
+                // The comments that wait for the end of the line come first.
+                self.commands.push(command);
+                return self.break_line(command);
+            }
             &Part::Comment(index, content) => {
                 self.printed.comments.push(index as usize);
                 content

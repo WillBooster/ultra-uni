@@ -100,20 +100,23 @@ pub fn for_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             .filter(move |child| is_field(*child, field) && child.is_named());
         nodes.map(|child| f.node(child)).collect::<Vec<_>>()
     };
-    let comma = f.text(", ");
+    let values = |values: Vec<Doc>| {
+        let separator = f.concat([f.text(","), f.line()]);
+        f.group(f.indent(f.join(separator, values)))
+    };
     let (init, condition, updates) = (of("init"), of("condition"), of("update"));
     let has_declaration =
         child(node, "init").is_some_and(|init| init.kind() == "local_variable_declaration");
     let semicolon = f.text(if has_declaration { "" } else { ";" });
     let line_if = |has_more: bool| if has_more { f.line() } else { f.empty() };
     let header = f.concat([
-        f.join(comma, init),
+        values(init),
         semicolon,
         line_if(!condition.is_empty() || !updates.is_empty()),
         f.concat(condition),
         f.text(";"),
         line_if(!updates.is_empty()),
-        f.join(comma, updates),
+        values(updates),
     ]);
     f.concat([
         f.text("for "),
@@ -158,7 +161,9 @@ fn header_of<'a>(f: &Formatter<'a>, parts: Vec<Node<'a>>) -> Doc {
 
 pub fn do_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let body = node.field("body");
-    let separator = if body.is_some_and(|body| body.kind() == "block") {
+    let condition = child(node, "condition");
+    let has_comment_line = condition.is_some_and(|it| f.has_comment_line_before(it));
+    let separator = if body.is_some_and(|body| body.kind() == "block") && !has_comment_line {
         f.space()
     } else {
         f.hard_line()
@@ -167,8 +172,9 @@ pub fn do_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         f.text("do"),
         controlled(f, body),
         separator,
+        condition.map_or(f.empty(), |it| f.leading_comments(it)),
         f.text("while "),
-        super::optional(f, child(node, "condition")),
+        condition.map_or(f.empty(), |it| f.node_without_leading_comments(it)),
         f.text(";"),
     ])
 }

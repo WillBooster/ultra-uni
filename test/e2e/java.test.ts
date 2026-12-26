@@ -207,8 +207,32 @@ G,  H;
 int  i;
 }
 boolean g = h == 1 /* r */ ||
-i == 2 /* s */;
+i == 2 || /* s */
+i == 3;
+@Nullable // t
+String t;
+int u, // u
+v; // v
+void w() {
+do { x(); }
+// w
+while (y);
+for (i = 0; i < j; i++, // x
+j--) { } // y
+// @formatter:off
+a .b() // z
+;
+// @formatter:on
 }
+}
+class B {
+int  a;
+void  f( ) {
+// @formatter:off
+x( ); }
+int  b;
+}
+class  C { }
 // l`;
   const expected = `/* a */ class A { // b
     // c
@@ -264,8 +288,41 @@ i == 2 /* s */;
         int i;
     }
 
-    boolean g = h == 1 /* r */ || i == 2 /* s */;
+    boolean g = h == 1 /* r */ || i == 2 /* s */ || i == 3;
+    // t
+    @Nullable String t;
+    int u, // u
+        v; // v
+
+    void w() {
+        do {
+            x();
+        }
+        // w
+        while (y);
+        for (
+            i = 0;
+            i < j;
+            i++, // x
+                j--
+        ) {} // y
+        // @formatter:off
+        a .b() // z
+;
+        // @formatter:on
+    }
 }
+
+class B {
+    int a;
+
+    void  f( ) {
+// @formatter:off
+x( ); }
+int  b;
+}
+
+class  C { }
 // l
 `;
   expect(await format(source)).toBe(expected);

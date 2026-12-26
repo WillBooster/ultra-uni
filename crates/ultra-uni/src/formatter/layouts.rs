@@ -232,7 +232,8 @@ fn first_line(chain: &Chain, has_comments: bool) -> (usize, usize) {
     if chain.head_ends_line {
         return (0, 0);
     }
-    let members = end_of_group(links, end_of_members(links));
+    let commented = links.iter().position(|link| link.comments.is_some());
+    let members = end_of_group(links, end_of_members(links)).min(commented.unwrap_or(links.len()));
     let end = end_of_call(links, members);
     let first_call = &links[members..end];
     // A call without arguments, such as `stream()` or `builder()`, says little on its own line.
@@ -474,68 +475,14 @@ pub fn lines<'a>(
     (!parts.is_empty()).then(|| f.concat(parts))
 }
 
-/// The first of `nodes`, which are next to each other, and those after it that markers keep as
-/// written, and how many they are.
-///
-/// Nodes stay as written from the one with the opening marker to the one with the closing marker,
-/// which can be in different blocks. Without a closing marker, the nodes after the opening one do.
+/// The first of `nodes`, which are next to each other, as written if it is in a region that markers
+/// exclude, and how many nodes that region joins with it.
 pub fn as_written<'a>(f: &Formatter<'a>, nodes: &[Node<'a>]) -> Option<(Doc, usize)> {
-    let node = *nodes.first()?;
-    let start = f.start_with_comments(node);
-    let markers = || {
-        f.comments_from(start)
-            .filter_map(|comment| Some((comment, formatter_marker(comment.text())?)))
-    };
-    let is_on = |marker: &str| marker.starts_with("@formatter:on");
-    let mut opening: Option<Node> = None;
-    // Whether a pair is around comments before the node only.
-    let mut keeps_comments = false;
-    for (comment, marker) in markers().take_while(|(comment, _)| comment.start() < node.end()) {
-        if !is_on(marker) {
-            opening = opening.or(Some(comment));
-        } else if comment.start() < node.start() {
-            keeps_comments |= opening.take().is_some();
-        } else {
-            // A pair in an inner block is a matter of that block.
-            opening = opening
-                .filter(|opening| opening.start() < node.start() || !f.is_in_block(*opening, node));
-            if opening.is_some() {
-                break;
-            }
-        }
+    let &first = nodes.first()?;
+    if !f.is_excluded(first) {
+        return None;
     }
-    let comments = if keeps_comments {
-        f.verbatim(start..node.start())
-    } else {
-        f.leading_comments(node)
-    };
-    let Some(opening) = opening else {
-        let node = f.node_without_leading_comments(node);
-        return keeps_comments.then(|| (f.concat([comments, node]), 1));
-    };
-    let closing = markers()
-        .find(|(comment, marker)| comment.start() > opening.start() && is_on(marker))
-        .map(|(comment, _)| comment.start());
-    let count = match closing {
-        Some(closing) => {
-            let is_before = |node: &&Node<'a>| node.start() < closing;
-            nodes.iter().take_while(is_before).count().max(1)
-        }
-        None if opening.start() < node.start() => nodes.len(),
-        None if f.is_in_block(opening, node) && !keeps_comments => return None,
-        None => 1,
-    };
-    let last = nodes[count - 1];
-    let written = f.concat([
-        comments,
-        f.verbatim(node.start()..last.end()),
-        f.trailing_comments_of(last),
-    ]);
-    Some((written, count))
-}
-
-/// The text of a comment that starts with a marker for formatters. Documentation can quote them.
-fn formatter_marker(comment: &str) -> Option<&str> {
-    let text = comment.trim_start_matches(['/', '*', ' ', '\t']);
-    (text.starts_with("@formatter:") && !comment.starts_with("/**")).then_some(text)
+    let is_joined = |pair: &&[Node<'a>]| f.are_joined(pair[0], pair[1]);
+    let joined = nodes.windows(2).take_while(is_joined).count();
+    Some((f.as_written(first, nodes[joined]), joined + 1))
 }
