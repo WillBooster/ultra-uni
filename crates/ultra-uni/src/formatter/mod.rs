@@ -473,28 +473,17 @@ impl<'a> Formatter<'a> {
             })
     }
 
-    pub fn leading_comment_texts(&self, node: Node<'a>) -> impl Iterator<Item = &'a str> {
-        self.attached(node, |attached| &attached.leading)
-            .iter()
-            .map(|&index| self.comments.nodes[index].text())
+    /// The comments that start at `offset` or later.
+    pub fn comments_from(&self, offset: usize) -> impl Iterator<Item = Node<'a>> {
+        let first = self.comments.starts.partition_point(|&at| at < offset);
+        self.comments.nodes[first..].iter().copied()
     }
 
-    /// Whether one of the comments in `node` that `matches` accepts is outside its inner nodes with
-    /// lines of their own.
-    pub fn has_comment_in_line(&self, node: Node<'a>, matches: impl Fn(&str) -> bool) -> bool {
-        let first = self
-            .comments
-            .starts
-            .partition_point(|&at| at < node.start());
-        self.comments.nodes[first..]
-            .iter()
-            .take_while(|comment| comment.start() < node.end())
-            .filter(|comment| matches(comment.text()))
-            .any(|comment| {
-                std::iter::successors(comment.parent(), |outer| outer.parent())
-                    .take_while(|outer| outer.index() >= node.index())
-                    .all(|outer| !self.rules.has_lines(outer))
-            })
+    /// Whether an inner node of `node` with lines of its own has `comment`.
+    pub fn is_in_block(&self, comment: Node<'a>, node: Node<'a>) -> bool {
+        std::iter::successors(comment.parent(), |outer| outer.parent())
+            .take_while(|outer| outer.index() >= node.index())
+            .any(|outer| self.rules.has_lines(outer))
     }
 
     pub fn has_leading_comments(&self, node: Node<'a>) -> bool {
@@ -601,12 +590,16 @@ impl<'a> Formatter<'a> {
 
     /// The blank lines in the source before `node` and its leading comments.
     pub fn blank_lines_before(&self, node: Node<'a>) -> usize {
-        let start = self
-            .attached(node, |attached| &attached.leading)
-            .first()
-            .map_or(node.start(), |&index| self.comments.starts[index]);
-        self.newlines_before(start.min(node.start()))
+        self.newlines_before(self.start_with_comments(node))
             .saturating_sub(1)
+    }
+
+    /// Where `node` or the first of its leading comments starts.
+    pub fn start_with_comments(&self, node: Node<'a>) -> usize {
+        self.attached(node, |attached| &attached.leading)
+            .first()
+            .map_or(node.start(), |&index| self.comments.starts[index])
+            .min(node.start())
     }
 
     fn attached(&self, node: Node<'a>, select: impl FnOnce(&Attached) -> &Vec<usize>) -> &[usize] {

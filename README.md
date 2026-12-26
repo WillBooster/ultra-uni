@@ -258,7 +258,7 @@ The layout aims for lines of at most 100 columns with an indentation of four spa
 - The lines of a text block are indented one level deeper than the line it starts on, but only by the whitespace that the compiler removes, so the value stays the same. A text block whose value could change stays as written.
 - A comment in the middle of code that has to stay on one line moves before that code.
 
-These stay as written: a statement or member after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, and those between `// @formatter:off` and `// @formatter:on`, which other formatters know too. Such markers in the middle of a statement or a member keep all of it as written. Code nested deeper than 500 levels gets only the indentation and spacing of the table above for C#.
+These stay as written: a statement or member after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, and those between `// @formatter:off` and `// @formatter:on`, which other formatters know too. Every statement or member that such a pair touches stays as written, from the one with the first marker to the one with the second. Code nested deeper than 500 levels gets only the indentation and spacing of the table above for C#.
 
 Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
 

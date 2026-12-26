@@ -177,9 +177,14 @@ pub fn labeled_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 pub fn assert_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let mut values = node.code_children().map(|value| f.node(value));
-    let condition = values.next().unwrap_or(f.empty());
-    let message = values.map(|message| f.indent(f.concat([f.line(), f.text(": "), message])));
+    let mut values = node.code_children();
+    let condition = super::optional(f, values.next());
+    let message = values.map(|message| {
+        // The colon after the comment, so that the comment does not hide what the line is.
+        let comments = f.leading_comments(message);
+        let message = f.node_without_leading_comments(message);
+        f.indent(f.concat([f.line(), comments, f.text(": "), message]))
+    });
     let message = f.concat(message.collect::<Vec<_>>());
     f.group(f.concat([f.text("assert "), condition, message, f.text(";")]))
 }
