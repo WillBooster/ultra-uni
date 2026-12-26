@@ -2053,6 +2053,7 @@ test.each([
   ['tsx', 'opencode-region.tsx', 'getter-return'],
   ['javascript', 'preact-www-app.js', 'no-unused-vars'],
   ['typescript', 'react-Environment.ts', 'getter-return'],
+  ['typescript', 'prisma-enum-type.ts', 'no-constant-condition at 31:'],
   ['typescript', 'react-checkPassiveEvents.js', 'getter-return at 22:'],
   ['javascript', 'react-eslint-plugin-react-hooks.js', 'no-constant-binary-expression'],
   ['typescript', 'redux-toolkit-retry.ts', 'oxc/bad-comparison-sequence at 28:'],

@@ -37,8 +37,8 @@ pub fn condition(ctx: &mut Ctx, id: Id) {
         && (ctx.truthiness(value) == Some(true) || ast.kind(id) == K::Do);
     // `no-constant-binary-expression` reports the constant operand itself.
     let covered = ast.kind(value) == K::Binary && constant_operand(ctx, value).is_some();
-    if !deliberate && !covered && (ctx.truthiness(value).is_some() || ctx.is_constant(value)) {
-        let result = match ctx.truthiness(value) {
+    if !deliberate && !covered && (ctx.truthiness(test).is_some() || ctx.is_constant(test)) {
+        let result = match ctx.truthiness(test) {
             Some(true) => "always true",
             Some(false) => "always false",
             None => "constant",

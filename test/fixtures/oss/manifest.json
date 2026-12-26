@@ -586,5 +586,11 @@
     "repository": "https://github.com/dimitrisstyl7/software-engineering-project",
     "commit": "60d4590f9cc90a5d949db0d4a57515ec1152bfc2",
     "path": "findoctor/src/main/resources/static/admin-doctor/css/style_reservation.css"
+  },
+  {
+    "file": "prisma-enum-type.ts",
+    "repository": "https://github.com/prisma/orm",
+    "commit": "2708915d16ce977bc629ab6d2f923948c70c20dc",
+    "path": "packages/2-sql-family/2-authoring/contract-ts/test/enum-type.member-defaults.test.ts"
   }
 ]
