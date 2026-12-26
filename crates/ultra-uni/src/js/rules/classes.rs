@@ -246,7 +246,7 @@ fn constructor(ctx: &mut Ctx, class: Id, method: Id) {
 
 /// Whether the nearest function around `id` is `method`.
 fn belongs_to(ast: &Ast, id: Id, method: Id) -> bool {
-    ast.ancestors(id)
+    ast.near_ancestors(id)
         .find(|&outer| ast.is_function(outer) || ast.is(outer, &[K::Field, K::StaticBlock]))
         == Some(method)
 }

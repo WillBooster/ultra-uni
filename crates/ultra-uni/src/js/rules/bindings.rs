@@ -298,6 +298,9 @@ fn this_alias(ctx: &mut Ctx, symbol: &Symbol) {
         && ast.field(decl.node, F::Value).is_some_and(|value| {
             ast.kind(ast.peel(value)) == K::This && !ast.is_after_type_comment(value)
         });
+    if !aliases_this || symbol.refs.is_empty() {
+        return;
+    }
     // The function whose `this` applies; arrow functions have none of their own.
     let owner = |id: Id| {
         ast.near_ancestors(id).find(|&outer| {
@@ -305,8 +308,8 @@ fn this_alias(ctx: &mut Ctx, symbol: &Symbol) {
                 || ast.is(outer, &[K::Field, K::StaticBlock])
         })
     };
-    let home = owner(decl.name).filter(|_| aliases_this);
-    if home.is_none() || symbol.refs.is_empty() {
+    let home = owner(decl.name);
+    if home.is_none() {
         return;
     }
     if ctx
