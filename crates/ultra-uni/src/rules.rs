@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use tree_sitter::Node;
 
@@ -10,7 +10,6 @@ pub fn check(
     root: Node,
     mut report: impl FnMut(Node, &'static str, &'static str),
 ) {
-    let javascript = matches!(language, "javascript" | "typescript" | "tsx");
     walk(root, |node, _| {
         if node.is_error() || node.is_missing() {
             return false;
@@ -24,42 +23,18 @@ pub fn check(
             "start_tag" | "self_closing_tag" | "void_element" if language == "html" => {
                 check_attributes(node, source, &mut report)
             }
-            "switch_statement" if javascript || matches!(language, "c" | "cpp" | "php") => {
+            "switch_statement" if matches!(language, "c" | "cpp" | "php") => {
                 check_cases(node, source, &mut report);
             }
             "if_statement" => check_conditional(node, source, &mut report),
             "if_expression" if language == "kotlin" => check_conditional(node, source, &mut report),
-            _ if javascript => check_javascript(node, source, &mut report),
+            "jsx_opening_element" | "jsx_self_closing_element" => {
+                check_jsx_attributes(node, source, &mut report)
+            }
             _ => {}
         }
         true
     });
-}
-
-fn check_javascript(
-    node: Node,
-    source: &str,
-    report: &mut impl FnMut(Node, &'static str, &'static str),
-) {
-    match node.kind() {
-        "debugger_statement" => report(node, "debugger", "Remove the debugger statement"),
-        "array" => check_array(node, report),
-        "jsx_opening_element" | "jsx_self_closing_element" => {
-            check_jsx_attributes(node, source, report)
-        }
-        "with_statement" => {
-            if let Some(keyword) = node.child(0) {
-                report(
-                    keyword,
-                    "with-statement",
-                    "Avoid implicit name lookup through with",
-                );
-            }
-        }
-        "statement_block" | "switch_case" | "switch_default" => check_reachability(node, report),
-        "object" => check_keys(node, source, report),
-        _ => {}
-    }
 }
 
 fn check_except(node: Node, report: &mut impl FnMut(Node, &'static str, &'static str)) {
@@ -70,78 +45,23 @@ fn check_except(node: Node, report: &mut impl FnMut(Node, &'static str, &'static
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Property {
-    Value,
-    Getter,
-    Setter,
-    BothAccessors,
-}
-
 fn check_keys(node: Node, source: &str, report: &mut impl FnMut(Node, &'static str, &'static str)) {
-    let mut keys = HashMap::new();
+    let mut keys = HashSet::new();
     let mut cursor = node.walk();
-    for property in node.named_children(&mut cursor) {
-        if let Some((key, definition)) = property_key(property)
+    for pair in node.named_children(&mut cursor) {
+        if pair.kind() == "pair"
+            && let Some(key) = pair.child_by_field_name("key")
             && let Some(name) = static_key(key, source)
-            // The colon form sets the object's prototype instead of defining a data property.
-            && !(node.kind() == "object" && property.kind() == "pair" && name == "__proto__")
-            && let Some(previous) = keys.insert(name, definition)
+            && !keys.insert(name)
         {
-            let complementary = matches!(
-                (previous, definition),
-                (Property::Getter, Property::Setter) | (Property::Setter, Property::Getter)
-            );
-            if complementary || previous == Property::BothAccessors && definition != Property::Value
-            {
-                keys.insert(name, Property::BothAccessors);
-            }
-            if !complementary {
-                report(key, "duplicate-key", "Key overwrites an earlier entry");
-            }
+            report(key, "duplicate-key", "Key overwrites an earlier entry");
         }
-    }
-}
-
-fn property_key(property: Node) -> Option<(Node, Property)> {
-    let mut cursor = property.walk();
-    match property.kind() {
-        "pair" => Some((property.child_by_field_name("key")?, Property::Value)),
-        "shorthand_property_identifier" => Some((property, Property::Value)),
-        "method_definition" => {
-            let kind = property
-                .children(&mut cursor)
-                .find_map(|part| match part.kind() {
-                    "get" => Some(Property::Getter),
-                    "set" => Some(Property::Setter),
-                    _ => None,
-                })
-                .unwrap_or(Property::Value);
-            Some((property.child_by_field_name("name")?, kind))
-        }
-        _ => None,
     }
 }
 
 fn static_key<'a>(key: Node, source: &'a str) -> Option<&'a str> {
     let text = &source[key.byte_range()];
-    if key.has_error() || text.contains('\\') {
-        return None;
-    }
-    if matches!(
-        key.kind(),
-        "property_identifier" | "shorthand_property_identifier"
-    ) {
-        return Some(text);
-    }
-    if key.kind() == "number"
-        && (text == "0" || !text.starts_with('0'))
-        && text.bytes().all(|b| b.is_ascii_digit())
-        && text.parse::<u64>().is_ok_and(|n| n < (1 << 53))
-    {
-        return Some(text);
-    }
-    if key.kind() != "string" {
+    if key.kind() != "string" || key.has_error() || text.contains('\\') {
         return None;
     }
     let quote = text.chars().next()?;
@@ -149,21 +69,6 @@ fn static_key<'a>(key: Node, source: &'a str) -> Option<&'a str> {
         return None;
     }
     text.strip_prefix(quote)?.strip_suffix(quote)
-}
-
-fn check_array(node: Node, report: &mut impl FnMut(Node, &'static str, &'static str)) {
-    let mut expects_element = true;
-    let mut cursor = node.walk();
-    for child in node.children(&mut cursor).filter(|child| !child.is_extra()) {
-        if child.kind() == "," && expects_element {
-            report(
-                child,
-                "sparse-array",
-                "Array literal contains an empty slot",
-            );
-        }
-        expects_element = matches!(child.kind(), "[" | ",");
-    }
 }
 
 fn check_jsx_attributes(
@@ -232,7 +137,7 @@ fn check_cases(
     let mut cursor = body.walk();
     for case in body
         .named_children(&mut cursor)
-        .filter(|child| matches!(child.kind(), "case_statement" | "switch_case"))
+        .filter(|child| matches!(child.kind(), "case_statement"))
     {
         if let Some(value) = case.child_by_field_name("value")
             && static_case(value)
@@ -299,22 +204,7 @@ fn check_reachability(node: Node, report: &mut impl FnMut(Node, &'static str, &'
 fn declaration_only(statement: Node) -> bool {
     match statement.kind() {
         "expression_statement" => statement.named_child(0).is_some_and(local_annotation),
-        "variable_declaration" => {
-            let mut cursor = statement.walk();
-            statement
-                .named_children(&mut cursor)
-                .filter(|child| child.kind() == "variable_declarator")
-                .all(|declarator| declarator.child_by_field_name("value").is_none())
-        }
-        "function_declaration"
-        | "function_signature"
-        | "generator_function_declaration"
-        | "empty_statement"
-        | "ambient_declaration"
-        | "interface_declaration"
-        | "type_alias_declaration"
-        | "global_statement"
-        | "nonlocal_statement" => true,
+        "empty_statement" | "global_statement" | "nonlocal_statement" => true,
         _ => false,
     }
 }
