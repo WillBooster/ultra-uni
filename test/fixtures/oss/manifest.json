@@ -724,5 +724,17 @@
     "repository": "https://github.com/webpack/webpack",
     "commit": "de6b7842804e7cbf072776f98cdafb31fc4a376f",
     "path": "declarations/WebpackOptions.ts"
+  },
+  {
+    "file": "undici-client-errors.js",
+    "repository": "https://github.com/nodejs/undici",
+    "commit": "1c13124331979e1f251e0cf05026863b556a8784",
+    "path": "test/node-test/client-errors.js"
+  },
+  {
+    "file": "chartjs-helpers.rtl.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "75ccd56ecb4f19b4ae28acec85cab66aa189c4d5",
+    "path": "src/helpers/helpers.rtl.ts"
   }
 ]

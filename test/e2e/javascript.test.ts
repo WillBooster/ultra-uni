@@ -309,6 +309,14 @@ test.each([
     kept: /warningType\?:\n +\/\* daily rate limit \*\/\s*(?:\| )?"messageLimitExceeded"\s*\| \/\* general 429 \*\/ "rateLimitExceeded";/,
   },
   {
+    file: 'undici-client-errors.js',
+    kept: /"use strict";[^]+new Client\(new URL\(.+h2Options: .+initialWindowSize: 0.+\);? \/\/ eslint-disable-line\n/,
+  },
+  {
+    file: 'chartjs-helpers.rtl.ts',
+    kept: /textAlign\(align: "center"[^]+setWidth\(_w\) \{ \/\/ eslint-disable-line @typescript-eslint\/no-unused-vars\n +\}/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },

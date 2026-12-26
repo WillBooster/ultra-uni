@@ -102,6 +102,19 @@ pub fn empty_list<'a>(
         return f.concat([f.text(open), f.text(close)]);
     }
     let comments = f.dangling_comments(node);
+    if let Some(comment) = node.children().nth(1)
+        && comment.is_extra()
+        && crate::layout::is_about_same_line(comment.text())
+        && !f.source()[node.start()..comment.start()].contains('\n')
+    {
+        return f.concat([
+            f.text(open),
+            f.space(),
+            f.indent(comments),
+            f.hard_line(),
+            f.text(close),
+        ]);
+    }
     let edge = if open == "{" { f.line() } else { f.soft_line() };
     f.group(f.concat([
         f.text(open),

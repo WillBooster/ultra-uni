@@ -3,12 +3,13 @@
 use super::jsx;
 use crate::{
     formatter::{Doc, Formatter},
-    layout::is_about_next_line,
+    layout::{is_about_next_line, is_about_same_line},
     syntax::Node,
 };
 
 pub(super) fn keep_on_line<'a>(f: &Formatter<'a>, node: Node<'a>, mut doc: Doc) -> Doc {
-    if is_covered_by_comment(f, node) {
+    let trailing = end_before_directive(f, node);
+    if trailing.is_some() || is_covered_by_comment(f, node) {
         doc = if !f.forces_break(doc) {
             f.flat(doc)
         } else if node.parent().is_some_and(|it| is_covered_by_comment(f, it))
@@ -17,13 +18,36 @@ pub(super) fn keep_on_line<'a>(f: &Formatter<'a>, node: Node<'a>, mut doc: Doc) 
             // The outermost node decides for the whole line.
             doc
         } else {
-            f.verbatim(node.range())
+            f.verbatim(node.start()..trailing.unwrap_or(node.end()))
         };
     }
     if follows_covered_code(f, node) {
         doc = f.concat([f.rejoin(None), doc]);
     }
     doc
+}
+
+fn end_before_directive<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<usize> {
+    if !f.has_trailing_comments(node) || node.text().contains('\n') {
+        return None;
+    }
+    let trailing = f.trailing(node);
+    let first = trailing.first()?.0;
+    let directive = trailing
+        .iter()
+        .find(|(comment, _)| is_about_same_line(comment.text()))?
+        .0;
+    if f.source()
+        .get(node.start()..directive.start())?
+        .contains('\n')
+    {
+        return None;
+    }
+    // A statement with an implicit semicolon can include its own trailing comment.
+    let code = f
+        .source()
+        .get(node.start()..node.end().min(first.start()))?;
+    Some(node.start() + code.trim_end().len())
 }
 
 /// Whether `node` starts on the line that a comment covers, where it may go on below that line.
