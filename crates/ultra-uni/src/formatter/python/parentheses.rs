@@ -137,17 +137,7 @@ fn is_value(kind: &str) -> bool {
 
 /// Whether comments in `node` need lines that only parentheses around it allow.
 pub fn needs_lines<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    let inner = unwrapped(node);
-    let is_line = |comment: &Node| f.newlines_before(comment.start()) > 0;
-    // Those of the first operand go before the whole expression.
-    let starts_inside = |outer: Node<'a>| {
-        let first = f.leading(outer).last();
-        first.is_some_and(|comment| comment.start() > node.start())
-    };
-    outer(node, inner).chain([inner]).any(starts_inside)
-        || !f.comments_in(node.start()..inner.start()).is_empty()
-        || f.comments_in(inner.end()..node.end()).iter().any(is_line)
-        || has_comments_outside_brackets(f, inner)
+    has_comments_outside_brackets(f, unwrapped(node))
 }
 
 /// Whether comments end lines within `node` outside its brackets.
@@ -212,85 +202,42 @@ pub fn optional_element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 /// `inner` instead of `node`, the redundant parentheses around it.
-// code-gauge-allow functionNcss -- the layouts share the comments
 fn without_leading_comments<'a>(f: &Formatter<'a>, node: Node<'a>, inner: Node<'a>) -> Doc {
     let spine = Spine::new(f, inner);
-    let trailing: Vec<(Node, Doc)> = std::iter::once(inner)
+    let content = if spine.has_comments {
+        enclosed(f, expressions::bare(f, inner, Lines::Break))
+    } else {
+        let fixed = expressions::bare(f, inner, Lines::Fixed);
+        match spine.layout(inner) {
+            Layout::Alone => fixed,
+            Layout::Value => f.wrap_if_fits(fixed, fixed),
+            Layout::Brackets(_) if f.forces_break(fixed) => fixed,
+            Layout::Brackets(index) => breaking_brackets(f, inner, &spine, index, fixed),
+            Layout::Parentheses => f.group(if_broken(f, expressions::bare(f, inner, Lines::Break))),
+        }
+    };
+    let comments: Vec<(Node, Doc)> = std::iter::once(inner)
         .chain(outer(node, inner))
         .flat_map(|node| f.trailing(node))
         .collect();
-    let is_line = |(comment, _): &(Node, Doc)| f.newlines_before(comment.start()) > 0;
-    let inside = trailing.partition_point(|(comment, _)| comment.start() < node.end());
-    let (inside, outside) = trailing.split_at(inside);
-    if spine.has_comments || is_followed(f, node, inside) || inside.iter().any(is_line) {
-        let content = expressions::bare(f, inner, Lines::Break);
-        let content = f.concat([content, f.comments_after(inside)]);
-        return f.concat([enclosed(f, content), f.comments_after(outside)]);
-    }
-    // An element beside it has to stay on another line.
-    let line_end = if !inside.is_empty() && is_between_brackets(node) {
-        f.break_parent()
-    } else {
-        f.empty()
-    };
-    let suffix = f.concat(inside.iter().map(|&(_, comment)| {
-        let separated = f.concat([f.text("  "), comment]);
-        f.line_suffix(separated)
-    }));
-    let fixed = f.concat([expressions::bare(f, inner, Lines::Fixed), suffix]);
-    let content = match spine.layout(inner) {
-        Layout::Alone => fixed,
-        Layout::Value => f.wrap_if_fits(fixed, fixed),
-        Layout::Brackets(_) if f.forces_break(fixed) => fixed,
-        Layout::Brackets(index) => breaking_brackets(f, inner, &spine, index, [fixed, suffix]),
-        Layout::Parentheses => {
-            let content = expressions::bare(f, inner, Lines::Break);
-            let content = f.concat([content, f.if_break(suffix, f.empty())]);
-            let content = if_broken(f, content);
-            f.group(f.concat([content, f.if_break(f.empty(), suffix)]))
-        }
-    };
-    f.concat([content, line_end, f.comments_after(outside)])
-}
-
-/// Whether the last of `comments`, which are in the redundant parentheses `node`, would be on the
-/// line of a comment after `node` without them.
-fn is_followed<'a>(f: &Formatter<'a>, node: Node<'a>, comments: &[(Node<'a>, Doc)]) -> bool {
-    if comments.is_empty() {
-        return false;
-    }
-    let rest = &f.source()[node.end()..];
-    let line = node.end()..node.end() + rest.find('\n').unwrap_or(rest.len());
-    f.comments_in(line).first().is_some_and(|comment| {
-        let between = f.source()[node.end()..comment.start()].trim();
-        !is_between_brackets(node) || matches!(between, "" | ",")
-    })
-}
-
-fn is_between_brackets(node: Node) -> bool {
-    std::iter::successors(node.parent(), |node| node.parent())
-        .take_while(|node| node.kind() != "block")
-        .any(|node| {
-            is_display(node.kind())
-                || matches!(node.kind(), "argument_list" | "subscript" | "parameters")
-        })
+    f.concat([content, f.comments_after(&comments)])
 }
 
 /// `inner` on one line, as in `fixed`, or with line breaks in the brackets of the node with
-/// `index`, or else in parentheses of its own. `suffix` holds the comments after it.
+/// `index`, or else in parentheses of its own.
 fn breaking_brackets<'a>(
     f: &Formatter<'a>,
     inner: Node<'a>,
     spine: &Spine<'a>,
     index: usize,
-    [fixed, suffix]: [Doc; 2],
+    fixed: Doc,
 ) -> Doc {
     let within = expressions::bare(f, inner, Lines::Within(index));
-    let mut states = vec![fixed, f.concat([within, suffix])];
+    let mut states = vec![fixed, within];
     if spine.is_simple() {
         states.push(f.wrap_if_fits(fixed, fixed));
     }
-    let content = f.concat([expressions::bare(f, inner, Lines::Break), suffix]);
+    let content = expressions::bare(f, inner, Lines::Break);
     // Strings before a method call have parentheses of their own.
     let starts_with_strings = spine
         .first
