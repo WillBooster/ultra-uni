@@ -32,7 +32,7 @@ export type Language =
 
 export interface Metrics {
   lines: { total: number; code: number; comment: number; blank: number };
-  /** The complexity metrics are omitted for languages without functions or control flow (CSS, SCSS, LESS, HTML, JSON, JSP, and text). */
+  /** The complexity metrics are omitted for CSS, SCSS, LESS, HTML, JSON, JSP, and text, in which no functions or control flow are read. */
   functionCount?: number;
   cyclomaticComplexity?: number;
   cognitiveComplexity?: number;
