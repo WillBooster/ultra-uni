@@ -197,8 +197,6 @@ fn at_start_of<'a>(body: Node<'a>) -> Placement<'a> {
     }
 }
 
-/// A comment between two cases describes the case below it, unless it is indented like the
-/// statements above it, as `// falls through` is.
 fn place_after_decorator<'a>(
     context: &CommentContext<'a>,
     decorator: Node<'a>,
@@ -214,6 +212,8 @@ fn place_after_decorator<'a>(
         .then_some(Placement::Trailing(decorator))
 }
 
+/// A comment between two cases describes the case below it, unless it is indented like the
+/// statements above it, as `// falls through` is.
 fn place_in_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let is_case = |node: &Node| matches!(node.kind(), "switch_case" | "switch_default");
     let previous = if context.enclosing.kind() == "switch_body" {

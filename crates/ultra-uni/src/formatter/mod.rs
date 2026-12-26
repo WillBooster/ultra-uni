@@ -768,7 +768,7 @@ mod tests {
         with_syntax("javascript", source, |tree| {
             format_tree(rules, "javascript", tree)
         })
-        .map(|(text, _)| text)
+        .map(|output| output.text)
     }
 
     #[test]
