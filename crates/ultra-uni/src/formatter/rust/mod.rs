@@ -43,6 +43,10 @@ pub const MAX_INDENTATION: usize = 2 * LINE_WIDTH;
 /// What a layout costs besides its bytes.
 const STEP: usize = 100;
 
+// A file of small functions used 79 MiB of Wasm memory at 311k nodes and
+// 104 MiB at 467k. The Worker also needs room for the host and the caller.
+const WASM_NODE_LIMIT: usize = 320_000;
+
 pub(super) fn format(source: &str, tree: Option<&tree_sitter::Tree>) -> Result<String, Rejection> {
     let parsed;
     let tree = match tree {
@@ -55,6 +59,9 @@ pub(super) fn format(source: &str, tree: Option<&tree_sitter::Tree>) -> Result<S
             &parsed
         }
     };
+    if super::layout_too_large(WASM_NODE_LIMIT, tree.root_node().descendant_count()) {
+        return Err(Rejection::TooLarge);
+    }
     let input = SyntaxTree::from_tree_sitter(source, tree);
     if !input.is_formattable() {
         return Err(Rejection::SyntaxError);
