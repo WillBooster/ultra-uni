@@ -58,3 +58,9 @@ test('exposes the survey report reference definition between the final paragraph
   const { body } = await call('syntaxTree', 'markdown', source);
   expect(body).toMatchObject({ result: expect.stringContaining('(link_definition) (html_block') });
 });
+
+test('trims the space before a soft break in the Rust release announcement', async () => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'rust-blog-release-1.101.0.md');
+  const source = readFileSync(file, 'utf8');
+  expect(await format('markdown', source)).toContain('For example,\na speed-optimized function');
+});

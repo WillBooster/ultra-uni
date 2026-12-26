@@ -33,6 +33,7 @@ pub(super) fn write<'a>(
     let mut link_end = 0;
     while let Some((event, span)) = tokens.next() {
         match event {
+            Event::SoftBreak => lines.soft_break(span),
             Event::HardBreak if source[span.clone()].trim_ascii().is_empty() => {
                 lines.replace(span, "  \n");
             }
@@ -54,6 +55,13 @@ pub(super) fn write<'a>(
 }
 
 impl Lines<'_> {
+    fn soft_break(&mut self, span: Range<usize>) {
+        if let Some(before) = self.source.get(self.copied..span.start) {
+            let start = self.copied + before.trim_end_matches([' ', '\t']).len();
+            self.replace(start..span.end, "\n");
+        }
+    }
+
     fn item(&mut self, span: Range<usize>, (event, first): &Token) {
         if matches!(event, Event::Start(Tag::Paragraph)) {
             self.loose_end = self.loose_end.max(span.end);

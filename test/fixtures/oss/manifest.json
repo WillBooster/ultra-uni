@@ -30,6 +30,12 @@
     "path": "PULL_REQUEST_TEMPLATE.md"
   },
   {
+    "file": "rust-blog-release-1.101.0.md",
+    "repository": "https://github.com/rust-lang/blog.rust-lang.org",
+    "commit": "6e934174a3c3609d740f6322d60edc3f7db57d64",
+    "path": "content/Rust-1.101.0.md"
+  },
+  {
     "file": "jni-sys-lib.rs",
     "repository": "https://github.com/jni-rs/jni-sys",
     "commit": "65ea279041232aec345dbd9483b3956c788862aa",
