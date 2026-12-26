@@ -664,5 +664,11 @@
     "repository": "https://github.com/angular/angular",
     "commit": "70ea353a47673476d46724308220a7db1747e77d",
     "path": "packages/platform-server/src/http.ts"
+  },
+  {
+    "file": "semantic-components-calendar-clear.ts",
+    "repository": "https://github.com/gridatek/semantic-components",
+    "commit": "60e02b63c02f8df7eb3a7be42f654e5aa5499378",
+    "path": "packages/ui/src/lib/components/calendar/calendar-clear.ts"
   }
 ]

@@ -245,7 +245,7 @@ fn is_ts_private(ast: &Ast, id: Id) -> bool {
 }
 
 /// Angular templates can use TypeScript members without a read in the class file.
-fn is_component(ast: &Ast, body: Id) -> bool {
+fn has_template_bindings(ast: &Ast, body: Id) -> bool {
     let Some(class) = ast.parent(body) else {
         return false;
     };
@@ -259,7 +259,11 @@ fn is_component(ast: &Ast, body: Id) -> bool {
                 && ast.kind(call) == K::Call
                 && let Some(name) = ast.callee(call)
             {
-                ast.text(name) == "Component" || ast.property_name(name) == Some("Component")
+                match ast.property_name(name).unwrap_or_else(|| ast.text(name)) {
+                    "Component" => true,
+                    "Directive" => has_host_metadata(ast, call),
+                    _ => false,
+                }
             } else {
                 false
             }
@@ -267,9 +271,21 @@ fn is_component(ast: &Ast, body: Id) -> bool {
     })
 }
 
+fn has_host_metadata(ast: &Ast, call: Id) -> bool {
+    ast.args(call).first().is_some_and(|&options| {
+        ast.kind(options) == K::Object
+            && ast.children(options).any(|entry| {
+                ast.field(entry, F::Key)
+                    .and_then(|key| static_key(ast, key))
+                    .as_deref()
+                    == Some("host")
+            })
+    })
+}
+
 fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMember> {
     let mut members: HashMap<&str, PrivateMember> = HashMap::new();
-    let component = is_component(ast, body);
+    let template = has_template_bindings(ast, body);
     for member in ast
         .children(body)
         .filter(|&member| ast.is(member, &[K::Method, K::Field]))
@@ -277,7 +293,7 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMembe
         let Some(name) = ast.field(member, F::Name) else {
             continue;
         };
-        if component && ast.kind(name) != K::PrivateId {
+        if template && ast.kind(name) != K::PrivateId {
             continue;
         }
         if is_constructor(ast, member) {
