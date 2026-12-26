@@ -652,5 +652,17 @@
     "repository": "https://github.com/angular/angular",
     "commit": "70ea353a47673476d46724308220a7db1747e77d",
     "path": "packages/forms/signals/src/api/rules/metadata.ts"
+  },
+  {
+    "file": "jchat-my-model.directive.ts",
+    "repository": "https://github.com/jpush/jchat-web",
+    "commit": "6ec256524f167abb7df559414e809bdbe6074e50",
+    "path": "src/app/directives/my-model.directive.ts"
+  },
+  {
+    "file": "angular-http.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/platform-server/src/http.ts"
   }
 ]

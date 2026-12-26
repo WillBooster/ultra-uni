@@ -134,7 +134,23 @@ fn report_unused(ctx: &mut Ctx, unused: Vec<(Id, Id)>) {
     } else {
         HashSet::new()
     };
+    let angular = ast.children(0).any(|statement| {
+        ast.kind(statement) == K::ImportStatement
+            && ast
+                .field(statement, F::Source)
+                .and_then(|source| ast.plain_string(source))
+                .is_some_and(|source| source.starts_with("@angular/"))
+    });
     for (body, name) in unused {
+        // Angular uses ɵ-prefixed hooks through structural types in other packages.
+        if angular
+            && ast.text(name).starts_with('ɵ')
+            && ast
+                .parent(body)
+                .is_some_and(|class| ast.parent_kind(class) == K::ExportStatement)
+        {
+            continue;
+        }
         if ast.kind(name) != K::PrivateId
             && let Some(class) = ast.parent(body).and_then(|id| ast.field(id, F::Name))
             && reads.contains(&(ast.text(class), ast.text(name)))
