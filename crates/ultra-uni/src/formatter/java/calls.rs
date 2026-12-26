@@ -9,11 +9,8 @@ use crate::{
     syntax::Node,
 };
 
-/// The width of an only argument for which a call is not worth more lines.
-const SHORT_ARGUMENT: usize = 25;
-
-/// How many short arguments can stay beside a text block.
-const MOST_BESIDE_TEXT: usize = 2;
+const MAX_ARGUMENT_WIDTH_BESIDE_TEXT: usize = 25;
+const MAX_ARGUMENTS_BESIDE_TEXT: usize = 2;
 
 /// How many columns a lambda expression without braces takes at most to stay on one line where it
 /// can.
@@ -150,7 +147,9 @@ fn hugs_last<'a>(f: &Formatter<'a>, values: &[Node<'a>]) -> bool {
 }
 
 fn hugged_text<'a>(f: &Formatter<'a>, values: &[Node<'a>]) -> Option<usize> {
-    if values.len() > MOST_BESIDE_TEXT + 1 || values.iter().any(|value| has_comments(f, *value)) {
+    if values.len() > MAX_ARGUMENTS_BESIDE_TEXT + 1
+        || values.iter().any(|value| has_comments(f, *value))
+    {
         return None;
     }
     if let [only] = values
@@ -167,7 +166,7 @@ fn hugged_text<'a>(f: &Formatter<'a>, values: &[Node<'a>]) -> Option<usize> {
     values[..position]
         .iter()
         .chain(&values[position + 1..])
-        .all(|value| f.is_within(f.node(*value), SHORT_ARGUMENT))
+        .all(|value| f.is_within(f.node(*value), MAX_ARGUMENT_WIDTH_BESIDE_TEXT))
         .then_some(position)
 }
 
