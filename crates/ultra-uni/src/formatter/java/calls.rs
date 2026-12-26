@@ -4,7 +4,7 @@ use super::{child, has_comments, parts, pieces, starts_with_comment_line, texts}
 use crate::{
     formatter::{
         Doc, Formatter,
-        layouts::{self, Chain, ChainLayout, Link},
+        layouts::{self, Chain, ChainLayout, Link, ValueLayout},
     },
     syntax::Node,
 };
@@ -78,6 +78,24 @@ fn chain_layout<'a>(path: impl Iterator<Item = Node<'a>>) -> ChainLayout {
 
 fn is_call(node: Node) -> bool {
     node.kind() == "method_invocation"
+}
+
+pub fn assigned_head<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<ValueLayout> {
+    if node.kind() == "lambda_expression" {
+        let parameters = f.node(child(node, "parameters")?);
+        let arrow = if child(node, "body")?.kind() == "block" {
+            " -> {"
+        } else {
+            " ->"
+        };
+        return Some(ValueLayout::Head(f.concat([parameters, f.text(arrow)])));
+    }
+    if !is_call(node) {
+        return None;
+    }
+    let first = std::iter::successors(object(node), |link| object(*link)).last()?;
+    (is_call(first) || first.kind() == "object_creation_expression")
+        .then(|| ValueLayout::PreferBelow(Some(f.node(first))))
 }
 
 /// What `node` is a member, an element, or a call of.

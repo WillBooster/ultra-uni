@@ -165,13 +165,16 @@ impl Printer<'_> {
                 wrapped,
                 otherwise,
             } => self.wrap_if_fits(&mut inner, content, wrapped, otherwise),
-            &Part::IfFitsBelow {
-                value,
-                together,
+            &Part::MoveBelow {
+                head,
+                with_rest,
+                below,
                 otherwise,
             } => {
-                if self.fits_below(value, command.indentation, true) {
-                    together
+                if self.fits_below(head, command.indentation, with_rest)
+                    && !self.fits_at(self.column + 1, head, command.indentation, with_rest)
+                {
+                    below
                 } else {
                     otherwise
                 }
@@ -488,6 +491,16 @@ impl Printer<'_> {
 
     fn fits_below(&self, content: Doc, indentation: Indentation, with_rest: bool) -> bool {
         let column = (indentation.levels + 1) * self.indent.width() + indentation.align;
+        self.fits_at(column, content, indentation, with_rest)
+    }
+
+    fn fits_at(
+        &self,
+        column: usize,
+        content: Doc,
+        indentation: Indentation,
+        with_rest: bool,
+    ) -> bool {
         let flat = Command {
             indentation,
             mode: Mode::Flat,
@@ -611,9 +624,7 @@ impl Printer<'_> {
             &(Part::Group { content, .. }
             | Part::Comment(_, content)
             | Part::WrapIfFits { content, .. }
-            | Part::IfFitsBelow {
-                together: content, ..
-            }
+            | Part::MoveBelow { below: content, .. }
             | Part::Indent(content)
             | Part::Align(_, content)
             | Part::AlignHere(content)

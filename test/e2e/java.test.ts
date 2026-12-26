@@ -164,6 +164,18 @@ test('wraps long lambda parameter lists without explicit types', async () => {
   expect(result).toContain('asyncConsumerMetrics\n            ) -> applicationEventHandler');
 });
 
+test('moves a lambda parameter list together when it fits below the assignment', async () => {
+  const result = await formatFixture('kafka-StickyTaskAssignor.java');
+  expect(result).toContain('STANDBY_CANDIDATE_ORDER =\n        (candidate1, candidate2) -> {');
+});
+
+test('keeps the first call of a wrapped chain together below the assignment', async () => {
+  const result = await formatFixture('guava-FilteredCollectionsTestUtil.java');
+  expect(result).toContain(
+    'subsetFilter =\n                                    filter(createUnfiltered(contents), EVEN)\n                                    .subSet(i, fromInclusive, j, toInclusive);'
+  );
+});
+
 test('wraps a call in place when it cannot fit on the next indented line either', async () => {
   const result = await formatFixture('netty-Socket.java');
   expect(result).toContain('res = connect(\n                fd,\n                useIpv6(inetAddress),');

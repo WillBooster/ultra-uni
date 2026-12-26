@@ -259,8 +259,10 @@ pub fn conditional(f: &Formatter, cases: Vec<(Doc, Doc)>, last: Doc, is_indented
 pub enum ValueLayout {
     /// On the next line if it does not fit on this one as a whole.
     Below,
-    /// Prefer the whole value on the next line when it fits there, else let it wrap in place.
-    PreferBelow,
+    /// Prefer the whole value below. In a chain, try the first call next.
+    PreferBelow(Option<Doc>),
+    /// Move the value down when the head would otherwise split across lines.
+    Head(Doc),
     /// On the next line only if even its first part does not fit on this one.
     Fluid,
     /// On the next line, because of a comment before it.
@@ -269,16 +271,26 @@ pub enum ValueLayout {
 
 /// `left`, which ends with an operator, and `value`.
 pub fn assign(f: &Formatter, left: Doc, value: Doc, layout: ValueLayout) -> Doc {
-    let together = || f.concat([left, f.group(f.indent(f.concat([f.line(), value])))]);
-    let fluid = || continue_line(f, left, f.line(), f.group(value));
-    match layout {
-        ValueLayout::Below => together(),
-        ValueLayout::PreferBelow if !f.forces_break(value) => {
-            f.if_fits_below(value, together(), fluid())
+    let below = || f.indent(f.concat([f.line(), value]));
+    let fluid = || continue_line(f, f.empty(), f.line(), f.group(value));
+    let next = match layout {
+        ValueLayout::Below => f.group(below()),
+        ValueLayout::PreferBelow(first) => {
+            let wrapped = first.map_or_else(fluid, |head| {
+                let aligned = f.concat([f.indent(f.line()), value]);
+                f.move_below(head, false, aligned, fluid())
+            });
+            if f.forces_break(value) {
+                wrapped
+            } else {
+                f.move_below(value, true, below(), wrapped)
+            }
         }
-        ValueLayout::PreferBelow | ValueLayout::Fluid => fluid(),
-        ValueLayout::Separate => f.concat([left, f.indent(f.concat([f.hard_line(), value]))]),
-    }
+        ValueLayout::Head(head) => f.move_below(head, false, below(), fluid()),
+        ValueLayout::Fluid => fluid(),
+        ValueLayout::Separate => f.indent(f.concat([f.hard_line(), value])),
+    };
+    f.concat([left, next])
 }
 
 pub fn continue_line(f: &Formatter, prefix: Doc, separator: Doc, rest: Doc) -> Doc {

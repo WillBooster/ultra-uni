@@ -202,6 +202,9 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
     if starts_with_comment_line(f, value) {
         return ValueLayout::Separate;
     }
+    if let Some(layout) = calls::assigned_head(f, value) {
+        return layout;
+    }
     let mut core = value;
     while matches!(core.kind(), "cast_expression" | "unary_expression")
         && let Some(inner) = child(core, "value").or_else(|| child(core, "operand"))
@@ -224,7 +227,7 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
             }
         }
         "method_invocation" | "field_access" | "object_creation_expression" => {
-            ValueLayout::PreferBelow
+            ValueLayout::PreferBelow(None)
         }
         "parenthesized_expression" | "array_creation_expression" => ValueLayout::Fluid,
         _ => ValueLayout::Below,
