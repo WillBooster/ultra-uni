@@ -1,8 +1,8 @@
 use tree_sitter::Language;
 
-use crate::syntax::{SyntaxTree, json};
+use crate::syntax::{SyntaxTree, css, json};
 
-/// Identifiers follow Exercode's judge language IDs, plus `tsx` and the JSON family.
+/// Identifiers follow Exercode's judge language IDs, plus `less`, `scss`, `tsx`, and the JSON family.
 pub const LANGUAGE_IDS: &[&str] = &[
     "c",
     "cpp",
@@ -18,10 +18,12 @@ pub const LANGUAGE_IDS: &[&str] = &[
     "jsonc",
     "jsp",
     "kotlin",
+    "less",
     "php",
     "python",
     "ruby",
     "rust",
+    "scss",
     "text",
     "tsx",
     "typescript",
@@ -71,7 +73,6 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
         "c" => (Some(tree_sitter_c::LANGUAGE.into()), Some(&C)),
         "cpp" => (Some(tree_sitter_cpp::LANGUAGE.into()), Some(&CPP)),
         "csharp" => (Some(tree_sitter_c_sharp::LANGUAGE.into()), Some(&CSHARP)),
-        "css" => (Some(tree_sitter_css::LANGUAGE.into()), None),
         "dart" => (Some(tree_sitter_dart::LANGUAGE.into()), Some(&DART)),
         "haskell" => (Some(tree_sitter_haskell::LANGUAGE.into()), Some(&HASKELL)),
         "html" => (Some(tree_sitter_html::LANGUAGE.into()), None),
@@ -88,7 +89,7 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
         "python" => (Some(tree_sitter_python::LANGUAGE.into()), Some(&PYTHON)),
         "ruby" => (Some(tree_sitter_ruby::LANGUAGE.into()), Some(&RUBY)),
         "rust" => (Some(tree_sitter_rust::LANGUAGE.into()), Some(&RUST)),
-        "json" | "json5" | "jsonc" | "text" => (None, None),
+        "css" | "json" | "json5" | "jsonc" | "less" | "scss" | "text" => (None, None),
         "tsx" => (
             Some(tree_sitter_typescript::LANGUAGE_TSX.into()),
             Some(&JAVASCRIPT),
@@ -109,9 +110,12 @@ pub fn resolve(id: &str) -> Option<LanguageSpec> {
 
 fn hand_written_parser(id: &str) -> Option<HandWrittenParser> {
     match id {
+        "css" => Some(css::parse_css),
         "json" => Some(json::parse_json),
         "json5" => Some(json::parse_json5),
         "jsonc" => Some(json::parse_jsonc),
+        "less" => Some(css::parse_less),
+        "scss" => Some(css::parse_scss),
         _ => None,
     }
 }

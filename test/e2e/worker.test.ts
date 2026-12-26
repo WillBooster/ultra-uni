@@ -195,7 +195,7 @@ fn f(x: i32) i32 {
 `,
 };
 
-test('lists every Exercode language plus tsx and the JSON family', async () => {
+test('lists every Exercode language plus LESS, SCSS, TSX, and the JSON family', async () => {
   expect(await supportedLanguages()).toEqual({
     languages: [
       'c',
@@ -212,10 +212,12 @@ test('lists every Exercode language plus tsx and the JSON family', async () => {
       'jsonc',
       'jsp',
       'kotlin',
+      'less',
       'php',
       'python',
       'ruby',
       'rust',
+      'scss',
       'text',
       'tsx',
       'typescript',
@@ -1164,6 +1166,16 @@ test.each([
     lines: { total: 4, code: 3, comment: 1, blank: 0 },
   },
   {
+    language: 'scss',
+    source: '// comment\n$a: "//";\n\n@include b($a) {\n  /* c */ color: red;\n}\n',
+    lines: { total: 6, code: 4, comment: 1, blank: 1 },
+  },
+  {
+    language: 'less',
+    source: '// comment\n.a() when (@b) {\n  .c(~"//");\n}\n',
+    lines: { total: 4, code: 3, comment: 1, blank: 0 },
+  },
+  {
     language: 'html',
     source: '<!-- comment -->\n<p>\n  hi\n</p>\n',
     lines: { total: 4, code: 3, comment: 1, blank: 0 },
@@ -1517,16 +1529,6 @@ test.each([
     language: 'python',
     source: 'def f(x=1,y=2):\n    return f"{x+y = }",x+y\n',
     formatted: 'def f(x=1, y=2):\n    return f"{x+y = }", x + y\n',
-  },
-  {
-    language: 'css',
-    source: '@layer app{a,b{color:red;--gap:   }}',
-    formatted: '@layer app {\n  a, b {\n    color: red;\n    --gap:   }\n}\n',
-  },
-  {
-    language: 'css',
-    source: 'div{.a { }\n--x:hover { }\n .b { }\n}',
-    formatted: 'div {\n  .a {}\n  --x:hover { }\n .b { }\n}\n',
   },
 ])(
   'formats $language idempotently while preserving embedded values and syntax',

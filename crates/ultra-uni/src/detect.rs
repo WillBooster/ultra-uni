@@ -102,6 +102,7 @@ const LANGUAGES: &[Names] = &[
     ),
     names("jsp", &["jsp", "jspf", "tag"], &[]),
     names("kotlin", &["kt", "kts"], &[]),
+    names("less", &["less"], &[]),
     names("php", &["php", "phtml"], &[".php_cs", ".php_cs.dist"]),
     names(
         "python",
@@ -124,6 +125,7 @@ const LANGUAGES: &[Names] = &[
         ],
     ),
     names("rust", &["rs"], &[]),
+    names("scss", &["scss"], &[]),
     names("text", &["text", "txt"], &[]),
     names("tsx", &["tsx"], &[]),
     names("typescript", &["cts", "mts", "ts"], &[]),

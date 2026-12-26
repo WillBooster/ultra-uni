@@ -45,7 +45,7 @@ syntaxTree('typescript', 'const x = 1;');
 
 Every function throws on an unsupported language, and `syntaxTree` also throws for `text`, which has no grammar.
 
-Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `php`, `python`, `ruby`, `rust`, `text`, `tsx`, `typescript`, and `zig`.
+Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, and `zig`.
 
 `detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise.
 
@@ -70,7 +70,7 @@ The search for configurations has a fixed limit on the total work of each call, 
 - `cognitiveComplexity`: a simplified SonarSource cognitive complexity: 1 plus the nesting level per conditional, loop, handler, and switch (Rust's `let ... else` scores only through its `else`); 1 per `else` branch of a conditional, loop, or handler (not the `else` of a ternary expression or of a switch), chained branch (`elif`, `elsif`, `elseif`), or guard (e.g., `case ... when`); and 1 per sequence of the same logical operator (grouping parentheses start a new sequence). A function nested inside another function also raises the nesting level by 1. The `if` of an `else if` scores only through its `else`, without a point or nesting level of its own.
 - `maxNestingDepth`: the deepest nesting of conditionals, loops, handlers, and switches.
 
-CSS, HTML, JSON, JSP, and text have no functions or control flow, so their complexity metrics are omitted (`undefined`).
+`measure` reads no functions or control flow in CSS, SCSS, LESS, HTML, JSON, JSP, and text, so their complexity metrics are omitted (`undefined`).
 
 ### Linting and formatting
 
@@ -94,13 +94,13 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 
 For JavaScript object properties and methods, `duplicate-key` compares unescaped identifiers, unescaped quoted names, and plain decimal integers from 0 through `Number.MAX_SAFE_INTEGER`. A getter and setter may share a name.
 
-`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
+`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
 
-| Language                               | Additional formatting                                                                                               |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| CSS, Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| C#, Java, PHP, Rust, Zig               | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin, Python                         | Inline spacing for operators, parameters, and argument lists                                                        |
+| Language                          | Additional formatting                                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
+| C#, Java, PHP, Rust, Zig          | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Kotlin, Python                    | Inline spacing for operators, parameters, and argument lists                                                        |
 
 JavaScript, TypeScript, and TSX also format named imports and exports, object destructuring, and ternary expressions.
 
@@ -125,6 +125,26 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the entry after it as written.
 
 `lint` reports syntax that the language does not have as `syntax-error`: comments, trailing commas, and other JSON5 syntax in `json`, and JSON5 syntax other than comments and trailing commas in `jsonc`. `format` still accepts such files, and files without a value, and removes trailing commas.
+
+#### CSS, SCSS, and LESS
+
+The layout aims for lines of at most 100 columns and does not depend on the layout of the input, except for blank lines, of which one stays, and the lines that comments are on. Declarations are never reordered or merged.
+
+- Each selector and each declaration has its own line, even in a short rule, and every declaration ends with a semicolon. Adding one then changes one line.
+- A list with an item of several words, such as transitions, shadows, and backgrounds, has one item per line, like the rows of a table. A list of single words, such as a font stack, stays on one line if it fits.
+- `grid-template` and `grid-template-areas` have one row of areas per line, so that the code shows the grid. Where track lists do not fit on one line, each line name starts a line.
+- A long value breaks before the operators that bind most loosely, because these show its structure.
+- A SCSS map that is a value has one entry per line and a trailing comma. Such maps grow. A map that is an argument stays on one line if it fits.
+- A map that is the last argument of a call opens and closes on the lines of the parentheses, because lines with only a parenthesis show nothing.
+- An empty block is `{}`.
+- Hexadecimal colors, units, and the names of properties are in lower case, and numbers have a digit before the point and no zeros at the end of the fraction: `.50EM` becomes `0.5em`. Keywords and selectors keep their case, because some of them are case-sensitive.
+- Strings and attribute values have double quotes unless single quotes take fewer escapes.
+- A slash has spaces around it, as in `grid-area: 1 / 2`, except in `font: 12px/1.5 serif`, where it joins two parts of one item.
+- The value of a custom property keeps its numbers, colors, and quotes, because scripts can read them. A value with a block, a `progid:` filter, `expression()`, and JavaScript in LESS keep their text too.
+- A comment between a selector and its block moves into the block, where it has a line.
+- A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the statement after it as written.
+
+`lint` also reports code that parses but that browsers do not read as it looks: `//` comments in CSS, a semicolon that makes browsers ignore the next rule, a declaration outside a rule, a missing value or selector, and spaces that are not ASCII. `format` accepts and keeps all of it.
 
 Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
 
