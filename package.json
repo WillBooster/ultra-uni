@@ -47,11 +47,11 @@
     "verify-full": "bun wb verify --full"
   },
   "devDependencies": {
-    "@tsconfig/bun": "1.0.11",
+    "@tsconfig/bun": "1.0.12",
     "@types/bun": "1.5.0",
     "@willbooster/oxlint-config": "1.4.9",
     "@willbooster/wb": "24.6.0",
-    "lefthook": "2.3.2",
+    "lefthook": "2.3.3",
     "miniflare": "4.20260730.0",
     "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.1.2000",
