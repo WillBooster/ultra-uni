@@ -34,11 +34,11 @@ const TYPES: &str = r#"
 export type Language =
   | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'go' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
   | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
-  | 'typescript' | 'zig';
+  | 'typescript' | 'vue' | 'zig';
 
 export interface Metrics {
   lines: { total: number; code: number; comment: number; blank: number };
-  /** The metrics below are omitted for CSS, SCSS, LESS, HTML, JSON, JSP, and text, in which no functions or control flow are read. */
+  /** The metrics below are omitted for CSS, SCSS, LESS, HTML, JSON, JSP, Vue, and text, in which no functions or control flow are read. */
   functionCount?: number;
   cyclomaticComplexity?: number;
   cognitiveComplexity?: number;
@@ -346,7 +346,6 @@ fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsErr
 /// same place without it, because macros can make valid code look broken. Conditional directives
 /// must pair up. The token layout needs balanced brackets in at least one view of the code and
 /// skips unbalanced code in `#if 0`.
-/// HTML whitespace cleanup may add a trailing text node for the final newline.
 #[wasm_bindgen]
 pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
@@ -366,6 +365,7 @@ pub fn format(
     match formatter::format_tree(language, original, tree.as_ref()) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
+        Some(Err(_)) if matches!(language, "html" | "vue") => return Ok(source.to_owned()),
         Some(Err(_)) | None => {}
     }
     let reparse = |text: &str| -> Result<Option<Reparsed>, JsError> {
@@ -512,13 +512,7 @@ fn format_code(
         let Some((candidate, candidate_hidden)) = reparse(&formatted)? else {
             return Ok(source.to_owned());
         };
-        // HTML represents the final newline after a tag as a separate text node.
-        let valid = if language == "html" {
-            !lint::has_syntax_errors(&candidate)
-        } else {
-            tree::same_structure(&cleaned, &candidate)
-        };
-        if !valid {
+        if !tree::same_structure(&cleaned, &candidate) {
             return Ok(source.to_owned());
         }
         cleaned = candidate;

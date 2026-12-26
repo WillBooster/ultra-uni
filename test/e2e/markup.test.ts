@@ -1,0 +1,68 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { expect, test } from 'vitest';
+
+import { call, format } from '../helpers/worker';
+
+test('breaks long HTML tags while retaining the boundaries of inline content', async () => {
+  const input =
+    '<html lang="en"><body><main><h1>Order <em>two</em> items</h1><form action="/order" method="post" aria-label="Confirm the order and submit payment details for these items"><input name="count" value="2"><!-- Submit --><button>Send</button></form></main></body></html>';
+  const expected = `<html lang="en">
+  <body>
+    <main>
+      <h1>Order <em>two</em> items</h1>
+      <form
+        action="/order"
+        method="post"
+        aria-label="Confirm the order and submit payment details for these items"
+      >
+        <input name="count" value="2"><!-- Submit --><button>Send</button>
+      </form>
+    </main>
+  </body>
+</html>
+`;
+  expect(await format('html', input)).toEqual(expected);
+  expect(await format('html', expected)).toEqual(expected);
+});
+
+test('detects Vue components and formats each supported block in place', async () => {
+  expect(await call('detectLanguage', 'components/Results.vue', '')).toEqual({ status: 200, body: { result: 'vue' } });
+  const input =
+    '<script setup lang="ts">const n:number=2</script><template><main><h1>Results</h1><p>{{ n }} found</p></main></template><style scoped>p{color:red}</style>';
+  const expected = `<script setup lang="ts">
+const n: number = 2;
+</script>
+
+<template>
+  <main>
+    <h1>Results</h1>
+    <p>{{ n }} found</p>
+  </main>
+</template>
+
+<style scoped>
+p {
+  color: red;
+}
+</style>
+`;
+  expect(await format('vue', input)).toEqual(expected);
+  expect(await format('vue', expected)).toEqual(expected);
+});
+
+test('keeps an interpolation with a less-than comparison inside the Vue template', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/elk-Notification.vue'), 'utf8');
+  expect(await format('vue', source)).toContain("{{ notifications < 10 ? notifications : '•' }}");
+});
+
+test('does not break a string in a template directive into separate HTML elements', async () => {
+  const source = readFileSync(
+    path.resolve(import.meta.dirname, '../fixtures/oss/flask-admin-row_actions.html'),
+    'utf8'
+  );
+  expect(await format('html', source)).toContain(
+    `content='<span class="fa fa-eye glyphicon glyphicon-eye-open"></span>'`
+  );
+});

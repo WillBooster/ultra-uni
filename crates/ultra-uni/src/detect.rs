@@ -130,6 +130,7 @@ const LANGUAGES: &[Names] = &[
     names("text", &["text", "txt"], &[]),
     names("tsx", &["tsx"], &[]),
     names("typescript", &["cts", "mts", "ts"], &[]),
+    names("vue", &["vue"], &[]),
     names("zig", &["zig", "zon"], &[]),
 ];
 

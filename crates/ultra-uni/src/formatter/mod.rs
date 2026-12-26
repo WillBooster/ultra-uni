@@ -104,6 +104,7 @@ mod java;
 mod javascript;
 mod json;
 mod layouts;
+mod markup;
 mod printer;
 mod python;
 mod quotes;
@@ -338,6 +339,17 @@ pub fn format(
 
 /// Like [`format`] for a language whose formatter reads a tree.
 pub fn format_tree(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+) -> Option<Result<String, Rejection>> {
+    if matches!(language, "html" | "vue") {
+        return Some(markup::format(language, source, tree));
+    }
+    layout_tree(language, source, tree)
+}
+
+fn layout_tree(
     language: &str,
     source: &str,
     tree: Option<&Tree>,

@@ -208,7 +208,7 @@ fn f(x: i32) i32 {
 `,
 };
 
-test('lists every Exercode language plus LESS, SCSS, TSX, and the JSON family', async () => {
+test('lists every Exercode language plus LESS, SCSS, TSX, Vue, and the JSON family', async () => {
   expect(await supportedLanguages()).toEqual({
     languages: [
       'c',
@@ -235,6 +235,7 @@ test('lists every Exercode language plus LESS, SCSS, TSX, and the JSON family', 
       'text',
       'tsx',
       'typescript',
+      'vue',
       'zig',
     ],
   });
@@ -1536,7 +1537,7 @@ test('trims whitespace after a self-closing HTML pre', async () => {
 
 test('trims line-end whitespace inside multi-line HTML text', async () => {
   const { body } = await call('format', 'html', '<p>\nHello   \nworld\n</p>\n');
-  expect(body).toEqual({ result: '<p>\nHello\nworld\n</p>\n' });
+  expect(body).toEqual({ result: '<p>\n  Hello\n  world\n</p>\n' });
 });
 
 test("keeps an unclosed HTML pre's trailing whitespace but trims the whitespace after its closed parent", async () => {
