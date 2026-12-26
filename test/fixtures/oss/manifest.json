@@ -760,5 +760,11 @@
     "repository": "https://github.com/microsoft/playwright",
     "commit": "e37c0154b5ba3016ff215a628dd05238c6c993e7",
     "path": "packages/playwright-core/src/server/registry/index.ts"
+  },
+  {
+    "file": "vinext-shims.ts",
+    "repository": "https://github.com/cloudflare/vinext",
+    "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
+    "path": "tests/shims.test.ts"
   }
 ]

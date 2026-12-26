@@ -155,6 +155,10 @@ pub trait LanguageFormatter: Sync {
         LINE_WIDTH
     }
 
+    fn wasm_node_limit(&self) -> usize {
+        usize::MAX
+    }
+
     fn indent(&self) -> Indent;
 
     /// Prints `node` without its comments.
@@ -264,6 +268,7 @@ pub enum Rejection {
     ParseFailed(String),
     SyntaxError,
     TooDeep,
+    TooLarge,
     /// The grammar reads some of it as other code.
     Misread,
     /// Mixed line endings, some of which are in literals that keep them.
@@ -511,6 +516,9 @@ fn print_node<'t>(
     node: Node<'t>,
     levels: usize,
 ) -> Result<Printed, Rejection> {
+    if cfg!(target_arch = "wasm32") && tree.len() > rules.wasm_node_limit() {
+        return Err(Rejection::TooLarge);
+    }
     if tree.nodes().any(|node| rules.is_misread(node)) {
         return Err(Rejection::Misread);
     }

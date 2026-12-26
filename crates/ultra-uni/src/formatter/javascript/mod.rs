@@ -46,6 +46,12 @@ pub fn wrapped_expression(program: Node) -> Option<Node> {
 }
 
 impl LanguageFormatter for JavaScript {
+    // With 236,012 nodes a layout of the TypeScript compiler already needs 123 MiB of
+    // WebAssembly memory, leaving little of a Worker's 128 MiB for the caller.
+    fn wasm_node_limit(&self) -> usize {
+        200_000
+    }
+
     fn indent(&self) -> Indent {
         Indent::Spaces(2)
     }
