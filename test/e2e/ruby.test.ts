@@ -253,10 +253,12 @@ test('keeps comments inside empty clauses', async () => {
 
 test('keeps the code covered by a checker directive together', async () => {
   expect(await formatFixture('bundler-rubygems_ext.rb')).toContain(
-    '@bundler_extension_dir ||= if source.respond_to?(:extension_dir_name) # rubocop:disable'
+    '@bundler_extension_dir ||= if source.respond_to?(:extension_dir_name) # rubocop:disable Naming/MemoizedInstanceVariableName\n' +
+      '        unique_extension_dir = [source.extension_dir_name, File.basename(full_gem_path)].uniq.join(\n'
   );
   expect(await formatFixture('puppet-resource.rb')).toContain(
-    'else  raise ArgumentError, _("No title provided and %{type} is not a valid resource reference") % { type: argtype.inspect } # rubocop:disable Lint/ElseLayout'
+    'elsif argtype.is_a?(Puppet::Type)\n      [argtype.class.name, argtype.title]\n' +
+      '    else  raise ArgumentError, _("No title provided and %{type} is not a valid resource reference") % { type: argtype.inspect } # rubocop:disable Lint/ElseLayout'
   );
 });
 
