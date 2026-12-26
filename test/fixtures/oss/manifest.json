@@ -652,5 +652,11 @@
     "repository": "https://github.com/apache/kafka",
     "commit": "0eeb2d928c8de53eabcedb9b7b8009b99a5ec417",
     "path": "streams/src/test/java/org/apache/kafka/streams/state/internals/RocksDBTimestampedStoreTest.java"
+  },
+  {
+    "file": "guava-Multimaps.java",
+    "repository": "https://github.com/google/guava",
+    "commit": "8828ed0cfa6f7c2b396982d87648854f5e8fc7a1",
+    "path": "guava/src/com/google/common/collect/Multimaps.java"
   }
 ]

@@ -154,6 +154,13 @@ test('keeps a trailing nullability qualifier with its field after another annota
   expect(result).toContain('@SuppressWarnings("rawtypes")\n    @Nullable private Class<? extends Set> targetSetClass;');
 });
 
+test('wraps long generic method headers after the type parameters', async () => {
+  const result = await formatFixture('guava-Multimaps.java');
+  expect(result).toContain(
+    'V extends @Nullable Object>\n            SortedSetMultimap<K, V> synchronizedSortedSetMultimap('
+  );
+});
+
 test('distinguishes a wrapped throws clause from the method body', async () => {
   const result = await formatFixture('gson-JsonParser.java');
   expect(result).toContain(

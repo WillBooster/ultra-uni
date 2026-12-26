@@ -123,16 +123,23 @@ fn declaration_parts<'a>(f: &Formatter<'a>, parts: impl Iterator<Item = Node<'a>
 /// The modifiers with what separates them from the other parts, and those.
 fn split_declaration<'a>(f: &Formatter<'a>, parts: impl Iterator<Item = Node<'a>>) -> (Doc, Doc) {
     let mut parts = parts.peekable();
+    let modifiers = take_modifiers(f, &mut parts);
+    (modifiers, join_pieces(f, parts))
+}
+
+fn take_modifiers<'a>(
+    f: &Formatter<'a>,
+    parts: &mut std::iter::Peekable<impl Iterator<Item = Node<'a>>>,
+) -> Doc {
     let Some(modifiers) = parts.next_if(|part| part.kind() == "modifiers") else {
-        return (f.empty(), join_pieces(f, parts));
+        return f.empty();
     };
     let last = modifiers.code_children().last();
     let ends_line = ends_above(modifiers)
         || f.has_comment_line_after(modifiers)
         || last.is_some_and(|last| f.has_comment_line_after(last));
     let separator = if ends_line { f.hard_line() } else { f.space() };
-    let modifiers = f.concat([f.node(modifiers), separator]);
-    (modifiers, join_pieces(f, parts))
+    f.concat([f.node(modifiers), separator])
 }
 
 /// A declaration with modifiers and no other layout.
@@ -359,21 +366,53 @@ pub fn enum_members<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 pub fn method<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let is_rest = |part: &Node| part.kind() == "throws" || is_field(*part, "body");
-    let head = declaration_parts(
-        f,
-        parts(node).filter(|part| !is_rest(part) && part.kind() != ";"),
-    );
-    let mut docs = vec![head];
+    let mut docs = vec![method_header(f, node)];
     if let Some(throws) = node.code_children().find(|part| part.kind() == "throws") {
         let clause = f.concat([f.line(), f.node(throws)]);
-        docs.push(f.group(f.indent(f.indent(clause))));
+        docs.push(f.group(signature_continuation(f, clause)));
     }
     docs.push(match child(node, "body") {
         Some(body) => f.concat([f.space(), f.node(body)]),
         None => f.text(";"),
     });
     f.concat(docs)
+}
+
+fn method_header<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let header = || {
+        parts(node)
+            .filter(|part| !matches!(part.kind(), "throws" | ";") && !is_field(*part, "body"))
+    };
+    let Some(name) = child(node, "name") else {
+        return declaration_parts(f, header());
+    };
+    let mut prefix = header()
+        .take_while(|part| part.start() < name.start())
+        .peekable();
+    let modifiers = take_modifiers(f, &mut prefix);
+    let type_parameters = prefix.next_if(|part| part.kind() == "type_parameters");
+    let has_type = prefix.peek().is_some();
+    let result = join_pieces(f, prefix);
+    let rest = join_pieces(f, header().filter(|part| part.start() > name.start()));
+    let name = f.node(name);
+    let (first, next) = match (type_parameters, has_type) {
+        (Some(parameters), true) => (
+            f.node(parameters),
+            f.group(f.concat([result, f.line(), name])),
+        ),
+        (Some(parameters), false) => (f.node(parameters), name),
+        (None, true) => (result, name),
+        (None, false) => return f.concat([modifiers, name, rest]),
+    };
+    let id = f.group_id();
+    let continuation = signature_continuation(f, f.concat([f.line(), next]));
+    let header = f.group_with_id(id, f.concat([first, continuation]));
+    let rest = f.if_group_breaks(id, signature_continuation(f, rest), rest);
+    f.concat([modifiers, header, rest])
+}
+
+fn signature_continuation(f: &Formatter, content: Doc) -> Doc {
+    f.indent(f.indent(content))
 }
 
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
