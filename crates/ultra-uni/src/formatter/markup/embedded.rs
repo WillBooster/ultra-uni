@@ -95,3 +95,37 @@ fn javascript(kind: &str) -> bool {
                 | "text/x-javascript"
         )
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{parse, tree};
+
+    #[test]
+    fn formats_markup_without_changing_hash_protected_code() {
+        for source in [
+            include_str!("../../../../../test/fixtures/oss/workledger-index.html"),
+            include_str!("../../../../../test/fixtures/oss/fixinator-index.html"),
+        ] {
+            let formatted = super::super::format("html", source, None).unwrap();
+            assert_ne!(source, formatted);
+            let expected = inline_bodies(source);
+            assert!(!expected.is_empty());
+            assert_eq!(expected, inline_bodies(&formatted));
+        }
+    }
+
+    fn inline_bodies(source: &str) -> Vec<&str> {
+        let tree = parse::parse("html", source).unwrap().1.unwrap();
+        let mut bodies = Vec::new();
+        tree::walk(tree.root_node(), |node, _| {
+            if !matches!(node.kind(), "script_element" | "style_element") {
+                return true;
+            }
+            let open = node.named_child(0).unwrap();
+            let close = super::super::last_child(node).unwrap();
+            bodies.push(&source[open.end_byte()..close.start_byte()]);
+            false
+        });
+        bodies
+    }
+}

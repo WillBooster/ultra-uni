@@ -94,11 +94,3 @@ test('preserves the text nodes in Vue slot fallback content', async () => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/uptime-Tooltip.vue'), 'utf8');
   expect(await format('vue', source)).toContain('<slot :content="content">\n                    <!-- Default content');
 });
-
-test.each([
-  ['workledger-index.html', '\n      (function(){try{var t=localStorage.getItem('],
-  ['fixinator-index.html', '\n      #status { font-size: 8px; color:#212529; }\n'],
-])('keeps hash-protected inline HTML code in %s', async (file, body) => {
-  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
-  expect(await format('html', source)).toContain(body);
-});
