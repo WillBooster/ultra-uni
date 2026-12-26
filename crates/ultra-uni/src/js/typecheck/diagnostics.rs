@@ -401,14 +401,7 @@ impl<'a> Project<'a> {
         let (Shape(target) | Applied(target, _)) = expected else {
             return None;
         };
-        let shape = self.ast(*target);
-        let body = shape.field(target.id, F::Body).unwrap_or(target.id);
-        if !shape.children(body).any(|id| {
-            shape.is(
-                id,
-                &[K::PropertySignature, K::Field, K::MethodSig, K::Method],
-            )
-        }) {
+        if self.structural_members(*target)?.is_empty() {
             return None;
         }
         for property in ast.children(value.id) {
@@ -460,13 +453,8 @@ impl<'a> Project<'a> {
     ) -> Option<Issue> {
         let ast = self.ast(value);
         let actual = self.infer(value);
-        let shape = self.ast(*target);
-        let body = shape.field(target.id, F::Body).unwrap_or(target.id);
-        for field in shape.children(body) {
-            let Some(key) = self.structural_key(target.at(field)) else {
-                continue;
-            };
-            if self.property(&actual, key).is_none() && shape.token(field, "?").is_none() {
+        for (key, optional) in self.structural_members(*target)? {
+            if !optional && self.property(&actual, key).is_none() {
                 return Some(issue(
                     ast,
                     at,

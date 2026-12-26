@@ -39,75 +39,32 @@ impl<'a> Project<'a> {
         if keys.is_empty() {
             return false;
         }
-        let mut pending = vec![(target.clone(), false)];
-        let mut visited = std::collections::HashSet::new();
-        while let Some((ty, partial)) = pending.pop() {
-            let (Applied(owner, _) | Shape(owner)) = ty else {
-                return false;
-            };
-            if !visited.insert((owner, partial)) {
-                continue;
-            }
-            if visited.len() > 64 || !self.ast(owner).is(owner.id, &[K::Interface, K::ObjectType]) {
-                return false;
-            }
-            for fragment in self.fragments(owner) {
-                if !self.match_fragment(fragment, actual, partial, &mut keys, &mut pending) {
-                    return false;
-                }
-            }
+        let (Shape(owner) | Applied(owner, _)) = target else {
+            return false;
+        };
+        if !self
+            .ast(*owner)
+            .is(owner.id, &[K::Interface, K::ObjectType])
+        {
+            return false;
         }
-        keys.is_empty()
-    }
-
-    fn match_fragment(
-        &self,
-        owner: Site,
-        actual: &Type<'a>,
-        partial: bool,
-        keys: &mut std::collections::HashSet<&'a str>,
-        pending: &mut Vec<(Type<'a>, bool)>,
-    ) -> bool {
-        let ast = self.ast(owner);
-        let body = ast.field(owner.id, F::Body).unwrap_or(owner.id);
-        for member in ast.children(body) {
-            let Some(key) = self.structural_key(owner.at(member)) else {
-                continue;
-            };
+        let Some(members) = self.structural_members(*owner) else {
+            return false;
+        };
+        for (key, optional) in members {
             if let Some(value) = self.property(actual, key) {
-                if !self.compatible(&value, &self.infer(owner.at(member))) {
+                if !self
+                    .property(target, key)
+                    .is_some_and(|expected| self.compatible(&value, &expected))
+                {
                     return false;
                 }
                 keys.remove(key);
-            } else if !partial && ast.token(member, "?").is_none() {
+            } else if !optional {
                 return false;
             }
         }
-        for clause in ast
-            .children(owner.id)
-            .filter(|&id| ast.kind(id) == K::ExtendsType)
-        {
-            for base in ast.children(clause) {
-                let base = owner.at(base);
-                if let Some(inner) = self.partial_base(base) {
-                    pending.push((self.infer(inner), true));
-                } else {
-                    pending.push((self.infer(base), partial));
-                }
-            }
-        }
-        true
-    }
-
-    fn partial_base(&self, site: Site) -> Option<Site> {
-        let ast = self.ast(site);
-        if ast.kind(site.id) != K::GenericType || ast.text(ast.first(site.id)?) != "Partial" {
-            return None;
-        }
-        let args = ast
-            .children(site.id)
-            .find(|&id| ast.kind(id) == K::TypeArgs)?;
-        Some(site.at(ast.first(args)?))
+        keys.is_empty()
     }
 
     pub(super) fn array_literal(&self, site: Site) -> Type<'a> {

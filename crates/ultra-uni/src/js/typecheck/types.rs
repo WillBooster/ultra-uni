@@ -266,27 +266,40 @@ impl<'a> Project<'a> {
         b: Site,
         compare: &mut impl FnMut(&Type<'a>, &Type<'a>) -> bool,
     ) -> bool {
-        let ast = self.ast(b);
-        let body = ast.field(b.id, F::Body).unwrap_or(b.id);
-        ast.children(body).all(|member| {
-            if !ast.is(
-                member,
-                &[K::PropertySignature, K::Field, K::MethodSig, K::Method],
-            ) {
-                return true;
-            }
-            let Some(key) = self.structural_key(b.at(member)) else {
-                return true;
-            };
-            let found = self.property(actual, key);
-            match found {
+        let Some(members) = self.structural_members(b) else {
+            return true;
+        };
+        members
+            .into_iter()
+            .all(|(key, optional)| match self.property(actual, key) {
                 Some(value) => compare(
                     &value,
                     &self.property(expected, key).unwrap_or(Type::Opaque),
                 ),
-                None => ast.token(member, "?").is_some(),
+                None => optional,
+            })
+    }
+
+    pub(super) fn structural_members(&self, target: Site) -> Option<Vec<(&'a str, bool)>> {
+        let mut members = Vec::new();
+        let complete = self.visit_hierarchy(target, false, |owner, partial| {
+            let ast = self.ast(owner);
+            let body = ast.field(owner.id, F::Body).unwrap_or(owner.id);
+            for member in ast.children(body) {
+                if ast.is(
+                    member,
+                    &[K::PropertySignature, K::Field, K::MethodSig, K::Method],
+                ) && let Some(key) = self.structural_key(owner.at(member))
+                {
+                    members.push((key, partial || ast.token(member, "?").is_some()));
+                    if members.len() > 1024 {
+                        return false;
+                    }
+                }
             }
-        })
+            true
+        });
+        complete.then_some(members)
     }
 
     pub(super) fn receiver(&self, site: Site, object: Site, ty: &Type<'a>) -> (Type<'a>, bool) {
@@ -377,59 +390,72 @@ impl<'a> Project<'a> {
     }
 
     fn member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
-        let mut pending = vec![site];
-        let mut visited = std::collections::HashSet::new();
-        let mut partial = false;
-        while let Some(owner) = pending.pop() {
-            if !visited.insert(owner) {
-                continue;
-            }
-            if visited.len() > 256 {
-                return Some(Type::Opaque);
-            }
-            if class_value && let Some(member) = self.merged_value(owner, key) {
-                return Some(self.infer(member));
-            }
+        let mut found = None;
+        let complete = self.visit_hierarchy(site, class_value, |owner, partial| {
             let static_members = class_value
                 && self
                     .ast(owner)
                     .is(owner.id, &[K::Class, K::ClassDecl, K::AbstractClassDecl]);
-            if let Some(value) = self.own_member(owner, key, static_members) {
-                return Some(value);
-            }
-            if let Some(primary) = self.primary_interfaces.get(&owner) {
-                pending.push(*primary);
-            } else if let Some(extra) = self.augmentations.get(&owner) {
-                pending.extend(extra);
-            }
-            partial |= self.files[owner.file].path.is_empty();
-            partial |= self.add_bases(owner, &mut pending, class_value);
-        }
-        partial.then_some(Type::Opaque)
+            found = if class_value && let Some(member) = self.merged_value(owner, key) {
+                Some(self.infer(member))
+            } else {
+                self.own_member(owner, key, static_members)
+                    .map(|value| if partial { value.optional() } else { value })
+            };
+            found.is_none()
+        });
+        found.or_else(|| (!complete).then_some(Type::Opaque))
     }
 
-    fn add_bases(&self, site: Site, pending: &mut Vec<Site>, class_value: bool) -> bool {
+    fn visit_hierarchy(
+        &self,
+        site: Site,
+        class_value: bool,
+        mut visit: impl FnMut(Site, bool) -> bool,
+    ) -> bool {
+        let mut pending = vec![(site, false)];
+        let mut visited = std::collections::HashSet::new();
+        let mut complete = true;
+        while let Some((owner, partial)) = pending.pop() {
+            if !visited.insert((owner, partial)) {
+                continue;
+            }
+            if visited.len() > 256 || !visit(owner, partial) {
+                return false;
+            }
+            if let Some(primary) = self.primary_interfaces.get(&owner) {
+                pending.push((*primary, partial));
+            } else if let Some(extra) = self.augmentations.get(&owner) {
+                pending.extend(extra.iter().map(|item| (*item, partial)));
+            }
+            complete &= !self.files[owner.file].path.is_empty();
+            complete &= self.add_bases(owner, &mut pending, class_value, partial);
+        }
+        complete
+    }
+
+    fn add_bases(
+        &self,
+        site: Site,
+        pending: &mut Vec<(Site, bool)>,
+        class_value: bool,
+        optional: bool,
+    ) -> bool {
         let ast = self.ast(site);
         if !ast.is(
             site.id,
             &[K::Interface, K::ClassDecl, K::Class, K::AbstractClassDecl],
         ) {
-            return false;
+            return true;
         }
-        let mut partial = false;
+        let mut complete = true;
         for clause in ast.children(site.id) {
+            let instance = ast.kind(clause) == K::ClassHeritage && !class_value;
             let mut add = |id| {
-                let ty = self.infer(site.at(id));
-                let base = if ast.kind(clause) == K::ClassHeritage && !class_value {
-                    self.instance(ty, None)
+                if let Some(base) = self.base_owner(site.at(id), instance, optional) {
+                    pending.push(base);
                 } else {
-                    Some(ty)
-                };
-                match base {
-                    Some(Type::Applied(base, _) | Type::Shape(base) | Type::Class(base)) => {
-                        pending.push(base)
-                    }
-                    _ => partial = true,
+                    complete = false;
                 }
             };
             match ast.kind(clause) {
@@ -446,7 +472,34 @@ impl<'a> Project<'a> {
                 _ => {}
             }
         }
-        partial
+        complete
+    }
+
+    fn base_owner(&self, site: Site, instance: bool, optional: bool) -> Option<(Site, bool)> {
+        let inner = self.partial_base(site);
+        let ty = self.infer(inner.unwrap_or(site));
+        let base = if instance {
+            self.instance(ty, None)?
+        } else {
+            ty
+        };
+        match base {
+            Type::Applied(owner, _) | Type::Shape(owner) | Type::Class(owner) => {
+                Some((owner, optional || inner.is_some()))
+            }
+            _ => None,
+        }
+    }
+
+    fn partial_base(&self, site: Site) -> Option<Site> {
+        let ast = self.ast(site);
+        if ast.kind(site.id) != K::GenericType || ast.text(ast.first(site.id)?) != "Partial" {
+            return None;
+        }
+        let args = ast
+            .children(site.id)
+            .find(|&id| ast.kind(id) == K::TypeArgs)?;
+        Some(site.at(ast.first(args)?))
     }
 
     pub(super) fn own_member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
@@ -498,7 +551,7 @@ impl<'a> Project<'a> {
         }
     }
 
-    pub(super) fn structural_key(&self, member: Site) -> Option<&'a str> {
+    fn structural_key(&self, member: Site) -> Option<&'a str> {
         let ast = self.ast(member);
         if ast.token(member.id, "static").is_some() || self.class_constructor(member) {
             return None;
