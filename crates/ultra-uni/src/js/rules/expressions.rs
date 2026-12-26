@@ -429,30 +429,38 @@ pub fn is_optional(ctx: &Ctx, chain: Id) -> bool {
     }
 }
 
+/// How many uses of a variable to search for a guard, because generated code can have thousands.
+const MAX_GUARD_CANDIDATES: usize = 1_000;
+
 /// Whether an earlier `if (!name) return;` or the like proves that the variable has a value.
 fn is_guarded(ctx: &Ctx, name: Id) -> bool {
     let ast = ctx.ast;
-    let symbol = ctx.scopes.resolve(name);
-    if symbol.is_none_or(|symbol| ctx.scopes.symbols[symbol].written) {
+    let Some(symbol) = ctx
+        .scopes
+        .resolve(name)
+        .map(|symbol| &ctx.scopes.symbols[symbol])
+        .filter(|symbol| !symbol.written)
+    else {
         return false;
-    }
-    let guards = |statement: Id| {
-        let test = ast
-            .field(statement, F::Condition)
-            .filter(|_| ast.kind(statement) == K::If)
-            .map(|test| ast.peel(test));
-        test.filter(|&test| ast.kind(test) == K::Unary && ast.operator(test) == "!")
-            .and_then(|test| ast.field(test, F::Argument))
-            .is_some_and(|argument| ctx.scopes.resolve(ast.peel(argument)) == symbol)
-            && ast
-                .field(statement, F::Consequence)
-                .is_some_and(|body| !ctx.flow.completes(body))
     };
-    ast.near_ancestors(name)
-        .filter(|&outer| ast.is(outer, &[K::Program, K::Block, K::Case, K::Default]))
-        .any(|list| {
-            ast.children(list)
-                .take_while(|&statement| ast.last(statement) < name)
-                .any(guards)
-        })
+    let guards = |tested: Id| -> Option<bool> {
+        let test = ast.parent(ast.unpeel(tested))?;
+        let condition = ast.unpeel(test);
+        let statement = ast.parent(condition)?;
+        let list = ast.parent(statement)?;
+        Some(
+            ast.kind(test) == K::Unary
+                && ast.operator(test) == "!"
+                && ast.kind(statement) == K::If
+                && ast.field(statement, F::Condition) == Some(condition)
+                && ast.last(statement) < name
+                && ast.is(list, &[K::Program, K::Block, K::Case, K::Default])
+                && ast.contains(list, name)
+                && !ctx.flow.completes(ast.field(statement, F::Consequence)?),
+        )
+    };
+    ctx.scopes
+        .refs_of(symbol)
+        .take(MAX_GUARD_CANDIDATES)
+        .any(|reference| guards(reference.id) == Some(true))
 }
