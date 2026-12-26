@@ -150,7 +150,7 @@ pub struct Chain {
     pub head_ends_line: bool,
     /// Whether the head has parts that can be on lines of their own.
     pub head_can_break: bool,
-    /// Whether it is a string that can be too long for a line.
+    /// Whether it is a string that can be too long for a line, so that the first call starts one.
     pub head_is_long_string: bool,
     /// Whether it has several lines however wide it is.
     pub head_has_lines: bool,
@@ -166,6 +166,7 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
         // The room for the calls is what the last line of the head leaves.
         let calls = Chain {
             head: f.empty(),
+            head_is_long_string: true,
             head_has_lines: false,
             ..chain
         };
