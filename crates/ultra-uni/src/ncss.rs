@@ -154,6 +154,13 @@ fn is_statement_by_position(
                 cursor.field_name(),
                 Some("consequence" | "alternative" | "body")
             )
+        // Ruby's `(x = 1) if a`.
+        || matches!(
+            path,
+            [.., owner, parentheses] if parentheses.kind == "parenthesized_statements"
+                && profile.bare_bodies.contains(&owner.kind)
+                && owner.node.child_by_field_name("body") == Some(parentheses.node)
+        )
 }
 
 /// Whether a node of `kind` holds statements, or members of a type, in the place of the node around it.

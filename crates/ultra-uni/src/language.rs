@@ -913,6 +913,12 @@ const RUBY: Profile = Profile {
         "begin",
         "ensure",
     ],
+    bare_bodies: &[
+        "if_modifier",
+        "unless_modifier",
+        "while_modifier",
+        "until_modifier",
+    ],
     uncounted: &[
         "uninterpreted",
         "heredoc_body",
