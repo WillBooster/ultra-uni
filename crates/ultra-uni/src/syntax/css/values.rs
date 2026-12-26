@@ -189,7 +189,10 @@ impl Parser<'_> {
             self.gap_in_item(is_spaced);
             if let Some((length, spacing)) = operator {
                 if byte == b':' && !context.in_brackets && matches!(context.mode, Mode::Value(_)) {
-                    self.fail_statement_end(line_end);
+                    match line_end {
+                        Some(line_end) => self.fail_missing(line_end, ';'),
+                        None => self.tolerate(self.at..self.at + 1, "Unexpected syntax"),
+                    }
                 }
                 if self.dialect == Dialect::Css && self.scan.starts_with(self.at, "//") {
                     self.fail(self.at..self.at + 2, "Unexpected //");
@@ -250,7 +253,10 @@ impl Parser<'_> {
             b'@' if self.dialect != Dialect::Less
                 && (line_end.is_some() || context.mode != Mode::Raw) =>
             {
-                self.fail_statement_end(line_end);
+                match line_end {
+                    Some(line_end) => self.fail_missing(line_end, ';'),
+                    None => self.fail(self.at..self.at + 1, "Unexpected syntax"),
+                }
                 self.word("ERROR", 1);
                 Left::Word
             }
@@ -384,14 +390,6 @@ impl Parser<'_> {
         let at = at + usize::from(matches!(self.scan.byte(at), Some(b'-' | b'+')));
         let is_digit = |at| self.scan.byte(at).is_some_and(|b| b.is_ascii_digit());
         is_digit(at) || self.scan.byte(at) == Some(b'.') && is_digit(at + 1)
-    }
-
-    /// Reports that the declaration ends before this token, or that the token is wrong.
-    fn fail_statement_end(&mut self, line_end: Option<usize>) {
-        match line_end {
-            Some(line_end) => self.fail_missing(line_end, ';'),
-            None => self.fail(self.at..self.at + 1, "Unexpected syntax"),
-        }
     }
 
     fn brackets(&mut self, end: usize, context: Context, left: Left, is_glued: bool) {

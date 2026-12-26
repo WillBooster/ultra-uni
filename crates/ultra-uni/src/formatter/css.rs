@@ -219,7 +219,7 @@ impl Css {
         let open = node.first_child().map_or(f.text("{"), |open| f.node(open));
         let is_empty = !node.children().any(is_statement) && !f.has_dangling_comments(node);
         if is_empty {
-            let has_comment = node.children().any(Node::is_extra);
+            let has_comment = node.children().any(Node::is_extra) || ends_with_comment(node);
             let line = if has_comment {
                 f.hard_line()
             } else {

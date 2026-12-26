@@ -171,13 +171,14 @@ test.each([
 );
 
 test('reports what browsers do not read and still formats it', async () => {
-  const source = '// a\n.a { b: c; };\n.d { e: f; }\n';
+  const source = '// a\n.a { b: c; };\n.d. .g { e: f; }\n';
   const { body } = await call('lint', 'css', source);
   expect((body as { result: { message: string }[] }).result.map(({ message }) => message)).toEqual([
     'CSS has no // comments: use /* */',
     'Browsers ignore the rule after this semicolon',
+    'Unexpected syntax',
   ]);
-  expect(await format('css', source)).toBe('// a\n.a {\n  b: c;\n};\n.d {\n  e: f;\n}\n');
+  expect(await format('css', source)).toBe('// a\n.a {\n  b: c;\n};\n.d. .g {\n  e: f;\n}\n');
 });
 
 test('handles brackets and blocks that are nested without end', async () => {

@@ -263,6 +263,12 @@ impl<'s> Parser<'s> {
         let end = start + trim_end(&self.source[start..header.end]).len();
         if self.in_rule && header.colon.is_none() {
             self.fail_missing(self.scan.name_end(start).clamp(start, end), ':');
+        } else if self.in_rule && !header.is_unclosed && !self.source[start..end].contains('\n') {
+            self.tolerate(start..end, "Unexpected syntax");
+            self.builder.open("declaration", start);
+            self.leaf("raw", start..end);
+            self.end_statement(header.end);
+            return;
         } else if self.in_rule {
             self.fail(start..end, "Unexpected syntax");
         } else {
@@ -477,10 +483,12 @@ impl<'s> Parser<'s> {
         self.fail(offset..offset, &format!("Missing {token}"));
     }
 
+    /// Reports an error that hides where a string, a bracket, or a statement ends.
     fn fail(&mut self, range: Range<usize>, message: &str) {
         self.builder.error(range, message.to_owned(), false);
     }
 
+    /// Reports an error that leaves the rest of the code clear, so that it can be formatted.
     fn tolerate(&mut self, range: Range<usize>, message: &str) {
         self.builder.error(range, message.to_owned(), true);
     }

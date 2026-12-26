@@ -164,7 +164,12 @@ impl Parser<'_> {
             || self.scan.is_interpolation(at);
         let is_open = text.ends_with([':', '.', '#']) && escape_end != at && !goes_on;
         if is_wrong || is_open {
-            self.fail(start..at, "Unexpected syntax");
+            // A backquote starts JavaScript in LESS.
+            if text.contains('`') {
+                self.fail(start..at, "Unexpected syntax");
+            } else {
+                self.tolerate(start..at, "Unexpected syntax");
+            }
         }
         let is_number = text.starts_with(|c: char| c.is_ascii_digit() || c == '.')
             && text
@@ -236,7 +241,7 @@ impl Parser<'_> {
             Some(_) => self.plain_arguments(end, Mode::Raw),
             None => {
                 if self.dialect == Dialect::Css {
-                    self.fail(self.at..self.at + 1, "Unexpected (");
+                    self.tolerate(self.at..self.at + 1, "Unexpected (");
                 }
                 self.plain_arguments(end, Mode::Script);
             }
