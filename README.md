@@ -306,7 +306,7 @@ The Go formatter targets output that `gofmt` leaves unchanged, including tabs, a
 - A long condition of an `if`, `for`, or `switch` does not break between its operands, because they would line up with the body. A long string does not break either.
 - A last argument that is a function or a composite literal opens and closes on the lines of the parentheses, as Go programmers write it.
 - When a list breaks and has more than six items, each at most 12 columns wide, several can share a line to keep tables of short values compact.
-- A function body with several statements has one per line, because `gofmt` would keep `{ a(); b() }` on one line. An empty body is `{}` after a short header, as in gofmt.
+- A function body with several statements has one per line, because `gofmt` would keep `{ a(); b() }` on one line. After a short header, ultra-uni joins empty braces into `{}` because there is no statement to put on a separate line.
 - Blank lines at the start and end of blocks and lists disappear, because they group nothing. One stays after a function header of several lines, where it sets the body apart.
 - Blank lines separate multiline functions from neighboring declarations so readers can see where each function ends. Consecutive one-line functions can stay together.
 - Imports are sorted only between blank lines and only as `gofmt` does. The comments of an import move with it.
