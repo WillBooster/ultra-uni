@@ -10,32 +10,20 @@ pub(crate) fn missing_end_tags<'s, 't>(
 ) -> Vec<(&'s str, Node<'t>)> {
     let mut candidates = Vec::new();
     let mut templates = TemplateBoundaries::default();
-    let mut in_directive = None;
     tree::walk(root, |node, depth| {
-        let in_string = in_directive.take() == Some(depth);
-        match node.kind() {
-            "document" => true,
-            "text" if split_directive(&source[node.byte_range()]) => {
-                templates.split_tags.push(node.start_byte());
-                in_directive = Some(depth);
-                false
-            }
-            "element" if !in_string => {
-                let tag = name(source, node);
-                if tag.eq_ignore_ascii_case("svg") || literal(tag) {
-                    return false;
-                }
-                templates.record(source, node, tag);
-                if let Some(close) = last_child(node).filter(|child| child.kind() == "end_tag")
-                    && let Some(missing) = required_before_close(source, node)
-                    && !alternate_end(source, node, name(source, missing))
-                {
-                    candidates.push((missing, close));
-                }
-                true
-            }
-            _ => false,
+        if node.kind() == "document" {
+            return true;
         }
+        if !templates.enter_element(source, node, depth) {
+            return false;
+        }
+        if let Some(close) = last_child(node).filter(|child| child.kind() == "end_tag")
+            && let Some(missing) = required_before_close(source, node)
+            && !alternate_end(source, node, name(source, missing))
+        {
+            candidates.push((missing, close));
+        }
+        true
     });
     candidates
         .into_iter()
@@ -53,25 +41,53 @@ pub(crate) fn missing_end_tags<'s, 't>(
 struct TemplateBoundaries {
     alternatives: BTreeMap<String, Vec<usize>>,
     split_tags: Vec<usize>,
+    after_split: Option<usize>,
+    after_control: Option<usize>,
 }
 
 impl TemplateBoundaries {
-    fn record(&mut self, source: &str, node: Node, tag: &str) {
+    fn enter_element(&mut self, source: &str, node: Node, depth: usize) -> bool {
+        let in_string = self.after_split.take() == Some(depth);
+        let conditional = self.after_control.take() == Some(depth);
+        if node.kind() == "text" {
+            let text = &source[node.byte_range()];
+            if split_directive(text) {
+                self.split_tags.push(node.start_byte());
+                self.after_split = Some(depth);
+            } else if control_marker(text) {
+                self.after_control = Some(depth);
+            }
+        }
+        if node.kind() != "element" || in_string {
+            return false;
+        }
+        let tag = name(source, node);
+        if tag.eq_ignore_ascii_case("svg") || literal(tag) {
+            return false;
+        }
         if split_directive(tag) {
             self.split_tags.push(node.start_byte());
         }
-        let Some(between) = node.named_child(1).filter(|child| child.kind() == "text") else {
-            return;
-        };
-        if else_marker(&source[between.byte_range()])
-            && let Some(open) = node
-                .named_child(2)
-                .filter(|child| child.kind() == "element")
-        {
-            self.alternatives
-                .entry(name(source, open).to_ascii_lowercase())
-                .or_default()
-                .push(open.start_byte());
+        if conditional {
+            self.record_alternatives(source, node);
+        }
+        true
+    }
+
+    fn record_alternatives(&mut self, source: &str, node: Node) {
+        let mut cursor = node.walk();
+        let mut children = node.named_children(&mut cursor);
+        while let Some(child) = children.next() {
+            if child.kind() == "text"
+                && else_marker(&source[child.byte_range()])
+                && let Some(open) = children.next().filter(|child| child.kind() == "element")
+            {
+                self.alternatives
+                    .entry(name(source, open).to_ascii_lowercase())
+                    .or_default()
+                    .push(open.start_byte());
+                break;
+            }
         }
     }
 
@@ -87,6 +103,10 @@ impl TemplateBoundaries {
 fn contains_offset(starts: &[usize], range: &Range<usize>) -> bool {
     let i = starts.partition_point(|start| *start < range.start);
     starts.get(i).is_some_and(|start| *start < range.end)
+}
+
+fn control_marker(text: &str) -> bool {
+    text.contains("{%") || text.contains("{{#") || text.contains("{{/") || text.contains("{{-")
 }
 
 fn else_marker(text: &str) -> bool {
@@ -133,7 +153,7 @@ fn alternate_end(source: &str, parent: Node, missing: &str) -> bool {
         match node.kind() {
             "text" => {
                 let text = &source[node.byte_range()];
-                conditional |= text.contains("{%") || text.contains("{{#") || text.contains("{{/");
+                conditional |= control_marker(text);
             }
             "erroneous_end_tag" => {
                 if conditional && name(source, node).eq_ignore_ascii_case(missing) {

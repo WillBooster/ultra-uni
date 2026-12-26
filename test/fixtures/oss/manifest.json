@@ -54,6 +54,12 @@
     "path": "layouts/_partials/header.html"
   },
   {
+    "file": "github-toc-layout.html",
+    "repository": "https://github.com/github/docs",
+    "commit": "4810584fb4e8cbac9a162cda0bdcad0b35de0dea",
+    "path": "src/dev-toc/layout.html"
+  },
+  {
     "file": "vscode-pull_request_template.md",
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
