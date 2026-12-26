@@ -1,5 +1,14 @@
+mod conditions;
+
 use super::{Access, Ast, F, Id, K, Project, Site, Type, infer::primitive};
 use Type::*;
+use conditions::conditions;
+
+enum Guard<'a> {
+    Check(Id, bool),
+    Alternative(Id, bool, Type<'a>),
+    Join(Type<'a>),
+}
 
 impl<'a> Project<'a> {
     pub(super) fn narrow(&self, site: Site, mut ty: Type<'a>) -> Type<'a> {
@@ -22,37 +31,43 @@ impl<'a> Project<'a> {
 
     fn assume(&self, site: Site, mut ty: Type<'a>, test: Id, positive: bool) -> Type<'a> {
         let ast = self.ast(site);
-        let mut terms = vec![(test, positive)];
+        use Guard::*;
+        let input = ty.clone();
+        let mut terms = vec![Check(test, positive)];
         for _ in 0..32 {
-            let Some((condition, truth)) = terms.pop() else {
-                break;
-            };
-            let test = ast.peel(condition);
-            if ast.kind(test) == K::Ident
-                && let Some(alias) = self.guard_alias(site.at(test))
-            {
-                terms.push((alias, truth));
-            }
-            if ast.kind(test) == K::Case {
-                ty = self.case_type(site, test, ty);
-                continue;
-            }
-            match ast.operator(test) {
-                "!" => terms.extend(ast.field(test, F::Argument).map(|id| (id, !truth))),
-                "&&" if truth => terms.extend(ast.children(test).map(|id| (id, true))),
-                "||" if !truth => terms.extend(ast.children(test).map(|id| (id, false))),
-                "==" | "===" | "!=" | "!==" | "instanceof" | "in" => {
-                    ty = self.refine(site, ty, test, truth);
+            match terms.pop() {
+                None => return ty,
+                Some(Alternative(right, truth, original)) => {
+                    terms.extend([Join(ty), Check(right, truth)]);
+                    ty = original;
                 }
-                _ if ast.kind(test) == K::Call => ty = self.call_guard(site, test, ty, truth),
-                _ if ast.is(test, &[K::Assign, K::AugAssign]) => {
-                    ty = self.after_write(site, test, ty)
+                Some(Join(left)) => ty = Type::union([left, ty]),
+                Some(Check(condition, truth)) => {
+                    let test = ast.peel(condition);
+                    if ast.kind(test) == K::Ident
+                        && let Some(alias) = self.guard_alias(site.at(test))
+                    {
+                        terms.push(Check(alias, truth));
+                    }
+                    if !expand_boolean(ast, test, truth, &ty, &mut terms) {
+                        ty = self.refine_term(site, ty, test, truth);
+                    }
                 }
-                _ if truth && accesses(ast, test, site.id) => ty = ty.without_null(),
-                _ => {}
             }
         }
-        ty
+        input
+    }
+
+    fn refine_term(&self, site: Site, ty: Type<'a>, test: Id, truth: bool) -> Type<'a> {
+        let ast = self.ast(site);
+        match ast.operator(test) {
+            "==" | "===" | "!=" | "!==" | "instanceof" | "in" => self.refine(site, ty, test, truth),
+            _ if ast.kind(test) == K::Case => self.case_type(site, test, ty),
+            _ if ast.kind(test) == K::Call => self.call_guard(site, test, ty, truth),
+            _ if ast.is(test, &[K::Assign, K::AugAssign]) => self.after_write(site, test, ty),
+            _ if truth && accesses(ast, test, site.id) => ty.without_null(),
+            _ => ty,
+        }
     }
 
     fn assigned_element(&self, site: Site, loop_id: Id) -> Option<Type<'a>> {
@@ -447,140 +462,34 @@ fn typeof_guard<'a>(ty: Type<'a>, kind: &str, positive: bool) -> Type<'a> {
     })
 }
 
-fn conditions(ast: &Ast, id: Id, stable: bool) -> Vec<(Id, bool)> {
-    let mut guards = Vec::new();
-    let mut current = id;
-    for parent in ast.near_ancestors(id) {
-        if ast.is_function(parent) && !stable || guards.len() >= 32 {
-            break;
-        }
-        if ast.is(parent, &[K::Case, K::Default]) {
-            guards.push((parent, true));
-        } else if ast.is(parent, &[K::Block, K::Program]) {
-            if previous_guards(ast, current, id, &mut guards) {
-                break;
-            }
-        } else if let Some(guard) = controlling_test(ast, parent, current) {
-            guards.push(guard);
-        }
-        current = parent;
-    }
-    guards
-}
-
-fn controlling_test(ast: &Ast, parent: Id, current: Id) -> Option<(Id, bool)> {
-    if ast.kind(parent) == K::ForIn
-        && ast.field_of(current) == F::Body
-        && ast.token(parent, "of").is_some()
+fn expand_boolean<'a>(
+    ast: &Ast,
+    test: Id,
+    truth: bool,
+    ty: &Type<'a>,
+    terms: &mut Vec<Guard<'a>>,
+) -> bool {
+    use Guard::*;
+    let operator = ast.operator(test);
+    if operator == "!"
+        && let Some(id) = ast.field(test, F::Argument)
     {
-        return Some((parent, true));
+        terms.push(Check(id, !truth));
+        return true;
     }
-    if let Some(condition) = ast.field(parent, F::Condition) {
-        return match ast.field_of(current) {
-            F::Consequence | F::Body => Some((condition, true)),
-            F::Alternative => Some((condition, false)),
-            _ => None,
-        };
+    if !matches!(operator, "&&" | "||") {
+        return false;
     }
-    if ast.kind(parent) == K::Binary
-        && ast.field_of(current) == F::Right
-        && matches!(ast.operator(parent), "&&" | "||")
-    {
-        return Some((ast.field(parent, F::Left)?, ast.operator(parent) == "&&"));
-    }
-    None
-}
-
-fn previous_guards(ast: &Ast, current: Id, id: Id, guards: &mut Vec<(Id, bool)>) -> bool {
-    let mut sibling = current;
-    for _ in 0..16 {
-        let Some(previous) = ast.previous(sibling) else {
-            break;
-        };
-        if ast.kind(previous) == K::If
-            && exits(ast, previous)
-            && let Some(test) = ast.field(previous, F::Condition)
-        {
-            guards.push((test, false));
-        }
-        if let Some(write) = preceding_write(ast, previous, id) {
-            guards.push((write, true));
-            return true;
-        }
-        sibling = previous;
-    }
-    false
-}
-
-fn preceding_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
-    if ast.kind(statement) == K::If {
-        return guarded_initialization(ast, statement, id);
-    }
-    direct_write(ast, statement, id)
-}
-
-fn direct_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
-    if ast.kind(statement) != K::ExpressionStatement {
-        return None;
-    }
-    let write = ast.first(statement)?;
-    if !ast.is(write, &[K::Assign, K::AugAssign])
-        || !same_value(ast, ast.field(write, F::Left)?, id)
-    {
-        return None;
-    }
-    Some(write)
-}
-
-fn guarded_initialization(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
-    let condition = ast.peel(ast.field(statement, F::Condition)?);
-    if ast.operator(condition) != "!" || !same_value(ast, ast.field(condition, F::Argument)?, id) {
-        return None;
-    }
-    let body = ast.field(statement, F::Consequence)?;
-    let assign = if ast.kind(body) == K::Block {
-        last_write_in_block(ast, body, id)?
-    } else {
-        direct_write(ast, body, id)?
+    let (Some(left), Some(right)) = (ast.field(test, F::Left), ast.field(test, F::Right)) else {
+        return false;
     };
-    if ast.kind(assign) != K::Assign {
-        return None;
+    if truth == (operator == "&&") {
+        terms.push(Check(right, truth));
+    } else {
+        terms.push(Alternative(right, truth, ty.clone()));
     }
-    let value = ast.field(assign, F::Right)?;
-    if !ast.is(
-        value,
-        &[
-            K::New,
-            K::Object,
-            K::Array,
-            K::Str,
-            K::Number,
-            K::Arrow,
-            K::Function,
-        ],
-    ) {
-        return None;
-    }
-    Some(id)
-}
-
-fn last_write_in_block(ast: &Ast, body: Id, id: Id) -> Option<Id> {
-    let mut candidate = None;
-    for statement in ast.children(body) {
-        if let Some(write) = direct_write(ast, statement, id) {
-            candidate = Some(write);
-        } else if candidate.is_some()
-            && ast.subtree(statement).any(|node| {
-                ast.is(node, &[K::Assign, K::AugAssign])
-                    && ast
-                        .field(node, F::Left)
-                        .is_some_and(|left| same_value(ast, left, id))
-            })
-        {
-            candidate = None;
-        }
-    }
-    candidate
+    terms.push(Check(left, truth));
+    true
 }
 
 fn accesses(ast: &Ast, mut expr: Id, value: Id) -> bool {
