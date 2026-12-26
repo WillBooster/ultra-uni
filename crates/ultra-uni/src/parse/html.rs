@@ -1,0 +1,210 @@
+use tree_sitter::Node;
+
+use crate::tree;
+
+pub(crate) fn missing_end_tags<'s, 't>(
+    source: &'s str,
+    root: Node<'t>,
+) -> Vec<(&'s str, Node<'t>)> {
+    let mut errors = Vec::new();
+    let mut in_directive = None;
+    tree::walk(root, |node, _| match node.kind() {
+        "document" => true,
+        "text" if split_directive(&source[node.byte_range()]) => {
+            in_directive = node.next_named_sibling();
+            false
+        }
+        "element" if in_directive != Some(node) => {
+            let tag = name(source, node);
+            if tag.eq_ignore_ascii_case("svg") || literal(tag) {
+                return false;
+            }
+            if let Some(close) = last_child(node).filter(|child| child.kind() == "end_tag")
+                && let Some(missing) = required_before_close(source, node)
+            {
+                errors.push((missing, close));
+            }
+            true
+        }
+        _ => false,
+    });
+    errors
+}
+
+fn required_before_close<'s>(source: &'s str, parent: Node) -> Option<&'s str> {
+    let index = parent.named_child_count().checked_sub(2)?;
+    let mut child = parent.named_child(index.try_into().ok()?)?;
+    // Several implicit ends can precede the same closing tag, as in a list
+    // item with unclosed inline markup. Each chain belongs to one explicit end.
+    while implicit(child) {
+        if child.prev_named_sibling().is_some_and(|prior| {
+            prior.kind() == "text" && split_directive(&source[prior.byte_range()])
+        }) {
+            return None;
+        }
+        let tag = name(source, child);
+        let lower = tag.to_ascii_lowercase();
+        if !optional(&lower) {
+            return required(&lower).then_some(tag);
+        }
+        child = last_child(child)?;
+    }
+    None
+}
+
+pub(crate) fn implicit(node: Node) -> bool {
+    node.kind() == "element"
+        && last_child(node)
+            .is_some_and(|last| !matches!(last.kind(), "end_tag" | "self_closing_tag"))
+}
+
+pub(crate) fn last_child(node: Node) -> Option<Node> {
+    let last = node.named_child_count().checked_sub(1)?;
+    node.named_child(last.try_into().ok()?)
+}
+
+pub(crate) fn name<'s>(source: &'s str, node: Node) -> &'s str {
+    let tag = if node.kind() == "element" {
+        node.named_child(0).unwrap_or(node)
+    } else {
+        node
+    };
+    tag.named_child(0)
+        .map_or("", |name| &source[name.byte_range()])
+}
+
+pub(crate) fn literal(name: &str) -> bool {
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "pre"
+            | "textarea"
+            | "title"
+            | "listing"
+            | "xmp"
+            | "plaintext"
+            | "code"
+            | "text"
+            | "tspan"
+            | "foreignobject"
+            | "math"
+            | "iframe"
+            | "noscript"
+            | "noembed"
+            | "noframes"
+    )
+}
+
+// HTML permits omission only in specific contexts. Leave those judgments
+// to the grammar. https://html.spec.whatwg.org/multipage/syntax.html#optional-tags
+fn optional(name: &str) -> bool {
+    matches!(
+        name,
+        "html"
+            | "head"
+            | "body"
+            | "li"
+            | "dt"
+            | "dd"
+            | "p"
+            | "rt"
+            | "rp"
+            | "option"
+            | "optgroup"
+            | "caption"
+            | "colgroup"
+            | "thead"
+            | "tbody"
+            | "tfoot"
+            | "tr"
+            | "td"
+            | "th"
+    )
+}
+
+// Unknown tags can be framework directives or placeholders with their own
+// closure rules. Only diagnose standard HTML elements with required ends.
+fn required(name: &str) -> bool {
+    matches!(
+        name,
+        "a" | "abbr"
+            | "address"
+            | "article"
+            | "aside"
+            | "audio"
+            | "b"
+            | "bdi"
+            | "bdo"
+            | "blockquote"
+            | "button"
+            | "canvas"
+            | "cite"
+            | "data"
+            | "datalist"
+            | "del"
+            | "details"
+            | "dfn"
+            | "dialog"
+            | "div"
+            | "em"
+            | "fieldset"
+            | "figcaption"
+            | "figure"
+            | "footer"
+            | "form"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "header"
+            | "hgroup"
+            | "i"
+            | "ins"
+            | "kbd"
+            | "label"
+            | "legend"
+            | "main"
+            | "map"
+            | "mark"
+            | "menu"
+            | "meter"
+            | "nav"
+            | "object"
+            | "ol"
+            | "output"
+            | "picture"
+            | "progress"
+            | "q"
+            | "ruby"
+            | "s"
+            | "samp"
+            | "search"
+            | "section"
+            | "select"
+            | "selectedcontent"
+            | "slot"
+            | "small"
+            | "span"
+            | "strong"
+            | "sub"
+            | "summary"
+            | "sup"
+            | "table"
+            | "template"
+            | "time"
+            | "u"
+            | "ul"
+            | "var"
+            | "video"
+    )
+}
+
+pub(crate) fn split_directive(text: &str) -> bool {
+    [("{{", "}}"), ("{%", "%}"), ("{#", "#}")]
+        .into_iter()
+        .any(|(open, close)| {
+            text.rsplit_once(open)
+                .is_some_and(|(_, tail)| !tail.contains(close))
+        })
+}

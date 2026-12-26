@@ -97,3 +97,21 @@ test('indents a Vue template with a local nowrap rule', async () => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/uptime-Tag.vue'), 'utf8');
   expect(await format('vue', source)).toContain('\n    <span class="tag-text">');
 });
+
+test('reports the unclosed navigation div at the end of the dashboard header', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cleopatra-layout-start.html'), 'utf8');
+  const { body } = await call('lint', 'html', source);
+  expect(body).toMatchObject({
+    result: expect.arrayContaining([
+      expect.objectContaining({
+        rule: 'syntax-error',
+        message: 'Missing </div> before </header>',
+        start: { line: 281, column: 9 },
+      }),
+    ]),
+  });
+  expect(await call('format', 'html', source)).toMatchObject({
+    status: 400,
+    body: { error: 'Cannot format code with syntax errors' },
+  });
+});

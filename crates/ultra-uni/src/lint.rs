@@ -153,6 +153,16 @@ pub fn lint(
     };
     if let Some(tree) = tree {
         collect_syntax_errors(&position, tree.root_node(), &mut diagnostics);
+        if language == "html" && diagnostics.is_empty() {
+            for (tag, close) in crate::parse::html::missing_end_tags(code, tree.root_node()) {
+                diagnostics.push(Diagnostic::new(
+                    "syntax-error",
+                    format!("Missing </{tag}> before {}", &code[close.byte_range()]),
+                    position(close.start_byte()),
+                    position(close.end_byte()),
+                ));
+            }
+        }
         crate::rules::check(language, code, tree.root_node(), |node, rule, message| {
             if is_suppressed(rule, node.start_byte()) {
                 return;
