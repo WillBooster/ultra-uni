@@ -1234,5 +1234,11 @@
     "repository": "https://github.com/FFmpeg/FFmpeg",
     "commit": "b08d7969c550a804a59511c7b83f2dd8cc0499b8",
     "path": "libavcodec/adpcm.c"
+  },
+  {
+    "file": "sympy-groebnertools.py",
+    "repository": "https://github.com/sympy/sympy",
+    "commit": "bc35cf9e9b34d407b89e178c878977aa602a3dae",
+    "path": "sympy/polys/groebnertools.py"
   }
 ]

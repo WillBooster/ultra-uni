@@ -280,6 +280,11 @@ test('retains tuple parameters in Python 2 functions', async () => {
   expect(await format(readFileSync(file, 'utf8'))).toContain('(srow,scol), (erow,ecol)');
 });
 
+test('retains a Python 2 lambda parameter that unpacks a pair', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'sympy-groebnertools.py');
+  expect(await format(readFileSync(file, 'utf8'))).toContain('lambda (k, l): O_to(');
+});
+
 test('keeps Python 2 code valid', async () => {
   const items = "open('a-rather-long-name-of-a-file') as source, open('another-long-name-of-a-file', 'w') as target";
   expect(await format(`with ${items}:\n    print ('a') % 'b', 'c',\n    print 'd'\n`)).toBe(

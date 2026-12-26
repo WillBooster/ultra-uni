@@ -108,12 +108,15 @@ struct Parameters {
 impl Parameters {
     fn visit(&mut self, node: Node, previous: Option<Node>, code: &mut String) {
         match node.kind() {
-            "def" => {
+            "def" | "lambda" => {
+                let after_def = node.kind() == "def";
                 *self = Self {
-                    after_def: true,
-                    ..Self::default()
+                    after_def,
+                    depth: usize::from(!after_def),
+                    binding: None,
                 }
             }
+            ":" if self.depth == 1 => self.depth = 0,
             "(" if self.after_def => {
                 self.after_def = false;
                 self.depth = 1;
@@ -122,7 +125,7 @@ impl Parameters {
             "(" | "[" | "{" => {
                 if self.depth == 1
                     && node.kind() == "("
-                    && previous.is_some_and(|token| matches!(token.kind(), "(" | ","))
+                    && previous.is_some_and(|token| matches!(token.kind(), "(" | "," | "lambda"))
                 {
                     self.binding = Some(node.start_byte());
                 }
