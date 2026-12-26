@@ -34,12 +34,12 @@ use crate::preprocessor::Recovery;
 const TYPES: &str = r#"
 export type Language =
   | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'go' | 'graphql' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
-  | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
+  | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'markdown' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
   | 'typescript' | 'vue' | 'yaml' | 'zig';
 
 export interface Metrics {
   lines: { total: number; code: number; comment: number; blank: number };
-  /** The metrics below are omitted for CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Vue, YAML, and text, in which no functions or control flow are read. */
+  /** The metrics below are omitted for CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Markdown, Vue, YAML, and text, in which no functions or control flow are read. */
   functionCount?: number;
   cyclomaticComplexity?: number;
   cognitiveComplexity?: number;
@@ -316,6 +316,8 @@ fn diagnose(
                 .filter(|node| node.kind() == "string")
                 .map(|node| node.range())
                 .collect()
+        } else if language == "markdown" {
+            syntax::markdown::protected(&tree)
         } else if language == "yaml" {
             syntax::yaml::literal_ranges(&tree)
         } else {
@@ -372,7 +374,7 @@ pub fn format(
     match formatter::format_prepared(language, original, tree.as_ref(), directives.as_ref()) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
-        Some(Err(_)) if matches!(language, "graphql" | "html" | "vue") => {
+        Some(Err(_)) if matches!(language, "graphql" | "html" | "markdown" | "vue") => {
             return Ok(source.to_owned());
         }
         Some(Err(_)) | None => {}
