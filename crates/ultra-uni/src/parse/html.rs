@@ -56,12 +56,10 @@ impl AlternativeOpeners {
         let Some(between) = node.named_child(1).filter(|child| child.kind() == "text") else {
             return;
         };
-        if matches!(
-            source[between.byte_range()].trim(),
-            "{% else %}" | "{%else%}" | "{%- else -%}" | "{{else}}" | "{{ else }}"
-        ) && let Some(open) = node
-            .named_child(2)
-            .filter(|child| child.kind() == "element")
+        if else_marker(&source[between.byte_range()])
+            && let Some(open) = node
+                .named_child(2)
+                .filter(|child| child.kind() == "element")
         {
             self.0
                 .entry(name(source, open).to_ascii_lowercase())
@@ -76,6 +74,17 @@ impl AlternativeOpeners {
             starts.get(i).is_some_and(|start| *start < range.end)
         })
     }
+}
+
+fn else_marker(text: &str) -> bool {
+    [("{%", "%}"), ("{{", "}}")]
+        .into_iter()
+        .any(|(open, close)| {
+            text.trim()
+                .strip_prefix(open)
+                .and_then(|text| text.strip_suffix(close))
+                .is_some_and(|body| body.trim_matches(['-', '+', '~']).trim() == "else")
+        })
 }
 
 fn required_before_close<'t>(source: &str, mut parent: Node<'t>) -> Option<Node<'t>> {

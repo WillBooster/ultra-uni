@@ -36,6 +36,12 @@
     "path": "templates/base.html"
   },
   {
+    "file": "baleen-tiles.html",
+    "repository": "https://github.com/czesito/walking-whale-baleen",
+    "commit": "49f11f385d4b7551f9d7f80026336706d69a59ed",
+    "path": "src/baleen/templates/_tiles.html"
+  },
+  {
     "file": "vscode-pull_request_template.md",
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",

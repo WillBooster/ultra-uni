@@ -119,7 +119,7 @@ test.each([
   });
 });
 
-test.each(['django-admin-fieldset.html', 'taslab-partners.html', 'gbe-base.html'])(
+test.each(['django-admin-fieldset.html', 'taslab-partners.html', 'gbe-base.html', 'baleen-tiles.html'])(
   'accepts conditional tags in %s',
   async (file) => {
     const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
