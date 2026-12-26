@@ -1335,7 +1335,14 @@ mod tests {
     fn formats_python_type_aliases_with_comments() {
         let source = include_str!("../../../../test/fixtures/oss/numpy-char_codes.py");
         let output = format("python", source, None).unwrap().unwrap();
-        assert!(output.contains("]  # fmt: skip"));
+        assert!(output.contains("_Float16Codes, _Float32Codes, _Float64Codes, _LongDoubleCodes"));
+        let protected_alias = source
+            .lines()
+            .skip(63)
+            .take(6)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(output.contains(&protected_alias));
     }
 
     #[test]
