@@ -370,6 +370,10 @@ test.each([
     kept: /from "parchment";[^]+--i[) {]* \/\/ eslint-disable-line no-plusplus\n/,
   },
   {
+    file: 'corejs-try.js',
+    kept: /-next-line no-unused-vars .+\nmodule\.exports = \{ try: function \(callbackfn/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },

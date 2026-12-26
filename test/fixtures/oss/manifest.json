@@ -832,5 +832,11 @@
     "repository": "https://github.com/slab/quill",
     "commit": "539cbffd0a13b18e9c65eb84dd35e6596e403158",
     "path": "packages/quill/src/modules/clipboard.ts"
+  },
+  {
+    "file": "corejs-try.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "be62cf60113d99c87464c4ddbe695be56d31cb2c",
+    "path": "packages/core-js/es/promise/try.js"
   }
 ]

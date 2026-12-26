@@ -161,18 +161,10 @@ fn moves_to_next_line(node: Node) -> bool {
         _ => node.parent().is_some_and(|parent| {
             matches!(
                 parent.kind(),
-                "program"
-                    | "statement_block"
-                    | "class_body"
-                    | "switch_body"
-                    | "switch_case"
-                    | "switch_default"
-                    | "object"
-                    | "object_pattern"
-                    | "object_type"
-                    | "interface_body"
-                    | "enum_body"
-            )
+                "program" | "statement_block" | "switch_case" | "switch_default"
+            ) && first_comment_before(node)
+                .previous()
+                .is_none_or(|previous| previous.kind() != "{")
         }),
     };
     is_candidate
