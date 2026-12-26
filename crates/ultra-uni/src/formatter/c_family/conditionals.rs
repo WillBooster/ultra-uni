@@ -79,7 +79,12 @@ pub fn read(tokens: &[Token], source: &str) -> Result<Vec<Group>, Rejection> {
             "elif" | "elifdef" | "elifndef" | "else" | "endif" => {
                 let &group = open.last().ok_or(Rejection::SyntaxError)?;
                 let group = &mut groups[group];
-                group.arms.last_mut().expect("a group has an arm").end = index;
+                let last = group.arms.last_mut().expect("a group has an arm");
+                last.end = index;
+                if name != "endif" && directive_name(tokens[last.directive].text(source)) == "else"
+                {
+                    return Err(Rejection::SyntaxError);
+                }
                 if name == "endif" {
                     group.end = index;
                     open.pop();

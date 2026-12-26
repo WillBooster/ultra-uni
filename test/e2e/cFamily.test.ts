@@ -338,6 +338,7 @@ test.each([
   ['a semicolon after a call', 'int main(void) {\n  puts("a")\n  return 0;\n}\n'],
   ['a value', 'int a = ;\n'],
   ['a brace', 'int main(void) {\n'],
+  ['a valid order of arms', '#if A\nint a;\n#else\nint b;\n#elif B\nint c;\n#endif\n'],
   ['a semicolon after an assignment', 'void f(void) {\n  x = g(1)\n  y = 2;\n}\n'],
   ['a semicolon after a type', 'struct s {\n  int a;\n}\nint x;\n'],
   ['an operand', 'int x = (1 + );\n'],
