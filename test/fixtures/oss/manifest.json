@@ -24,6 +24,12 @@
     "path": "content/2023-Rust-Annual-Survey-2023-results/index.md"
   },
   {
+    "file": "crunchy-containers-pull_request_template.md",
+    "repository": "https://github.com/CrunchyData/crunchy-containers",
+    "commit": "c7398a94d2419a05172b16d977c07f8794b62288",
+    "path": "PULL_REQUEST_TEMPLATE.md"
+  },
+  {
     "file": "jni-sys-lib.rs",
     "repository": "https://github.com/jni-rs/jni-sys",
     "commit": "65ea279041232aec345dbd9483b3956c788862aa",

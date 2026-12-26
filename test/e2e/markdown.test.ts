@@ -37,10 +37,13 @@ test('formats complete examples while preserving front matter, partial code and 
   expect(await format('markdown', expected)).toBe(expected);
 });
 
-test('counts the complete multiline comment in the VS Code pull request template', async () => {
-  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'vscode-pull_request_template.md');
+test.each([
+  { template: 'vscode-pull_request_template.md', comment: 7 },
+  { template: 'crunchy-containers-pull_request_template.md', comment: 2 },
+])('counts comment lines in $template', async ({ template, comment }) => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', template);
   const source = readFileSync(file, 'utf8');
-  expect(await call('measure', 'markdown', source)).toMatchObject({ body: { result: { lines: { comment: 7 } } } });
+  expect(await call('measure', 'markdown', source)).toMatchObject({ body: { result: { lines: { comment } } } });
 });
 
 test('keeps the trailing comma in an invalid JSON example in Copilot instructions', async () => {

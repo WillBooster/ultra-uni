@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 
 use super::{SyntaxTree, TreeBuilder};
 
@@ -44,7 +44,7 @@ pub fn parse(source: &str) -> SyntaxTree<'_> {
             builder.open("html_block", range.start);
             html(&mut builder, &source[range.clone()], range.start);
             while events
-                .next_if(|(e, _)| matches!(e, Event::Html(_)))
+                .next_if(|(e, _)| !matches!(e, Event::End(TagEnd::HtmlBlock)))
                 .is_some()
             {}
         } else {
