@@ -73,8 +73,9 @@
 //! ## C#
 //!
 //! Each preprocessor directive acts as a comment while the layouts of the active configurations
-//! are built. Only a layout on which they agree is safe between two directives. Otherwise
-//! `format_configurations` in `lib.rs` checks whitespace edits against all these configurations.
+//! are built. A segment that would have different layouts in different configurations stays
+//! as written. If the width-based layout fails validation, `format_configurations` in `lib.rs`
+//! checks whitespace edits against all configurations.
 
 mod c_family;
 mod comments;

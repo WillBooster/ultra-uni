@@ -315,7 +315,7 @@ The layout of C# is that of Java, with lines of at most 100 columns and the same
 - A chain of several calls after `=>` starts below the header, so that the calls line up with their start.
 - The lines of a raw string move with its closing quotes, which keeps its value. All other strings, and the text between the braces of an interpolated string, stay as written.
 - `#region` and `#endregion` have the indentation of the code around them. Conditional directive lines stay as written. Other directives start at the first column so they stand out from the code. A blank line before a directive stays, except after an opening bracket.
-- Each active arm of `#if` gets the same layout as code outside. An arm that can never be active stays as written. When the configurations disagree on the layout, only whitespace changes they agree on are applied.
+- Each active arm of `#if` gets the same layout as code outside. An arm that can never be active stays as written. When the configurations disagree on the layout between two directives, that segment stays as written.
 
 The comments that keep code as written are the same as for Java.
 

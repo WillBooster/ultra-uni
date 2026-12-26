@@ -754,5 +754,11 @@
     "repository": "https://github.com/apache/kafka",
     "commit": "56f70ed34ca882c8fc4ea68b4c83851630dc5686",
     "path": "streams/src/main/java/org/apache/kafka/streams/kstream/Printed.java"
+  },
+  {
+    "file": "nlog-MruCache.cs",
+    "repository": "https://github.com/NLog/NLog",
+    "commit": "4314494f797bc89f5f0446bed3e67c32236cf9a1",
+    "path": "src/NLog/Internal/MruCache.cs"
   }
 ]

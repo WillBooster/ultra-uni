@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call } from '../helpers/worker';
@@ -135,6 +138,13 @@ test('formats C# the same however it was laid out', async () => {
   ]) {
     expect(((await format(source)) as string).replaceAll(/\n+/g, '\n')).toBe(withoutBlankLines);
   }
+});
+
+test('wraps a call in a conditional arm when layouts disagree outside the arm', async () => {
+  const source = readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'nlog-MruCache.cs'), 'utf8');
+  expect(await format(source)).toContain(
+    'new ConcurrentDictionary<TKey, MruCacheItem>(\n                concurrencyLevel: 1,\n                capacity: maxCapacity / 4'
+  );
 });
 
 test('lays out code around directives and keeps an arm that is not valid code', async () => {

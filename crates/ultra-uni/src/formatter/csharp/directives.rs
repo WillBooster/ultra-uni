@@ -191,9 +191,9 @@ impl File<'_> {
             if characters(written, has_arms) != characters(text, has_arms) {
                 return Err(Rejection::CodeChanged);
             }
-            if let Some(existing) = &layouts[index] {
+            if let Some(existing) = &mut layouts[index] {
                 if existing.text != text {
-                    return Err(Rejection::Unsound);
+                    existing.text = written.to_owned();
                 }
             } else {
                 layouts[index] = Some(Layout {
