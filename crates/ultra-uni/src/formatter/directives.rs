@@ -159,6 +159,11 @@ fn enclosing_statement(mut node: Node) -> Node {
             && matches!(
                 parent.kind(),
                 "program"
+                    | "document"
+                    | "selection_set"
+                    | "fields_definition"
+                    | "enum_values_definition"
+                    | "input_fields_definition"
                     | "statement_block"
                     | "class_body"
                     | "object"
