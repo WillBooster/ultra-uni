@@ -221,3 +221,29 @@ test.each([
     },
   });
 });
+
+test.each([
+  {
+    paths: {
+      'tsconfig.json': 'yaml-tsconfig.json',
+      'src/doc/anchors.ts': 'yaml-anchors.ts',
+      'src/nodes/Alias.ts': 'yaml-Alias.ts',
+    },
+    file: 'src/nodes/Alias.ts',
+    code: 'TS5097',
+    line: 1,
+  },
+])('checks YAML source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
+  const files = Object.fromEntries(
+    Object.entries(paths).map(([input, fixture]) => [
+      input,
+      readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', fixture), 'utf8'),
+    ])
+  );
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  expect(body).toMatchObject({
+    result: {
+      [file]: expect.not.arrayContaining([expect.objectContaining({ code, start: expect.objectContaining({ line }) })]),
+    },
+  });
+});

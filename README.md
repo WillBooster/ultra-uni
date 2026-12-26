@@ -141,7 +141,7 @@ The optional second argument accepts these settings.
 
 - `strict` defaults to `true`. It checks unannotated parameters in declarations and distinguishes null and undefined in assignments and property access.
 - `browser` defaults to `true`. It provides common browser names and types for selected DOM operations, including element lookups and storage.
-- `moduleResolution` defaults to `'nodenext'`. Relative ECMAScript imports require extensions in `.mts` files and in packages whose nearest supplied `package.json` sets `"type": "module"`. Use `'bundler'` to accept extensionless imports.
+- `moduleResolution` defaults to `'nodenext'`. Relative ECMAScript imports require extensions in `.mts` files and in packages whose nearest supplied `package.json` sets `"type": "module"`. Use `'bundler'` to accept extensionless imports. For imports that name a TypeScript file extension, supply a root `tsconfig.json` with `allowImportingTsExtensions` or `rewriteRelativeImportExtensions` enabled in `compilerOptions`. Only those two settings are read from that file.
 
 This is a partial TypeScript checker. It checks assignments, return values, calls, properties, imports and references. It understands common generic and structural types and narrows unions in guarded code. It can miss errors or report valid code in programs that rely on advanced type transformations, inherited members, complex control flow, package exports or platform declarations beyond its built-in set. It bounds inference on recursive or very large types. A clean result does not guarantee that the TypeScript compiler will accept the program.
 

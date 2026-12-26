@@ -136,6 +136,7 @@ impl<'a> Project<'a> {
             ));
         }
         if module.is_some()
+            && !self.allow_ts_extensions
             && specifier.starts_with('.')
             && matches!(
                 specifier.rsplit_once('.').map(|(_, ext)| ext),

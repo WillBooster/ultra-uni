@@ -1102,5 +1102,23 @@
     "repository": "https://github.com/nodejs/node",
     "commit": "8c70b2084ce5f76ea1e3b3c4ccdeee4483fe338b",
     "path": "lib/util.js"
+  },
+  {
+    "file": "yaml-tsconfig.json",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "tsconfig.json"
+  },
+  {
+    "file": "yaml-anchors.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/doc/anchors.ts"
+  },
+  {
+    "file": "yaml-Alias.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/nodes/Alias.ts"
   }
 ]

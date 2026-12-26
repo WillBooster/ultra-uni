@@ -12,6 +12,7 @@ impl<'a> Project<'a> {
             augmentations: HashMap::new(),
             ambient: BTreeMap::new(),
             options,
+            allow_ts_extensions: false,
             types: RefCell::default(),
             depth: Cell::new(0),
             height: Cell::new(0),
@@ -31,6 +32,9 @@ impl<'a> Project<'a> {
         let mut packages = HashMap::new();
         for (path, source) in files {
             let key = normalize(path)?;
+            if key == "tsconfig.json" {
+                project.allow_ts_extensions = allows_ts_extensions(source);
+            }
             if key.rsplit('/').next() == Some("package.json") {
                 let module = serde_json::from_str::<serde_json::Value>(source)
                     .is_ok_and(|json| json["type"] == "module");
@@ -329,6 +333,36 @@ impl<'a> Exports<'a> {
         };
         entries.insert(name, site);
     }
+}
+
+fn allows_ts_extensions(source: &str) -> bool {
+    let tree = crate::syntax::json::parse_jsonc(source);
+    let Some(root) = tree.root().code_children().next() else {
+        return false;
+    };
+    let Some(options) = json_field(root, "compilerOptions") else {
+        return false;
+    };
+    [
+        "allowImportingTsExtensions",
+        "rewriteRelativeImportExtensions",
+    ]
+    .iter()
+    .any(|name| json_field(options, name).is_some_and(|value| value.kind() == "true"))
+}
+
+fn json_field<'t>(object: crate::syntax::Node<'t>, name: &str) -> Option<crate::syntax::Node<'t>> {
+    object
+        .code_children()
+        .filter_map(|item| {
+            let text = serde_json::from_str::<String>(item.field("key")?.text()).ok()?;
+            if text == name {
+                item.field("value")
+            } else {
+                None
+            }
+        })
+        .last()
 }
 
 pub(super) fn normalize(path: &str) -> Result<String, String> {
