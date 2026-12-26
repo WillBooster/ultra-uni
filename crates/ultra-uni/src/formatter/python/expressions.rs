@@ -300,17 +300,16 @@ fn operators<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
 /// The operations in `node` that bind as it does, from the left: `a + b + c` is `(a + b) + c`,
 /// which nests deeply.
 fn equal_operations(node: Node) -> Vec<Node> {
-    let rank_of = |node: Node| rank(node).map(|(rank, _)| rank);
-    let is_equal = |left: &Node| {
-        node.kind() != "comparison_operator"
-            && left.kind() == node.kind()
-            && rank_of(*left) == rank_of(node)
-    };
     let mut nodes = vec![node];
+    if node.kind() == "comparison_operator" {
+        return nodes;
+    }
+    // Once, because it passes every comment before the operator.
+    let outer = rank(node);
     let mut left = node.code_children().next().map(untyped);
-    while let Some(node) = left.filter(is_equal) {
-        nodes.push(node);
-        left = node.code_children().next().map(untyped);
+    while let Some(inner) = left.filter(|left| left.kind() == node.kind() && rank(*left) == outer) {
+        nodes.push(inner);
+        left = inner.code_children().next().map(untyped);
     }
     nodes.reverse();
     nodes
