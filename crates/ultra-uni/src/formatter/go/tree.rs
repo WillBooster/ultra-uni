@@ -8,8 +8,8 @@ pub enum Expression<'a> {
     Node(Node<'a>),
     /// The function of a call with type arguments: `f[int]` in `f[int](x)`.
     Instance(Node<'a>),
-    /// The first types of the union `a | b | c`.
-    Union(Node<'a>, usize),
+    /// The types of a union up to the second node: `a | b` in `a | b | c`.
+    Union(Node<'a>, Node<'a>),
     /// The type of a variadic parameter with its dots.
     Variadic(Node<'a>),
     /// An embedded pointer in a struct type.
@@ -116,12 +116,8 @@ impl<'a> Expression<'a> {
 
     pub fn end(self) -> usize {
         match self {
-            Self::Node(node) | Self::Variadic(node) => node.end(),
+            Self::Node(node) | Self::Variadic(node) | Self::Union(_, node) => node.end(),
             Self::Instance(node) => field(node, "type_arguments").end(),
-            Self::Union(node, count) => {
-                let last = node.code_children().nth(count - 1);
-                last.expect("the union has the type").end()
-            }
             Self::Embedded(node) => field(node, "type").end(),
             Self::TypeOf(node) => token(node, ")") + 1,
         }
@@ -135,7 +131,7 @@ impl<'a> Expression<'a> {
             Self::Variadic(node) => (node, 2),
             Self::Embedded(node) => (node, 3),
             Self::TypeOf(node) => (node, 4),
-            Self::Union(node, count) => (node, 4 + count as u64),
+            Self::Union(_, last) => (last, 5),
         };
         node.index() as u64 | variant << 32
     }
@@ -155,19 +151,19 @@ impl<'a> Expression<'a> {
                 target: None,
                 close: token(node, ")"),
             },
-            Self::Union(node, count) => {
-                let mut types = node.code_children().skip(count - 2);
-                let left = types.next().expect("a union has a type");
-                let right = types.next().expect("a union has a second type");
-                let mut bars = node.children().filter(|child| child.kind() == "|");
+            Self::Union(node, last) => {
+                let bar = bar_before(last).expect("a union has a bar");
+                let left = siblings_before(bar)
+                    .find(|sibling| sibling.is_named() && !sibling.is_extra())
+                    .expect("a union has a type before each bar");
                 Form::Binary(Binary {
-                    left: match count {
-                        2 => Self::Node(left),
-                        _ => Self::Union(node, count - 1),
+                    left: match bar_before(left) {
+                        Some(_) => Self::Union(node, left),
+                        None => Self::Node(left),
                     },
                     operator: "|",
-                    position: bars.nth(count - 2).expect("types have bars").start(),
-                    right: Self::Node(right),
+                    position: bar.start(),
+                    right: Self::Node(last),
                 })
             }
         }
@@ -216,10 +212,13 @@ fn form_of_node(node: Node) -> Form {
                 right: get("right"),
             })
         }
-        "type_elem" | "type_constraint" => match node.code_children().count() {
-            1 => Expression::Node(only_child(node)).form(),
-            count => Expression::Union(node, count).form(),
-        },
+        "type_elem" | "type_constraint" => {
+            let last = node.code_children().last().expect("the node has a type");
+            match bar_before(last) {
+                Some(_) => Expression::Union(node, last).form(),
+                None => Expression::Node(last).form(),
+            }
+        }
         "literal_element" => Expression::Node(only_child(node)).form(),
         "keyed_element" => Form::Pair {
             key: get("key"),
@@ -397,6 +396,14 @@ fn is_arrow_of_parent(node: Node) -> bool {
     parent.is_some_and(|parent| {
         parent.kind() == "channel_type" && !parent.children().any(|child| child.kind() == "<-")
     })
+}
+
+fn bar_before(node: Node) -> Option<Node> {
+    siblings_before(node).find(|sibling| sibling.kind() == "|")
+}
+
+pub fn siblings_before(node: Node) -> impl Iterator<Item = Node> {
+    std::iter::successors(node.previous_sibling(), |node| node.previous_sibling())
 }
 
 /// Where the token `text` of `node` starts.

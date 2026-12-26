@@ -219,6 +219,14 @@ impl<'t> Node<'t> {
         ((next as usize) < self.tree.len() && self.at(next).parent_index() == self.parent_index())
             .then(|| self.at(next))
     }
+
+    pub fn previous_sibling(self) -> Option<Self> {
+        let parent = self.parent()?;
+        let last = self.at(self.index - 1);
+        std::iter::successors(Some(last), |node| node.parent())
+            .take_while(|node| node.index > parent.index)
+            .last()
+    }
 }
 
 /// Builds a tree in preorder: `open` a node, add its children, then `close` it.

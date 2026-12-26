@@ -73,7 +73,7 @@ pub struct Output {
     pub text: String,
     /// The lines of the build constraints. They have no effect after the first code.
     pub constraints: Vec<i32>,
-    /// The lines that start with code, and where that is in the source.
+    /// The lines that have code, and where its first token is in the source.
     pub starts: Vec<(i32, usize)>,
 }
 
@@ -110,7 +110,8 @@ pub struct Printer<'a> {
     has_open_mark: bool,
     depth: usize,
     pub is_too_deep: bool,
-    has_code: bool,
+    /// The line where the latest code ended, or 0 before the first one.
+    code_line: i32,
     starts: Vec<(i32, usize)>,
     constraints: Vec<i32>,
 }
@@ -146,7 +147,7 @@ impl<'a> Printer<'a> {
             has_open_mark: false,
             depth: 0,
             is_too_deep: false,
-            has_code: false,
+            code_line: 0,
             starts: Vec::new(),
             constraints: Vec::new(),
         }
@@ -322,11 +323,11 @@ impl<'a> Printer<'a> {
             *self.marks.last_mut().expect("a mark is open") = self.line;
             self.has_open_mark = false;
         }
-        if self.column == 1 && !self.is_measuring {
+        if self.code_line != self.line && !self.is_measuring {
             self.starts.push((self.line, next.offset));
         }
         self.write_text(next, &without_returns(text));
-        self.has_code = true;
+        self.code_line = self.line;
         self.last_byte = *text.as_bytes().last().expect("a token has text");
         self.ends_statement = ends_statement;
     }
@@ -549,7 +550,7 @@ impl<'a> Printer<'a> {
         if is_line_directive {
             self.indentation = 0;
         }
-        if !self.has_code && docs::is_constraint(text) {
+        if self.code_line == 0 && docs::is_constraint(text) {
             self.constraints.push(self.line);
         }
         let is_newly_indented = place.column == 1 && self.indentation > 0;

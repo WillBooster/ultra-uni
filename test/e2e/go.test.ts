@@ -274,6 +274,35 @@ func fetch(
 `);
 });
 
+test('keeps the comment that names an argument beside it when the line breaks', async () => {
+  const command = "append(ldArgs, '-dT', 'ld-script', '-o', outputPath)".replaceAll("'", '"');
+  const source = `package p\n\nvar x = NewMappedFileRunner(ld, mappedInputs, path).Run( /* stdin= */ nil, /* args= */ ${command})\n`;
+  expect(await format(source)).toBe(`package p
+
+var x = NewMappedFileRunner(ld, mappedInputs, path).Run(
+\t/* stdin= */ nil,
+\t/* args= */ ${command},
+)
+`);
+
+  const names = ['a', 'b'].map((name) => name.repeat(60));
+  expect(await format(`package p\n\nvar x = f( /* a= */ ${names[0]} /* b= */, ${names[1]})\n`)).toBe(
+    `package p\n\nvar x = f(\n\t/* a= */ ${names[0]},\n\t/* b= */ ${names[1]},\n)\n`
+  );
+});
+
+test('fills each line of the values of a case', async () => {
+  const values = Array.from({ length: 6 }, (_, index) => `ssa.OpAMD64MOVQstoreconst${index}`);
+  const all = values.join(', ');
+  const start = values.slice(0, 4).join(', ');
+  const end = values.slice(4).join(', ');
+  expect(await format(switchCase([all, all]))).toBe(switchCase([start, end, start, end]));
+});
+
+function switchCase(lines: string[]): string {
+  return `package p\n\nfunc f() {\n\tswitch x {\n\tcase ${lines.join(',\n\t\t')}:\n\t}\n}\n`;
+}
+
 test('keeps line breaks that end a statement apart from those that do not', async () => {
   const source = 'package p\n\nfunc f() int {\n\tx := a.\n\t\tb(1,\n\t\t\t2)\n\tx\n\t-y\n\treturn\n\t1 +\n\t\tx\n}\n';
   expect(await format(source)).toBe(source);

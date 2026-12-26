@@ -6,7 +6,7 @@ use super::{
     docs::is_directive,
     lines::Lines,
     statements::{parts, statements_of},
-    tree::{Expression, Form, List, precedence},
+    tree::{Expression, Form, List, precedence, siblings_before},
 };
 use crate::syntax::{Node, SyntaxTree};
 
@@ -128,8 +128,14 @@ impl<'t> Search<'_, 't> {
                 parent.kind(),
                 "argument_list" | "literal_value" | "parameter_list"
             );
-            if is_list && parent.start() < self.range.start && child.is_named() {
-                let before = self.tree.source.get(self.range.start..child.start());
+            let continues = parent.start() < self.range.start;
+            if continues && matches!(parent.kind(), "expression_case" | "type_case") {
+                let starts = self.case_breaks(parent).filter(|starts| !starts.is_empty());
+                breaks = starts.or(breaks);
+            }
+            if is_list && continues && child.is_named() {
+                let start = self.start_with_comments(child.start());
+                let before = self.tree.source.get(self.range.start..start);
                 let is_first = before.is_none_or(|before| before.trim().is_empty());
                 let mut end = self.range.start;
                 let starts = std::iter::successors(Some(child), |node| node.next_sibling())
@@ -141,7 +147,7 @@ impl<'t> Search<'_, 't> {
                         end = item.end() - 1;
                         continues_line
                     })
-                    .map(Node::start)
+                    .map(|item| self.start_with_comments(item.start()))
                     .skip(usize::from(is_first));
                 let starts: Vec<usize> = starts.collect();
                 breaks = (!starts.is_empty()).then_some(starts).or(breaks);
@@ -210,30 +216,62 @@ impl<'t> Search<'_, 't> {
                 };
                 self.list_breaks(&list, false)
             }
-            "expression_case" | "type_case" => {
-                let values: Vec<Node> = node
-                    .children()
-                    .find(|child| child.kind() == "expression_list")
-                    .map_or_else(
-                        || {
-                            node.children()
-                                .filter(|child| child.field_name() == Some("type"))
-                                .filter(|child| child.is_named())
-                                .collect()
-                        },
-                        |list| parts(list).collect(),
-                    );
-                let is_on_line = values
-                    .last()
-                    .is_some_and(|last| self.is_on_line(last.end() - 1))
-                    && self.is_on_line(node.start());
-                (is_on_line && values.len() > 1).then(|| {
-                    let items = values.iter().map(|value| value.range());
-                    self.filled(items.collect(), self.indentation + "case ".len(), ", ")
-                })
-            }
+            "expression_case" | "type_case" => self.case_breaks(node),
             _ => None,
         }
+    }
+
+    /// Fills the current line of the values of a `case`.
+    fn case_breaks(&self, node: Node<'t>) -> Option<Vec<usize>> {
+        let list = node
+            .children()
+            .find(|child| child.kind() == "expression_list");
+        let values: Vec<Range<usize>> = match list {
+            Some(list) => parts(list).map(Node::range).collect(),
+            None => node
+                .children()
+                .filter(|child| child.field_name() == Some("type") && child.is_named())
+                .map(Node::range)
+                .collect(),
+        };
+        let (start, next_start) = if self.is_on_line(node.start()) {
+            (self.indentation + "case ".len(), self.indentation + TAB)
+        } else {
+            (self.indentation, self.indentation)
+        };
+        let values: Vec<Range<usize>> = values
+            .into_iter()
+            .filter(|value| self.is_on_line(value.start))
+            .map(|value| self.start_with_comments(value.start)..value.end)
+            .collect();
+        (values.len() > 1).then(|| self.filled(values, start, next_start, ", "))
+    }
+
+    /// Where an item starts with the comments before it, such as its name: `/* name= */ nil`.
+    fn start_with_comments(&self, start: usize) -> usize {
+        let node = self.tree.node(self.tree.first_node_at(start));
+        let line = self.lines.line(start);
+        let names_item = |comment: Node| {
+            let text = comment.text().trim_end_matches("*/").trim_end();
+            text.ends_with(['=', ':'])
+        };
+        let mut start = start;
+        let mut follows_comma = false;
+        for node in siblings_before(node) {
+            if self.lines.line(node.start()) != line {
+                break;
+            }
+            // gofmt keeps a comment before the comma that it was written before, so that the name of
+            // an item can be there too: `true /* name= */, false`.
+            if node.is_extra() && (!follows_comma || names_item(node)) {
+                start = node.start();
+            } else if node.kind() == "," && !follows_comma {
+                follows_comma = true;
+            } else {
+                break;
+            }
+        }
+        start
     }
 
     fn is_on_line(&self, offset: usize) -> bool {
@@ -273,7 +311,12 @@ impl<'t> Search<'_, 't> {
         operands.reverse();
         if level == 4 {
             let used = width(&self.tree.source[self.range.start..node.start()]);
-            return Some(self.filled(operands, self.indentation + used, " + "));
+            return Some(self.filled(
+                operands,
+                self.indentation + used,
+                self.indentation + TAB,
+                " + ",
+            ));
         }
         Some(operands[1..].iter().map(|operand| operand.start).collect())
     }
@@ -333,15 +376,19 @@ impl<'t> Search<'_, 't> {
             }
             in_last = Some(breaks);
         }
-        let widths: Vec<usize> = list
+        let items: Vec<Range<usize>> = list
             .items
             .iter()
-            .map(|item| width(&self.tree.source[item.start()..item.end()]))
+            .map(|item| self.start_with_comments(item.start())..item.end())
+            .collect();
+        let widths: Vec<usize> = items
+            .iter()
+            .map(|item| width(&self.tree.source[item.clone()]))
             .collect();
         if list.items.len() > SHORT_LIST && widths.iter().all(|&width| width <= SHORT_ITEM) {
-            let items = list.items.iter().map(|item| item.start()..item.end());
-            let mut breaks = vec![list.items[0].start()];
-            breaks.extend(self.filled(items.collect(), self.indentation + TAB, ", "));
+            let start = self.indentation + TAB;
+            let mut breaks = vec![items[0].start];
+            breaks.extend(self.filled(items, start, start, ", "));
             breaks.push(list.close);
             return Some(breaks);
         }
@@ -359,7 +406,7 @@ impl<'t> Search<'_, 't> {
                 return Some(inner);
             }
         }
-        let starts = list.items.iter().map(|item| item.start());
+        let starts = items.iter().map(|item| item.start);
         Some(starts.chain([list.close]).collect())
     }
 
@@ -371,7 +418,10 @@ impl<'t> Search<'_, 't> {
             && ends_with_literal(last)
             && last_line == self.lines.line(list.close);
         let starts = list.items.iter().map(|item| item.start());
-        let mut starts: Vec<usize> = starts.take_while(|&start| self.is_on_line(start)).collect();
+        let mut starts: Vec<usize> = starts
+            .take_while(|&start| self.is_on_line(start))
+            .map(|start| self.start_with_comments(start))
+            .collect();
         if is_hugged || starts.is_empty() {
             return None;
         }
@@ -388,8 +438,14 @@ impl<'t> Search<'_, 't> {
     }
 
     /// Starts a line before each item that does not fit after the one before it. The first one is
-    /// at the column `start`.
-    fn filled(&self, items: Vec<Range<usize>>, start: usize, separator: &str) -> Vec<usize> {
+    /// at the column `start`, and the lines that it starts are at `next_start`.
+    fn filled(
+        &self,
+        items: Vec<Range<usize>>,
+        start: usize,
+        next_start: usize,
+        separator: &str,
+    ) -> Vec<usize> {
         let mut breaks = Vec::new();
         let mut column = start;
         for (index, item) in items.iter().enumerate() {
@@ -397,7 +453,7 @@ impl<'t> Search<'_, 't> {
             let width = width(&self.tree.source[item.clone()]) + separator.len();
             if index > 0 && column + width - 1 > WIDTH {
                 breaks.push(item.start);
-                column = self.indentation + TAB;
+                column = next_start;
             }
             column += width;
         }
