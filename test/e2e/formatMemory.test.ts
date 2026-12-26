@@ -9,6 +9,7 @@ const timeout = 30_000;
 test.each([
   ['typescript', 'vinext-shims.ts'],
   ['go', 'kubernetes-generated.pb.go'],
+  ['ruby', 'mail-address_lists_parser.rb'],
 ])('formats a large %s file within the Worker memory budget', { timeout }, (language, file) => {
   const input = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file));
   checkMemory('format(process.argv[1], readFileSync(0, "utf8"));', [language], input);
