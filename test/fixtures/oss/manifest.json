@@ -6,6 +6,12 @@
     "path": "drizzle-orm/src/pglite/session.ts"
   },
   {
+    "file": "jni-sys-lib.rs",
+    "repository": "https://github.com/jni-rs/jni-sys",
+    "commit": "65ea279041232aec345dbd9483b3956c788862aa",
+    "path": "src/lib.rs"
+  },
+  {
     "file": "zstd-cover.c",
     "repository": "https://github.com/facebook/zstd",
     "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
