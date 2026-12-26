@@ -42,6 +42,18 @@
     "path": "src/baleen/templates/_tiles.html"
   },
   {
+    "file": "toha-education.html",
+    "repository": "https://github.com/hugo-toha/toha",
+    "commit": "b09b4a1b63eaa42a44c0c82e64930506029779ca",
+    "path": "layouts/partials/portfolio/modern/sections/education.html"
+  },
+  {
+    "file": "papermod-header.html",
+    "repository": "https://github.com/adityatelange/hugo-PaperMod",
+    "commit": "2ede2cdb9cdbfffdf2419a40d238bc80dd87c227",
+    "path": "layouts/_partials/header.html"
+  },
+  {
     "file": "vscode-pull_request_template.md",
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Range};
 
 use tree_sitter::Node;
 
@@ -9,13 +9,14 @@ pub(crate) fn missing_end_tags<'s, 't>(
     root: Node<'t>,
 ) -> Vec<(&'s str, Node<'t>)> {
     let mut candidates = Vec::new();
-    let mut alternatives = AlternativeOpeners::default();
+    let mut templates = TemplateBoundaries::default();
     let mut in_directive = None;
     tree::walk(root, |node, depth| {
         let in_string = in_directive.take() == Some(depth);
         match node.kind() {
             "document" => true,
             "text" if split_directive(&source[node.byte_range()]) => {
+                templates.split_tags.push(node.start_byte());
                 in_directive = Some(depth);
                 false
             }
@@ -24,7 +25,7 @@ pub(crate) fn missing_end_tags<'s, 't>(
                 if tag.eq_ignore_ascii_case("svg") || literal(tag) {
                     return false;
                 }
-                alternatives.record(source, node);
+                templates.record(source, node, tag);
                 if let Some(close) = last_child(node).filter(|child| child.kind() == "end_tag")
                     && let Some(missing) = required_before_close(source, node)
                     && !alternate_end(source, node, name(source, missing))
@@ -40,7 +41,7 @@ pub(crate) fn missing_end_tags<'s, 't>(
         .into_iter()
         .filter_map(|(open, close)| {
             let tag = name(source, open);
-            (!alternatives.contains(tag, open.start_byte()..close.start_byte()))
+            (!templates.ambiguous(tag, open.start_byte()..close.start_byte()))
                 .then_some((tag, close))
         })
         .collect()
@@ -49,10 +50,16 @@ pub(crate) fn missing_end_tags<'s, 't>(
 // The grammar nests alternative openers. With a shared close the apparent
 // imbalance can surface on an outer element of the same name.
 #[derive(Default)]
-struct AlternativeOpeners(BTreeMap<String, Vec<usize>>);
+struct TemplateBoundaries {
+    alternatives: BTreeMap<String, Vec<usize>>,
+    split_tags: Vec<usize>,
+}
 
-impl AlternativeOpeners {
-    fn record(&mut self, source: &str, node: Node) {
+impl TemplateBoundaries {
+    fn record(&mut self, source: &str, node: Node, tag: &str) {
+        if split_directive(tag) {
+            self.split_tags.push(node.start_byte());
+        }
         let Some(between) = node.named_child(1).filter(|child| child.kind() == "text") else {
             return;
         };
@@ -61,19 +68,25 @@ impl AlternativeOpeners {
                 .named_child(2)
                 .filter(|child| child.kind() == "element")
         {
-            self.0
+            self.alternatives
                 .entry(name(source, open).to_ascii_lowercase())
                 .or_default()
                 .push(open.start_byte());
         }
     }
 
-    fn contains(&self, tag: &str, range: std::ops::Range<usize>) -> bool {
-        self.0.get(&tag.to_ascii_lowercase()).is_some_and(|starts| {
-            let i = starts.partition_point(|start| *start < range.start);
-            starts.get(i).is_some_and(|start| *start < range.end)
-        })
+    fn ambiguous(&self, tag: &str, range: Range<usize>) -> bool {
+        contains_offset(&self.split_tags, &range)
+            || self
+                .alternatives
+                .get(&tag.to_ascii_lowercase())
+                .is_some_and(|starts| contains_offset(starts, &range))
     }
+}
+
+fn contains_offset(starts: &[usize], range: &Range<usize>) -> bool {
+    let i = starts.partition_point(|start| *start < range.start);
+    starts.get(i).is_some_and(|start| *start < range.end)
 }
 
 fn else_marker(text: &str) -> bool {
