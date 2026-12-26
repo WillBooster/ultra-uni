@@ -16,10 +16,12 @@ test.each([
 
 test('lays out wide JSON and minified CSS in one Worker memory budget', { timeout }, () => {
   checkMemory(String.raw`
-    const rows = '[\n' + '{"k":0},\n'.repeat(149999) + '{"k":0}\n]\n';
-    const css = '.row{display:block;color:red}'.repeat(90000);
-    assert.ok(format('json', rows).endsWith('  { "k": 0 }\n]\n'));
-    assert.ok(format('css', css).endsWith('.row {\n  display: block;\n  color: red;\n}\n'));
+    const rows = 150_000;
+    const rules = 90_000;
+    const array = item => '[\n' + (item + ',\n').repeat(rows - 1) + item + '\n]\n';
+    const css = '.row{display:block;color:red}'.repeat(rules);
+    assert.ok(format('json', array('{"k":0}')) === array('  { "k": 0 }'), 'expected every JSON row to be formatted');
+    assert.ok(format('css', css) === '.row {\n  display: block;\n  color: red;\n}\n'.repeat(rules), 'expected every CSS rule to be formatted');
   `);
 });
 
