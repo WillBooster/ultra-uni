@@ -1,18 +1,119 @@
+use std::collections::HashMap;
 use std::{cell::OnceCell, ops::Range};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tree_sitter::{Node, Tree};
 
 use crate::format::{protected_ranges, trailing_whitespace};
+use crate::js;
 use crate::tree::walk;
 
 #[derive(Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Diagnostic {
     pub rule: &'static str,
+    pub severity: Severity,
     pub message: String,
     pub start: Position,
     pub end: Position,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<Safety>,
+}
+
+impl Diagnostic {
+    fn new(rule: &'static str, message: String, start: Position, end: Position) -> Self {
+        // Broken code cannot run; the other rules judge code that can.
+        let severity = if rule == "syntax-error" {
+            Severity::Error
+        } else {
+            Severity::Warning
+        };
+        Self {
+            rule,
+            severity,
+            message,
+            start,
+            end,
+            fix: None,
+        }
+    }
+}
+
+#[derive(Serialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+#[derive(Serialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Safety {
+    Safe,
+    Unsafe,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Level {
+    Off,
+    Warning,
+    Error,
+}
+
+/// The options of `lint` and `fix`.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Options {
+    #[serde(default)]
+    rules: HashMap<String, Level>,
+    /// Whether `fix` also applies the fixes that may change what the program does.
+    #[serde(default, rename = "unsafe")]
+    allows_unsafe: bool,
+}
+
+/// The rules that do not come from the JavaScript linter.
+const COMMON_RULES: &[&str] = &[
+    "bare-except",
+    "duplicate-attribute",
+    "duplicate-case",
+    "duplicate-key",
+    "empty-conditional",
+    "syntax-error",
+    "trailing-whitespace",
+    "unreachable-code",
+];
+
+impl Options {
+    pub fn validate(&self) -> Result<(), String> {
+        let known = |name: &str| {
+            js::RULES
+                .iter()
+                .chain(COMMON_RULES)
+                .any(|rule| *rule == name)
+        };
+        match self.rules.keys().find(|name| !known(name)) {
+            Some(name) => Err(format!("Unknown rule: {name}")),
+            None => Ok(()),
+        }
+    }
+
+    fn is_enabled(&self, rule: &str) -> bool {
+        self.rules.get(rule) != Some(&Level::Off)
+    }
+
+    /// Drops the diagnostics of disabled rules and sets the severity of the others.
+    pub fn apply(&self, diagnostics: &mut Vec<Diagnostic>) {
+        diagnostics.retain_mut(|diagnostic| {
+            match self.rules.get(diagnostic.rule) {
+                Some(Level::Off) => return false,
+                Some(Level::Warning) => diagnostic.severity = Severity::Warning,
+                Some(Level::Error) => diagnostic.severity = Severity::Error,
+                None => {}
+            }
+            true
+        });
+    }
 }
 
 /// 1-based line and column, with columns counted in UTF-16 code units like JavaScript strings.
@@ -24,6 +125,8 @@ pub struct Position {
 
 /// Lints the parsed prefix `code` of the parser text for `source`. Positions refer to `source`, and
 /// `hidden` text is not linted.
+// code-gauge-allow functionCognitiveComplexity -- suppression and severity apply to each finding of one traversal
+// code-gauge-allow functionNcss -- suppression and severity apply to each finding of one traversal
 pub fn lint(
     language: &str,
     source: &str,
@@ -35,16 +138,49 @@ pub fn lint(
     // Masking replaces each hidden byte, so UTF-16 columns must be counted in the original.
     let position = |byte| lines.get_or_init(|| LineIndex::new(source)).position(byte);
     let mut diagnostics = Vec::new();
+    let suppressions = tree
+        .filter(|_| js::supports(language))
+        .map(|tree| js::suppressions(code, tree.root_node()));
+    let is_suppressed = |rule: &str, start: usize| {
+        suppressions
+            .as_ref()
+            .is_some_and(|disables| disables(rule, start))
+    };
     if let Some(tree) = tree {
         collect_syntax_errors(&position, tree.root_node(), &mut diagnostics);
         crate::rules::check(language, code, tree.root_node(), |node, rule, message| {
-            diagnostics.push(Diagnostic {
+            if is_suppressed(rule, node.start_byte()) {
+                return;
+            }
+            diagnostics.push(Diagnostic::new(
                 rule,
-                message: message.to_owned(),
-                start: position(node.start_byte()),
-                end: position(node.end_byte()),
-            });
+                message.to_owned(),
+                position(node.start_byte()),
+                position(node.end_byte()),
+            ));
         });
+        // Rules would misread the parts around a syntax error.
+        if js::supports(language) && !diagnostics.iter().any(|d| d.rule == "syntax-error") {
+            let findings = js::check(language, code, tree.root_node(), |_| true);
+            let findings = findings
+                .into_iter()
+                .filter(|finding| !is_suppressed(finding.rule, finding.range.start));
+            diagnostics.extend(findings.map(|finding| Diagnostic {
+                fix: finding.fix.map(|fix| {
+                    if fix.safe {
+                        Safety::Safe
+                    } else {
+                        Safety::Unsafe
+                    }
+                }),
+                ..Diagnostic::new(
+                    finding.rule,
+                    finding.message,
+                    position(finding.range.start),
+                    position(finding.range.end),
+                )
+            }));
+        }
     }
     let protected = protected_ranges(language, code, tree, hidden);
     for mut range in trailing_whitespace(code, &protected) {
@@ -55,18 +191,71 @@ pub fn lint(
         if code[range.clone()].ends_with('\r') {
             range.end -= 1;
         }
-        if range.is_empty() {
+        if range.is_empty() || is_suppressed("trailing-whitespace", range.start) {
             continue;
         }
-        diagnostics.push(Diagnostic {
-            rule: "trailing-whitespace",
-            message: "Trailing whitespace".to_owned(),
-            start: position(range.start),
-            end: position(range.end),
-        });
+        diagnostics.push(Diagnostic::new(
+            "trailing-whitespace",
+            "Trailing whitespace".to_owned(),
+            position(range.start),
+            position(range.end),
+        ));
     }
     diagnostics.sort_by_key(|diagnostic| (diagnostic.start.line, diagnostic.start.column));
     diagnostics
+}
+
+/// Rounds of fixes, since one fix can overlap or enable another.
+const MAX_ROUNDS: usize = 10;
+
+/// The most fixes to try one by one when they do not parse together.
+const MAX_PARSES: usize = 50;
+
+/// Applies the fixes of the enabled rules. Code with syntax errors stays as it is, and so does any
+/// part whose fix would cause one.
+pub fn fix(
+    source: &str,
+    language: &str,
+    options: &Options,
+    parse: impl Fn(&str) -> Option<Tree>,
+) -> String {
+    let mut text = source.to_owned();
+    if !js::supports(language) {
+        return text;
+    }
+    for _ in 0..MAX_ROUNDS {
+        let Some(tree) = parse(&text).filter(|tree| !has_syntax_errors(tree)) else {
+            return text;
+        };
+        let is_suppressed = js::suppressions(&text, tree.root_node());
+        let fixes: Vec<js::Fix> = js::check(language, &text, tree.root_node(), |rule| {
+            options.is_enabled(rule)
+        })
+        .into_iter()
+        .filter(|finding| !is_suppressed(finding.rule, finding.range.start))
+        .filter_map(|finding| finding.fix)
+        .filter(|fix| fix.safe || options.allows_unsafe)
+        .collect();
+        let parses = |fixed: &String| parse(fixed).is_some_and(|tree| !has_syntax_errors(&tree));
+        let fixed = js::apply(&text, &fixes).filter(parses).or_else(|| {
+            if fixes.len() > MAX_PARSES {
+                return None;
+            }
+            // Leave out the fixes that break the code on their own.
+            let sound = fixes
+                .iter()
+                .filter(|fix| js::apply(&text, [*fix]).is_some_and(|fixed| parses(&fixed)));
+            js::apply(&text, sound).filter(parses)
+        });
+        match fixed.filter(|fixed| *fixed != text) {
+            Some(fixed) => {
+                drop(is_suppressed);
+                text = fixed;
+            }
+            None => break,
+        }
+    }
+    text
 }
 
 /// `syntax-error` diagnostics for `errors`, each a range of `source` and its message. A range's
@@ -80,12 +269,12 @@ pub fn syntax_errors(
         .into_iter()
         .map(|(range, message)| {
             let content = source[range.clone()].trim_end_matches(['\n', '\r']).len();
-            Diagnostic {
-                rule: "syntax-error",
+            Diagnostic::new(
+                "syntax-error",
                 message,
-                start: lines.position(range.start),
-                end: lines.position(range.start + content),
-            }
+                lines.position(range.start),
+                lines.position(range.start + content),
+            )
         })
         .collect()
 }
@@ -138,12 +327,12 @@ fn collect_syntax_errors(
         } else {
             return true;
         };
-        diagnostics.push(Diagnostic {
-            rule: "syntax-error",
+        diagnostics.push(Diagnostic::new(
+            "syntax-error",
             message,
-            start: position(node.start_byte()),
-            end: position(node.end_byte()),
-        });
+            position(node.start_byte()),
+            position(node.end_byte()),
+        ));
         false
     });
 }
@@ -187,5 +376,26 @@ impl<'a> LineIndex<'a> {
             line,
             column: column + self.source[start..byte].encode_utf16().count() as u32,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn declares_every_rule_in_the_type_definitions() {
+        let declared: Vec<&str> = include_str!("lib.rs")
+            .lines()
+            .skip_while(|line| !line.contains("type Rule"))
+            .skip(1)
+            .map_while(|line| {
+                line.trim_end_matches(';')
+                    .strip_prefix("  | '")?
+                    .strip_suffix('\'')
+            })
+            .collect();
+        let rules: Vec<&str> = COMMON_RULES.iter().chain(js::RULES).copied().collect();
+        assert_eq!(declared, rules);
     }
 }

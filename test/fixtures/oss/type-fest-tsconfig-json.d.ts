@@ -1,0 +1,1104 @@
+import type {JsonObject} from './json-value.d.ts';
+
+/**
+Includes the original spellings and their lowercase alternatives without maintaining two lists.
+*/
+type WithLowercase<Value extends string> = Value | Lowercase<Value>;
+
+export namespace TsConfigJson {
+	namespace CompilerOptions {
+		type JSX =
+			| 'preserve'
+			| 'react'
+			| 'react-jsx'
+			| 'react-jsxdev'
+			| 'react-native';
+
+		// Lowercase alternatives are derived from these spellings.
+		type Module = WithLowercase<
+			| 'CommonJS'
+			| 'ES6'
+			| 'ES2015'
+			| 'ES2020'
+			| 'ES2022'
+			| 'ESNext'
+			| 'Node16'
+			| 'Node18'
+			| 'Node20'
+			| 'NodeNext'
+			| 'Preserve'
+		>;
+
+		// Lowercase alternatives are derived from these spellings.
+		type NewLine = WithLowercase<
+			| 'CRLF'
+			| 'LF'
+		>;
+
+		// Lowercase alternatives are derived from these spellings.
+		type Target = WithLowercase<
+			| 'ES6'
+			| 'ES2015'
+			| 'ES2016'
+			| 'ES2017'
+			| 'ES2018'
+			| 'ES2019'
+			| 'ES2020'
+			| 'ES2021'
+			| 'ES2022'
+			| 'ES2023'
+			| 'ES2024'
+			| 'ES2025'
+			| 'ESNext'
+		>;
+
+		// Lowercase alternatives are derived from these spellings.
+		type Lib = WithLowercase<
+			| 'ES5'
+			| 'ES6'
+			| 'ES7'
+			| 'ES2015'
+			| 'ES2015.Collection'
+			| 'ES2015.Core'
+			| 'ES2015.Generator'
+			| 'ES2015.Iterable'
+			| 'ES2015.Promise'
+			| 'ES2015.Proxy'
+			| 'ES2015.Reflect'
+			| 'ES2015.Symbol.WellKnown'
+			| 'ES2015.Symbol'
+			| 'ES2016'
+			| 'ES2016.Array.Include'
+			| 'ES2016.Intl'
+			| 'ES2017'
+			| 'ES2017.ArrayBuffer'
+			| 'ES2017.Date'
+			| 'ES2017.Intl'
+			| 'ES2017.Object'
+			| 'ES2017.SharedMemory'
+			| 'ES2017.String'
+			| 'ES2017.TypedArrays'
+			| 'ES2018'
+			| 'ES2018.AsyncGenerator'
+			| 'ES2018.AsyncIterable'
+			| 'ES2018.Intl'
+			| 'ES2018.Promise'
+			| 'ES2018.Regexp'
+			| 'ES2019'
+			| 'ES2019.Array'
+			| 'ES2019.Intl'
+			| 'ES2019.Object'
+			| 'ES2019.String'
+			| 'ES2019.Symbol'
+			| 'ES2020'
+			| 'ES2020.BigInt'
+			| 'ES2020.Date'
+			| 'ES2020.Intl'
+			| 'ES2020.Number'
+			| 'ES2020.Promise'
+			| 'ES2020.SharedMemory'
+			| 'ES2020.String'
+			| 'ES2020.Symbol.WellKnown'
+			| 'ES2021'
+			| 'ES2021.Intl'
+			| 'ES2021.Promise'
+			| 'ES2021.String'
+			| 'ES2021.WeakRef'
+			| 'ES2022'
+			| 'ES2022.Array'
+			| 'ES2022.Error'
+			| 'ES2022.Intl'
+			| 'ES2022.Object'
+			| 'ES2022.RegExp'
+			| 'ES2022.String'
+			| 'ES2023'
+			| 'ES2023.Array'
+			| 'ES2023.Collection'
+			| 'ES2023.Intl'
+			| 'ES2024'
+			| 'ES2024.ArrayBuffer'
+			| 'ES2024.Collection'
+			| 'ES2024.Object'
+			| 'ES2024.Promise'
+			| 'ES2024.Regexp'
+			| 'ES2024.SharedMemory'
+			| 'ES2024.String'
+			| 'ES2025'
+			| 'ES2025.Collection'
+			| 'ES2025.Float16'
+			| 'ES2025.Intl'
+			| 'ES2025.Iterator'
+			| 'ES2025.Promise'
+			| 'ES2025.RegExp'
+			| 'ESNext'
+			| 'ESNext.Array'
+			| 'ESNext.AsyncIterable'
+			| 'ESNext.BigInt'
+			| 'ESNext.Collection'
+			| 'ESNext.Date'
+			| 'ESNext.Decorators'
+			| 'ESNext.Disposable'
+			| 'ESNext.Error'
+			| 'ESNext.Float16'
+			| 'ESNext.Intl'
+			| 'ESNext.Iterator'
+			| 'ESNext.Object'
+			| 'ESNext.Promise'
+			| 'ESNext.Regexp'
+			| 'ESNext.SharedMemory'
+			| 'ESNext.String'
+			| 'ESNext.Symbol'
+			| 'ESNext.Temporal'
+			| 'ESNext.TypedArrays'
+			| 'ESNext.WeakRef'
+			| 'DOM'
+			| 'DOM.AsyncIterable'
+			| 'DOM.Iterable'
+			| 'Decorators'
+			| 'Decorators.Legacy'
+			| 'ScriptHost'
+			| 'WebWorker'
+			| 'WebWorker.AsyncIterable'
+			| 'WebWorker.ImportScripts'
+			| 'WebWorker.Iterable'
+		>;
+
+		/**
+		A language service plugin and the JSON options passed to it.
+
+		An already typed plugin only needs a `name`, including interfaces without an index signature. Options declared directly in an object literal accept JSON values or `undefined` to omit the option.
+
+		@see https://www.typescriptlang.org/tsconfig/plugins.html
+		*/
+		type Plugin = (JsonObject | Record<never, never>) & {
+			/**
+			Plugin name.
+			*/
+			name: string;
+		};
+
+		type ModuleResolution =
+			| 'node16'
+			| 'nodenext'
+			| 'bundler'
+			// Pascal-cased alternatives
+			| 'Node16'
+			| 'NodeNext'
+			| 'Bundler';
+
+		type ModuleDetection =
+			| 'auto'
+			| 'legacy'
+			| 'force';
+
+		type IgnoreDeprecations = '5.0' | '6.0';
+	}
+
+	type CompilerOptions = {
+		/**
+		Enables building for project references.
+
+		@default true
+		*/
+		composite?: boolean;
+
+		/**
+		Generates corresponding d.ts files.
+
+		@default false
+		*/
+		declaration?: boolean;
+
+		/**
+		Specify output directory for generated declaration files.
+		*/
+		declarationDir?: string;
+
+		/**
+		Show diagnostic information.
+
+		@default false
+		*/
+		diagnostics?: boolean;
+
+		/**
+		Reduce the number of projects loaded automatically by TypeScript.
+
+		@default false
+		*/
+		disableReferencedProjectLoad?: boolean;
+
+		/**
+		Enforces using indexed accessors for keys declared using an indexed type.
+
+		@default false
+		*/
+		noPropertyAccessFromIndexSignature?: boolean;
+
+		/**
+		Emit a UTF-8 Byte Order Mark (BOM) in the beginning of output files.
+
+		@default false
+		*/
+		emitBOM?: boolean;
+
+		/**
+		Only emit `.d.ts` declaration files.
+
+		@default false
+		*/
+		emitDeclarationOnly?: boolean;
+
+		/**
+		Differentiate between undefined and not present when type checking.
+
+		@default false
+		*/
+		exactOptionalPropertyTypes?: boolean;
+
+		/**
+		Enable incremental compilation.
+
+		@default `composite`
+		*/
+		incremental?: boolean;
+
+		/**
+		Specify file to store incremental compilation information.
+
+		@default '.tsbuildinfo'
+		*/
+		tsBuildInfoFile?: string;
+
+		/**
+		Emit a single file with source maps instead of having a separate file.
+
+		@default false
+		*/
+		inlineSourceMap?: boolean;
+
+		/**
+		Emit the source alongside the sourcemaps within a single file.
+
+		Requires `--inlineSourceMap` to be set.
+
+		@default false
+		*/
+		inlineSources?: boolean;
+
+		/**
+		Specify what JSX code is generated.
+
+		@default 'preserve'
+		*/
+		jsx?: CompilerOptions.JSX;
+
+		/**
+		Specifies the object invoked for `createElement` and `__spread` when targeting `'react'` JSX emit.
+
+		@default 'React'
+		*/
+		reactNamespace?: string;
+
+		/**
+		Specify the JSX factory function to use when targeting React JSX emit, e.g. `React.createElement` or `h`.
+
+		@default 'React.createElement'
+		*/
+		jsxFactory?: string;
+
+		/**
+		Specify the JSX Fragment reference used for fragments when targeting React JSX emit e.g. 'React.Fragment' or 'Fragment'.
+
+		@default 'React.Fragment'
+		*/
+		jsxFragmentFactory?: string;
+
+		/**
+		Specify module specifier used to import the JSX factory functions when using `jsx: react-jsx*`.
+
+		@default 'react'
+		*/
+		jsxImportSource?: string;
+
+		/**
+		Print names of files part of the compilation.
+
+		@default false
+		*/
+		listFiles?: boolean;
+
+		/**
+		Specifies the location where debugger should locate map files instead of generated locations.
+		*/
+		mapRoot?: string;
+
+		/**
+		Specify module code generation.
+
+		Default: `'ESNext'` when `target` is `'ESNext'`, `'ES2022'` when `target` is `'ES2022'` or later, `'ES2020'` when `target` is `'ES2020'` or `'ES2021'`, and `'ES2015'` otherwise.
+		*/
+		module?: CompilerOptions.Module;
+
+		/**
+		Specifies module resolution strategy.
+
+		Default: `'NodeNext'` when `module` is `'NodeNext'`, `'Node16'` when `module` is `'Node16'`, `'Node18'` or `'Node20'`, and `'Bundler'` otherwise.
+		*/
+		moduleResolution?: CompilerOptions.ModuleResolution;
+
+		/**
+		Specifies the end of line sequence to be used when emitting files: 'crlf' (Windows) or 'lf' (Unix).
+
+		@default 'LF'
+		*/
+		newLine?: CompilerOptions.NewLine;
+
+		/**
+		Disable full type checking (only critical parse and emit errors will be reported).
+
+		@default false
+		*/
+		noCheck?: boolean;
+
+		/**
+		Do not emit output.
+
+		@default false
+		*/
+		noEmit?: boolean;
+
+		/**
+		Do not generate custom helper functions like `__extends` in compiled output.
+
+		@default false
+		*/
+		noEmitHelpers?: boolean;
+
+		/**
+		Do not emit outputs if any type checking errors were reported.
+
+		@default false
+		*/
+		noEmitOnError?: boolean;
+
+		/**
+		Warn on expressions and declarations with an implied 'any' type.
+
+		Default: `true` unless `strict` is `false` (`strict` is `true` by default since TypeScript 6.0).
+		*/
+		noImplicitAny?: boolean;
+
+		/**
+		Raise error on 'this' expressions with an implied any type.
+
+		Default: `true` unless `strict` is `false` (`strict` is `true` by default since TypeScript 6.0).
+		*/
+		noImplicitThis?: boolean;
+
+		/**
+		Report errors on unused locals.
+
+		@default false
+		*/
+		noUnusedLocals?: boolean;
+
+		/**
+		Report errors on unused parameters.
+
+		@default false
+		*/
+		noUnusedParameters?: boolean;
+
+		/**
+		Do not include the default library file (lib.d.ts).
+
+		@default false
+		*/
+		noLib?: boolean;
+
+		/**
+		Do not add triple-slash references or module import targets to the list of compiled files.
+
+		@default false
+		*/
+		noResolve?: boolean;
+
+		/**
+		@deprecated use `skipLibCheck` instead.
+		*/
+		skipDefaultLibCheck?: boolean;
+
+		/**
+		Skip type checking of declaration files.
+
+		@default false
+		*/
+		skipLibCheck?: boolean;
+
+		/**
+		Enforce stable type ordering.
+
+		@default false
+		*/
+		stableTypeOrdering?: boolean;
+
+		/**
+		Share type declarations between packages that have the same name and version. Available in TypeScript 7.
+
+		@default true
+
+		@example
+		```
+		import type {TsConfigJson} from 'type-fest';
+
+		const config = {compilerOptions: {deduplicatePackages: false}} satisfies TsConfigJson;
+		```
+		*/
+		deduplicatePackages?: boolean;
+
+		/**
+		Redirect output structure to the directory.
+		*/
+		outDir?: string;
+
+		/**
+		Do not erase const enum declarations in generated code.
+
+		@default false
+		*/
+		preserveConstEnums?: boolean;
+
+		/**
+		Do not resolve symlinks to their real path; treat a symlinked file like a real one.
+
+		@default false
+		*/
+		preserveSymlinks?: boolean;
+
+		/**
+		Keep outdated console output in watch mode instead of clearing the screen.
+
+		@default false
+		*/
+		preserveWatchOutput?: boolean;
+
+		/**
+		Stylize errors and messages using color and context (experimental).
+
+		@default true // Unless piping to another program or redirecting output to a file.
+		*/
+		pretty?: boolean;
+
+		/**
+		Do not emit comments to output.
+
+		@default false
+		*/
+		removeComments?: boolean;
+
+		/**
+		Rewrite '.ts', '.tsx', '.mts', and '.cts' file extensions in relative import paths to their JavaScript equivalent in output files.
+
+		@default false
+		*/
+		rewriteRelativeImportExtensions?: boolean;
+
+		/**
+		Specifies the root directory of input files.
+
+		Use to control the output directory structure with `--outDir`.
+		*/
+		rootDir?: string;
+
+		/**
+		Unconditionally emit imports for unresolved files.
+
+		@default false
+		*/
+		isolatedModules?: boolean;
+
+		/**
+		Require sufficient annotation on exports so other tools can trivially generate declaration files.
+
+		@default false
+		*/
+		isolatedDeclarations?: boolean;
+
+		/**
+		Generates corresponding '.map' file.
+
+		@default false
+		*/
+		sourceMap?: boolean;
+
+		/**
+		Specifies the location where debugger should locate TypeScript files instead of source locations.
+		*/
+		sourceRoot?: string;
+
+		/**
+		Do not emit declarations for code that has an `@internal` annotation.
+		*/
+		stripInternal?: boolean;
+
+		/**
+		Specify ECMAScript target version.
+
+		Default: The current-year ES version.
+		*/
+		target?: CompilerOptions.Target;
+
+		/**
+		Default catch clause variables as `unknown` instead of `any`.
+
+		Default: `true` unless `strict` is `false` (`strict` is `true` by default since TypeScript 6.0).
+		*/
+		useUnknownInCatchVariables?: boolean;
+
+		/**
+		Enables experimental support for ES7 decorators.
+
+		@default false
+		*/
+		experimentalDecorators?: boolean;
+
+		/**
+		Emit design-type metadata for decorated declarations in source.
+
+		@default false
+		*/
+		emitDecoratorMetadata?: boolean;
+
+		/**
+		Do not report errors on unused labels.
+
+		@default false
+		*/
+		allowUnusedLabels?: boolean;
+
+		/**
+		Report error when not all code paths in function return a value.
+
+		@default false
+		*/
+		noImplicitReturns?: boolean;
+
+		/**
+		Add `undefined` to a type when accessed using an index.
+
+		@default false
+		*/
+		noUncheckedIndexedAccess?: boolean;
+
+		/**
+		Report error if failed to find a source file for a side effect import.
+
+		Default: `true` since TypeScript 6.0, `false` before.
+		*/
+		noUncheckedSideEffectImports?: boolean;
+
+		/**
+		Report errors for fallthrough cases in switch statement.
+
+		@default false
+		*/
+		noFallthroughCasesInSwitch?: boolean;
+
+		/**
+		Ensure overriding members in derived classes are marked with an override modifier.
+
+		@default false
+		*/
+		noImplicitOverride?: boolean;
+
+		/**
+		Do not report errors on unreachable code.
+
+		@default false
+		*/
+		allowUnreachableCode?: boolean;
+
+		/**
+		Disallow inconsistently-cased references to the same file.
+
+		@default true
+		*/
+		forceConsistentCasingInFileNames?: boolean;
+
+		/**
+		Emit a v8 CPU profile of the compiler run for debugging.
+
+		@default 'profile.cpuprofile'
+		*/
+		generateCpuProfile?: string;
+
+		/**
+		Generates an event trace and a list of types.
+
+		The value is the directory to write `trace.json` and `types.json` to.
+		*/
+		generateTrace?: string;
+
+		/**
+		Specify path mapping, relative to the config file.
+		*/
+		paths?: Record<string, string[]>;
+
+		/**
+		List of TypeScript language server plugins to load.
+		*/
+		plugins?: CompilerOptions.Plugin[];
+
+		/**
+		Specify list of root directories to be used when resolving modules.
+		*/
+		rootDirs?: string[];
+
+		/**
+		Specify list of directories for type definition files to be included.
+		*/
+		typeRoots?: string[];
+
+		/**
+		Type declaration files to be included in compilation.
+		*/
+		types?: string[];
+
+		/**
+		Enable tracing of the name resolution process.
+
+		@default false
+		*/
+		traceResolution?: boolean;
+
+		/**
+		Allow javascript files to be compiled.
+
+		@default false
+		*/
+		allowJs?: boolean;
+
+		/**
+		Do not truncate error messages.
+
+		@default false
+		*/
+		noErrorTruncation?: boolean;
+
+		/**
+		Allow default imports from modules with no default export. This does not affect code emit, just typechecking.
+
+		TypeScript 6.0 deprecated `false`, and TypeScript 7.0 removed it.
+
+		@default true
+		*/
+		allowSyntheticDefaultImports?: true;
+
+		/**
+		Enable to list all emitted files.
+
+		@default false
+		*/
+		listEmittedFiles?: boolean;
+
+		/**
+		Disable size limit for JavaScript project.
+
+		@default false
+		*/
+		disableSizeLimit?: boolean;
+
+		/**
+		List of library files to be included in the compilation.
+		*/
+		lib?: CompilerOptions.Lib[];
+
+		/**
+		Enable strict null checks.
+
+		Default: `true` unless `strict` is `false` (`strict` is `true` by default since TypeScript 6.0).
+		*/
+		strictNullChecks?: boolean;
+
+		/**
+		The maximum dependency depth to search under `node_modules` and load JavaScript files. Only applicable with `--allowJs`.
+
+		@default 0
+		*/
+		maxNodeModuleJsDepth?: number;
+
+		/**
+		Import emit helpers (e.g. `__extends`, `__rest`, etc..) from tslib.
+
+		@default false
+		*/
+		importHelpers?: boolean;
+
+		/**
+		Parse in strict mode and emit `'use strict'` for each source file.
+
+		TypeScript 6.0 deprecated `false`, and TypeScript 7.0 removed it.
+
+		@default true
+		*/
+		alwaysStrict?: true;
+
+		/**
+		Enable all strict type checking options.
+
+		Default: `true` since TypeScript 6.0, `false` before.
+		*/
+		strict?: boolean;
+
+		/**
+		Enable stricter checking of of the `bind`, `call`, and `apply` methods on functions.
+
+		Default: `true` unless `strict` is `false` (`strict` is `true` by default since TypeScript 6.0).
+		*/
+		strictBindCallApply?: boolean;
+
+		/**
+		Report errors in `.js` files.
+
+		@default false
+		*/
+		checkJs?: boolean;
+
+		/**
+		Built-in iterators are instantiated with a `TReturn` type of undefined instead of `any`.
+
+		Default: `true` unless `strict` is `false` (`strict` is `true` by default since TypeScript 6.0).
+		*/
+		strictBuiltinIteratorReturn?: boolean;
+
+		/**
+		Disable bivariant parameter checking for function types.
+
+		Default: `true` unless `strict` is `false` (`strict` is `true` by default since TypeScript 6.0).
+		*/
+		strictFunctionTypes?: boolean;
+
+		/**
+		Ensure non-undefined class properties are initialized in the constructor.
+
+		Default: `true` unless `strict` is `false` (`strict` is `true` by default since TypeScript 6.0).
+		*/
+		strictPropertyInitialization?: boolean;
+
+		/**
+		Emit `__importStar` and `__importDefault` helpers for runtime Babel ecosystem compatibility and enable `--allowSyntheticDefaultImports` for typesystem compatibility.
+
+		TypeScript 6.0 deprecated `false`, and TypeScript 7.0 removed it.
+
+		@default true
+		*/
+		esModuleInterop?: true;
+
+		/**
+		Allow accessing UMD globals from modules.
+
+		@default false
+		*/
+		allowUmdGlobalAccess?: boolean;
+
+		/**
+		Emit ECMAScript standard class fields.
+
+		Default: `true` for ES2022 and later targets (the default target is ES2025 since TypeScript 6.0), `false` otherwise.
+		*/
+		useDefineForClassFields?: boolean;
+
+		/**
+		Generates a sourcemap for each corresponding `.d.ts` file.
+
+		@default false
+		*/
+		declarationMap?: boolean;
+
+		/**
+		Include modules imported with `.json` extension.
+
+		@default false
+		*/
+		resolveJsonModule?: boolean;
+
+		/**
+		Have recompiles in '--incremental' and '--watch' assume that changes within a file will only affect files directly depending on it.
+
+		@default false
+		*/
+		assumeChangesOnlyAffectDirectDependencies?: boolean;
+
+		/**
+		Output more detailed compiler performance information after building.
+
+		@default false
+		*/
+		extendedDiagnostics?: boolean;
+
+		/**
+		Disable preferring source files instead of declaration files when referencing composite projects.
+
+		@default true if composite, false otherwise
+		*/
+		disableSourceOfProjectReferenceRedirect?: boolean;
+
+		/**
+		Opt a project out of multi-project reference checking when editing.
+
+		@default false
+		*/
+		disableSolutionSearching?: boolean;
+
+		/**
+		Print names of files which TypeScript sees as a part of your project and the reason they are part of the compilation.
+
+		@default false
+		*/
+		explainFiles?: boolean;
+
+		/**
+		List of file name suffixes to search when resolving a module.
+		*/
+		moduleSuffixes?: string[];
+
+		/**
+		Control what method is used to detect module-format JS files.
+
+		@default 'auto'
+		*/
+		moduleDetection?: CompilerOptions.ModuleDetection;
+
+		/**
+		Allows TypeScript files to import each other with a TypeScript-specific extension like .ts, .mts, or .tsx.
+
+		@default false
+		*/
+		allowImportingTsExtensions?: boolean;
+
+		/**
+		Forces TypeScript to consult the exports field of package.json files if it ever reads from a package in node_modules.
+
+		@default false
+		*/
+		resolvePackageJsonExports?: boolean;
+
+		/**
+		Forces TypeScript to consult the imports field of package.json files when performing a lookup that starts with # from a file whose ancestor directory contains a package.json.
+
+		@default false
+		*/
+		resolvePackageJsonImports?: boolean;
+
+		/**
+		Suppress errors for file formats that TypeScript does not understand.
+
+		@default false
+		*/
+		allowArbitraryExtensions?: boolean;
+
+		/**
+		List of additional conditions that should succeed when TypeScript resolves from package.json.
+		*/
+		customConditions?: string[];
+
+		/**
+		Anything that uses the type modifier is dropped entirely.
+
+		@default false
+		*/
+		verbatimModuleSyntax?: boolean;
+
+		/**
+		Suppress deprecation warnings
+		*/
+		ignoreDeprecations?: CompilerOptions.IgnoreDeprecations;
+
+		/**
+		Do not allow runtime constructs that are not part of ECMAScript.
+
+		@default false
+		*/
+		erasableSyntaxOnly?: boolean;
+
+		/**
+		Enable lib replacement.
+
+		Default: `false` since TypeScript 6.0, `true` before.
+		*/
+		libReplacement?: boolean;
+	};
+
+	namespace WatchOptions {
+		type WatchFileKind =
+			| 'FixedPollingInterval'
+			| 'PriorityPollingInterval'
+			| 'DynamicPriorityPolling'
+			| 'FixedChunkSizePolling'
+			| 'UseFsEvents'
+			| 'UseFsEventsOnParentDirectory';
+
+		type WatchDirectoryKind =
+			| 'UseFsEvents'
+			| 'FixedPollingInterval'
+			| 'DynamicPriorityPolling'
+			| 'FixedChunkSizePolling';
+
+		type PollingWatchKind =
+			| 'FixedInterval'
+			| 'PriorityInterval'
+			| 'DynamicPriority'
+			| 'FixedChunkSize';
+	}
+
+	type WatchOptions = {
+
+		/**
+		Specify the strategy for watching individual files.
+
+		@default 'UseFsEvents'
+		*/
+		// The compiler compares the value case-insensitively, and the TSConfig reference documents the camelCase spellings, so the PascalCase, camelCase and lowercase spellings are all accepted.
+		watchFile?: WatchOptions.WatchFileKind | Uncapitalize<WatchOptions.WatchFileKind> | Lowercase<WatchOptions.WatchFileKind>;
+
+		/**
+		Specify the strategy for watching directories under systems that lack recursive file-watching functionality.
+
+		@default 'UseFsEvents'
+		*/
+		watchDirectory?: WatchOptions.WatchDirectoryKind | Uncapitalize<WatchOptions.WatchDirectoryKind> | Lowercase<WatchOptions.WatchDirectoryKind>;
+
+		/**
+		Specify the polling strategy to use when the system runs out of or doesn't support native file watchers.
+		*/
+		fallbackPolling?: WatchOptions.PollingWatchKind | Uncapitalize<WatchOptions.PollingWatchKind> | Lowercase<WatchOptions.PollingWatchKind>;
+
+		/**
+		Enable synchronous updates on directory watchers for platforms that don't support recursive watching natively.
+		*/
+		synchronousWatchDirectory?: boolean;
+
+		/**
+		Specifies a list of directories to exclude from watch.
+		*/
+		excludeDirectories?: string[];
+
+		/**
+		Specifies a list of files to exclude from watch.
+		*/
+		excludeFiles?: string[];
+	};
+
+	/**
+	Auto type (.d.ts) acquisition options for this project.
+	*/
+	type TypeAcquisition = {
+		/**
+		Enable auto type acquisition.
+		*/
+		enable?: boolean;
+
+		/**
+		Specifies a list of type declarations to be included in auto type acquisition. For example, `['jquery', 'lodash']`.
+		*/
+		include?: string[];
+
+		/**
+		Specifies a list of type declarations to be excluded from auto type acquisition. For example, `['jquery', 'lodash']`.
+		*/
+		exclude?: string[];
+
+		/**
+		Disable inferring what types should be added based on filenames in a project.
+		*/
+		disableFilenameBasedTypeAcquisition?: boolean;
+	};
+
+	type References = {
+		/**
+		A normalized path on disk.
+		*/
+		path: string;
+
+		/**
+		The path as the user originally wrote it.
+		*/
+		originalPath?: string;
+
+		/**
+		True if it is intended that this reference form a circularity.
+		*/
+		circular?: boolean;
+	};
+}
+
+/**
+Type for [TypeScript's `tsconfig.json` file](https://www.typescriptlang.org/docs/handbook/tsconfig-json.html).
+
+@category File
+*/
+export type TsConfigJson = {
+	/**
+	The JSON schema that editors use to validate this file.
+
+	@example
+	```
+	import type {TsConfigJson} from 'type-fest';
+
+	const config = {$schema: 'https://json.schemastore.org/tsconfig', compilerOptions: {strict: true}} satisfies TsConfigJson;
+	```
+	*/
+	$schema?: string;
+
+	/**
+	Instructs the TypeScript compiler how to compile `.ts` files.
+	*/
+	compilerOptions?: TsConfigJson.CompilerOptions;
+
+	/**
+	Instructs the TypeScript compiler how to watch files.
+	*/
+	watchOptions?: TsConfigJson.WatchOptions;
+
+	/**
+	Auto type (.d.ts) acquisition options for this project.
+	*/
+	typeAcquisition?: TsConfigJson.TypeAcquisition;
+
+	/**
+	Enable Compile-on-Save for this project.
+	*/
+	compileOnSave?: boolean;
+
+	/**
+	Path to base configuration file to inherit from.
+	*/
+	extends?: string | string[];
+
+	/**
+	If no `files` or `include` property is present in a `tsconfig.json`, the compiler defaults to including all files in the containing directory and subdirectories except those specified by `exclude`. When a `files` property is specified, only those files and those specified by `include` are included.
+	*/
+	files?: string[];
+
+	/**
+	Specifies a list of files to be excluded from compilation. The `exclude` property only affects the files included via the `include` property and not the `files` property.
+
+	Glob patterns require TypeScript version 2.0 or later.
+	*/
+	exclude?: string[];
+
+	/**
+	Specifies a list of glob patterns that match files to be included in compilation.
+
+	If no `files` or `include` property is present in a `tsconfig.json`, the compiler defaults to including all files in the containing directory and subdirectories except those specified by `exclude`.
+	*/
+	include?: string[];
+
+	/**
+	Referenced projects.
+	*/
+	references?: TsConfigJson.References[];
+};
+
+export {};
