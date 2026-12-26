@@ -75,7 +75,11 @@ impl<'a> Project<'a> {
             | K::Paren
             | K::TypeQuery
             | K::Satisfies => first(),
-            K::AsExpr | K::TypeAssertion | K::Sequence | K::Assign => last(),
+            K::AsExpr | K::Sequence | K::Assign => last(),
+            K::TypeAssertion => self
+                .first(site)
+                .and_then(|args| self.first(args))
+                .map_or(Opaque, |target| self.infer(target)),
             K::ArrayType => Array(Rc::new(first())),
             K::TupleType | K::Array => self.array_literal(site),
             K::UnionType => Type::union(ast.children(id).map(|item| self.infer(site.at(item)))),
