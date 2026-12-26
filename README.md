@@ -324,7 +324,7 @@ If formatting requires more than 500 nested formatter calls, the entire file get
 
 #### C#
 
-The layout of C# is that of Java, with lines of at most 100 columns and the same places for line breaks, except for what the list says. It never adds or removes braces or parentheses, or reorders usings or modifiers.
+Like Java, C# uses four spaces per level and aims for 100 columns. It keeps the return type beside the method name so readers can scan the signature together, even when that line exceeds the target. A long parameter list wraps inside the parentheses. The formatter preserves braces, parentheses, and the order of usings and modifiers.
 
 - Braces have lines of their own, and so do `else`, `catch`, `finally`, and the `while` of a `do` loop, because the conventions of Microsoft ask for it. An empty body is `{ }` behind its header.
 - The accessors `{ get; set; }` stay on one line. In a property in which every accessor has one short statement, each accessor has one line. Otherwise all accessors have their braces on lines of their own, so that they look the same.
