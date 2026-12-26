@@ -1319,6 +1319,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keeps_the_first_line_of_a_heredoc_after_a_ruby_line_comment() {
+        let source = include_str!("../../../../test/fixtures/oss/sinatra-show_exceptions.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains("<<-HTML # :nodoc:\n<!DOCTYPE html>"));
+    }
+
+    #[test]
     fn keeps_then_after_an_endless_range_in_an_expanded_when_clause() {
         let source = include_str!("../../../../test/fixtures/oss/rails-enumerable.rb");
         let output = format("ruby", source, None).unwrap().unwrap();

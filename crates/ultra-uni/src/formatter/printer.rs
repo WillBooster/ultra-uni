@@ -149,7 +149,7 @@ impl Printer<'_> {
     fn part(&mut self, command: Command, doc: Doc) {
         let mut inner = command;
         let part = &self.parts[doc.0 as usize];
-        if self.line_comment_end.is_some() && starts_text(part) {
+        if self.line_comment_end.is_some() && starts_text(part, self.source) {
             self.end_line_comment(command.indentation);
         }
         let content = match part {
@@ -674,11 +674,13 @@ impl Printer<'_> {
     }
 }
 
-fn starts_text(part: &Part) -> bool {
-    match part {
-        Part::Text(text) | Part::Literal(text) => !text.is_empty(),
-        part => matches!(part, Part::Source { .. }),
-    }
+fn starts_text(part: &Part, source: &str) -> bool {
+    let text = match part {
+        Part::Text(text) | Part::Literal(text) => text.as_ref(),
+        &Part::Source { start, end, .. } => &source[start as usize..end as usize],
+        _ => return false,
+    };
+    !text.is_empty() && !text.starts_with('\n')
 }
 
 /// What a part adds to the line that `Printer::fits` measures.

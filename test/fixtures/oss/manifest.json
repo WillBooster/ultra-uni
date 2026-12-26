@@ -1312,5 +1312,11 @@
     "repository": "https://github.com/rails/rails",
     "commit": "3235827585d87661942c91bc81f64f56d710f0b2",
     "path": "activesupport/lib/active_support/core_ext/enumerable.rb"
+  },
+  {
+    "file": "sinatra-show_exceptions.rb",
+    "repository": "https://github.com/sinatra/sinatra",
+    "commit": "2e3f79139154b8bfdaad7ad516f35dcb0e70446a",
+    "path": "lib/sinatra/show_exceptions.rb"
   }
 ]
