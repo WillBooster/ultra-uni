@@ -288,6 +288,18 @@ test.each([
     code: 'TS2339',
     line: 163,
   },
+  {
+    paths: {
+      'tsconfig.json': 'pi-tsconfig.json',
+      'tsconfig.base.json': 'pi-tsconfig.base.json',
+      'packages/client/src/unix.ts': 'pi-unix.ts',
+      'packages/client/src/client.ts': 'pi-client.ts',
+      'packages/client/src/errors.ts': 'pi-errors.ts',
+    },
+    file: 'packages/client/src/unix.ts',
+    code: 'TS5097',
+    line: 10,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [

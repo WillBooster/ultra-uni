@@ -1222,5 +1222,35 @@
     "repository": "https://github.com/microsoft/TypeScript",
     "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
     "path": "src/lib/es5.d.ts"
+  },
+  {
+    "file": "pi-tsconfig.json",
+    "repository": "https://github.com/earendil-works/pi",
+    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
+    "path": "tsconfig.json"
+  },
+  {
+    "file": "pi-tsconfig.base.json",
+    "repository": "https://github.com/earendil-works/pi",
+    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
+    "path": "tsconfig.base.json"
+  },
+  {
+    "file": "pi-unix.ts",
+    "repository": "https://github.com/earendil-works/pi",
+    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
+    "path": "packages/client/src/unix.ts"
+  },
+  {
+    "file": "pi-client.ts",
+    "repository": "https://github.com/earendil-works/pi",
+    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
+    "path": "packages/client/src/client.ts"
+  },
+  {
+    "file": "pi-errors.ts",
+    "repository": "https://github.com/earendil-works/pi",
+    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
+    "path": "packages/client/src/errors.ts"
   }
 ]
