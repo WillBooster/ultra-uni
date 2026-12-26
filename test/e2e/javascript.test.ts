@@ -291,7 +291,7 @@ test.each([
   },
   {
     file: 'scira-page.tsx',
-    kept: /from "[^]+-next-line react-hooks\/exhaustive-deps\n {2}\}\), \[\]\);\n[^]+-next-line react-hooks\/exhaustive-deps\n {4}\[trendingQueries\],\n/,
+    kept: /from "[^]+-next-line react-hooks\/exhaustive-deps\n {2}\}\), \[\]\);\n[^]+-next-line react-hooks\/exhaustive-deps\n {4}\[trendingQueries\]\);\n/,
   },
   {
     file: 'endofie-useWindowSize.js',
@@ -376,6 +376,10 @@ test.each([
   {
     file: 'hotshots-originDetection.js',
     kept: /platform !== "linux"[^]+const id = readContainerIDFromCgroup\(d\.readFileSync\) \|\| \/\/ eslint-disable-line no-sync\n {6}readContainerIDFromMountInfo/,
+  },
+  {
+    file: 'jitsi-functions.native.ts',
+    kept: /from "react-native"[^]+-next-line max-params\n +refreshToken\?: string \| undefined\): Promise<string \| undefined> => \{/,
   },
   {
     file: 'jquery-selector.js',

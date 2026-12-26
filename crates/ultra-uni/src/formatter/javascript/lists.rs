@@ -73,13 +73,21 @@ pub fn list<'a>(f: &Formatter<'a>, list: &List<'a, '_>) -> Doc {
         }
         parts.push(f.node(item));
     }
-    if list.trailing_separator {
+    let keep_close =
+        list.node.children().last().is_some_and(|close| {
+            close.kind() == list.close && super::starts_on_covered_line(f, close)
+        });
+    if list.trailing_separator && !keep_close {
         parts.push(f.if_break(f.text(list.separator), f.empty()));
     }
     let content = f.concat([
         f.text(list.open),
         f.indent(f.concat(parts)),
-        list.edge,
+        if keep_close {
+            f.flat(list.edge)
+        } else {
+            list.edge
+        },
         f.text(list.close),
     ]);
     match list.grouping {

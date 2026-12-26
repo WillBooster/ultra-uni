@@ -152,10 +152,11 @@ fn has_same_line_directives(f: &Formatter) -> bool {
 /// is in goes on above or below that line.
 fn moves_to_next_line(node: Node) -> bool {
     let is_candidate = match node.kind() {
-        "}" => true,
-        // Such a bracket stays next to the end of what is hugged in it, as in `}, 300)`.
-        ")" | "]" => !node.first_answer("follows_closing_bracket", Node::previous, |node| {
-            starts_line(node).then(|| matches!(node.kind(), "}" | ")" | "]"))
+        "}" => node.parent().is_some_and(|parent| {
+            matches!(
+                parent.kind(),
+                "statement_block" | "class_body" | "switch_body"
+            )
         }),
         "{" | "," | ";" => false,
         _ => node.parent().is_some_and(|parent| {
