@@ -77,11 +77,7 @@ impl<'a> Project<'a> {
             | K::Satisfies => first(),
             K::AsExpr | K::TypeAssertion | K::Sequence | K::Assign => last(),
             K::ArrayType => Array(Rc::new(first())),
-            K::TupleType | K::Array => Tuple(
-                ast.children(id)
-                    .map(|item| self.infer(site.at(item)))
-                    .collect(),
-            ),
+            K::TupleType | K::Array => self.array_literal(site),
             K::UnionType => Type::union(ast.children(id).map(|item| self.infer(site.at(item)))),
             K::GenericType => self.generic_type(site),
             K::ConditionalType => Conditional(site),
@@ -112,63 +108,7 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn declared_type(&self, site: Site) -> Type<'a> {
-        let ast = self.ast(site);
-        let id = site.id;
-        let value = || {
-            self.field(site, F::Value)
-                .map_or(Opaque, |value| self.infer(value))
-        };
-        let ty = if let Some(annotation) = self.field(site, F::Type) {
-            self.infer(annotation)
-        } else if ast.is(id, &[K::RequiredParam, K::OptionalParam])
-            && let Some(target) = self.contextual_parameter(site)
-        {
-            if ast.field(id, F::Value).is_some() {
-                target.without_null()
-            } else {
-                target
-            }
-        } else {
-            value()
-        };
-        if ast.kind(id) == K::OptionalParam {
-            ty.optional()
-        } else if ast.field(id, F::Type).is_some() {
-            ty
-        } else if ast.is(id, &[K::Field, K::RequiredParam]) {
-            ty.wide()
-        } else if ast.kind(id) == K::Declarator
-            && ast
-                .parent(id)
-                .is_some_and(|decl| ast.token(decl, "const").is_none())
-            && let Some(initializer) = self.field(site, F::Value)
-        {
-            if matches!(ty, Atom("null" | "undefined"))
-                && !ast.is(initializer.id, &[K::AsExpr, K::TypeAssertion])
-            {
-                return Evolving;
-            }
-            self.mutable_initializer(initializer, ty, 0)
-        } else {
-            ty
-        }
-    }
-
-    fn mutable_initializer(&self, site: Site, ty: Type<'a>, depth: usize) -> Type<'a> {
-        let ast = self.ast(site);
-        let id = ast.peel(site.id);
-        match ast.kind(id) {
-            K::AsExpr | K::TypeAssertion => ty,
-            K::Ternary if depth < 32 => Type::union(ast.children(id).skip(1).map(|item| {
-                let branch = site.at(item);
-                self.mutable_initializer(branch, self.infer(branch), depth + 1)
-            })),
-            _ => ty.wide(),
-        }
-    }
-
-    fn contextual_parameter(&self, site: Site) -> Option<Type<'a>> {
+    pub(super) fn contextual_parameter(&self, site: Site) -> Option<Type<'a>> {
         let ast = self.ast(site);
         let params = ast.parent(site.id)?;
         let function = ast.parent(params)?;

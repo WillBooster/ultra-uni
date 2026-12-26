@@ -6,6 +6,7 @@ mod diagnostics;
 mod flow;
 mod generics;
 mod infer;
+mod initializers;
 mod project;
 #[cfg(test)]
 mod tests;
