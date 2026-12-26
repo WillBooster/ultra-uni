@@ -85,6 +85,18 @@ impl Suspicion {
     }
 }
 
+pub fn argument(view: &View, found: &mut Vec<Suspicion>, start: usize, range: Range<usize>) {
+    // A macro can splice several statements from a single argument into its body.
+    if start >= 2
+        && view.text(start - 1) == "("
+        && view.names.is_macro(view.text(start - 2))
+        && names::starts_statement(view.text(range.start))
+    {
+        return;
+    }
+    item(view, found, range, ",");
+}
+
 /// Checks the line boundaries that the parser read as part of a single item.
 /// The nested lists and blocks have their own items.
 pub fn item(view: &View, found: &mut Vec<Suspicion>, range: Range<usize>, separator: &'static str) {
