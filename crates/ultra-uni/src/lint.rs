@@ -65,6 +65,8 @@ enum Level {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct Options {
+    #[serde(default, rename = "sourceType")]
+    pub source_type: js::SourceType,
     #[serde(default)]
     rules: HashMap<String, Level>,
     /// Whether `fix` also applies the fixes that may change what the program does.
@@ -133,6 +135,7 @@ pub fn lint(
     code: &str,
     hidden: &[Range<usize>],
     tree: Option<Tree>,
+    source_type: js::SourceType,
 ) -> Vec<Diagnostic> {
     let lines = OnceCell::new();
     // Masking replaces each hidden byte, so UTF-16 columns must be counted in the original.
@@ -163,7 +166,7 @@ pub fn lint(
         });
         // Rules would misread the parts around a syntax error.
         if js::supports(language) && !diagnostics.iter().any(|d| d.rule == "syntax-error") {
-            let findings = js::check(language, code, tree, |_| true);
+            let findings = js::check(language, code, tree, source_type, |_| true);
             let findings = findings
                 .into_iter()
                 .filter(|finding| !is_suppressed(finding.rule, finding.range.start));
@@ -244,12 +247,14 @@ pub fn fix(
             return text;
         };
         let is_suppressed = js::suppressions(&text, tree.root_node());
-        let fixes: Vec<js::Fix> = js::check(language, &text, tree, |rule| options.is_enabled(rule))
-            .into_iter()
-            .filter(|finding| !is_suppressed(finding.rule, finding.range.start))
-            .filter_map(|finding| finding.fix)
-            .filter(|fix| fix.safe || options.allows_unsafe)
-            .collect();
+        let fixes: Vec<js::Fix> = js::check(language, &text, tree, options.source_type, |rule| {
+            options.is_enabled(rule)
+        })
+        .into_iter()
+        .filter(|finding| !is_suppressed(finding.rule, finding.range.start))
+        .filter_map(|finding| finding.fix)
+        .filter(|fix| fix.safe || options.allows_unsafe)
+        .collect();
         let parses = |fixed: &String| parse(fixed).is_some_and(|tree| !has_syntax_errors(&tree));
         let fixed = js::apply(&text, &fixes).filter(parses).or_else(|| {
             if fixes.len() > MAX_PARSES {

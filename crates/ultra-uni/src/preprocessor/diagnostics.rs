@@ -22,7 +22,14 @@ impl Directives<'_> {
         );
         // All directive lines, even those hidden in every view, get this whitespace check.
         let outside = self.outside_directive_lines();
-        diagnostics.extend(lint::lint(self.language, source, source, &outside, None));
+        diagnostics.extend(lint::lint(
+            self.language,
+            source,
+            source,
+            &outside,
+            None,
+            Default::default(),
+        ));
         let mut verified = HashMap::new();
         let selections = self.lint_selections(nodes, &mut verified)?;
         for selection in selections {
@@ -154,6 +161,7 @@ impl Directives<'_> {
             input.code(),
             &hidden,
             tree,
+            Default::default(),
         )))
     }
 
