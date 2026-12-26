@@ -508,3 +508,19 @@ test('a supplied DOM constructor narrows optional receivers on the successful br
     });
   }
 });
+
+test('a terminating instance guard excludes a merged interface regardless of declaration order', async () => {
+  const files = {
+    'chat.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-chat.contribution.ts'), 'utf8'),
+    'lib.es5.d.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/typescript-es5.d.ts'), 'utf8'),
+    'lib.es2022.error.d.ts': 'interface Error { cause?: unknown }',
+  };
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  expect(body).toMatchObject({
+    result: {
+      'chat.ts': expect.not.arrayContaining([
+        expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line: 298 }) }),
+      ]),
+    },
+  });
+});

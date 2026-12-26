@@ -151,8 +151,12 @@ impl<'a> Project<'a> {
         }
     }
 
+    pub(super) fn primary_interface(&self, site: Site) -> Site {
+        self.primary_interfaces.get(&site).copied().unwrap_or(site)
+    }
+
     pub(super) fn fragments(&self, site: Site) -> impl Iterator<Item = Site> + '_ {
-        let primary = self.primary_interfaces.get(&site).copied().unwrap_or(site);
+        let primary = self.primary_interface(site);
         self.augmentations
             .get(&primary)
             .into_iter()

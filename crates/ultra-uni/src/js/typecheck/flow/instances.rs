@@ -38,7 +38,9 @@ impl<'a> Project<'a> {
             return target;
         }
         filter(ty, false, |part| match (part, &target) {
-            (Shape(a) | Applied(a, _), Shape(b)) => Some(a == b),
+            (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) => {
+                Some(self.primary_interface(*a) == self.primary_interface(*b))
+            }
             _ => None,
         })
     }
