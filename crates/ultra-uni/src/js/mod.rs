@@ -6,6 +6,7 @@ mod constant;
 mod directives;
 mod fix;
 mod flow;
+mod guards;
 mod regex;
 mod rules;
 mod scope;
@@ -19,6 +20,7 @@ pub use rules::RULES;
 
 use ast::{Ast, Id, K};
 use flow::Flow;
+use guards::Guards;
 use scope::Scopes;
 
 pub struct Fix {
@@ -48,10 +50,12 @@ pub fn check(
     let ast = Ast::new(source, root);
     let scopes = Scopes::new(&ast);
     let flow = Flow::new(&ast);
+    let guards = Guards::new(&ast, &scopes, &flow);
     let mut ctx = Ctx {
         ast: &ast,
         scopes: &scopes,
         flow: &flow,
+        guards: &guards,
         typescript: language != "javascript",
         is_script: is_script(&ast, &scopes),
         quote: ast.quote(),
@@ -90,6 +94,7 @@ struct Ctx<'a, 'b> {
     ast: &'b Ast<'a>,
     scopes: &'b Scopes<'a>,
     flow: &'b Flow,
+    guards: &'b Guards,
     typescript: bool,
     /// Whether other files may use the top-level names, because the file is no module or program.
     is_script: bool,

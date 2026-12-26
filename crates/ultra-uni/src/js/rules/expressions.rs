@@ -421,46 +421,13 @@ pub fn is_optional(ctx: &Ctx, chain: Id) -> bool {
         // The link of `(items || [])?.length` never ends the chain.
         if ast.field(id, F::OptionalChain).is_some()
             && ctx.nullishness(inner) != Some(false)
-            && !is_guarded(ctx, inner)
+            && !ctx
+                .scopes
+                .resolve(inner)
+                .is_some_and(|symbol| ctx.guards.cover(ast, symbol, inner))
         {
             return true;
         }
         id = inner;
     }
-}
-
-/// How many uses of a variable to search for a guard, because generated code can have thousands.
-const MAX_GUARD_CANDIDATES: usize = 1_000;
-
-/// Whether an earlier `if (!name) return;` or the like proves that the variable has a value.
-fn is_guarded(ctx: &Ctx, name: Id) -> bool {
-    let ast = ctx.ast;
-    let Some(symbol) = ctx
-        .scopes
-        .resolve(name)
-        .map(|symbol| &ctx.scopes.symbols[symbol])
-        .filter(|symbol| !symbol.written)
-    else {
-        return false;
-    };
-    let guards = |tested: Id| -> Option<bool> {
-        let test = ast.parent(ast.unpeel(tested))?;
-        let condition = ast.unpeel(test);
-        let statement = ast.parent(condition)?;
-        let list = ast.parent(statement)?;
-        Some(
-            ast.kind(test) == K::Unary
-                && ast.operator(test) == "!"
-                && ast.kind(statement) == K::If
-                && ast.field(statement, F::Condition) == Some(condition)
-                && ast.last(statement) < name
-                && ast.is(list, &[K::Program, K::Block, K::Case, K::Default])
-                && ast.contains(list, name)
-                && !ctx.flow.completes(ast.field(statement, F::Consequence)?),
-        )
-    };
-    ctx.scopes
-        .refs_of(symbol)
-        .take(MAX_GUARD_CANDIDATES)
-        .any(|reference| guards(reference.id) == Some(true))
 }
