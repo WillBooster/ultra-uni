@@ -207,6 +207,11 @@ fn compound<'a>(f: &Formatter<'a>, node: Node<'a>, header: Doc) -> Doc {
     if let Some(colon) = colon {
         parts[0] = blocks::on_checked_line(f, node.start()..colon.end(), &comments, parts[0]);
     }
+    let checked = node.code_children().find(|child| child.kind() == "block");
+    let checked = checked.filter(|&block| blocks::is_checked_line(f, node, block));
+    if checked.is_some() {
+        parts[0] = f.flat(parts[0]);
+    }
     let is_plain = comments.is_empty();
     for (_, comment) in comments {
         parts.push(f.line_suffix(f.concat([f.text("  "), comment])));
@@ -220,7 +225,7 @@ fn compound<'a>(f: &Formatter<'a>, node: Node<'a>, header: Doc) -> Doc {
                     && matches!(node.kind(), "function_definition" | "class_definition")
                     && blocks::is_ellipsis_block(child);
                 let block = f.node(child);
-                parts.push(if is_stub {
+                parts.push(if is_stub || checked.is_some() {
                     f.concat([f.space(), block])
                 } else {
                     f.indent(f.concat([f.hard_line(), block]))

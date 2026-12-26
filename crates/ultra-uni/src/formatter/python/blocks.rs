@@ -338,6 +338,21 @@ pub fn on_checked_line<'a>(
     }
 }
 
+/// Whether `node` is on one line up to the end of `block`, its only statement, with a comment that
+/// tells a checker to accept that line.
+pub fn is_checked_line<'a>(f: &Formatter<'a>, node: Node<'a>, block: Node<'a>) -> bool {
+    let mut statements = block.code_children();
+    let (Some(statement), None) = (statements.next(), statements.next()) else {
+        return false;
+    };
+    let comments = f.trailing(statement);
+    comments
+        .iter()
+        .any(|(comment, _)| accepts_line(comment.text()))
+        && !f.source()[node.start()..statement.end()].contains('\n')
+        && f.dangling(block).is_empty()
+}
+
 fn accepts_line(comment: &str) -> bool {
     comment.split('#').any(|part| {
         let part = part.trim_start().to_ascii_lowercase();

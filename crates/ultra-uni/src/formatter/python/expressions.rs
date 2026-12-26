@@ -1,4 +1,4 @@
-use super::{brackets, numbers, parentheses, strings};
+use super::{blocks, brackets, numbers, parentheses, strings};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -125,6 +125,7 @@ pub fn operand<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
     let inner = parentheses::unwrapped(node);
     let doc = if lines != Lines::Break && is_fixable(inner.kind()) {
         let content = bare(f, inner, lines);
+        let content = blocks::on_checked_line(f, inner.range(), &f.trailing(inner), content);
         f.concat([
             f.leading_comments(inner),
             content,
