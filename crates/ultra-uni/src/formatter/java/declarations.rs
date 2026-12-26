@@ -386,7 +386,6 @@ pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         List {
             open: "(",
             close: ")",
-            edge: f.soft_line(),
             items,
             trailing_comma: false,
             is_broken: false,
@@ -406,7 +405,6 @@ pub fn type_list<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         List {
             open: "<",
             close: ">",
-            edge: f.soft_line(),
             items,
             trailing_comma: false,
             is_broken: false,

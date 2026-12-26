@@ -17,8 +17,6 @@ pub fn bracketed(f: &Formatter, open: Doc, content: Doc, close: Doc) -> Doc {
 pub struct List {
     pub open: &'static str,
     pub close: &'static str,
-    /// What is after the opening and before the closing bracket on one line.
-    pub edge: Doc,
     pub items: Vec<Doc>,
     /// Whether a comma follows the last item if the items have a line each.
     pub trailing_comma: bool,
@@ -31,7 +29,7 @@ pub fn list(f: &Formatter, list: List) -> Doc {
     enclosed(
         f,
         brackets,
-        list.edge,
+        f.soft_line(),
         items,
         list.trailing_comma,
         list.is_broken,
@@ -95,7 +93,6 @@ pub fn arguments(f: &Formatter, arguments: Vec<Argument>) -> Doc {
             List {
                 open: "(",
                 close: ")",
-                edge: f.soft_line(),
                 items: docs.clone(),
                 trailing_comma: false,
                 is_broken,

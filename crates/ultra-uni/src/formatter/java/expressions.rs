@@ -268,7 +268,6 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         List {
             open: "{",
             close: "}",
-            edge: f.soft_line(),
             items: values.iter().map(|value| f.node(*value)).collect(),
             trailing_comma: true,
             // The rows of a table are easier to read below each other.
