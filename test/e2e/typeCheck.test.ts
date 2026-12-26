@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call, checkProject } from '../helpers/worker';
@@ -196,6 +199,20 @@ const c: boolean = window.innerWidth
         { code: 'TS2322', start: { line: 3 } },
         { code: 'TS2322', start: { line: 4 } },
       ],
+    },
+  });
+});
+
+test.each([
+  { file: 'mermaid-pre-push.ts', code: 'TS2322', line: 456 },
+  { file: 'mermaid-pre-push.ts', code: 'TS2322', line: 459 },
+  { file: 'mermaid-pre-push.ts', code: 'TS2322', line: 468 },
+])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
+  const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });
+  expect(body).toEqual({
+    result: {
+      [file]: expect.not.arrayContaining([expect.objectContaining({ code, start: expect.objectContaining({ line }) })]),
     },
   });
 });

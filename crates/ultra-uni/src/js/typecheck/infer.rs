@@ -505,7 +505,7 @@ impl<'a> Project<'a> {
 }
 
 impl Type<'_> {
-    fn awaited(self) -> Self {
+    pub(super) fn awaited(self) -> Self {
         match self {
             Promise(item) => (*item).clone(),
             Union(items) => Type::union(items.iter().map(|item| {

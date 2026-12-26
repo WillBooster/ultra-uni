@@ -299,8 +299,12 @@ impl<'a> Project<'a> {
             .find(|&id| ast.is_function(id))?;
         let value = self.first(site)?;
         let annotation = self.annotation(site.at(function))?;
-        let expected = self.return_type(site.at(function), annotation);
-        self.assignment(value, &expected, ast.tokens(site.id).next()?)
+        self.return_value(
+            site.at(function),
+            annotation,
+            value,
+            ast.tokens(site.id).next()?,
+        )
     }
 
     fn check_arrow(&self, site: Site) -> Option<Issue> {
@@ -309,24 +313,35 @@ impl<'a> Project<'a> {
         if self.ast(site).kind(body.id) == K::Block {
             return None;
         }
-        self.assignment(body, &self.return_type(site, annotation), body.id)
+        self.return_value(site, annotation, body, body.id)
     }
 
-    fn return_type(&self, site: Site, annotation: Site) -> Type<'a> {
-        let ty = self.infer(annotation);
-        if self
-            .ast(site)
-            .is(site.id, &[K::Generator, K::GeneratorDecl])
-            && let Generator(types) = &ty
+    fn return_value(&self, function: Site, annotation: Site, value: Site, at: Id) -> Option<Issue> {
+        let ast = self.ast(function);
+        let mut target = self.infer(annotation);
+        if ast.is(function.id, &[K::Generator, K::GeneratorDecl])
+            && let Generator(types) = &target
         {
-            return types[1].clone();
+            target = types[1].clone();
         }
-        if self.ast(site).token(site.id, "async").is_some()
-            && let Promise(result) = ty
-        {
-            return (*result).clone();
+        if ast.token(function.id, "async").is_some() {
+            target = target.awaited();
+            let actual = self.infer(value).awaited();
+            if self.compatible(&actual, &target) {
+                return self.extra_property(value, &target);
+            }
+            return Some(issue(
+                ast,
+                at,
+                2322,
+                format!(
+                    "The awaited return type '{}' is not assignable to '{}'.",
+                    actual.label(self),
+                    target.label(self)
+                ),
+            ));
         }
-        ty
+        self.assignment(value, &target, at)
     }
 
     fn assignment(&self, value: Site, expected: &Type<'a>, at: Id) -> Option<Issue> {
