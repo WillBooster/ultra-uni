@@ -129,7 +129,7 @@ function add(a, b) {
 
 #### JavaScript, JSX, TypeScript, and TSX
 
-The layout aims for lines of at most 100 columns with two-space indentation. The result does not depend on the layout of the input, except for blank lines, of which one stays between statements, members, and entries that are on different lines in the output, the lines that comments are on, and code after `@ts-ignore` or `@ts-expect-error`. The output is parsed again. If it is not the same program with the same comments, the layout is not used: the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
+The layout aims for lines of at most 100 columns with two-space indentation. The result does not depend on the layout of the input, except for blank lines, of which one stays between statements and class members, and usually between the entries of a list on several lines, the lines that comments are on, and code after `@ts-ignore` or `@ts-expect-error`. The output is parsed again. If it is not the same program with the same comments, the layout is not used: the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
 
 These are the main choices and their reasons, not every rule. Code can get a different layout where the usual one would change the program or be hard to read.
 
