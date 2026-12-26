@@ -62,17 +62,24 @@ pub fn static_key(ast: &Ast, key: Id) -> Option<String> {
     }
 }
 
+/// The node that names a property of an object, or `None` for a spread.
+pub fn property_key(ast: &Ast, property: Id) -> Option<Id> {
+    match ast.kind(property) {
+        K::Pair => ast.field(property, F::Key),
+        K::Method => ast.field(property, F::Name),
+        K::ShorthandProp => Some(property),
+        _ => None,
+    }
+}
+
 pub fn object(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let mut seen = Members::default();
     for property in ast.children(id) {
-        let name = match ast.kind(property) {
-            K::Pair => ast.field(property, F::Key),
-            K::Method => ast.field(property, F::Name),
-            K::ShorthandProp => Some(property),
-            _ => None,
+        let Some(name) = property_key(ast, property) else {
+            continue;
         };
-        let Some((name, key)) = name.and_then(|name| Some((name, static_key(ast, name)?))) else {
+        let Some(key) = static_key(ast, name) else {
             continue;
         };
         // The colon form sets the prototype instead of defining a property.

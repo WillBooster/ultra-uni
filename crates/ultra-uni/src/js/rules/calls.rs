@@ -1,8 +1,9 @@
 //! Calls of built-in functions that cannot do what they are meant to.
 
-use super::super::ast::{F, Id, K};
+use super::super::ast::{Ast, F, Id, K};
 use super::super::{Ctx, Fix};
 use super::comparisons::is_nan;
+use super::objects::{property_key, static_key};
 use super::patterns::anchored_text;
 
 const PROMISE_COMBINATORS: &[&str] = &["all", "allSettled", "any", "race"];
@@ -581,8 +582,8 @@ pub fn await_expression(ctx: &mut Ctx, id: Id) {
         return;
     }
     let plain = match ast.kind(kind) {
+        K::Object => !may_have_then(ast, kind),
         K::Array
-        | K::Object
         | K::Arrow
         | K::Function
         | K::Class
@@ -595,10 +596,7 @@ pub fn await_expression(ctx: &mut Ctx, id: Id) {
         | K::JsxElement
         | K::JsxSelfClosing
         | K::Unary
-        | K::Update => {
-            // An object with `then` can be awaited.
-            ast.kind(kind) != K::Object || !ast.text(kind).contains("then")
-        }
+        | K::Update => true,
         K::Binary => !matches!(ast.operator(kind), "&&" | "||" | "??"),
         _ => false,
     };
@@ -611,4 +609,15 @@ pub fn await_expression(ctx: &mut Ctx, id: Id) {
             fix,
         );
     }
+}
+
+/// Whether `await` may call a `then` method of the object.
+fn may_have_then(ast: &Ast, object: Id) -> bool {
+    ast.children(object)
+        .filter(|&property| ast.nodes[property].named)
+        .any(|property| {
+            property_key(ast, property)
+                .and_then(|key| static_key(ast, key))
+                .is_none_or(|key| matches!(key.as_str(), "then" | "__proto__"))
+        })
 }
