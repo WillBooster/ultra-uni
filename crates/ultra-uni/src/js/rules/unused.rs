@@ -226,7 +226,9 @@ fn omits_property(ast: &Ast, name: Id) -> bool {
         match ast.kind(parent) {
             K::ObjectPattern => {
                 return ast.kind(id) != K::Rest
-                    && ast.children(parent).any(|part| ast.kind(part) == K::Rest);
+                    && ast
+                        .previous(ast.last(parent))
+                        .is_some_and(|last| ast.kind(last) == K::Rest);
             }
             K::PairPattern | K::ObjectAssignPattern | K::AssignPattern => id = parent,
             _ => return false,
@@ -260,10 +262,12 @@ fn is_exempt_parameter(ast: &Ast, parameter: Id, name: Id, last_used: &HashMap<I
     let Some(function) = function.filter(|&function| ast.is_function(function)) else {
         return true;
     };
-    let is_property = ast
-        .children(parameter)
-        .any(|part| ast.is(part, &[K::AccessModifier, K::OverrideModifier]))
-        || ast.token(parameter, "readonly").is_some();
+    // Only these kinds have modifiers, and a pattern can have thousands of children.
+    let is_property = ast.is(parameter, &[K::RequiredParam, K::OptionalParam])
+        && (ast
+            .children(parameter)
+            .any(|part| ast.is(part, &[K::AccessModifier, K::OverrideModifier]))
+            || ast.token(parameter, "readonly").is_some());
     if ast.kind(list) != K::Params {
         return false;
     }

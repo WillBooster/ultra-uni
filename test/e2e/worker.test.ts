@@ -1645,7 +1645,7 @@ eval(7);
   expect(body).toMatchObject({
     result: [
       { rule: 'no-eval', start: { line: 3 } },
-      { rule: 'no-debugger', start: { line: 5 } },
+      { rule: 'no-debugger', start: { line: 5, column: 10 }, end: { line: 5, column: 19 } },
       { rule: 'no-eval', start: { line: 7 } },
       { rule: 'no-eval', start: { line: 11 } },
     ],

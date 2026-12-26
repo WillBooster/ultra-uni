@@ -185,15 +185,17 @@ fn unassigned(ctx: &mut Ctx, symbol: &Symbol) {
     let [decl] = symbol.decls.as_slice() else {
         return;
     };
-    let declared_only = symbol.flags & (flag::LET | flag::VAR) != 0
-        && ast.kind(decl.node) == K::Declarator
-        && ast.field(decl.node, F::Value).is_none();
+    if symbol.flags & (flag::LET | flag::VAR) == 0
+        || ast.kind(decl.node) != K::Declarator
+        || ast.field(decl.node, F::Value).is_some()
+    {
+        return;
+    }
     // `let x!: T` states that something else assigns the variable.
     let is_definite = ast.token(decl.node, "!").is_some();
     // `var undefined;` guards against a redefined global.
     let is_guard = ast.text(decl.name) == "undefined";
-    if !declared_only
-        || is_definite
+    if is_definite
         || is_guard
         || ctx.is_script && symbol.scope == 0
         || ast.nodes[decl.node].ambient

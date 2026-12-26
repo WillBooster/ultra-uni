@@ -168,7 +168,6 @@ names! {
         AccessModifier "accessibility_modifier",
         OverrideModifier "override_modifier",
         HashBang "hash_bang_line",
-        Error "ERROR",
     } else Other
 }
 
@@ -231,11 +230,12 @@ pub struct Ast<'a> {
 
 const NONE: u32 = u32::MAX;
 
+/// How many nested parentheses and assertions to look through. Rules do so for each use of a
+/// variable, so without a limit the time is quadratic for generated code.
+const MAX_WRAPPERS: usize = 100;
+
 /// The kind of a node. `kinds` keeps the kind of each grammar symbol seen so far.
 fn kind_of(node: TsNode, kinds: &mut Vec<Option<K>>) -> K {
-    if node.is_error() {
-        return K::Error;
-    }
     if !node.is_named() {
         return K::Other;
     }
@@ -266,7 +266,7 @@ impl<'a> Ast<'a> {
         loop {
             let node = cursor.node();
             let kind = kind_of(node, &mut kinds);
-            let comment = node.is_extra() && !node.is_error();
+            let comment = node.is_extra();
             // The JavaScript grammar wraps loop headers in nodes that the TypeScript one lacks.
             let flatten = matches!(kind, K::ForClause | K::ForInClause);
             if comment {
@@ -438,48 +438,40 @@ impl<'a> Ast<'a> {
     }
 
     /// The expression inside parentheses.
-    pub fn peel(&self, mut id: Id) -> Id {
-        while self.kind(id) == K::Paren
-            && let Some(inner) = self.first(id)
-        {
-            id = inner;
-        }
-        id
+    pub fn peel(&self, id: Id) -> Id {
+        let inner = |&id: &Id| self.first(id).filter(|_| self.kind(id) == K::Paren);
+        self.unwrapped(id, inner)
     }
 
     /// The expression inside parentheses and TypeScript assertions, which do not exist at run time.
-    pub fn peel_types(&self, mut id: Id) -> Id {
-        loop {
-            let inner = match self.kind(id) {
-                K::Paren | K::AsExpr | K::Satisfies | K::NonNull | K::Instantiation => {
-                    self.first(id)
-                }
-                K::TypeAssertion => self.children(id).last(),
-                _ => None,
-            };
-            match inner {
-                Some(inner) => id = inner,
-                None => return id,
-            }
-        }
+    pub fn peel_types(&self, id: Id) -> Id {
+        self.unwrapped(id, |&id| match self.kind(id) {
+            K::Paren | K::AsExpr | K::Satisfies | K::NonNull | K::Instantiation => self.first(id),
+            K::TypeAssertion => self.children(id).last(),
+            _ => None,
+        })
     }
 
     /// The outermost expression that only wraps `id` in parentheses or TypeScript assertions.
-    pub fn unpeel(&self, mut id: Id) -> Id {
-        while let Some(parent) = self.parent(id)
-            && matches!(
-                self.kind(parent),
-                K::Paren
-                    | K::AsExpr
-                    | K::Satisfies
-                    | K::NonNull
-                    | K::TypeAssertion
-                    | K::Instantiation
-            )
-        {
-            id = parent;
-        }
-        id
+    pub fn unpeel(&self, id: Id) -> Id {
+        let wrappers = [
+            K::Paren,
+            K::AsExpr,
+            K::Satisfies,
+            K::NonNull,
+            K::TypeAssertion,
+            K::Instantiation,
+        ];
+        self.unwrapped(id, |&id| {
+            self.parent(id).filter(|&parent| self.is(parent, &wrappers))
+        })
+    }
+
+    fn unwrapped(&self, id: Id, next: impl Fn(&Id) -> Option<Id>) -> Id {
+        std::iter::successors(Some(id), next)
+            .take(MAX_WRAPPERS)
+            .last()
+            .unwrap_or(id)
     }
 
     /// The arguments of a call or `new`, or nothing for a tagged template.
