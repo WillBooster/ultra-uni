@@ -117,10 +117,11 @@ pub fn follows_instruction(source: &str, start: usize) -> bool {
             })
 }
 
-/// Whether the line that ends after `end` has an instruction to a linter.
-pub fn precedes_instruction(source: &str, end: usize) -> bool {
-    let rest = source[end..].lines().next().unwrap_or_default().trim();
-    rest.starts_with("//") && is_about_line(rest)
+/// Whether an instruction to a linter is at the end of the line that has `offset`.
+pub fn precedes_instruction(source: &str, offset: usize) -> bool {
+    let rest = source[offset..].lines().next().unwrap_or_default();
+    rest.match_indices(" //")
+        .any(|(at, _)| is_about_line(&rest[at + 1..]))
 }
 
 fn width(text: &str) -> usize {

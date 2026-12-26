@@ -309,7 +309,7 @@ test('breaks a long declaration in a case', async () => {
 
 test.each(['//lint:ignore SA1019 no other way', '// #nosec G107'])('keeps the line below %s', async (comment) => {
   const argument = 'a'.repeat(120);
-  const source = `package p\n\n${comment}\nfunc f() { g(${argument}); h() }\n\n${comment}\nvar x = f(${argument}, b)\n`;
+  const source = `package p\n\n${comment}\nfunc f() { g(); h() }\n\n${comment}\nvar x = f(${argument}, b)\n\nvar y = f(func() { g(); h() }) //nolint:errcheck // unused\n`;
   expect(await format(source)).toBe(source);
 });
 
