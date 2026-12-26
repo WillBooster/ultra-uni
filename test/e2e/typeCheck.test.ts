@@ -463,6 +463,9 @@ test.each([
 
 test('named imports and re-exports see merged declarations in an assigned namespace', async () => {
   const files = {
+    'src/consumer.ts': `import type { Node } from './index';
+declare const root: Node;
+root.parent.noMember;`,
     'src/ast.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/tsquery-ast.ts'), 'utf8'),
     'src/index.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/tsquery-index.ts'), 'utf8'),
     'node_modules/typescript/index.d.ts': `declare namespace ts {
@@ -476,6 +479,7 @@ test('named imports and re-exports see merged declarations in an assigned namesp
     export = ts`,
   };
   const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  expect(body).toMatchObject({ result: { 'src/consumer.ts': [{ code: 'TS2339', start: { line: 3, column: 13 } }] } });
   for (const [code, line] of [
     ['TS2305', 3],
     ['TS2339', 45],
@@ -488,6 +492,26 @@ test('named imports and re-exports see merged declarations in an assigned namesp
       },
     });
   }
+});
+
+test('a callable export assignment carries the merged namespace for named imports', async () => {
+  const files = {
+    'application.ts': readFileSync(
+      path.resolve(import.meta.dirname, '../fixtures/oss/nest-application.interface.ts'),
+      'utf8'
+    ),
+    'node_modules/express/index.d.ts': `declare function create(): create.Express
+declare namespace create { interface Express { listen(port: number): void } }
+export = create`,
+  };
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  expect(body).toMatchObject({
+    result: {
+      'application.ts': expect.not.arrayContaining([
+        expect.objectContaining({ code: 'TS2305', start: expect.objectContaining({ line: 6 }) }),
+      ]),
+    },
+  });
 });
 
 test('a bare arrow parameter shadows a global declaration when checking its body', async () => {

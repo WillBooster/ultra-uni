@@ -258,7 +258,7 @@ impl<'a> Project<'a> {
             if let Some(export) = self.exported(*module, key) {
                 return Some(self.infer(export));
             }
-            return nested(&self.infer(self.assigned_export(*module)?));
+            return nested(&self.infer(self.assigned_export(*module, false)?));
         }
         self.direct_property(ty, key)
     }

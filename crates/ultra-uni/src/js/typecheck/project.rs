@@ -354,7 +354,7 @@ impl<'a> Project<'a> {
             if found.is_some() {
                 return found;
             }
-            if let Some(namespace) = self.assigned_export(item)
+            if let Some(namespace) = self.assigned_export(item, true)
                 && self.ast(namespace).kind(namespace.id) == K::Namespace
             {
                 modules.push(namespace);
@@ -372,7 +372,7 @@ impl<'a> Project<'a> {
         None
     }
 
-    pub(super) fn assigned_export(&self, module: Site) -> Option<Site> {
+    pub(super) fn assigned_export(&self, module: Site, namespace: bool) -> Option<Site> {
         let ast = self.ast(module);
         let assigned = match ast.kind(module.id) {
             K::Program => self.files[module.file].exports.lookup("default", false)?,
@@ -383,11 +383,21 @@ impl<'a> Project<'a> {
         if ast.kind(assigned.id) != K::Ident {
             return Some(assigned);
         }
-        if module.id != 0 {
-            let name = self.text(assigned);
+        let name = self.text(assigned);
+        if module.id == 0 {
+            if let Some(local) = self.files[module.file]
+                .names
+                .reference(name, false, namespace)
+            {
+                return Some(local);
+            }
+        } else {
             let body = ast.field(module.id, F::Body)?;
             for (candidate, id) in ast.children(body).flat_map(|id| declarations(ast, id)) {
-                if candidate == name && !ast.is(id, &[K::Namespace, K::Interface, K::TypeAlias]) {
+                if candidate == name
+                    && !ast.is(id, &[K::Interface, K::TypeAlias])
+                    && (ast.kind(id) == K::Namespace) == namespace
+                {
                     return Some(module.at(id));
                 }
             }

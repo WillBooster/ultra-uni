@@ -1660,5 +1660,11 @@
     "repository": "https://github.com/phenomnomnominal/tsquery",
     "commit": "e606433fed78afe44342d83b6c1bacb47e7762f3",
     "path": "src/index.ts"
+  },
+  {
+    "file": "nest-application.interface.ts",
+    "repository": "https://github.com/nestjs/nest",
+    "commit": "35c3ded6dbf3f23f917ae88d0ed966932788cae6",
+    "path": "packages/platform-express/interfaces/nest-express-application.interface.ts"
   }
 ]
