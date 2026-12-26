@@ -101,13 +101,34 @@ fn direct_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
     if ast.kind(statement) != K::ExpressionStatement {
         return None;
     }
-    let write = ast.first(statement)?;
-    if !ast.is(write, &[K::Assign, K::AugAssign])
-        || !same_value(ast, ast.field(write, F::Left)?, id)
+    let expression = ast.peel(ast.first(statement)?);
+    if ast.kind(expression) != K::Call {
+        return writes_binding(ast, expression, id).then_some(expression);
+    }
+    let callee = ast.callee(expression)?;
+    if ast.field(expression, F::OptionalChain).is_some()
+        || ast.token(expression, "?.").is_some()
+        || ast.subtree(callee).any(|node| ast.text(node) == "?.")
     {
         return None;
     }
-    Some(write)
+    let mut write = None;
+    for arg in ast.children(ast.field(expression, F::Arguments)?) {
+        let arg = ast.peel(arg);
+        if writes_binding(ast, arg, id) {
+            write = Some(arg);
+        } else if write.is_some() && writes_to(ast, arg, id) {
+            write = None;
+        }
+    }
+    write
+}
+
+fn writes_binding(ast: &Ast, node: Id, id: Id) -> bool {
+    ast.is(node, &[K::Assign, K::AugAssign])
+        && ast
+            .field(node, F::Left)
+            .is_some_and(|left| same_value(ast, left, id))
 }
 
 fn guarded_initialization(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
@@ -179,12 +200,8 @@ fn non_null_branch(ast: &Ast, test: Id, id: Id, branch: F) -> bool {
 }
 
 fn writes_to(ast: &Ast, statement: Id, id: Id) -> bool {
-    ast.subtree(statement).any(|node| {
-        ast.is(node, &[K::Assign, K::AugAssign])
-            && ast
-                .field(node, F::Left)
-                .is_some_and(|left| same_value(ast, left, id))
-    })
+    ast.subtree(statement)
+        .any(|node| writes_binding(ast, node, id))
 }
 
 fn non_null_assignment(ast: &Ast, assign: Id) -> bool {
