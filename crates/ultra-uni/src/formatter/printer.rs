@@ -327,7 +327,6 @@ impl Printer<'_> {
         let text = &mut self.printed.text;
         let (before, after) = text.split_at(last.position);
         let after = after.trim_start();
-        let is_operator = |c: char| c.is_ascii_punctuation() && !"()[]{}<_$\"'`".contains(c);
         let is_after_comment = before.ends_with("*/")
             || self
                 .line_comment_end
@@ -601,6 +600,10 @@ enum Measured {
     /// The part waits for the end of the line.
     Suffix,
     Contents(Mode, Item),
+}
+
+pub(super) fn is_operator(c: char) -> bool {
+    c.is_ascii_punctuation() && !"()[]{}<_$\"'`".contains(c)
 }
 
 fn measure_literal(text: &str, must_be_flat: bool) -> Measured {

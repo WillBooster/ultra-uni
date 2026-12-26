@@ -2,7 +2,7 @@
 
 use super::jsx;
 use crate::{
-    formatter::{Doc, Formatter},
+    formatter::{Doc, Formatter, printer::is_operator},
     layout::{is_about_next_line, is_about_same_line},
     syntax::Node,
 };
@@ -65,7 +65,7 @@ pub(super) fn follows_covered_code<'a>(f: &Formatter<'a>, node: Node<'a>) -> boo
 fn starts_with_operators(token: Node) -> bool {
     token.first_answer("starts_with_operators", Node::previous, |node| {
         if node.first_child().is_none()
-            && (node.is_named() || matches!(node.kind(), "(" | ")" | "[" | "]" | "{" | "}" | "<"))
+            && (node.is_named() || !node.text().chars().all(is_operator))
         {
             return Some(false);
         }

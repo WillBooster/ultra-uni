@@ -790,5 +790,11 @@
     "repository": "https://github.com/cloudflare/vinext",
     "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
     "path": "packages/vinext/src/plugins/strip-server-exports.ts"
+  },
+  {
+    "file": "corejs-array-includes.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "be62cf60113d99c87464c4ddbe695be56d31cb2c",
+    "path": "packages/core-js/modules/es.array.includes.js"
   }
 ]

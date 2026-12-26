@@ -342,6 +342,10 @@ test.each([
     kept: /return \(\n +exportStatement \|\|\n +statements\.includes\(declaration\) \|\|\n +loopHeadDeclarations\.has\(declaration\)/,
   },
   {
+    file: 'corejs-array-includes.js',
+    kept: /"use strict";[^]+no-useless-call[^\n]+\n +return \(!Array\.call\(null, 1\)\.includes\(\)/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },
