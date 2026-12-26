@@ -38,6 +38,10 @@ impl<T> Paged<T> {
         self.len == 0
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = &T> {
+        self.pages.iter().flatten()
+    }
+
     pub fn last_mut(&mut self) -> Option<&mut T> {
         self.pages.last_mut()?.last_mut()
     }

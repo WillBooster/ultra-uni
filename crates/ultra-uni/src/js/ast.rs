@@ -7,6 +7,8 @@ use std::ops::Range;
 
 use tree_sitter::{Node as TsNode, TreeCursor};
 
+use crate::paged::Paged;
+
 pub type Id = usize;
 
 macro_rules! names {
@@ -222,14 +224,13 @@ pub struct Node {
     pub start: u32,
     pub end: u32,
     parent: u32,
-    next: u32,
     /// The last node of the subtree.
     last: u32,
 }
 
 pub struct Ast<'a> {
     pub src: &'a str,
-    pub nodes: Vec<Node>,
+    pub nodes: Paged<Node>,
     pub comments: Vec<Range<usize>>,
     /// Where the code after each JSDoc comment with `@type` starts.
     typed: HashSet<usize>,
@@ -264,15 +265,14 @@ impl<'a> Ast<'a> {
     pub fn new(src: &'a str, root: TsNode) -> Self {
         let mut ast = Self {
             src,
-            nodes: Vec::with_capacity(root.descendant_count()),
+            nodes: Paged::default(),
             comments: Vec::new(),
             typed: HashSet::new(),
             documented: HashSet::new(),
         };
         let mut kinds: Vec<Option<K>> = Vec::new();
         let mut cursor = root.walk();
-        // The open ancestors: each node and its latest child. A flattened node has no entry.
-        let mut open: Vec<(Id, u32)> = Vec::new();
+        let mut open: Vec<Id> = Vec::new();
         let mut flattened: Vec<bool> = Vec::new();
         loop {
             let node = cursor.node();
@@ -283,12 +283,12 @@ impl<'a> Ast<'a> {
             if comment {
                 ast.push_comment(node.byte_range());
             } else if !flatten {
-                ast.push(&cursor, kind, open.last_mut());
+                ast.push(&cursor, kind, open.last().copied());
             }
             if !comment && cursor.goto_first_child() {
                 flattened.push(flatten);
                 if !flatten {
-                    open.push((ast.nodes.len() - 1, NONE));
+                    open.push(ast.nodes.len() - 1);
                 }
                 continue;
             }
@@ -297,7 +297,7 @@ impl<'a> Ast<'a> {
                     return ast;
                 }
                 if flattened.pop() == Some(false)
-                    && let Some((id, _)) = open.pop()
+                    && let Some(id) = open.pop()
                 {
                     ast.nodes[id].last = ast.nodes.len() as u32 - 1;
                 }
@@ -305,7 +305,7 @@ impl<'a> Ast<'a> {
         }
     }
 
-    fn push(&mut self, cursor: &TreeCursor, kind: K, open: Option<&mut (Id, u32)>) {
+    fn push(&mut self, cursor: &TreeCursor, kind: K, parent: Option<Id>) {
         let node = cursor.node();
         let id = self.nodes.len() as u32;
         let mut new = Node {
@@ -317,17 +317,12 @@ impl<'a> Ast<'a> {
             start: node.start_byte() as u32,
             end: node.end_byte() as u32,
             parent: NONE,
-            next: NONE,
             last: id,
         };
-        if let Some((parent, latest)) = open {
-            if *latest != NONE {
-                self.nodes[*latest as usize].next = id;
-            }
-            *latest = id;
-            new.parent = *parent as u32;
-            new.ambient |= self.nodes[*parent].ambient;
-            self.nodes[*parent].fields |= 1 << new.field as u32;
+        if let Some(parent) = parent {
+            new.parent = parent as u32;
+            new.ambient |= self.nodes[parent].ambient;
+            self.nodes[parent].fields |= 1 << new.field as u32;
         }
         self.nodes.push(new);
     }
@@ -444,8 +439,8 @@ impl<'a> Ast<'a> {
     }
 
     pub fn next(&self, id: Id) -> Option<Id> {
-        let next = self.nodes[id].next;
-        (next != NONE).then_some(next as Id)
+        let next = self.last(id) + 1;
+        (next <= self.last(self.parent(id)?)).then_some(next)
     }
 
     pub fn previous(&self, id: Id) -> Option<Id> {
