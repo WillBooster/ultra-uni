@@ -93,6 +93,7 @@ mod layouts;
 mod nodes;
 mod printer;
 mod quotes;
+mod regions;
 mod verify;
 
 use std::{
@@ -104,10 +105,11 @@ use std::{
 use tree_sitter::Tree;
 
 use self::comments::{Attached, Comments};
-pub use self::comments::{CommentContext, Placement, default_placement};
+pub use self::comments::{CommentContext, Placement};
 pub use self::doc::{Doc, Docs, GroupId, Indent};
 use self::printer::Printed;
 pub use self::quotes::normalize_quotes;
+use self::regions::Region;
 use crate::{
     parse,
     syntax::{Node, SyntaxTree, css::parse_declarations},
@@ -133,6 +135,10 @@ pub const LINE_WIDTH: usize = 100;
 
 /// How deep [`Formatter::node`] can nest. The WebAssembly stack limits it.
 pub const MAX_DEPTH: u32 = 500;
+
+/// How often the output is formatted again, at most, if that changes it. A comment that moves can
+/// end up where another rule places it.
+const MAX_REPEATS: u32 = 4;
 
 /// Stands for no document in less memory than an `Option`.
 const UNPRINTED: Doc = Doc(u32::MAX);
@@ -172,6 +178,11 @@ pub trait LanguageFormatter: Sync {
     /// Whether the code after a comment always goes on the next line, even if a block comment is on
     /// the same line in the source.
     fn ends_line(&self, _context: &CommentContext) -> bool {
+        false
+    }
+
+    /// Whether [`layouts::lines`] prints the parts of `node`.
+    fn has_lines(&self, _node: Node) -> bool {
         false
     }
 
@@ -361,7 +372,7 @@ fn format_part(
     rules: &dyn LanguageFormatter,
     tree: &SyntaxTree,
     levels: usize,
-    reparse: impl FnOnce(
+    reparse: impl Fn(
         &str,
         &mut dyn FnMut(&SyntaxTree) -> Result<(), Rejection>,
     ) -> Result<(), Rejection>,
@@ -369,17 +380,35 @@ fn format_part(
     if !tree.is_formattable() {
         return Err(Rejection::SyntaxError);
     }
+    // Checks an output and formats it again.
+    let check = |text: &str| {
+        let mut next = None;
+        reparse(text, &mut |after| {
+            if !verify::same_code(rules, tree, after) {
+                return Err(Rejection::CodeChanged);
+            }
+            if !verify::same_comments(rules, tree, after) {
+                return Err(Rejection::CommentsChanged);
+            }
+            next = print_tree(rules, after, levels).ok();
+            Ok(())
+        })?;
+        Ok(next)
+    };
     // The document is gone before the output is parsed, because large files take much memory.
-    let printed = print_tree(rules, tree, levels)?;
-    reparse(&printed.text, &mut |after| {
-        if !verify::same_code(rules, tree, after) {
-            return Err(Rejection::CodeChanged);
-        }
-        if !verify::same_comments(rules, tree, after) {
-            return Err(Rejection::CommentsChanged);
-        }
-        Ok(())
-    })?;
+    let mut printed = print_tree(rules, tree, levels)?;
+    let mut next = check(&printed.text)?;
+    for _ in 0..MAX_REPEATS {
+        let Some(changed) = next.filter(|next| next.text != printed.text) else {
+            break;
+        };
+        // What the last pass made is right, even if this one is not.
+        let Ok(after_changed) = check(&changed.text) else {
+            break;
+        };
+        printed = changed;
+        next = after_changed;
+    }
     Ok(printed)
 }
 
@@ -388,9 +417,11 @@ fn print_tree(
     tree: &SyntaxTree,
     levels: usize,
 ) -> Result<Printed, Rejection> {
+    let comments = Comments::new(rules, tree);
     let formatter = Formatter {
         docs: Docs::new(),
-        comments: Comments::new(rules, tree),
+        regions: regions::regions(rules, &comments.nodes),
+        comments,
         tree,
         rules,
         depth: Cell::new(0),
@@ -429,6 +460,7 @@ pub struct Formatter<'a> {
     docs: Docs<'a>,
     tree: &'a SyntaxTree<'a>,
     comments: Comments<'a>,
+    regions: Vec<Region<'a>>,
     rules: &'a dyn LanguageFormatter,
     depth: Cell<u32>,
     too_deep: Cell<bool>,
@@ -455,6 +487,9 @@ impl<'a> Formatter<'a> {
 
     /// `node` with its leading and trailing comments.
     pub fn node(&self, node: Node<'a>) -> Doc {
+        if self.is_ignored(node) {
+            return self.as_written(node, node);
+        }
         let content = self.node_without_leading_comments(node);
         if self.has_leading_comments(node) {
             self.concat([self.leading_comments(node), content])
@@ -484,7 +519,7 @@ impl<'a> Formatter<'a> {
         let doc = if trailing.is_empty() {
             content
         } else {
-            self.concat([content, self.trailing_comments(trailing)])
+            self.concat([content, self.trailing_comments(node, trailing)])
         };
         self.printed.borrow_mut()[node.index()] = doc;
         doc
@@ -507,10 +542,32 @@ impl<'a> Formatter<'a> {
             })
     }
 
-    pub fn leading_comment_texts(&self, node: Node<'a>) -> impl Iterator<Item = &'a str> {
-        self.attached(node, |attached| &attached.leading)
+    /// Whether markers exclude a part of `node` that has no block of its own.
+    pub fn is_excluded(&self, node: Node<'a>) -> bool {
+        self.regions
             .iter()
-            .map(|&index| self.comments.nodes[index].text())
+            .any(|region| region.touches(node) && !region.is_in_block(self.rules, node))
+    }
+
+    /// Whether markers exclude the code between two nodes.
+    pub fn are_joined(&self, before: Node<'a>, after: Node<'a>) -> bool {
+        self.regions
+            .iter()
+            .any(|region| region.joins(before, after))
+    }
+
+    /// The source text from `first` to `last` with the comments around it.
+    pub fn as_written(&self, first: Node<'a>, last: Node<'a>) -> Doc {
+        let leading = self.attached(first, |attached| &attached.leading);
+        let trailing = self.attached(last, |attached| &attached.trailing);
+        // The text has the other ones.
+        let before = leading.partition_point(|&index| self.comments.starts[index] < first.start());
+        let inside = trailing.partition_point(|&index| self.comments.starts[index] < last.end());
+        self.concat([
+            self.comments_before(&leading[..before]),
+            self.verbatim(first.start()..last.end()),
+            self.trailing_comments(last, &trailing[inside..]),
+        ])
     }
 
     pub fn has_leading_comments(&self, node: Node<'a>) -> bool {
@@ -525,7 +582,7 @@ impl<'a> Formatter<'a> {
 
     /// The trailing comments of `node`, for callers that print the parts of `node` themselves.
     pub fn trailing_comments_of(&self, node: Node<'a>) -> Doc {
-        self.trailing_comments(self.attached(node, |attached| &attached.trailing))
+        self.trailing_comments(node, self.attached(node, |attached| &attached.trailing))
     }
 
     /// Whether the leading comments of `node` put it on a line of its own.
@@ -576,6 +633,7 @@ impl<'a> Formatter<'a> {
             let comment = self.concat([self.space(), self.comment(index)]);
             [self.line_suffix(comment), end]
         });
+        let beside = std::iter::once(self.line_suffix_boundary()).chain(beside);
         let beside = self.concat(beside.collect::<Vec<_>>());
         let below = (!below.is_empty()).then(|| self.comment_lines(below));
         (beside, below)
@@ -617,12 +675,16 @@ impl<'a> Formatter<'a> {
 
     /// The blank lines in the source before `node` and its leading comments.
     pub fn blank_lines_before(&self, node: Node<'a>) -> usize {
-        let start = self
-            .attached(node, |attached| &attached.leading)
-            .first()
-            .map_or(node.start(), |&index| self.comments.starts[index]);
-        self.newlines_before(start.min(node.start()))
+        self.newlines_before(self.start_with_comments(node))
             .saturating_sub(1)
+    }
+
+    /// Where `node` or the first of its leading comments starts.
+    pub fn start_with_comments(&self, node: Node<'a>) -> usize {
+        self.attached(node, |attached| &attached.leading)
+            .first()
+            .map_or(node.start(), |&index| self.comments.starts[index])
+            .min(node.start())
     }
 
     fn attached(&self, node: Node<'a>, select: impl FnOnce(&Attached) -> &Vec<usize>) -> &[usize] {
@@ -634,8 +696,12 @@ impl<'a> Formatter<'a> {
 
     /// The leading comments of `node` with the space or line break after each.
     pub fn leading_comments(&self, node: Node<'a>) -> Doc {
+        self.comments_before(self.attached(node, |attached| &attached.leading))
+    }
+
+    fn comments_before(&self, leading: &[usize]) -> Doc {
         let mut parts = Vec::new();
-        for &index in self.attached(node, |attached| &attached.leading) {
+        for &index in leading {
             let comment = self.comments.nodes[index];
             parts.push(self.comment(index));
             if !self.comments.lines[index].ends {
@@ -651,11 +717,11 @@ impl<'a> Formatter<'a> {
     }
 
     /// The leading comments of `node` after what is before it, without a line break at the end.
-    pub fn comments_before(&self, node: Node<'a>) -> Doc {
-        self.trailing_comments(self.attached(node, |attached| &attached.leading))
+    pub fn comments_beside(&self, node: Node<'a>) -> Doc {
+        self.trailing_comments(node, self.attached(node, |attached| &attached.leading))
     }
 
-    fn trailing_comments(&self, trailing: &[usize]) -> Doc {
+    fn trailing_comments(&self, node: Node<'a>, trailing: &[usize]) -> Doc {
         let mut parts = Vec::new();
         // After a comment that waits for the line break, the later ones have to wait too, and
         // after one that reaches it, they need a line of their own.
@@ -677,13 +743,18 @@ impl<'a> Formatter<'a> {
                 || self.comments.lines[index].only_comments_follow
                 || text.contains('\n');
             line_ended = !self.rules.is_block_comment(text);
-            if ends_line {
+            // Before a part that the layout can move to the next line, the comment ends its line only
+            // if the layout breaks there, so it has to look the same either way.
+            let waits = ends_line
+                && (breaks > 0 || line_ended || !self.is_inside_expression(node, comment));
+            if waits {
                 parts.push(self.break_parent());
             }
-            // Before a part that the layout can move to the next line, the comment ends its line only
-            // if the layout breaks there, so its width has to count either way.
-            waiting |=
-                ends_line && (breaks > 0 || line_ended || !self.is_inside_expression(comment));
+            if waits && !waiting {
+                // Two line comments on one line would become one.
+                parts.push(self.line_suffix_boundary());
+            }
+            waiting |= waits;
             parts.push(if waiting {
                 self.line_suffix(separated)
             } else {
@@ -693,11 +764,16 @@ impl<'a> Formatter<'a> {
         self.concat(parts)
     }
 
-    /// Whether an operator or a closing bracket follows `comment`.
-    fn is_inside_expression(&self, comment: Node<'a>) -> bool {
-        self.source()[comment.end()..]
-            .trim_start()
-            .starts_with(|c| ")]?:&|=<>+-*%.".contains(c))
+    /// Whether an operator or a closing bracket follows `node`, before or after `comment`.
+    fn is_inside_expression(&self, node: Node<'a>, comment: Node<'a>) -> bool {
+        let source = self.source();
+        let before = source.get(node.end()..comment.start());
+        [before.unwrap_or_default(), &source[comment.end()..]]
+            .iter()
+            .any(|text| {
+                let text = text.trim_start();
+                text.starts_with(|c| ")]?:&|=<>+-*%.".contains(c))
+            })
     }
 
     fn comment(&self, index: usize) -> Doc {

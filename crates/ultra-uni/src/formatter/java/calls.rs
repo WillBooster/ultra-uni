@@ -171,7 +171,7 @@ fn hugs_last<'a>(f: &Formatter<'a>, values: &[Node<'a>]) -> bool {
 fn hugged_text<'a>(f: &Formatter<'a>, values: &[Node<'a>]) -> Option<usize> {
     let mut texts = values.iter().enumerate();
     let position = texts.find(|(_, value)| texts::is_text_block(**value))?.0;
-    let is_only = !texts.any(|(_, value)| value.text().contains('\n'));
+    let is_only = !texts.any(|(_, value)| texts::is_text_block(*value));
     let is_short = |value: &Node<'a>| f.is_within(f.node(*value), SHORT_ARGUMENT);
     let others = values[..position].iter().chain(&values[position + 1..]);
     let hugs = is_only

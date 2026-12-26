@@ -237,7 +237,8 @@ fn first_line(chain: &Chain, has_comments: bool) -> (usize, usize) {
     if chain.head_ends_line {
         return (0, 0);
     }
-    let members = end_of_group(links, end_of_members(links));
+    let commented = links.iter().position(|link| link.comments.is_some());
+    let members = end_of_group(links, end_of_members(links)).min(commented.unwrap_or(links.len()));
     let end = end_of_call(links, members);
     let first_call = &links[members..end];
     // A call without arguments, such as `stream()` or `builder()`, says little on its own line.
@@ -443,7 +444,8 @@ pub fn block<'a>(
 /// Statements or members on lines of their own. A blank line stays between them, and there is one
 /// wherever `separates` tells so. Tokens, such as extra semicolons, stay on the line before them.
 ///
-/// The ones between `@formatter:off` and `@formatter:on`, which editors know, stay as written.
+/// The ones between `@formatter:off` and `@formatter:on`, which editors know, stay as written, and
+/// so does one with these markers in the middle.
 pub fn lines<'a>(
     f: &Formatter<'a>,
     nodes: &[Node<'a>],
@@ -467,19 +469,10 @@ pub fn lines<'a>(
         previous = Some(node);
         if !node.is_named() {
             parts.push(f.text(node.text()));
-        } else if has_marker(f, node, "@formatter:off") {
-            let rest = &nodes[index..];
-            let end = rest
-                .iter()
-                .position(|next| has_marker(f, *next, "@formatter:on"));
-            index += end.unwrap_or(rest.len());
-            let last = nodes[index - 1];
-            previous = Some(last);
-            parts.extend([
-                f.leading_comments(node),
-                f.verbatim(node.start()..last.end()),
-                f.trailing_comments_of(last),
-            ]);
+        } else if let Some((written, count)) = as_written(f, &nodes[index - 1..]) {
+            parts.push(written);
+            index += count - 1;
+            previous = Some(nodes[index - 1]);
         } else {
             parts.push(f.node(node));
         }
@@ -487,9 +480,14 @@ pub fn lines<'a>(
     (!parts.is_empty()).then(|| f.concat(parts))
 }
 
-fn has_marker<'a>(f: &Formatter<'a>, node: Node<'a>, marker: &str) -> bool {
-    f.leading_comment_texts(node)
-        .filter(|text| text.contains("@formatter:"))
-        .last()
-        .is_some_and(|text| text.contains(marker))
+/// The first of `nodes`, which are next to each other, as written if it is in a region that markers
+/// exclude, and how many nodes that region joins with it.
+pub fn as_written<'a>(f: &Formatter<'a>, nodes: &[Node<'a>]) -> Option<(Doc, usize)> {
+    let &first = nodes.first()?;
+    if !f.is_excluded(first) {
+        return None;
+    }
+    let is_joined = |pair: &&[Node<'a>]| f.are_joined(pair[0], pair[1]);
+    let joined = nodes.windows(2).take_while(is_joined).count();
+    Some((f.as_written(first, nodes[joined]), joined + 1))
 }

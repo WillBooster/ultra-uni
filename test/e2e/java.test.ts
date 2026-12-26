@@ -97,10 +97,23 @@ public final class OrderService<K extends Comparable<K> & Cloneable, V>
         outer:
         for (Order order : found)
             process(order);
+        for (
+            Map.Entry<Customer, List<Order>> entry : groupedOrdersOfEveryKnownCustomer.entrySet()
+        ) {}
+        for (
+            Map.Entry<Customer, List<Order>> entry :
+                groupedOrdersOfEveryKnownCustomer.withoutCancelledOrders().entrySet()
+        ) {}
         try (Reader in = open(name); Writer out = create(name)) {
             in.transferTo(out);
         } catch (IOException | IllegalStateException e) {
             throw e;
+        } catch (
+            ArrayIndexOutOfBoundsException
+            | UnsupportedOperationException
+            | IllegalArgumentException e
+        ) {
+            retry();
         } finally {
             close();
         }
@@ -174,8 +187,52 @@ else c(/* i */ 1, // j
 2); /* k */
 switch (a) { default:
 // m
-} }
 }
+switch (a) { default -> // n
+b(); }
+int[]  n = {
+      // @formatter:off
+      1,0
+      // @formatter:on
+}; }
+@A(1) @B // o
+String s = "a" + b // p
++ c;
+enum E { C, D; // q
+}
+enum F {
+// @formatter:off
+G,  H;
+// @formatter:on
+int  i;
+}
+boolean g = h == 1 /* r */ ||
+i == 2 || /* s */
+i == 3;
+@Nullable // t
+String t;
+int u, // u
+v; // v
+void w() {
+do { x(); }
+// w
+while (y);
+for (i = 0; i < j; i++, // x
+j--) { } // y
+// @formatter:off
+a .b() // z
+;
+// @formatter:on
+}
+}
+class B {
+int  a;
+void  f( ) {
+// @formatter:off
+x( ); }
+int  b;
+}
+class  C { }
 // l`;
   const expected = `/* a */ class A { // b
     // c
@@ -200,8 +257,72 @@ switch (a) { default:
             default:
                 // m
         }
+        switch (a) {
+            default ->
+                // n
+                b();
+        }
+        int[]  n = {
+      // @formatter:off
+      1,0
+      // @formatter:on
+};
+    }
+
+    @A(1)
+    @B // o
+    String s =
+        "a" + b // p
+        + c;
+
+    enum E {
+        C,
+        D, // q
+    }
+
+    enum F {
+        // @formatter:off
+        G,  H;
+
+        // @formatter:on
+        int i;
+    }
+
+    boolean g = h == 1 /* r */ || i == 2 /* s */ || i == 3;
+    // t
+    @Nullable String t;
+    int u, // u
+        v; // v
+
+    void w() {
+        do {
+            x();
+        }
+        // w
+        while (y);
+        for (
+            i = 0;
+            i < j;
+            i++, // x
+                j--
+        ) {} // y
+        // @formatter:off
+        a .b() // z
+;
+        // @formatter:on
     }
 }
+
+class B {
+    int a;
+
+    void  f( ) {
+// @formatter:off
+x( ); }
+int  b;
+}
+
+class  C { }
 // l
 `;
   expect(await format(source)).toBe(expected);
@@ -213,6 +334,6 @@ test('handles Java that is nested deeply or very long', async () => {
   const nested = wrap(`${'('.repeat(20_000)}1${')'.repeat(20_000)}`);
   expect(await format(nested)).toBe(nested);
   const lambdas = await format(wrap(`${'f(a, x -> '.repeat(60)}1${')'.repeat(60)}`));
-  expect(lambdas).toContain('x ->');
+  expect(lambdas).toContain('f(a, x ->\n        f(a, x ->\n');
   expect(await format(wrap(`a${' + b'.repeat(20_000)}`))).toContain('\n        + b\n');
 });

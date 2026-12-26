@@ -14,9 +14,10 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "block" | "constructor_body" => block(f, node),
         "if_statement" => if_statement(f, node),
         "for_statement" => for_statement(f, node),
-        "while_statement" | "enhanced_for_statement" | "synchronized_statement" => {
-            loop_statement(f, node)
-        }
+        "while_statement"
+        | "enhanced_for_statement"
+        | "synchronized_statement"
+        | "catch_clause" => loop_statement(f, node),
         "do_statement" => do_statement(f, node),
         "switch_block" => switch_block(f, node),
         "switch_block_statement_group" => switch_group(f, node),
@@ -99,20 +100,23 @@ pub fn for_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             .filter(move |child| is_field(*child, field) && child.is_named());
         nodes.map(|child| f.node(child)).collect::<Vec<_>>()
     };
-    let comma = f.text(", ");
+    let values = |values: Vec<Doc>| {
+        let separator = f.concat([f.text(","), f.line()]);
+        f.group(f.indent(f.join(separator, values)))
+    };
     let (init, condition, updates) = (of("init"), of("condition"), of("update"));
     let has_declaration =
         child(node, "init").is_some_and(|init| init.kind() == "local_variable_declaration");
     let semicolon = f.text(if has_declaration { "" } else { ";" });
     let line_if = |has_more: bool| if has_more { f.line() } else { f.empty() };
     let header = f.concat([
-        f.join(comma, init),
+        values(init),
         semicolon,
         line_if(!condition.is_empty() || !updates.is_empty()),
         f.concat(condition),
         f.text(";"),
         line_if(!updates.is_empty()),
-        f.join(comma, updates),
+        values(updates),
     ]);
     f.concat([
         f.text("for "),
@@ -124,12 +128,42 @@ pub fn for_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// A keyword and a header before a body.
 pub fn loop_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let header = parts(node).filter(|part| !is_field(*part, "body"));
-    f.concat([join_pieces(f, header), controlled(f, node.field("body"))])
+    f.concat([
+        header_of(f, header.collect()),
+        controlled(f, node.field("body")),
+    ])
+}
+
+/// `keyword (…)`, whose parentheses have lines of their own if the content does not fit.
+fn header_of<'a>(f: &Formatter<'a>, parts: Vec<Node<'a>>) -> Doc {
+    let position = parts.iter().position(|part| part.kind() == "(");
+    let (Some(open), Some(")")) = (position, parts.last().map(|part| part.kind())) else {
+        return join_pieces(f, parts);
+    };
+    let content = &parts[open + 1..parts.len() - 1];
+    let content = match content.iter().position(|part| part.kind() == ":") {
+        Some(colon) => {
+            let (variable, collection) = content.split_at(colon + 1);
+            let collection = join_pieces(f, collection.iter().copied());
+            f.group(f.concat([
+                join_pieces(f, variable.iter().copied()),
+                f.indent(f.concat([f.line(), collection])),
+            ]))
+        }
+        None => join_pieces(f, content.iter().copied()),
+    };
+    f.concat([
+        join_pieces(f, parts[..open].iter().copied()),
+        f.space(),
+        f.group(layouts::bracketed(f, f.text("("), content, f.text(")"))),
+    ])
 }
 
 pub fn do_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let body = node.field("body");
-    let separator = if body.is_some_and(|body| body.kind() == "block") {
+    let condition = child(node, "condition");
+    let has_comment_line = condition.is_some_and(|it| f.has_comment_line_before(it));
+    let separator = if body.is_some_and(|body| body.kind() == "block") && !has_comment_line {
         f.space()
     } else {
         f.hard_line()
@@ -138,8 +172,9 @@ pub fn do_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         f.text("do"),
         controlled(f, body),
         separator,
+        condition.map_or(f.empty(), |it| f.leading_comments(it)),
         f.text("while "),
-        super::optional(f, child(node, "condition")),
+        condition.map_or(f.empty(), |it| f.node_without_leading_comments(it)),
         f.text(";"),
     ])
 }
@@ -159,9 +194,14 @@ pub fn labeled_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 pub fn assert_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let mut values = node.code_children().map(|value| f.node(value));
-    let condition = values.next().unwrap_or(f.empty());
-    let message = values.map(|message| f.indent(f.concat([f.line(), f.text(": "), message])));
+    let mut values = node.code_children();
+    let condition = super::optional(f, values.next());
+    let message = values.map(|message| {
+        // The colon after the comment, so that the comment does not hide what the line is.
+        let comments = f.leading_comments(message);
+        let message = f.node_without_leading_comments(message);
+        f.indent(f.concat([f.line(), comments, f.text(": "), message]))
+    });
     let message = f.concat(message.collect::<Vec<_>>());
     f.group(f.concat([f.text("assert "), condition, message, f.text(";")]))
 }
@@ -233,6 +273,9 @@ pub fn switch_rule<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return pieces(f, node);
     };
     let left = f.concat([f.node(label), f.text(" ->")]);
+    if f.has_comment_line_before(body) {
+        return f.concat([left, f.indent(f.concat([f.hard_line(), f.node(body)]))]);
+    }
     let value = body
         .code_children()
         .next()

@@ -77,6 +77,7 @@ pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let starts_line = previous.is_some_and(|previous| {
             is_string(previous)
                 && (previous.text().ends_with("\\n\"") || right.is_some_and(is_string))
+                || f.forces_break(f.trailing_comments_of(previous))
         });
         previous = right;
         let mark = f.text(operator(operation));
@@ -211,7 +212,7 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
     {
         core = inner;
     }
-    if calls::ends_with_braces(core) {
+    if calls::ends_with_braces(core) && core.kind() != "object_creation_expression" {
         return ValueLayout::Inline;
     }
     match core.kind() {
@@ -230,7 +231,7 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
             }
         }
         "method_invocation" | "object_creation_expression"
-            if calls::is_poorly_breakable(f, core) =>
+            if calls::is_poorly_breakable(f, core) && !calls::ends_with_braces(core) =>
         {
             ValueLayout::Below
         }

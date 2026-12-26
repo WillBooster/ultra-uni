@@ -110,7 +110,7 @@ pub fn braces<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         f.hard_line()
     };
     let content = f.node_without_leading_comments(node);
-    f.concat([f.comments_before(node), line, content])
+    f.concat([f.comments_beside(node), line, content])
 }
 
 fn members<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

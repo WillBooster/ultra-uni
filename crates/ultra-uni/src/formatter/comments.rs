@@ -84,14 +84,11 @@ impl<'t> Comments<'t> {
             }
             line_ended |= !language.is_block_comment(context.comment.text());
         }
-        // A comment before one that trails a node cannot wait for the next node, because the two
-        // would change places.
+        // Comments keep their order, so one that would go behind the next one goes beside it.
         for index in (1..placements.len()).rev() {
-            if let (Placement::Leading(_), Placement::Trailing(node)) =
-                (placements[index - 1], placements[index])
-                && same(contexts[index - 1].preceding, Some(node))
-            {
-                placements[index - 1] = Placement::Trailing(node);
+            let position = |index: usize| position(placements[index], nodes[index]);
+            if position(index - 1) > position(index) {
+                placements[index - 1] = placements[index];
             }
         }
         let mut attached: HashMap<usize, Attached> = HashMap::new();
@@ -111,6 +108,15 @@ impl<'t> Comments<'t> {
             nodes,
             attached,
         }
+    }
+}
+
+/// Where `comment` goes in the source.
+fn position(placement: Placement, comment: Node) -> usize {
+    match placement {
+        Placement::Leading(node) => node.start(),
+        Placement::Trailing(node) => node.end(),
+        Placement::Dangling(node) => comment.start().clamp(node.start(), node.end()),
     }
 }
 
@@ -214,7 +220,7 @@ fn neighbors<'t>(
 
 /// A comment on its own line describes the code below it, and one at the end of a line the code
 /// before it. One in the middle of a line belongs to the code that it touches.
-pub fn default_placement<'t>(context: &CommentContext<'t>) -> Placement<'t> {
+fn default_placement<'t>(context: &CommentContext<'t>) -> Placement<'t> {
     let leading = context.following.map(Placement::Leading);
     let trailing = context.preceding.map(Placement::Trailing);
     let preferred = if !context.starts_line && (context.ends_line || context.precedes_token) {
