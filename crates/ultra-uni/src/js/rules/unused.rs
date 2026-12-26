@@ -39,6 +39,8 @@ pub fn check(ctx: &mut Ctx) {
             }
         }
     }
+    let mut effects: HashMap<Id, bool> = HashMap::new();
+    let export_lists = export_lists(ast);
     for (symbol, used) in scopes.symbols.iter().zip(&used) {
         let Some(decl) = symbol.decls.first() else {
             continue;
@@ -50,6 +52,10 @@ pub fn check(ctx: &mut Ctx) {
             || is_exempt(ctx, symbol, &last_used)
             || symbol.decls.iter().any(|decl| is_exported(ast, decl.node))
             || ast.nodes[decl.node].ambient
+            || symbol
+                .decls
+                .iter()
+                .all(|decl| is_implicit_export(ast, decl.node, &export_lists))
         {
             continue;
         }
@@ -67,9 +73,11 @@ pub fn check(ctx: &mut Ctx) {
         } else if symbol.written {
             format!("`{name}` is assigned but its value is never read; remove it")
         } else if ast.kind(decl.node) == K::Declarator
-            && ast
-                .field(decl.node, F::Value)
-                .is_some_and(|value| ast.has_effects(value))
+            && ast.field(decl.node, F::Value).is_some_and(|value| {
+                *effects
+                    .entry(value)
+                    .or_insert_with(|| ast.has_effects(value))
+            })
         {
             format!("`{name}` is never used; remove it, but keep its value if that has an effect")
         } else {
@@ -82,6 +90,35 @@ pub fn check(ctx: &mut Ctx) {
             removal(ctx, symbol, &prefixed),
         );
     }
+}
+
+/// The blocks that contain `export { a }`.
+fn export_lists(ast: &Ast) -> HashSet<Id> {
+    (0..ast.nodes.len())
+        .filter(|&id| ast.kind(id) == K::ExportClause)
+        .filter_map(|clause| ast.parent(ast.parent(clause)?))
+        .collect()
+}
+
+/// Whether a namespace of a declaration file exports the declaration although it has no `export`.
+/// Such a file looks like any other, so this accepts every declaration without code.
+fn is_implicit_export(ast: &Ast, node: Id, export_lists: &HashSet<Id>) -> bool {
+    let (statement, has_code) = match ast.kind(node) {
+        K::Interface | K::TypeAlias | K::FunctionSig => (node, false),
+        K::ClassDecl | K::AbstractClassDecl => (node, super::classes::has_code(ast, node)),
+        K::Declarator => (
+            ast.parent(node).unwrap_or(node),
+            ast.field(node, F::Value).is_some(),
+        ),
+        _ => return false,
+    };
+    !has_code
+        && ast.parent(statement).is_some_and(|block| {
+            ast.is(
+                ast.parent(block).unwrap_or(block),
+                &[K::Namespace, K::Module],
+            ) && !export_lists.contains(&block)
+        })
 }
 
 /// The module-level names that compiled JSX refers to although the source does not.
@@ -290,11 +327,16 @@ fn is_exempt_parameter(ast: &Ast, parameter: Id, name: Id, last_used: &HashMap<I
     }
     let parameters: Vec<Id> = ast.children(list).take(5).collect();
     // Express recognizes an error handler by its four parameters.
+    let error = if ast.is(parameters[0], &[K::RequiredParam, K::OptionalParam]) {
+        ast.field(parameters[0], F::Pattern)
+    } else {
+        Some(parameters[0])
+    };
     let error_handler = parameters.len() == 4
-        && matches!(
-            ast.text(parameters[0]).split(':').next(),
-            Some("err" | "error" | "_err" | "_error" | "e" | "_")
-        );
+        && error.is_some_and(|error| {
+            let names = ["err", "error", "_err", "_error", "e", "_"];
+            names.contains(&ast.text(error))
+        });
     is_property
         || ast.token(function, "set").is_some()
         || error_handler

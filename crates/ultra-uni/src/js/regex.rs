@@ -1,6 +1,6 @@
 //! A parser for JavaScript regular expressions that reports the tokens the rules need.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -59,19 +59,26 @@ pub fn parse(pattern: &str, flags: &str) -> Result<Regex, String> {
     if flags.contains('u') && flags.contains('v') {
         return Err("flags `u` and `v` cannot be combined".to_owned());
     }
-    let names = group_names(pattern);
+    let found = group_names(pattern);
+    let mut names: HashMap<&str, Option<usize>> = HashMap::new();
+    for (index, name) in found.iter().enumerate() {
+        if let Some(name) = name {
+            names
+                .entry(name)
+                .and_modify(|group| *group = None)
+                .or_insert(Some(index + 1));
+        }
+    }
     let mut parser = Parser {
         pattern,
         at: 0,
         unicode: flags.contains(['u', 'v']),
         sets: flags.contains('v'),
         tokens: Vec::new(),
-        groups: names.len(),
+        groups: found.len(),
         captures: 0,
-        reuses_names: pattern.matches('(').count() <= MAX_REUSE_GROUPS && {
-            let mut seen = std::collections::HashSet::new();
-            !names.iter().flatten().all(|name| seen.insert(name))
-        },
+        reuses_names: pattern.matches('(').count() <= MAX_REUSE_GROUPS
+            && names.values().any(Option::is_none),
         names,
     };
     parser.run()?;
@@ -130,7 +137,8 @@ struct Parser<'a> {
     captures: usize,
     /// Whether to check that groups with the same name are in different alternatives.
     reuses_names: bool,
-    names: Vec<Option<&'a str>>,
+    /// The number of each named group, or nothing for a name of several groups.
+    names: HashMap<&'a str, Option<usize>>,
 }
 
 impl<'a> Parser<'a> {
@@ -393,9 +401,7 @@ impl<'a> Parser<'a> {
                 _ if self.unicode => Err("invalid control escape".to_owned()),
                 _ => character('\\' as u32),
             },
-            'k' if !in_class && (self.unicode || self.names.iter().any(Option::is_some)) => {
-                self.named_reference()
-            }
+            'k' if !in_class && (self.unicode || !self.names.is_empty()) => self.named_reference(),
             'x' => match self.hexadecimal(2) {
                 Some(code) => character(code),
                 None if self.unicode => Err("invalid escape `\\x`".to_owned()),
@@ -419,18 +425,10 @@ impl<'a> Parser<'a> {
             return Err("invalid named reference".to_owned());
         }
         let name = self.group_name()?;
-        let mut groups = self
-            .names
-            .iter()
-            .enumerate()
-            .filter(|(_, known)| **known == Some(name));
-        let group = groups.next().map(|(index, _)| index);
-        if groups.next().is_some() {
+        match self.names.get(name) {
+            Some(&Some(group)) => Ok(Tok::BackReference { group }),
             // Whichever group took part in the match counts.
-            return Ok(Tok::Set);
-        }
-        match group {
-            Some(index) => Ok(Tok::BackReference { group: index + 1 }),
+            Some(None) => Ok(Tok::Set),
             None => Err(format!("no group is named `{name}`")),
         }
     }

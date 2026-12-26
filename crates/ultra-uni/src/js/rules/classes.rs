@@ -119,7 +119,7 @@ fn unused_private_members(ctx: &mut Ctx, id: Id) {
 }
 
 /// Whether the class can read its members, unlike one in a declaration file.
-fn has_code(ast: &Ast, class: Id) -> bool {
+pub fn has_code(ast: &Ast, class: Id) -> bool {
     ast.subtree(class)
         .any(|id| ast.is_function(id) || ast.kind(id) == K::StaticBlock)
 }

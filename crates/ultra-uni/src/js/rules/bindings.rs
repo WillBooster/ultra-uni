@@ -210,7 +210,7 @@ fn unassigned(ctx: &mut Ctx, symbol: &Symbol) {
             // Solid assigns the element to the variable in `ref={x}`.
             Access::Read if is_jsx_ref(ast, reference.id) => return,
             Access::Read => read = true,
-            Access::Type | Access::Namespace => {}
+            Access::Type | Access::Namespace | Access::TypeOf => {}
         }
         // `x!` and other assertions as an assignment target are writes as well.
         let outer = ast.unpeel(reference.id);
@@ -252,7 +252,10 @@ fn restricted(ctx: &mut Ctx, symbol: &Symbol) {
     {
         return;
     }
-    let written = ctx.scopes.refs_of(symbol).any(|r| r.access != Access::Read);
+    let written = ctx
+        .scopes
+        .refs_of(symbol)
+        .any(|r| !matches!(r.access, Access::Read | Access::TypeOf));
     for decl in &symbol.decls {
         // `var undefined;` without a value still holds `undefined`.
         let harmless = symbol.name == "undefined"
@@ -309,7 +312,7 @@ fn this_alias(ctx: &mut Ctx, symbol: &Symbol) {
     if ctx
         .scopes
         .refs_of(symbol)
-        .all(|r| r.access == Access::Read && owner(r.id) == home)
+        .all(|r| matches!(r.access, Access::Read | Access::TypeOf) && owner(r.id) == home)
     {
         let name = symbol.name;
         ctx.report(

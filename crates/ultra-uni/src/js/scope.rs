@@ -51,6 +51,8 @@ pub enum Access {
     Any,
     /// The first name of a qualified type, as in `a.B`.
     Namespace,
+    /// The name in `typeof x` of a type, which reads nothing at run time.
+    TypeOf,
 }
 
 pub struct Decl {
@@ -79,6 +81,8 @@ pub struct Ref {
 
 struct Scope {
     node: Id,
+    /// The last node of the tree that belongs to it.
+    end: Id,
     /// The last scope nested in this one; scopes are numbered in preorder.
     last: u32,
     /// Whether `var` declarations belong to this scope.
@@ -104,9 +108,7 @@ impl<'a> Scopes<'a> {
         };
         builder.push(0, true);
         for id in 1..ast.nodes.len() {
-            while builder.open.len() > 1
-                && id > ast.last(builder.scopes[builder.current() as usize].node)
-            {
+            while builder.open.len() > 1 && id > builder.scopes[builder.current() as usize].end {
                 builder.pop();
             }
             builder.visit(id);
@@ -176,9 +178,14 @@ impl<'a> Builder<'a, '_> {
     }
 
     fn push(&mut self, node: Id, hoists: bool) {
+        self.push_until(node, self.ast.last(node), hoists);
+    }
+
+    fn push_until(&mut self, node: Id, end: Id, hoists: bool) {
         self.open.push(self.scopes.len() as u32);
         self.scopes.push(Scope {
             node,
+            end,
             last: 0,
             hoists,
         });
@@ -192,6 +199,14 @@ impl<'a> Builder<'a, '_> {
 
     fn visit(&mut self, id: Id) {
         let ast = self.ast;
+        // `infer` names exist in the pattern after `extends` and the type for a match.
+        if ast.field_of(id) == F::Right
+            && let Some(conditional) = ast.parent(id)
+            && ast.kind(conditional) == K::ConditionalType
+        {
+            let end = ast.field(conditional, F::Consequence).unwrap_or(id);
+            self.push_until(conditional, ast.last(end), false);
+        }
         match ast.kind(id) {
             K::Declarator => {
                 let (flags, scope) = self.variable_kind(id);
@@ -255,7 +270,7 @@ impl<'a> Builder<'a, '_> {
             }
             K::StaticBlock => self.push(id, true),
             K::Ambient if ast.token(id, "global").is_some() => self.push(id, true),
-            K::Block | K::For | K::SwitchBody | K::ConditionalType | K::IndexSig => {
+            K::Block | K::For | K::SwitchBody | K::IndexSig => {
                 self.push(id, false);
             }
             K::Catch => {
@@ -346,6 +361,12 @@ impl<'a> Builder<'a, '_> {
                 }
             }
             K::MappedClause => self.declare_named(id, flag::TYPE_PARAM),
+            K::TypeQuery => {
+                let first = std::iter::successors(ast.first(id), |&part| ast.first(part)).last();
+                if let Some(name) = first.filter(|&name| ast.kind(name) == K::Ident) {
+                    self.roles.insert(name, Role::Target(Access::TypeOf));
+                }
+            }
             _ => {}
         }
     }

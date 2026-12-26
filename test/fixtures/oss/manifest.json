@@ -406,5 +406,23 @@
     "repository": "https://github.com/better-auth/better-auth",
     "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
     "path": "packages/better-auth/src/plugins/admin/routes.ts"
+  },
+  {
+    "file": "eslint-index.d.ts",
+    "repository": "https://github.com/eslint/eslint",
+    "commit": "5290c35d52d94dc10106ee2e987ffc35a2181e1c",
+    "path": "lib/types/index.d.ts"
+  },
+  {
+    "file": "supabase-advanced_rpc.test.ts",
+    "repository": "https://github.com/supabase/supabase-js",
+    "commit": "1da566e46d0b8ce442c17ae16b88c1afbb805cfb",
+    "path": "packages/core/postgrest-js/test/advanced_rpc.test.ts"
+  },
+  {
+    "file": "supabase-parser.ts",
+    "repository": "https://github.com/supabase/supabase-js",
+    "commit": "1da566e46d0b8ce442c17ae16b88c1afbb805cfb",
+    "path": "packages/core/postgrest-js/src/select-query-parser/parser.ts"
   }
 ]
