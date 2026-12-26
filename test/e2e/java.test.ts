@@ -154,6 +154,11 @@ test('keeps a trailing nullability qualifier with its field after another annota
   expect(result).toContain('@SuppressWarnings("rawtypes")\n    @Nullable private Class<? extends Set> targetSetClass;');
 });
 
+test('wraps long lambda parameter lists without explicit types', async () => {
+  const result = await formatFixture('kafka-AsyncKafkaConsumerTest.java');
+  expect(result).toContain('asyncConsumerMetrics\n            ) -> applicationEventHandler');
+});
+
 test('keeps the type and name together before an overlong literal', async () => {
   const result = await formatFixture('commons-lang-DateUtilsTest.java');
   expect(result).toContain('final String outsideOfRangeAssertionMessage =\n            "DateUtils.setDays');

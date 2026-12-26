@@ -54,7 +54,9 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         | "package_declaration"
         | "module_declaration" => modified(f, node),
         "modifiers" => modifiers(f, node),
-        "formal_parameters" | "record_header" | "record_pattern_body" => parameters(f, node),
+        "formal_parameters" | "inferred_parameters" | "record_header" | "record_pattern_body" => {
+            parameters(f, node)
+        }
         "type_list" => types(f, node),
         "type_parameters" | "type_arguments" => type_list(f, node),
         "annotation_argument_list" => annotation_arguments(f, node),

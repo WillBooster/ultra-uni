@@ -682,5 +682,11 @@
     "repository": "https://github.com/apache/commons-lang",
     "commit": "9f8fbc028f3d2b85c851fd1f194331cbe2eb0bd2",
     "path": "src/test/java/org/apache/commons/lang3/time/DateUtilsTest.java"
+  },
+  {
+    "file": "kafka-AsyncKafkaConsumerTest.java",
+    "repository": "https://github.com/apache/kafka",
+    "commit": "56f70ed34ca882c8fc4ea68b4c83851630dc5686",
+    "path": "clients/src/test/java/org/apache/kafka/clients/consumer/internals/AsyncKafkaConsumerTest.java"
   }
 ]
