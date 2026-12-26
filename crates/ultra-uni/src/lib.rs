@@ -393,16 +393,17 @@ pub fn format(
         return Ok(formatted);
     }
     let (_, written) = parse(language, source)?;
-    if let Some(directives) = directives(language, source, written.as_ref(), Recovery::Fail)? {
-        return format_configurations(language, source, &directives);
-    }
     let (code, tree) = parse_code(language, source, written)?;
     // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
-    match formatter::format_tree(language, original, tree.as_ref()) {
+    let directives = directives(language, original, tree.as_ref(), Recovery::Fail)?;
+    match formatter::format_prepared(language, original, tree.as_ref(), directives.as_ref()) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
         Some(Err(_)) | None => {}
+    }
+    if let Some(directives) = directives {
+        return format_configurations(language, source, &directives);
     }
     let reparse = |text: &str| -> Result<Option<Reparsed>, JsError> {
         Ok(parse(language, text)?.1.map(|tree| (tree, Vec::new())))
@@ -450,26 +451,27 @@ fn format_configurations(
     source: &str,
     directives: &preprocessor::Directives,
 ) -> Result<String, JsError> {
-    let selections = directives.coverage().map_err(js_error)?.selections;
+    let selections = directives.format_selections().map_err(js_error)?;
     let mut trees = Vec::with_capacity(selections.len());
     let mut results = Vec::with_capacity(selections.len());
-    for selection in &selections {
+    for selection in selections {
         let excluded = directives.excluded(selection);
         let view = view(source, excluded).map_err(js_error)?;
         let (_, tree) = parse(language, view.code())?;
         let tree = tree.ok_or_else(|| JsError::new(PARSE_FAILED))?;
         let hidden = directives.hidden(selection);
-        let reparse = |text: &str| match read_matching(language, directives, text)? {
-            Some(other) => project_selection(language, &other, selection, text),
-            None => Ok(None),
-        };
+        let reparse =
+            |text: &str| match read_matching(language, directives, text).map_err(js_error)? {
+                Some(other) => project_selection(language, &other, selection, text),
+                None => Ok(None),
+            };
         let formatted = format_code(language, source, Some(tree.clone()), &hidden, reparse)?;
         results.push((formatted, hidden));
         trees.push(tree);
     }
     let combined = whitespace::agree(source, &results);
     if combined != source {
-        let Some(other) = read_matching(language, directives, &combined)? else {
+        let Some(other) = read_matching(language, directives, &combined).map_err(js_error)? else {
             return Ok(source.to_owned());
         };
         for (selection, tree) in selections.iter().zip(&trees) {
@@ -488,8 +490,8 @@ fn read_matching<'a>(
     language: &'a str,
     directives: &preprocessor::Directives,
     text: &'a str,
-) -> Result<Option<preprocessor::Directives<'a>>, JsError> {
-    let (_, written) = parse(language, text)?;
+) -> Result<Option<preprocessor::Directives<'a>>, String> {
+    let (_, written) = parse::parse(language, text)?;
     let Some(written) = written else {
         return Ok(None);
     };
