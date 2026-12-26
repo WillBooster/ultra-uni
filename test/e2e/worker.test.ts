@@ -2038,6 +2038,8 @@ test.each([
   ['javascript', 'd3-array-sum.js', 'no-cond-assign'],
   ['typescript', 'angular-source_file_utils.ts', 'no-unused-private-class-members at 445:'],
   ['typescript', 'vscode-editorWindowAgentFeedback.contribution.ts', 'no-unused-private-class-members at 63:'],
+  ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 40:'],
+  ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 118:'],
   ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 109:'],
   ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 112:'],
   ['typescript', 'angular-metadata.ts', 'no-unused-private-class-members at 182:'],

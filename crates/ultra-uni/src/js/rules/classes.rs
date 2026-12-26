@@ -228,8 +228,32 @@ fn is_ts_private(ast: &Ast, id: Id) -> bool {
         .any(|part| ast.kind(part) == K::AccessModifier && ast.text(part) == "private")
 }
 
+/// Angular templates can use TypeScript members without a read in the class file.
+fn is_component(ast: &Ast, body: Id) -> bool {
+    let Some(class) = ast.parent(body) else {
+        return false;
+    };
+    let export = ast
+        .parent(class)
+        .filter(|&p| ast.kind(p) == K::ExportStatement);
+    [Some(class), export].into_iter().flatten().any(|node| {
+        ast.children(node).any(|part| {
+            if ast.kind(part) == K::Decorator
+                && let Some(call) = ast.first(part)
+                && ast.kind(call) == K::Call
+                && let Some(name) = ast.callee(call)
+            {
+                ast.text(name) == "Component" || ast.property_name(name) == Some("Component")
+            } else {
+                false
+            }
+        })
+    })
+}
+
 fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMember> {
     let mut members: HashMap<&str, PrivateMember> = HashMap::new();
+    let component = is_component(ast, body);
     for member in ast
         .children(body)
         .filter(|&member| ast.is(member, &[K::Method, K::Field]))
@@ -237,24 +261,19 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMembe
         let Some(name) = ast.field(member, F::Name) else {
             continue;
         };
+        if component && ast.kind(name) != K::PrivateId {
+            continue;
+        }
         if is_constructor(ast, member) {
-            let Some(params) = ast.field(member, F::Parameters) else {
-                continue;
-            };
-            for param in ast.children(params).filter(|&p| is_ts_private(ast, p)) {
-                if let Some(name) = ast
-                    .field(param, F::Pattern)
-                    .filter(|&n| ast.kind(n) == K::Ident)
-                {
-                    members.insert(
-                        ast.text(name),
-                        PrivateMember {
-                            name,
-                            is_accessor: false,
-                            used: false,
-                        },
-                    );
-                }
+            for name in private_parameters(ast, member) {
+                members.insert(
+                    ast.text(name),
+                    PrivateMember {
+                        name,
+                        is_accessor: false,
+                        used: false,
+                    },
+                );
             }
         } else if ast.kind(name) == K::PrivateId
             || (ast.kind(name) == K::PropId
@@ -274,6 +293,15 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMembe
         }
     }
     members
+}
+
+fn private_parameters<'a>(ast: &'a Ast, constructor: Id) -> impl Iterator<Item = Id> + 'a {
+    ast.field(constructor, F::Parameters)
+        .into_iter()
+        .flat_map(|params| ast.children(params))
+        .filter(|&param| is_ts_private(ast, param))
+        .filter_map(|param| ast.field(param, F::Pattern))
+        .filter(|&name| ast.kind(name) == K::Ident)
 }
 
 fn is_brand(ast: &Ast, member: Id, name: Id) -> bool {
