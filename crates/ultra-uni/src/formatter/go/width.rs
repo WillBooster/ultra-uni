@@ -146,9 +146,12 @@ pub fn follows_instruction(source: &str, start: usize) -> bool {
 
 /// Whether an instruction to a linter is at the end of the line that starts at `start`, possibly
 /// after another comment.
-pub fn precedes_instruction(source: &str, start: usize) -> bool {
-    let line = source[start..].lines().next().unwrap_or_default();
-    line.split(" //").skip(1).any(is_about_line)
+pub fn ends_with_instruction(tree: &SyntaxTree, start: usize) -> bool {
+    let length = tree.source[start..].find('\n');
+    let end = length.map_or(tree.source.len(), |length| start + length);
+    let last = tree.first_node_at(end).checked_sub(1);
+    last.map(|index| tree.node(index).text())
+        .is_some_and(|text| text.starts_with("//") && text.split(" //").any(is_about_line))
 }
 
 fn width(text: &str) -> usize {

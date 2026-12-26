@@ -6,7 +6,7 @@ use std::ops::Range;
 use super::{
     lines::Lines,
     statements::statements_of,
-    width::{follows_instruction, precedes_instruction},
+    width::{ends_with_instruction, follows_instruction},
 };
 use crate::syntax::{Node, SyntaxTree};
 
@@ -37,7 +37,7 @@ pub fn normalize(tree: &SyntaxTree, lines: &mut Lines) {
                     [first, _, ..] => {
                         let start = node.start() + 1 - lines.column(node.start());
                         let is_one_line = lines.line(node.start()) == lines.line(close)
-                            && !is_covered(source, start, &mut covered);
+                            && !is_covered(tree, start, &mut covered);
                         breaks.extend(is_one_line.then_some([first.start(), close]));
                     }
                     [_] => {}
@@ -54,11 +54,11 @@ pub fn normalize(tree: &SyntaxTree, lines: &mut Lines) {
 
 /// Whether an instruction to a linter covers the line that starts at `start`. `latest` has the
 /// answer for the latest line, because many functions can be on one.
-fn is_covered(source: &str, start: usize, latest: &mut Option<(usize, bool)>) -> bool {
+fn is_covered(tree: &SyntaxTree, start: usize, latest: &mut Option<(usize, bool)>) -> bool {
     if let Some((_, is_covered)) = latest.filter(|latest| latest.0 == start) {
         return is_covered;
     }
-    let is_covered = precedes_instruction(source, start) || follows_instruction(source, start);
+    let is_covered = ends_with_instruction(tree, start) || follows_instruction(tree.source, start);
     *latest = Some((start, is_covered));
     is_covered
 }
