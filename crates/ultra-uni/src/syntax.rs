@@ -5,6 +5,7 @@
 //! step per edge up from its last descendant in preorder.
 
 pub mod css;
+pub mod graphql;
 pub mod json;
 
 use std::{cell::RefCell, collections::HashMap, ops::Range};

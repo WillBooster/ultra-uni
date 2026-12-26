@@ -94,6 +94,7 @@ mod csharp;
 mod css;
 mod doc;
 mod go;
+mod graphql;
 mod java;
 mod javascript;
 mod json;
@@ -136,6 +137,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         // accept only comments.
         "json" | "jsonc" => &json::Json { json5: false },
         "json5" => &json::Json { json5: true },
+        "graphql" => &graphql::Graphql,
         "java" => &java::Java,
         "csharp" => &csharp::CSharp { has_arms: false },
         "javascript" | "typescript" => &javascript::JavaScript {
