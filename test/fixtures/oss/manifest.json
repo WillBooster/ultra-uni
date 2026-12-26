@@ -1552,5 +1552,11 @@
     "repository": "https://github.com/honojs/hono",
     "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
     "path": "src/middleware/serve-static/index.ts"
+  },
+  {
+    "file": "hono-mount.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/middleware/mount/index.ts"
   }
 ]

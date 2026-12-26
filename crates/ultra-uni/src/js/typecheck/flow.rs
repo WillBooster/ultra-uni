@@ -155,11 +155,11 @@ impl<'a> Project<'a> {
         }
         let labels = excluded_labels(ast, body, default);
         if same_value(ast, subject, site.id) {
-            return filter(ty, false, |part| string_matches(part, &labels));
+            return filter(ty, false, |part| literal_matches(part, &labels));
         }
         if let Some(key) = self.guard_key(site, subject) {
             return filter(ty, false, |part| {
-                string_matches(&self.property(part, key)?, &labels)
+                literal_matches(&self.property(part, key)?, &labels)
             });
         }
         ty
@@ -343,6 +343,9 @@ impl<'a> Project<'a> {
         } else {
             ty
         };
+        if loose {
+            return ty;
+        }
         self.discriminant(site, ty, subject, literal, equal)
     }
 
@@ -366,19 +369,19 @@ impl<'a> Project<'a> {
         equal: bool,
     ) -> Type<'a> {
         let ast = self.ast(site);
-        let Some(value) = ast.plain_string(literal) else {
+        let Some((kind, value)) = guard_literal(ast, literal) else {
             return ty;
         };
         if same_value(ast, subject, site.id) {
             return if equal {
-                Literal("string", value)
+                Literal(kind, value)
             } else {
-                filter(ty, false, |part| string_matches(part, &[value]))
+                filter(ty, false, |part| literal_matches(part, &[(kind, value)]))
             };
         }
         if let Some(key) = self.guard_key(site, subject) {
             return filter(ty, equal, |part| {
-                string_matches(&self.property(part, key)?, &[value])
+                literal_matches(&self.property(part, key)?, &[(kind, value)])
             });
         }
         ty
@@ -397,7 +400,14 @@ fn is_value_literal(ast: &Ast, id: Id) -> bool {
     ast.is(id, &[K::Str, K::Number, K::True, K::False, K::Template])
 }
 
-fn excluded_labels<'a>(ast: &Ast<'a>, body: Id, default: Id) -> Vec<&'a str> {
+fn guard_literal<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'static str, &'a str)> {
+    match ast.kind(id) {
+        K::True | K::False => Some(("boolean", ast.text(id))),
+        _ => ast.plain_string(id).map(|value| ("string", value)),
+    }
+}
+
+fn excluded_labels<'a>(ast: &Ast<'a>, body: Id, default: Id) -> Vec<(&'static str, &'a str)> {
     let mut labels = Vec::new();
     let mut fallthrough_start = 0;
     for item in ast.children(body) {
@@ -407,7 +417,7 @@ fn excluded_labels<'a>(ast: &Ast<'a>, body: Id, default: Id) -> Vec<&'a str> {
         }
         let Some(literal) = ast
             .field(item, F::Value)
-            .and_then(|id| ast.plain_string(id))
+            .and_then(|id| guard_literal(ast, id))
         else {
             continue;
         };
@@ -431,17 +441,17 @@ fn excluded_labels<'a>(ast: &Ast<'a>, body: Id, default: Id) -> Vec<&'a str> {
     labels
 }
 
-fn string_matches(ty: &Type, values: &[&str]) -> Option<bool> {
+fn literal_matches(ty: &Type, values: &[(&str, &str)]) -> Option<bool> {
     let choices = match ty {
         Union(items) => items.as_ref(),
         other => std::slice::from_ref(other),
     };
     let mut result = None;
     for choice in choices {
-        let Literal("string", text) = choice else {
+        let Literal(kind, text) = choice else {
             return None;
         };
-        let equal = values.contains(text);
+        let equal = values.contains(&(*kind, *text));
         if result.is_some_and(|prev| prev != equal) {
             return None;
         }
