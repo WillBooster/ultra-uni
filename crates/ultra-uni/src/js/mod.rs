@@ -25,11 +25,23 @@ use guards::Guards;
 use scope::Scopes;
 
 #[derive(Clone, Copy, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(try_from = "String")]
 pub enum SourceType {
     #[default]
     Auto,
     Module,
+}
+
+impl TryFrom<String> for SourceType {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        match value.as_str() {
+            "auto" => Ok(Self::Auto),
+            "module" => Ok(Self::Module),
+            _ => Err("sourceType must be 'auto' or 'module'"),
+        }
+    }
 }
 
 pub struct Fix {

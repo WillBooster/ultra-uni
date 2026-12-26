@@ -1931,6 +1931,12 @@ test.each(['javascript', 'typescript', 'tsx'])(
   }
 );
 
+test('rejects an object as the source type before an unsafe fix can remove a shared name', async () => {
+  // oxlint-disable-next-line unicorn/no-null -- JSON null is the payload Serde accepts for a tagged unit variant.
+  const options = { sourceType: { module: null }, unsafe: true };
+  expect(await call('fix', 'javascript', 'const shared = 1;', options)).toMatchObject({ status: 400 });
+});
+
 test('applies safe fixes, and unsafe ones only on request', async () => {
   const source = `import { a, b } from 'x';
 let text = \`\${a}\`;
