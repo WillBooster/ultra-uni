@@ -119,11 +119,14 @@ test.each([
   });
 });
 
-test('accepts conditional details and nested fieldsets in the Django admin form', async () => {
-  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/django-admin-fieldset.html'), 'utf8');
-  const { body } = await call('lint', 'html', source);
-  expect(body).not.toMatchObject({
-    result: expect.arrayContaining([expect.objectContaining({ rule: 'syntax-error' })]),
-  });
-  expect(await format('html', source)).toBeTypeOf('string');
-});
+test.each(['django-admin-fieldset.html', 'taslab-partners.html', 'gbe-base.html'])(
+  'accepts conditional tags in %s',
+  async (file) => {
+    const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
+    const { body } = await call('lint', 'html', source);
+    expect(body).not.toMatchObject({
+      result: expect.arrayContaining([expect.objectContaining({ rule: 'syntax-error' })]),
+    });
+    expect(await format('html', source)).toBeTypeOf('string');
+  }
+);

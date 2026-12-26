@@ -24,6 +24,18 @@
     "path": "frappe/core/doctype/version/version_view.html"
   },
   {
+    "file": "taslab-partners.html",
+    "repository": "https://github.com/PolyU-TASLAB/polyu-taslab.github.io",
+    "commit": "08dd3e63691e123135c347a3ee55c35f253b8dcb",
+    "path": "_includes/partners.html"
+  },
+  {
+    "file": "gbe-base.html",
+    "repository": "https://github.com/bethlakshmi/gbe-divio-djangocms-python2.7",
+    "commit": "458b5934cd50cbdd54f3113ebd27e4f4393da5af",
+    "path": "templates/base.html"
+  },
+  {
     "file": "vscode-pull_request_template.md",
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",

@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use tree_sitter::Node;
 
 use crate::tree;
@@ -6,7 +8,8 @@ pub(crate) fn missing_end_tags<'s, 't>(
     source: &'s str,
     root: Node<'t>,
 ) -> Vec<(&'s str, Node<'t>)> {
-    let mut errors = Vec::new();
+    let mut candidates = Vec::new();
+    let mut alternatives = AlternativeOpeners::default();
     let mut in_directive = None;
     tree::walk(root, |node, depth| {
         let in_string = in_directive.take() == Some(depth);
@@ -21,21 +24,61 @@ pub(crate) fn missing_end_tags<'s, 't>(
                 if tag.eq_ignore_ascii_case("svg") || literal(tag) {
                     return false;
                 }
+                alternatives.record(source, node);
                 if let Some(close) = last_child(node).filter(|child| child.kind() == "end_tag")
                     && let Some(missing) = required_before_close(source, node)
-                    && !alternate_end(source, node, missing)
+                    && !alternate_end(source, node, name(source, missing))
                 {
-                    errors.push((missing, close));
+                    candidates.push((missing, close));
                 }
                 true
             }
             _ => false,
         }
     });
-    errors
+    candidates
+        .into_iter()
+        .filter_map(|(open, close)| {
+            let tag = name(source, open);
+            (!alternatives.contains(tag, open.start_byte()..close.start_byte()))
+                .then_some((tag, close))
+        })
+        .collect()
 }
 
-fn required_before_close<'s>(source: &'s str, mut parent: Node) -> Option<&'s str> {
+// The grammar nests alternative openers. With a shared close the apparent
+// imbalance can surface on an outer element of the same name.
+#[derive(Default)]
+struct AlternativeOpeners(BTreeMap<String, Vec<usize>>);
+
+impl AlternativeOpeners {
+    fn record(&mut self, source: &str, node: Node) {
+        let Some(between) = node.named_child(1).filter(|child| child.kind() == "text") else {
+            return;
+        };
+        if matches!(
+            source[between.byte_range()].trim(),
+            "{% else %}" | "{%else%}" | "{%- else -%}" | "{{else}}" | "{{ else }}"
+        ) && let Some(open) = node
+            .named_child(2)
+            .filter(|child| child.kind() == "element")
+        {
+            self.0
+                .entry(name(source, open).to_ascii_lowercase())
+                .or_default()
+                .push(open.start_byte());
+        }
+    }
+
+    fn contains(&self, tag: &str, range: std::ops::Range<usize>) -> bool {
+        self.0.get(&tag.to_ascii_lowercase()).is_some_and(|starts| {
+            let i = starts.partition_point(|start| *start < range.start);
+            starts.get(i).is_some_and(|start| *start < range.end)
+        })
+    }
+}
+
+fn required_before_close<'t>(source: &str, mut parent: Node<'t>) -> Option<Node<'t>> {
     // Several implicit ends can precede the same closing tag, as in a list
     // item with unclosed inline markup. Each chain belongs to one explicit end.
     let mut index: u32 = parent.named_child_count().checked_sub(2)?.try_into().ok()?;
@@ -52,7 +95,7 @@ fn required_before_close<'s>(source: &'s str, mut parent: Node) -> Option<&'s st
         let tag = name(source, child);
         let lower = tag.to_ascii_lowercase();
         if !optional(&lower) {
-            return required(&lower).then_some(tag);
+            return required(&lower).then_some(child);
         }
         parent = child;
         index = parent.named_child_count().checked_sub(1)?.try_into().ok()?;
