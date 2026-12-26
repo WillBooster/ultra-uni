@@ -143,8 +143,8 @@ fn layout(
         let Some(view) = View::new(source, tokens, &names, cpp, seen) else {
             return false;
         };
-        errors::suspicions(&view, &mut suspicions);
-        lay_out_view(&view, &mut gaps);
+        errors::operands(&view, &mut suspicions);
+        lay_out_view(&view, &mut gaps, &mut suspicions);
         true
     };
     let mut is_laid_out = false;
@@ -186,9 +186,8 @@ fn restore_kept_comments<'a>(tokens: &'a [Token], gaps: &mut [Gap]) -> Cow<'a, [
 
 /// Lays out the statements of a view one by one, which keeps the documents small. Those of a
 /// namespace are apart too, so that one that cannot be laid out does not affect the others.
-fn lay_out_view(view: &View, gaps: &mut [Gap]) {
-    let mut index = 0;
-    let mut state = None;
+fn lay_out_view(view: &View, gaps: &mut [Gap], suspicions: &mut Vec<errors::Suspicion>) {
+    let (mut index, mut state) = (0, None);
     // The braces that close of the namespaces around the statement.
     let mut closers = Vec::new();
     loop {
@@ -199,6 +198,7 @@ fn lay_out_view(view: &View, gaps: &mut [Gap]) {
         let Some(top) = parser.top(index, limit, state) else {
             break;
         };
+        suspicions.append(&mut parser.notes.suspicions);
         let is_last = closers.is_empty() && top.next == index;
         let end = if is_last {
             view.seen.len()

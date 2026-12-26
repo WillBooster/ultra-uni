@@ -1,7 +1,7 @@
 //! Lays out statements and declarations. `expressions.rs` lays out what is in them.
 // code-gauge-allow-file fileNcss -- one parser for statements, whose methods call each other recursively
 
-use super::{expressions::Shape, lexer::Kind, lists::LONG_TABLE, names, view::View};
+use super::{errors, expressions::Shape, lexer::Kind, lists::LONG_TABLE, names, view::View};
 use crate::formatter::doc::{Doc, Docs};
 
 /// What a range of tokens is, where the tokens alone leave a choice.
@@ -87,6 +87,7 @@ pub const MAX_DEPTH: usize = 150;
 /// What a statement needs beyond its document.
 #[derive(Default)]
 pub struct Notes {
+    pub suspicions: Vec<errors::Suspicion>,
     /// The tokens that are one level left of the code around them, as positions in `View::seen`.
     pub outdented: Vec<usize>,
     /// The tokens that a blank line has to precede.
@@ -97,6 +98,7 @@ pub struct Notes {
 
 impl Notes {
     pub fn append(&mut self, mut other: Self) {
+        self.suspicions.append(&mut other.suspicions);
         self.outdented.append(&mut other.outdented);
         self.separated.append(&mut other.separated);
         self.kept.append(&mut other.kept);
@@ -911,32 +913,19 @@ impl<'d, 'a> Parser<'d, 'a> {
 
     /// Whether the statement in `start..end` declares something. `is_condition` tells whether it
     /// is in the parentheses of a loop or condition, where an expression is as likely.
-    // code-gauge-allow functionNcss -- the ordered checks that together decide one ambiguity of the grammar
     pub fn is_declaration(&self, start: usize, end: usize, is_condition: bool) -> bool {
         if names::is_specifier(self.text(start)) && self.text(start + 1) != "(" {
             return true;
         }
-        let mut next = start;
-        if self.text(next) == "::" {
-            next += 1;
-        }
+        let next = start + usize::from(self.text(start) == "::");
         if names::takes_type(self.text(next)) && self.text(next + 1) == "(" {
             let after = self.v.mate(next + 1) + 1;
             return self.v.is_word(after) || matches!(self.text(after), "*" | "&" | "&&");
         }
         if !self.v.is_name(next) {
-            return matches!(self.text(next), "decltype" | "alignas" | "[")
-                && self.text(next + 1) != "&"
-                && self.text(next) != "[";
+            return matches!(self.text(next), "decltype" | "alignas") && self.text(next + 1) != "&";
         }
-        next += 1;
-        while next < end {
-            match self.text(next) {
-                "::" if self.v.is_word(next + 1) => next += 2,
-                "<" if let Some(close) = self.v.template_end(next, end) => next = close + 1,
-                _ => break,
-            }
-        }
+        let next = self.after_qualified_name(next, end);
         if next >= end {
             return false;
         }
@@ -953,6 +942,18 @@ impl<'d, 'a> Parser<'d, 'a> {
             }
             _ => false,
         }
+    }
+
+    pub fn after_qualified_name(&self, name: usize, end: usize) -> usize {
+        let mut next = name + 1;
+        while next < end {
+            match self.text(next) {
+                "::" if self.v.is_word(next + 1) => next += 2,
+                "<" if let Some(close) = self.v.template_end(next, end) => next = close + 1,
+                _ => break,
+            }
+        }
+        next
     }
 
     /// Whether the `*` or `&` at `star`, after what can be a type, declares a name.
@@ -1005,6 +1006,7 @@ impl<'d, 'a> Parser<'d, 'a> {
 
     /// A statement that ends before `stop`, where its semicolon can be.
     fn simple_until(&mut self, index: usize, stop: usize, end: usize, context: Context) -> Item {
+        errors::item(self.v, &mut self.notes.suspicions, index..stop, ";");
         let d = self.d;
         let mode = self.mode(index, stop, context);
         let mut parts = vec![self.range(index, stop, mode)];
@@ -1086,6 +1088,7 @@ impl<'d, 'a> Parser<'d, 'a> {
         while stop < end && !matches!(self.text(stop), ";" | "}") {
             stop = self.v.skip(stop) + 1;
         }
+        errors::item(self.v, &mut self.notes.suspicions, body..stop, ";");
         let mut parts = vec![declaration];
         if stop < end && self.text(stop) == ";" {
             if stop > start {
@@ -1157,6 +1160,7 @@ impl<'d, 'a> Parser<'d, 'a> {
                 stop = self.v.skip(stop) + 1;
             }
             let stop = stop.min(close);
+            errors::item(self.v, &mut self.notes.suspicions, index..stop, ",");
             let introduction = self.leading_range(index);
             let first = if introduction.is_empty() {
                 self.v.token(index)

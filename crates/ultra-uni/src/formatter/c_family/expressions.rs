@@ -8,6 +8,7 @@ use std::ops::Range;
 
 use super::super::doc::Doc;
 use super::{
+    errors,
     lexer::Kind,
     lists::LONG_TABLE,
     names,
@@ -1098,6 +1099,7 @@ impl<'a> Parser<'_, 'a> {
                     parser.element(mode)
                 };
                 let range = first..parser.pos;
+                errors::item(parser.v, &mut parser.notes.suspicions, range.clone(), ",");
                 if parser.pos < end && matches!(parser.text(parser.pos), "," | ";") {
                     item = d.concat([item, parser.advance()]);
                 }
@@ -1138,18 +1140,11 @@ impl<'a> Parser<'_, 'a> {
                 || self.text(index + 1) != "("
                 || matches!(self.text(index + 2), "*" | "&");
         }
-        let mut next = index + usize::from(first == "::");
-        if !self.v.is_name(next) {
+        let name = index + usize::from(first == "::");
+        if !self.v.is_name(name) {
             return false;
         }
-        next += 1;
-        while next < end {
-            match self.text(next) {
-                "::" if self.v.is_word(next + 1) => next += 2,
-                "<" if let Some(close) = self.v.template_end(next, end) => next = close + 1,
-                _ => break,
-            }
-        }
+        let mut next = self.after_qualified_name(name, end);
         let is_known = is_certain
             || self.text(next - 1) == ">"
             || self.text(index) == "std"
@@ -1201,28 +1196,18 @@ impl<'a> Parser<'_, 'a> {
     /// have a line each if they do not fit on one.
     fn assembly(&mut self, open: Doc, start: usize, end: usize) -> Doc {
         let d = self.d;
-        let is_colon = |parser: &Self, index: usize| matches!(parser.text(index), ":" | "::");
         let mut sections = vec![d.soft_line()];
         let mut index = start;
         while index < end {
-            let first = index;
-            while index < end && is_colon(self, index) {
-                if index > first && !self.v.touches_next(index - 1) {
-                    sections.push(d.space());
-                }
-                sections.push(self.token(index));
-                index += 1;
+            index = self.assembly_colons(index, end, &mut sections);
+            if index == end {
+                break;
             }
             let mut stop = index;
-            while stop < end && !is_colon(self, stop) {
+            while stop < end && !matches!(self.text(stop), ":" | "::") {
                 stop = self.v.mate_or(stop) + 1;
             }
-            if stop > index {
-                if index > first {
-                    sections.push(d.space());
-                }
-                sections.push(self.range(index, stop, Mode::Expression));
-            }
+            sections.push(self.range(index, stop, Mode::Expression));
             if stop < end {
                 sections.push(d.line());
             }
@@ -1233,6 +1218,20 @@ impl<'a> Parser<'_, 'a> {
         self.shape = Shape::Other;
         let body = d.indent(d.concat(sections));
         d.group(d.concat([open, body, d.soft_line(), close]))
+    }
+
+    fn assembly_colons(&mut self, start: usize, end: usize, sections: &mut Vec<Doc>) -> usize {
+        let mut index = start;
+        while index < end && matches!(self.text(index), ":" | "::") {
+            sections.push(self.token(index));
+            index += 1;
+            if index < end
+                && (!self.v.touches_next(index - 1) || !matches!(self.text(index), ":" | "::"))
+            {
+                sections.push(self.d.space());
+            }
+        }
+        index
     }
 
     /// Whether the parentheses at `open` can hold parameters or a declarator, and not a value.

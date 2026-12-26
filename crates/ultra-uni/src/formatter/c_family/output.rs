@@ -136,16 +136,11 @@ pub fn keep_disabled(source: &str, tokens: &[Token], gaps: &mut [Gap]) {
 
 /// Keeps the code of a line together if a tool reads a comment that applies to that line.
 pub fn keep_covered_lines(source: &str, tokens: &[Token], gaps: &mut [Gap]) {
-    // An operator or a brace can come before the comment that ended the line before it.
-    let is_moved = |index: usize| {
-        let next = tokens.get(index + 1);
-        next.is_some_and(|next| next.start < tokens[index].start)
-    };
     let mut follows_mark = false;
     let mut start = 0;
     while start < tokens.len() {
         let end = (start + 1..tokens.len())
-            .find(|&index| tokens[index].newlines > 0 && !is_moved(index))
+            .find(|&index| tokens[index].newlines > 0 && !is_moved(tokens, index))
             .unwrap_or(tokens.len());
         let line = &tokens[start..end];
         let has_code = line.iter().any(|token| token.is_code());
@@ -156,16 +151,27 @@ pub fn keep_covered_lines(source: &str, tokens: &[Token], gaps: &mut [Gap]) {
             })
         };
         if has_code && (follows_mark || has_mark(&LINE_MARKS) || has_mark(&NEXT_LINE_MARKS)) {
-            for index in start + 1..end {
-                let follows_comment = tokens[index - 1].kind == Kind::LineComment;
-                if !follows_comment && !is_moved(index) && matches!(gaps[index], Gap::Line { .. }) {
-                    let is_apart = tokens[index].start != tokens[index - 1].end;
-                    gaps[index] = Gap::Spaces(is_apart.into());
-                }
-            }
+            keep_together(tokens, gaps, start + 1..end);
         }
         follows_mark = !has_code && has_mark(&NEXT_LINE_MARKS);
         start = end;
+    }
+}
+
+// An operator or a brace can come before the comment that ended the line before it.
+fn is_moved(tokens: &[Token], index: usize) -> bool {
+    tokens
+        .get(index + 1)
+        .is_some_and(|next| next.start < tokens[index].start)
+}
+
+fn keep_together(tokens: &[Token], gaps: &mut [Gap], range: Range<usize>) {
+    for index in range {
+        let follows_comment = tokens[index - 1].kind == Kind::LineComment;
+        if !follows_comment && !is_moved(tokens, index) && matches!(gaps[index], Gap::Line { .. }) {
+            let is_apart = tokens[index].start != tokens[index - 1].end;
+            gaps[index] = Gap::Spaces(is_apart.into());
+        }
     }
 }
 

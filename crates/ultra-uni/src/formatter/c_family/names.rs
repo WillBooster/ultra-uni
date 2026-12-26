@@ -192,7 +192,13 @@ impl<'a> Names<'a> {
 
     /// Whether the file defines the name as a macro, or the name looks like one.
     pub fn is_macro(&self, name: &str) -> bool {
-        self.macros.contains(name) || name.starts_with("__") || is_macro_name(name)
+        self.macros.contains(name)
+            || is_macro_name(name)
+            || name.len() == 1 && name.starts_with(char::is_uppercase)
+            || name.starts_with("__") && !is_asm(name) && !name.starts_with("__builtin_")
+            || name
+                .split('_')
+                .any(|part| part.len() >= 3 && is_uppercase_name(part))
     }
 
     /// Whether a macro without arguments that is alone on its line is complete, as those are that

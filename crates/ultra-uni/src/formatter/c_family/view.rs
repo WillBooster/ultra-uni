@@ -88,32 +88,31 @@ impl<'a> View<'a> {
                         view.deep.push(index);
                     }
                 }
-                closing @ (")" | "]" | "}") => {
-                    let start = open.pop()?;
-                    if !matches!(
-                        (view.text(start), closing),
-                        ("(", ")") | ("[", "]") | ("{", "}")
-                    ) {
-                        return None;
-                    }
-                    view.mates[start] = index as u32;
-                    view.mates[index] = start as u32;
-                    if let Some(&outer) = open.last()
-                        && view.has_statements[start]
-                        && view.starts_with_block(outer, start)
-                    {
-                        view.has_statements[outer] = true;
-                    }
-                }
-                ";" => {
-                    if let Some(&start) = open.last() {
-                        view.has_statements[start] = true;
-                    }
-                }
+                ")" | "]" | "}" => view.close(&mut open, index)?,
+                ";" if let Some(&start) = open.last() => view.has_statements[start] = true,
                 _ => {}
             }
         }
         open.is_empty().then_some(view)
+    }
+
+    fn close(&mut self, open: &mut Vec<usize>, index: usize) -> Option<()> {
+        let start = open.pop()?;
+        if !matches!(
+            (self.text(start), self.text(index)),
+            ("(", ")") | ("[", "]") | ("{", "}")
+        ) {
+            return None;
+        }
+        self.mates[start] = index as u32;
+        self.mates[index] = start as u32;
+        if let Some(&outer) = open.last()
+            && self.has_statements[start]
+            && self.starts_with_block(outer, start)
+        {
+            self.has_statements[outer] = true;
+        }
+        Some(())
     }
 
     /// Whether the brace is the end or the start of an argument of a macro, where `open` is the

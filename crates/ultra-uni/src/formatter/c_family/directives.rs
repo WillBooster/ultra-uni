@@ -112,8 +112,8 @@ pub fn print(source: &str, position: usize, hashes: &Hashes, names: &Names, cpp:
         "define" => define(&head, content, names, cpp),
         "if" | "elif" => condition(&head, content, names, cpp),
         _ => None,
-    };
-    let text = text.unwrap_or_else(|| {
+    }
+    .unwrap_or_else(|| {
         let content = content.trim();
         let separator = if content.is_empty() { "" } else { " " };
         trim_lines(&format!("{head}{separator}{content}"))
