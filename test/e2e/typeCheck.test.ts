@@ -349,6 +349,12 @@ test.each([
     code: 'TS2339',
     line: 106,
   },
+  {
+    paths: { 'ChatMessage.tsx': 'excalidraw-ChatMessage.tsx', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    file: 'ChatMessage.tsx',
+    code: 'TS2554',
+    line: 62,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [

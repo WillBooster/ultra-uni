@@ -100,6 +100,7 @@ struct Project<'a> {
     paths: HashMap<String, usize>,
     globals: Exports<'a>,
     augmentations: HashMap<Site, Vec<Site>>,
+    primary_interfaces: HashMap<Site, Site>,
     ambient: BTreeMap<&'a str, Site>,
     options: Options,
     // None marks an inference in progress. References back to it cannot prove a mismatch.

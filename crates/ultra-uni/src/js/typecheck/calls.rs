@@ -211,6 +211,13 @@ impl<'a> Project<'a> {
     // code-gauge-allow functionNcss -- keep both directions of one overload search together
     fn overloads(&self, function: Site) -> Vec<Site> {
         let ast = self.ast(function);
+        if ast.kind(function.id) == K::MethodSig
+            && let Some(owner) = ast.ancestors(function.id).nth(1)
+            && ast.kind(owner) == K::Interface
+            && let Some(name) = self.member_name(function)
+        {
+            return self.interface_overloads(function.at(owner), name);
+        }
         if ast.is(function.id, &[K::CallSig, K::ConstructSig])
             && let Some(owner) = ast.parent(function.id)
         {
@@ -269,6 +276,23 @@ impl<'a> Project<'a> {
             results.push(function)
         }
         results
+    }
+
+    fn interface_overloads(&self, owner: Site, name: &str) -> Vec<Site> {
+        let mut signatures = Vec::new();
+        for fragment in self.fragments(owner) {
+            let ast = self.ast(fragment);
+            let Some(body) = ast.field(fragment.id, F::Body) else {
+                continue;
+            };
+            signatures.extend(
+                ast.children(body)
+                    .filter(|&id| ast.kind(id) == K::MethodSig)
+                    .map(|id| fragment.at(id))
+                    .filter(|&site| self.member_name(site) == Some(name)),
+            );
+        }
+        signatures
     }
 
     fn check_arguments(&self, site: Site, function: Site, args: &[usize]) -> Option<Issue> {

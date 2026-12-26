@@ -10,6 +10,7 @@ impl<'a> Project<'a> {
             files: Vec::new(),
             globals: Exports::default(),
             augmentations: HashMap::new(),
+            primary_interfaces: HashMap::new(),
             ambient: BTreeMap::new(),
             options,
             types: RefCell::default(),
@@ -139,9 +140,26 @@ impl<'a> Project<'a> {
     }
 
     fn extend_interface(&mut self, primary: Site, site: Site) {
-        if primary != site {
-            self.augmentations.entry(primary).or_default().push(site);
+        if primary == site {
+            return;
         }
+        let parts = self.augmentations.remove(&site).unwrap_or_default();
+        let group = self.augmentations.entry(primary).or_default();
+        for part in std::iter::once(site).chain(parts) {
+            self.primary_interfaces.insert(part, primary);
+            group.push(part);
+        }
+    }
+
+    pub(super) fn fragments(&self, site: Site) -> impl Iterator<Item = Site> + '_ {
+        let primary = self.primary_interfaces.get(&site).copied().unwrap_or(site);
+        self.augmentations
+            .get(&primary)
+            .into_iter()
+            .flatten()
+            .rev()
+            .copied()
+            .chain(std::iter::once(primary))
     }
 
     pub(super) fn declaration(&self, site: Site) -> Option<Site> {

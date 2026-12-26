@@ -389,7 +389,9 @@ impl<'a> Project<'a> {
             if let Some(value) = self.own_member(owner, key, static_members) {
                 return Some(value);
             }
-            if let Some(extra) = self.augmentations.get(&owner) {
+            if let Some(primary) = self.primary_interfaces.get(&owner) {
+                pending.push(*primary);
+            } else if let Some(extra) = self.augmentations.get(&owner) {
                 pending.extend(extra);
             }
             partial |= self.files[owner.file].path.is_empty();
