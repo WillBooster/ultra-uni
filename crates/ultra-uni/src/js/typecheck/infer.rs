@@ -87,11 +87,7 @@ impl<'a> Project<'a> {
                     .collect(),
             ),
             K::Member | K::Subscript => self.access(site),
-            K::Ternary => Type::union(
-                ast.children(id)
-                    .skip(1)
-                    .map(|item| self.infer(site.at(item))),
-            ),
+            K::Ternary => self.conditional_expression(site),
             K::NonNull => first().without_null(),
             K::Unary => match ast.operator(id) {
                 "typeof" => Atom("string"),
