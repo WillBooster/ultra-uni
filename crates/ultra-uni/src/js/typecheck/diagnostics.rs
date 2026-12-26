@@ -452,10 +452,9 @@ impl<'a> Project<'a> {
         let shape = self.ast(*target);
         let body = shape.field(target.id, F::Body).unwrap_or(target.id);
         for field in shape.children(body) {
-            let Some(name) = shape.field(field, F::Name) else {
+            let Some(key) = self.member_name(target.at(field)) else {
                 continue;
             };
-            let key = shape.text(name);
             if self.property(&actual, key).is_none() && shape.token(field, "?").is_none() {
                 return Some(issue(
                     ast,
@@ -472,7 +471,8 @@ impl<'a> Project<'a> {
             let Some(key) = ast.field(member, F::Key) else {
                 continue;
             };
-            if let Some(target) = self.property(expected, ast.text(key))
+            if let Some(name) = self.member_name(value.at(member))
+                && let Some(target) = self.property(expected, name)
                 && !self.compatible(&self.infer(value.at(member)), &target)
             {
                 return Some(self.mismatch(value.at(member), key, &target));

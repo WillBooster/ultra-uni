@@ -1120,5 +1120,11 @@
     "repository": "https://github.com/eemeli/yaml",
     "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
     "path": "src/nodes/Alias.ts"
+  },
+  {
+    "file": "yaml-tags.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/schema/tags.ts"
   }
 ]

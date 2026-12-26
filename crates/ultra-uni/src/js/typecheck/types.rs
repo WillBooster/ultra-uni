@@ -210,16 +210,14 @@ impl<'a> Project<'a> {
             ) {
                 return true;
             }
-            let Some(key) = ast.field(member, F::Name) else {
+            let Some(key) = self.member_name(b.at(member)) else {
                 return true;
             };
-            let found = self.property(actual, ast.text(key));
+            let found = self.property(actual, key);
             match found {
                 Some(value) => compare(
                     &value,
-                    &self
-                        .property(expected, ast.text(key))
-                        .unwrap_or(Type::Opaque),
+                    &self.property(expected, key).unwrap_or(Type::Opaque),
                 ),
                 None => ast.token(member, "?").is_some(),
             }
@@ -401,7 +399,7 @@ impl<'a> Project<'a> {
             })
     }
 
-    fn member_name(&self, member: Site) -> Option<&'a str> {
+    pub(super) fn member_name(&self, member: Site) -> Option<&'a str> {
         let ast = self.ast(member);
         let id = member.id;
         if ast.kind(id) == K::ShorthandProp {
