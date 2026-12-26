@@ -61,26 +61,25 @@ impl<'t> Comments<'t> {
             .filter(|&node| language.is_comment(node))
             .collect();
         let contexts = contexts(language, tree, &nodes);
+        let chosen: Vec<Option<Placement>> = contexts
+            .iter()
+            .map(|context| language.place_comment(context))
+            .collect();
         let mut placements: Vec<Placement> = contexts
             .iter()
-            .map(|context| {
-                language
-                    .place_comment(context)
-                    .unwrap_or_else(|| default_placement(context))
-            })
+            .zip(&chosen)
+            .map(|(context, chosen)| chosen.unwrap_or_else(|| default_placement(context)))
             .collect();
         let same = |a: Option<Node>, b: Option<Node>| a.map(Node::index) == b.map(Node::index);
         // Whether a line comment came earlier in the same gap between two nodes.
         let mut line_ended = false;
         for (index, context) in contexts.iter().enumerate() {
             line_ended &= index > 0 && same(contexts[index - 1].following, context.following);
-            // The comment gets a line of its own, where it describes the code below, unless it goes
-            // on with the comments of the code above.
+            // The comment gets a line of its own, where it describes the code below.
             if line_ended
-                && let (Placement::Trailing(node), Some(following)) =
+                && chosen[index].is_none()
+                && let (Placement::Trailing(_), Some(following)) =
                     (placements[index], context.following)
-                && !(context.starts_line
-                    && matches!(placements[index - 1], Placement::Trailing(previous) if same(Some(previous), Some(node))))
             {
                 placements[index] = Placement::Leading(following);
             }

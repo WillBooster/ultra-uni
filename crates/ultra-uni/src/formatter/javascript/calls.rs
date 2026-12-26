@@ -313,7 +313,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .filter(|link| link.kind == LinkKind::Call)
         .count();
     let ends_line =
-        |node| f.has_trailing_comments(node) && f.forces_break(f.trailing_comments_of(node));
+        |node| f.has_trailing_comments(node) && f.forces_break(f.trailing_comments(node));
     let has_comments = ends_line(head)
         || links
             .iter()
@@ -488,7 +488,7 @@ fn links<'a>(f: &Formatter<'a>, node: Node<'a>) -> (Node<'a>, Vec<Link<'a>>) {
         };
         let has_trailing = current.index() != node.index() && f.has_trailing_comments(current);
         let doc = if has_trailing {
-            f.concat([doc, f.trailing_comments_of(current)])
+            f.concat([doc, f.trailing_comments(current)])
         } else {
             doc
         };
@@ -497,7 +497,7 @@ fn links<'a>(f: &Formatter<'a>, node: Node<'a>) -> (Node<'a>, Vec<Link<'a>>) {
             node: current,
             comments,
             doc,
-            ends_line: has_trailing && f.forces_break(f.trailing_comments_of(current)),
+            ends_line: has_trailing && f.forces_break(f.trailing_comments(current)),
         });
         current = bare(f, next);
         if f.has_leading_comments(current) {

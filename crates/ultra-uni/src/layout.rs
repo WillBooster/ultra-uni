@@ -97,7 +97,7 @@ pub fn format_layout<'a>(
     let indent = match language {
         "javascript" | "typescript" | "tsx" | "dart" => 2,
         "java" | "csharp" | "rust" | "php" | "zig" => 4,
-        "python" | "kotlin" => 0,
+        "kotlin" => 0,
         _ => return None,
     };
     let mut layout = Layout {
@@ -545,20 +545,13 @@ fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> 
         | ("switch_rule", _, "->")
         | ("switch_expression", _, "{") => " ",
         ("block", "label", ":")
-        | ("keyword_argument" | "default_parameter", "=", _)
-        | ("keyword_argument" | "default_parameter", _, "=")
         | (
             _,
             _,
             "," | ";" | "type_annotation" | "arguments" | "argument_list" | "formal_parameters"
             | "parameters",
         )
-        | (
-            "pair" | "pair_pattern" | "null_aware_pair" | "typed_parameter" | "parameter"
-            | "declaration",
-            _,
-            ":",
-        )
+        | ("pair" | "pair_pattern" | "null_aware_pair" | "parameter" | "declaration", _, ":")
         | ("object" | "object_pattern" | "named_imports" | "export_clause", "{", "}") => "",
         ("object" | "object_pattern" | "named_imports" | "export_clause", "{", _)
         | ("object" | "object_pattern" | "named_imports" | "export_clause", _, "}")
@@ -582,8 +575,8 @@ fn token_spacing(parent: &str, left: &str, right: &str) -> Option<&'static str> 
         (_, ",", _) => " ",
         (list, "(" | "[", _) | (list, _, ")" | "]") if is_delimited_list(list) => "",
         (
-            "pair" | "pair_pattern" | "null_aware_pair" | "type_annotation" | "typed_parameter"
-            | "parameter" | "declaration",
+            "pair" | "pair_pattern" | "null_aware_pair" | "type_annotation" | "parameter"
+            | "declaration",
             ":",
             _,
         )
@@ -601,9 +594,6 @@ fn is_infix_expression(kind: &str) -> bool {
         "binary_expression"
             | "if_null_expression"
             | "binary_operator"
-            | "boolean_operator"
-            | "comparison_operator"
-            | "augmented_assignment"
             | "augmented_assignment_expression"
             | "assignment_expression"
             | "additive_expression"
@@ -620,8 +610,6 @@ fn is_delimited_list(kind: &str) -> bool {
             | "formal_parameters"
             | "parameters"
             | "array"
-            | "list"
-            | "tuple"
             | "parenthesized_expression"
     )
 }

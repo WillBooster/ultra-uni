@@ -297,7 +297,7 @@ pub fn returned_conditional<'a>(f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> 
     let one_line_condition = f.concat([
         f.leading_comments(node),
         ungrouped_conditional(f, node),
-        f.trailing_comments_of(node),
+        f.trailing_comments(node),
     ]);
     f.conditional_group([doc, one_line_condition, wrapped])
 }

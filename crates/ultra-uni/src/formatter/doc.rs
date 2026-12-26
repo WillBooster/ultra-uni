@@ -56,6 +56,15 @@ pub(super) enum Part<'a> {
         broken: bool,
     },
     Conditional(Slice),
+    /// `content` if it fits here, `wrapped` if it fits only on a line of its own one level
+    /// deeper, and `otherwise` if it fits nowhere.
+    WrapIfFits {
+        content: Doc,
+        wrapped: Doc,
+        otherwise: Doc,
+    },
+    /// Contents whose groups stay flat.
+    Flat(Doc),
     Indent(Doc),
     Align(u32, Doc),
     AlignHere(Doc),
@@ -65,11 +74,11 @@ pub(super) enum Part<'a> {
         broken: Doc,
         flat: Doc,
     },
-    /// Printed flat even if it does not fit.
-    Flat(Doc),
     IndentIfBreak(GroupId, Doc),
     LineSuffix(Doc),
     LineSuffixBoundary,
+    /// The end of a comment that nothing can follow on its line.
+    LineCommentEnd,
     BreakParent,
 }
 
@@ -169,13 +178,18 @@ impl<'a> Docs<'a> {
                 | Part::AlignHere(content)
                 | Part::DedentToRoot(content)
                 | Part::Flat(content)
+                | Part::WrapIfFits { content, .. }
                 | Part::LineSuffix(content)
                 | Part::IndentIfBreak(_, content)
                 | Part::IfBreak { flat: content, .. }) => {
                     stack.push(content);
                     0
                 }
-                Part::SoftLine | Part::HardLine | Part::LineSuffixBoundary | Part::BreakParent => 0,
+                Part::SoftLine
+                | Part::HardLine
+                | Part::LineSuffixBoundary
+                | Part::BreakParent
+                | Part::LineCommentEnd => 0,
             };
             let Some(rest) = left.checked_sub(used) else {
                 return false;
@@ -230,6 +244,10 @@ impl<'a> Docs<'a> {
     pub(super) fn comment_mark(&self, index: usize, content: Doc) -> Doc {
         let breaks = self.forces_break(content);
         self.add(Part::Comment(index as u32, content), breaks)
+    }
+
+    pub(super) fn line_comment_end(&self) -> Doc {
+        self.add(Part::LineCommentEnd, false)
     }
 
     pub fn space(&self) -> Doc {
@@ -319,6 +337,19 @@ impl<'a> Docs<'a> {
         let (slice, _) = self.list(states);
         assert!(slice.start < slice.end, "a conditional group has a state");
         self.add(Part::Conditional(slice), false)
+    }
+
+    /// Puts `content` on a line of its own in parentheses if it fits there but not here, and
+    /// prints `otherwise` if it fits nowhere.
+    pub fn wrap_if_fits(&self, content: Doc, otherwise: Doc) -> Doc {
+        let body = self.indent(self.concat([self.hard_line(), content]));
+        let wrapped = self.concat([self.text("("), body, self.hard_line(), self.text(")")]);
+        let part = Part::WrapIfFits {
+            content,
+            wrapped,
+            otherwise,
+        };
+        self.add(part, self.forces_break(content))
     }
 
     pub fn indent(&self, content: Doc) -> Doc {

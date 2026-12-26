@@ -67,6 +67,15 @@ fn events<'t>(
                     open.push((end, depth));
                     index = node.index() + 1;
                 }
+                Normalized::As(kind) => {
+                    open.push((end, depth + 1));
+                    index = node.index() + 1;
+                    return Some(Event {
+                        depth,
+                        kind,
+                        text: text_outside_children(node),
+                    });
+                }
                 Normalized::Text(text) => {
                     return Some(Event {
                         depth,
