@@ -306,11 +306,34 @@ pub fn has_syntax_errors(tree: &Tree) -> bool {
     found
 }
 
+/// Where `lint` reports a `syntax-error`.
+pub fn syntax_error_ranges(tree: &Tree) -> Vec<Range<usize>> {
+    let mut ranges = Vec::new();
+    walk_syntax_errors(tree.root_node(), |node| ranges.push(node.byte_range()));
+    ranges
+}
+
 fn collect_syntax_errors(
     position: &impl Fn(usize) -> Position,
     root: Node,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    walk_syntax_errors(root, |node| {
+        let message = if node.is_error() {
+            "Unexpected syntax".to_owned()
+        } else {
+            format!("Missing {}", node.kind())
+        };
+        diagnostics.push(Diagnostic::new(
+            "syntax-error",
+            message,
+            position(node.start_byte()),
+            position(node.end_byte()),
+        ));
+    });
+}
+
+fn walk_syntax_errors(root: Node, mut report: impl FnMut(Node)) {
     walk(root, |node, depth| {
         if !node.has_error() {
             return false;
@@ -320,19 +343,10 @@ fn collect_syntax_errors(
         if depth == 0 && node.is_error() && node.children(&mut node.walk()).any(|c| c.has_error()) {
             return true;
         }
-        let message = if node.is_error() {
-            "Unexpected syntax".to_owned()
-        } else if node.is_missing() {
-            format!("Missing {}", node.kind())
-        } else {
+        if !node.is_error() && !node.is_missing() {
             return true;
-        };
-        diagnostics.push(Diagnostic::new(
-            "syntax-error",
-            message,
-            position(node.start_byte()),
-            position(node.end_byte()),
-        ));
+        }
+        report(node);
         false
     });
 }
