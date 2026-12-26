@@ -131,10 +131,7 @@ pub fn rename(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let (from, to) = match ast.kind(id) {
         K::PairPattern => (ast.field(id, F::Key), ast.field(id, F::Value)),
-        K::ImportSpecifier | K::ExportSpecifier => {
-            (ast.field(id, F::Name), ast.field(id, F::Alias))
-        }
-        _ => return,
+        _ => (ast.field(id, F::Name), ast.field(id, F::Alias)),
     };
     let (Some(from), Some(to)) = (from, to) else {
         return;

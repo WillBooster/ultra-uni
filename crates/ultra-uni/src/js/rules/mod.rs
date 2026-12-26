@@ -139,15 +139,21 @@ pub fn run(ctx: &mut Ctx) {
                 expressions::member(ctx, id);
                 expressions::optional_chain(ctx, id);
             }
-            K::Assign | K::AugAssign => {
+            K::AugAssign => expressions::assignment(ctx, id),
+            K::Assign => {
                 expressions::assignment(ctx, id);
                 typescript::parameter_property(ctx, id);
                 expressions::optional_chain(ctx, id);
             }
-            K::If | K::Ternary | K::While | K::Do | K::For => {
+            K::If => {
                 conditions::condition(ctx, id);
-                control::branch(ctx, id);
+                control::duplicate_condition(ctx, id);
             }
+            K::For => {
+                conditions::condition(ctx, id);
+                control::direction(ctx, id);
+            }
+            K::Ternary | K::While | K::Do => conditions::condition(ctx, id),
             K::Switch => control::switch(ctx, id),
             K::Spread => {
                 expressions::optional_chain(ctx, id);
@@ -173,7 +179,7 @@ pub fn run(ctx: &mut Ctx) {
             K::Object => objects::object(ctx, id),
             K::Array => objects::array(ctx, id),
             K::ObjectPattern | K::ArrayPattern => objects::pattern(ctx, id),
-            K::Pair | K::PairPattern | K::ImportSpecifier | K::ExportSpecifier => {
+            K::PairPattern | K::ImportSpecifier | K::ExportSpecifier => {
                 objects::rename(ctx, id);
             }
             K::ClassBody => classes::body(ctx, id),

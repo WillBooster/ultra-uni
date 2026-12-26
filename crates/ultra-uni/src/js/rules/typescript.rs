@@ -175,10 +175,7 @@ const MAX_EARLIER_NODES: usize = 1000;
 /// Reports `this.x = x` where the parameter property `x` already assigns it.
 pub fn parameter_property(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
-    if !ctx.typescript
-        || !matches!(ast.kind(id), K::Assign)
-        || ast.parent_kind(id) != K::ExpressionStatement
-    {
+    if !ctx.typescript || ast.parent_kind(id) != K::ExpressionStatement {
         return;
     }
     let (Some(target), Some(value)) = (ast.field(id, F::Left), ast.field(id, F::Right)) else {

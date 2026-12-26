@@ -5,14 +5,6 @@ use super::super::ast::{Ast, F, Id, K};
 use super::super::flow::jump_label;
 use super::comparisons::is_nan;
 
-pub fn branch(ctx: &mut Ctx, id: Id) {
-    match ctx.ast.kind(id) {
-        K::If => duplicate_condition(ctx, id),
-        K::For => direction(ctx, id),
-        _ => {}
-    }
-}
-
 /// How many earlier conditions to compare each condition of a chain with.
 const MAX_EARLIER_CONDITIONS: usize = 100;
 
@@ -20,7 +12,7 @@ const MAX_EARLIER_CONDITIONS: usize = 100;
 const MAX_COMPARED_NODES: usize = 30_000;
 
 /// Reports an `else if` whose condition an earlier one of the chain covers.
-fn duplicate_condition(ctx: &mut Ctx, id: Id) {
+pub fn duplicate_condition(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let mut remaining: Option<Vec<Vec<Id>>> = None;
     let earlier_branch = |branch: &Id| {
@@ -110,7 +102,7 @@ fn operands(ast: &Ast, id: Id, operator: &str) -> Vec<Id> {
 }
 
 // code-gauge-allow functionNcss -- the comparison and the update are matched against one table of directions
-fn direction(ctx: &mut Ctx, id: Id) {
+pub fn direction(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let (Some(test), Some(update)) = (ast.field(id, F::Condition), ast.field(id, F::Increment))
     else {
