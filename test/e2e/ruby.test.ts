@@ -233,7 +233,11 @@ test('moves a condition to the front only where no variable depends on its place
   const call = 'notify(customer, "A message that is long enough to fill most of the line of this statement")';
   expect(await format(`${call} if customer.active?\n`)).toBe(`if customer.active?\n  ${call}\nend\n`);
   const source = `${call} if customer = find(1)\n`;
-  expect(await format(source)).not.toContain('end');
+  expect(await format(source)).toBe(`notify(
+  customer,
+  "A message that is long enough to fill most of the line of this statement"
+) if customer = find(1)
+`);
 });
 
 test('formats a real program of a beginner', async () => {
