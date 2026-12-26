@@ -173,7 +173,7 @@ The layout is close to the one that Black and Ruff made common, and lines aim fo
 
 - Brackets decide where lines break: a call breaks inside its last brackets, and an expression with operators gets parentheses, with an operator at the start of each line. Operators that bind more tightly are indented further.
 - Elements of a list, tuple, dictionary, set, or `from` import that do not fit on one line have a line each and a trailing comma. Arguments and parameters first try one indented line together. A trailing comma in the input does not keep brackets apart, so two people who write the same code get the same layout. There is no comma after a last `*args` or `**kwargs`, or at the end of a call with `*args`, because Python 2 rejects it.
-- Several items of a `with` that do not fit get parentheses. They need Python 3.9, but the alternative is a backslash at the end of each line, which breaks with a space after it.
+- Several items of a `with` that do not fit get parentheses. They need Python 3.9, but the alternative is a backslash at the end of each line, which breaks with a space after it. A file with syntax that only Python 2 has gets none of these parentheses.
 - Collections of numbers fill each line.
 - A list, dictionary, set, or comprehension that is the only argument of a call opens on the line of the call.
 - Parentheses that change nothing go away, except around operands that contain operators, because they show how the operands group.
