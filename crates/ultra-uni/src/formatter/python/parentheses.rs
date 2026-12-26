@@ -200,9 +200,9 @@ fn is_value(kind: &str) -> bool {
     ) || is_display(kind)
 }
 
-/// Whether comments end lines of `node` outside its brackets.
+/// Whether comments end lines within `node` outside its brackets.
 pub fn has_comments_outside_brackets<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    Spine::new(f, node).has_comments || has_comments(f, node)
+    Spine::new(f, node).has_comments
 }
 
 /// Whether nodes of this kind start and end with brackets.

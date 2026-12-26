@@ -149,10 +149,7 @@ impl Printer<'_> {
                 });
             }
             &Part::Fill(slice) => return self.fill(command, slice),
-            &Part::Conditional(slice) => {
-                let chosen = self.choose_state(command, slice);
-                return self.push_measured(chosen);
-            }
+            &Part::Conditional(slice) => return self.push_state(command, slice),
             &Part::WrapIfFits {
                 content,
                 wrapped,
@@ -215,9 +212,10 @@ impl Printer<'_> {
         self.commands.push(inner);
     }
 
-    fn push_measured(&mut self, command: Command) {
+    fn push_state(&mut self, command: Command, slice: Slice) {
+        let chosen = self.choose_state(command, slice);
         self.remeasures = false;
-        self.commands.push(command);
+        self.commands.push(chosen);
     }
 
     /// Changes `indentation` as `part` does for its content.
