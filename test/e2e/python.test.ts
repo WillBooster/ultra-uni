@@ -1,0 +1,173 @@
+import { expect, test } from 'vitest';
+
+import { call } from '../helpers/worker';
+
+async function format(source: string): Promise<unknown> {
+  const { body } = await call('format', 'python', source);
+  return (body as { result?: string }).result ?? body;
+}
+
+const formatted = String.raw`#!/usr/bin/env python
+"""Tools for orders."""
+
+from shop.models import (
+    Customer,
+    Discount,
+    Invoice,
+    Order,
+    Product,
+    Refund,
+    Shipment,
+    Warehouse,
+)
+
+RATES = {"standard": 0.2, "reduced": 0.05}
+PRIMES = [
+    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79,
+    83, 89, 97,
+]
+
+
+@cache
+def total[T](order: Order, *, rate: float = 0.2, **options: dict[str, T]) -> float:
+    if order.empty:
+        return 0
+    elif (
+        order.paid and not order.refunded
+        or order.customer.is_important and order.discount is not None
+    ):
+        x = order.price * 2**3
+        del x
+    value = (
+        client.orders.filter(customer=order.customer, status="open")
+        .exclude(refunded=True)
+        .order_by("-date")
+        .first()
+    )
+    send([
+        order.price * (1 + RATES[name])
+        for name in sorted(RATES)
+        if name not in options and RATES[name] > 0
+    ])
+    return order.price * (1 + rate), order.price
+
+
+class Box:
+    size = matrix[1:2, x + 1 :, ::2]
+
+    async def load(self):
+        async with (
+            open_file(self.path, encoding="utf-8") as source,
+            open_file(self.target, mode="w") as target,
+        ):
+            await target.write(await source.read())
+
+
+match command.split():
+    case ["go", ("north" | "south") as direction] if direction in exits:
+        go(direction)
+    case {"x": 0, **rest} | Point(x=0) | -1 | None:
+        key = lambda item, *rest: (item.price, item.name)
+`;
+
+test('formats Python the same however it was laid out', async () => {
+  const lines = formatted.split('\n');
+  const tabbed = lines.map((line) => line.replace(/^( {4})+/, (spaces) => '\t'.repeat(spaces.length / 4)));
+  const spread = formatted
+    .replaceAll(/([[{(,])(?=[^\s,)\]}])/g, '$1\r\n  ')
+    .replaceAll('from shop.models', 'from shop . models');
+  expect(await format(formatted)).toBe(formatted);
+  expect(await format(tabbed.join('\n'))).toBe(formatted);
+  expect(await format(spread)).toBe(formatted);
+});
+
+test('keeps every comment and the statements that comments protect', async () => {
+  const source = `value = [ # opening
+  1, # one
+  # before two
+  2 # two
+  # last
+]
+result = (first # why first
+  + # why second
+  second)
+@decorator # why
+# between
+def f(a, # first
+      b): # header
+  # start
+  if a: pass # yes
+  # before else
+  else: # no
+    return (a # returned
+    )
+  # end
+f = (lambda a, # odd
+  b: a)
+matrix = [ # fmt: skip
+  1,0 ]
+# fmt: off
+table = [ 1,   2 ]
+# fmt: on
+`;
+  expect(await format(source)).toBe(`value = [  # opening
+    1,  # one
+    # before two
+    2,  # two
+    # last
+]
+result = (
+    first  # why first
+    # why second
+    + second
+)
+
+
+@decorator  # why
+# between
+def f(
+    a,  # first
+    b,
+):  # header
+    # start
+    if a:
+        pass  # yes
+    # before else
+    else:  # no
+        return a  # returned
+    # end
+
+
+f = (lambda a, # odd
+  b: a)
+matrix = [ # fmt: skip
+  1,0 ]
+# fmt: off
+table = [ 1,   2 ]
+# fmt: on
+`);
+});
+
+test('changes the spelling of Python strings but not their values', async () => {
+  const source = String.raw`def f():
+  '''Keeps "quotes".
+
+    Indented.  '''
+  x = [u'a', B"\xFF", Rb'\d', f'{a["k"]}', 'say "hi"', 'it\'s', ('a' 'b')]
+def g():
+  '''Splits on \n.
+      As written.'''
+`;
+  expect(await format(source)).toBe(String.raw`def f():
+    """Keeps "quotes".
+
+    Indented.
+    """
+    x = [u"a", b"\xff", Rb"\d", f'{a["k"]}', 'say "hi"', "it's", "ab"]
+
+
+def g():
+    """Splits on \n.
+      As written."""
+`);
+});

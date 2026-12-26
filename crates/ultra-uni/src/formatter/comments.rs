@@ -61,13 +61,14 @@ impl<'t> Comments<'t> {
             .filter(|&node| language.is_comment(node))
             .collect();
         let contexts = contexts(language, tree, &nodes);
+        let chosen: Vec<Option<Placement>> = contexts
+            .iter()
+            .map(|context| language.place_comment(context))
+            .collect();
         let mut placements: Vec<Placement> = contexts
             .iter()
-            .map(|context| {
-                language
-                    .place_comment(context)
-                    .unwrap_or_else(|| default_placement(context))
-            })
+            .zip(&chosen)
+            .map(|(context, chosen)| chosen.unwrap_or_else(|| default_placement(context)))
             .collect();
         let same = |a: Option<Node>, b: Option<Node>| a.map(Node::index) == b.map(Node::index);
         // Whether a line comment came earlier in the same gap between two nodes.
@@ -76,6 +77,7 @@ impl<'t> Comments<'t> {
             line_ended &= index > 0 && same(contexts[index - 1].following, context.following);
             // The comment gets a line of its own, where it describes the code below.
             if line_ended
+                && chosen[index].is_none()
                 && let (Placement::Trailing(_), Some(following)) =
                     (placements[index], context.following)
             {

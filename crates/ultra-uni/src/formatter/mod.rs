@@ -3,7 +3,8 @@
 //! # Writing a formatter
 //!
 //! Add a file here with a type that implements [`LanguageFormatter`], and return it from
-//! [`resolve`]. `json.rs` is a complete example. A language that `resolve` does not know keeps the
+//! [`resolve`]. `json.rs` is a complete small example, and `python.rs` one of a language with
+//! statements and operators. A language that `resolve` does not know keeps the
 //! whitespace cleanup of `format.rs` and `layout.rs`.
 //!
 //! ## What the output should look like
@@ -85,6 +86,7 @@ mod comments;
 mod doc;
 mod json;
 mod printer;
+mod python;
 mod quotes;
 mod verify;
 
@@ -113,6 +115,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         // accept only comments.
         "json" | "jsonc" => &json::Json { json5: false },
         "json5" => &json::Json { json5: true },
+        "python" => &python::Python,
         _ => return None,
     })
 }
@@ -158,6 +161,16 @@ pub trait LanguageFormatter: Sync {
         text.starts_with("/*")
     }
 
+    /// What separates a comment from the code before it on its line.
+    fn comment_gap(&self) -> &'static str {
+        " "
+    }
+
+    /// How to print the text of a comment on one line.
+    fn comment_text<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        Cow::Borrowed(text)
+    }
+
     /// Whether a comment before a node keeps the node as written.
     fn is_ignore_comment(&self, text: &str) -> bool {
         IGNORE_MARKERS.contains(&text.trim_matches(|c: char| "/*#<!->".contains(c) || c == ' '))
@@ -170,7 +183,8 @@ pub trait LanguageFormatter: Sync {
 
     /// The part of a comment that formatting must keep.
     fn normalize_comment(&self, text: &str) -> String {
-        let lines: Vec<&str> = text.trim_end().lines().map(str::trim).collect();
+        let text = self.comment_text(text.trim_end());
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
         lines.join("\n")
     }
 
@@ -188,6 +202,8 @@ pub enum Normalized<'a> {
     Skip,
     /// Compare only its children, as for redundant parentheses.
     Unwrap,
+    /// Compare this kind and its children, as for a tuple with or without parentheses.
+    As(&'static str),
     /// Compare only this text, not its kind or its children.
     Text(Cow<'a, str>),
 }
@@ -350,24 +366,32 @@ impl<'a> Formatter<'a> {
         if printed != UNPRINTED {
             return printed;
         }
+        let content = self.nested(|| {
+            if self.is_ignored(node) {
+                self.verbatim(node.range())
+            } else {
+                self.rules.format_node(self, node)
+            }
+        });
+        let doc = if self.has_trailing_comments(node) {
+            self.concat([content, self.trailing_comments(node)])
+        } else {
+            content
+        };
+        self.printed.borrow_mut()[node.index()] = doc;
+        doc
+    }
+
+    /// Runs `print` one level deeper, for recursion that does not go through
+    /// [`Formatter::node`].
+    pub fn nested(&self, print: impl FnOnce() -> Doc) -> Doc {
         if self.depth.get() >= MAX_DEPTH {
             self.too_deep.set(true);
             return self.empty();
         }
         self.depth.set(self.depth.get() + 1);
-        let content = if self.is_ignored(node) {
-            self.verbatim(node.range())
-        } else {
-            self.rules.format_node(self, node)
-        };
+        let doc = print();
         self.depth.set(self.depth.get() - 1);
-        let trailing = self.attached(node, |attached| &attached.trailing);
-        let doc = if trailing.is_empty() {
-            content
-        } else {
-            self.concat([content, self.trailing_comments(trailing)])
-        };
-        self.printed.borrow_mut()[node.index()] = doc;
         doc
     }
 
@@ -399,10 +423,40 @@ impl<'a> Formatter<'a> {
             .any(|&index| self.comments.lines[index].ends)
     }
 
+    pub fn has_trailing_comments(&self, node: Node<'a>) -> bool {
+        !self
+            .attached(node, |attached| &attached.trailing)
+            .is_empty()
+    }
+
     pub fn has_dangling_comments(&self, node: Node<'a>) -> bool {
         !self
             .attached(node, |attached| &attached.dangling)
             .is_empty()
+    }
+
+    /// The comments attached to `node` as dangling, with their printed forms.
+    pub fn dangling(&self, node: Node<'a>) -> Vec<(Node<'a>, Doc)> {
+        self.attached(node, |attached| &attached.dangling)
+            .iter()
+            .map(|&index| (self.comments.nodes[index], self.comment(index)))
+            .collect()
+    }
+
+    /// The comments that trail `node`, with their printed forms.
+    pub fn trailing(&self, node: Node<'a>) -> Vec<(Node<'a>, Doc)> {
+        self.attached(node, |attached| &attached.trailing)
+            .iter()
+            .map(|&index| (self.comments.nodes[index], self.comment(index)))
+            .collect()
+    }
+
+    /// The comments in `range`, whichever nodes they are attached to.
+    pub fn comments_in(&self, range: Range<usize>) -> &[Node<'a>] {
+        let starts = &self.comments.starts;
+        let first = starts.partition_point(|&start| start < range.start);
+        let last = starts.partition_point(|&start| start < range.end);
+        &self.comments.nodes[first..last]
     }
 
     /// The comments that `node` has to print itself, each on its own line, without a line break
@@ -475,20 +529,22 @@ impl<'a> Formatter<'a> {
         self.concat(parts)
     }
 
-    fn trailing_comments(&self, trailing: &[usize]) -> Doc {
+    /// The trailing comments of `node`, for callers that print its parts without
+    /// [`Formatter::node`].
+    pub fn trailing_comments(&self, node: Node<'a>) -> Doc {
         let mut parts = Vec::new();
         // After a comment that waits for the line break, the later ones have to wait too, and
         // after one that reaches it, they need a line of their own.
         let mut waiting = false;
         let mut line_ended = false;
-        for &index in trailing {
+        for &index in self.attached(node, |attached| &attached.trailing) {
             let comment = self.comments.nodes[index];
             let text = comment.text();
             let breaks = self
                 .newlines_before(comment.start())
                 .max(usize::from(line_ended));
             let separator = match breaks {
-                0 => self.space(),
+                0 => self.text(self.rules.comment_gap()),
                 1 => self.hard_line(),
                 _ => self.concat([self.hard_line(), self.hard_line()]),
             };
@@ -522,7 +578,12 @@ impl<'a> Formatter<'a> {
                 std::iter::once(self.text(first)).chain(rest),
             )
         } else {
-            self.literal(text)
+            self.literal(self.rules.comment_text(text))
+        };
+        let content = if self.rules.is_block_comment(text) {
+            content
+        } else {
+            self.concat([content, self.line_comment_end()])
         };
         self.comment_mark(index, content)
     }

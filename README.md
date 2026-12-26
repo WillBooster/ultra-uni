@@ -100,7 +100,7 @@ For JavaScript object properties and methods, `duplicate-key` compares unescaped
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | CSS, Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
 | C#, Java, PHP, Rust, Zig               | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin, Python                         | Inline spacing for operators, parameters, and argument lists                                                        |
+| Kotlin                                 | Inline spacing for operators, parameters, and argument lists                                                        |
 
 JavaScript, TypeScript, and TSX also format named imports and exports, object destructuring, and ternary expressions.
 
@@ -125,6 +125,23 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the entry after it as written.
 
 `lint` reports syntax that the language does not have as `syntax-error`: comments, trailing commas, and other JSON5 syntax in `json`, and JSON5 syntax other than comments and trailing commas in `jsonc`. `format` still accepts such files, and files without a value, and removes trailing commas.
+
+#### Python
+
+The layout is close to the one that Black and Ruff made common, and lines have at most 88 columns like theirs, because most Python code is written for that width. The result does not depend on the layout of the input, except for blank lines and the lines that comments are on.
+
+- Brackets decide where lines break: a call breaks inside its last brackets, and an expression with operators gets parentheses, with an operator at the start of each line. Operators that bind more tightly are indented further.
+- Elements of a list, tuple, dictionary, set, or import that do not fit on one line have a line each and a trailing comma. Arguments and parameters first try one indented line together. A trailing comma in the input does not keep brackets apart, so two people who write the same code get the same layout.
+- Collections of numbers fill each line.
+- A list, dictionary, set, or comprehension that is the only argument of a call opens on the line of the call.
+- Parentheses that change nothing go away, except around operands that contain operators, because they show how the operands group.
+- Strings use double quotes unless single quotes take fewer escapes. Adjacent strings become one if it fits on a line.
+- A docstring uses `"""`, and only its indentation and the whitespace at the ends of its lines change, which `inspect.cleandoc` ignores. If it has several lines, the closing quotes are on their own line.
+- A definition has two blank lines around it at the top level and one inside a class or a function. Elsewhere, one blank line stays, or two at the top level.
+- `# fmt: off`, `# fmt: on`, and `# fmt: skip`, their `yapf` equivalents, and `ultra-uni-ignore` keep statements as written.
+- A statement with a comment in an unusual place, such as between the parameters of a `lambda`, stays as written.
+
+Python 2 code such as `print "a"` also works.
 
 Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
 

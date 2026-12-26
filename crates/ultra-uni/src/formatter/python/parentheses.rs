@@ -1,0 +1,456 @@
+//! Parentheses that only allow line breaks: removes them where they say nothing, and adds them
+//! where a line is too long.
+
+use super::{
+    brackets,
+    expressions::{self, Lines},
+};
+use crate::{
+    formatter::{Doc, Formatter, Placement},
+    syntax::Node,
+};
+
+/// The expression in redundant parentheses around `node`, or `node` itself.
+pub fn unwrapped<'a>(f: &Formatter<'a>, node: Node<'a>) -> Node<'a> {
+    let mut inner = node;
+    while matches!(inner.kind(), "parenthesized_expression" | "type")
+        && !f.has_dangling_comments(inner)
+    {
+        match inner.code_children().next() {
+            Some(child) if inner.kind() == "type" || is_redundant(inner, child) => inner = child,
+            _ => break,
+        }
+    }
+    inner
+}
+
+/// The place of a comment line between the redundant parentheses `node` and `child`: before the
+/// line that starts with the operand, which the operator before it can start.
+pub fn place_first_comment<'a>(node: Node<'a>, child: Node<'a>) -> Option<Placement<'a>> {
+    if !is_removable(node, child) {
+        return None;
+    }
+    let mut node = node;
+    while let Some(parent) = node.parent() {
+        let is_operand = expressions::rank(parent).is_some();
+        let operands = || {
+            parent
+                .code_children()
+                .map(|operand| (operand, operand.index()))
+        };
+        let previous = operands()
+            .take_while(|&(_, index)| index < node.index())
+            .last();
+        match (parent.kind(), previous) {
+            ("parenthesized_expression", _) if is_removable(parent, node) => node = parent,
+            (
+                "binary_operator" | "boolean_operator" | "comparison_operator",
+                Some((operand, _)),
+            ) => {
+                return Some(Placement::Trailing(operand));
+            }
+            ("attribute" | "call" | "subscript", None) => node = parent,
+            (_, None)
+                if is_operand && parent.first_child().map(Node::index) == Some(node.index()) =>
+            {
+                node = parent;
+            }
+            _ => break,
+        }
+    }
+    Some(Placement::Leading(node))
+}
+
+/// The place of a comment at the end of the redundant parentheses `node` around `child`: after
+/// everything else that ends there.
+pub fn place_last_comment<'a>(node: Node<'a>, child: Node<'a>) -> Option<Placement<'a>> {
+    if !is_removable(node, child) {
+        return None;
+    }
+    let mut node = node;
+    while let Some(parent) = node.parent() {
+        let rest = &parent.source()[node.end()..parent.end()];
+        let is_last = match parent.kind() {
+            "parenthesized_expression" => is_removable(parent, node),
+            // A comment cannot be between a function and its arguments.
+            "call" | "subscript" => node.start() == parent.start() && !rest.contains('#'),
+            kind => rest.is_empty() && expressions::is_spine(kind) && kind != "lambda",
+        };
+        if !is_last {
+            break;
+        }
+        node = parent;
+    }
+    Some(Placement::Trailing(node))
+}
+
+/// Whether the parentheses `node` around `child` say nothing and no comment depends on them.
+fn is_removable(node: Node, child: Node) -> bool {
+    let first = node.first_child().and_then(Node::next_sibling);
+    let is_commented = first.is_some_and(|first| {
+        first.is_extra() && !node.source()[node.start()..first.start()].contains('\n')
+    });
+    !is_commented && is_redundant(node, child)
+}
+
+/// `doc`, the printed `inner`, with the comments of the parentheses between it and `node`.
+pub fn with_outer_comments<'a>(
+    f: &Formatter<'a>,
+    node: Node<'a>,
+    inner: Node<'a>,
+    doc: Doc,
+) -> Doc {
+    outer(node, inner)
+        .filter(|&node| has_comments(f, node))
+        .fold(doc, |doc, node| {
+            f.concat([f.leading_comments(node), doc, f.trailing_comments(node)])
+        })
+}
+
+/// The parentheses around `inner` up to `node`, the innermost first.
+fn outer<'a>(node: Node<'a>, inner: Node<'a>) -> impl Iterator<Item = Node<'a>> {
+    let is_inside =
+        move |current: &Node<'a>| (current.index() != node.index()).then(|| current.parent())?;
+    std::iter::successors(Some(inner), is_inside).skip(1)
+}
+
+/// Whether the parentheses `node` around `child` can go. Between operators they stay, because they
+/// show how the operands group, except around a single value.
+fn is_redundant(node: Node, child: Node) -> bool {
+    let mut node = node;
+    let parent = loop {
+        match node.parent() {
+            Some(parent) if matches!(parent.kind(), "parenthesized_expression" | "type") => {
+                node = parent;
+            }
+            Some(parent) => break parent,
+            None => return false,
+        }
+    };
+    let kind = expressions::untyped(child).kind();
+    if kind == "parenthesized_expression" {
+        return true;
+    }
+    match parent.kind() {
+        "print_statement" | "exec_statement" | "interpolation" | "format_expression" => false,
+        "assignment" if node.field_name() == Some("type") => {
+            !matches!(kind, "yield" | "named_expression")
+        }
+        "assignment" | "augmented_assignment" | "expression_statement" => kind != "named_expression",
+        "if_statement" | "elif_clause" | "while_statement" => kind != "yield",
+        // `with (a, b):` has two items.
+        "with_item" if kind == "tuple" => false,
+        "return_statement" | "raise_statement" | "assert_statement" | "for_statement"
+        | "typed_parameter" | "function_definition" | "type_parameter" | "constrained_type"
+        | "with_item" | "except_clause" | "match_statement" | "type_alias_statement"
+        | "argument_list" | "keyword_argument" | "default_parameter" | "typed_default_parameter"
+        | "list" | "set" | "tuple" | "expression_list" | "list_comprehension" | "set_comprehension"
+        | "generator_expression" | "subscript"
+            // The value of a subscript is an operand.
+            if node.field_name() != Some("value") || parent.kind() != "subscript" =>
+        {
+            !matches!(kind, "yield" | "named_expression")
+        }
+        "pair" => !matches!(kind, "yield" | "named_expression" | "lambda"),
+        "lambda" => !matches!(kind, "yield" | "named_expression"),
+        "for_in_clause" | "if_clause" => !matches!(
+            kind,
+            "yield" | "named_expression" | "lambda" | "conditional_expression"
+        ),
+        "attribute" => is_value(kind) && !matches!(kind, "integer" | "float"),
+        _ => is_value(kind),
+    }
+}
+
+fn is_value(kind: &str) -> bool {
+    matches!(
+        kind,
+        "identifier"
+            | "true"
+            | "false"
+            | "none"
+            | "ellipsis"
+            | "integer"
+            | "float"
+            | "string"
+            | "concatenated_string"
+            | "attribute"
+            | "call"
+            | "subscript"
+    ) || is_display(kind)
+}
+
+/// Whether nodes of this kind start and end with brackets.
+pub fn is_display(kind: &str) -> bool {
+    matches!(
+        kind,
+        "list"
+            | "set"
+            | "dictionary"
+            | "tuple"
+            | "expression_list"
+            | "list_comprehension"
+            | "set_comprehension"
+            | "dictionary_comprehension"
+            | "generator_expression"
+            | "parenthesized_expression"
+    )
+}
+
+/// An expression outside brackets, in parentheses if it needs them to fit.
+pub fn optional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let inner = unwrapped(f, node);
+    if outer(node, inner)
+        .chain([inner])
+        .any(|node| f.has_leading_comments(node))
+    {
+        return enclosed(f, with_outer_comments(f, node, inner, f.node(inner)));
+    }
+    without_leading_comments(f, node, inner)
+}
+
+/// The message of an `assert`. Even if it is too long for a line of its own, it takes the
+/// parentheses, and the condition stays whole.
+pub fn message<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let inner = unwrapped(f, node);
+    let is_commented = outer(node, inner)
+        .chain([inner])
+        .any(|node| has_comments(f, node));
+    if inner.kind() != "string" || inner.text().contains('\n') || is_commented {
+        return optional(f, node);
+    }
+    let string = f.node(inner);
+    f.wrap_if_fits(string, enclosed(f, string))
+}
+
+/// An element between brackets that has parentheses of its own if it breaks. Comment lines stay
+/// in front of them.
+pub fn optional_element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let inner = unwrapped(f, node);
+    let element = f.concat([
+        f.leading_comments(inner),
+        without_leading_comments(f, node, inner),
+    ]);
+    outer(node, inner).fold(element, |doc, node| {
+        f.concat([f.leading_comments(node), doc])
+    })
+}
+
+/// `inner` instead of `node`, the redundant parentheses around it.
+fn without_leading_comments<'a>(f: &Formatter<'a>, node: Node<'a>, inner: Node<'a>) -> Doc {
+    let spine = Spine::new(f, inner);
+    let trailing: Vec<(Node, Doc)> =
+        outer(node, inner).fold(f.trailing(inner), |mut comments, node| {
+            comments.extend(f.trailing(node));
+            comments
+        });
+    let is_line = |(comment, _): &(Node, Doc)| f.newlines_before(comment.start()) > 0;
+    // Without the parentheses, a second comment would be on the same line.
+    let is_followed = trailing.last().is_some_and(|(comment, _)| {
+        let start = node.end().max(comment.end());
+        let rest = &f.tree.source[start..];
+        let length = rest.find('\n').unwrap_or(rest.len());
+        !f.comments_in(start..start + length).is_empty()
+    });
+    if spine.has_comments || is_followed || trailing.iter().any(is_line) {
+        let content = f.node_without_leading_comments(inner);
+        let content = outer(node, inner).fold(content, |doc, node| {
+            f.concat([doc, f.trailing_comments(node)])
+        });
+        return enclosed(f, content);
+    }
+    let suffix = f.concat(trailing.into_iter().map(|(_, comment)| {
+        let separated = f.concat([f.text("  "), comment]);
+        f.line_suffix(separated)
+    }));
+    let fixed = f.concat([expressions::bare(f, inner, Lines::Fixed), suffix]);
+    match spine.layout(inner) {
+        Layout::Alone => fixed,
+        Layout::Value => f.wrap_if_fits(fixed, fixed),
+        Layout::Brackets(_) if f.forces_break(fixed) => fixed,
+        Layout::Brackets(index) => {
+            let within = expressions::bare(f, inner, Lines::Within(index));
+            let mut states = vec![fixed, f.concat([within, suffix])];
+            if spine.is_simple() {
+                states.push(f.wrap_if_fits(fixed, fixed));
+            }
+            let content = f.concat([expressions::bare(f, inner, Lines::Break), suffix]);
+            // Strings before a method call have parentheses of their own.
+            let starts_with_strings = spine
+                .first
+                .is_some_and(|first| first.kind() == "concatenated_string");
+            if spine.is_simple() && starts_with_strings {
+                states.pop();
+                states.push(content);
+            } else {
+                states.push(enclosed(f, content));
+            }
+            let states = f.conditional_group(states);
+            // A call reads best in one piece, but a collection grows line by line.
+            let breaks_call = matches!(f.tree.node(index).kind(), "argument_list" | "subscript");
+            if breaks_call && !spine.is_simple() {
+                f.wrap_if_fits(fixed, states)
+            } else {
+                states
+            }
+        }
+        Layout::Parentheses => {
+            let content = expressions::bare(f, inner, Lines::Break);
+            let content = f.concat([content, f.if_break(suffix, f.empty())]);
+            let content = if_broken(f, content);
+            f.group(f.concat([content, f.if_break(f.empty(), suffix)]))
+        }
+    }
+}
+
+/// `content` in parentheses on lines of its own.
+fn enclosed(f: &Formatter, content: Doc) -> Doc {
+    f.concat([
+        f.text("("),
+        f.indent(f.concat([f.hard_line(), content])),
+        f.hard_line(),
+        f.text(")"),
+    ])
+}
+
+/// `content` with parentheses that the enclosing group shows when it breaks.
+pub fn if_broken(f: &Formatter, content: Doc) -> Doc {
+    f.concat([
+        f.if_break(f.text("("), f.empty()),
+        f.indent(f.concat([f.soft_line(), content])),
+        f.soft_line(),
+        f.if_break(f.text(")"), f.empty()),
+    ])
+}
+
+fn has_comments<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    f.has_leading_comments(node) || f.has_trailing_comments(node)
+}
+
+enum Layout {
+    /// Parentheses would not help.
+    Alone,
+    /// Nothing in it can break.
+    Value,
+    /// The brackets of the node with this index break first.
+    Brackets(usize),
+    Parentheses,
+}
+
+/// The part of an expression outside all brackets.
+struct Spine<'a> {
+    /// The operators that bind least, which break first, and how many there are.
+    rank: u32,
+    count: usize,
+    first: Option<Node<'a>>,
+    last: Option<Node<'a>>,
+    last_brackets: Option<Node<'a>>,
+    /// Whether comments end lines between the brackets.
+    has_comments: bool,
+}
+
+impl<'a> Spine<'a> {
+    fn new(f: &Formatter<'a>, root: Node<'a>) -> Self {
+        let mut spine = Self {
+            rank: u32::MAX,
+            count: 0,
+            first: None,
+            last: None,
+            last_brackets: None,
+            has_comments: false,
+        };
+        // Each node, and whether only its own brackets remain.
+        let mut stack = vec![(root, false)];
+        while let Some((node, is_end)) = stack.pop() {
+            if is_end {
+                spine.add_end(node);
+                continue;
+            }
+            let inner = unwrapped(f, node);
+            spine.has_comments |= node.index() != root.index() && has_comments(f, node)
+                || inner.index() != node.index() && has_comments(f, inner);
+            let kind = inner.kind();
+            // The body of a lambda has parentheses of its own.
+            if is_display(kind) || !expressions::is_spine(kind) || kind == "lambda" {
+                spine.has_comments |= kind == "concatenated_string"
+                    && inner.index() != root.index()
+                    && !f.comments_in(inner.range()).is_empty();
+                spine.add_end(inner);
+                continue;
+            }
+            // Only the periods of a method chain have dangling comments here.
+            spine.has_comments |= f.has_dangling_comments(inner);
+            spine.add_operators(inner);
+            if kind == "subscript" {
+                stack.push((inner, true));
+                stack.extend(inner.field("value").map(|value| (value, false)));
+                continue;
+            }
+            let start = stack.len();
+            stack.extend(inner.code_children().map(|child| (child, false)));
+            stack[start..].reverse();
+        }
+        spine
+    }
+
+    fn add_operators(&mut self, node: Node) {
+        let Some((rank, count)) = expressions::rank(node) else {
+            return;
+        };
+        if rank < self.rank {
+            self.rank = rank;
+            self.count = 0;
+        }
+        if rank == self.rank {
+            self.count += count;
+        }
+    }
+
+    fn add_end(&mut self, node: Node<'a>) {
+        if breaks_inside(node) {
+            self.last_brackets = Some(node);
+        }
+        self.first.get_or_insert(node);
+        self.last = Some(node);
+    }
+
+    /// Whether it has neither operators nor a chain of method calls.
+    fn is_simple(&self) -> bool {
+        self.count == 0 || self.rank == expressions::CHAIN_RANK && self.count == 1
+    }
+
+    fn layout(&self, node: Node) -> Layout {
+        let brackets = if self.is_simple() {
+            self.last_brackets
+        } else {
+            let is_open = |end: &Node| self.count == 1 && breaks_inside(*end);
+            // Values that fill a string stay on its last line.
+            let is_filled = expressions::operator(node) == "%";
+            let is_first =
+                |end: &Node| is_open(end) && !(is_filled && end.kind() == "concatenated_string");
+            self.last.filter(is_open).or(self.first.filter(is_first))
+        };
+        match node.kind() {
+            "concatenated_string" => Layout::Parentheses,
+            "lambda" | "yield" => Layout::Alone,
+            kind if is_display(kind) => Layout::Alone,
+            "string" if node.text().contains('\n') => Layout::Alone,
+            _ => match brackets {
+                Some(brackets) => Layout::Brackets(brackets.index()),
+                None if self.is_simple() => Layout::Value,
+                None => Layout::Parentheses,
+            },
+        }
+    }
+}
+
+/// Whether `node` has brackets with something in them, or a string with line breaks.
+fn breaks_inside(node: Node) -> bool {
+    match node.kind() {
+        "argument_list" | "type_parameter" => node.code_children().next().is_some(),
+        "subscript" => !brackets::has_simple_index(node),
+        "string" => node.text().contains('\n'),
+        "concatenated_string" => true,
+        kind => is_display(kind) && node.code_children().next().is_some(),
+    }
+}

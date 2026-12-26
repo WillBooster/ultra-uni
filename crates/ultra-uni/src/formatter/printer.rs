@@ -54,6 +54,7 @@ struct Printer<'d> {
     trim_limit: usize,
     commands: Vec<Command>,
     suffixes: Vec<Command>,
+    line_comment_end: Option<usize>,
     /// Whether a hard line in a flat group ended the line that the group was measured on.
     remeasures: bool,
     printed: Printed,
@@ -90,6 +91,7 @@ pub(super) fn print(
             item: Item::Doc(root),
         }],
         suffixes: Vec::new(),
+        line_comment_end: None,
         remeasures: false,
         printed: Printed {
             text: String::with_capacity(source.len()),
@@ -152,6 +154,30 @@ impl Printer<'_> {
                 self.remeasures = false;
                 return self.commands.push(chosen);
             }
+            &Part::WrapIfFits {
+                content,
+                wrapped,
+                otherwise,
+            } => {
+                let flat = Command {
+                    mode: Mode::Flat,
+                    item: Item::Doc(content),
+                    ..command
+                };
+                let is_measured = command.mode == Mode::Flat && !self.remeasures;
+                if is_measured || self.fits(&[flat], true, false) {
+                    inner.mode = Mode::Flat;
+                    content
+                } else if self.fits_alone(content, command.indentation) {
+                    wrapped
+                } else {
+                    otherwise
+                }
+            }
+            &Part::Flat(content) => {
+                inner.mode = Mode::Flat;
+                content
+            }
             &Part::LineSuffix(content) => {
                 return self.suffixes.push(Command {
                     item: Item::Doc(content),
@@ -161,6 +187,10 @@ impl Printer<'_> {
             Part::LineSuffixBoundary if self.suffixes.is_empty() => return,
             Part::LineSuffixBoundary => return self.break_line(command),
             Part::BreakParent => return,
+            Part::LineCommentEnd => {
+                self.line_comment_end = Some(self.printed.text.len());
+                return;
+            }
             &Part::Group {
                 content,
                 id,
@@ -171,6 +201,10 @@ impl Printer<'_> {
             }
             &Part::Comment(index, content) => {
                 self.printed.comments.push(index as usize);
+                let end = self.line_comment_end.take();
+                if end.is_some_and(|end| !self.printed.text[end..].contains('\n')) {
+                    self.newline(command.indentation);
+                }
                 content
             }
             &Part::Indent(content) => {
@@ -365,13 +399,35 @@ impl Printer<'_> {
     /// Whether `next`, a stack whose last command comes first, fits in the rest of the line up
     /// to the first line break after it. `with_rest` also measures what follows `next`, and
     /// `must_be_flat` rejects anything in `next` that breaks.
+    fn fits(&self, next: &[Command], with_rest: bool, must_be_flat: bool) -> bool {
+        self.fits_from(self.column, next, with_rest, must_be_flat)
+    }
+
+    /// Whether `content` fits on a line of its own, one level deeper than `indentation`.
+    fn fits_alone(&self, content: Doc, indentation: Indentation) -> bool {
+        let column = (indentation.levels + 1) * self.indent.width() + indentation.align;
+        let flat = Command {
+            indentation,
+            mode: Mode::Flat,
+            item: Item::Doc(content),
+        };
+        self.fits_from(column, &[flat], false, true)
+    }
+
     // code-gauge-allow functionNcss -- one loop over a stack, whose state the arms share
-    fn fits(&self, next: &[Command], with_rest: bool, mut must_be_flat: bool) -> bool {
-        let Some(mut remaining) = self.width.checked_sub(self.column) else {
+    fn fits_from(
+        &self,
+        column: usize,
+        next: &[Command],
+        with_rest: bool,
+        mut must_be_flat: bool,
+    ) -> bool {
+        let Some(mut remaining) = self.width.checked_sub(column) else {
             return false;
         };
         let mut has_suffix = !self.suffixes.is_empty();
         let mut rest = if with_rest { self.commands.len() } else { 0 };
+        let mut indentation = next.first().map(|command| command.indentation);
         let mut stack: Vec<(Mode, Item)> = next
             .iter()
             .map(|command| (command.mode, command.item))
@@ -383,6 +439,7 @@ impl Printer<'_> {
                 }
                 rest -= 1;
                 must_be_flat = false;
+                indentation = Some(self.commands[rest].indentation);
                 stack.push((self.commands[rest].mode, self.commands[rest].item));
                 continue;
             };
@@ -399,6 +456,17 @@ impl Printer<'_> {
                 }
                 Item::Newline => return true,
             };
+            if mode == Mode::Break
+                && let Part::WrapIfFits {
+                    content,
+                    wrapped,
+                    otherwise,
+                } = self.parts[doc.0 as usize]
+            {
+                let wraps = self.fits_alone(content, indentation.unwrap_or_default());
+                stack.push((mode, Item::Doc(if wraps { wrapped } else { otherwise })));
+                continue;
+            }
             let used = match self.measure(doc, mode, has_suffix, must_be_flat) {
                 Measured::Width(width) => width,
                 Measured::LineEnd(width) => return width <= remaining,
@@ -433,7 +501,10 @@ impl Printer<'_> {
             Part::Line | Part::SoftLine if mode == Mode::Break => Measured::LineEnd(0),
             Part::LineSuffixBoundary if has_suffix => Measured::LineEnd(0),
             Part::Line => Measured::Width(1),
-            Part::SoftLine | Part::BreakParent | Part::LineSuffixBoundary => Measured::Width(0),
+            Part::SoftLine
+            | Part::BreakParent
+            | Part::LineSuffixBoundary
+            | Part::LineCommentEnd => Measured::Width(0),
             Part::LineSuffix(_) => Measured::Suffix,
             &Part::Concat(slice) | &Part::Fill(slice) => {
                 Measured::Contents(mode, Item::Rest(slice))
@@ -448,6 +519,7 @@ impl Printer<'_> {
                 Mode::Flat => self.lists[slice.start as usize],
                 Mode::Break => self.lists[slice.end as usize - 1],
             }),
+            &Part::Flat(content) => Measured::Contents(Mode::Flat, Item::Doc(content)),
             &Part::IfBreak {
                 group,
                 broken,
@@ -455,6 +527,7 @@ impl Printer<'_> {
             } => contents(self.branch(group, mode, broken, flat)),
             &(Part::Group { content, .. }
             | Part::Comment(_, content)
+            | Part::WrapIfFits { content, .. }
             | Part::Indent(content)
             | Part::Align(_, content)
             | Part::AlignHere(content)
