@@ -97,3 +97,42 @@ test('indents a Vue template with a local nowrap rule', async () => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/uptime-Tag.vue'), 'utf8');
   expect(await format('vue', source)).toContain('\n    <span class="tag-text">');
 });
+
+test('reports the unclosed navigation div at the end of the dashboard header', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cleopatra-layout-start.html'), 'utf8');
+  const { body } = await call('lint', 'html', source);
+  expect(body).toMatchObject({
+    result: expect.arrayContaining([
+      expect.objectContaining({
+        rule: 'syntax-error',
+        message: 'Missing </div> before </header>',
+        start: { line: 281, column: 9 },
+      }),
+    ]),
+  });
+  expect(await call('format', 'html', source)).toMatchObject({
+    status: 400,
+    body: { error: 'Cannot format code with syntax errors' },
+  });
+});
+
+test.each([
+  'django-admin-fieldset.html',
+  'taslab-partners.html',
+  'gbe-base.html',
+  'baleen-tiles.html',
+  'toha-education.html',
+  'papermod-header.html',
+  'github-toc-layout.html',
+  'doks-single.html',
+  'doks-header.html',
+  'toha-post-series.html',
+])('accepts template markup in %s', async (file) => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
+  const response = await call('lint', 'html', source);
+  expect(response).toMatchObject({ status: 200, body: { result: expect.any(Array) } });
+  expect(response.body).not.toMatchObject({
+    result: expect.arrayContaining([expect.objectContaining({ rule: 'syntax-error' })]),
+  });
+  expect(await format('html', source)).toBeTypeOf('string');
+});

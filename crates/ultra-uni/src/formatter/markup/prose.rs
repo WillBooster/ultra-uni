@@ -81,15 +81,6 @@ impl Writer<'_> {
     }
 }
 
-pub(super) fn split_directive(text: &str) -> bool {
-    [("{{", "}}"), ("{%", "%}"), ("{#", "#}")]
-        .into_iter()
-        .any(|(open, close)| {
-            text.rsplit_once(open)
-                .is_some_and(|(_, tail)| !tail.contains(close))
-        })
-}
-
 pub(super) fn signature(text: &str) -> Cow<'_, str> {
     if text.contains(['{', '}']) || !text.contains(['\n', '\r', '\t']) && !text.contains("  ") {
         return Cow::Borrowed(text);
