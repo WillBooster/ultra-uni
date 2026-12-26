@@ -456,6 +456,8 @@ class Service {
 test('formats long chains in time and code that is nested too deeply without failing', async () => {
   const chain = `x = ${'a && b || '.repeat(20_000)}c;\n`;
   expect(await format('javascript', chain)).toContain('(a && b) ||\n');
+  const parentheses = `x = ${'('.repeat(8000)}1${')'.repeat(8000)};\n`;
+  expect(await format('javascript', parentheses)).toBe(parentheses);
   const functions = `x = ${'f(() => { '.repeat(2000)}${'})'.repeat(2000)};\n`;
   expect(await call('format', 'javascript', functions)).toMatchObject({ status: 200 });
   const argument = `a.b().c().d(${'['.repeat(20_000)}${']'.repeat(20_000)});\n`;

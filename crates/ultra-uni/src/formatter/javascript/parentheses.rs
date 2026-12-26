@@ -98,11 +98,11 @@ fn is_doubled(node: Node) -> bool {
     // ESLint's `no-sequences` takes the second pair in `() => ((a, b))` as a sign of intent, because
     // the syntax needs the first one.
     let is_intended = |parentheses: Node| {
-        is_ordinary(node)
+        parentheses
+            .parent()
+            .is_some_and(|owner| owner.kind() == "arrow_function")
+            && is_ordinary(node)
             && innermost(node).kind() == "sequence_expression"
-            && parentheses
-                .parent()
-                .is_some_and(|owner| owner.kind() == "arrow_function")
     };
     node.parent()
         .is_some_and(|parent| is_ordinary(parent) && !is_intended(parent))
