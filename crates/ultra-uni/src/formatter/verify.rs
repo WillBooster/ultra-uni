@@ -43,6 +43,7 @@ struct Event<'t> {
 }
 
 /// Made one by one, because a list for each tree would take more memory than the trees.
+// code-gauge-allow functionNcss -- each normalization updates the same traversal stack
 fn events<'t>(
     language: &dyn LanguageFormatter,
     tree: &'t SyntaxTree<'t>,

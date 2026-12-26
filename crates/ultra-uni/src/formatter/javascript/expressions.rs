@@ -121,7 +121,6 @@ pub fn enum_body<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     )
 }
 
-// code-gauge-allow duplicateLines -- the fields of a `List`, whose values differ
 pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let elements: Vec<Node> = node.code_children().collect();
     if has_holes(node) {

@@ -14,6 +14,7 @@ pub fn import_clause<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.join(f.text(", "), node.code_children().map(|part| f.node(part)))
 }
 
+// code-gauge-allow duplicateLines -- the list has different delimiters and spacing from function parameters
 pub fn specifiers<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let specifiers: Vec<Node> = node.code_children().collect();
     // Breaking the line for one name would only make the statement longer.

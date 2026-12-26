@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- the printer and width measurement share the command stack and part types
 //! The printer that fits a document into the line width.
 
 use unicode_width::UnicodeWidthStr;
@@ -317,22 +318,23 @@ impl Printer<'_> {
         }
     }
 
-    /// Undoes the last line break if only operators follow it. A bracket after it is what starts the
-    /// line, so no break is between that and what comes next.
+    /// Undoes the last line break if only operators follow it. Any other text after it is what
+    /// starts the line, so no break is between that and what comes next.
     fn rejoin(&mut self, separator: Option<&str>) {
         let Some(last) = self.last_break.take() else {
             return;
         };
         let text = &mut self.printed.text;
-        let after = text[last.position..].trim_start();
-        let is_after_comment = self
-            .line_comment_end
-            .is_some_and(|end| end >= last.position);
+        let (before, after) = text.split_at(last.position);
+        let after = after.trim_start();
+        let is_operator = |c: char| c.is_ascii_punctuation() && !"()[]{}<_$\"'`".contains(c);
+        let is_after_comment = before.ends_with("*/")
+            || self
+                .line_comment_end
+                .is_some_and(|end| end >= last.position);
         if is_after_comment
-            || text[..last.position].ends_with('\n')
-            || after.contains(|c: char| {
-                c.is_alphanumeric() || matches!(c, '\n' | '_' | '$' | '(' | '[' | '{' | '<')
-            })
+            || before.ends_with('\n')
+            || !after.chars().all(|c| c == ' ' || is_operator(c))
         {
             return;
         }

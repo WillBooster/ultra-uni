@@ -688,5 +688,23 @@
     "repository": "https://github.com/mui/base-ui",
     "commit": "d87f30d2905df5ee3902d326ea1aaa9167a27a1f",
     "path": "packages/utils/src/store/useSyncedValues.ts"
+  },
+  {
+    "file": "scira-page.tsx",
+    "repository": "https://github.com/garylab/scira",
+    "commit": "053258db64d90085a2dde0af9e610d17b4a3575e",
+    "path": "app/page.tsx"
+  },
+  {
+    "file": "endofie-useWindowSize.js",
+    "repository": "https://github.com/jchiatt/endofie",
+    "commit": "70245232947a50418796df1df3f047250409d376",
+    "path": "src/hooks/useWindowSize.js"
+  },
+  {
+    "file": "bootstrap-strength.js",
+    "repository": "https://github.com/twbs/bootstrap",
+    "commit": "1ad03a13b2e7d34cee40289282ddbfe941108d06",
+    "path": "js/tests/unit/strength.spec.js"
   }
 ]

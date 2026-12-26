@@ -289,6 +289,18 @@ test.each([
     kept: /from "react"[^]+-next-line react-hooks\/exhaustive-deps\n {2}\}, \[store, \.\.\.dependencies\]\);\n/,
   },
   {
+    file: 'scira-page.tsx',
+    kept: /from "[^]+-next-line react-hooks\/exhaustive-deps\n {2}\}\), \[\]\);\n[^]+-next-line react-hooks\/exhaustive-deps\n {4}\[trendingQueries\],\n/,
+  },
+  {
+    file: 'endofie-useWindowSize.js',
+    kept: /-next-line react-hooks\/exhaustive-deps \*\/\n {2}\}, \[\]\); \/\//,
+  },
+  {
+    file: 'bootstrap-strength.js',
+    kept: /from "[^]+new Strength\(strengthEl, \{ \/\/ eslint-disable-line no-new/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },

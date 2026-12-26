@@ -1,3 +1,4 @@
+// code-gauge-allow-file fileNcss -- the formatter interface and its implementation share the same tree and document lifetimes
 //! Formatters that lay code out by line width.
 //!
 //! # Writing a formatter

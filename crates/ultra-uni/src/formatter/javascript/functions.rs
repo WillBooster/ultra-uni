@@ -108,7 +108,6 @@ pub fn before_result(f: &Formatter, parameters: Doc, arrow: Doc, result: Doc) ->
     f.group(f.concat([parameters, arrow, result]))
 }
 
-// code-gauge-allow duplicateLines -- the fields of a `List`, whose values differ
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let parameters: Vec<Node> = node.code_children().collect();
     if hugs_parameter(f, &parameters) {
