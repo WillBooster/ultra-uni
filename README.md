@@ -47,7 +47,7 @@ syntaxTree('typescript', 'const x = 1;');
 
 Every function throws on an unsupported language, and `syntaxTree` also throws for `text`, which has no grammar.
 
-Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `php`, `python`, `ruby`, `rust`, `text`, `tsx`, `typescript`, and `zig`.
+Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, and `zig`.
 
 `detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise.
 
@@ -88,7 +88,7 @@ The definitions follow the effort of reading the code where the usual ones leave
 - An accessor without a body (`get;`) is no statement, because it only completes its property.
 - Tokens inside a Rust macro call add nothing, because only the macro defines what they mean.
 
-CSS, HTML, JSON, JSP, and text have no functions or control flow, so their complexity metrics are omitted (`undefined`).
+`measure` reads no functions or control flow in CSS, SCSS, LESS, HTML, JSON, JSP, and text, so their complexity metrics are omitted (`undefined`).
 
 ### Linting and formatting
 
@@ -112,13 +112,13 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 
 For JavaScript object properties and methods, `duplicate-key` compares unescaped identifiers, unescaped quoted names, and plain decimal integers from 0 through `Number.MAX_SAFE_INTEGER`. A getter and setter may share a name.
 
-`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, CSS custom properties, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
+`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
 
-| Language                               | Additional formatting                                                                                               |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| CSS, Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| C#, Java, PHP, Rust, Zig               | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin, Python                         | Inline spacing for operators, parameters, and argument lists                                                        |
+| Language                          | Additional formatting                                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
+| C#, Java, PHP, Rust, Zig          | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Kotlin, Python                    | Inline spacing for operators, parameters, and argument lists                                                        |
 
 JavaScript, TypeScript, and TSX also format named imports and exports, object destructuring, and ternary expressions.
 
@@ -166,9 +166,31 @@ The layout aims for lines of at most 100 columns with an indentation of two spac
 
 Conditional directives do not stop the layout, even if an arm holds half of a statement or an opening brace. Directives start in the first column. If the file indents nested ones after the `#`, they are indented by their depth. A macro body is laid out if it has statements or is in parentheses. Any other body keeps its spaces, because `#` can turn them into text. The arguments of a macro are laid out like code, so the text that `#` makes of an expression can change its spaces. The backslashes of a macro share a column. A statement stays indented below a macro call without a semicolon if every such call in the file has it so, because nothing else tells that the macro controls it.
 
-These stay as written: a statement after a comment with `ultra-uni-ignore` or `prettier-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, Microsoft assembly blocks, Objective-C classes, and code nested deeper than 150 levels.
+These stay as written: a statement after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, Microsoft assembly blocks, Objective-C classes, and code nested deeper than 150 levels.
 
 A macro can make valid code look incomplete to the grammar, so `format` throws only if the code also looks incomplete to its own parser, for example without a semicolon or a bracket.
+
+#### CSS, SCSS, and LESS
+
+The layout aims for lines of at most 100 columns and does not depend on the layout of the input, except for blank lines, of which one stays, and the lines that comments are on. Declarations are never reordered or merged.
+
+- Each selector and each declaration has its own line, even in a short rule, and every declaration ends with a semicolon. Adding one then changes one line.
+- A list with an item of several words, such as transitions, shadows, and backgrounds, has one item per line, like the rows of a table. A list of single words, such as a font stack, stays on one line if it fits, and otherwise has one word per line, so that adding one changes one line.
+- `grid-template` and `grid-template-areas` have one row of areas per line, so that the code shows the grid. Where track lists do not fit on one line, each line name starts a line.
+- A long value breaks before the operators that bind most loosely, because these show its structure.
+- A SCSS map that is a value has one entry per line and a trailing comma. Such maps grow. A map that is an argument stays on one line if it fits.
+- A map that is the last argument of a call opens and closes on the lines of the parentheses, because lines with only a parenthesis show nothing.
+- An empty block is `{}`, because a second line would show nothing.
+- Most text whose letter case has no meaning is in lower case, for example `#FFF`, `COLOR: red`, `@MEDIA print`, and `!IMPORTANT`. Names whose case can matter keep it, such as classes, custom properties, keywords, and, because they can be the keys of a map, the properties of LESS.
+- Units have their usual spelling, such as `px` and `kHz`, and numbers have a digit before the point and no zeros at the end of the fraction: `.50EM` becomes `0.5em`. The same value then always looks the same. A number without a unit keeps one zero, as in `20.0`, because browsers ignore `z-index: 20.0` but not `z-index: 20`.
+- Strings and attribute values have double quotes, as in the other languages, unless single quotes take fewer escapes. A value such as `[size=1]` gets none, because browsers ignore the rule and quotes would make it apply.
+- A detached ruleset of LESS ends with `};`, because LESS before 3.5 needs the semicolon.
+- A slash has spaces around it, as in `grid-area: 1 / 2`, except in `font: 12px/1.5 serif`, where it joins two parts of one item.
+- The value of a custom property keeps its numbers, colors, and quotes, because scripts can read them. A value with a block, `expression()`, and JavaScript in LESS keep their text too, because they are not CSS.
+- A comment at the end of the line of an opening brace can be a directive of a linter for that line, so it stays there if it is the only comment next to the brace. Other comments next to the brace can move into the block.
+- A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the statement after it as written.
+
+`lint` also reports code that parses but that browsers do not read as it looks: `//` comments in CSS, a semicolon that makes browsers ignore the next rule, a declaration outside a rule, a missing value, a selector list that ends with a comma, punctuation that has no meaning in its place, and a no-break or ideographic space (U+00A0 or U+3000) where it looks like an ordinary one, for example in a class name or in an unquoted value. `format` accepts and keeps all of it.
 
 Formatting of the other languages throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
 

@@ -4,6 +4,8 @@
 //! one they expect, and [`Mode`] passes that on.
 // code-gauge-allow-file fileNcss -- one parser for expressions, whose methods call each other recursively
 
+use std::ops::Range;
+
 use super::super::{LINE_WIDTH, doc::Doc};
 use super::{
     lexer::Kind,
@@ -205,7 +207,7 @@ impl<'a> Parser<'_, 'a> {
 
     fn ternary(&mut self, mode: Mode) -> Doc {
         self.depth += 1;
-        let doc = if self.depth > 2 * MAX_DEPTH {
+        let doc = if self.depth > 2 * MAX_DEPTH || self.v.is_deep(self.pos) {
             self.failed = true;
             self.pos = self.end;
             self.d.empty()
@@ -1012,7 +1014,7 @@ impl<'a> Parser<'_, 'a> {
         start: usize,
         end: usize,
         mode: impl Fn(&Self) -> Mode,
-    ) -> Vec<(Doc, Doc)> {
+    ) -> Vec<(Range<usize>, (Doc, Doc))> {
         let d = self.d;
         let mut items = Vec::new();
         self.within(start, end, |parser| {
@@ -1021,14 +1023,16 @@ impl<'a> Parser<'_, 'a> {
                 let breaks = parser.blocks > blocks;
                 let mode = mode(parser);
                 let introduction = parser.introduce(parser.pos);
+                let first = parser.pos;
                 let mut item = parser.element(mode);
+                let range = first..parser.pos;
                 if parser.pos < end {
                     item = d.concat([item, parser.advance()]);
                 }
                 if breaks {
                     item = d.concat([d.break_parent(), item]);
                 }
-                items.push((introduction, item));
+                items.push((range, (introduction, item)));
             }
             d.empty()
         });
@@ -1191,7 +1195,10 @@ impl<'a> Parser<'_, 'a> {
         let end = self.v.mate(start);
         let is_initializer = start > 0 && self.text(start - 1) == "=";
         let open = self.advance();
-        let items = self.introduced_items(start + 1, end, |_| Mode::Expression);
+        let (elements, items): (Vec<_>, Vec<_>) = self
+            .introduced_items(start + 1, end, |_| Mode::Expression)
+            .into_iter()
+            .unzip();
         self.pos = end;
         let has_comments = !self.v.trivia(end).is_empty();
         let close = self.advance();
@@ -1203,7 +1210,6 @@ impl<'a> Parser<'_, 'a> {
                 d.concat([open, close])
             };
         }
-        let elements = self.elements(start + 1, end);
         let is_long = elements.len() > MOST_ROWS;
         let is_scalars = elements.iter().all(|element| {
             let length = element.end - element.start;
@@ -1241,7 +1247,7 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// The ranges between the commas in `start..end`.
-    fn elements(&self, start: usize, end: usize) -> Vec<std::ops::Range<usize>> {
+    fn elements(&self, start: usize, end: usize) -> Vec<Range<usize>> {
         let mut elements = Vec::new();
         let mut index = start;
         while index < end {
@@ -1255,7 +1261,7 @@ impl<'a> Parser<'_, 'a> {
         elements
     }
 
-    fn is_row_of_numbers(&self, element: &std::ops::Range<usize>) -> bool {
+    fn is_row_of_numbers(&self, element: &Range<usize>) -> bool {
         self.text(element.start) == "{"
             && self.v.mate(element.start) + 1 == element.end
             && self
@@ -1264,7 +1270,7 @@ impl<'a> Parser<'_, 'a> {
                 .all(|number| self.is_number(number))
     }
 
-    fn is_number(&self, element: &std::ops::Range<usize>) -> bool {
+    fn is_number(&self, element: &Range<usize>) -> bool {
         element.end > element.start
             && element.len() <= 2
             && self.kind(element.end - 1) == Kind::Number
@@ -1273,7 +1279,7 @@ impl<'a> Parser<'_, 'a> {
 
     /// Short values that fill the lines, or that keep their rows if all rows have the same length,
     /// as the rows of a matrix and of a table of eight values per line do.
-    fn filled(&self, items: &[(Doc, Doc)], elements: &[std::ops::Range<usize>]) -> Doc {
+    fn filled(&self, items: &[(Doc, Doc)], elements: &[Range<usize>]) -> Doc {
         let d = self.d;
         let row = self.row_length(elements);
         let mut parts = Vec::new();
@@ -1304,7 +1310,7 @@ impl<'a> Parser<'_, 'a> {
             .any(|position| !self.v.seen_token(position).is_comment())
     }
 
-    fn row_length(&self, elements: &[std::ops::Range<usize>]) -> Option<usize> {
+    fn row_length(&self, elements: &[Range<usize>]) -> Option<usize> {
         let starts_row =
             |index: usize| index > 0 && self.v.token(elements[index].start).newlines > 0;
         let row = (1..elements.len()).find(|&index| starts_row(index))?;
@@ -1319,7 +1325,7 @@ impl<'a> Parser<'_, 'a> {
             return None;
         }
         // The rows have to fit, or they would break in the middle.
-        let width = |elements: &[std::ops::Range<usize>]| -> usize {
+        let width = |elements: &[Range<usize>]| -> usize {
             let first = elements.first().map_or(0, |element| element.start);
             let last = elements.last().map_or(0, |element| element.end);
             (first..last)

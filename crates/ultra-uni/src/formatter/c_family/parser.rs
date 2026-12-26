@@ -26,6 +26,13 @@ pub enum Context {
     Switch,
 }
 
+impl Context {
+    /// Whether a macro can be a loop or a condition. One outside functions defines something.
+    fn has_control(self) -> bool {
+        matches!(self, Self::Function | Self::Switch)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ItemKind {
     Other,
@@ -137,6 +144,11 @@ impl<'d, 'a> Parser<'d, 'a> {
     /// A token with the comments before it, and those that end its line.
     pub fn token(&mut self, index: usize) -> Doc {
         let d = self.d;
+        if index >= self.v.len() {
+            // The code ends before what the last tokens need.
+            self.failed = true;
+            return d.empty();
+        }
         let text = d.text(self.v.written(index));
         let has_trivia_before = !self.v.trivia(index).is_empty();
         let trailing = self.trailing(index);
@@ -227,7 +239,7 @@ impl<'d, 'a> Parser<'d, 'a> {
         let introduction = if self.leading_range(index).is_empty() {
             self.d.empty()
         } else {
-            self.introduction(index, false)
+            self.introduction(index, index >= self.v.len())
         };
         self.introduced = index;
         if self.follows_line_comment(index) {
@@ -1048,6 +1060,7 @@ impl<'d, 'a> Parser<'d, 'a> {
         match self.form(index, end, context) {
             Form::Simple { end: stop } => {
                 if self.v.names.is_control(self.text(index))
+                    && context.has_control()
                     && stop < end
                     && stop > index
                     && self.text(stop - 1) == ")"
@@ -1431,11 +1444,12 @@ impl<'d, 'a> Parser<'d, 'a> {
             && self.v.is_word(start)
             && self.v.mate(at - 1) == start + 1
             && !names::is_reserved(self.text(start));
-        if self.v.names.is_control(self.text(start)) && is_call {
+        if self.v.names.is_control(self.text(start)) && is_call && context.has_control() {
             return true;
         }
         let is_alone = at == start + 1
-            && names::is_standalone_macro(self.text(start))
+            && (names::is_standalone_macro(self.text(start))
+                || self.v.starts_line(at) && self.v.names.is_pragma(self.text(start)))
             && (self.v.is_word(at) || matches!(text, "[" | "~" | "}" | "@"));
         if is_alone {
             return true;
@@ -1519,5 +1533,5 @@ impl Default for TopState {
 /// Whether a comment asks to keep the statement after it as written.
 fn is_ignore_comment(text: &str) -> bool {
     let content = text.trim_matches(|c: char| matches!(c, '/' | '*') || c.is_whitespace());
-    matches!(content, "ultra-uni-ignore" | "prettier-ignore")
+    crate::formatter::IGNORE_MARKERS.contains(&content)
 }

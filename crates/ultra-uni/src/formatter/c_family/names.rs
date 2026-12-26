@@ -11,6 +11,7 @@ pub struct Names<'a> {
     templates: HashSet<&'a str>,
     controls: HashSet<&'a str>,
     macros: HashSet<&'a str>,
+    pragmas: HashSet<&'a str>,
 }
 
 impl<'a> Names<'a> {
@@ -153,6 +154,10 @@ impl<'a> Names<'a> {
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let length = definition.find(|c| !is_word(c)).unwrap_or(definition.len());
         self.macros.insert(&definition[..length]);
+        let body = definition[length..].trim_start_matches([' ', '\t', '\\', '\r', '\n']);
+        if body.starts_with("_Pragma") || body.starts_with("__pragma") {
+            self.pragmas.insert(&definition[..length]);
+        }
         let Some((name, rest)) = definition.split_once('(') else {
             return;
         };
@@ -189,6 +194,13 @@ impl<'a> Names<'a> {
     /// Whether the file defines the name as a macro, or the name looks like one.
     pub fn is_macro(&self, name: &str) -> bool {
         self.macros.contains(name) || name.starts_with("__") || is_macro_name(name)
+    }
+
+    /// Whether a macro without arguments that is alone on its line is complete, as those are that
+    /// switch warnings.
+    pub fn is_pragma(&self, name: &str) -> bool {
+        self.pragmas.contains(name)
+            || is_macro_name(name) && (name.ends_with("_PUSH") || name.ends_with("_POP"))
     }
 
     pub fn is_type(&self, name: &str) -> bool {

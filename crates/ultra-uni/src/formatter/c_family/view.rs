@@ -150,9 +150,14 @@ impl<'a> View<'a> {
         self.tokens[self.seen[position] as usize]
     }
 
+    /// Whether the token is nested too deep to be laid out.
+    pub fn is_deep(&self, index: usize) -> bool {
+        self.deep.binary_search(&index).is_ok()
+    }
+
     /// The bracket that matches the one at `index`.
     pub fn mate(&self, index: usize) -> usize {
-        self.mates[index] as usize
+        self.mates.get(index).map_or(index, |&mate| mate as usize)
     }
 
     pub fn depth(&self, index: usize) -> usize {
@@ -306,7 +311,12 @@ impl View<'_> {
         let mut end = trivia.start;
         while end < trivia.end {
             let token = self.seen_token(end);
-            if !token.is_comment() || token.newlines > 0 {
+            // A comment on a line of its own before a semicolon shares the line of the code, as it
+            // does in the output.
+            let is_only = trivia.len() == 1
+                && token.kind == Kind::BlockComment
+                && self.precedes_closer(index);
+            if !token.is_comment() || token.newlines > 0 && !is_only {
                 break;
             }
             end += 1;

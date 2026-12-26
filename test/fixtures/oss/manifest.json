@@ -184,5 +184,107 @@
     "repository": "https://github.com/benc-uk/doom-lite",
     "commit": "c83d248ff4d82fd8144674945c8435c9445612bd",
     "path": "levels/demo.json5"
+  },
+  {
+    "file": "shadcn-ui-style-mira.css",
+    "repository": "https://github.com/shadcn-ui/ui",
+    "commit": "7d685c2bd1f478c9227ccf762c5724d98d15bbcd",
+    "path": "apps/v4/registry/styles/style-mira.css"
+  },
+  {
+    "file": "bootstrap-_masthead.scss",
+    "repository": "https://github.com/twbs/bootstrap",
+    "commit": "25aa8cc0b32f0d1a54be575347e6d84b70b1acd7",
+    "path": "site/src/scss/_masthead.scss"
+  },
+  {
+    "file": "cupdate-theme.css",
+    "repository": "https://github.com/AlexGustafsson/cupdate",
+    "commit": "221e3f65b45952b9189f3d04bcbc93f524ba8d90",
+    "path": "web/theme.css"
+  },
+  {
+    "file": "ipl-web-variables.less",
+    "repository": "https://github.com/Icinga/ipl-web",
+    "commit": "60325af228ccec6bf158e4a7cf43198c9839ae63",
+    "path": "asset/css/variables.less"
+  },
+  {
+    "file": "cfxnes-Button.css",
+    "repository": "https://github.com/jpikl/cfxnes",
+    "commit": "d8be7dcfd460e07a290d48d5ebaa40e2ea471adf",
+    "path": "app/src/client/components/common/Button.css"
+  },
+  {
+    "file": "shadowfox-userChrome.css",
+    "repository": "https://github.com/overdodactyl/ShadowFox",
+    "commit": "9ce619818857fa5b596761a4ef8cd3d38e7ded17",
+    "path": "userChrome.css"
+  },
+  {
+    "file": "reviewboard-responsive.less",
+    "repository": "https://github.com/reviewboard/reviewboard",
+    "commit": "3b5773fee52a0bb260e25bea1c50870177822ff1",
+    "path": "reviewboard/static/rb/css/ui/responsive.less"
+  },
+  {
+    "file": "walletbeat-css-attributes.css",
+    "repository": "https://github.com/walletbeat/walletbeat",
+    "commit": "74c8479690e8300c2c5aeb06cddcc57a74d48c26",
+    "path": "src/styles/css-attributes.css"
+  },
+  {
+    "file": "basecoat-otp-invalid.css",
+    "repository": "https://github.com/hunvreus/basecoat",
+    "commit": "dcb9261d0909a5bb11d14caaf19b96c5088db31c",
+    "path": "src/css/base/otp-invalid.css"
+  },
+  {
+    "file": "dojox-RollingList.css",
+    "repository": "https://github.com/dojo/dojox",
+    "commit": "de8aa2eef276faa4643bb6062bec32db27ce3697",
+    "path": "widget/RollingList/RollingList.css"
+  },
+  {
+    "file": "daisyui-global.css",
+    "repository": "https://github.com/saadeghi/daisyui",
+    "commit": "d17af3519ffa7827b7f6d9e1fafb6fdb7896d695",
+    "path": "_app/immutable/assets/global.CXhld98P.css"
+  },
+  {
+    "file": "designlab-main.css",
+    "repository": "https://github.com/r0ma/designlab.if.ua",
+    "commit": "aa0792c46442f0f7ef14abb95e2a440394f54970",
+    "path": "web/css/main.css"
+  },
+  {
+    "file": "fomantic-ui-colors.less",
+    "repository": "https://github.com/fomantic/Fomantic-UI",
+    "commit": "e36be886dc328aba2855a19f6290268792a3e9d2",
+    "path": "src/themes/default/globals/colors.less"
+  },
+  {
+    "file": "dijit.css",
+    "repository": "https://github.com/dojo/dijit",
+    "commit": "c0ce86a534d5e2d96f79a8a5efab8f670e3bcee9",
+    "path": "themes/dijit.css"
+  },
+  {
+    "file": "reshaped-Text.module.css",
+    "repository": "https://github.com/reshaped-ui/reshaped",
+    "commit": "6f0c33d630a6cbb486275efb5f994df80bc4dd7c",
+    "path": "packages/reshaped/src/components/Text/Text.module.css"
+  },
+  {
+    "file": "anima-source-_fonts.scss",
+    "repository": "https://github.com/Lokusok/anima-source",
+    "commit": "3df824c7ab87866a1a23f695342d2e5837ad0d1b",
+    "path": "src/scss/_fonts.scss"
+  },
+  {
+    "file": "findoctor-style_reservation.css",
+    "repository": "https://github.com/dimitrisstyl7/software-engineering-project",
+    "commit": "60d4590f9cc90a5d949db0d4a57515ec1152bfc2",
+    "path": "findoctor/src/main/resources/static/admin-doctor/css/style_reservation.css"
   }
 ]

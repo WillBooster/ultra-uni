@@ -186,12 +186,16 @@ fn define(head: &str, content: &str, names: &Names, cpp: bool) -> Option<String>
     let is_code = is_code(body, &tokens, has_parameters);
     if let Some(lines) = is_code.then(|| fragment(body, names, cpp, false)).flatten() {
         return Some(match &lines[..] {
-            [line] if head.len() + 1 + line.len() <= super::WIDTH => format!("{head} {line}"),
+            [line] if head.width() + 1 + line.width() <= super::WIDTH => format!("{head} {line}"),
             _ => with_splices(&head, &lines),
         });
     }
     if !body.contains('\n') {
-        return Some(format!("{head} {body}"));
+        return Some(if head.width() + 1 + body.width() <= super::WIDTH {
+            format!("{head} {body}")
+        } else {
+            with_splices(&head, &[body.to_owned()])
+        });
     }
     None
 }
@@ -232,7 +236,7 @@ fn with_splices(head: &str, lines: &[String]) -> String {
             format!("  {line}")
         }
     }));
-    let width = |line: &String| unicode_width::UnicodeWidthStr::width(line.as_str());
+    let width = |line: &String| line.width();
     let last = all.len() - 1;
     let column = all[..last].iter().map(width).max().unwrap_or(0) + 1;
     let mut text = String::new();
