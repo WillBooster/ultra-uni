@@ -301,11 +301,8 @@ pub fn operators<'a>(f: &Formatter<'a>, node: Node<'a>, continuation: Continuati
     }
     let first = left.map_or(f.empty(), |left| f.node(left));
     if let Some(opened) = opened(f, node, &nodes, first) {
-        return f.conditional_group([
-            separated_operators(f, first, &nodes, continuation),
-            opened,
-            separated_operators(f, first, &nodes, continuation),
-        ]);
+        let separated = separated_operators(f, first, &nodes, continuation);
+        return f.conditional_group([separated, opened, separated]);
     }
     let is_tight = level == 10
         && nodes.len() == 1
@@ -372,10 +369,11 @@ fn separated_operators<'a>(
     if nodes.len() == 1 && !is_commented {
         return f.concat([first, f.group(rest)]);
     }
+    // The outermost left subtree contains every earlier operand in the chain.
     let is_apart = nodes
-        .iter()
-        .filter_map(|node| node.field("left"))
-        .any(suites::has_statement_lines);
+        .first()
+        .and_then(|node| node.field("left"))
+        .is_some_and(suites::has_statement_lines);
     let line_break = if is_apart {
         f.break_parent()
     } else {
