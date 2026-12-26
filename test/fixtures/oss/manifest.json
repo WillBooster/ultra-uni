@@ -1216,5 +1216,11 @@
     "repository": "https://github.com/django/django",
     "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
     "path": "django/core/servers/basehttp.py"
+  },
+  {
+    "file": "ipython-PyColorize.py",
+    "repository": "https://github.com/ipython/ipython",
+    "commit": "858d539befd50a1bcb700f217061e72cc4fed859",
+    "path": "IPython/utils/PyColorize.py"
   }
 ]

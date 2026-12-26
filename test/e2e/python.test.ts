@@ -275,6 +275,11 @@ test('keeps the Python 2 inequality operator', async () => {
   expect(await format(readFileSync(file, 'utf8'))).toContain('kv[0].lower() <> name');
 });
 
+test('retains tuple parameters in Python 2 functions', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'ipython-PyColorize.py');
+  expect(await format(readFileSync(file, 'utf8'))).toContain('(srow,scol), (erow,ecol)');
+});
+
 test('keeps Python 2 code valid', async () => {
   const items = "open('a-rather-long-name-of-a-file') as source, open('another-long-name-of-a-file', 'w') as target";
   expect(await format(`with ${items}:\n    print ('a') % 'b', 'c',\n    print 'd'\n`)).toBe(

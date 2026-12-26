@@ -9,10 +9,15 @@ pub(super) fn legacy(source: &str, tree: &Tree) -> Option<Tree> {
     let mut code = source.to_owned();
     let mut opening = None;
     let mut previous: Option<Node> = None;
+    let mut parameters = Parameters::default();
     walk(tree.root_node(), |node, _| {
         if node.child_count() != 0 {
             return true;
         }
+        if node.is_missing() {
+            return false;
+        }
+        parameters.visit(node, previous, &mut code);
         if node.is_error() && &source[node.byte_range()] == "`" {
             backtick(&mut code, &mut opening, node.start_byte());
         } else if opening.is_none()
@@ -89,4 +94,51 @@ fn starts_statement(previous: Option<Node>, node: Node, source: &str) -> bool {
         && !rest
             .trim_start_matches([' ', '\t'])
             .starts_with(['(', '=', '#', '\n', '>'])
+}
+
+// Rejected unpacking parameters can split a signature among several error nodes.
+// Match their delimiters in the grammar's tokens, treating each binding as one name.
+#[derive(Default)]
+struct Parameters {
+    after_def: bool,
+    depth: usize,
+    binding: Option<usize>,
+}
+
+impl Parameters {
+    fn visit(&mut self, node: Node, previous: Option<Node>, code: &mut String) {
+        match node.kind() {
+            "def" => {
+                *self = Self {
+                    after_def: true,
+                    ..Self::default()
+                }
+            }
+            "(" if self.after_def => {
+                self.after_def = false;
+                self.depth = 1;
+            }
+            _ if self.depth == 0 => {}
+            "(" | "[" | "{" => {
+                if self.depth == 1
+                    && node.kind() == "("
+                    && previous.is_some_and(|token| matches!(token.kind(), "(" | ","))
+                {
+                    self.binding = Some(node.start_byte());
+                }
+                self.depth += 1;
+            }
+            ")" | "]" | "}" => {
+                self.depth -= 1;
+                if self.depth == 1
+                    && let Some(start) = self.binding.take()
+                {
+                    let end = node.end_byte();
+                    code.replace_range(start..end, &"x".repeat(end - start));
+                }
+            }
+            "identifier" | "," => {}
+            _ => self.binding = None,
+        }
+    }
 }
