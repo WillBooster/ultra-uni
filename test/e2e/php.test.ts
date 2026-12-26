@@ -94,6 +94,8 @@ test('keeps a relative PHP source location pointing at the controller call', asy
 test('preserves distinct comments on a PHP assignment and its first operand', async () => {
   const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'wordpress-formatting.php');
   const output = await format('php', readFileSync(file, 'utf8'));
-  expect(output).toContain("'<' // Find start of element.");
+  expect(output).toContain(`$html_regex =
+            // Needs replaced with wp_html_split() per Shortcode API Roadmap.
+            '<' // Find start of element.`);
   expect(await format('php', String(output))).toBe(output);
 });
