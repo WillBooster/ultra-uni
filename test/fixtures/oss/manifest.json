@@ -1278,6 +1278,66 @@
     "path": "src/UnitOfWork.php"
   },
   {
+    "file": "elk-Notification.vue",
+    "repository": "https://github.com/elk-zone/elk",
+    "commit": "8b6ffc779891afa4282fd50545e90719a5e575b7",
+    "path": "app/components/nav/button/Notification.vue"
+  },
+  {
+    "file": "flask-admin-row_actions.html",
+    "repository": "https://github.com/flask-admin/flask-admin",
+    "commit": "c515eab3d696f8cea58b2699b7dd286aa9ccdf00",
+    "path": "flask_admin/templates/bootstrap4/admin/model/row_actions.html"
+  },
+  {
+    "file": "vueadmin-UserCard.vue",
+    "repository": "https://github.com/PanJiaChen/vue-element-admin",
+    "commit": "6858a9ad67483025f6a9432a926beb9327037be3",
+    "path": "src/views/profile/components/UserCard.vue"
+  },
+  {
+    "file": "oax-index.vue",
+    "repository": "https://github.com/darosh/oax",
+    "commit": "f49444886142dc57d9892c42f4d39758aab4736f",
+    "path": "pages/index.vue"
+  },
+  {
+    "file": "collabora-index.html",
+    "repository": "https://github.com/CollaboraOnline/collabora-online-sdk-examples",
+    "commit": "dc55f596ec9bad460a2aac46eafac658b945e9e7",
+    "path": "webapp/python/templates/index.html"
+  },
+  {
+    "file": "cleanarchitecture-Timer.vue",
+    "repository": "https://github.com/phongnguyend/Practical.CleanArchitecture",
+    "commit": "2d45404141bd16d16b15c24efb4644ba3d7be731",
+    "path": "src/UIs/vuejs/src/components/Timer.vue"
+  },
+  {
+    "file": "uptime-Tooltip.vue",
+    "repository": "https://github.com/louislam/uptime-kuma",
+    "commit": "90ad84f78c9f4ae9a00b0dc38cc90496694e6b73",
+    "path": "src/components/Tooltip.vue"
+  },
+  {
+    "file": "workledger-index.html",
+    "repository": "https://github.com/gruberb/workledger",
+    "commit": "0f90730cb66667350fc83c09c676aab86b3d240a",
+    "path": "index.html"
+  },
+  {
+    "file": "fixinator-index.html",
+    "repository": "https://github.com/foundeo/fixinator-gui",
+    "commit": "b0d88a065072e7a47ef568fcac1bd3af95978e58",
+    "path": "index.html"
+  },
+  {
+    "file": "uptime-Tag.vue",
+    "repository": "https://github.com/louislam/uptime-kuma",
+    "commit": "90ad84f78c9f4ae9a00b0dc38cc90496694e6b73",
+    "path": "src/components/Tag.vue"
+  },
+  {
     "file": "helm-charts-modbus-values.yaml",
     "repository": "https://github.com/prometheus-community/helm-charts",
     "commit": "fbc1d736086848c15c4527424aa35f2542389485",

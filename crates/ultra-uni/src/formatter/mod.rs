@@ -100,6 +100,7 @@ mod java;
 mod javascript;
 mod json;
 mod layouts;
+mod markup;
 mod nodes;
 mod php;
 mod printer;
@@ -383,11 +384,20 @@ pub(super) fn format_prepared(
     directives: Option<&preprocessor::Directives>,
 ) -> Option<Result<String, Rejection>> {
     match language {
-        "go" => return Some(format_go(source, tree)),
-        "rust" => return Some(rust::format(source, tree)),
-        "yaml" => return Some(yaml::format(source)),
-        _ => {}
+        "go" => Some(format_go(source, tree)),
+        "html" | "vue" => Some(markup::format(language, source, tree)),
+        "rust" => Some(rust::format(source, tree)),
+        "yaml" => Some(yaml::format(source)),
+        _ => format_with_rules(language, source, tree, directives),
     }
+}
+
+fn format_with_rules(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+    directives: Option<&preprocessor::Directives>,
+) -> Option<Result<String, Rejection>> {
     let rules = resolve(language)?;
     if language == "php"
         && let Some(cleaned) = php::keep_line_offsets(source, tree)
@@ -416,28 +426,21 @@ pub(super) fn format_prepared(
             format_syntax(rules, language, tree)
         })
     });
-    Some(result.and_then(|output| restore_encoding(mark, text, rules, output)))
-}
-
-fn restore_encoding(
-    mark: &str,
-    text: &str,
-    rules: &dyn LanguageFormatter,
-    output: Output,
-) -> Result<String, Rejection> {
-    let Output {
-        text: formatted,
-        has_multiline_literal,
-        ..
-    } = output;
-    let crlf = text.matches("\r\n").count();
-    if crlf == 0 || !has_multiline_literal || !rules.keeps_crlf_in_literals() {
-        return Ok(format!("{mark}{formatted}"));
-    }
-    if crlf < text.matches('\n').count() {
-        return Err(Rejection::MixedLineEndings);
-    }
-    Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
+    Some(result.and_then(|output| {
+        let Output {
+            text: formatted,
+            has_multiline_literal,
+            ..
+        } = output;
+        let crlf = text.matches("\r\n").count();
+        if crlf == 0 || !has_multiline_literal || !rules.keeps_crlf_in_literals() {
+            return Ok(format!("{mark}{formatted}"));
+        }
+        if crlf < text.matches('\n').count() {
+            return Err(Rejection::MixedLineEndings);
+        }
+        Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
+    }))
 }
 
 /// Removes a leading byte order mark and converts CRLF to LF, as `gofmt` does. Go discards

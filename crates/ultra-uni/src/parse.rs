@@ -1,8 +1,9 @@
 mod python;
+pub(crate) mod vue;
 
 use std::cell::RefCell;
 
-use tree_sitter::{Parser, Tree};
+use tree_sitter::{Language, Parser, Tree};
 
 use crate::language::{self, LanguageSpec};
 use crate::syntax::SyntaxTree;
@@ -18,7 +19,17 @@ pub fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>
     let Some(grammar) = &spec.grammar else {
         return Ok((spec, None));
     };
-    let tree = PARSER.with_borrow_mut(|parser| -> Result<Tree, String> {
+    let mut tree = read(grammar, source)?;
+    if language == "vue"
+        && let Some(view) = vue::template_view(source, &tree)
+    {
+        tree = read(grammar, &view)?;
+    }
+    Ok((spec, Some(tree)))
+}
+
+fn read(grammar: &Language, source: &str) -> Result<Tree, String> {
+    PARSER.with_borrow_mut(|parser| -> Result<Tree, String> {
         if parser.language().as_deref() != Some(grammar) {
             parser
                 .set_language(grammar)
@@ -27,8 +38,7 @@ pub fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>
         parser
             .parse(source)
             .ok_or_else(|| "Parsing was cancelled".to_owned())
-    })?;
-    Ok((spec, Some(tree)))
+    })
 }
 
 /// The syntax tree for a language that uses a parser other than Tree-sitter.
