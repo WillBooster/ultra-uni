@@ -110,7 +110,11 @@ fn following_block<'a>(context: &CommentContext<'a>) -> Option<Node<'a>> {
 
 /// Whether a comment is between `block` and the selector list or the prelude before it.
 fn ends_with_comment(block: Node) -> bool {
-    let mut siblings = block.parent().into_iter().flat_map(Node::children);
+    // Another parent, such as a value of LESS, can have any number of blocks and no header.
+    let parent = block
+        .parent()
+        .filter(|parent| matches!(parent.kind(), "rule" | "at_rule"));
+    let mut siblings = parent.into_iter().flat_map(Node::children);
     siblings
         .find(|header| matches!(header.kind(), "selector_list" | "prelude"))
         .and_then(|header| header.children().last())

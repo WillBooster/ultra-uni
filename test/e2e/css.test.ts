@@ -191,10 +191,11 @@ test('handles brackets and blocks that are nested without end', async () => {
   }
 });
 
-test('takes linear time for long runs in URLs', async () => {
+test('takes linear time for long runs', async () => {
   const spaces = ' '.repeat(200_000);
   expect(await format('css', `a { b: url(x${spaces}); }`)).toBe('a {\n  b: url(x);\n}\n');
   expect(await call('format', 'css', `a { b: ${'url(data:a b '.repeat(50_000)}}`)).toMatchObject({ status: 400 });
+  expect(await format('less', `.a { b: f(${'{}'.repeat(50_000)}); }`)).toContain('{}{}{}');
 });
 
 test.each([
