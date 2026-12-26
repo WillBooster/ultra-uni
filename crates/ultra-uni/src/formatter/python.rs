@@ -157,13 +157,10 @@ fn is_python_2(node: Node) -> bool {
         "yield" => is_legacy_statement(node),
         "!=" => node.text() == "<>",
         "delete_statement" => is_exec_statement(node),
-        "identifier" => node.text().starts_with('`'),
+        "identifier" => node.text().starts_with(['`', '(']),
         "except_clause" => node
             .field("value")
             .is_some_and(|value| value.kind() == "expression_list"),
-        "tuple_pattern" => node
-            .parent()
-            .is_some_and(|parent| matches!(parent.kind(), "parameters" | "lambda_parameters")),
         "integer" => {
             let text = node.text();
             text.ends_with(['l', 'L'])
