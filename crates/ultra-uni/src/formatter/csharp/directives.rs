@@ -46,7 +46,10 @@ struct Directive<'a> {
 
 impl Directive<'_> {
     fn words(&self) -> impl Iterator<Item = &str> {
-        self.text[1..].split_whitespace()
+        self.text
+            .strip_prefix('#')
+            .unwrap_or(self.text)
+            .split_whitespace()
     }
 
     /// Whether it belongs to the code before it.
@@ -112,7 +115,8 @@ pub fn format(source: &str, tree: &Tree) -> Option<Result<(String, bool), Reject
 fn directive_lines(source: &str, tree: &Tree) -> Vec<Range<usize>> {
     let mut lines: Vec<Range<usize>> = Vec::new();
     crate::tree::walk(tree.root_node(), |node, _| {
-        let is_directive = node.is_extra() && !node.kind().contains("comment");
+        let is_directive = node.is_extra()
+            && (node.kind().starts_with("preproc_") || node.kind() == "file_directive");
         if is_directive {
             let start = source[..node.start_byte()]
                 .rfind('\n')

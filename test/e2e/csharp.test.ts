@@ -202,6 +202,11 @@ class A
   expect(await format(expected)).toBe(expected);
 });
 
+test('reports a syntax error on a line starting with a multibyte token inside a region', async () => {
+  const source = '#region R\nclass C { void M() {\né if (false) return;\n} }\n#endregion\n';
+  expect(await format(source)).toEqual({ error: 'Cannot format code with syntax errors' });
+});
+
 test('keeps the values of strings and every comment', async () => {
   const quotes = '"""';
   const source = `class A{
