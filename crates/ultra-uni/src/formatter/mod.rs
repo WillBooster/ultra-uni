@@ -723,7 +723,8 @@ impl<'a> Formatter<'a> {
                 continue;
             }
             parts.push(self.hard_line());
-            if self.newlines_after(comment.end()) > 1 {
+            let end = comment.start() + comment.text().trim_end().len();
+            if self.newlines_after(end) > 1 {
                 parts.push(self.hard_line());
             }
         }

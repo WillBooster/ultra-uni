@@ -730,5 +730,11 @@
     "repository": "https://github.com/andymeneely/squib",
     "commit": "85095da9f2724e085c2acff5cdf90dcf151ca0d4",
     "path": "lib/squib/graphics/embedding_utils.rb"
+  },
+  {
+    "file": "macruby-xpath_parser.rb",
+    "repository": "https://github.com/MacRuby/MacRuby",
+    "commit": "f76b9d6e99c18236db617e8aceb12c27d593a483",
+    "path": "lib/rexml/xpath_parser.rb"
   }
 ]

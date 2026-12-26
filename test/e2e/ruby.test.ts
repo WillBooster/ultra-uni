@@ -305,6 +305,12 @@ test('keeps a comment after a final semicolon on its statement', async () => {
   expect(await formatFixture('squib-embedding_utils.rb')).toContain('if idx.nil?\n            break # done searching');
 });
 
+test('counts the newline inside an embedded document before a case clause', async () => {
+  expect(await formatFixture('macruby-xpath_parser.rb')).toContain(
+    '=end\n\n        when :descendant_or_self\n          rv = descendant_or_self(path_stack, nodeset)'
+  );
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');
