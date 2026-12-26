@@ -10,8 +10,9 @@ use tree_sitter::Tree;
 
 use super::CSharp;
 use crate::{
-    formatter::{Output, Rejection, format_syntax, with_syntax},
-    preprocessor::{self, Recovery},
+    formatter::{Output, Rejection, format_syntax, verify, with_syntax},
+    preprocessor::{self, Directives, Recovery, Selection},
+    read_matching, view,
 };
 
 const START: &str = "//\u{e000}";
@@ -139,28 +140,64 @@ struct File<'a> {
 }
 
 impl File<'_> {
-    fn format(&self, conditionals: Option<&preprocessor::Directives>) -> Result<Output, Rejection> {
-        let hidden = match conditionals {
-            Some(conditionals) => {
-                let coverage = conditionals.coverage().map_err(Rejection::ParseFailed)?;
-                let selections = coverage.selections.iter();
-                selections
-                    .map(|selection| conditionals.excluded(selection))
-                    .collect()
-            }
-            None => vec![Vec::new()],
-        };
+    fn format(&self, conditionals: Option<&Directives>) -> Result<Output, Rejection> {
         let mut layouts: Vec<Option<Layout>> = Vec::new();
         layouts.resize_with(self.directives.len() + 1, || None);
-        let mut keeps_crlf = conditionals.is_some();
-        for hidden in &hidden {
-            keeps_crlf |= self.lay_out(hidden, conditionals.is_some(), &mut layouts)?;
-        }
+        let (text, keeps_crlf) = if let Some(directives) = conditionals {
+            let selections = directives
+                .coverage()
+                .map_err(Rejection::ParseFailed)?
+                .selections;
+            for selection in &selections {
+                self.lay_out(&directives.excluded(selection), true, &mut layouts)?;
+            }
+            let joined = self.join(&layouts);
+            if joined == self.source || self.matches(&joined, directives, &selections)? {
+                (joined, true)
+            } else {
+                (self.source.to_owned(), true)
+            }
+        } else {
+            let keeps_crlf = self.lay_out(&[], false, &mut layouts)?;
+            (self.join(&layouts), keeps_crlf)
+        };
         Ok(Output {
-            text: self.join(&layouts),
+            text,
             has_multiline_literal: keeps_crlf,
             is_draft: false,
         })
+    }
+
+    fn matches(
+        &self,
+        joined: &str,
+        before: &Directives,
+        selections: &[Selection],
+    ) -> Result<bool, Rejection> {
+        let Some(after) =
+            read_matching("csharp", before, joined).map_err(Rejection::ParseFailed)?
+        else {
+            return Ok(false);
+        };
+        let rules = CSharp { has_arms: true };
+        for selection in selections {
+            let original =
+                view(self.source, before.excluded(selection)).map_err(Rejection::ParseFailed)?;
+            let candidate =
+                view(joined, after.excluded(selection)).map_err(Rejection::ParseFailed)?;
+            let valid = with_syntax("csharp", original.code(), |tree| {
+                if !tree.is_formattable() {
+                    return Err(Rejection::SyntaxError);
+                }
+                with_syntax("csharp", candidate.code(), |other| {
+                    Ok(other.is_formattable() && verify::check(&rules, tree, other).is_ok())
+                })
+            })?;
+            if !valid {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// The code before the directive `index`, or after the last one.

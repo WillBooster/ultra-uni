@@ -59,6 +59,7 @@ impl LanguageFormatter for CSharp {
     fn normalize<'a>(&self, node: Node<'a>) -> Normalized<'a> {
         match node.kind() {
             "," if !self.has_arms && is_optional_comma(node) => Normalized::Skip,
+            "preproc_arg" => Normalized::KeepWith(node.text().trim_end().into()),
             "raw_string_literal" | "interpolated_string_expression" => {
                 match texts::raw_value(node.text()) {
                     Some(value) => Normalized::Text(value.into()),

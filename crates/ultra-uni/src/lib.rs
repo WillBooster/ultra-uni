@@ -434,17 +434,18 @@ fn format_configurations(
         let (_, tree) = parse(language, view.code())?;
         let tree = tree.ok_or_else(|| JsError::new(PARSE_FAILED))?;
         let hidden = directives.hidden(selection);
-        let reparse = |text: &str| match read_matching(language, directives, text)? {
-            Some(other) => project_selection(language, &other, selection, text),
-            None => Ok(None),
-        };
+        let reparse =
+            |text: &str| match read_matching(language, directives, text).map_err(js_error)? {
+                Some(other) => project_selection(language, &other, selection, text),
+                None => Ok(None),
+            };
         let formatted = format_code(language, source, Some(tree.clone()), &hidden, reparse)?;
         results.push((formatted, hidden));
         trees.push(tree);
     }
     let combined = whitespace::agree(source, &results);
     if combined != source {
-        let Some(other) = read_matching(language, directives, &combined)? else {
+        let Some(other) = read_matching(language, directives, &combined).map_err(js_error)? else {
             return Ok(source.to_owned());
         };
         for (selection, tree) in selections.iter().zip(&trees) {
@@ -463,8 +464,8 @@ fn read_matching<'a>(
     language: &'a str,
     directives: &preprocessor::Directives,
     text: &'a str,
-) -> Result<Option<preprocessor::Directives<'a>>, JsError> {
-    let (_, written) = parse(language, text)?;
+) -> Result<Option<preprocessor::Directives<'a>>, String> {
+    let (_, written) = parse::parse(language, text)?;
     let Some(written) = written else {
         return Ok(None);
     };
