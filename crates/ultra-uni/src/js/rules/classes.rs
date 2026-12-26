@@ -88,7 +88,7 @@ pub fn unused_private_members(ctx: &mut Ctx) {
     let mut declaring: HashMap<&str, Vec<usize>> = HashMap::new();
     // A class in a declaration file has no code that could read its members.
     let mut last_code = None;
-    let mut skip_until = 0;
+    let mut type_query_end = 0;
     let mut unused: Vec<Id> = Vec::new();
     for id in 0..=ast.nodes.len() {
         while let Some(class) = open.pop_if(|class| ast.last(class.body) < id) {
@@ -102,13 +102,6 @@ pub fn unused_private_members(ctx: &mut Ctx) {
         if id == ast.nodes.len() {
             break;
         }
-        if id < skip_until {
-            continue;
-        }
-        if ast.kind(id) == K::TypeQuery {
-            skip_until = ast.last(id) + 1;
-            continue;
-        }
         if ast.is_function(id) || ast.kind(id) == K::StaticBlock {
             last_code = Some(id);
         }
@@ -118,7 +111,10 @@ pub fn unused_private_members(ctx: &mut Ctx) {
                 declaring.entry(name).or_default().push(open.len());
             }
             open.push(OpenClass { body: id, members });
-        } else if let Some((name, access)) = private_access(ast, id)
+        } else if ast.kind(id) == K::TypeQuery {
+            type_query_end = ast.last(id);
+        } else if id > type_query_end
+            && let Some((name, access)) = private_access(ast, id)
             && let Some(&class) = declaring.get(name).and_then(|open| open.last())
             && let Some(member) = open[class].members.get_mut(name)
         {
@@ -192,7 +188,9 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMembe
                 }
             }
         } else if ast.kind(name) == K::PrivateId
-            || (ast.kind(name) == K::PropId && is_ts_private(ast, member))
+            || (ast.kind(name) == K::PropId
+                && is_ts_private(ast, member)
+                && !is_brand(ast, member, name))
         {
             let entry = members.entry(ast.text(name)).or_insert(PrivateMember {
                 name,
@@ -203,6 +201,18 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMembe
         }
     }
     members
+}
+
+fn is_brand(ast: &Ast, member: Id, name: Id) -> bool {
+    if ast.kind(member) != K::Field || !matches!(ast.text(name), "_brand" | "__brand") {
+        return false;
+    }
+    if let Some(value) = ast.field(member, F::Value) {
+        return ast.text(value) == "undefined";
+    }
+    ast.field(member, F::Type)
+        .and_then(|annotation| ast.first(annotation))
+        .is_some_and(|ty| matches!(ast.text(ty), "never" | "undefined" | "void"))
 }
 
 /// Whether the class can read its members, unlike one in a declaration file.

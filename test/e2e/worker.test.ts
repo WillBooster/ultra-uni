@@ -2036,6 +2036,8 @@ test.each([
   ['javascript', 'core-js-replace-all.js', 'no-shadow-restricted-names'],
   ['javascript', 'core-js-to-fixed.js', 'oxc/number-arg-out-of-range at 74:'],
   ['javascript', 'd3-array-sum.js', 'no-cond-assign'],
+  ['typescript', 'angular-resource-api.ts', 'no-unused-private-class-members at 30:'],
+  ['typescript', 'angular-validation_errors.ts', 'no-unused-private-class-members at 434:'],
   ['typescript', 'definitely-typed-clipRectangle.d.ts', 'no-unused-private-class-members'],
   ['typescript', 'drizzle-session.ts', 'no-unused-vars at 37:'],
   ['typescript', 'excalidraw-mermaidAutoFix.ts', 'typescript/no-non-null-asserted-optional-chain'],

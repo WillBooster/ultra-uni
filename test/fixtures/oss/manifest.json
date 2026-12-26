@@ -234,6 +234,18 @@
     "path": "packages/platform-server/src/server_events.ts"
   },
   {
+    "file": "angular-validation_errors.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/forms/signals/src/api/rules/validation/validation_errors.ts"
+  },
+  {
+    "file": "angular-resource-api.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/core/src/resource/api.ts"
+  },
+  {
     "file": "vscode-event.ts",
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
