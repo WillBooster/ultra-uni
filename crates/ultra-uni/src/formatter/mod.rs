@@ -641,7 +641,7 @@ mod tests {
 
     fn format_arrays(rules: &Arrays, source: &str) -> Result<String, Rejection> {
         with_syntax("javascript", source, |tree| {
-            format_tree(rules, "javascript", tree)
+            format_syntax(rules, "javascript", tree)
         })
         .map(|(text, _)| text)
     }
