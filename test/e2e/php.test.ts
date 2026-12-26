@@ -104,5 +104,16 @@ test('wraps WordPress static declarations and preserves assignment and operand c
 test('keeps each unset operand on its own line after a trailing comma', async () => {
   const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'doctrine-UnitOfWork.php');
   const output = await format('php', readFileSync(file, 'utf8'));
-  expect(output).toContain('unset(\n                $this->entityDeletions[$oid],\n');
+  expect(output).toContain(`unset(
+                $this->entityDeletions[$oid],
+                $this->entityIdentifiers[$oid],
+                $this->originalEntityData[$oid],
+                $this->entityStates[$oid],
+                $this->partialObjectLoadedFields[$oid],
+            );`);
+});
+
+test('uses the trailing comma to decide whether a short unset list should wrap', async () => {
+  expect(await format('php', '<?php unset($a,$b,);')).toBe('<?php unset(\n    $a,\n    $b,\n);\n');
+  expect(await format('php', '<?php unset($a,$b);')).toBe('<?php unset($a, $b);\n');
 });
