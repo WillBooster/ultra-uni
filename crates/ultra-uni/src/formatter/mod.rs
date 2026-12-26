@@ -520,14 +520,21 @@ impl<'a> Formatter<'a> {
     /// The source text from `first` to `last` with the comments around it.
     pub fn as_written(&self, first: Node<'a>, last: Node<'a>) -> Doc {
         let leading = self.attached(first, |attached| &attached.leading);
-        let trailing = self.attached(last, |attached| &attached.trailing);
+        // The last statement of a case, for example, can have the comments after the case.
+        let last_parts = std::iter::successors(Some(last), |part| part.code_children().last())
+            .collect::<Vec<_>>();
+        let trailing = last_parts.iter().rev().flat_map(|part| {
+            self.attached(*part, |attached| &attached.trailing)
+                .iter()
+                .copied()
+        });
         // The text has the other ones.
         let before = leading.partition_point(|&index| self.comments.starts[index] < first.start());
-        let inside = trailing.partition_point(|&index| self.comments.starts[index] < last.end());
+        let after = trailing.filter(|&index| self.comments.starts[index] >= last.end());
         self.concat([
             self.comments_before(&leading[..before]),
             self.verbatim(first.start()..last.end()),
-            self.trailing_comments(last, &trailing[inside..]),
+            self.trailing_comments(last, &after.collect::<Vec<_>>()),
         ])
     }
 
@@ -724,12 +731,11 @@ impl<'a> Formatter<'a> {
     fn is_inside_expression(&self, node: Node<'a>, comment: Node<'a>) -> bool {
         let source = self.source();
         let before = source.get(node.end()..comment.start());
-        [before.unwrap_or_default(), &source[comment.end()..]]
-            .iter()
-            .any(|text| {
-                let text = text.trim_start();
-                text.starts_with(|c| ")]?:&|=<>+-*%.".contains(c))
-            })
+        let before = before.unwrap_or_default().trim_start();
+        let after = source[comment.end()..].trim_start();
+        // A colon before the comment ends a label.
+        before.starts_with(|c| "?&|=<>+-*%.".contains(c))
+            || after.starts_with(|c| ")]?:&|=<>+-*%.".contains(c))
     }
 
     fn comment(&self, index: usize) -> Doc {

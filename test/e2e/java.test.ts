@@ -190,6 +190,10 @@ switch (a) { default:
 }
 switch (a) { default -> // n
 b(); }
+switch (a) { case 1: /* na */
+// ultra-uni-ignore
+case  2: b(); // nb
+}
 int[]  n = {
       // @formatter:off
       1,0
@@ -261,6 +265,11 @@ class  C { }
             default ->
                 // n
                 b();
+        }
+        switch (a) {
+            case 1: /* na */
+            // ultra-uni-ignore
+            case  2: b(); // nb
         }
         int[]  n = {
       // @formatter:off
