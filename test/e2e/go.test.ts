@@ -3,11 +3,10 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { call } from '../helpers/worker';
+import { call, format as formatCode } from '../helpers/worker';
 
-async function format(source: string): Promise<unknown> {
-  const { body } = await call('format', 'go', source);
-  return (body as { result?: string }).result ?? body;
+function format(source: string): Promise<unknown> {
+  return formatCode('go', source);
 }
 
 // `gofmt` leaves every expected output here as it is.

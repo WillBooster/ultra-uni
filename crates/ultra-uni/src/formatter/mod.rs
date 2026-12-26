@@ -356,7 +356,9 @@ pub fn format_tree(
         return Some(format_go(source, tree));
     }
     let rules = resolve(language)?;
-    if tree.is_some_and(|tree| layout_too_large(rules, tree.root_node().descendant_count())) {
+    if tree.is_some_and(|tree| {
+        layout_too_large(rules.wasm_node_limit(), tree.root_node().descendant_count())
+    }) {
         return Some(Err(Rejection::TooLarge));
     }
     let (mark, text) = source
@@ -402,6 +404,11 @@ pub fn format_tree(
 /// Removes a leading byte order mark and converts CRLF to LF, as `gofmt` does. Go discards
 /// carriage returns in raw strings, but a lone CR in a double-quoted string is part of its value.
 fn format_go(source: &str, tree: Option<&Tree>) -> Result<String, Rejection> {
+    if tree.is_some_and(|tree| {
+        layout_too_large(go::WASM_NODE_LIMIT, tree.root_node().descendant_count())
+    }) {
+        return Err(Rejection::TooLarge);
+    }
     let reparse = |text: &str, check: &mut dyn FnMut(&SyntaxTree) -> Result<(), Rejection>| {
         with_syntax("go", text, check)
     };
@@ -658,7 +665,7 @@ fn print_node<'t>(
     levels: usize,
     keep: &[Preserved],
 ) -> Result<Printed, Rejection> {
-    if layout_too_large(rules, tree.len()) {
+    if layout_too_large(rules.wasm_node_limit(), tree.len()) {
         return Err(Rejection::TooLarge);
     }
     if tree.nodes().any(|node| rules.is_misread(node)) {
@@ -704,8 +711,8 @@ fn print_node<'t>(
     Ok(printed)
 }
 
-fn layout_too_large(rules: &dyn LanguageFormatter, nodes: usize) -> bool {
-    cfg!(target_arch = "wasm32") && nodes > rules.wasm_node_limit()
+fn layout_too_large(limit: usize, nodes: usize) -> bool {
+    cfg!(target_arch = "wasm32") && nodes > limit
 }
 
 /// The state of formatting one file. It derefs to [`Docs`] for the document builders.

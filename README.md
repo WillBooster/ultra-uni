@@ -311,6 +311,7 @@ The Go formatter targets output that `gofmt` leaves unchanged, including tabs, a
 - Blank lines separate multiline functions from neighboring declarations so readers can see where each function ends. Consecutive one-line functions can stay together.
 - Imports are sorted only between blank lines and only as `gofmt` does. The comments of an import move with it.
 - There is no comment that keeps code as written, because `gofmt` has none.
+- In WebAssembly, files with more than 380,000 syntax nodes get whitespace cleanup alone to limit memory use. They can still need `gofmt`.
 
 #### Java
 

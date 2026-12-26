@@ -33,6 +33,10 @@ use self::{
 use super::Rejection;
 use crate::syntax::SyntaxTree;
 
+// Go layout takes 82 MiB for a 349,138-node file and 151 MiB for one with 645,227 nodes.
+// Leave room in a 128 MiB Worker for input, output and the caller.
+pub const WASM_NODE_LIMIT: usize = 380_000;
+
 /// Lines break from the outside in, one level each time.
 const WIDTH_PASSES: usize = 40;
 
