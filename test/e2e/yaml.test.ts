@@ -31,8 +31,12 @@ services:
 test('aligns YAML headings with the keys that follow a sequence', async () => {
   const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'helm-charts-modbus-values.yaml');
   const formatted = await format('yaml', readFileSync(file, 'utf8'));
-  expect(formatted).toContain('\n## The prometheus operator serviceMonitor for modbus\nserviceMonitor:');
-  expect(formatted).toContain('\n  ## configurations common for all above endpoints:\n  endpointsCommonConfig:');
+  expect(formatted).toContain(
+    '\n        metricType: gauge\n\n## The prometheus operator serviceMonitor for modbus\nserviceMonitor:'
+  );
+  expect(formatted).toContain(
+    '\n          - "1"\n  ## configurations common for all above endpoints:\n  endpointsCommonConfig:'
+  );
 });
 
 test('keeps multiline YAML scalars stable inside broken flow mappings', async () => {
