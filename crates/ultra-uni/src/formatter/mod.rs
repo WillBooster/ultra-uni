@@ -656,13 +656,14 @@ impl<'a> Formatter<'a> {
                 || self.comments.lines[index].only_comments_follow
                 || text.contains('\n');
             line_ended = !self.rules.is_block_comment(text);
-            if ends_line {
+            // Before a part that the layout can move to the next line, the comment ends its line only
+            // if the layout breaks there, so it has to look the same either way.
+            let waits =
+                ends_line && (breaks > 0 || line_ended || !self.is_inside_expression(comment));
+            if waits {
                 parts.push(self.break_parent());
             }
-            // Before a part that the layout can move to the next line, the comment ends its line only
-            // if the layout breaks there, so its width has to count either way.
-            waiting |=
-                ends_line && (breaks > 0 || line_ended || !self.is_inside_expression(comment));
+            waiting |= waits;
             parts.push(if waiting {
                 self.line_suffix(separated)
             } else {

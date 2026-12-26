@@ -260,15 +260,20 @@ pub fn enum_body<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 fn enum_body_after<'a>(f: &Formatter<'a>, node: Node<'a>, gap: Doc) -> Doc {
     let is_constant = |part: &Node| part.kind() == "enum_constant";
+    let constants: Vec<Node> = node.code_children().filter(is_constant).collect();
     let mut docs = vec![gap];
-    for (index, constant) in node.code_children().filter(is_constant).enumerate() {
+    let mut index = 0;
+    while let Some(&constant) = constants.get(index) {
         if index > 0 {
             docs.extend([f.text(","), f.hard_line()]);
             if f.blank_lines_before(constant) > 0 {
                 docs.push(f.hard_line());
             }
         }
-        docs.push(f.node(constant));
+        let (doc, count) =
+            layouts::as_written(f, &constants[index..]).unwrap_or_else(|| (f.node(constant), 1));
+        docs.push(doc);
+        index += count;
     }
     let has_constants = docs.len() > 1;
     let rest = node

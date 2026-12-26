@@ -97,10 +97,19 @@ public final class OrderService<K extends Comparable<K> & Cloneable, V>
         outer:
         for (Order order : found)
             process(order);
+        for (
+            Map.Entry<Customer, List<Order>> entry : groupedOrdersOfEveryKnownCustomer.entrySet()
+        ) {}
         try (Reader in = open(name); Writer out = create(name)) {
             in.transferTo(out);
         } catch (IOException | IllegalStateException e) {
             throw e;
+        } catch (
+            ArrayIndexOutOfBoundsException
+            | UnsupportedOperationException
+            | IllegalArgumentException e
+        ) {
+            retry();
         } finally {
             close();
         }
@@ -186,6 +195,14 @@ String s = "a" + b // p
 + c;
 enum E { C, D; // q
 }
+enum F {
+// @formatter:off
+G,  H;
+// @formatter:on
+int  i;
+}
+boolean g = h == 1 /* r */ ||
+i == 2 /* s */;
 }
 // l`;
   const expected = `/* a */ class A { // b
@@ -232,6 +249,16 @@ enum E { C, D; // q
         C,
         D, // q
     }
+
+    enum F {
+        // @formatter:off
+        G,  H;
+
+        // @formatter:on
+        int i;
+    }
+
+    boolean g = h == 1 /* r */ || i == 2 /* s */;
 }
 // l
 `;

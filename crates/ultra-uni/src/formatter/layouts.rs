@@ -463,32 +463,39 @@ pub fn lines<'a>(
         previous = Some(node);
         if !node.is_named() {
             parts.push(f.text(node.text()));
-        } else if has_marker(f, node, "@formatter:off") {
-            let rest = &nodes[index..];
-            let end = rest
-                .iter()
-                .position(|next| has_marker(f, *next, "@formatter:on"));
-            index += end.unwrap_or(rest.len());
-            let last = nodes[index - 1];
-            previous = Some(last);
-            parts.extend([
-                f.leading_comments(node),
-                f.verbatim(node.start()..last.end()),
-                f.trailing_comments_of(last),
-            ]);
-        } else if f.has_comment_in_line(node, |text| {
-            formatter_marker(text).is_some_and(|marker| marker.starts_with("@formatter:off"))
-        }) {
-            parts.extend([
-                f.leading_comments(node),
-                f.verbatim(node.range()),
-                f.trailing_comments_of(node),
-            ]);
+        } else if let Some((written, count)) = as_written(f, &nodes[index - 1..]) {
+            parts.push(written);
+            index += count - 1;
+            previous = Some(nodes[index - 1]);
         } else {
             parts.push(f.node(node));
         }
     }
     (!parts.is_empty()).then(|| f.concat(parts))
+}
+
+/// The first of `nodes` and those after it that a marker keeps as written, and how many they are.
+pub fn as_written<'a>(f: &Formatter<'a>, nodes: &[Node<'a>]) -> Option<(Doc, usize)> {
+    let node = *nodes.first()?;
+    let count = if has_marker(f, node, "@formatter:off") {
+        let rest = &nodes[1..];
+        let end = rest
+            .iter()
+            .position(|next| has_marker(f, *next, "@formatter:on"));
+        1 + end.unwrap_or(rest.len())
+    } else {
+        let is_inside = f.has_comment_in_line(node, |text| {
+            formatter_marker(text).is_some_and(|marker| marker.starts_with("@formatter:off"))
+        });
+        is_inside.then_some(1)?
+    };
+    let last = nodes[count - 1];
+    let written = f.concat([
+        f.leading_comments(node),
+        f.verbatim(node.start()..last.end()),
+        f.trailing_comments_of(last),
+    ]);
+    Some((written, count))
 }
 
 fn has_marker<'a>(f: &Formatter<'a>, node: Node<'a>, marker: &str) -> bool {

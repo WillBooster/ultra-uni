@@ -14,9 +14,10 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "block" | "constructor_body" => block(f, node),
         "if_statement" => if_statement(f, node),
         "for_statement" => for_statement(f, node),
-        "while_statement" | "enhanced_for_statement" | "synchronized_statement" => {
-            loop_statement(f, node)
-        }
+        "while_statement"
+        | "enhanced_for_statement"
+        | "synchronized_statement"
+        | "catch_clause" => loop_statement(f, node),
         "do_statement" => do_statement(f, node),
         "switch_block" => switch_block(f, node),
         "switch_block_statement_group" => switch_group(f, node),
@@ -124,7 +125,24 @@ pub fn for_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// A keyword and a header before a body.
 pub fn loop_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let header = parts(node).filter(|part| !is_field(*part, "body"));
-    f.concat([join_pieces(f, header), controlled(f, node.field("body"))])
+    f.concat([
+        header_of(f, header.collect()),
+        controlled(f, node.field("body")),
+    ])
+}
+
+/// `keyword (…)`, whose parentheses have lines of their own if the content does not fit.
+fn header_of<'a>(f: &Formatter<'a>, parts: Vec<Node<'a>>) -> Doc {
+    let position = parts.iter().position(|part| part.kind() == "(");
+    let (Some(open), Some(")")) = (position, parts.last().map(|part| part.kind())) else {
+        return join_pieces(f, parts);
+    };
+    let content = join_pieces(f, parts[open + 1..parts.len() - 1].iter().copied());
+    f.concat([
+        join_pieces(f, parts[..open].iter().copied()),
+        f.space(),
+        f.group(layouts::bracketed(f, f.text("("), content, f.text(")"))),
+    ])
 }
 
 pub fn do_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

@@ -122,10 +122,12 @@ fn place_in_kind<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         | "element_value_pair"
         | "resource"
         | "lambda_expression"
-        | "switch_rule"
         | "ternary_expression"
             if !context.precedes_token =>
         {
+            context.following.map(Placement::Leading)
+        }
+        "switch_rule" if !context.precedes_token || ends_line(context) => {
             context.following.map(Placement::Leading)
         }
         "binary_expression" => place_in_operation(context),
