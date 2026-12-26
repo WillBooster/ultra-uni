@@ -58,7 +58,9 @@ fn previous_guards(ast: &Ast, current: Id, id: Id, guards: &mut Vec<(Id, bool)>)
         }
         if let Some(write) = preceding_write(ast, previous, id) {
             guards.push((write, true));
-            return true;
+            if ast.kind(write) != K::If {
+                return true;
+            }
         }
         sibling = previous;
     }
@@ -67,9 +69,32 @@ fn previous_guards(ast: &Ast, current: Id, id: Id, guards: &mut Vec<(Id, bool)>)
 
 fn preceding_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
     if ast.kind(statement) == K::If {
-        return guarded_initialization(ast, statement, id);
+        return guarded_initialization(ast, statement, id)
+            .or_else(|| conditional_value(ast, statement, id).map(|_| statement));
     }
     direct_write(ast, statement, id)
+}
+
+pub(super) fn conditional_value(ast: &Ast, statement: Id, id: Id) -> Option<(Id, Id)> {
+    if ast.field(statement, F::Alternative).is_some() {
+        return None;
+    }
+    let mut body = ast.field(statement, F::Consequence)?;
+    if ast.kind(body) == K::Block {
+        let mut statements = ast.children(body);
+        body = statements.next()?;
+        if statements.next().is_some() {
+            return None;
+        }
+    }
+    let write = direct_write(ast, body, id)?;
+    if ast.kind(write) != K::Assign {
+        return None;
+    }
+    Some((
+        ast.field(statement, F::Condition)?,
+        ast.field(write, F::Right)?,
+    ))
 }
 
 fn direct_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {

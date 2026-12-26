@@ -237,6 +237,7 @@ test.each([
   { file: 'typescript-moduleNameResolver.ts', code: 'TS2322', line: 2403 },
   { file: 'typescript-moduleNameResolver.ts', code: 'TS2322', line: 2410 },
   { file: 'angular-event_emitter.ts', code: 'TS18048', line: 171 },
+  { file: 'playwright-teleReceiver.ts', code: 'TS2339', line: 830 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

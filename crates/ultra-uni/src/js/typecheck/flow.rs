@@ -19,6 +19,15 @@ impl<'a> Project<'a> {
             ty = match ast.kind(test) {
                 K::ForIn => self.assigned_element(site, test).unwrap_or(ty),
                 K::Default => self.switch_default(site, test, ty),
+                K::If => {
+                    let Some((condition, value)) =
+                        conditions::conditional_value(ast, test, site.id)
+                    else {
+                        continue;
+                    };
+                    let unchanged = self.assume(site, ty, condition, false);
+                    Type::union([self.infer(site.at(value)), unchanged])
+                }
                 _ => self.assume(site, ty, test, positive),
             };
         }
