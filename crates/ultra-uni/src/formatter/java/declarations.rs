@@ -71,15 +71,17 @@ pub fn modifiers<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let is_above = is_above(node);
     let mut docs = Vec::new();
     let mut previous: Option<Node> = None;
+    let mut line_ended = false;
     for modifier in node.code_children() {
         if let Some(previous) = previous {
-            docs.push(if is_above && is_annotation(previous) {
+            docs.push(if line_ended || is_above && is_annotation(previous) {
                 f.hard_line()
             } else {
                 f.space()
             });
         }
         docs.push(f.node(modifier));
+        line_ended = f.has_comment_line_after(modifier);
         // An annotation after a keyword belongs to the type.
         previous = Some(match previous {
             Some(previous) if !is_annotation(previous) => previous,
@@ -128,7 +130,10 @@ fn split_declaration<'a>(f: &Formatter<'a>, parts: impl Iterator<Item = Node<'a>
     let Some(modifiers) = parts.next_if(|part| part.kind() == "modifiers") else {
         return (f.empty(), join_pieces(f, parts));
     };
-    let ends_line = is_above(modifiers) && modifiers.code_children().all(is_annotation);
+    let last = modifiers.code_children().last();
+    let ends_line = is_above(modifiers) && modifiers.code_children().all(is_annotation)
+        || f.has_comment_line_after(modifiers)
+        || last.is_some_and(|last| f.has_comment_line_after(last));
     let separator = if ends_line { f.hard_line() } else { f.space() };
     let modifiers = f.concat([f.node(modifiers), separator]);
     (modifiers, join_pieces(f, parts))

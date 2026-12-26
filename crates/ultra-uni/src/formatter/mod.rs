@@ -568,6 +568,13 @@ impl<'a> Formatter<'a> {
             .any(|&index| self.comments.lines[index].ends)
     }
 
+    /// Whether a comment after `node` ends its line.
+    pub fn has_comment_line_after(&self, node: Node<'a>) -> bool {
+        self.attached(node, |attached| &attached.trailing)
+            .iter()
+            .any(|&index| self.comments.lines[index].ends)
+    }
+
     pub fn has_dangling_comments(&self, node: Node<'a>) -> bool {
         !self
             .attached(node, |attached| &attached.dangling)

@@ -181,6 +181,8 @@ int[]  m = { 1,0,
 // @formatter:on
 // ultra-uni-ignore
 int  z  = 1;
+void e(@Alias("o") // o
+@Name("p") int p) {}
 void f(/* f */) { if (a) b(); // g
 // h
 else c(/* i */ 1, // j
@@ -247,6 +249,11 @@ class  C { }
     // @formatter:on
     // ultra-uni-ignore
     int  z  = 1;
+
+    void e(
+        @Alias("o") // o
+        @Name("p") int p
+    ) {}
 
     void f(/* f */) {
         if (a)
