@@ -652,5 +652,11 @@
     "repository": "https://github.com/redmine/redmine",
     "commit": "870cb6c84aa2a3b57706e5e86befdd6a0dfc6409",
     "path": "app/helpers/search_helper.rb"
+  },
+  {
+    "file": "chef-container_data_handler.rb",
+    "repository": "https://github.com/chef/chef",
+    "commit": "2a4916b7f01940d1199c35645c1b2172f5bd74b2",
+    "path": "lib/chef/chef_fs/data_handler/container_data_handler.rb"
   }
 ]

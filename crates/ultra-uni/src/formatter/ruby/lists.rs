@@ -141,8 +141,15 @@ pub fn allows_last_comma(elements: &[Node]) -> bool {
             .is_some_and(|operator| operator.kind() != "not"),
         _ => true,
     };
-    let parent = last.parent().map_or("", Node::kind);
-    matches!(parent, "argument_list" | "array" | "hash") && is_whole(*last)
+    let Some(list) = last.parent() else {
+        return false;
+    };
+    let allows_comma = match list.kind() {
+        "argument_list" => list.parent().is_none_or(|owner| owner.kind() != "yield"),
+        "array" | "hash" => true,
+        _ => false,
+    };
+    allows_comma && is_whole(*last)
 }
 
 /// Whether `comma` comes after the last element of a list that means the same without it.

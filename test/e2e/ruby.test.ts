@@ -268,6 +268,11 @@ test('keeps an interpolated call flat and breaks the argument of a command under
   expect(output).toContain('FileUtils.rm_f Gem::Util.glob_files_in_dir(\n');
 });
 
+test('omits a trailing comma in multiline yield arguments for Ruby’s parse.y parser', async () => {
+  expect(await formatFixture('chef-container_data_handler.rb')).toContain(`(is '#{object["containername"]}')"
+            )`);
+});
+
 test('formats a rescue with only a semicolon', async () => {
   expect(await formatFixture('net-protocol.rb')).toContain('rescue EOFError\n      end');
 });
