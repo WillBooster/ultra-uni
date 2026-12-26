@@ -63,59 +63,37 @@ pub fn enclosed(
     }
 }
 
-/// One argument of a call.
-pub struct Argument {
-    pub doc: Doc,
-    /// The argument as it is printed next to the closing parenthesis, if it can be there while
-    /// the ones before it stay on the line of the call:
-    ///
-    /// ```java
-    /// items.forEach(item -> {
-    ///     use(item);
-    /// });
-    /// ```
-    pub hugged: Option<Doc>,
-}
-
-pub fn arguments(f: &Formatter, arguments: Vec<Argument>) -> Doc {
-    let docs: Vec<Doc> = arguments.iter().map(|argument| argument.doc).collect();
-    let hugged = arguments
-        .iter()
-        .enumerate()
-        .find_map(|(index, argument)| Some((index, argument.hugged?)))
+pub fn arguments(f: &Formatter, docs: Vec<Doc>, hugged: Option<(usize, Doc)>) -> Doc {
+    let hugging = hugged
         .filter(|(position, _)| {
             let mut others = docs.iter().enumerate();
             !others.any(|(index, &doc)| index != *position && f.forces_break(doc))
+        })
+        .map(|(position, alternative)| {
+            let items = docs.iter().enumerate().map(|(index, &doc)| {
+                if index == position {
+                    alternative
+                } else {
+                    f.flat(doc)
+                }
+            });
+            f.concat([f.text("("), f.join(f.text(", "), items), f.text(")")])
         });
-    let list = |is_broken| {
-        list(
-            f,
-            List {
-                open: "(",
-                close: ")",
-                items: docs.clone(),
-                trailing_comma: false,
-                is_broken,
-            },
-        )
+    let list = list(
+        f,
+        List {
+            open: "(",
+            close: ")",
+            items: docs,
+            trailing_comma: false,
+            is_broken: hugging.is_some(),
+        },
+    );
+    let Some(hugging) = hugging else {
+        return list;
     };
-    let Some((position, hugged)) = hugged else {
-        return list(false);
-    };
-    let others = |docs: &[Doc]| docs.iter().map(|&doc| f.flat(doc)).collect::<Vec<_>>();
-    let mut items = others(&docs[..position]);
-    items.push(hugged);
-    items.extend(others(&docs[position + 1..]));
-    let parts = [f.text("("), f.join(f.text(", "), items), f.text(")")];
-    let hugging = f.concat(parts);
-    let chosen = f.conditional_group([hugging, hugging, list(true)]);
-    propagate_break(f, hugging, chosen)
-}
-
-/// `chosen`, a conditional group, which hides the forced breaks of `state` from the groups around
-/// it, with those breaks.
-fn propagate_break(f: &Formatter, state: Doc, chosen: Doc) -> Doc {
-    if f.forces_break(state) {
+    let chosen = f.conditional_group([hugging, hugging, list]);
+    if f.forces_break(hugging) {
         f.concat([f.break_parent(), chosen])
     } else {
         chosen

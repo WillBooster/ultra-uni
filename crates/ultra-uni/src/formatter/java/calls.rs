@@ -4,7 +4,7 @@ use super::{child, has_comments, parts, pieces, starts_with_comment_line, texts}
 use crate::{
     formatter::{
         Doc, Formatter,
-        layouts::{self, Argument, CallArguments, Chain, Link},
+        layouts::{self, CallArguments, Chain, Link},
     },
     syntax::Node,
 };
@@ -113,17 +113,17 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     } else {
         hugged_text(f, &values)
     };
-    let arguments = values.iter().enumerate().map(|(index, &value)| Argument {
-        doc: f.node(value),
-        hugged: (Some(index) == hugged).then(|| {
-            if value.kind() == "lambda_expression" {
-                lambda(f, value, true)
-            } else {
-                f.node(value)
-            }
-        }),
+    let docs: Vec<Doc> = values.iter().map(|&value| f.node(value)).collect();
+    let alternative = hugged.map(|index| {
+        let value = values[index];
+        let doc = if value.kind() == "lambda_expression" {
+            lambda(f, value, true)
+        } else {
+            docs[index]
+        };
+        (index, doc)
     });
-    layouts::arguments(f, arguments.collect())
+    layouts::arguments(f, docs, alternative)
 }
 
 /// Whether the last argument can stay next to the parentheses of the call.
