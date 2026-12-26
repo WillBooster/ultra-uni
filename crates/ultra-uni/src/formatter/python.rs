@@ -101,7 +101,10 @@ fn place_comment<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
             return parentheses::place_first_comment(enclosing, following?);
         }
         // Only the name of the class is there.
-        "class_pattern" if enclosing.code_children().nth(1).is_none() => {
+        "class_pattern"
+            if following.is_none()
+                && preceding.map(Node::index) == enclosing.first_child().map(Node::index) =>
+        {
             return Some(Placement::Dangling(enclosing));
         }
         "parenthesized_expression" if following.is_none() => {

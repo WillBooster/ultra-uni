@@ -289,7 +289,9 @@ fn has_place(parent: Node, comment: Node) -> bool {
             .parent()
             .is_some_and(|outer| outer.kind().starts_with("as_pattern")),
         // Before the period, which starts a line.
+        // The limit keeps the time linear for many comments.
         "attribute" => std::iter::successors(comment.next_sibling(), |node| node.next_sibling())
+            .take(100)
             .find(|node| !node.is_extra())
             .is_some_and(|node| node.kind() == "."),
         "pair" | "keyword_argument" => {

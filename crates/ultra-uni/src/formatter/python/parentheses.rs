@@ -54,8 +54,9 @@ pub fn place_first_comment<'a>(node: Node<'a>, child: Node<'a>) -> Option<Placem
                 return Some(previous.map_or(Placement::Leading(enclosing), Placement::Trailing));
             }
             _ => {
-                expressions::rank(parent).is_some()
-                    && parent.first_child().map(Node::index) == Some(node.index())
+                parent.first_child().map(Node::index) == Some(node.index())
+                    && (parent.kind() == "comparison_operator"
+                        || expressions::rank(parent).is_some())
             }
         };
         if !is_inside {
