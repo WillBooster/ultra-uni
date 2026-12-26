@@ -405,6 +405,10 @@ test.each([
     kept: /export function addToBlockFactory\(.+ \{\n {2}const fullKey =/,
   },
   {
+    file: 'postfix-extension.ts',
+    kept: /"use strict";[^]+-next-line @typescript-eslint\/no-empty-function\nexport function deactivate\(\): void \{\n\}/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /\n {2}outermostContext,[^]+-next-line eqeqeq\n +if \( isIE && preferredDoc != document &&\n/,
   },

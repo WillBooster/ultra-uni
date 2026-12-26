@@ -41,6 +41,7 @@ pub(super) fn changed_coverage(
                     )
                     && body.index() > node.index()
                     && body.end() == node.end()
+                    && body.code_children().any(|item| !super::is_removable(item))
                     && last
                         .next_sibling()
                         .is_some_and(|next| before.source[last.end()..next.start()].contains('\n'))
