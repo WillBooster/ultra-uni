@@ -48,7 +48,39 @@ pub fn looks_broken(view: &View) -> bool {
         }
         index += 1;
     }
-    false
+    index > 1 && lacks_operand(view, index)
+}
+
+/// Whether the token before `index` is an operator without its last operand, and not a part of a
+/// name such as `operator>>=`.
+fn lacks_operand(view: &View, index: usize) -> bool {
+    let is_punctuation = |at: usize| view.kind(at) == Kind::Punctuation;
+    let start = (0..index).rev().find(|&at| !is_punctuation(at));
+    is_binary(view.text(index - 1)) && start.is_none_or(|at| view.text(at) != "operator")
+}
+
+/// Whether an operator always needs an operand after it.
+fn is_binary(text: &str) -> bool {
+    matches!(
+        text,
+        "=" | "+="
+            | "-="
+            | "*="
+            | "/="
+            | "%="
+            | "=="
+            | "!="
+            | "<="
+            | "||"
+            | "+"
+            | "-"
+            | "/"
+            | "%"
+            | "|"
+            | "^"
+            | "<<"
+            | "?"
+    )
 }
 
 #[derive(Clone, Copy, Default)]
@@ -68,28 +100,13 @@ fn lacks_something(view: &View, index: usize, scope: Scope) -> bool {
     // A statement that is only a name can only be a macro.
     let is_alone = view.is_word(index - 1) && matches!(earlier, ";" | "{" | "}" | ":" | ")");
     match text {
-        ";" => {
-            earlier != "operator"
-                && matches!(
-                    before,
-                    "=" | "+="
-                        | "-="
-                        | "*="
-                        | "/="
-                        | "%="
-                        | "=="
-                        | "!="
-                        | "<="
-                        | "||"
-                        | "+"
-                        | "-"
-                        | "/"
-                        | "%"
-                        | "|"
-                        | "^"
-                        | "<<"
-                        | "?"
-                )
+        ";" => lacks_operand(view, index),
+        ")" => {
+            // A macro can take an operator, or code that ends with one, as its argument.
+            let open = view.mate(index);
+            let is_argument =
+                open > 0 && view.is_word(open - 1) && !names::starts_statement(view.text(open - 1));
+            !is_argument && !matches!(earlier, "(" | "...") && lacks_operand(view, index)
         }
         "}" => {
             let open = view.mate(index);
@@ -97,11 +114,17 @@ fn lacks_something(view: &View, index: usize, scope: Scope) -> bool {
             is_block && !is_alone && ends_operand(view, index - 1)
         }
         _ if !view.is_word(index) => false,
+        _ if before == "}" => starts_declaration(view, index, index - 1),
         _ if matches!(before, "break" | "continue") => true,
         _ if view.names.is_macro(text) || names::follows_parameters(text) => false,
         _ if view.kind(index - 1) == Kind::Number => names::operator_word(text).is_none(),
         _ if view.kind(index - 1) == Kind::Text => {
             earlier != "extern" && (names::is_specifier(text) || names::starts_statement(text))
+        }
+        // `x = f(a)` before `y = 2`.
+        _ if before == ")" && scope.has_value => {
+            view.token(index).newlines > 0
+                && (view.text(index + 1) == "=" || names::starts_statement(text))
         }
         _ if before == ")" => {
             let open = view.mate(index - 1);
@@ -115,12 +138,39 @@ fn lacks_something(view: &View, index: usize, scope: Scope) -> bool {
         }
         _ if view.is_name(index - 1) && !is_alone && !view.names.is_macro(before) => {
             names::starts_statement(text)
+                // The name of a type after its members.
+                || earlier == "}"
+                    && view.token(index - 1).newlines == 0
+                    && starts_declaration(view, index, index - 2)
                 || scope.has_value
                     && (names::is_specifier(text) && !matches!(text, "const" | "volatile")
                         || view.text(index + 1) == "=")
         }
         _ => false,
     }
+}
+
+/// Whether a declaration starts at `index`, on a new line after the definition that ends at `close`.
+fn starts_declaration(view: &View, index: usize, close: usize) -> bool {
+    let text = view.text(index);
+    view.token(index).newlines > 0
+        && !matches!(text, "const" | "volatile")
+        && names::is_specifier(text)
+        && is_definition(view, view.mate(close))
+}
+
+/// Whether the braces at `open` hold the members of a type or a value, so that a semicolon ends the
+/// statement after them.
+fn is_definition(view: &View, open: usize) -> bool {
+    if open == 0 || view.text(open - 1) == "=" {
+        return open > 0;
+    }
+    let mut start = open;
+    while start > 0 && (view.is_word(start - 1) || matches!(view.text(start - 1), "::" | ":" | ","))
+    {
+        start -= 1;
+    }
+    (start..open).any(|at| matches!(view.text(at), "struct" | "class" | "union" | "enum"))
 }
 
 /// Whether the token ends a value that needs a semicolon after it.

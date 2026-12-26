@@ -196,7 +196,9 @@ pub fn lint(
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
 /// and `jsonc`, even where `lint` reports them. Syntax-aware layout edits must preserve the parse
-/// tree.
+/// tree. In C and C++ they preserve the tokens instead, and comments can move behind an operator or
+/// brace. There, code throws only if it looks incomplete without the grammar too, because macros can
+/// make valid code look broken.
 /// HTML whitespace cleanup may add a trailing text node for the final newline.
 #[wasm_bindgen]
 pub fn format(

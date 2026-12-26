@@ -146,7 +146,7 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 
 #### C and C++
 
-The layout aims for lines of at most 100 columns with an indentation of two spaces, which most clang-format styles use. It never adds or removes braces, reorders `#include` lines, or wraps comments. It changes only whitespace, with two exceptions: a line comment before an opening brace moves behind it, and a backslash that continues a line outside directives goes away. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
+The layout aims for lines of at most 100 columns with an indentation of two spaces, which most clang-format styles use. It never adds or removes braces, reorders `#include` lines, or wraps comments. It changes only whitespace, with two exceptions: a comment that ends a line moves behind an opening brace, comma, `&&`, `||`, `|`, `+`, or `==` that starts the next one, because these end lines, and a backslash that continues a line outside directives goes away. Line endings become LF, except in a file whose raw strings span lines that end with CRLF, because these are part of the string. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
 
 - `*` and `&` stick to the name (`int *p, &r`), because they belong to it and not to the type. C and C++ agree, because headers are shared.
 - Opening braces end the line that they belong to. Empty bodies are `{}`.
@@ -157,14 +157,14 @@ The layout aims for lines of at most 100 columns with an indentation of two spac
 - Three or more calls on members that do not fit get a line each.
 - Constructor initializers and base classes stay on one line if they fit, and otherwise get a line each after the colon.
 - `template <…>` has its own line, so that the name of what it declares starts the next one.
-- Members of a type and enumerators have a line each. `case` labels are indented in their `switch`. Labels for `goto` and access specifiers are one level left of the code. A blank line precedes an access specifier.
+- Members of a type and enumerators have a line each. `case` labels are indented in their `switch`, and a `break`, `continue`, `return`, or `goto` after the block of a `case` stays beside its brace. Labels for `goto` and access specifiers are one level left of the code. A blank line precedes an access specifier.
 - The contents of namespaces and `extern "C"` are not indented, because they often span the file.
 - Numbers and other short values fill the lines, and keep their rows if all rows have the same length and fit. A list of up to 32 rows such as `{1, 2}` has a line for each, and a longer one fills the lines. A trailing comma keeps a list on several lines.
 - String literals beside each other have a line each.
 - Comments that end consecutive lines share a column.
 - A blank line separates definitions that take several lines.
 
-Conditional directives do not stop the layout, even if an arm holds half of a statement or an opening brace. Directives start in the first column. If the file indents nested ones after the `#`, they are indented by their depth. A macro body is laid out if it has statements or is in parentheses. Any other body keeps its spaces, because `#` can turn them into text. The arguments of a macro are laid out like code, so the text that `#` makes of an expression can change its spaces. The backslashes of a macro share a column. A statement stays indented below a macro call without a semicolon if every such call in the file has it so, because nothing else tells that the macro controls it.
+Conditional directives do not stop the layout, even if an arm holds half of a statement or an opening brace. Directives start in the first column. If the file indents nested ones after the `#`, they are indented by their depth. A macro body is laid out if it has statements or braces, or if it is in parentheses and the macro has parameters. Any other body, such as `(4 * 1024)`, keeps its spaces, because `#` can turn them into text. The arguments of a macro are laid out like code, so the text that `#` makes of an expression can change its spaces. The backslashes of a macro share a column. A statement stays indented below a macro call without a semicolon if every such call in the file has it so, because nothing else tells that the macro controls it.
 
 These stay as written: a statement after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, Microsoft assembly blocks, Objective-C classes, and code nested deeper than 150 levels.
 

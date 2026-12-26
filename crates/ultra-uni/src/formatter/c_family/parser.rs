@@ -97,8 +97,9 @@ pub struct Parser<'d, 'a> {
     pub bare: bool,
     pub shape: Shape,
     /// The last lambda, as what is before its body, and its body.
-    pub lambda: Option<(Doc, Doc)>,
+    pub lambda: Option<(usize, Doc, Doc)>,
     pub failed: bool,
+    entered: Entered,
     pub notes: Notes,
     /// How many blocks of several lines are printed. A document hides such lines in a choice of
     /// layouts, so the code around it counts them.
@@ -119,6 +120,7 @@ impl<'d, 'a> Parser<'d, 'a> {
             bare: false,
             shape: Shape::Other,
             lambda: None,
+            entered: Entered::No,
             failed: false,
             notes: Notes::default(),
             blocks: 0,
@@ -185,7 +187,7 @@ impl<'d, 'a> Parser<'d, 'a> {
     }
 
     /// The comments and directives before a token that the token before it does not take.
-    fn leading_range(&self, index: usize) -> std::ops::Range<usize> {
+    pub fn leading_range(&self, index: usize) -> std::ops::Range<usize> {
         self.v.trailing_end(index)..self.v.position(index)
     }
 
@@ -315,6 +317,9 @@ impl<'d, 'a> Parser<'d, 'a> {
             }
         } else {
             self.introduced = index;
+            if is_ignored {
+                self.entered = Entered::No;
+            }
             let item = self.item(index, end, context);
             if is_ignored {
                 let last = self.v.position(item.next - 1);
@@ -384,22 +389,70 @@ impl<'d, 'a> Parser<'d, 'a> {
         d.concat(parts)
     }
 
-    /// One statement at the top of a file, for a caller that prints them one by one. Returns the
-    /// code token after it, or `None` at the end.
-    pub fn top(
-        &mut self,
-        index: usize,
-        is_first: bool,
-        after: TopState,
-    ) -> Option<(Doc, usize, TopState)> {
-        let previous = (!is_first).then_some(after.0);
-        let item = self.step(index, self.v.len(), Context::File, previous, false)?;
-        Some((item.doc, item.next, TopState(item.kind)))
+    /// One statement of a file, or of a namespace that ends at `end`, for a caller that prints them
+    /// one by one. `after` is the state after the statement before it. Returns `None` at the end.
+    pub fn top(&mut self, index: usize, end: usize, after: Option<TopState>) -> Option<Top> {
+        let d = self.d;
+        let is_nested = end < self.v.len();
+        let is_first = after.is_none();
+        self.entered = Entered::Asked(index);
+        let item = self.step(
+            index,
+            end,
+            Context::File,
+            after.map(|state| state.0),
+            is_nested,
+        );
+        let closes = is_nested && item.as_ref().is_none_or(|item| item.next == index);
+        if item.is_none() && !closes {
+            return None;
+        }
+        let mut parts = Vec::new();
+        if is_nested && is_first {
+            parts.push(d.hard_line());
+        }
+        let mut top = Top {
+            doc: d.empty(),
+            next: end,
+            state: TopState(ItemKind::Other),
+            entered: None,
+        };
+        if let Some(item) = item {
+            parts.push(item.doc);
+            (top.next, top.state) = (item.next, TopState(item.kind));
+        }
+        if closes {
+            self.introduced = end;
+            if self.v.token(end).newlines > 1 {
+                parts.push(d.hard_line());
+            }
+            parts.extend([d.hard_line(), self.token(end)]);
+            (top.next, top.state) = (end + 1, TopState(ItemKind::Block));
+        }
+        if let Entered::At(open) = self.entered {
+            top.entered = Some(open);
+        }
+        top.doc = d.concat(parts);
+        Some(top)
     }
 
     /// The statements of a macro body.
     pub fn body(&mut self) -> Doc {
         self.statements(0, self.v.len(), Context::Function, false)
+    }
+
+    /// Whether the body of a macro is a braced list, such as `{ #id, size },`, and not a block.
+    pub fn is_value(&self) -> bool {
+        if self.text(0) != "{" {
+            return false;
+        }
+        let after = self.v.mate(0) + 1;
+        let is_whole =
+            after == self.v.len() || self.text(after) == "," && after + 1 == self.v.len();
+        is_whole
+            && after > 2
+            && !(0..after)
+                .any(|index| self.text(index) == ";" || names::starts_statement(self.text(index)))
     }
 
     /// Braces with statements, at `open`.
@@ -512,12 +565,19 @@ impl<'d, 'a> Parser<'d, 'a> {
         if let Some(stop) = self.v.asm_end(index) {
             return self.foreign(index, stop.min(end));
         }
+        let after = self.after_attributes(index);
+        if after > index && after < end && names::starts_statement(self.text(after)) {
+            return self.attributed(index, after, end, context);
+        }
         match self.text(index) {
             ";" => Item {
                 doc: self.token(index),
                 next: index + 1,
                 kind: ItemKind::Other,
             },
+            "{" if matches!(self.text(self.v.mate(index) + 1), "->" | "noexcept") => {
+                self.compound_requirement(index, end)
+            }
             "{" => Item {
                 doc: self.block(index),
                 next: self.v.mate(index) + 1,
@@ -583,6 +643,17 @@ impl<'d, 'a> Parser<'d, 'a> {
         }
     }
 
+    /// A statement at `start` with the attributes at `index` before it.
+    fn attributed(&mut self, index: usize, start: usize, end: usize, context: Context) -> Item {
+        let d = self.d;
+        let attributes = self.range(index, start, Mode::Expression);
+        let item = self.item(start, end, context);
+        Item {
+            doc: d.concat([attributes, d.space(), item.doc]),
+            ..item
+        }
+    }
+
     /// The end of a class of Objective-C, which starts at `index`.
     fn objective_c_end(&self, index: usize, end: usize) -> usize {
         (index..end)
@@ -621,15 +692,54 @@ impl<'d, 'a> Parser<'d, 'a> {
             || is_keyword && self.v.is_word(index + 1) && self.text(index + 2) == ":"
     }
 
+    /// The end of attributes such as `[[likely]]` at `index`.
+    pub fn after_attributes(&self, mut index: usize) -> usize {
+        while self.text(index) == "[" && self.text(index + 1) == "[" {
+            index = self.v.mate(index) + 1;
+        }
+        index
+    }
+
+    /// A requirement such as `{ a.size() } noexcept -> std::integral;`.
+    fn compound_requirement(&mut self, open: usize, end: usize) -> Item {
+        let d = self.d;
+        let close = self.v.mate(open);
+        let before = self.token(open);
+        let content = self.range(open + 1, close, Mode::Expression);
+        let mut parts = vec![before, d.space(), content, d.space(), self.token(close)];
+        let mut next = close + 1;
+        if self.text(next) == "noexcept" {
+            parts.extend([d.space(), self.token(next)]);
+            next += 1;
+        }
+        if self.text(next) == "->" {
+            parts.extend([d.space(), self.token(next), d.space()]);
+            next += 1;
+        }
+        let rest = self.simple(next, end, Context::Function);
+        parts.push(rest.doc);
+        Item {
+            doc: d.concat(parts),
+            next: rest.next,
+            kind: ItemKind::Other,
+        }
+    }
+
     /// The statement that a header controls, with the space or line break before it.
     fn body_of(&mut self, index: usize, end: usize) -> (Doc, usize) {
         let d = self.d;
         if index >= end {
             return (d.empty(), index);
         }
-        if self.text(index) == "{" {
-            let block = self.block(index);
-            return (d.concat([d.space(), block]), self.v.mate(index) + 1);
+        let open = self.after_attributes(index);
+        if open < end && self.text(open) == "{" {
+            let mut parts = vec![d.space()];
+            if open > index {
+                // Attributes such as `[[likely]]`.
+                parts.extend([self.range(index, open, Mode::Expression), d.space()]);
+            }
+            parts.push(self.block(open));
+            return (d.concat(parts), self.v.mate(open) + 1);
         }
         let item = self.item(index, end, Context::Function);
         let body = d.indent(d.concat([d.hard_line(), item.doc]));
@@ -832,6 +942,33 @@ impl<'d, 'a> Parser<'d, 'a> {
 
     fn case(&mut self, index: usize, end: usize) -> Item {
         let d = self.d;
+        let colon = self.case_colon(index, end);
+        let mut parts = vec![self.range(index, colon, Mode::Expression)];
+        let mut next = colon;
+        if colon < end && self.text(colon) == ":" {
+            parts.push(self.token(colon));
+            next += 1;
+        }
+        if next < end && self.text(next) == "{" && self.leading_range(next).is_empty() {
+            let block = self.block(next);
+            parts.extend([d.space(), block]);
+            next = self.v.mate(next) + 1;
+            let is_jump = matches!(self.text(next), "break" | "continue" | "return" | "goto");
+            if next < end && is_jump && self.v.trivia(next).is_empty() {
+                let jump = self.item(next, end, Context::Function);
+                parts.extend([d.space(), jump.doc]);
+                next = jump.next;
+            }
+        }
+        Item {
+            doc: d.concat(parts),
+            next,
+            kind: ItemKind::Case,
+        }
+    }
+
+    /// The colon after the value of a `case` at `index`.
+    fn case_colon(&self, index: usize, end: usize) -> usize {
         let mut colon = index;
         let mut ternaries = 0;
         while colon < end {
@@ -848,22 +985,7 @@ impl<'d, 'a> Parser<'d, 'a> {
                 colon + 1
             };
         }
-        let mut parts = vec![self.range(index, colon, Mode::Expression)];
-        let mut next = colon;
-        if colon < end && self.text(colon) == ":" {
-            parts.push(self.token(colon));
-            next += 1;
-        }
-        if next < end && self.text(next) == "{" && self.leading_range(next).is_empty() {
-            let block = self.block(next);
-            parts.extend([d.space(), block]);
-            next = self.v.mate(next) + 1;
-        }
-        Item {
-            doc: d.concat(parts),
-            next,
-            kind: ItemKind::Case,
-        }
+        colon
     }
 
     fn namespace(&mut self, index: usize, end: usize) -> Item {
@@ -875,6 +997,17 @@ impl<'d, 'a> Parser<'d, 'a> {
             return self.simple(index, end, Context::File);
         }
         let head = self.range(index, open, Mode::Outer);
+        let close = self.v.mate(open);
+        let is_empty = close == open + 1 && self.leading_range(close).is_empty();
+        if self.entered == Entered::Asked(index) && !is_empty {
+            self.entered = Entered::At(open);
+            let brace = self.token(open);
+            return Item {
+                doc: self.d.concat([head, self.d.space(), brace]),
+                next: open + 1,
+                kind: ItemKind::Block,
+            };
+        }
         let block = self.block_in(open, Context::File);
         Item {
             doc: self.d.concat([head, self.d.space(), block]),
@@ -1427,13 +1560,22 @@ impl<'d, 'a> Parser<'d, 'a> {
                 && (index == start
                     || !self.v.is_word(index - 1)
                         && !matches!(self.text(index - 1), ")" | "]" | ">"))
-                && matches!(self.text(self.v.mate(index) + 1), "(" | "{")
+                && self.starts_lambda_body(self.v.mate(index) + 1)
             {
                 return true;
             }
             index = self.v.skip(index) + 1;
         }
         false
+    }
+
+    /// Whether the token follows the captures of a lambda.
+    fn starts_lambda_body(&self, index: usize) -> bool {
+        let is_generic = self.text(index) == "<";
+        let after = self.v.skip(index) + 1;
+        matches!(self.text(index), "(" | "{")
+            || is_generic && self.text(after) == "("
+            || self.v.starts_lambda_specifier(index)
     }
 
     /// Whether the code in `start..at` is a macro that is complete without a semicolon.
@@ -1524,10 +1666,22 @@ impl<'d, 'a> Parser<'d, 'a> {
 #[derive(Clone, Copy)]
 pub struct TopState(ItemKind);
 
-impl Default for TopState {
-    fn default() -> Self {
-        Self(ItemKind::Other)
-    }
+/// What [`Parser::top`] parsed.
+pub struct Top {
+    pub doc: Doc,
+    /// The code token after it.
+    pub next: usize,
+    pub state: TopState,
+    /// The brace that opens a namespace, if only its head was parsed.
+    pub entered: Option<usize>,
+}
+
+#[derive(PartialEq, Eq)]
+enum Entered {
+    No,
+    /// Only the head of a namespace that starts at this token is needed.
+    Asked(usize),
+    At(usize),
 }
 
 /// Whether a comment asks to keep the statement after it as written.

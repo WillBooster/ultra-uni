@@ -1,5 +1,7 @@
 //! The tokens that one pass over a file sees, with the structure of their brackets.
 
+use std::ops::Range;
+
 use super::{
     lexer::{Kind, Token},
     names::{self, Names},
@@ -152,7 +154,7 @@ impl<'a> View<'a> {
 
     /// Whether the token is nested too deep to be laid out.
     pub fn is_deep(&self, index: usize) -> bool {
-        self.deep.binary_search(&index).is_ok()
+        !self.deep.is_empty() && index < self.len() && self.depth(index) > MAX_NESTING
     }
 
     /// The bracket that matches the one at `index`.
@@ -202,6 +204,18 @@ impl<'a> View<'a> {
         self.skip_before(index, usize::MAX)
     }
 
+    /// Whether a bracket in the range opens the level that is too deep to be laid out.
+    pub fn has_deep(&self, range: Range<usize>) -> bool {
+        let first = self.deep.partition_point(|&at| at < range.start);
+        self.deep.get(first).is_some_and(|&at| at < range.end)
+    }
+
+    /// Whether an attribute or a word such as `constexpr` is at `index`, after the captures of a
+    /// lambda.
+    pub fn starts_lambda_specifier(&self, index: usize) -> bool {
+        self.is_word(index) || self.text(index) == "[" && self.text(index + 1) == "["
+    }
+
     /// Like [`View::skip`] for code that ends at `limit`.
     pub fn skip_before(&self, index: usize, limit: usize) -> usize {
         match self.text(index) {
@@ -221,17 +235,15 @@ impl<'a> View<'a> {
             return None;
         }
         let name = self.text(open - 1);
-        let is_certain = name == "template"
-            || name.ends_with("_cast")
-            || self.names.is_template(name)
-            || self.names_type(open - 1)
-            || open > 1 && self.text(open - 2) == "template"
-            || open > 2 && self.text(open - 2) == "::" && self.text(open - 3) == "std";
-        if !self.is_word(open - 1) && !matches!(name, "]" | "operator") {
+        let is_certain = self.names_template(open - 1);
+        let is_call_operator = name == ")" && open > 2 && self.text(open - 3) == "operator";
+        if !self.is_word(open - 1) && !matches!(name, "]" | "operator") && !is_call_operator {
             return None;
         }
         let mut depth = 0;
         let mut index = open;
+        // Whether an operator makes a comparison more likely than a list.
+        let mut compares = false;
         while index < self.len() && index - open < LONGEST {
             match self.text(index) {
                 "<" if index > open && self.ends_number(index - 1) => {}
@@ -240,6 +252,12 @@ impl<'a> View<'a> {
                 ">" => {
                     depth -= 1;
                     if depth == 0 {
+                        if self.lacks_operand(index + 1) {
+                            return Some(index);
+                        }
+                        if compares {
+                            return None;
+                        }
                         let is_shift = self.text(index + 1) == ">"
                             && self.touches_next(index)
                             && index + 1 != limit;
@@ -253,15 +271,36 @@ impl<'a> View<'a> {
                 }
                 "(" | "[" | "{" => index = self.mate(index),
                 ")" | "]" | "}" | ";" => return None,
-                "||" | "&&" if !is_certain && !self.is_reference(index) => return None,
+                "||" | "&&" if !is_certain && !self.is_reference(index) => compares = true,
                 "=" | "==" | "<=" | "!=" | "+=" | "-=" | "?" | "<<" | "->" | "." if !is_certain => {
-                    return None;
+                    compares = true;
                 }
                 _ => {}
             }
             index += 1;
         }
         None
+    }
+
+    /// Whether the name at `index` can only be that of a template.
+    fn names_template(&self, index: usize) -> bool {
+        let name = self.text(index);
+        name == "template"
+            || name.ends_with("_cast")
+            || self.names.is_template(name)
+            || self.names_type(index)
+            || index > 0 && self.text(index - 1) == "template"
+            || index > 1 && self.text(index - 1) == "::" && self.text(index - 2) == "std"
+    }
+
+    /// Whether the token cannot follow the `>` of a comparison, which needs an operand.
+    fn lacks_operand(&self, index: usize) -> bool {
+        match self.text(index) {
+            "," | ")" | "]" | "}" | ";" | "..." => true,
+            "::" => self.touches_next(index - 1),
+            "(" => self.text(index + 1) == ")",
+            _ => false,
+        }
     }
 
     /// Whether the token ends a value such as `sizeof(a)`, so that a `<` after it compares.
@@ -340,11 +379,35 @@ impl View<'_> {
     pub fn precedes_closer(&self, index: usize) -> bool {
         index > 0
             && index < self.len()
-            && self.token(index).newlines == 0
+            && (self.token(index).newlines == 0 || self.follows_inline_comments(index))
             && matches!(self.text(index), ")" | "]" | "}" | "," | ";" | ">")
             && !matches!(
                 self.text(index - 1),
                 "(" | "[" | "{" | "<" | "," | ";" | "}"
             )
+            && !self.is_empty_body(index)
+    }
+
+    /// Whether the bracket that closes a list is on a new line after comments that are not, such as
+    /// the name of an unused parameter. The list can be joined into one line then.
+    fn follows_inline_comments(&self, index: usize) -> bool {
+        matches!(self.text(index), ")" | "]" | ">")
+            && self.trivia(index).all(|position| {
+                let token = self.seen_token(position);
+                token.kind == Kind::BlockComment && token.newlines == 0
+            })
+    }
+
+    /// Whether the token is the semicolon in `while (is_busy());`, which is printed on its own line.
+    fn is_empty_body(&self, index: usize) -> bool {
+        self.text(index) == ";"
+            && (self.text(index - 1) == "else"
+                || self.text(index - 1) == ")"
+                    && self.mate(index - 1).checked_sub(1).is_some_and(|before| {
+                        matches!(
+                            self.text(before),
+                            "if" | "for" | "while" | "switch" | "constexpr"
+                        )
+                    }))
     }
 }

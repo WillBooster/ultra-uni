@@ -147,10 +147,9 @@ impl<'a> Names<'a> {
     }
 
     fn read_macro(&mut self, directive: &'a str) {
-        let Some((_, definition)) = directive.split_once("define") else {
+        let Some(definition) = macro_definition(directive) else {
             return;
         };
-        let definition = definition.trim_start();
         let is_word = |c: char| c.is_alphanumeric() || c == '_';
         let length = definition.find(|c| !is_word(c)).unwrap_or(definition.len());
         self.macros.insert(&definition[..length]);
@@ -431,6 +430,16 @@ pub fn is_reserved(word: &str) -> bool {
                 | "concept"
                 | "export"
         )
+}
+
+/// What a `#define` directive defines.
+fn macro_definition(directive: &str) -> Option<&str> {
+    let is_space = |c: char| c.is_whitespace() || c == '\\';
+    let content = directive.trim_start_matches(|c| c == '#' || is_space(c));
+    let definition = content.strip_prefix("define")?;
+    definition
+        .starts_with(is_space)
+        .then(|| definition.trim_start_matches(is_space))
 }
 
 /// Whether a name looks like that of a macro.

@@ -1,5 +1,7 @@
 //! Lays out directives. A directive stays on lines of its own, and its tokens stay the same.
 
+use unicode_width::UnicodeWidthStr;
+
 use super::{
     conditionals::Group,
     fragment,
@@ -157,6 +159,7 @@ fn condition(head: &str, content: &str, names: &Names, cpp: bool) -> Option<Stri
     Some(format!("{head} {}", lines.join(" \\\n    ")))
 }
 
+// code-gauge-allow functionNcss -- the ordered cases of what a macro body can be
 fn define(head: &str, content: &str, names: &Names, cpp: bool) -> Option<String> {
     let content = content.trim();
     let dialect = Dialect {
@@ -223,7 +226,7 @@ fn is_code(body: &str, tokens: &[super::lexer::Token], has_parameters: bool) -> 
             _ => {}
         }
     }
-    has_statement || body.starts_with('(') && !closes_early
+    has_statement || has_parameters && body.starts_with('(') && !closes_early
 }
 
 /// Puts the lines of a macro body under its head, with the backslashes in one column.

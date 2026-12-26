@@ -40,6 +40,9 @@ enum Before {
 /// lines in a longer one.
 const MOST_ROWS: usize = 32;
 
+/// The most elements of a table that have a document each.
+const LONG_TABLE: usize = 1000;
+
 const LOWEST: u8 = 1;
 const SHIFT: u8 = 8;
 
@@ -363,7 +366,7 @@ impl<'a> Parser<'_, 'a> {
                 let introduction = self.introduce(start);
                 let operand = self.binary(level + 1, Mode::Expression, false);
                 let operand = d.concat([introduction, operand]);
-                ends_line.push(self.pos == start + 1 && self.ends_output_line(start));
+                ends_line.push(self.ends_output_line(start));
                 operands.push((Some(operator), operand));
             }
             left = if level == SHIFT {
@@ -399,9 +402,12 @@ impl<'a> Parser<'_, 'a> {
     }
 
     /// Whether the operand ends a line of the text that a stream prints.
-    fn ends_output_line(&self, index: usize) -> bool {
-        let text = self.text(index);
-        text == "endl" || text.ends_with("\\n\"") || text == "'\\n'"
+    /// Whether the operand from `start` to the current token is `std::endl` or ends with `\n`.
+    fn ends_output_line(&self, start: usize) -> bool {
+        let last = self.text(self.pos - 1);
+        let is_single = self.pos == start + 1;
+        last == "endl" && (is_single || self.text(self.pos - 2) == "::")
+            || is_single && (last.ends_with("\\n\"") || last == "'\\n'")
     }
 
     /// A chain of `<<` or `>>`, whose operands read like the words of a text. A chain that takes
@@ -536,7 +542,7 @@ impl<'a> Parser<'_, 'a> {
                 parts.extend([open, content, close]);
                 return Before::Prefix;
             }
-            "operator" => {
+            "operator" if self.v.cpp => {
                 let doc = self.operator_name();
                 parts.push(doc);
                 if self.text(self.pos) == "(" {
@@ -586,8 +592,15 @@ impl<'a> Parser<'_, 'a> {
     fn operator_name(&mut self) -> Doc {
         let d = self.d;
         let mut parts = vec![self.advance()];
+        if matches!(self.text(self.pos), "new" | "delete" | "co_await") {
+            parts.extend([d.space(), self.advance()]);
+            if self.text(self.pos) == "[" {
+                parts.extend([self.advance(), self.advance()]);
+            }
+            return d.concat(parts);
+        }
         if self.v.is_word(self.pos) {
-            // A conversion, or `new` and `delete`.
+            // A conversion.
             let start = self.pos;
             let mut end = start;
             while end < self.end && self.text(end) != "(" {
@@ -779,9 +792,11 @@ impl<'a> Parser<'_, 'a> {
         let mut parts = vec![self.advance()];
         if self.pos < self.end {
             match self.text(self.pos) {
-                "template" => parts.extend([self.advance(), d.space(), self.advance()]),
+                "template" if self.v.cpp => {
+                    parts.extend([self.advance(), d.space(), self.advance()]);
+                }
                 "~" => parts.extend([self.advance(), self.advance()]),
-                "operator" => parts.push(self.operator_name()),
+                "operator" if self.v.cpp => parts.push(self.operator_name()),
                 _ if self.v.is_word(self.pos) => parts.push(self.advance()),
                 _ => {}
             }
@@ -868,16 +883,7 @@ impl<'a> Parser<'_, 'a> {
                 block
             }
             "{" => self.braces(),
-            "::" => {
-                let colons = self.advance();
-                let name = self.advance();
-                d.concat([colons, name])
-            }
-            "." => {
-                let dot = self.advance();
-                let name = self.advance();
-                d.concat([dot, name])
-            }
+            "::" | "." => self.member(),
             "template" => {
                 let keyword = self.advance();
                 if self.text(self.pos) != "<" {
@@ -938,10 +944,8 @@ impl<'a> Parser<'_, 'a> {
         let is_lambda = self.v.cpp
             && self.text(open + 1) != "["
             && after < self.end
-            && matches!(
-                self.text(after),
-                "(" | "{" | "<" | "mutable" | "->" | "noexcept"
-            );
+            && (matches!(self.text(after), "(" | "{" | "<" | "->")
+                || self.v.starts_lambda_specifier(after));
         if !is_lambda {
             return captures;
         }
@@ -969,7 +973,7 @@ impl<'a> Parser<'_, 'a> {
         let block = self.short_block(body);
         self.pos = self.v.mate(body) + 1;
         self.shape = Shape::Braces;
-        self.lambda = Some((head, block));
+        self.lambda = Some((open, head, block));
         d.concat([head, block])
     }
 
@@ -1004,7 +1008,7 @@ impl<'a> Parser<'_, 'a> {
         let items = self.introduced_items(start, end, mode);
         items
             .into_iter()
-            .map(|(introduction, item)| self.d.concat([introduction, item]))
+            .map(|(_, (introduction, item))| self.d.concat([introduction, item]))
             .collect()
     }
 
@@ -1043,6 +1047,7 @@ impl<'a> Parser<'_, 'a> {
     /// can hold nothing but parameters and types.
     // code-gauge-allow functionCognitiveComplexity -- the ordered checks that together decide one ambiguity of the grammar
     fn is_parameter(&self, index: usize, end: usize, is_certain: bool) -> bool {
+        let index = self.after_attributes(index);
         let first = self.text(index);
         if names::is_type_keyword(first) || first == "register" {
             // `int(x)` converts a value.
@@ -1153,7 +1158,7 @@ impl<'a> Parser<'_, 'a> {
         }
         // The parameters of a lambda do not break when only its body can.
         hugged.push(match self.lambda {
-            Some((head, block)) if self.text(last) == "[" => d.concat([d.flat(head), block]),
+            Some((open, head, block)) if open == last => d.concat([d.flat(head), block]),
             _ => *final_item,
         });
         hugged.push(close);
@@ -1195,6 +1200,15 @@ impl<'a> Parser<'_, 'a> {
         let end = self.v.mate(start);
         let is_initializer = start > 0 && self.text(start - 1) == "=";
         let open = self.advance();
+        let scalars = self.elements(start + 1, end);
+        if scalars.len() > LONG_TABLE && scalars.iter().all(|element| self.is_scalar(element)) {
+            let table = self.table(&scalars, end);
+            self.pos = end;
+            let close = self.advance();
+            self.shape = Shape::Braces;
+            let body = d.indent(d.concat([d.hard_line(), table]));
+            return d.concat([open, body, d.hard_line(), close]);
+        }
         let (elements, items): (Vec<_>, Vec<_>) = self
             .introduced_items(start + 1, end, |_| Mode::Expression)
             .into_iter()
@@ -1211,12 +1225,9 @@ impl<'a> Parser<'_, 'a> {
             };
         }
         let is_long = elements.len() > MOST_ROWS;
-        let is_scalars = elements.iter().all(|element| {
-            let length = element.end - element.start;
-            length <= 1
-                || length == 2 && matches!(self.text(element.start), "-" | "+" | "&" | "~")
-                || is_long && self.is_row_of_numbers(element)
-        });
+        let is_scalars = elements
+            .iter()
+            .all(|element| self.is_scalar(element) || is_long && self.is_row_of_numbers(element));
         let has_trailing_comma = self.text(end - 1) == ",";
         let nested = elements
             .iter()
@@ -1259,6 +1270,61 @@ impl<'a> Parser<'_, 'a> {
             index += 1;
         }
         elements
+    }
+
+    fn is_scalar(&self, element: &Range<usize>) -> bool {
+        element.len() <= 1
+            || element.len() == 2 && matches!(self.text(element.start), "-" | "+" | "&" | "~")
+    }
+
+    /// The rows of a list with so many short values that a document for each takes too much memory.
+    /// They break like those of [`Parser::filled`].
+    // code-gauge-allow functionCognitiveComplexity -- one pass that fills each row in turn
+    // code-gauge-allow functionNcss -- one pass that fills each row in turn
+    fn table(&mut self, elements: &[Range<usize>], end: usize) -> Doc {
+        let d = self.d;
+        let row = self.row_length(elements);
+        let room = LINE_WIDTH.saturating_sub(2 * self.v.depth(elements[0].start));
+        let mut parts = Vec::new();
+        let mut text = String::new();
+        let mut width = 0;
+        for (index, element) in elements.iter().enumerate() {
+            let tokens = element.start..(element.end + 1).min(end);
+            let length: usize = tokens.clone().map(|index| self.text(index).len()).sum();
+            let has_introduction = !self.leading_range(element.start).is_empty();
+            if index > 0 {
+                let newlines = self.token_newlines(element.start);
+                let breaks = row.map_or(width + 1 + length > room, |row| index % row == 0)
+                    || !self.trailing(element.start - 1).is_empty()
+                    || has_introduction && newlines > 0;
+                if self.follows_directive(element.start - 1) || newlines < 2 && !breaks {
+                    text.push(' ');
+                    width += 1;
+                } else {
+                    parts.extend([d.text(std::mem::take(&mut text)), d.hard_line()]);
+                    if newlines > 1 {
+                        parts.push(d.hard_line());
+                    }
+                    width = 0;
+                }
+            }
+            width += length;
+            let is_plain = tokens.clone().all(|index| {
+                self.leading_range(index).is_empty() && self.trailing(index).is_empty()
+            });
+            if is_plain {
+                text.extend(tokens.map(|index| self.v.written(index)));
+                continue;
+            }
+            parts.push(d.text(std::mem::take(&mut text)));
+            for (_, (introduction, item)) in
+                self.introduced_items(tokens.start, tokens.end, |_| Mode::Expression)
+            {
+                parts.extend([introduction, item]);
+            }
+        }
+        parts.push(d.text(text));
+        d.concat(parts)
     }
 
     fn is_row_of_numbers(&self, element: &Range<usize>) -> bool {

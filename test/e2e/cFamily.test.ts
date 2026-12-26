@@ -228,6 +228,78 @@ it's not code   at all
 #endif // GUARD_H
 `,
   },
+  {
+    title: 'recent C++ and code with macros and comments in places that are easy to misread',
+    language: 'cpp',
+    source: `#define PUSH _Pragma("clang diagnostic push")
+namespace app
+{
+#define ENTRY(id) { #id, id },
+template<class T>concept Sized=requires(T v){{ v.size() } noexcept -> std::convertible_to<std::size_t>;};
+struct Pool{void *operator new(size_t n);};
+auto y=foo<a.b, c<T>>::value;
+PUSH
+IGNORE("-Wall")
+
+int run(){
+if(done()) [[unlikely]] {stop();return 0;}
+if(x)
+{ // why
+// The body starts here.
+next();}
+switch(y){case 1:{stop();}break;default:{}}
+apply([](int) {});apply([] __device__(int &ref) { ref = 9; });
+[this]<auto... I>(seq<I...>) {stop();}(all);
+connection.on_close([&](std::shared_ptr<connection_interface> closed, int /*code*/, std::string_view /*reason*/) {stop();next();});
+out<<"a"<<std::endl<<"b"<<value_with_a_long_name<<std::endl<<"c"<<other_value_with_a_long_name;
+}
+}
+`,
+    formatted: `#define PUSH _Pragma("clang diagnostic push")
+namespace app {
+#define ENTRY(id) {#id, id},
+template <class T>
+concept Sized = requires(T v) {
+  { v.size() } noexcept -> std::convertible_to<std::size_t>;
+};
+struct Pool {
+  void *operator new(size_t n);
+};
+auto y = foo<a.b, c<T>>::value;
+PUSH
+IGNORE("-Wall")
+
+int run() {
+  if (done()) [[unlikely]] {
+    stop();
+    return 0;
+  }
+  if (x) { // why
+    // The body starts here.
+    next();
+  }
+  switch (y) {
+    case 1: {
+      stop();
+    } break;
+    default: {}
+  }
+  apply([](int) {});
+  apply([] __device__(int &ref) { ref = 9; });
+  [this]<auto... I>(seq<I...>) { stop(); }(all);
+  connection.on_close(
+    [&](std::shared_ptr<connection_interface> closed, int /*code*/, std::string_view /*reason*/) {
+      stop();
+      next();
+    }
+  );
+  out << "a" << std::endl
+    << "b" << value_with_a_long_name << std::endl
+    << "c" << other_value_with_a_long_name;
+}
+}
+`,
+  },
 ])('lays out $title', async ({ language, source, formatted }) => {
   expect(await format(language, source)).toBe(formatted);
   expect(await format(language, source.replaceAll('\n', '\r\n').replace('raw\r\n', 'raw\n'))).toBe(formatted);
@@ -260,15 +332,35 @@ test.each([
   ['a semicolon after a call', 'int main(void) {\n  puts("a")\n  return 0;\n}\n'],
   ['a value', 'int a = ;\n'],
   ['a brace', 'int main(void) {\n'],
+  ['a semicolon after an assignment', 'void f(void) {\n  x = g(1)\n  y = 2;\n}\n'],
+  ['a semicolon after a type', 'struct s {\n  int a;\n}\nint x;\n'],
+  ['an operand', 'int x = (1 + );\n'],
 ])('throws on C without %s', async (_, source) => {
   expect(await call('format', 'c', source)).toMatchObject({ status: 400 });
 });
 
 test.each([
   ['parentheses', `int x = ${'('.repeat(5000)}1${')'.repeat(5000)};\n`],
+  [
+    'operators in nested parentheses',
+    `int x = ${'(a || b && c | d ^ e & f == g < h << i + j * '.repeat(300)}1${')'.repeat(300)};\n`,
+  ],
   ['blocks', `void f() {${'{'.repeat(5000)}${'}'.repeat(5000)}}\n`],
   ['else-if branches', `void f() {if (a) b();${'else if (a) b();'.repeat(5000)}}\n`],
   ['comments on one line', `int x;${'/* a */'.repeat(20_000)}\n`],
 ])('formats thousands of %s', async (_, source) => {
   expect(await call('format', 'cpp', source)).toMatchObject({ status: 200 });
+});
+
+test.each(['int x =\n// todo', 'ptr->~', 'a.template', 'int x[] = {new <A, B>};', 'int x = sizeof <A, B>;'])(
+  'answers for the incomplete code %j',
+  async (source) => {
+    const { status } = await call('format', 'cpp', source);
+    expect([200, 400]).toContain(status);
+  }
+);
+
+test('keeps the carriage returns of a raw string', async () => {
+  const source = 'const char *q = R"(a\r\nb)";\r\n';
+  expect(await format('cpp', source)).toBe(source);
 });

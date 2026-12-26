@@ -218,10 +218,14 @@ pub fn write(
             Kind::LineComment | Kind::BlockComment if gaps[index] != Gap::Written => {
                 let column = columns.at(token.start as usize);
                 if !own_line {
-                    comment_column = (ends_line && !text.contains('\n')).then_some(column);
-                    if comment_column.is_some() && before.is_some() {
+                    let is_trailing = ends_line && !text.contains('\n');
+                    if is_trailing && before.is_some() {
                         writer.mark_comment();
                     }
+                    // A comment where the next code starts belongs to that code.
+                    comment_column = (is_trailing
+                        && next_code_column(source, &tokens[index + 1..]) != column)
+                        .then_some(column);
                 } else if comment_column == Some(column) && token.newlines == 1 && ends_line {
                     writer.lines.last_mut().expect("a line is open").continues = true;
                 } else {
@@ -242,6 +246,17 @@ pub fn write(
         text.push('\n');
     }
     text
+}
+
+/// The column of the first token that is not a comment, or a column that no comment has if it does
+/// not start a line.
+fn next_code_column(source: &str, tokens: &[Token]) -> usize {
+    let next = tokens.iter().find(|token| !token.is_comment());
+    next.filter(|token| token.is_code() && token.newlines > 0)
+        .map_or(usize::MAX, |token| {
+            let before = &source[..token.start as usize];
+            columns(&before[before.rfind('\n').map_or(0, |end| end + 1)..])
+        })
 }
 
 /// The gap that keeps `token` apart from `before` where the layout has too little space.
@@ -269,11 +284,15 @@ fn effective_gap(source: &str, before: Option<Token>, token: Token, gap: Gap) ->
             blank: false,
         };
     }
+    let (left, right) = (before.text(source), token.text(source));
+    let touches = before.end == token.start;
+    if touches && matches!((left, right), (">" | "->", ">" | "=" | "==")) {
+        // One operator, even if the parser took it for the end of template arguments.
+        return Gap::Spaces(0);
+    }
     if spaces > 0 {
         return gap;
     }
-    let (left, right) = (before.text(source), token.text(source));
-    let touches = before.end == token.start;
     let is_joined = match (before.kind, token.kind) {
         (Kind::Word | Kind::Number, Kind::Word | Kind::Number) => true,
         (Kind::Word, Kind::Text) => !touches,

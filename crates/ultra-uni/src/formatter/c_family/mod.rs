@@ -25,7 +25,7 @@ use self::{
     lexer::{Dialect, Kind, Token},
     names::Names,
     output::{Gap, record},
-    parser::{Parser, TopState},
+    parser::Parser,
     view::View,
 };
 use super::{Indent, LINE_WIDTH, Rejection, doc::Docs, printer};
@@ -57,15 +57,32 @@ pub fn format(
     if !same_code(&normalized, &tokens, &formatted, cpp)? {
         return Err(Rejection::CodeChanged);
     }
-    // Some compilers keep the carriage returns in raw strings.
-    let has_long_text = text.contains("\r\n")
-        && tokens
-            .iter()
-            .any(|token| token.kind == Kind::Text && token.text(&normalized).contains(")\n"));
-    if has_long_text {
+    if !has_carriage_returns_in_text(text, &normalized, &tokens) {
+        return Ok(format!("{mark}{formatted}"));
+    }
+    if text.matches('\n').count() > text.matches("\r\n").count() {
         return Err(Rejection::MixedLineEndings);
     }
-    Ok(format!("{mark}{formatted}"))
+    Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
+}
+
+/// Whether a string literal spans lines that end with CRLF, which some compilers keep in it.
+fn has_carriage_returns_in_text(text: &str, normalized: &str, tokens: &[Token]) -> bool {
+    if !text.contains("\r\n") {
+        return false;
+    }
+    let endings: Vec<bool> = text.split('\n').map(|line| line.ends_with('\r')).collect();
+    let (mut line, mut position) = (0, 0);
+    tokens
+        .iter()
+        .filter(|token| token.kind == Kind::Text && token.text(normalized).contains('\n'))
+        .any(|token| {
+            let start = token.start as usize;
+            line += normalized[position..start].matches('\n').count();
+            position = start;
+            let breaks = token.text(normalized).matches('\n').count();
+            endings[line..line + breaks].contains(&true)
+        })
 }
 
 fn read(source: &str, cpp: bool) -> Result<Vec<Token>, Rejection> {
@@ -161,36 +178,44 @@ fn restore_kept_comments<'a>(tokens: &'a [Token], gaps: &mut [Gap]) -> Cow<'a, [
     restored
 }
 
-/// Lays out the statements of a view one by one, which keeps the documents small.
+/// Lays out the statements of a view one by one, which keeps the documents small. Those of a
+/// namespace are apart too, so that one that cannot be laid out does not affect the others.
 fn lay_out_view(view: &View, gaps: &mut [Gap]) {
     let mut index = 0;
-    let mut state = TopState::default();
-    let mut is_first = true;
-    while index <= view.len() {
+    let mut state = None;
+    // The braces that close of the namespaces around the statement.
+    let mut closers = Vec::new();
+    loop {
         let docs = Docs::new();
         let mut parser = Parser::new(view, &docs);
         let start = view.trailing_end(index);
-        let Some((doc, next, after)) = parser.top(index, is_first, state) else {
+        let limit = closers.last().copied().unwrap_or(view.len());
+        let Some(top) = parser.top(index, limit, state) else {
             break;
         };
-        let end = if next > index {
-            view.trailing_end(next)
-        } else {
+        let is_last = closers.is_empty() && top.next == index;
+        let end = if is_last {
             view.seen.len()
+        } else {
+            view.trailing_end(top.next)
         };
-        let first_deep = view.deep.partition_point(|&at| at < index);
-        let is_deep = view.deep.get(first_deep).is_some_and(|&at| at < next);
-        let is_done = parser.failed || is_deep || {
-            let text = printer::print(&docs, doc, "", &[], WIDTH, INDENT).text;
+        let is_done = !parser.failed && !view.has_deep(index..top.next) && {
+            let text = printer::print(&docs, top.doc, "", &[], WIDTH, INDENT).text;
             record(view, start..end, &text, &parser.notes, gaps)
         };
-        if !is_done || parser.failed || is_deep {
+        if !is_done {
             output::keep(view, start..end, gaps);
         }
-        if next == index {
+        if is_last {
             break;
         }
-        (index, state, is_first) = (next, after, false);
+        (index, state) = (top.next, Some(top.state));
+        if let Some(open) = top.entered {
+            closers.push(view.mate(open));
+            state = None;
+        } else if index > limit {
+            closers.pop();
+        }
     }
 }
 
@@ -214,7 +239,7 @@ fn fragment(source: &str, names: &Names, cpp: bool, is_condition: bool) -> Optio
     }
     let docs = Docs::new();
     let mut parser = Parser::new(&view, &docs);
-    let doc = if is_condition {
+    let doc = if is_condition || parser.is_value() {
         parser.range(0, view.len(), parser::Mode::Expression)
     } else {
         parser.body()
