@@ -199,7 +199,6 @@ dependencies = [
  "willbooster-tree-sitter-c",
  "willbooster-tree-sitter-c-sharp",
  "willbooster-tree-sitter-cpp",
- "willbooster-tree-sitter-css",
  "willbooster-tree-sitter-dart",
  "willbooster-tree-sitter-embedded-template",
  "willbooster-tree-sitter-go",
@@ -321,16 +320,6 @@ dependencies = [
  "cc",
  "tree-sitter-language",
  "willbooster-tree-sitter",
-]
-
-[[package]]
-name = "willbooster-tree-sitter-css"
-version = "29.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8b3324ffb4d25e88d5b71cd2d29df20a49aad09063222c02946963c9e71368b"
-dependencies = [
- "cc",
- "tree-sitter-language",
 ]
 
 [[package]]

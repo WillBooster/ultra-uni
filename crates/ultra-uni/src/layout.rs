@@ -9,7 +9,6 @@ struct Layout<'a> {
     source: &'a str,
     indent: usize,
     directive_lines: DirectiveLines,
-    ambiguous_css_values: Vec<Range<usize>>,
     /// Text that the parser did not see, such as directive lines and inactive arms, which edits
     /// must not touch.
     hidden: &'a [Range<usize>],
@@ -96,7 +95,7 @@ pub fn format_layout<'a>(
     hidden: &'a [Range<usize>],
 ) -> Option<String> {
     let indent = match language {
-        "javascript" | "typescript" | "tsx" | "dart" | "css" => 2,
+        "javascript" | "typescript" | "tsx" | "dart" => 2,
         "java" | "csharp" | "rust" | "php" | "zig" => 4,
         "python" | "kotlin" => 0,
         _ => return None,
@@ -106,11 +105,6 @@ pub fn format_layout<'a>(
         source,
         indent,
         directive_lines: directive_lines(language, root, source),
-        ambiguous_css_values: if language == "css" {
-            crate::format::ambiguous_css_values(root, source)
-        } else {
-            Vec::new()
-        },
         hidden,
         edits: Vec::new(),
     };
@@ -137,8 +131,6 @@ fn directive_lines(language: &str, root: Node, source: &str) -> DirectiveLines {
         }
         let following_rows = if comment.lines().any(suppression_directive) {
             Some(1)
-        } else if language == "css" {
-            stylelint_following_rows(comment)
         } else if language == "php" {
             php_directive_following_rows(comment)
         } else {
@@ -155,19 +147,6 @@ fn directive_lines(language: &str, root: Node, source: &str) -> DirectiveLines {
         lines.typescript = ts_target_lines(source, &ts_directives);
     }
     lines
-}
-
-fn stylelint_following_rows(comment: &str) -> Option<usize> {
-    let command = comment
-        .strip_prefix("/*")?
-        .strip_suffix("*/")?
-        .split_whitespace()
-        .next()?;
-    match command {
-        "stylelint-disable-line" | "stylelint-disable" | "stylelint-enable" => Some(0),
-        "stylelint-disable-next-line" => Some(1),
-        _ => None,
-    }
 }
 
 fn php_directive_following_rows(comment: &str) -> Option<usize> {
@@ -278,7 +257,7 @@ fn embeds_javascript(language: &str, kind: &str) -> bool {
         && (kind.starts_with("jsx_") || kind == "template_string")
 }
 
-fn opaque(language: &str, source: &str, parent: Node) -> bool {
+fn opaque(parent: Node) -> bool {
     let kind = parent.kind();
     parent.is_extra()
         || kind.contains("string")
@@ -295,25 +274,6 @@ fn opaque(language: &str, source: &str, parent: Node) -> bool {
                 | "text_interpolation"
                 | "raw_text"
         )
-        || language == "css"
-            && !matches!(
-                kind,
-                "stylesheet"
-                    | "rule_set"
-                    | "block"
-                    | "selectors"
-                    | "declaration"
-                    | "media_statement"
-                    | "supports_statement"
-                    | "keyframes_statement"
-                    | "layer_statement"
-                    | "container_statement"
-                    | "scope_statement"
-                    | "at_rule"
-                    | "keyframe_block_list"
-                    | "keyframe_block"
-            )
-        || language == "css" && crate::format::custom_property(parent, source)
 }
 
 fn is_block(kind: &str) -> bool {
@@ -370,7 +330,7 @@ impl Layout<'_> {
                 embedded_end = embedded_end.max(parent.end_byte());
                 return true;
             }
-            if opaque(self.language, self.source, parent) {
+            if opaque(parent) {
                 return false;
             }
             if parent.start_byte() < embedded_end {
@@ -423,9 +383,6 @@ impl Layout<'_> {
                     .filter(|_| statements && left.end_byte() >= body_start)
                     .map(|indent| indent.level)
             };
-            if self.language == "css" && crate::format::open_custom_property(left, self.source) {
-                break;
-            }
             self.edit_gap(parent.kind(), left, right, depth);
         }
     }
@@ -515,14 +472,6 @@ impl Layout<'_> {
         if edits.is_empty() {
             return None;
         }
-        edits.retain(|(gap, _)| {
-            let index = self
-                .ambiguous_css_values
-                .partition_point(|value| value.end < gap.start);
-            self.ambiguous_css_values
-                .get(index)
-                .is_none_or(|value| gap.end <= value.start)
-        });
         edits.sort_unstable_by_key(|(gap, _)| gap.start);
         let mut formatted = String::with_capacity(source.len());
         let mut start = 0;

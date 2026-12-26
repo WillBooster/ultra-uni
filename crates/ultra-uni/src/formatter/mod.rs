@@ -82,6 +82,7 @@
 //!   only in files without conditional directives.
 
 mod comments;
+mod css;
 mod doc;
 mod json;
 mod printer;
@@ -103,12 +104,14 @@ use self::printer::Printed;
 pub use self::quotes::normalize_quotes;
 use crate::{
     parse,
-    syntax::{Node, SyntaxTree},
+    syntax::{Node, SyntaxTree, css::parse_declarations},
 };
 
 /// The formatter of `language`, if it has one that lays code out by width.
 pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
     Some(match language {
+        "css" | "less" => &css::CSS,
+        "scss" => &css::SCSS,
         // JSON with comments has the same layout: a trailing comma would break its parsers that
         // accept only comments.
         "json" | "jsonc" => &json::Json { json5: false },
@@ -156,6 +159,12 @@ pub trait LanguageFormatter: Sync {
     /// Whether code can follow a comment with this text on the same line.
     fn is_block_comment(&self, text: &str) -> bool {
         text.starts_with("/*")
+    }
+
+    /// Whether the code after a comment always goes on the next line, even if a block comment is on
+    /// the same line in the source.
+    fn ends_line(&self, _context: &CommentContext) -> bool {
+        false
     }
 
     /// Whether a comment before a node keeps the node as written.
@@ -242,6 +251,46 @@ pub fn format(
     }))
 }
 
+/// Formats a file that is a part of another one, such as the content of a `<style>` element, as
+/// [`format`] does. Its lines are indented by `levels` and leave room for that, except that the
+/// first one has no indentation and the last one no line break.
+pub fn format_embedded(
+    language: &str,
+    source: &str,
+    levels: usize,
+) -> Option<Result<String, Rejection>> {
+    let rules = resolve(language)?;
+    let normalized = source.replace("\r\n", "\n");
+    Some(with_syntax(language, &normalized, |tree| {
+        let reparse = |text: &str, check: &mut dyn FnMut(&SyntaxTree) -> Result<(), Rejection>| {
+            with_syntax(language, text, check)
+        };
+        let printed = format_part(rules, tree, levels, reparse)?;
+        Ok(printed.text.trim().to_owned())
+    }))
+}
+
+/// Formats the declarations of a `style` attribute: `on_one_line`, or each on lines of its own as
+/// [`format_embedded`] does. A result of the first kind can still have a line break, for which the
+/// second kind is better. Quotes stay as written, because the attribute has quotes too.
+pub fn format_declarations(
+    source: &str,
+    levels: usize,
+    on_one_line: bool,
+) -> Result<String, Rejection> {
+    let rules = css::Css {
+        in_attribute: true,
+        on_one_line,
+        ..css::CSS
+    };
+    let normalized = source.replace("\r\n", "\n");
+    let tree = parse_declarations(&normalized);
+    let printed = format_part(&rules, &tree, levels, |text, check| {
+        check(&parse_declarations(text))
+    })?;
+    Ok(printed.text.trim().to_owned())
+}
+
 fn with_syntax<R>(
     language: &str,
     source: &str,
@@ -260,12 +309,29 @@ fn format_tree(
     language: &str,
     tree: &SyntaxTree,
 ) -> Result<(String, bool), Rejection> {
+    let printed = format_part(rules, tree, 0, |text, check| {
+        with_syntax(language, text, check)
+    })?;
+    Ok((printed.text, printed.has_multiline_literal))
+}
+
+/// Prints `tree` with its lines after the first one indented by `levels`, and checks the result
+/// with `reparse`, which runs a check on the tree of a text.
+fn format_part(
+    rules: &dyn LanguageFormatter,
+    tree: &SyntaxTree,
+    levels: usize,
+    reparse: impl FnOnce(
+        &str,
+        &mut dyn FnMut(&SyntaxTree) -> Result<(), Rejection>,
+    ) -> Result<(), Rejection>,
+) -> Result<Printed, Rejection> {
     if !tree.is_formattable() {
         return Err(Rejection::SyntaxError);
     }
     // The document is gone before the output is parsed, because large files take much memory.
-    let printed = print_tree(rules, tree)?;
-    with_syntax(language, &printed.text, |after| {
+    let printed = print_tree(rules, tree, levels)?;
+    reparse(&printed.text, &mut |after| {
         if !verify::same_code(rules, tree, after) {
             return Err(Rejection::CodeChanged);
         }
@@ -274,10 +340,14 @@ fn format_tree(
         }
         Ok(())
     })?;
-    Ok((printed.text, printed.has_multiline_literal))
+    Ok(printed)
 }
 
-fn print_tree(rules: &dyn LanguageFormatter, tree: &SyntaxTree) -> Result<Printed, Rejection> {
+fn print_tree(
+    rules: &dyn LanguageFormatter,
+    tree: &SyntaxTree,
+    levels: usize,
+) -> Result<Printed, Rejection> {
     let formatter = Formatter {
         docs: Docs::new(),
         comments: Comments::new(rules, tree),
@@ -287,7 +357,12 @@ fn print_tree(rules: &dyn LanguageFormatter, tree: &SyntaxTree) -> Result<Printe
         too_deep: Cell::new(false),
         printed: RefCell::new(vec![UNPRINTED; tree.len()]),
     };
-    let root = formatter.node(tree.root());
+    let mut root = formatter.node(tree.root());
+    if levels > 0 {
+        // The first line starts after a line break, so that it leaves room for its indentation.
+        root = formatter.concat([formatter.hard_line(), root]);
+        root = (0..levels).fold(root, |content, _| formatter.indent(content));
+    }
     if formatter.too_deep.get() {
         return Err(Rejection::TooDeep);
     }
@@ -625,6 +700,40 @@ mod tests {
         assert_eq!(
             format_arrays(&drops_elements, "[1, 2]\n"),
             Err(Rejection::CodeChanged)
+        );
+    }
+
+    #[test]
+    fn formats_styles_for_the_indentation_of_a_page() {
+        let source = "\n.a{color:red;content:'x'}\n/* b */ .b{margin:0}\n";
+        let expected = ".a {\n      color: red;\n      content: \"x\";\n    }\n    \
+                        /* b */\n    .b {\n      margin: 0;\n    }";
+        assert_eq!(
+            format_embedded("css", source, 2).unwrap().as_deref(),
+            Ok(expected)
+        );
+
+        let call = |length: usize| format!(".a {{\n  b: c(d, {});\n}}", "e".repeat(length));
+        let widest = call(LINE_WIDTH - "  b: c(d, );".len());
+        let is_whole = |levels| {
+            let formatted = format_embedded("css", &widest, levels).unwrap().unwrap();
+            formatted.contains("c(d, e")
+        };
+        assert!(is_whole(0));
+        assert!(!is_whole(1));
+
+        let style = "color:red;transition:a 1s,b 2s;font-family:'A B',c";
+        assert_eq!(
+            format_declarations(style, 0, true).as_deref(),
+            Ok("color: red; transition: a 1s, b 2s; font-family: 'A B', c")
+        );
+        assert_eq!(
+            format_declarations(style, 1, false).as_deref(),
+            Ok("color: red;\n  transition:\n    a 1s,\n    b 2s;\n  font-family: 'A B', c;")
+        );
+        assert_eq!(
+            format_declarations("color red", 0, true),
+            Err(Rejection::SyntaxError)
         );
     }
 }
