@@ -3,11 +3,12 @@
 use std::collections::{HashMap, HashSet};
 
 use super::ast::{Ast, F, Id, K};
+use crate::paged::Paged;
 
 pub struct Flow {
     completes: Vec<bool>,
     broken: Vec<bool>,
-    around: Vec<Around>,
+    around: Paged<Around>,
     used_labels: HashSet<Id>,
 }
 
@@ -26,22 +27,23 @@ impl Flow {
     // code-gauge-allow functionNcss -- one walk resolves every jump against the labels and loops still open
     pub fn new(ast: &Ast) -> Self {
         let count = ast.nodes.len();
-        let mut around = vec![Around::default(); count];
+        let mut around = Paged::default();
         let mut broken = vec![false; count];
         let mut continued = vec![false; count];
         let mut used_labels = HashSet::new();
         // The labeled statements around the current node, by label.
         let mut labels: HashMap<&str, Vec<Id>> = HashMap::new();
-        for id in 1..count {
+        for id in 0..count {
+            let Some(parent) = ast.parent(id) else {
+                around.push(Around::default());
+                continue;
+            };
+            around.push(around_child(ast, parent, around[parent]));
             if ast.kind(id) == K::Labeled
                 && let Some(label) = ast.field(id, F::Label)
             {
                 labels.entry(ast.text(label)).or_default().push(id);
             }
-            let Some(parent) = ast.parent(id) else {
-                continue;
-            };
-            around[id] = around_child(ast, parent, around[parent]);
             let jumps = match ast.kind(id) {
                 K::Break => &mut broken,
                 K::Continue => &mut continued,

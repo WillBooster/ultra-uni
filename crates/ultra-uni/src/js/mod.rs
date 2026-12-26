@@ -15,7 +15,7 @@ pub mod typecheck;
 use std::ops::Range;
 
 use serde::Deserialize;
-use tree_sitter::Node;
+use tree_sitter::{Node, Tree};
 
 pub use fix::apply;
 pub use rules::RULES;
@@ -66,11 +66,12 @@ pub fn supports(language: &str) -> bool {
 pub fn check(
     language: &str,
     source: &str,
-    root: Node,
+    tree: Tree,
     source_type: SourceType,
     enabled: impl Fn(&str) -> bool,
 ) -> Vec<Finding> {
-    let ast = Ast::new(source, root);
+    let ast = Ast::new(source, tree.root_node());
+    drop(tree);
     let scopes = Scopes::new(&ast);
     let flow = Flow::new(&ast);
     let guards = Guards::new(&ast, &scopes, &flow);
@@ -108,7 +109,7 @@ fn is_script(ast: &Ast, scopes: &Scopes) -> bool {
 }
 
 /// Whether an `eslint-disable` or `oxlint-disable` comment covers a finding of a rule at a byte.
-pub fn suppressions(source: &str, root: Node) -> impl Fn(&str, usize) -> bool {
+pub fn suppressions<'s>(source: &'s str, root: Node) -> impl Fn(&str, usize) -> bool + use<'s> {
     let regions = directives::regions(source, root);
     move |rule, start| regions.disables(rule, start)
 }
