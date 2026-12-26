@@ -228,6 +228,11 @@ pub trait LanguageFormatter: Sync {
         true
     }
 
+    /// Which nodes to leave as written on a second pass because a directive changed its scope.
+    fn changed_coverage(&self, _before: &SyntaxTree, _after: &SyntaxTree) -> Vec<usize> {
+        Vec::new()
+    }
+
     /// How to compare `node` before and after formatting.
     fn normalize<'a>(&self, _node: Node<'a>) -> Normalized<'a> {
         Normalized::Keep
@@ -485,7 +490,7 @@ fn format_part<'t>(
     tree: &'t SyntaxTree<'t>,
     root: Node<'t>,
     levels: usize,
-    reparse: impl FnOnce(
+    reparse: impl Fn(
         &str,
         &mut dyn FnMut(&SyntaxTree) -> Result<(), Rejection>,
     ) -> Result<(), Rejection>,
@@ -497,20 +502,23 @@ fn format_part<'t>(
         return Err(Rejection::Unsound);
     }
     // The document is gone before the output is parsed, because large files take much memory.
-    let printed = print_node(rules, tree, root, levels)?;
-    reparse(&printed.text, &mut |after| {
-        if !rules.is_sound(after, true) {
-            return Err(Rejection::Unsound);
+    let mut keep = Vec::new();
+    loop {
+        let printed = print_node(rules, tree, root, levels, &keep)?;
+        let mut moved = Vec::new();
+        reparse(&printed.text, &mut |after| {
+            verify::check(rules, tree, after)?;
+            moved = rules.changed_coverage(tree, after);
+            Ok(())
+        })?;
+        if moved.is_empty() {
+            return Ok(Output::new(rules, tree, root, printed));
         }
-        if !verify::same_code(rules, tree, after) {
-            return Err(Rejection::CodeChanged);
-        }
-        if !verify::same_comments(rules, tree, after) {
+        if !keep.is_empty() {
             return Err(Rejection::CommentsChanged);
         }
-        Ok(())
-    })?;
-    Ok(Output::new(rules, tree, root, printed))
+        keep = moved;
+    }
 }
 
 fn print_node<'t>(
@@ -518,6 +526,7 @@ fn print_node<'t>(
     tree: &'t SyntaxTree<'t>,
     node: Node<'t>,
     levels: usize,
+    keep: &[usize],
 ) -> Result<Printed, Rejection> {
     if layout_too_large(rules, tree.len()) {
         return Err(Rejection::TooLarge);
@@ -528,6 +537,7 @@ fn print_node<'t>(
     let formatter = Formatter {
         docs: Docs::new(),
         comments: Comments::new(rules, tree),
+        keep,
         tree,
         rules,
         depth: Cell::new(0),
@@ -571,6 +581,7 @@ pub struct Formatter<'a> {
     docs: Docs<'a>,
     tree: &'a SyntaxTree<'a>,
     comments: Comments<'a>,
+    keep: &'a [usize],
     rules: &'a dyn LanguageFormatter,
     depth: Cell<u32>,
     too_deep: Cell<bool>,
@@ -611,6 +622,18 @@ impl<'a> Formatter<'a> {
         let content = self.nested(|| {
             if self.is_ignored(node) {
                 self.verbatim(node.range())
+            } else if self.keep.binary_search(&node.index()).is_ok() {
+                // An unterminated statement can include the comment that we print after it.
+                let end =
+                    self.attached(node, |a| &a.trailing)
+                        .first()
+                        .map_or(node.end(), |&index| {
+                            self.comments.nodes[index]
+                                .start()
+                                .clamp(node.start(), node.end())
+                        });
+                let text = self.source()[node.start()..end].trim_end();
+                self.verbatim(node.start()..node.start() + text.len())
             } else {
                 self.rules.format_node(self, node)
             }
@@ -653,15 +676,6 @@ impl<'a> Formatter<'a> {
 
     pub fn is_ignore_comment(&self, comment: Node) -> bool {
         self.rules.is_ignore_comment(comment.text())
-    }
-
-    /// Whether a comment before or after `node` is attached to a node in it, so that
-    /// [`Formatter::verbatim`] would lose it.
-    pub fn has_outer_comments(&self, node: Node<'a>) -> bool {
-        (node.index() + 1..node.subtree_end())
-            .filter_map(|index| self.comments.attached.get(&index))
-            .flat_map(|attached| attached.leading.iter().chain(&attached.trailing))
-            .any(|&index| !node.range().contains(&self.comments.nodes[index].start()))
     }
 
     pub fn has_leading_comments(&self, node: Node<'a>) -> bool {
@@ -729,15 +743,6 @@ impl<'a> Formatter<'a> {
             }
         }
         self.concat(parts)
-    }
-
-    /// The dangling comments of `node` for the end of the line that it starts on.
-    pub fn comments_at_line_end(&self, node: Node<'a>) -> Doc {
-        let comments = self
-            .attached(node, |attached| &attached.dangling)
-            .iter()
-            .map(|&index| self.concat([self.space(), self.comment(index)]));
-        self.line_suffix(self.concat(comments.collect::<Vec<_>>()))
     }
 
     /// `nodes` on lines of their own, keeping at most one blank line between them.

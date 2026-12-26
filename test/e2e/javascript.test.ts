@@ -183,21 +183,12 @@ register([{
   expect(await format('typescript', source)).toBe(source);
 });
 
-test('lays out code that shares a line with the code that a comment covers', async () => {
+test('keeps all statements together on the line a directive covers', async () => {
   const source = `{
   // @ts-expect-error
   f(input); const { a,b } = input } if (a) { g({ a,b }) }
 `;
-  const formatted = `{
-  // @ts-expect-error
-  f(input);
-  const { a, b } = input;
-}
-if (a) {
-  g({ a, b });
-}
-`;
-  expect(await format('typescript', source)).toBe(formatted);
+  expect(await format('typescript', source)).toBe(source);
 });
 
 test('starts no line of a chain with a bracket', async () => {
@@ -258,7 +249,7 @@ test.each([
   },
   {
     file: 'eagle-markdown-App.tsx',
-    kept: /\{\/\* @ts-expect-error \*\/\}\n +\{theme === "light" \? .+"Dark Mode" : .+"Light Mode"\}\n/,
+    kept: /useState<"editor"[^]+\{\/\* @ts-expect-error \*\/\}\n +\{theme === "light" \? .+'Dark Mode'\) : .+'Light Mode'\)\}\n/,
   },
   {
     // TypeScript drops a zero-width space at the start of a line too.
@@ -267,11 +258,11 @@ test.each([
   },
   {
     file: 'ip-address-tracker-Header.tsx',
-    kept: /from "[^]+\{\/\* @ts-ignore \*\/\}\n +<form className=".+" onSubmit=\{handleSubmit\}>\n/,
+    kept: /from "[^]+\{\/\* @ts-ignore \*\/\}\n +<form className='.+' onSubmit=\{handleSubmit\}>\n/,
   },
   {
     file: 'chartjs-helpers.segment.ts',
-    kept: /from "[^]+\/\/ eslint-disable-next-line .+\nexport type Segment = \{ start: number; .+ \};\n/,
+    kept: /from "[^]+\/\/ eslint-disable-next-line .+\nexport type Segment = \{start: number, .+style\?: any\};\n/,
   },
   {
     file: 'ti-broish-me.controller.ts',
@@ -283,7 +274,7 @@ test.each([
   },
   {
     file: 'calcom-renderEmail.ts',
-    kept: /\/\/ @ts-expect-error\n +ReactDOMServer\.renderToStaticMarkup\(Component\(props\)\)\n[^]+">`,\n/,
+    kept: /props: React\.ComponentProps<.+>,\n[^]+\/\/ @ts-expect-error\n +ReactDOMServer\.renderToStaticMarkup\(Component\(props\)\)\n/,
   },
   {
     file: 'base-ui-useSyncedValues.ts',
@@ -291,7 +282,7 @@ test.each([
   },
   {
     file: 'scira-page.tsx',
-    kept: /from "[^]+-next-line react-hooks\/exhaustive-deps\n {2}\}\), \[\]\);\n[^]+-next-line react-hooks\/exhaustive-deps\n {4}\[trendingQueries\]\);\n/,
+    kept: /import "katex[^]+-next-line react-hooks\/exhaustive-deps\n +\}\), \[\]\);\n[^]+-next-line react-hooks\/exhaustive-deps\n +\), \[trendingQueries\]\);\n/,
   },
   {
     file: 'endofie-useWindowSize.js',
@@ -327,7 +318,7 @@ test.each([
   },
   {
     file: 'playwright-registry.ts',
-    kept: /from "[^]+console\.log\(.+warning title=Playwright.+\); \/\/ eslint-disable-line no-console\n +else/,
+    kept: /from "[^]+console\.log\(.+warning title=Playwright.+\); +\/\/ eslint-disable-line no-console\n +else/,
   },
   {
     file: 'playwright-teleReceiver.ts',
@@ -335,7 +326,7 @@ test.each([
   },
   {
     file: 'lottie-web-main.js',
-    kept: /typeof module !== "undefined"\) &&\n +!\(typeof define === "function" && define\.amd\) \/\/ eslint-disable-line no-undef/,
+    kept: /from "[^]+typeof module !== 'undefined'\)\n +&& !\(typeof define === 'function' && define\.amd\) \/\/ eslint-disable-line no-undef/,
   },
   {
     file: 'vinext-strip-server-exports.ts',
@@ -343,7 +334,7 @@ test.each([
   },
   {
     file: 'corejs-array-includes.js',
-    kept: /"use strict";[^]+no-useless-call[^\n]+\n +return \(!Array\.call\(null, 1\)\.includes\(\)/,
+    kept: /"use strict";[^]+no-useless-call[^\n]+\n +return !Array\.call\(null, 1\)\.includes\(\)/,
   },
   {
     file: 'etherpad-migrateDirtyDBtoRealDB.ts',
@@ -351,7 +342,7 @@ test.each([
   },
   {
     file: 'corejs2-set-proto.js',
-    kept: /"__proto__" in \{\} \/\/ eslint-disable-line\n/,
+    kept: /require\("[^]+'__proto__' in \{\} \? \/\/ eslint-disable-line\n/,
   },
   {
     file: 'typescript-dtsBundler.mjs',
@@ -371,7 +362,7 @@ test.each([
   },
   {
     file: 'corejs-try.js',
-    kept: /-next-line no-unused-vars .+\nmodule\.exports = \{ try: function \(callbackfn/,
+    kept: /"use strict";[^]+-next-line no-unused-vars .+\nmodule\.exports = \{ 'try': function \(callbackfn/,
   },
   {
     file: 'hotshots-originDetection.js',
@@ -382,8 +373,12 @@ test.each([
     kept: /from "react-native"[^]+-next-line max-params\n +refreshToken\?: string \| undefined\): Promise<string \| undefined> => \{/,
   },
   {
+    file: 'corejs-math-trunc.js',
+    kept: /"use strict";[^]+Math\.trunc \|\| function trunc\(x\) \{\n {2}var n = \+x;\n {2}return .+\n\};/,
+  },
+  {
     file: 'jquery-selector.js',
-    kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
+    kept: /\n {2}outermostContext,[^]+-next-line eqeqeq\n +if \( isIE && preferredDoc != document &&\n/,
   },
   {
     file: 'gogs-Landing.tsx',

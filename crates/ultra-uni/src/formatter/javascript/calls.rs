@@ -46,10 +46,7 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if arguments.is_empty() || f.has_dangling_comments(node) {
         return list(true);
     }
-    if is_effect(f, &arguments)
-        || is_titled_block(f, &arguments)
-        || is_held_by_comment(f, &arguments)
-    {
+    if is_effect(f, &arguments) || is_titled_block(f, &arguments) {
         let docs = arguments.iter().enumerate().map(|(index, &argument)| {
             let argument = bare(f, argument);
             let is_last = index + 1 == arguments.len();
@@ -133,9 +130,6 @@ fn hug<'a>(
     }
     parts.push(f.text(")"));
     let hugging = f.concat(parts);
-    if super::starts_on_covered_line(f, hugged) || super::has_opening_comment(f, hugged) {
-        return hugging;
-    }
     propagate_break(f, hugging, f.conditional_group([hugging, hugging, broken]))
 }
 
@@ -143,12 +137,6 @@ fn hugs_last<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> bool {
     let Some((&last, others)) = arguments.split_last() else {
         return false;
     };
-    if super::has_opening_comment(f, last)
-        && let Some(parent) = last.parent()
-        && !f.source()[parent.start()..last.start()].contains('\n')
-    {
-        return true;
-    }
     if arguments.iter().any(|argument| has_comments(f, *argument)) {
         return false;
     }
@@ -229,41 +217,6 @@ fn can_hug<'a>(f: &Formatter<'a>, value: Node<'a>) -> bool {
         }),
         _ => false,
     }
-}
-
-/// Whether an argument or element of many lines leaves nothing to break around it, because a comment covers
-/// the line of its start or end: `}, [a.length]);` below `eslint-disable-next-line`, or
-/// `f(((a) => {` below `@ts-ignore`.
-pub fn is_held_by_comment<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> bool {
-    let Some((first, rest)) = arguments.split_first() else {
-        return false;
-    };
-    let held = if rest.is_empty() { arguments } else { rest };
-    first.text().contains('\n')
-        && held.iter().all(|it| super::follows_covered_code(f, *it))
-        && arguments.iter().all(|it| !has_comments(f, *it))
-        && !ends_with_comment(*first)
-}
-
-/// Whether a comment is right before the parentheses that close at the end of `node`. It belongs
-/// above what comes next, because the parentheses can go away.
-fn ends_with_comment(node: Node) -> bool {
-    let mut last = node;
-    while let Some(child) = last.children().last() {
-        last = child;
-    }
-    while last.kind() == ")"
-        && last
-            .parent()
-            .is_some_and(|parent| parent.kind() == "parenthesized_expression")
-    {
-        match last.previous() {
-            Some(previous) if previous.is_extra() => return true,
-            Some(previous) => last = previous,
-            None => return false,
-        }
-    }
-    false
 }
 
 /// Whether a call takes a function without parameters and a list of names, as React's hooks do:
@@ -386,10 +339,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let on_line = |group: &[Link<'a>]| {
         let comments = group.iter().filter_map(|link| link.comments);
         let comments = f.concat(comments.collect::<Vec<_>>());
-        let start = child(group[0].node, "property")
-            .filter(|property| super::follows_covered_code(f, *property))
-            .map_or(f.empty(), |_| f.rejoin(Some("")));
-        f.concat([f.hard_line(), comments, start, docs(group)])
+        f.concat([f.hard_line(), comments, docs(group)])
     };
     let (merged, rest) = groups.split_at(usize::from(merges));
     let merged = merged.iter().map(|group| docs(group));
@@ -399,7 +349,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let expanded = f.concat([first, merged, rest]);
     let has_complex_call = call_count > 2
         && links.iter().any(|link| is_complex_call(f, link))
-        && !expressions::stays_on_one_line(f, node);
+        && !expressions::in_template(node);
     if has_comments || has_complex_call {
         return f.group(expanded);
     }

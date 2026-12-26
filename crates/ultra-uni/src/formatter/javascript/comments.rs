@@ -3,7 +3,6 @@
 use super::{child, is_field, is_removable, parentheses, without_dropped};
 use crate::{
     formatter::{CommentContext, Placement, default_placement},
-    layout::is_about_same_line,
     syntax::Node,
 };
 
@@ -39,13 +38,6 @@ pub fn place<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
 // code-gauge-allow functionCognitiveComplexity -- one arm per kind of parent
 fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let kind = context.enclosing.kind();
-    if context.preceding.is_none()
-        && !context.starts_line
-        && can_have_opening_comment(context.enclosing)
-        && is_about_same_line(context.comment.text())
-    {
-        return Some(Placement::Dangling(context.enclosing));
-    }
     if let Some(placement) = place_between(context) {
         return Some(placement);
     }
@@ -64,9 +56,7 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
             .filter(|_| is_field(statement, "consequence"))
             .and_then(|parent| child(parent, "alternative"));
         return Some(match alternative {
-            Some(alternative) if !is_about_same_line(context.comment.text()) => {
-                Placement::Leading(alternative)
-            }
+            Some(alternative) => Placement::Leading(alternative),
             _ => Placement::Trailing(statement),
         });
     }
@@ -132,13 +122,8 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
 fn place_between<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let preceding = context.preceding?;
     let following = context.following?;
-    let stays_before = is_about_same_line(context.comment.text())
-        && !matches!(
-            context.enclosing.kind(),
-            "binary_expression" | "switch_body"
-        )
-        || matches!(following.kind(), "class_body" | "interface_body")
-            && !is_line_comment(context.comment);
+    let stays_before = matches!(following.kind(), "class_body" | "interface_body")
+        && !is_line_comment(context.comment);
     if !context.starts_line && stays_before {
         return Some(Placement::Trailing(preceding));
     }
@@ -146,12 +131,6 @@ fn place_between<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         return place_after_decorator(context, preceding, following);
     }
     None
-}
-
-/// Whether `node` has brackets around some code, so that a comment can be after the first one:
-/// `{ // eslint-disable-line`.
-pub fn can_have_opening_comment(node: Node) -> bool {
-    super::is_bracketed_list(node) && node.code_children().next().is_some()
 }
 
 /// The outermost statement that ends with `comment`, apart from a semicolon below it. Such a

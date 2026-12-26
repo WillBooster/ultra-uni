@@ -90,7 +90,7 @@ fn condition<'a>(f: &Formatter<'a>, node: Option<Node<'a>>) -> Doc {
     let Some(content) = node
         .code_children()
         .next()
-        .filter(|_| !has_comments(f, node) && !super::is_covered_by_comment(f, node))
+        .filter(|_| !has_comments(f, node))
     else {
         return f.node(node);
     };
@@ -133,9 +133,7 @@ pub fn if_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             .code_children()
             .next()
             .filter(|next| next.kind() == "if_statement" && !has_comments(f, *next));
-        let Some(next) = next.filter(|_| {
-            !f.has_trailing_comments(alternative) && !super::is_covered_by_comment(f, alternative)
-        }) else {
+        let Some(next) = next.filter(|_| !f.has_trailing_comments(alternative)) else {
             parts.push(f.node(alternative));
             break;
         };

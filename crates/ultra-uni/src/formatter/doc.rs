@@ -79,8 +79,6 @@ pub(super) enum Part<'a> {
     LineSuffixBoundary,
     /// The end of a comment that nothing can follow on its line.
     LineCommentEnd,
-    /// Undoes the line break right before it and puts this separator, or that of a flat line, there.
-    Rejoin(Option<&'static str>),
     BreakParent,
 }
 
@@ -191,8 +189,7 @@ impl<'a> Docs<'a> {
                 | Part::HardLine
                 | Part::LineSuffixBoundary
                 | Part::BreakParent
-                | Part::LineCommentEnd
-                | Part::Rejoin(_) => 0,
+                | Part::LineCommentEnd => 0,
             };
             let Some(rest) = left.checked_sub(used) else {
                 return false;
@@ -251,11 +248,6 @@ impl<'a> Docs<'a> {
 
     pub(super) fn line_comment_end(&self) -> Doc {
         self.add(Part::LineCommentEnd, false)
-    }
-
-    /// Keeps what follows on the line of what is before it, even if a line break is between them.
-    pub fn rejoin(&self, separator: Option<&'static str>) -> Doc {
-        self.add(Part::Rejoin(separator), false)
     }
 
     pub fn space(&self) -> Doc {

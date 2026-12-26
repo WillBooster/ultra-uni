@@ -136,12 +136,6 @@ pub fn assign<'a>(
 // code-gauge-allow functionCognitiveComplexity -- one arm per kind of value
 fn layout<'a>(f: &Formatter<'a>, right: Node<'a>, has_short_left: bool) -> Layout {
     let value = bare(f, right);
-    if operators::is_breakable_binary(f, value) {
-        return Layout::Below;
-    }
-    if super::starts_on_covered_line(f, right) {
-        return Layout::Inline;
-    }
     // A text that is as long as a line does not fit on the next one either.
     if matches!(value.kind(), "string" | "template_string")
         && !f.is_within(f.node(value), LINE_WIDTH - 4)
@@ -149,6 +143,7 @@ fn layout<'a>(f: &Formatter<'a>, right: Node<'a>, has_short_left: bool) -> Layou
         return Layout::Inline;
     }
     match value.kind() {
+        "binary_expression" if operators::is_breakable_binary(f, value) => return Layout::Below,
         "union_type" if !super::types::hugs_union(f, value) => return Layout::Below,
         "conditional_type" => return Layout::Below,
         "ternary_expression"

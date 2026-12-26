@@ -850,5 +850,11 @@
     "repository": "https://github.com/jitsi/jitsi-meet",
     "commit": "73e50274373c842a530db6bb2edb1f05d760b19e",
     "path": "react/features/authentication/functions.native.ts"
+  },
+  {
+    "file": "corejs-math-trunc.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "be62cf60113d99c87464c4ddbe695be56d31cb2c",
+    "path": "packages/core-js/internals/math-trunc.js"
   }
 ]

@@ -2,23 +2,48 @@
 
 use std::borrow::Cow;
 
-use super::{LanguageFormatter, Normalized};
+use super::{LanguageFormatter, Normalized, Rejection};
 use crate::{
     format::is_literal_kind,
     syntax::{Node, SyntaxTree},
 };
 
-/// Whether both trees have the same code after the language's normalizations.
-pub(super) fn same_code(
-    language: &dyn LanguageFormatter,
-    before: &SyntaxTree,
+pub(super) fn check(
+    rules: &dyn LanguageFormatter,
+    tree: &SyntaxTree,
     after: &SyntaxTree,
-) -> bool {
-    events(language, before).eq(events(language, after))
+) -> Result<(), Rejection> {
+    if !rules.is_sound(after, true) {
+        return Err(Rejection::Unsound);
+    }
+    if !same_code(rules, tree, after) {
+        return Err(Rejection::CodeChanged);
+    }
+    if !same_comments(rules, tree, after) {
+        return Err(Rejection::CommentsChanged);
+    }
+    Ok(())
+}
+
+/// Whether both trees have the same code after the language's normalizations.
+fn same_code(language: &dyn LanguageFormatter, before: &SyntaxTree, after: &SyntaxTree) -> bool {
+    events(language, before)
+        .map(|(_, event)| event)
+        .eq(events(language, after).map(|(_, event)| event))
+}
+
+/// Nodes carrying the spelling of the program, in the same order in both verified trees.
+pub(super) fn tokens<'t>(
+    language: &dyn LanguageFormatter,
+    tree: &'t SyntaxTree<'t>,
+) -> impl Iterator<Item = Node<'t>> {
+    events(language, tree).filter_map(|(node, event)| {
+        (event.kind.is_empty() || !event.text.is_empty()).then_some(node)
+    })
 }
 
 /// Whether both trees have the same comments in the same order.
-pub(super) fn same_comments(
+fn same_comments(
     language: &dyn LanguageFormatter,
     before: &SyntaxTree,
     after: &SyntaxTree,
@@ -47,7 +72,7 @@ struct Event<'t> {
 fn events<'t>(
     language: &dyn LanguageFormatter,
     tree: &'t SyntaxTree<'t>,
-) -> impl Iterator<Item = Event<'t>> {
+) -> impl Iterator<Item = (Node<'t>, Event<'t>)> {
     // Each open node that has children to compare, as where it ends and the depth that it gives
     // them.
     let mut open: Vec<(usize, u32)> = Vec::new();
@@ -71,30 +96,39 @@ fn events<'t>(
                 Normalized::As(kind) => {
                     open.push((end, depth + 1));
                     index = node.index() + 1;
-                    return Some(Event {
-                        depth,
-                        kind,
-                        text: text_outside_children(node),
-                    });
+                    return Some((
+                        node,
+                        Event {
+                            depth,
+                            kind,
+                            text: text_outside_children(node),
+                        },
+                    ));
                 }
                 Normalized::Text(text) => {
-                    return Some(Event {
-                        depth,
-                        kind: "",
-                        text,
-                    });
+                    return Some((
+                        node,
+                        Event {
+                            depth,
+                            kind: "",
+                            text,
+                        },
+                    ));
                 }
                 kept @ (Normalized::Keep | Normalized::KeepWith(_)) => {
                     open.push((end, depth + 1));
                     index = node.index() + 1;
-                    return Some(Event {
-                        depth,
-                        kind: node.kind(),
-                        text: match kept {
-                            Normalized::KeepWith(text) => text,
-                            _ => text_outside_children(node),
+                    return Some((
+                        node,
+                        Event {
+                            depth,
+                            kind: node.kind(),
+                            text: match kept {
+                                Normalized::KeepWith(text) => text,
+                                _ => text_outside_children(node),
+                            },
                         },
-                    });
+                    ));
                 }
             }
         }

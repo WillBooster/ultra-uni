@@ -73,21 +73,13 @@ pub fn list<'a>(f: &Formatter<'a>, list: &List<'a, '_>) -> Doc {
         }
         parts.push(f.node(item));
     }
-    let keep_close =
-        list.node.children().last().is_some_and(|close| {
-            close.kind() == list.close && super::starts_on_covered_line(f, close)
-        });
-    if list.trailing_separator && !keep_close {
+    if list.trailing_separator {
         parts.push(f.if_break(f.text(list.separator), f.empty()));
     }
     let content = f.concat([
         f.text(list.open),
         f.indent(f.concat(parts)),
-        if keep_close {
-            f.flat(list.edge)
-        } else {
-            list.edge
-        },
+        list.edge,
         f.text(list.close),
     ]);
     match list.grouping {
@@ -110,19 +102,6 @@ pub fn empty_list<'a>(
         return f.concat([f.text(open), f.text(close)]);
     }
     let comments = f.dangling_comments(node);
-    if let Some(comment) = node.children().nth(1)
-        && comment.is_extra()
-        && crate::layout::is_about_same_line(comment.text())
-        && !f.source()[node.start()..comment.start()].contains('\n')
-    {
-        return f.concat([
-            f.text(open),
-            f.space(),
-            f.indent(comments),
-            f.hard_line(),
-            f.text(close),
-        ]);
-    }
     let edge = if open == "{" { f.line() } else { f.soft_line() };
     f.group(f.concat([
         f.text(open),

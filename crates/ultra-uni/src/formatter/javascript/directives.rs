@@ -1,185 +1,126 @@
-//! Keep code on the line covered by a lint or type-check directive.
+//! Verify coverage by the positions of the tokens in the normalized program, so an
+//! optional comma or pair of parentheses does not change the count.
 
-use super::jsx;
+use std::ops::Range;
+
+use super::JavaScript;
 use crate::{
-    formatter::{Doc, Formatter, printer::is_operator},
+    formatter::{LanguageFormatter, verify},
     layout::{is_about_next_line, is_about_same_line},
-    syntax::Node,
+    syntax::{Node, SyntaxTree},
 };
 
-pub(super) fn keep_on_line<'a>(f: &Formatter<'a>, node: Node<'a>, mut doc: Doc) -> Doc {
-    if is_covered_by_comment(f, node) {
-        doc = if !f.forces_break(doc) {
-            f.flat(doc)
-        } else if node.parent().is_some_and(|it| is_covered_by_comment(f, it))
-            || f.has_outer_comments(node)
-        {
-            // The outermost node decides for the whole line.
-            doc
-        } else {
-            f.verbatim(node.start()..end_before_trailing_comments(f, node))
-        };
+const BREAKS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
+
+struct Coverage {
+    tokens: Range<usize>,
+    empty: bool,
+    owner: usize,
+}
+
+pub(super) fn changed_coverage(
+    language: &JavaScript,
+    before: &SyntaxTree,
+    after: &SyntaxTree,
+) -> Vec<usize> {
+    let source = before.source;
+    if !source.contains("-disable-") && !source.contains("@ts-") {
+        return Vec::new();
     }
-    if follows_covered_code(f, node) {
-        doc = f.concat([f.rejoin(None), doc]);
+    let mut keep = Vec::new();
+    for (original, printed) in coverage(language, before).zip(coverage(language, after)) {
+        if original.tokens != printed.tokens || original.empty != printed.empty {
+            keep.push(enclosing_statement(before.node(original.owner)).index());
+        }
     }
-    doc
+    keep.sort_unstable();
+    keep.dedup();
+    keep
 }
 
-fn end_before_trailing_comments<'a>(f: &Formatter<'a>, node: Node<'a>) -> usize {
-    // A statement with an implicit semicolon can include its own trailing comment.
-    let end = f.trailing(node).first().map_or(node.end(), |(first, _)| {
-        first.start().clamp(node.start(), node.end())
-    });
-    node.start() + f.source()[node.start()..end].trim_end().len()
-}
-
-/// Whether `node` starts on the line that a comment covers, where it may go on below that line.
-pub(super) fn starts_on_covered_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    node.previous().is_some_and(|token| {
-        // The node before a first child is its parent, which contains it.
-        let between = f.source().get(token.end()..node.start());
-        between.is_some_and(|it| !it.contains('\n')) && is_covered_by_comment(f, token)
-    })
-}
-
-/// Whether `node` has to stay on the line of the code before it, because a comment covers it.
-pub(super) fn follows_covered_code<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    if !has_covered_lines(f) {
-        return false;
-    }
-    node.first_answer("follows_covered_code", Node::previous, |node| {
-        // A separator between elements can be text.
-        let is_separable = node.parent().is_none_or(|it| it.kind() != "jsx_element");
-        let has_code_on_line = !node.text().starts_with("(\n");
-        if moves_to_next_line(node) || !is_separable || !has_code_on_line {
-            return Some(false);
-        }
-        let previous = node.previous()?;
-        // A first child follows what its parent, the node before it, follows.
-        (previous.end() <= node.start())
-            .then(|| starts_on_covered_line(f, node) && !starts_with_operators(previous))
-    })
-}
-
-fn starts_with_operators(token: Node) -> bool {
-    token.first_answer("starts_with_operators", Node::previous, |node| {
-        if node.first_child().is_none()
-            && (node.is_named() || !node.text().chars().all(is_operator))
-        {
-            return Some(false);
-        }
-        starts_line(node).then_some(true)
-    })
-}
-
-/// Whether a line break is between the start of `node` and that of the node before it.
-fn starts_line(node: Node) -> bool {
-    // Nodes come one after the other in the text, so asking each one reads each part of it once.
-    let start = node.previous().map_or(0, |it| it.start());
-    node.source()[start..node.start()].contains('\n')
-}
-
-/// Whether `node` is on the line that a comment such as `@ts-expect-error` or
-/// `eslint-disable-next-line` covers, from which nothing may move.
-pub(super) fn is_covered_by_comment<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    if !has_covered_lines(f) {
-        return false;
-    }
-    let has_break = |start: usize, end: usize| f.source()[start..end].contains('\n');
-    let is_on_line = node.first_answer("is_covered_by_comment", Node::previous, |node| {
-        if jsx::follows_directive(node) {
-            return Some(true);
-        }
-        if moves_to_next_line(node) && !starts_line(first_comment_before(node)) {
-            return Some(false);
-        }
-        match node.previous() {
-            Some(comment) if comment.is_extra() => {
-                if is_about_next_line(comment.text()) {
-                    return Some(true);
-                }
-                (has_break(comment.end(), node.start()) && !starts_line(comment)).then_some(false)
+fn coverage<'t>(language: &JavaScript, tree: &'t SyntaxTree<'t>) -> impl Iterator<Item = Coverage> {
+    let mut lines = code_lines(language, tree).peekable();
+    let mut current = lines.next();
+    let mut breaks = tree.source.match_indices(BREAKS).peekable();
+    let mut row = 0;
+    tree.nodes()
+        .filter(|&node| language.is_comment(node))
+        .filter_map(move |comment| {
+            let next = is_about_next_line(comment.text());
+            if !next && !is_about_same_line(comment.text()) {
+                return None;
             }
-            _ => starts_line(node).then_some(false),
-        }
-    });
-    (is_on_line || precedes_directive(f, node)) && !node.text().contains('\n')
-}
-
-fn precedes_directive<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    if !has_same_line_directives(f) {
-        return false;
-    }
-    node.first_answer(
-        "precedes_directive",
-        |node| {
-            let index = node.index() + 1;
-            (index < f.tree.len())
-                .then(|| f.tree.node(index))
-                .filter(|next| !starts_line(*next))
-        },
-        |node| (node.is_extra() && is_about_same_line(node.text())).then_some(true),
-    )
-}
-
-/// Whether the file may have a comment that covers a line. Without one, no node needs an answer of
-/// its own, which would take memory for each.
-fn has_covered_lines(f: &Formatter) -> bool {
-    f.tree.root().first_answer(
-        "has_covered_lines",
-        |_| None,
-        |root| {
-            let source = root.source();
-            Some(
-                source.contains("-disable-next-line")
-                    || source.contains("@ts-")
-                    || has_same_line_directives(f),
-            )
-        },
-    )
-}
-
-fn has_same_line_directives(f: &Formatter) -> bool {
-    f.tree.root().first_answer(
-        "has_same_line_directives",
-        |_| None,
-        |root| Some(root.source().contains("-disable-line")),
-    )
-}
-
-/// Whether `node` gets a line of its own if it is not the first code on its line, because what it
-/// is in goes on above or below that line.
-fn moves_to_next_line(node: Node) -> bool {
-    let is_candidate = match node.kind() {
-        "}" => node.parent().is_some_and(|parent| {
-            matches!(
-                parent.kind(),
-                "statement_block" | "class_body" | "switch_body"
-            )
-        }),
-        "{" | "," | ";" => false,
-        _ => node.parent().is_some_and(|parent| {
-            matches!(
-                parent.kind(),
-                "program" | "statement_block" | "switch_case" | "switch_default"
-            ) && first_comment_before(node)
-                .previous()
-                .is_none_or(|previous| previous.kind() != "{")
-        }),
-    };
-    is_candidate
-        && node.parent().is_some_and(|parent| {
-            parent.first_answer("has_break", |_| None, |it| Some(it.text().contains('\n')))
+            while breaks.next_if(|(at, _)| *at < comment.end()).is_some() {
+                row += 1;
+            }
+            let target = row + usize::from(next);
+            while current.as_ref().is_some_and(|line| line.0 < row) {
+                current = lines.next();
+            }
+            let code = match &current {
+                Some((number, _, _)) if *number < target => lines.peek(),
+                other => other.as_ref(),
+            };
+            // A comment can itself be followed by other directives. Preserve both
+            // the absence of code on the target line and the next line with code.
+            let (tokens, owner, empty) = match code {
+                Some((number, tokens, owner)) if next || *number == target => {
+                    (tokens.clone(), *owner, *number != target)
+                }
+                _ => (0..0, comment.index(), true),
+            };
+            Some(Coverage {
+                tokens,
+                owner,
+                empty,
+            })
         })
 }
 
-/// The first of the comments right before `node` on its line, or `node`.
-fn first_comment_before(mut node: Node) -> Node {
-    while let Some(comment) = node.previous().filter(|it| it.is_extra())
-        && !node.source()[comment.start()..node.start()].contains('\n')
-    {
-        node = comment;
+fn code_lines<'t>(
+    language: &JavaScript,
+    tree: &'t SyntaxTree<'t>,
+) -> impl Iterator<Item = (usize, Range<usize>, usize)> {
+    let mut tokens = verify::tokens(language, tree).peekable();
+    let mut position = 0;
+    tree.source
+        .match_indices(BREAKS)
+        .map(|(index, _)| index)
+        .chain([tree.source.len()])
+        .enumerate()
+        .filter_map(move |(number, end)| {
+            let first = position;
+            let mut owner = tokens.next_if(|token| token.start() < end)?;
+            position += 1;
+            while let Some(token) = tokens.next_if(|node| node.start() < end) {
+                position += 1;
+                while owner.subtree_end() <= token.index() {
+                    owner = owner.parent()?;
+                }
+            }
+            Some((number, first..position, owner.index()))
+        })
+}
+
+fn enclosing_statement(mut node: Node) -> Node {
+    while let Some(parent) = node.parent() {
+        if node.is_named()
+            && matches!(
+                parent.kind(),
+                "program"
+                    | "statement_block"
+                    | "class_body"
+                    | "object"
+                    | "object_type"
+                    | "interface_body"
+                    | "jsx_element"
+                    | "switch_case"
+                    | "switch_default"
+            )
+        {
+            break;
+        }
+        node = parent;
     }
     node
 }

@@ -19,14 +19,13 @@ mod types;
 use std::borrow::Cow;
 
 use self::{
-    directives::{follows_covered_code, is_covered_by_comment, starts_on_covered_line},
     lists::{Grouping, List, empty_list, list},
     literals::{canonical_key, canonical_number, canonical_string},
 };
 use super::{
     CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, requote,
 };
-use crate::syntax::Node;
+use crate::syntax::{Node, SyntaxTree};
 
 pub struct JavaScript {
     /// Whether `<T>` before a parameter list would start an element.
@@ -70,13 +69,14 @@ impl LanguageFormatter for JavaScript {
         if f.has_dangling_comments(node) && !prints_dangling_comments(node) {
             doc = f.concat([doc, f.space(), f.dangling_comments(node)]);
         }
-        if has_opening_comment(f, node) {
-            doc = f.concat([f.comments_at_line_end(node), doc]);
-        }
         if parentheses::adds(node) {
             doc = parentheses::wrap(f, node, doc);
         }
-        directives::keep_on_line(f, node, doc)
+        doc
+    }
+
+    fn changed_coverage(&self, before: &SyntaxTree, after: &SyntaxTree) -> Vec<usize> {
+        directives::changed_coverage(self, before, after)
     }
 
     fn is_attachable(&self, node: Node) -> bool {
@@ -259,10 +259,6 @@ fn child<'a>(node: Node<'a>, field: &str) -> Option<Node<'a>> {
 fn has_token(node: Node, token: &str) -> bool {
     node.children()
         .any(|child| !child.is_named() && child.kind() == token)
-}
-
-fn has_opening_comment<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    f.has_dangling_comments(node) && comments::can_have_opening_comment(node)
 }
 
 fn has_comments<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {

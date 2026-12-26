@@ -8,7 +8,6 @@
 use super::{bare, child, has_comments, lists, optional, parentheses};
 use crate::{
     formatter::{Doc, Formatter},
-    layout::is_about_next_line,
     syntax::Node,
 };
 
@@ -140,37 +139,6 @@ fn is_trimmed(c: char) -> bool {
 fn has_fixed_break(previous: Option<&Item>, next: Option<&Item>) -> bool {
     matches!(previous, Some(Item::Word(word)) if word.ends_with(is_trimmed))
         || matches!(next, Some(Item::Word(word)) if word.starts_with(is_trimmed))
-}
-
-/// Whether `node` is a child after a comment such as `{/* @ts-expect-error */}`.
-pub fn follows_directive(node: Node) -> bool {
-    if node
-        .parent()
-        .is_none_or(|parent| parent.kind() != "jsx_element")
-    {
-        return false;
-    }
-    let mut end = node.previous();
-    while let Some(last) = end {
-        if last.kind() == "jsx_text" && last.text().trim_matches(WHITESPACE).is_empty() {
-            end = last.previous();
-            continue;
-        }
-        let Some(comment) = last
-            .parent()
-            .filter(|it| it.kind() == "jsx_expression" && it.code_children().next().is_none())
-        else {
-            return false;
-        };
-        if comment
-            .children()
-            .any(|child| child.is_extra() && is_about_next_line(child.text()))
-        {
-            return true;
-        }
-        end = comment.previous();
-    }
-    false
 }
 
 pub fn element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

@@ -1,6 +1,6 @@
 //! Object, array, and template literals, and the types that look like them.
 
-use super::{Grouping, List, bare, calls, child, is_field, list, lists};
+use super::{Grouping, List, bare, child, is_field, list, lists};
 use crate::{
     formatter::{Doc, Formatter, LINE_WIDTH},
     syntax::Node,
@@ -27,7 +27,7 @@ pub fn object<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             separator: if is_type { ";" } else { "," },
             edge: f.line(),
             trailing_separator: !ends_with_rest,
-            grouping: object_grouping(f, node, &members),
+            grouping: object_grouping(node, &members),
         },
     )
 }
@@ -36,7 +36,7 @@ pub fn object<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 const OBJECT_WIDTH: usize = LINE_WIDTH / 2;
 
 /// The line breaks of the source do not matter.
-fn object_grouping<'a>(f: &Formatter<'a>, node: Node<'a>, members: &[Node<'a>]) -> Grouping {
+fn object_grouping(node: Node, members: &[Node]) -> Grouping {
     if is_typed_pattern(node) {
         return Grouping::Outer;
     }
@@ -57,7 +57,7 @@ fn object_grouping<'a>(f: &Formatter<'a>, node: Node<'a>, members: &[Node<'a>]) 
         // Objects in an array are like the rows of a table, which look alike.
         "object" if node.parent().is_some_and(|parent| parent.kind() == "array") => Grouping::Own,
         "object_type" if is_argument_or_result(node) => Grouping::Own,
-        _ if stays_on_one_line(f, node) => Grouping::Own,
+        _ if in_template(node) => Grouping::Own,
         _ => Grouping::Within(OBJECT_WIDTH),
     }
 }
@@ -93,14 +93,11 @@ fn is_typed_pattern(node: Node) -> bool {
         })
 }
 
-/// Whether `node` is in an expression of a template or in code that a comment keeps on one line.
-pub fn stays_on_one_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    node.first_answer("stays_on_one_line", Node::parent, |node| {
-        match node.kind() {
-            "template_substitution" | "template_type" => Some(true),
-            "statement_block" | "class_body" | "program" => Some(false),
-            _ => super::is_covered_by_comment(f, node).then_some(true),
-        }
+pub fn in_template(node: Node) -> bool {
+    node.first_answer("in_template", Node::parent, |node| match node.kind() {
+        "template_substitution" | "template_type" => Some(true),
+        "statement_block" | "class_body" | "program" => Some(false),
+        _ => None,
     })
 }
 
@@ -140,11 +137,11 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if elements.len() > 1 && elements.iter().all(|element| is_number(*element)) {
         return numbers(f, &elements);
     }
-    if let [element] = elements[..]
-        && calls::is_held_by_comment(f, &elements)
-    {
-        return f.concat([f.text("["), f.node(element), f.text("]")]);
-    }
+    let grouping = if elements.iter().filter(is_container).nth(1).is_some() {
+        Grouping::Within(OBJECT_WIDTH)
+    } else {
+        Grouping::Own
+    };
     list(
         f,
         &List {
@@ -155,11 +152,7 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             separator: ",",
             edge: f.soft_line(),
             trailing_separator: !ends_with_rest,
-            grouping: if elements.iter().filter(is_container).nth(1).is_some() {
-                Grouping::Within(OBJECT_WIDTH)
-            } else {
-                Grouping::Own
-            },
+            grouping,
         },
     )
 }
