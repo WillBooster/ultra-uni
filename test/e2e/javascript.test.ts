@@ -346,6 +346,14 @@ test.each([
     kept: /"use strict";[^]+no-useless-call[^\n]+\n +return \(!Array\.call\(null, 1\)\.includes\(\)/,
   },
   {
+    file: 'etherpad-migrateDirtyDBtoRealDB.ts',
+    kept: /"use strict";[^]+new Database\( \/\/ eslint-disable-line new-cap\n/,
+  },
+  {
+    file: 'corejs2-set-proto.js',
+    kept: /"__proto__" in \{\} \/\/ eslint-disable-line\n/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },

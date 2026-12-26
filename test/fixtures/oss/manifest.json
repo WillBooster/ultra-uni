@@ -796,5 +796,17 @@
     "repository": "https://github.com/zloirock/core-js",
     "commit": "be62cf60113d99c87464c4ddbe695be56d31cb2c",
     "path": "packages/core-js/modules/es.array.includes.js"
+  },
+  {
+    "file": "etherpad-migrateDirtyDBtoRealDB.ts",
+    "repository": "https://github.com/ether/etherpad-lite",
+    "commit": "38257db7311e6153bc44387e5812a4c31ef24cf3",
+    "path": "bin/migrateDirtyDBtoRealDB.ts"
+  },
+  {
+    "file": "corejs2-set-proto.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "ffb783b746849c2b14258e6bef6106f1dcab2a66",
+    "path": "modules/_set-proto.js"
   }
 ]
