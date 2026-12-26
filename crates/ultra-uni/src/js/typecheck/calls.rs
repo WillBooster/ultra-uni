@@ -54,16 +54,29 @@ impl<'a> Project<'a> {
 
     pub(super) fn instance(&self, value: Type<'a>, call: Option<Site>) -> Option<Type<'a>> {
         let (decl, args) = match &value {
-            Class(decl) => return Some(self.constructed_class(*decl, call)),
+            Class(decl) | Shape(decl) => (*decl, &[][..]),
             Applied(decl, args) => (*decl, args.as_ref()),
-            Shape(decl) => (*decl, &[][..]),
             _ => return None,
         };
-        let constructor = self.constructor(decl)?;
-        let signature = call.map_or(constructor, |site| {
-            self.select_signature(site, constructor).0
+        let signature = self.constructor(decl).map(|first| {
+            let Some(site) = call else {
+                return first;
+            };
+            let (selected, issue) = self.select_signature(site, first);
+            if let Some(issue) = issue {
+                self.construction_issues.borrow_mut().insert(site, issue);
+            }
+            selected
         });
-        let result = self.infer(self.annotation(signature)?);
+        if matches!(value, Class(_)) {
+            return Some(self.constructed_class(decl, call));
+        }
+        let signature = signature?;
+        let result = if call.is_none() {
+            self.declared_instance(decl, signature)?
+        } else {
+            self.infer(self.annotation(signature)?)
+        };
         Some(result.substitute(|key| {
             self.type_parameter_index(decl, key)
                 .and_then(|i| args.get(i))
@@ -71,6 +84,21 @@ impl<'a> Project<'a> {
                 .or_else(|| call.map(|site| self.type_argument(signature, site, key)))
                 .unwrap_or(Opaque)
         }))
+    }
+
+    fn declared_instance(&self, decl: Site, first: Site) -> Option<Type<'a>> {
+        if let Some(prototype) = self
+            .own_member(decl, "prototype", false)
+            .filter(|ty| !ty.unknown())
+        {
+            return Some(prototype);
+        }
+        let result = self.annotation(first)?;
+        let known = self.overloads(first).into_iter().all(|signature| {
+            self.annotation(signature)
+                .is_some_and(|ty| self.text(ty) == self.text(result))
+        });
+        known.then(|| self.infer(result))
     }
 
     fn constructed_class(&self, decl: Site, call: Option<Site>) -> Type<'a> {
@@ -111,8 +139,9 @@ impl<'a> Project<'a> {
         let callee = ast.callee(site.id)?;
         let function = match self.infer(site.at(callee)) {
             Function(function) => function,
-            Shape(decl) | Applied(decl, _) | Class(decl) if ast.kind(site.id) == K::New => {
-                self.constructor(decl)?
+            Shape(_) | Applied(_, _) | Class(_) if ast.kind(site.id) == K::New => {
+                self.infer(site);
+                return self.construction_issues.borrow_mut().remove(&site);
             }
             Atom("number" | "string" | "boolean" | "bigint")
             | Literal(_, _)

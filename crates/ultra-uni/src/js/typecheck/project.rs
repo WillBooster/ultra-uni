@@ -16,6 +16,7 @@ impl<'a> Project<'a> {
             depth: Cell::new(0),
             height: Cell::new(0),
             short_circuits: RefCell::default(),
+            construction_issues: RefCell::default(),
         };
         project.add_file(
             "",

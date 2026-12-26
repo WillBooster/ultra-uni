@@ -442,11 +442,11 @@ impl<'a> Project<'a> {
         partial
     }
 
-    fn own_member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
+    pub(super) fn own_member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
         let ast = self.ast(site);
         let body = ast.field(site.id, F::Body).unwrap_or(site.id);
-        if key == "prototype" {
-            return self.prototype(site, body, class_value);
+        if class_value && key == "prototype" {
+            return Some(Type::Shape(site));
         }
         if matches!(
             key,
@@ -476,27 +476,18 @@ impl<'a> Project<'a> {
             if self.member_name(site.at(member)) != Some(key) {
                 continue;
             }
-            let ty = self.infer(site.at(member));
-            return Some(if ast.token(member, "?").is_some() {
-                ty.optional()
-            } else {
-                ty
-            });
+            return Some(self.member_type(site.at(member)));
         }
         incomplete.then_some(Type::Opaque)
     }
 
-    fn prototype(&self, site: Site, body: usize, class_value: bool) -> Option<Type<'a>> {
-        let ast = self.ast(site);
-        if ast.is(site.id, &[K::Class, K::ClassDecl, K::AbstractClassDecl]) {
-            return class_value.then_some(Type::Shape(site));
+    fn member_type(&self, site: Site) -> Type<'a> {
+        let ty = self.infer(site);
+        if self.ast(site).token(site.id, "?").is_some() {
+            ty.optional()
+        } else {
+            ty
         }
-        ast.children(body)
-            .find(|&id| ast.kind(id) == K::ConstructSig)
-            .map(|id| {
-                self.annotation(site.at(id))
-                    .map_or(Type::Opaque, |ty| self.infer(ty))
-            })
     }
 
     pub(super) fn member_name(&self, member: Site) -> Option<&'a str> {
