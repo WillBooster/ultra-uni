@@ -177,13 +177,7 @@ impl<'a> Project<'a> {
         let ast = self.ast(decl);
         let body = ast.field(decl.id, F::Body).unwrap_or(decl.id);
         ast.children(body)
-            .find(|&id| {
-                ast.kind(id) == K::ConstructSig
-                    || ast.is(id, &[K::Method, K::MethodSig])
-                        && ast
-                            .field(id, F::Name)
-                            .is_some_and(|name| ast.text(name) == "constructor")
-            })
+            .find(|&id| ast.kind(id) == K::ConstructSig || self.class_constructor(decl.at(id)))
             .map(|id| decl.at(id))
     }
 

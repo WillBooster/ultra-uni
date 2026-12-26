@@ -427,7 +427,7 @@ impl<'a> Project<'a> {
         let shape = self.ast(*target);
         let body = shape.field(target.id, F::Body).unwrap_or(target.id);
         for field in shape.children(body) {
-            let Some(key) = self.member_name(target.at(field)) else {
+            let Some(key) = self.structural_key(target.at(field)) else {
                 continue;
             };
             if self.property(&actual, key).is_none() && shape.token(field, "?").is_none() {

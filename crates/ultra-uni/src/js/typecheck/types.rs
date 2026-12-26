@@ -267,10 +267,7 @@ impl<'a> Project<'a> {
             ) {
                 return true;
             }
-            if ast.token(member, "static").is_some() {
-                return true;
-            }
-            let Some(key) = self.member_name(b.at(member)) else {
+            let Some(key) = self.structural_key(b.at(member)) else {
                 return true;
             };
             let found = self.property(actual, key);
@@ -489,6 +486,23 @@ impl<'a> Project<'a> {
         } else {
             ty
         }
+    }
+
+    pub(super) fn structural_key(&self, member: Site) -> Option<&'a str> {
+        let ast = self.ast(member);
+        if ast.token(member.id, "static").is_some() || self.class_constructor(member) {
+            return None;
+        }
+        self.member_name(member)
+    }
+
+    pub(super) fn class_constructor(&self, member: Site) -> bool {
+        let ast = self.ast(member);
+        ast.parent_kind(member.id) == K::ClassBody
+            && ast.is(member.id, &[K::Method, K::MethodSig])
+            && ast
+                .field(member.id, F::Name)
+                .is_some_and(|key| ast.text(key) == "constructor")
     }
 
     pub(super) fn member_name(&self, member: Site) -> Option<&'a str> {
