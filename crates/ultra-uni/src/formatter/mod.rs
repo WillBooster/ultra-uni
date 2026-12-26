@@ -655,16 +655,24 @@ impl<'a> Formatter<'a> {
     /// The comments that `node` has to print itself, each on its own line, without a line break
     /// at either end.
     pub fn dangling_comments(&self, node: Node<'a>) -> Doc {
+        let indices = self.attached(node, |attached| &attached.dangling);
+        self.comment_lines(
+            indices
+                .iter()
+                .map(|&i| (self.comments.nodes[i], self.comment(i))),
+        )
+    }
+
+    fn comment_lines(&self, comments: impl IntoIterator<Item = (Node<'a>, Doc)>) -> Doc {
         let mut parts = Vec::new();
-        for &index in self.attached(node, |attached| &attached.dangling) {
-            let comment = self.comments.nodes[index];
+        for (comment, doc) in comments {
             if !parts.is_empty() {
                 parts.push(self.hard_line());
                 if self.newlines_before(comment.start()) > 1 {
                     parts.push(self.hard_line());
                 }
             }
-            parts.push(self.comment(index));
+            parts.push(doc);
             if !self.rules.is_block_comment(comment.text()) {
                 parts.push(self.break_parent());
             }

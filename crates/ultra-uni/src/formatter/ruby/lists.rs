@@ -43,14 +43,18 @@ fn enclosed_lines<'a>(
     content: Doc,
 ) -> Doc {
     let mut parts = vec![f.text(open)];
-    let mut lines = Vec::new();
+    let mut comments = Vec::new();
     for (comment, doc) in f.dangling(node) {
-        if lines.is_empty() && !suites::starts_line(comment) {
+        if comments.is_empty() && !suites::starts_line(comment) {
             parts.push(f.line_suffix(f.concat([f.space(), doc])));
             parts.push(f.break_parent());
         } else {
-            lines.extend([f.hard_line(), doc]);
+            comments.push((comment, doc));
         }
+    }
+    let mut lines = Vec::new();
+    if !comments.is_empty() {
+        lines.extend([f.hard_line(), f.comment_lines(comments)]);
     }
     if content != f.empty() {
         lines.extend([padding, content]);

@@ -289,6 +289,12 @@ test('keeps the RDoc yield modifier with the final parameter of a multiline meth
   );
 });
 
+test('keeps RDoc attribute paragraphs separate in a comment-only class', async () => {
+  const output = await formatFixture('nokogiri-notation.rb');
+  expect(output).toContain('# The name for the element.\n\n      # :attr: public_id');
+  expect(output).toContain('# The URI corresponding to the public identifier\n\n      # :attr: system_id');
+});
+
 test('keeps comments inside empty clauses', async () => {
   expect(await formatFixture('minitest-server_plugin.rb')).toContain('when Minitest::Skip\n        # do nothing');
   expect(await formatFixture('chaipcr-experiments_controller.rb')).toContain('ensure\n      #      connection.close');

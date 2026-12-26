@@ -386,7 +386,7 @@ pub fn section<'a>(
     container: Option<Node<'a>>,
 ) -> Doc {
     let mut comments = Vec::new();
-    let mut lines = Vec::new();
+    let mut body_comments = Vec::new();
     // Embedded documents after the suite, which the grammar leaves outside it.
     let mut last = Vec::new();
     if container.is_none_or(|container| container.index() != owner.index()) {
@@ -404,7 +404,7 @@ pub fn section<'a>(
                 let blank_line = if is_apart { f.hard_line() } else { f.empty() };
                 last.extend([f.hard_line(), blank_line, doc]);
             } else {
-                lines.push(doc);
+                body_comments.push((comment, doc));
             }
         }
     }
@@ -413,6 +413,10 @@ pub fn section<'a>(
         .any(|(comment, _)| is_line_directive(comment.text()));
     let mut parts = vec![if is_checked { f.flat(header) } else { header }];
     parts.extend(comments.into_iter().map(|(_, doc)| header_comment(f, doc)));
+    let mut lines = Vec::new();
+    if !body_comments.is_empty() {
+        lines.push(f.comment_lines(body_comments));
+    }
     let Some(container) = container else {
         if !lines.is_empty() {
             let lines = f.join(f.hard_line(), lines);
