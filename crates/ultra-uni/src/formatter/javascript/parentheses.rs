@@ -405,11 +405,7 @@ fn is_target(node: Node) -> bool {
 
 fn in_target(node: Node, child: Node, parent: Node, level: u8) -> Parentheses {
     let is_parenthesized = child.index() != node.index();
-    // The text is searched first, because it is faster in deeply nested code.
-    if is_parenthesized
-        && node.text().contains("?.")
-        && has_in_chain(node, |link| has_child(link, "optional_chain"))
-    {
+    if is_parenthesized && has_in_chain(node, |link| has_child(link, "optional_chain")) {
         return Meaningful;
     }
     let is_member = matches!(parent.kind(), "member_expression" | "subscript_expression");
@@ -422,8 +418,8 @@ fn in_target(node: Node, child: Node, parent: Node, level: u8) -> Parentheses {
         _ => {
             level < level::CALL
                 || is_parenthesized
-                    && is_constructor(child)
                     && has_in_chain(node, |link| link.kind() == "call_expression")
+                    && is_constructor(child)
                 || is_parenthesized && node.kind() == "instantiation_expression"
         }
     };
@@ -432,14 +428,15 @@ fn in_target(node: Node, child: Node, parent: Node, level: u8) -> Parentheses {
 
 /// Whether `node` is, or starts, what `new` applies to, as in `new (f()).A()`.
 fn is_constructor(mut node: Node) -> bool {
-    while is_target(node)
-        && let Some(parent) = node.parent()
-    {
+    while let Some(parent) = node.parent() {
         match parent.kind() {
+            "parenthesized_expression" => {}
+            _ if !is_target(node) => return false,
             "new_expression" => return true,
-            "member_expression" | "subscript_expression" | "non_null_expression" => node = parent,
+            "member_expression" | "subscript_expression" | "non_null_expression" => {}
             _ => return false,
         }
+        node = parent;
     }
     false
 }
@@ -448,7 +445,8 @@ fn has_child(node: Node, field: &str) -> bool {
     child(node, field).is_some()
 }
 
-/// Whether `test` holds for `node` or for what its members and calls start with.
+/// Whether `test` holds for `node` or for what its members and calls start with, up to inner
+/// parentheses, which are judged on their own. So deeply nested code is not searched repeatedly.
 fn has_in_chain(node: Node, test: impl Fn(Node) -> bool) -> bool {
     let mut current = Some(node);
     while let Some(link) = current {
@@ -458,7 +456,7 @@ fn has_in_chain(node: Node, test: impl Fn(Node) -> bool) -> bool {
         current = match link.kind() {
             "call_expression" => child(link, "function"),
             "member_expression" | "subscript_expression" => child(link, "object"),
-            "non_null_expression" | "parenthesized_expression" => link.code_children().next(),
+            "non_null_expression" => link.code_children().next(),
             _ => None,
         };
     }
@@ -530,7 +528,7 @@ fn starts_statement(node: Node, child: Node) -> bool {
 /// Whether removing the parentheses around `node` would expose an `in` to the head of a `for`.
 fn exposes_in(node: Node) -> bool {
     // First, because the way up to the statement is long in a long chain of operators.
-    if !node.text().contains("in") || !has_in(node) {
+    if !has_in(node) {
         return false;
     }
     let mut current = node;
@@ -558,7 +556,8 @@ fn has_in(node: Node) -> bool {
         if node.kind() == "binary_expression" && has_token(node, "in") {
             return true;
         }
-        // Brackets keep what is in them away from the `for`.
+        // Brackets keep what is in them away from the `for`. Inner parentheses do so as well,
+        // because they stay if they have an `in`.
         if !matches!(
             node.kind(),
             "statement_block"
@@ -568,6 +567,7 @@ fn has_in(node: Node) -> bool {
                 | "object"
                 | "array"
                 | "template_string"
+                | "parenthesized_expression"
         ) {
             stack.extend(node.code_children());
         }

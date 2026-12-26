@@ -133,8 +133,8 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     }
 }
 
-/// The outermost statement that ends with `comment`. Without a semicolon, a comment after a
-/// statement is in it.
+/// The outermost statement that ends with `comment`, apart from a semicolon below it. Such a
+/// comment is in the statement.
 fn unterminated_statement(comment: Node) -> Option<Node> {
     let mut statement = None;
     let mut current = comment;
@@ -143,7 +143,8 @@ fn unterminated_statement(comment: Node) -> Option<Node> {
             parent.kind(),
             "program" | "statement_block" | "switch_case" | "switch_default"
         );
-        if parent.end() != comment.end() || is_list {
+        let rest = &parent.text()[comment.end() - parent.start()..];
+        if is_list || !matches!(rest.trim_start(), "" | ";") {
             break;
         }
         if parent.kind().ends_with("_statement") || parent.kind().ends_with("_declaration") {

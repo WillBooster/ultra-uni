@@ -587,9 +587,12 @@ fn parts_of_simple(node: Node) -> Option<Vec<Node>> {
             .code_children()
             .filter(|child| child.kind() == "template_substitution")
             .collect(),
-        "template_substitution" | "object" | "array" | "arguments" | "non_null_expression" => {
-            node.code_children().collect()
-        }
+        "template_substitution"
+        | "object"
+        | "array"
+        | "arguments"
+        | "non_null_expression"
+        | "parenthesized_expression" => node.code_children().collect(),
         "pair" => vec![child(node, "value")?],
         "call_expression" | "new_expression" => {
             let callee = child(node, "function").or_else(|| child(node, "constructor"))?;
@@ -609,9 +612,10 @@ fn parts_of_simple(node: Node) -> Option<Vec<Node>> {
 }
 
 /// Whether a chain of members holds a call.
-pub fn has_call(node: Node) -> bool {
+pub fn has_call<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     let mut current = Some(node);
     while let Some(link) = current {
+        let link = bare(f, link);
         current = match link.kind() {
             "call_expression" => return true,
             "member_expression" | "subscript_expression" => child(link, "object"),

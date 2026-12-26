@@ -149,11 +149,11 @@ pub fn field<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.concat([decorators(f, node), super::assignments::field(f, node)])
 }
 
-/// Each decorator on its own line, except in a parameter list.
 pub fn is_decorated(node: Node) -> bool {
     node.children().any(|child| is_field(child, "decorator"))
 }
 
+/// Each decorator on its own line.
 pub fn decorators<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let decorators = node
         .code_children()

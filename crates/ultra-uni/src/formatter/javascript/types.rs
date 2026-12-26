@@ -37,7 +37,10 @@ fn operands<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Node<'a>> {
 
 /// Whether a union is an object that may be missing, whose braces stay on the line.
 pub fn hugs_union<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    let operands = operands(f, node);
+    is_optional_object(&operands(f, node))
+}
+
+fn is_optional_object(operands: &[Node]) -> bool {
     let mut others = operands
         .iter()
         .filter(|operand| !matches!(operand.text(), "null" | "undefined" | "void"));
@@ -53,7 +56,7 @@ pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if let [only] = operands[..] {
         return f.node(only);
     }
-    if hugs_union(f, node) {
+    if is_optional_object(&operands) {
         return f.join(
             f.text(" | "),
             operands.iter().map(|operand| f.node(*operand)),

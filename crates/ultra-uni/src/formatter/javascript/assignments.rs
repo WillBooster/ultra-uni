@@ -193,7 +193,7 @@ fn layout<'a>(f: &Formatter<'a>, right: Node<'a>, has_short_left: bool) -> Layou
         return Layout::Inline;
     }
     if core.kind() == "string"
-        || core.kind() == "member_expression" && !super::calls::has_call(core)
+        || core.kind() == "member_expression" && !super::calls::has_call(f, core)
         || super::calls::is_poorly_breakable(f, core)
     {
         return Layout::Below;
