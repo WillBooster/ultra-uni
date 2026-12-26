@@ -29,6 +29,8 @@ pub enum Context {
     Class,
     Function,
     Switch,
+    /// The body of a `requires` expression.
+    Requirements,
 }
 
 impl Context {
@@ -459,37 +461,85 @@ impl<'d, 'a> Parser<'d, 'a> {
         self.statements(0, self.v.len(), Context::Function, false)
     }
 
-    /// Whether the body of a macro is a list with braces, such as `{ #id, size },` or
+    /// Whether the body of a macro is a value with braces, such as `{ #id, size },` or
     /// `(struct point){ 1, 2 }`, and not a block.
     pub fn is_value(&self) -> bool {
-        let is_statement =
-            |index: usize| self.text(index) == ";" || names::starts_statement(self.text(index));
+        let is_statement = |index: usize| {
+            let text = self.text(index);
+            text == ";" || names::starts_statement(text)
+        };
         if (0..self.v.len()).any(is_statement) {
             return false;
         }
-        let starts_element = |index: usize| index == 0 || self.text(index - 1) == ",";
         let mut has_braces = false;
         let mut index = 0;
         while index < self.v.len() {
-            let close = self.v.mate_or(index);
+            if matches!(self.text(index), "struct" | "class" | "union" | "enum") {
+                return false;
+            }
             if self.text(index) == "{" {
-                let follows_type = index > 0
-                    && self.text(index - 1) == ")"
-                    && starts_element(self.v.mate(index - 1));
-                let ends_element = close + 1 == self.v.len() || self.text(close + 1) == ",";
-                if close == index + 1 || !ends_element || !(starts_element(index) || follows_type) {
+                if !self.is_braced_value(index) {
                     return false;
                 }
                 has_braces = true;
             }
-            index = close + 1;
+            index = self.v.mate_or(index) + 1;
         }
         has_braces
     }
 
+    /// Whether the braces at `open` in a macro body without statements belong to a value.
+    fn is_braced_value(&self, open: usize) -> bool {
+        let close = self.v.mate(open);
+        let ends_body = close + 1 == self.v.len();
+        let after = self.text(close + 1);
+        let is_operand = !ends_body
+            && self.kind(close + 1) == Kind::Punctuation
+            && !matches!(after, "," | "(" | "{");
+        if close == open + 1 || !(ends_body || after == "," || is_operand) {
+            return false;
+        }
+        // The start of the element, before types in parentheses and operators.
+        let mut start = open;
+        while start > 0 {
+            start = match self.text(start - 1) {
+                ")" => self.v.mate(start - 1),
+                "&" | "*" | "!" | "~" | "-" | "+" => start - 1,
+                _ => break,
+            };
+        }
+        let is_literal =
+            close == open + 2 && matches!(self.kind(open + 1), Kind::Number | Kind::Text);
+        is_operand
+            || start == 0
+            || self.text(start - 1) == ","
+            || is_literal
+            || self.text(open + 1) == "."
+            || self.has_comma(open + 1, close)
+    }
+
+    /// Whether a comma is in the range, outside nested brackets.
+    fn has_comma(&self, start: usize, end: usize) -> bool {
+        let mut index = start;
+        while index < end && self.text(index) != "," {
+            index = self.v.mate_or(index) + 1;
+        }
+        index < end
+    }
+
     /// Braces with statements, at `open`.
     pub fn block(&mut self, open: usize) -> Doc {
-        self.block_in(open, Context::Function)
+        let introducer = match open.checked_sub(1) {
+            Some(before) if self.text(before) == ")" => self.v.mate(before).checked_sub(1),
+            before => before,
+        };
+        let is_requires = introducer.is_some_and(|at| self.text(at) == "requires");
+        let context = if self.v.cpp && is_requires {
+            Context::Requirements
+        } else {
+            Context::Function
+        };
+        self.block_in(open, context)
     }
 
     pub fn block_in(&mut self, open: usize, context: Context) -> Doc {
@@ -608,7 +658,9 @@ impl<'d, 'a> Parser<'d, 'a> {
                 next: index + 1,
                 kind: ItemKind::Other,
             },
-            "{" if self.is_compound_requirement(index) => self.compound_requirement(index, end),
+            "{" if context == Context::Requirements || self.is_compound_requirement(index) => {
+                self.compound_requirement(index, end)
+            }
             "{" => Item {
                 doc: self.block(index),
                 next: self.v.mate(index) + 1,
@@ -853,9 +905,7 @@ impl<'d, 'a> Parser<'d, 'a> {
         while next < end {
             match self.text(next) {
                 "::" if self.v.is_word(next + 1) => next += 2,
-                "<" if self.v.template_end(next, end).is_some() => {
-                    next = self.v.skip_before(next, end) + 1
-                }
+                "<" if let Some(close) = self.v.template_end(next, end) => next = close + 1,
                 _ => break,
             }
         }

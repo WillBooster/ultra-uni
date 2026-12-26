@@ -20,7 +20,7 @@ mod output;
 mod parser;
 mod view;
 
-use std::borrow::Cow;
+use std::{borrow::Cow, ops::Range};
 
 use self::{
     lexer::{Dialect, Kind, Token},
@@ -41,12 +41,12 @@ pub type Configurations = Vec<Vec<std::ops::Range<usize>>>;
 
 /// Formats the whole file `source`. `configurations` finds those of a text, and is called only
 /// for a file whose conditional directives depend on each other for the brackets to match.
-/// `is_valid` parses a text with the grammar, and is called only for code that looks broken.
+/// `errors_of` finds the syntax errors of the grammar, and is called only for code that looks broken.
 pub fn format(
     source: &str,
     cpp: bool,
     configurations: impl FnOnce(&str) -> Option<Configurations>,
-    is_valid: impl FnOnce(&str) -> bool,
+    errors_of: impl FnOnce(&str) -> Vec<Range<usize>>,
 ) -> Result<String, Rejection> {
     let (mark, text) = match source.strip_prefix('\u{feff}') {
         Some(text) => ("\u{feff}", text),
@@ -54,7 +54,7 @@ pub fn format(
     };
     let normalized = text.replace("\r\n", "\n");
     let tokens = read(&normalized, cpp)?;
-    let formatted = layout(&normalized, &tokens, cpp, configurations, is_valid)?;
+    let formatted = layout(&normalized, &tokens, cpp, configurations, errors_of)?;
     if !same_code(&normalized, &tokens, &formatted, cpp)? {
         return Err(Rejection::CodeChanged);
     }
@@ -128,13 +128,13 @@ fn layout(
     tokens: &[Token],
     cpp: bool,
     configurations: impl FnOnce(&str) -> Option<Configurations>,
-    is_valid: impl FnOnce(&str) -> bool,
+    errors_of: impl FnOnce(&str) -> Vec<Range<usize>>,
 ) -> Result<String, Rejection> {
     let mut groups = conditionals::read(tokens, source)?;
     let passes = conditionals::plan(&mut groups, tokens, source);
     let names = Names::collect(tokens, source);
     let mut gaps = vec![Gap::default(); tokens.len()];
-    let mut is_broken = false;
+    let mut suspicions = Vec::new();
     let mut lay_out = |visible: Vec<bool>| {
         let seen: Vec<u32> = (0..tokens.len() as u32)
             .filter(|&index| visible[index as usize])
@@ -142,7 +142,7 @@ fn layout(
         let Some(view) = View::new(source, tokens, &names, cpp, seen) else {
             return false;
         };
-        is_broken |= errors::looks_broken(&view);
+        errors::suspicions(&view, &mut suspicions);
         lay_out_view(&view, &mut gaps);
         true
     };
@@ -158,8 +158,18 @@ fn layout(
             is_laid_out |= lay_out(conditionals::outside(tokens, &hidden));
         }
     }
-    if !is_laid_out || is_broken && !is_valid(source) {
+    if !is_laid_out {
         return Err(Rejection::SyntaxError);
+    }
+    if !suspicions.is_empty() {
+        let is_near = |error: &Range<usize>| {
+            suspicions
+                .iter()
+                .any(|place| error.start <= place.end && place.start <= error.end)
+        };
+        if errors_of(source).iter().any(is_near) {
+            return Err(Rejection::SyntaxError);
+        }
     }
     output::keep_disabled(source, tokens, &mut gaps);
     let tokens = restore_kept_comments(tokens, &mut gaps);

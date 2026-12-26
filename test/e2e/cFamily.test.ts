@@ -235,7 +235,8 @@ it's not code   at all
 namespace app
 {
 #define ENTRY(id) { #id, id },
-template<class T>concept Sized=requires(T v){{ v.begin() };{ v.size() } noexcept -> std::convertible_to<std::size_t>;};
+#define POINT(x) &(struct point){ x, 1 }
+template<class T>concept Sized=requires(T v){{ T{v, 1} };{ v.size() } noexcept -> std::convertible_to<std::size_t>;};
 struct Pool{void *operator new(size_t n);};
 auto y=foo<a.b, c<T>>::value;
 auto z=parse<options.strict>(y, 1);
@@ -259,9 +260,10 @@ out<<"a"<<std::endl<<"b"<<value_with_a_long_name<<std::endl<<"c"<<other_value_wi
     formatted: `#define PUSH _Pragma("clang diagnostic push")
 namespace app {
 #define ENTRY(id) {#id, id},
+#define POINT(x) &(struct point){x, 1}
 template <class T>
 concept Sized = requires(T v) {
-  { v.begin() };
+  { T{v, 1} };
   { v.size() } noexcept -> std::convertible_to<std::size_t>;
 };
 struct Pool {
@@ -338,13 +340,22 @@ test.each([
   ['a semicolon after a call', 'int main(void) {\n  puts("a")\n  return 0;\n}\n'],
   ['a value', 'int a = ;\n'],
   ['a brace', 'int main(void) {\n'],
-  ['a valid order of arms', '#if A\nint a;\n#else\nint b;\n#elif B\nint c;\n#endif\n'],
   ['a semicolon after an assignment', 'void f(void) {\n  x = g(1)\n  y = 2;\n}\n'],
   ['a semicolon after a type', 'struct s {\n  int a;\n}\nint x;\n'],
   ['an operand', 'int x = (1 + );\n'],
+  ['a semicolon after a cast', 'void f(void) {\n  x = (int)y\n  z = 1;\n}\n'],
+  ['a semicolon in the braces of a condition', 'void f(void) {\n  if (a) { b() }\n}\n'],
   ['a semicolon after an increment', 'void f(void) {\n  i++\n  j = 1;\n}\n'],
 ])('throws on C without %s', async (_, source) => {
-  expect(await call('format', 'c', source)).toMatchObject({ status: 400 });
+  expect(await call('format', 'c', source)).toEqual({
+    status: 400,
+    body: { error: 'Cannot format code with syntax errors' },
+  });
+});
+
+test('throws on an arm after #else', async () => {
+  const source = '#if A\nint a;\n#else\nint b;\n#elif B\nint c;\n#endif\n';
+  expect(await call('format', 'c', source)).toEqual({ status: 400, body: { error: 'Unexpected #elif after #else' } });
 });
 
 test.each([

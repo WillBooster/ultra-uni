@@ -79,7 +79,7 @@ impl<'a> Names<'a> {
             match text(index - 1) {
                 "{" => depth += 1,
                 "}" => depth = depth.saturating_sub(1),
-                ";" => {}
+                ";" | ":" => {}
                 _ => continue,
             }
             let name = text(index);

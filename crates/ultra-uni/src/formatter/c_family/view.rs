@@ -271,7 +271,7 @@ impl<'a> View<'a> {
                     depth -= 1;
                     if depth == 0 {
                         return self
-                            .closes_template(index, limit, is_certain, content)
+                            .closes_template(open, index, limit, is_certain, content)
                             .then_some(index);
                     }
                 }
@@ -280,6 +280,8 @@ impl<'a> View<'a> {
                 "," if depth == 1 => content.separates = true,
                 "||" | "&&" if !self.is_reference(index) => content.joins = true,
                 "->" | "." => content.selects = true,
+                // The conditional expression around `a < b : a > c`.
+                ":" if !content.compares => return None,
                 "=" | "==" | "<=" | "!=" | "+=" | "-=" | "?" | "<<" => {
                     content.compares = true;
                 }
@@ -294,6 +296,7 @@ impl<'a> View<'a> {
     /// operators in the list, which make a comparison more likely.
     fn closes_template(
         &self,
+        open: usize,
         index: usize,
         limit: usize,
         is_certain: bool,
@@ -305,9 +308,13 @@ impl<'a> View<'a> {
         let is_shift =
             self.text(index + 1) == ">" && self.touches_next(index) && index + 1 != limit;
         // `c<T>>` cannot end an operand, and `a < b.c > (d)` would compare a truth value.
+        // `f(x < low, x > high)`
+        let repeats = content.separates
+            && self.text(index - 2) == ","
+            && self.text(index - 1) == self.text(open - 1);
         let is_nested = self.text(index - 1) == ">" && self.touches_next(index - 1);
         let compares = content.compares || content.selects && content.separates;
-        let is_list = !content.joins && (is_nested || !compares);
+        let is_list = !repeats && !content.joins && (is_nested || !compares);
         (is_certain || is_list && !is_shift) && self.can_follow_template(index + 1, is_certain)
     }
 

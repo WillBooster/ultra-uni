@@ -102,12 +102,15 @@ pub fn read(tokens: &[Token], source: &str) -> Result<Vec<Group>, Rejection> {
     }
 }
 
-/// Keeps the arms that are not code as written: those with an unfinished literal, and prose, which
-/// a condition that is always false hides.
+/// Keeps the arms that are not code as written: those with an unfinished literal, and those that a
+/// condition that is always false hides and that are prose or do not fit in the code around them.
 pub fn keep_prose(tokens: &mut Vec<Token>, source: &str) -> Result<(), Rejection> {
     let groups = read(tokens, source)?;
     let mut kept: Vec<(usize, usize)> = Vec::new();
     for group in groups.iter().rev() {
+        let other_balance = group.arms.get(1).map_or(0, |arm| {
+            balance(&tokens[arm.directive + 1..arm.end], source)
+        });
         for arm in &group.arms {
             let content = arm.directive + 1..arm.end;
             let covered = |index: usize| {
@@ -119,7 +122,8 @@ pub fn keep_prose(tokens: &mut Vec<Token>, source: &str) -> Result<(), Rejection
                 .any(|index| tokens[index].kind == Kind::Broken && !covered(index));
             if is_broken
                 || is_never(tokens[arm.directive].text(source))
-                    && is_prose(&tokens[content.clone()])
+                    && (is_prose(&tokens[content.clone()])
+                        || balance(&tokens[content.clone()], source) != other_balance)
                 || is_note(&tokens[content.clone()], source)
             {
                 kept.retain(|&(start, _)| !content.contains(&start));
@@ -146,6 +150,18 @@ fn is_never(directive: &str) -> bool {
     let name = directive_name(directive);
     let condition = directive.split_once(name).map_or("", |(_, rest)| rest);
     name == "if" && condition.split_whitespace().next() == Some("0")
+}
+
+/// How many more brackets the tokens open than they close.
+fn balance(tokens: &[Token], source: &str) -> isize {
+    tokens
+        .iter()
+        .map(|token| match token.text(source) {
+            "(" | "[" | "{" => 1,
+            ")" | "]" | "}" => -1,
+            _ => 0,
+        })
+        .sum()
 }
 
 /// Whether many words follow each other as only those of sentences do.

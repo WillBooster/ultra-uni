@@ -1,29 +1,12 @@
 //! Lays out statements that control others.
 
-use super::{
-    names,
-    parser::{Context, Item, ItemKind, Mode, Parser},
-};
+use super::parser::{Context, Item, ItemKind, Mode, Parser};
 use crate::formatter::doc::Doc;
 
 impl Parser<'_, '_> {
-    /// Whether the brace opens a requirement: what follows it, or an expression without a semicolon
-    /// in it, rules out a block.
+    /// Whether what follows the brace at `open` rules out a block, also outside a `requires`.
     pub fn is_compound_requirement(&self, open: usize) -> bool {
-        let close = self.v.mate(open);
-        let content = self.text(open + 1);
-        match self.text(close + 1) {
-            "->" | "noexcept" => true,
-            ";" => {
-                self.v.cpp
-                    && close > open + 1
-                    && !self.v.has_statements(open)
-                    && self.text(close - 1) != "}"
-                    && !names::starts_statement(content)
-                    && !self.v.names.is_macro(content)
-            }
-            _ => false,
-        }
+        matches!(self.text(self.v.mate(open) + 1), "->" | "noexcept")
     }
 
     /// A requirement such as `{ a.size() } noexcept -> std::integral;`.
@@ -296,11 +279,25 @@ impl Parser<'_, '_> {
         }
     }
 
-    /// Whether a jump or an attribute such as `[[fallthrough]];` is at `index`.
+    /// Whether a jump or a spelling of `[[fallthrough]];` is at `index`.
     fn ends_case(&self, index: usize) -> bool {
-        let after = self.after_attributes(index);
+        let text = self.text(index);
+        let is_fallthrough = || {
+            text == "__attribute__"
+                || text
+                    .to_ascii_lowercase()
+                    .replace('_', "")
+                    .contains("fallthrough")
+        };
+        let mut after = self.after_attributes(index);
+        if after == index && is_fallthrough() {
+            after += 1;
+            if self.text(after) == "(" {
+                after = self.v.mate(after) + 1;
+            }
+        }
         matches!(
-            self.text(index),
+            text,
             "break" | "continue" | "return" | "goto" | "co_return" | "throw"
         ) || after > index && self.text(after) == ";"
     }

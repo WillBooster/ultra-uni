@@ -273,16 +273,16 @@ pub fn format_tokens(language: &str, source: &str) -> Option<Result<String, Reje
     if !matches!(language, "c" | "cpp") {
         return None;
     }
-    let is_valid = |text: &str| {
-        parse::parse(language, text)
-            .is_ok_and(|(_, tree)| tree.is_some_and(|tree| !crate::lint::has_syntax_errors(&tree)))
+    let errors_of = |text: &str| match parse::parse(language, text) {
+        Ok((_, Some(tree))) => crate::lint::syntax_error_ranges(&tree),
+        _ => std::iter::once(0..text.len()).collect(),
     };
     let configurations = |text: &str| configurations(language, text);
     Some(c_family::format(
         source,
         language == "cpp",
         configurations,
-        is_valid,
+        errors_of,
     ))
 }
 
