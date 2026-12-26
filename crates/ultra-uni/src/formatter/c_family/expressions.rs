@@ -1099,7 +1099,7 @@ impl<'a> Parser<'_, 'a> {
                     parser.element(mode)
                 };
                 let range = first..parser.pos;
-                errors::item(parser.v, &mut parser.notes.suspicions, range.clone(), ",");
+                errors::argument(parser.v, &mut parser.notes.suspicions, start, range.clone());
                 if parser.pos < end && matches!(parser.text(parser.pos), "," | ";") {
                     item = d.concat([item, parser.advance()]);
                 }

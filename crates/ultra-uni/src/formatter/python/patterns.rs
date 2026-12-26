@@ -8,9 +8,9 @@ use crate::{
 
 pub fn pattern<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
     Some(match node.kind() {
-        "pattern_list" => targets(f, node),
-        "tuple_pattern" if super::is_sequence_target(Some(node)) => targets(f, node),
-        "tuple_pattern" | "list_pattern" | "dict_pattern" => sequence(f, node),
+        "parenthesized_pattern" | "tuple_pattern" | "list_pattern" | "dict_pattern" => {
+            sequence(f, node)
+        }
         "class_pattern" => {
             let mut children = node.code_children();
             let name = f.node(children.next()?);
@@ -33,14 +33,19 @@ pub fn pattern<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             }
             f.concat(parts)
         }
-        "default_type_parameter" => default_type_parameter(f, node),
+        "type_parameter" => type_parameter(f, node),
         _ => return None,
     })
 }
 
-/// Several targets, without parentheses unless they need them.
-fn targets<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+pub fn target<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if !matches!(node.kind(), "tuple" | "expression_list") {
+        return f.node(node);
+    }
     let elements: Vec<Node> = node.code_children().collect();
+    if elements.is_empty() {
+        return f.node(node);
+    }
     if let [element] = elements[..] {
         let content = f.concat([f.node(element), f.text(",")]);
         return brackets::enclosed(f, node, ["(", ")"], content);
@@ -52,7 +57,7 @@ fn targets<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 // code-gauge-allow functionNcss -- one pass that groups tokens into elements
 fn sequence<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let (open, close) = match node.kind() {
-        "tuple_pattern" => ("(", ")"),
+        "parenthesized_pattern" | "tuple_pattern" => ("(", ")"),
         "list_pattern" => ("[", "]"),
         _ => ("{", "}"),
     };
@@ -71,7 +76,8 @@ fn sequence<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             element.push(child);
         }
     }
-    let is_single = node.kind() == "tuple_pattern" && commas < 2;
+    let is_single =
+        node.kind() == "parenthesized_pattern" || node.kind() == "tuple_pattern" && commas < 2;
     let has_last = !element.is_empty();
     if has_last {
         parts.push(tokens(f, element.drain(..)));
@@ -124,11 +130,14 @@ fn breaks(node: Node) -> bool {
 /// Whether parentheses around the pattern `node` stay or belong to the union it is in.
 fn has_parentheses(node: Node) -> bool {
     node.parent().is_some_and(|parent| {
-        parent.kind() == "union_pattern" || parent.parent().is_some_and(is_group)
+        parent.kind() == "union_pattern"
+            || parent
+                .parent()
+                .is_some_and(|n| n.kind() == "parenthesized_pattern")
     })
 }
 
-fn default_type_parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+fn type_parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut parts = Vec::new();
     for child in node.children().filter(|child| !child.is_extra()) {
         parts.push(match child.kind() {
@@ -145,25 +154,17 @@ fn default_type_parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 fn grouped<'a>(f: &Formatter<'a>, pattern: Node<'a>) -> Node<'a> {
     let mut children = pattern.code_children();
     match children.next() {
-        Some(group) if is_group(group) && f.comments_in(group.range()).is_empty() => group
-            .code_children()
-            .next()
-            .map_or(pattern, |inner| grouped(f, inner)),
+        Some(group)
+            if group.kind() == "parenthesized_pattern"
+                && f.comments_in(group.range()).is_empty() =>
+        {
+            group
+                .code_children()
+                .next()
+                .map_or(pattern, |inner| grouped(f, inner))
+        }
         _ => pattern,
     }
-}
-
-/// Whether `node` is a pattern in parentheses, not a sequence.
-pub fn is_group(node: Node) -> bool {
-    node.kind() == "tuple_pattern"
-        && node
-            .parent()
-            .is_some_and(|parent| matches!(parent.kind(), "case_pattern" | "keyword_pattern"))
-        && node
-            .code_children()
-            .next()
-            .is_some_and(|child| child.kind() == "case_pattern")
-        && !node.children().any(|child| child.kind() == ",")
 }
 
 /// The patterns of a `case`, in parentheses if a single one does not fit.

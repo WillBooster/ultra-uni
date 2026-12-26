@@ -139,10 +139,7 @@ fn is_definition(statement: Node) -> bool {
 fn is_import(statement: Node) -> bool {
     matches!(
         statement.kind(),
-        "import_statement"
-            | "import_from_statement"
-            | "future_import_statement"
-            | "lazy_import_statement"
+        "import_statement" | "import_from_statement" | "lazy_import_statement"
     )
 }
 
@@ -274,13 +271,12 @@ fn has_place(parent: Node, comment: Node) -> bool {
         | "set_comprehension"
         | "dictionary_comprehension"
         | "generator_expression"
-        | "type_parameter"
+        | "type_parameters"
         | "list_pattern"
         | "expression_list"
         | "binary_operator"
         | "boolean_operator"
         | "comparison_operator"
-        | "union_type"
         | "conditional_expression"
         | "concatenated_string"
         | "decorated_definition"
@@ -300,11 +296,7 @@ fn has_place(parent: Node, comment: Node) -> bool {
             let before = comment_prefix(comment);
             before.ends_with('\n') || before.ends_with([':', '=']) && !rest.starts_with('#')
         }
-        "subscript"
-        | "class_pattern"
-        | "dict_pattern"
-        | "import_from_statement"
-        | "future_import_statement" => {
+        "subscript" | "class_pattern" | "dict_pattern" | "import_from_statement" => {
             comment_prefix(comment).ends_with(['[', '(', '{', ',', '\n']) || {
                 let next = comment.next_sibling();
                 next.is_none_or(|next| matches!(next.kind(), "," | "]" | ")" | "}" | "comment"))

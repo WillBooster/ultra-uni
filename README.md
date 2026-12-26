@@ -273,7 +273,7 @@ Code on one line stays on one line, however long it is, if a comment there or be
 
 These stay as written: a statement after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, unbalanced code in `#if 0`, Microsoft assembly blocks, Objective-C classes, the arguments of a macro that have a brace without its counterpart, code nested deeper than 150 levels, and a single function or type of several hundred thousand tokens, whose layout would take too much memory for a Worker.
 
-A macro can make valid code look incomplete to the grammar, so `format` throws only on a missing bracket or operand, or where a semicolon or comma seems to be missing and adding it removes an error of the grammar. A call without a semicolon of a macro that the file does not define can look like that too. Files of more than 2 MiB are checked for brackets only, because of the memory limit of a Worker.
+A macro can make valid code look incomplete to the grammar, so `format` throws only on a missing bracket or operand, or where adding a missing semicolon or comma resolves a suspected syntax error. A call alone on a line without a semicolon can be a macro. The formatter checks the macro names in the file and the spelling of the name, but a macro defined elsewhere can still look like an incomplete statement. Files of more than 2 MiB are checked for brackets only, because of the memory limit of a Worker.
 
 #### CSS, SCSS, and LESS
 
@@ -386,9 +386,9 @@ The layout is close to the one that Black and Ruff made common, and lines aim fo
 - A definition has two blank lines around it at the top level and one inside a class or a function. Definitions whose body is only `...` can stay together, because overloads and stubs read as one group. Elsewhere, one blank line stays, or two at the top level.
 - `# fmt: off`, `# fmt: on`, and `# fmt: skip`, their `yapf` equivalents, and `ultra-uni-ignore` keep statements as written.
 - A statement with a comment in an unusual place, such as between the parameters of a `lambda`, stays as written.
-- A file with tabs after spaces at the start of a line can stay as written, because the parser and Python may disagree on how deep that line is.
+- A tab after spaces advances to the next multiple of eight columns. Python 3 can reject mixed indentation that Python 2 accepts.
 
-Python 2 code such as `print "a"` also works.
+The formatter also handles some Python 2 syntax, including `print "a"`. The underlying Python grammar targets Python 3, so `syntaxTree` and `lint` can report errors on Python 2 code.
 
 ## Development
 
