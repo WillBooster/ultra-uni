@@ -509,8 +509,14 @@ pub fn is_docstring_statement(statement: Node) -> bool {
         || suite.parent().is_some_and(|parent| {
             matches!(parent.kind(), "function_definition" | "class_definition")
         });
+    // From the statement, because every statement asks this, and many comments can be before the
+    // first one.
+    let is_first = || {
+        let mut before = (0..statement.index()).rev();
+        before.find(|&index| !statement.at_index(index).is_extra()) == Some(suite.index())
+    };
     is_documented
-        && suite.code_children().next().map(Node::index) == Some(statement.index())
+        && is_first()
         && statement
             .first_child()
             .is_some_and(|value| expressions::without_parentheses(value).kind() == "string")

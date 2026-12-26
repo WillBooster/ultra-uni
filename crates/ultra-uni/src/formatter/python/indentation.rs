@@ -44,8 +44,9 @@ pub fn is_consistent(tree: &SyntaxTree, is_strict: bool) -> bool {
 /// The depth of `node` if it is the first on its logical line.
 fn depth(node: Node) -> Option<Depth> {
     let before = &node.source()[..node.start()];
-    let line_start = before.rfind('\n').map_or(0, |at| at + 1);
-    if before[..line_start].ends_with("\\\n") {
+    let line_start = before.trim_end_matches([' ', '\t', '\u{c}']).len();
+    let previous = &before[..line_start];
+    if !previous.is_empty() && !previous.ends_with('\n') || previous.ends_with("\\\n") {
         return None;
     }
     let mut depth = Depth {
@@ -62,13 +63,12 @@ fn depth(node: Node) -> Option<Depth> {
                 depth.column = (depth.column / 8 + 1) * 8;
                 depth.alternative += 1;
             }
-            '\u{c}' => {
+            _ => {
                 depth = Depth {
                     column: 0,
                     alternative: 0,
                 }
             }
-            _ => return None,
         }
     }
     Some(depth)
