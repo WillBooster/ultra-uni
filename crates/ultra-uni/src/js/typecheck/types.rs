@@ -417,7 +417,7 @@ impl<'a> Project<'a> {
             };
             found.is_none()
         });
-        found.or_else(|| (!complete).then_some(Type::Opaque))
+        found.or_else(|| (!complete || object_member(key)).then_some(Type::Opaque))
     }
 
     fn visit_hierarchy(
@@ -521,17 +521,6 @@ impl<'a> Project<'a> {
         if class_value && key == "prototype" {
             return Some(Type::Shape(site));
         }
-        if matches!(
-            key,
-            "toString"
-                | "valueOf"
-                | "hasOwnProperty"
-                | "toLocaleString"
-                | "isPrototypeOf"
-                | "propertyIsEnumerable"
-        ) {
-            return Some(Type::Opaque);
-        }
         let mut incomplete = false;
         for member in ast
             .children(body)
@@ -547,7 +536,9 @@ impl<'a> Project<'a> {
             if !class_value && let Some(ty) = self.parameter_property(site.at(member), key) {
                 return Some(ty);
             }
-            if self.member_name(site.at(member)) != Some(key) {
+            if self.class_constructor(site.at(member))
+                || self.member_name(site.at(member)) != Some(key)
+            {
                 continue;
             }
             return Some(self.member_type(site.at(member)));
@@ -607,8 +598,8 @@ impl<'a> Project<'a> {
     }
 }
 
-fn primitive_method(kind: &str, name: &str) -> bool {
-    if matches!(
+fn object_member(name: &str) -> bool {
+    matches!(
         name,
         "valueOf"
             | "toString"
@@ -617,7 +608,11 @@ fn primitive_method(kind: &str, name: &str) -> bool {
             | "hasOwnProperty"
             | "isPrototypeOf"
             | "propertyIsEnumerable"
-    ) {
+    )
+}
+
+fn primitive_method(kind: &str, name: &str) -> bool {
+    if object_member(name) {
         return true;
     }
     match kind {
