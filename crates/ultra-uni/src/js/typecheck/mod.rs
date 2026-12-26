@@ -185,35 +185,22 @@ fn check_enabled(ast: &Ast) -> bool {
 }
 
 fn apply_directives(ast: &Ast, lines: &LineIndex, issues: &mut Vec<Issue>) {
-    let mut targets = HashMap::new();
-    let mut pending = None;
-    let mut offset = 0;
-    let mut directives = ast
+    let mut expected = BTreeMap::new();
+    let directives = ast
         .comments
         .iter()
         .filter(|r| crate::layout::ts_directive(&ast.src[(*r).clone()]))
-        .peekable();
-    let mut expected = BTreeMap::new();
-    for line in ast
-        .src
-        .split_inclusive(['\n', '\r', '\u{2028}', '\u{2029}'])
-    {
-        let end = offset + line.len();
-        if pending.is_some()
-            && !line.trim().is_empty()
-            && !line.trim_start().starts_with("//")
-            && let Some(range) = pending.take()
-        {
-            targets.insert(lines.position(offset).line, range);
-        }
-        while let Some(range) = directives.next_if(|r| r.end <= end) {
-            pending = Some(range.start);
-            if ast.src[range.clone()].contains("@ts-expect-error") {
-                expected.insert(range.start, range.clone());
+        .inspect(|r| {
+            if ast.src[(*r).clone()].contains("@ts-expect-error") {
+                expected.insert(r.start, (*r).clone());
             }
-        }
-        offset = end;
-    }
+        });
+    let targets: HashMap<_, _> = crate::layout::ts_directive_lines(ast.src, directives)
+        .filter_map(|line| {
+            line.target_of
+                .map(|r| (lines.position(line.bytes.start).line, r.start))
+        })
+        .collect();
     issues.retain(|issue| {
         let Some(comment) = targets.get(&lines.position(issue.range.start).line) else {
             return true;
