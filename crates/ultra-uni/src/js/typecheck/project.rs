@@ -206,7 +206,11 @@ impl<'a> Project<'a> {
         let from = normalize(self.files[site.file].path).ok()?;
         let joined = if specifier.starts_with('.') {
             let dir = directory(&from);
-            format!("{dir}/{specifier}")
+            if dir.is_empty() {
+                specifier.to_owned()
+            } else {
+                format!("{dir}/{specifier}")
+            }
         } else {
             format!("node_modules/{specifier}")
         };
@@ -328,6 +332,9 @@ impl<'a> Exports<'a> {
 }
 
 pub(super) fn normalize(path: &str) -> Result<String, String> {
+    if path.starts_with(['/', '\\']) {
+        return Err(format!("Expected a project-relative path: {path}"));
+    }
     let mut parts = Vec::new();
     for part in path.split(['/', '\\']) {
         match part {
@@ -336,6 +343,11 @@ pub(super) fn normalize(path: &str) -> Result<String, String> {
                 parts
                     .pop()
                     .ok_or_else(|| format!("Path escapes the project: {path}"))?;
+            }
+            _ if parts.is_empty()
+                && matches!(part.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic()) =>
+            {
+                return Err(format!("Expected a project-relative path: {path}"));
             }
             _ => parts.push(part),
         }

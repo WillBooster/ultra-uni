@@ -82,6 +82,14 @@ export const fine:number=7`,
   });
 });
 
+test.each(['/app.ts', String.raw`\\server\app.ts`, String.raw`D:\app.ts`, 'C:app.ts', '../app.ts'])(
+  'rejects a path outside the project, %s',
+  async (path) => {
+    const response = await checkProject({ [path]: 'export const a = 1' });
+    expect(response.status).toBe(400);
+  }
+);
+
 test('rejects ambiguous paths instead of combining their declarations', async () => {
   const response = await checkProject({ 'folder/../a.ts': 'export const a=1', 'a.ts': 'export const a=2' });
   expect(response.status).toBe(400);
