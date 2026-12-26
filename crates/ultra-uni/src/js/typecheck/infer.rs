@@ -402,9 +402,9 @@ impl<'a> Project<'a> {
             }
             "+" => match (get(F::Left).wide(), get(F::Right).wide()) {
                 (Atom("string"), _) | (_, Atom("string")) => Atom("string"),
-                (Atom("number"), Atom("number")) => Atom("number"),
-                _ => Opaque,
+                (left, right) => numeric_result(op, left, right),
             },
+            _ if is_arithmetic(op) => numeric_result(op, get(F::Left).wide(), get(F::Right).wide()),
             "||" => Type::union([get(F::Left).when(true), get(F::Right)]),
             "??" => Type::union([get(F::Left).without_null(), get(F::Right)]),
             "&&" => Type::union([get(F::Left).when(false), get(F::Right)]),
@@ -488,4 +488,19 @@ pub(super) fn primitive(name: &str) -> Type<'static> {
         _ => return Opaque,
     };
     Atom(result)
+}
+
+pub(super) fn is_arithmetic(op: &str) -> bool {
+    matches!(
+        op,
+        "*" | "/" | "-" | "%" | "**" | ">>" | "<<" | ">>>" | "^" | "&" | "|"
+    )
+}
+
+fn numeric_result(op: &str, left: Type, right: Type) -> Type<'static> {
+    match (left, right) {
+        (Atom("number"), Atom("number")) => Atom("number"),
+        (Atom("bigint"), Atom("bigint")) if op != ">>>" => Atom("bigint"),
+        _ => Opaque,
+    }
 }

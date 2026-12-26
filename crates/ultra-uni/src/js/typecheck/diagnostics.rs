@@ -277,10 +277,7 @@ impl<'a> Project<'a> {
 
     fn check_arithmetic(&self, site: Site) -> Option<Issue> {
         let ast = self.ast(site);
-        if !matches!(
-            ast.operator(site.id),
-            "*" | "/" | "-" | "%" | "**" | ">>" | "<<" | ">>>" | "^" | "&" | "|"
-        ) {
+        if !super::infer::is_arithmetic(ast.operator(site.id)) {
             return None;
         }
         let valid = Type::union([Atom("number"), Atom("bigint")]);
