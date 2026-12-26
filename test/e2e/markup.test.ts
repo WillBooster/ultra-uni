@@ -123,8 +123,9 @@ test.each(['django-admin-fieldset.html', 'taslab-partners.html', 'gbe-base.html'
   'accepts conditional tags in %s',
   async (file) => {
     const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
-    const { body } = await call('lint', 'html', source);
-    expect(body).not.toMatchObject({
+    const response = await call('lint', 'html', source);
+    expect(response).toMatchObject({ status: 200, body: { result: expect.any(Array) } });
+    expect(response.body).not.toMatchObject({
       result: expect.arrayContaining([expect.objectContaining({ rule: 'syntax-error' })]),
     });
     expect(await format('html', source)).toBeTypeOf('string');
