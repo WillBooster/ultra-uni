@@ -208,7 +208,7 @@ fn f(x: i32) i32 {
 `,
 };
 
-test('lists every Exercode language plus LESS, SCSS, TSX, and the JSON family', async () => {
+test('lists every Exercode language plus LESS, SCSS, TSX, YAML and the JSON family', async () => {
   expect(await supportedLanguages()).toEqual({
     languages: [
       'c',
@@ -235,6 +235,7 @@ test('lists every Exercode language plus LESS, SCSS, TSX, and the JSON family', 
       'text',
       'tsx',
       'typescript',
+      'yaml',
       'zig',
     ],
   });

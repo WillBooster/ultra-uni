@@ -6,6 +6,7 @@
 
 pub mod css;
 pub mod json;
+pub mod yaml;
 
 use std::{cell::RefCell, collections::HashMap, ops::Range};
 
