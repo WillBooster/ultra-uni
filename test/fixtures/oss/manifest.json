@@ -244,5 +244,17 @@
     "repository": "https://github.com/dojo/dojox",
     "commit": "de8aa2eef276faa4643bb6062bec32db27ce3697",
     "path": "widget/RollingList/RollingList.css"
+  },
+  {
+    "file": "daisyui-global.css",
+    "repository": "https://github.com/saadeghi/daisyui",
+    "commit": "d17af3519ffa7827b7f6d9e1fafb6fdb7896d695",
+    "path": "_app/immutable/assets/global.CXhld98P.css"
+  },
+  {
+    "file": "designlab-main.css",
+    "repository": "https://github.com/r0ma/designlab.if.ua",
+    "commit": "aa0792c46442f0f7ef14abb95e2a440394f54970",
+    "path": "web/css/main.css"
   }
 ]

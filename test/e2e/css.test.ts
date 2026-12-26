@@ -224,6 +224,9 @@ test.each([
   { file: 'walletbeat-css-attributes.css', kept: '(--t <number>) returns <number> {' },
   { file: 'basecoat-otp-invalid.css', kept: '@supports at-rule(@container) {' },
   { file: 'dojox-RollingList.css', kept: '#zoom: 1;' },
+  { file: 'daisyui-global.css', kept: String.raw`dir\=rtl` },
+  // A space after the escape would belong to it.
+  { file: 'designlab-main.css', kept: String.raw`margin-top: 0px\0/IE8+9;` },
 ])('keeps $kept in $file', async ({ file, kept }) => {
   const language = path.extname(file).slice(1);
   expect(await format(language, readOssFile(file))).toContain(kept);
