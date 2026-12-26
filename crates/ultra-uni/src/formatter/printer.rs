@@ -59,20 +59,14 @@ struct Printer<'d> {
     printed: Printed,
 }
 
-pub(super) struct Page {
-    pub width: usize,
-    pub indent: Indent,
-    /// The columns before the first line, which later lines start with.
-    pub indentation: usize,
-}
-
 /// Prints `root` without recursion, so its depth is not limited.
 pub(super) fn print(
     docs: &Docs,
     root: Doc,
     source: &str,
     comment_starts: &[usize],
-    page: &Page,
+    width: usize,
+    indent: Indent,
 ) -> Printed {
     let (parts, lists, breaks) = (
         docs.parts.borrow(),
@@ -85,16 +79,13 @@ pub(super) fn print(
         parts: &parts,
         breaks: &breaks,
         lists: &lists,
-        width: page.width,
-        indent: page.indent,
+        width,
+        indent,
         group_modes: vec![Mode::Flat; docs.groups.get() as usize],
-        column: page.indentation,
+        column: 0,
         trim_limit: 0,
         commands: vec![Command {
-            indentation: Indentation {
-                levels: 0,
-                align: page.indentation,
-            },
+            indentation: Indentation::default(),
             mode: Mode::Break,
             item: Item::Doc(root),
         }],
@@ -514,12 +505,7 @@ mod tests {
     fn printed(indent: Indent, build: impl FnOnce(&Docs<'static>) -> Doc) -> String {
         let docs = Docs::new();
         let root = build(&docs);
-        let page = Page {
-            width: 10,
-            indent,
-            indentation: 0,
-        };
-        print(&docs, root, "", &[], &page).text
+        print(&docs, root, "", &[], 10, indent).text
     }
 
     #[test]

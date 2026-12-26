@@ -123,7 +123,9 @@ fn line_ends(
     let mut next = None;
     for context in contexts.iter().rev() {
         let comment = context.comment;
-        let ends = context.ends_line || !language.is_block_comment(comment.text());
+        let ends = context.ends_line
+            || !language.is_block_comment(comment.text())
+            || language.ends_line(context);
         let only_comments_follow =
             ends || next.is_some_and(|next| tree.source[comment.end()..next].trim().is_empty());
         next = only_comments_follow.then(|| comment.start());

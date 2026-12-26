@@ -32,11 +32,12 @@ use crate::preprocessor::Recovery;
 const TYPES: &str = r#"
 export type Language =
   | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'go' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
-  | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'php' | 'python' | 'ruby' | 'rust' | 'text' | 'tsx' | 'typescript' | 'zig';
+  | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
+  | 'typescript' | 'zig';
 
 export interface Metrics {
   lines: { total: number; code: number; comment: number; blank: number };
-  /** The metrics below are omitted for languages without functions or control flow (CSS, HTML, JSON, JSP, and text). */
+  /** The metrics below are omitted for CSS, SCSS, LESS, HTML, JSON, JSP, and text, in which no functions or control flow are read. */
   functionCount?: number;
   cyclomaticComplexity?: number;
   cognitiveComplexity?: number;

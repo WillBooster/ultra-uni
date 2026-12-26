@@ -4,6 +4,7 @@
 //! Nodes are stored in preorder, so following a parent or a sibling takes constant time, unlike
 //! `tree_sitter::Node`, which searches from the root.
 
+pub mod css;
 pub mod json;
 
 use std::{cell::RefCell, collections::HashMap, ops::Range};
