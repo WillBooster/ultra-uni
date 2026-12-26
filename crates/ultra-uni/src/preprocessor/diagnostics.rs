@@ -42,7 +42,9 @@ impl Directives<'_> {
             }
             // A definition inside a statement needs the individual views. Search
             // only the remaining arms, using the same solver and work budget.
-            searched.fill(true);
+            for arm in &mut searched {
+                *arm = !*arm;
+            }
             self.extend_coverage(&mut coverage, &searched)?;
         }
         let selections = coverage.selections;
