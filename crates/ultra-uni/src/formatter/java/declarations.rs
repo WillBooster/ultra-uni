@@ -447,9 +447,11 @@ pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// `<A, B>`
 pub fn type_list<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let items: Vec<Doc> = node.code_children().map(|part| f.node(part)).collect();
-    let types = f.join(f.text(", "), items.iter().copied());
-    if f.is_within(types, UNBROKEN_TYPES) {
-        return f.concat([f.text("<"), types, f.text(">")]);
+    if node.kind() == "type_arguments" {
+        let types = f.join(f.text(", "), items.iter().copied());
+        if f.is_within(types, UNBROKEN_TYPES) {
+            return f.concat([f.text("<"), types, f.text(">")]);
+        }
     }
     layouts::list(
         f,

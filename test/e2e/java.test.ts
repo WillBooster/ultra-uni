@@ -178,6 +178,13 @@ test('keeps a short return type beside a name that would move farther right on a
   );
 });
 
+test('wraps class type parameters when the class name leaves too little room', async () => {
+  const result = await formatFixture('guava-Multimaps.java');
+  expect(result).toContain(
+    'class UnmodifiableSortedSetMultimap<\n        K extends @Nullable Object,\n        V extends @Nullable Object'
+  );
+});
+
 test('wraps long generic method headers after the type parameters', async () => {
   const result = await formatFixture('guava-Multimaps.java');
   expect(result).toContain(
