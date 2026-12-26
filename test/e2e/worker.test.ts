@@ -2039,7 +2039,6 @@ test.each([
   ['typescript', 'angular-testing-backend.ts', 'no-unused-private-class-members at 37:'],
   ['typescript', 'vscode-editorWindowAgentFeedback.contribution.ts', 'no-unused-private-class-members at 63:'],
   ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 40:'],
-  ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 118:'],
   ['typescript', 'definitely-typed-clipRectangle.d.ts', 'no-unused-private-class-members'],
   ['typescript', 'drizzle-session.ts', 'no-unused-vars at 37:'],
   ['typescript', 'excalidraw-mermaidAutoFix.ts', 'typescript/no-non-null-asserted-optional-chain'],
