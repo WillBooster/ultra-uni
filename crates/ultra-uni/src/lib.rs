@@ -341,13 +341,21 @@ fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsErr
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
 /// and `jsonc`, even where `lint` reports them. Syntax-aware layout edits must preserve the parse
-/// tree.
+/// tree. In C and C++ they preserve the tokens instead, and comments can move behind an operator or
+/// brace. There, a syntax error of the grammar throws only if the code also looks incomplete at the
+/// same place without it, because macros can make valid code look broken. Conditional directives
+/// must pair up. The token layout needs balanced brackets in at least one view of the code and
+/// skips unbalanced code in `#if 0`.
 /// HTML whitespace cleanup may add a trailing text node for the final newline.
 #[wasm_bindgen]
 pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
+    // Parsing comes later, because the trees of large files take much memory.
+    if let Some(Ok(formatted)) = formatter::format_tokens(language, source) {
+        return Ok(formatted);
+    }
     let (_, written) = parse(language, source)?;
     if let Some(directives) = directives(language, source, written.as_ref(), Recovery::Fail)? {
         return match lay_out(language, source, written.as_ref())? {
@@ -375,7 +383,7 @@ pub fn format(
 /// Formats `source` by line width, or returns `None` if its language has no formatter of this kind or
 /// the result would not be safe.
 fn lay_out(language: &str, source: &str, tree: Option<&Tree>) -> Result<Option<String>, JsError> {
-    match formatter::format(language, source, tree) {
+    match formatter::format_tree(language, source, tree) {
         Some(Ok(formatted)) => Ok(Some(formatted)),
         Some(Err(formatter::Rejection::SyntaxError)) => Err(JsError::new(SYNTAX_ERROR)),
         Some(Err(_)) | None => Ok(None),

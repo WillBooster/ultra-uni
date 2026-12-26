@@ -65,28 +65,18 @@
 //! running `examples/format_directory.rs` on real files. It also formats each result a second time,
 //! and its output directory can be compared with what the yardstick makes of the same files.
 //!
-//! ## Languages with a preprocessor (C, C++, C#)
+//! ## C and C++
 //!
-//! `csharp/directives.rs` lays C# out: it turns each directive into a comment, formats each
-//! configuration of a covering set on its own, and takes the code between two directives from one
-//! configuration that has it active. C and C++ files with conditional directives, and C# files
-//! that it rejects, go through `format_configurations` in `lib.rs`: it formats a covering set of
-//! configurations, and `whitespace::agree` keeps each whitespace change that every configuration
-//! showing that whitespace makes. No registered formatter takes part in that. One that does,
-//! called from `format_code`, has to meet these conditions:
+//! `c_family/` reads tokens instead of a tree, because no grammar can read what macros and
+//! directives do to statements. Its module documentation explains how it works.
 //!
-//! - It prints from the original source. Each tree comes from a view that masks hidden text
-//!   (directive lines and inactive arms) with spaces.
-//! - It prints each hidden range byte for byte, with its line endings and starting column, and
-//!   once. [`Docs::source`] copies the bytes, but the formatter itself has to end up in that
-//!   column and to print each range once: no check notices. An attached comment is no substitute,
-//!   because it is trimmed and indented.
-//! - It checks the output against the same configuration of the output, which the `reparse`
-//!   callback of `format_configurations` parses. [`format`] parses the text of all arms at once.
-//! - It changes only whitespace. If one configuration changes more, `agree` keeps all whitespace
-//!   that it shows as written, whatever the others do. Make other changes, such as adding braces,
-//!   only in files without conditional directives.
+//! ## C#
+//!
+//! Each preprocessor directive acts as a comment while the layouts of the active configurations
+//! are built. Only a layout on which they agree is safe between two directives. Otherwise
+//! `format_configurations` in `lib.rs` checks whitespace edits against all these configurations.
 
+mod c_family;
 mod comments;
 mod csharp;
 mod css;
@@ -117,6 +107,7 @@ pub use self::quotes::normalize_quotes;
 use self::regions::Region;
 use crate::{
     parse,
+    preprocessor::{self, Recovery},
     syntax::{Node, SyntaxTree, css::parse_declarations},
 };
 
@@ -290,6 +281,15 @@ pub fn format(
     source: &str,
     tree: Option<&Tree>,
 ) -> Option<Result<String, Rejection>> {
+    format_tokens(language, source).or_else(|| format_tree(language, source, tree))
+}
+
+/// Like [`format`] for a language whose formatter reads a tree.
+pub fn format_tree(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+) -> Option<Result<String, Rejection>> {
     let rules = resolve(language)?;
     let (mark, text) = match source.strip_prefix('\u{feff}') {
         Some(text) => ("\u{feff}", text),
@@ -330,14 +330,47 @@ fn format_text(
         tree => tree,
     };
     let Some(tree) = tree else {
-        return with_syntax(language, source, |tree| format_tree(rules, language, tree));
+        return with_syntax(language, source, |tree| {
+            format_syntax(rules, language, tree)
+        });
     };
     if language == "csharp"
         && let Some(result) = csharp::directives::format(source, tree)
     {
         return result;
     }
-    format_tree(rules, language, &SyntaxTree::from_tree_sitter(source, tree))
+    format_syntax(rules, language, &SyntaxTree::from_tree_sitter(source, tree))
+}
+
+/// Like [`format`] for a language whose formatter reads tokens instead of a tree, or `None` for any
+/// other language.
+pub fn format_tokens(language: &str, source: &str) -> Option<Result<String, Rejection>> {
+    if !matches!(language, "c" | "cpp") {
+        return None;
+    }
+    let errors_of = |text: &str| match parse::parse(language, text) {
+        Ok((_, Some(tree))) => crate::lint::syntax_error_ranges(&tree),
+        _ => std::iter::once(0..text.len()).collect(),
+    };
+    let configurations = |text: &str| configurations(language, text);
+    Some(c_family::format(
+        source,
+        language == "cpp",
+        configurations,
+        errors_of,
+    ))
+}
+
+/// What each of a covering set of preprocessor configurations hides in `source`.
+fn configurations(language: &str, source: &str) -> Option<Vec<Vec<Range<usize>>>> {
+    let (_, tree) = parse::parse(language, source).ok()?;
+    let root = tree.as_ref()?.root_node();
+    let directives = preprocessor::read(source, language, root, Recovery::Fail).ok()??;
+    let selections = directives.coverage().ok()?.selections;
+    let hidden = selections
+        .iter()
+        .map(|selection| directives.excluded(selection));
+    Some(hidden.collect())
 }
 
 /// Formats a file that is a part of another one, such as the content of a `<style>` element, as
@@ -393,7 +426,7 @@ fn with_syntax<R>(
 }
 
 /// The formatted text and whether it has a literal with a line break.
-fn format_tree(
+fn format_syntax(
     rules: &dyn LanguageFormatter,
     language: &str,
     tree: &SyntaxTree,
@@ -976,7 +1009,7 @@ mod tests {
 
     fn format_arrays(rules: &Arrays, source: &str) -> Result<String, Rejection> {
         with_syntax("javascript", source, |tree| {
-            format_tree(rules, "javascript", tree)
+            format_syntax(rules, "javascript", tree)
         })
         .map(|(text, _)| text)
     }
