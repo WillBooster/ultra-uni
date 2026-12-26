@@ -329,3 +329,24 @@ test('returns an empty entry for an opted-out module', async () => {
   const { body } = await checkProject({ 'head.ts': source });
   expect(body).toEqual({ result: { 'head.ts': [] } });
 });
+
+test('requires a directory index path for a relative import in an ECMAScript module', async () => {
+  const files = Object.fromEntries(
+    ['package.json', 'index.ts', 'list-api-keys.ts'].map((name) => [
+      name,
+      readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', `better-auth-api-key-${name}`), 'utf8'),
+    ])
+  );
+  const { body } = await checkProject(files);
+  expect(body).toMatchObject({
+    result: {
+      'list-api-keys.ts': expect.arrayContaining([
+        expect.objectContaining({
+          code: 'TS2307',
+          start: expect.objectContaining({ line: 15 }),
+          message: expect.stringContaining('./index.js'),
+        }),
+      ]),
+    },
+  });
+});

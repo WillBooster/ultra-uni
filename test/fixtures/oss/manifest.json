@@ -1252,5 +1252,23 @@
     "repository": "https://github.com/earendil-works/pi",
     "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
     "path": "packages/client/src/errors.ts"
+  },
+  {
+    "file": "better-auth-api-key-package.json",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "packages/api-key/package.json"
+  },
+  {
+    "file": "better-auth-api-key-index.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "packages/api-key/src/routes/index.ts"
+  },
+  {
+    "file": "better-auth-api-key-list-api-keys.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "packages/api-key/src/routes/list-api-keys.ts"
   }
 ]

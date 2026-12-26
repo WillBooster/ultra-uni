@@ -212,15 +212,24 @@ impl<'a> Project<'a> {
     }
 
     pub(super) fn module(&self, site: Site, specifier: &str) -> Option<Site> {
+        self.module_candidate(site, specifier)
+            .map(|(module, _)| module)
+    }
+
+    pub(super) fn module_candidate(
+        &self,
+        site: Site,
+        specifier: &str,
+    ) -> Option<(Site, &'static str)> {
         if let Some(module) = self.ambient.get(specifier) {
-            return Some(*module);
+            return Some((*module, ""));
         }
         for (&pattern, &module) in &self.ambient {
             if let Some((prefix, suffix)) = pattern.split_once('*')
                 && specifier.starts_with(prefix)
                 && specifier.ends_with(suffix)
             {
-                return Some(module);
+                return Some((module, ""));
             }
         }
         let from = normalize(self.files[site.file].path).ok()?;
@@ -235,10 +244,15 @@ impl<'a> Project<'a> {
             format!("node_modules/{specifier}")
         };
         let path = normalize_path(&joined).ok()?;
+        let directory_only = matches!(specifier.rsplit('/').next(), Some("" | "." | ".."));
+        self.file_candidate(&path, directory_only)
+    }
+
+    fn file_candidate(&self, path: &str, directory_only: bool) -> Option<(Site, &'static str)> {
         let stem = [".js", ".jsx", ".mjs", ".cjs"]
             .iter()
             .find_map(|suffix| path.strip_suffix(suffix))
-            .unwrap_or(&path);
+            .unwrap_or(path);
         let extensions = match path.rsplit_once('.').map(|(_, ext)| ext) {
             Some("mjs") => &[".mts", ".d.mts", ".mjs"][..],
             Some("cjs") => &[".cts", ".d.cts", ".cjs"],
@@ -254,19 +268,24 @@ impl<'a> Project<'a> {
                 "/index.js",
             ],
         };
-        let resolved = extensions
-            .iter()
-            .find_map(|suffix| {
-                if stem.is_empty() {
-                    return self.paths.get(suffix.strip_prefix('/')?);
-                }
-                self.paths.get(&format!("{stem}{suffix}"))
-            })
-            .or_else(|| self.paths.get(&path))?;
-        Some(Site {
-            file: *resolved,
-            id: 0,
-        })
+        for &suffix in extensions {
+            let index = suffix.starts_with('/');
+            if directory_only && !index {
+                continue;
+            }
+            let candidate = if index && path.is_empty() {
+                suffix[1..].to_owned()
+            } else if index {
+                format!("{path}{suffix}")
+            } else {
+                format!("{stem}{suffix}")
+            };
+            if let Some(&file) = self.paths.get(&candidate) {
+                return Some((Site { file, id: 0 }, suffix));
+            }
+        }
+        let file = *self.paths.get(path)?;
+        Some((Site { file, id: 0 }, ""))
     }
 
     pub(super) fn exported(&self, module: Site, name: &str) -> Option<Site> {

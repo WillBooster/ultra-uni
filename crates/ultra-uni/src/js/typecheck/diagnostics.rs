@@ -114,20 +114,11 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         let source = ast.field(site.id, F::Source)?;
         let specifier = ast.plain_string(source)?;
-        let module = self.module(site, specifier);
+        let module = self.module_candidate(site, specifier);
         if self.files[site.file].esm
             && specifier.starts_with('.')
-            && !specifier.rsplit('/').next()?.contains('.')
+            && let Some((code, suffix)) = missing_extension(specifier, module.map(|(_, ext)| ext))
         {
-            let suggestion = module.map(|file| self.files[file.file].path);
-            let (code, suffix) = match suggestion {
-                Some(path)
-                    if path.ends_with(".ts") || path.ends_with(".tsx") || path.ends_with(".js") =>
-                {
-                    (2835, format!(" Did you mean '{specifier}.js'?"))
-                }
-                _ => (2834, String::new()),
-            };
             return Some(issue(
                 ast,
                 source,
@@ -580,6 +571,29 @@ pub(super) fn issue(ast: &Ast, id: Id, code: u32, message: String) -> Issue {
         range: ast.range(id),
         message,
     }
+}
+
+fn missing_extension(specifier: &str, suffix: Option<&str>) -> Option<(u32, String)> {
+    let name = specifier.trim_end_matches('/').rsplit('/').next()?;
+    let directory = suffix.is_some_and(|suffix| suffix.starts_with('/'));
+    let dot = matches!(name, "." | "..");
+    let extension = name
+        .rsplit_once('.')
+        .is_some_and(|(base, end)| !base.is_empty() && !end.is_empty());
+    if !dot && !directory && extension {
+        return None;
+    }
+    let (code, suggestion) = if directory {
+        let path = specifier.trim_end_matches('/');
+        (if dot { 2307 } else { 2834 }, format!("{path}/index.js"))
+    } else if dot || specifier.ends_with('/') {
+        return Some((if dot { 2307 } else { 2834 }, String::new()));
+    } else if matches!(suffix, Some(".ts" | ".d.ts" | ".tsx" | ".js")) {
+        (2835, format!("{specifier}.js"))
+    } else {
+        return Some((2834, String::new()));
+    };
+    Some((code, format!(" Did you mean '{suggestion}'?")))
 }
 
 pub(super) fn is_builtin(name: &str, browser: bool) -> bool {
