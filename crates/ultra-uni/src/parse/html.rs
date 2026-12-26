@@ -1,5 +1,3 @@
-use std::{collections::BTreeMap, ops::Range};
-
 use tree_sitter::Node;
 
 use crate::tree;
@@ -9,170 +7,72 @@ pub(crate) fn missing_end_tags<'s, 't>(
     root: Node<'t>,
 ) -> Vec<(&'s str, Node<'t>)> {
     let mut candidates = Vec::new();
-    let mut templates = TemplateBoundaries::default();
+    let mut boundaries = Vec::new();
+    let mut after_split = None;
     tree::walk(root, |node, depth| {
+        let in_directive = after_split.take() == Some(depth);
         if node.kind() == "document" {
             return true;
         }
-        if !templates.enter_element(source, node, depth) {
+        if in_directive || !markup_element(source, node) {
+            let text = &source[node.byte_range()];
+            if template_boundary(text) {
+                boundaries.push(node.start_byte());
+                if node.kind() == "text" && split_directive(text) {
+                    after_split = Some(depth);
+                }
+            }
             return false;
         }
         if let Some(close) = last_child(node).filter(|child| child.kind() == "end_tag")
-            && let Some(missing) = required_before_close(source, node)
-            && !alternate_end(source, node, name(source, missing))
+            && let Some(tag) = required_before_close(source, node)
         {
-            candidates.push((missing, close));
+            candidates.push((node.start_byte(), tag, close));
         }
         true
     });
+    // The HTML grammar sees every alternative in a template as real markup.
+    // Check each explicit ancestor only within a single literal span.
     candidates
         .into_iter()
-        .filter_map(|(open, close)| {
-            let tag = name(source, open);
-            (!templates.ambiguous(tag, open.start_byte()..close.start_byte()))
+        .filter_map(|(start, tag, close)| {
+            let next = boundaries.partition_point(|offset| *offset < start);
+            boundaries
+                .get(next)
+                .is_none_or(|offset| *offset >= close.end_byte())
                 .then_some((tag, close))
         })
         .collect()
 }
 
-// The grammar nests alternative openers. With a shared close the apparent
-// imbalance can surface on an outer element of the same name.
-#[derive(Default)]
-struct TemplateBoundaries {
-    alternatives: BTreeMap<String, Vec<usize>>,
-    split_tags: Vec<usize>,
-    after_split: Option<usize>,
-    after_control: Option<usize>,
-}
-
-impl TemplateBoundaries {
-    fn enter_element(&mut self, source: &str, node: Node, depth: usize) -> bool {
-        let in_string = self.after_split.take() == Some(depth);
-        let conditional = self.after_control.take() == Some(depth);
-        if node.kind() == "text" {
-            let text = &source[node.byte_range()];
-            if split_directive(text) {
-                self.split_tags.push(node.start_byte());
-                self.after_split = Some(depth);
-            } else if control_marker(text) {
-                self.after_control = Some(depth);
-            }
-        }
-        if node.kind() != "element" || in_string {
-            return false;
-        }
-        let tag = name(source, node);
-        if tag.eq_ignore_ascii_case("svg") || literal(tag) {
-            return false;
-        }
-        if split_directive(tag) {
-            self.split_tags.push(node.start_byte());
-        }
-        if conditional {
-            self.record_alternatives(source, node);
-        }
-        true
+fn markup_element(source: &str, node: Node) -> bool {
+    if node.kind() != "element" {
+        return false;
     }
-
-    fn record_alternatives(&mut self, source: &str, node: Node) {
-        let mut cursor = node.walk();
-        let mut children = node.named_children(&mut cursor);
-        while let Some(child) = children.next() {
-            if child.kind() == "text"
-                && else_marker(&source[child.byte_range()])
-                && let Some(open) = children.next().filter(|child| child.kind() == "element")
-            {
-                self.alternatives
-                    .entry(name(source, open).to_ascii_lowercase())
-                    .or_default()
-                    .push(open.start_byte());
-                break;
-            }
-        }
-    }
-
-    fn ambiguous(&self, tag: &str, range: Range<usize>) -> bool {
-        contains_offset(&self.split_tags, &range)
-            || self
-                .alternatives
-                .get(&tag.to_ascii_lowercase())
-                .is_some_and(|starts| contains_offset(starts, &range))
-    }
+    let tag = name(source, node);
+    !tag.eq_ignore_ascii_case("svg") && !literal(tag)
 }
 
-fn contains_offset(starts: &[usize], range: &Range<usize>) -> bool {
-    let i = starts.partition_point(|start| *start < range.start);
-    starts.get(i).is_some_and(|start| *start < range.end)
+fn template_boundary(text: &str) -> bool {
+    ["{{", "{%", "{#"]
+        .iter()
+        .any(|delimiter| text.contains(delimiter))
 }
 
-fn control_marker(text: &str) -> bool {
-    text.contains("{%")
-        || text.contains("{{#")
-        || text.contains("{{/")
-        || matches!(
-            action(text, "{{", "}}").and_then(|body| body.split_whitespace().next()),
-            Some("if" | "else" | "with" | "range" | "end")
-        )
-}
-
-fn else_marker(text: &str) -> bool {
-    action(text, "{%", "%}") == Some("else") || action(text, "{{", "}}") == Some("else")
-}
-
-fn action<'s>(text: &'s str, open: &str, close: &str) -> Option<&'s str> {
-    let (_, last) = text.trim_end().rsplit_once(open)?;
-    Some(
-        last.strip_suffix(close)?
-            .trim_matches(['-', '+', '~'])
-            .trim(),
-    )
-}
-
-fn required_before_close<'t>(source: &str, mut parent: Node<'t>) -> Option<Node<'t>> {
+fn required_before_close<'s>(source: &'s str, parent: Node) -> Option<&'s str> {
+    let index = parent.named_child_count().checked_sub(2)?;
+    let mut child = parent.named_child(index.try_into().ok()?)?;
     // Several implicit ends can precede the same closing tag, as in a list
     // item with unclosed inline markup. Each chain belongs to one explicit end.
-    let mut index: u32 = parent.named_child_count().checked_sub(2)?.try_into().ok()?;
-    loop {
-        let child = parent.named_child(index)?;
-        if !implicit(child)
-            || index > 0
-                && parent.named_child(index - 1).is_some_and(|prior| {
-                    prior.kind() == "text" && split_directive(&source[prior.byte_range()])
-                })
-        {
-            return None;
-        }
+    while implicit(child) {
         let tag = name(source, child);
         let lower = tag.to_ascii_lowercase();
         if !optional(&lower) {
-            return required(&lower).then_some(child);
+            return required(&lower).then_some(tag);
         }
-        parent = child;
-        index = parent.named_child_count().checked_sub(1)?.try_into().ok()?;
+        child = last_child(child)?;
     }
-}
-
-// Conditional branches can pair a recovered close with a different opener.
-// Look for the displaced closing tag in the adjacent template boundaries.
-fn alternate_end(source: &str, parent: Node, missing: &str) -> bool {
-    let mut conditional = false;
-    let mut sibling = parent.next_named_sibling();
-    while let Some(node) = sibling {
-        match node.kind() {
-            "text" => {
-                let text = &source[node.byte_range()];
-                conditional |= control_marker(text);
-            }
-            "erroneous_end_tag" => {
-                if conditional && name(source, node).eq_ignore_ascii_case(missing) {
-                    return true;
-                }
-            }
-            _ => break,
-        }
-        sibling = node.next_named_sibling();
-    }
-    false
+    None
 }
 
 pub(crate) fn implicit(node: Node) -> bool {

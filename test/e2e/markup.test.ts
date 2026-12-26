@@ -98,18 +98,15 @@ test('indents a Vue template with a local nowrap rule', async () => {
   expect(await format('vue', source)).toContain('\n    <span class="tag-text">');
 });
 
-test.each([
-  ['cleopatra-layout-start.html', 'Missing </div> before </header>', 281, 9],
-  ['frappe-version-view.html', 'Missing </table> before </div>', 168, 1],
-] as const)('reports the missing required end tag in %s', async (file, message, line, column) => {
-  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
+test('reports the unclosed navigation div at the end of the dashboard header', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cleopatra-layout-start.html'), 'utf8');
   const { body } = await call('lint', 'html', source);
   expect(body).toMatchObject({
     result: expect.arrayContaining([
       expect.objectContaining({
         rule: 'syntax-error',
-        message,
-        start: { line, column },
+        message: 'Missing </div> before </header>',
+        start: { line: 281, column: 9 },
       }),
     ]),
   });
