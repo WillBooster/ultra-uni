@@ -193,11 +193,11 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 Formatting throws on syntax errors. Tree-based formatters reparse layout changes and keep the previous layout when the syntax tree would change. The [C and C++](#c-and-c) formatter compares tokens, including comments, because conditional directives can split a statement across branches. Rust macro token trees keep their inline layout.
 
-| Language       | Additional formatting                                                                                               |
-| -------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Dart           | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| PHP, Rust, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin         | Inline spacing for operators, parameters, and argument lists                                                        |
+| Language | Additional formatting                                                                                               |
+| -------- | ------------------------------------------------------------------------------------------------------------------- |
+| Dart     | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
+| PHP, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Kotlin   | Inline spacing for operators, parameters, and argument lists                                                        |
 
 For example, `format('javascript', 'function add(a,b){return a+b;}')` returns:
 
@@ -341,6 +341,17 @@ Like Java, C# uses four spaces per level and aims for 100 columns. It keeps the 
 - Each active arm of `#if` gets the same layout as code outside. An arm that can never be active stays as written. When the configurations disagree on the layout between two directives, that segment stays as written.
 
 The comments that keep code as written are the same as for Java.
+
+#### Rust
+
+Rust follows the four-space indentation and 100-column target of rustfmt's 2024 style. The formatter measures the room left after a prefix, including a function's return type when it lays out the parameters.
+
+- Long signatures put each parameter on its own line. A trailing comma keeps an added parameter on a line of its own. A variadic `...` stays last without a comma.
+- Calls, arrays and method chains normally use at most 60 columns on one line, leaving room for the rest of the expression. Short array elements can share a line. A long chain generally puts each method on its own line so the sequence of operations is easy to follow.
+- Match guards stay with their patterns. A long arm body can use a block so its extent remains clear even when it spans several lines.
+- Imports stay in the order written to keep groups, attributes and comments together. Macro arguments keep their inline layout because the macro defines their syntax. Indentation can change around a multiline string, but the string's contents stay the same.
+- `#[rustfmt::skip]` keeps the following item or statement as written, apart from indentation and trailing whitespace. `#![rustfmt::skip]` at the top level skips the file.
+- A construct with no safe layout can keep its original spacing. To bound work on deeply nested input, each statement has a budget for alternative layouts, and a file whose syntax tree exceeds 500 levels keeps its layout.
 
 #### Python
 

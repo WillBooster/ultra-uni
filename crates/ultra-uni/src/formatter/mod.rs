@@ -97,6 +97,7 @@ mod printer;
 mod python;
 mod quotes;
 mod regions;
+mod rust;
 mod verify;
 
 use std::{
@@ -360,6 +361,9 @@ pub(super) fn format_prepared(
     tree: Option<&Tree>,
     directives: Option<&preprocessor::Directives>,
 ) -> Option<Result<String, Rejection>> {
+    if language == "rust" {
+        return Some(rust::format(source, tree));
+    }
     let rules = resolve(language)?;
     if tree.is_some_and(|tree| layout_too_large(rules, tree.root_node().descendant_count())) {
         return Some(Err(Rejection::TooLarge));
