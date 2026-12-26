@@ -72,7 +72,10 @@ impl LanguageFormatter for JavaScript {
         if is_covered_by_comment(f, node) {
             return if !f.forces_break(doc) {
                 f.flat(doc)
-            } else if f.has_outer_comments(node) {
+            } else if node.parent().is_some_and(|it| is_covered_by_comment(f, it))
+                || f.has_outer_comments(node)
+            {
+                // The outermost node decides for the whole line.
                 doc
             } else {
                 f.verbatim(node.range())

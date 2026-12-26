@@ -74,10 +74,13 @@ impl<'t> Comments<'t> {
         let mut line_ended = false;
         for (index, context) in contexts.iter().enumerate() {
             line_ended &= index > 0 && same(contexts[index - 1].following, context.following);
-            // The comment gets a line of its own, where it describes the code below.
+            // The comment gets a line of its own, where it describes the code below, unless it goes
+            // on with the comments of the code above.
             if line_ended
-                && let (Placement::Trailing(_), Some(following)) =
+                && let (Placement::Trailing(node), Some(following)) =
                     (placements[index], context.following)
+                && !(context.starts_line
+                    && matches!(placements[index - 1], Placement::Trailing(previous) if same(Some(previous), Some(node))))
             {
                 placements[index] = Placement::Leading(following);
             }

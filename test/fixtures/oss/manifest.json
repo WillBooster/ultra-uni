@@ -664,5 +664,11 @@
     "repository": "https://github.com/chartjs/Chart.js",
     "commit": "75ccd56ecb4f19b4ae28acec85cab66aa189c4d5",
     "path": "src/scales/scale.time.js"
+  },
+  {
+    "file": "ti-broish-me.controller.ts",
+    "repository": "https://github.com/ti-broish/api",
+    "commit": "5bc94331450d183a25b20778d76fab3c07175a34",
+    "path": "src/me/api/me.controller.ts"
   }
 ]

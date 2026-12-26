@@ -177,6 +177,10 @@ test.each([
     kept: /from "[^]+\/\/ eslint-disable-next-line .+\nexport type Segment = \{ start: number; .+ \};\n/,
   },
   {
+    file: 'ti-broish-me.controller.ts',
+    kept: /import \{ [^]+\n {2}\/\/ @UseGuards\(PoliciesGuard\)\n {2}\/\/ @CheckPolicies\(.*\n {2}async delete\(/,
+  },
+  {
     file: 'chartjs-scale.time.js',
     kept: /from "[^]+\n {2}parse\(raw, index\) \{ \/\/ eslint-disable-line no-unused-vars\n/,
   },
