@@ -196,10 +196,12 @@ test.each([
   {
     file: 'tanstack-router-matches.test-d.tsx',
     kept: /\.toEqualTypeOf ?< ?'search\.page' \| 'search\.search' ?>\n\n +expectTypeOf\(/,
+    isInSource: true,
   },
   {
     file: 'kysely-readonly.test-d.ts',
     kept: /'not allowed with a read-only Kysely instance\.' ?>>\n +expectDeprecated\(/,
+    isInSource: true,
   },
   {
     file: 'angular-components-dialog-harness.ts',
@@ -212,7 +214,7 @@ test.each([
   },
   {
     file: 'solidified-source-LanguageSwitcher.tsx',
-    kept: /from "[^]+<Portal mount=\{\(void open\(\), topLayer\(\)\)\}>/,
+    kept: /aria-expanded=\{open\(\) [^]+<Portal mount=\{\(void open\(\), topLayer\(\)\)\}>/,
   },
   {
     file: 'eagle-markdown-App.tsx',
@@ -221,7 +223,7 @@ test.each([
   {
     // TypeScript drops a zero-width space at the start of a line too.
     file: 'synerunify-CustomizedNumberInput.tsx',
-    kept: /from "[^]+aria-hidden="true">\u200B<\/span>/,
+    kept: /from "lucide-react"[^]+aria-hidden="true">\u200B<\/span>/,
   },
   {
     file: 'ip-address-tracker-Header.tsx',
@@ -241,11 +243,13 @@ test.each([
   },
   {
     file: 'gogs-Landing.tsx',
-    kept: /from "react-i18next";\n[^]+align-baseline"> <\/span>\n/,
+    kept: /align-baseline"> <\/span>\n[^]+>\n {8}→\n/,
   },
-])('keeps the program and the comments of $file', async ({ file, kept }) => {
+])('keeps the program and the comments of $file', async ({ file, isInSource = false, kept }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   expect(await format(file.endsWith('.ts') ? 'typescript' : 'tsx', source)).toMatch(kept);
+  // A rejected layout leaves the file as it is, which other patterns must not accept.
+  expect(kept.test(source)).toBe(isInSource);
 });
 
 test('gives each parameter of a long generic function argument its own line', async () => {
