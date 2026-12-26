@@ -1174,5 +1174,11 @@
     "repository": "https://github.com/CollaboraOnline/collabora-online-sdk-examples",
     "commit": "dc55f596ec9bad460a2aac46eafac658b945e9e7",
     "path": "webapp/python/templates/index.html"
+  },
+  {
+    "file": "cleanarchitecture-Timer.vue",
+    "repository": "https://github.com/phongnguyend/Practical.CleanArchitecture",
+    "commit": "2d45404141bd16d16b15c24efb4644ba3d7be731",
+    "path": "src/UIs/vuejs/src/components/Timer.vue"
   }
 ]

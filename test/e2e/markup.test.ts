@@ -84,3 +84,8 @@ test('formats inline HTML scripts with a classic JavaScript MIME alias', async (
   const output = await format('html', source);
   expect(output).toContain('console.log("loading ... " + formElem.action);');
 });
+
+test('keeps consecutive Vue comparisons inside their interpolations', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cleanarchitecture-Timer.vue'), 'utf8');
+  expect(await format('vue', source)).toContain('{{ seconds < 10 ? "0" + seconds : seconds }}');
+});

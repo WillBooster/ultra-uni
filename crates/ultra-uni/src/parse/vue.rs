@@ -29,7 +29,7 @@ pub(super) fn template_view(source: &str, tree: &Tree) -> Option<String> {
             continue;
         }
         tree::walk(block, |node, _| {
-            if node.kind() == "text" {
+            if node.kind() == "text" || node.is_error() && node.start_byte() < view.copied {
                 view.expressions(node);
                 return false;
             }
@@ -82,6 +82,11 @@ impl Interpolations<'_> {
             let start = node.start_byte() + at + 2;
             if start < self.visited {
                 continue;
+            }
+            // Recovery can put the next interpolation in the same error node. A fresh
+            // markup delimiter ends that text run. Resume only at another parsed text node.
+            if node.is_error() && self.source[self.visited..start].contains('<') {
+                return;
             }
             // A less-than token can make the HTML parser end the text node inside the expression.
             // Vue ends the interpolation at the first closing delimiter, even in a string.
