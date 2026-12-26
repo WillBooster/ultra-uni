@@ -93,12 +93,12 @@ pub fn wrapper_type(ctx: &mut Ctx, id: Id) {
         _ => return,
     };
     // A class can implement and an interface can extend only the object type.
-    let is_supertype = match ast.parent_kind(id) {
+    let is_excluded = match ast.parent_kind(id) {
         K::ImplementsClause => true,
-        K::Other => ast.field_of(id) == F::Type,
+        K::Other | K::ExtendsType | K::TypePredicate => ast.field_of(id) == F::Type,
         _ => false,
     };
-    if is_supertype || !ctx.scopes.is_unresolved(id) {
+    if is_excluded || !ctx.scopes.is_unresolved(id) {
         return;
     }
     let (message, fix) = if name == "Object" {

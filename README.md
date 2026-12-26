@@ -66,9 +66,12 @@ C, C++, and C# files hold every build that their conditional directives (`#if`, 
 - `measure`: describes the source as written, because that is what a reader has to understand. The code of every arm that some feasible configuration activates counts once, wherever several configurations show it; an arm that no feasible configuration activates counts like a comment. The code is parsed through a set of feasible configurations in which every arm that holds code, directly or in a nested group, and that some feasible configuration activates is active at least once, so code that does not parse as written, such as a signature split across arms, is still measured. Arms that hold only directives and comments, such as `#define` lines that detect a compiler, are searched only inside function bodies, where whether they can be active decides whether their group scores; elsewhere their `#include` and `#define` lines count in `ncss` unless the condition is `0`. A function is identified by its position in the file, so two complete definitions in different arms are two functions, while signatures in different arms that share one body are one function. `lines` covers the whole file as written. Conditional directives that do not pair up are repaired as `lint` repairs them. Where `lint` would throw because the directives cannot be analyzed, `measure` still measures the text as written, scores no directive as a branch, and sets `directivesIgnored: true`.
   - A conditional group inside a function body scores like the control flow it expresses when at least two of its arms can be active, counting the empty `#else` of a group without one: the first such arm's directive like an `if`, each later `#elif`, `#elifdef`, or `#elifndef` like a chained branch (`elif`), and `#else` like an `else`, with the code inside the arms one nesting level deeper for `cognitiveComplexity` and `maxNestingDepth`. The logical operators in the conditions of those directives count as in the condition of an `if`, spelled as written. Groups outside function bodies, such as include guards, add no complexity; their code counts as usual.
 - `lint`: reports the diagnostics of a set of feasible configurations in which every arm that any feasible configuration activates is active at least once. Positions refer to the original file, and a diagnostic found in several configurations is reported once. Conditional directives that do not pair up are reported as `syntax-error` diagnostics, and the rest of the file is linted as a compiler reads it after those errors: a stray `#elif`, `#else`, or `#endif`, and an `#elif` or `#else` after `#else`, is skipped, and a group without `#endif` ends at the end of the file.
-- `format`: formats the code of every arm through the same set of configurations, throwing when any of them has a syntax error, and keeps a whitespace edit only when every configuration that shows that whitespace makes it, then checks that each configuration still parses to the same tree, and otherwise returns the file unchanged. Conditional directive lines, including their indentation and line endings, never change. When kept text retains CRLF in a uniformly CRLF file, the formatted file keeps that convention.
+- `format` of C and C++ lays out combinations of arms whose brackets balance, [as described below](#c-and-c).
+- `format` of C#: formats the code of every arm through the same set of configurations, throwing when any of them has a syntax error, and keeps a whitespace edit only when every configuration that shows that whitespace makes it, then checks that each configuration still parses to the same tree, and otherwise returns the file unchanged. Conditional directive lines, including their indentation and line endings, never change. When kept text retains CRLF in a uniformly CRLF file, the formatted file keeps that convention.
 
-The search for configurations has a fixed limit on the total work of each call, the same in every environment. `lint` and `format` throw when they reach the limit, when the solver cannot decide which configurations are feasible, or when no configuration is feasible even though `#error` does not rule configurations out, as when every configuration evaluates an invalid condition such as `#if 1 / 0`. `format` also throws when the conditional directives do not pair up, such as on a missing `#endif`.
+The search for configurations has a fixed limit on the total work of each call, the same in every environment. `lint` and `format` of C# throw when they reach the limit, when the solver cannot decide which configurations are feasible, or when no configuration is feasible even though `#error` does not rule configurations out, as when every configuration evaluates an invalid condition such as `#if 1 / 0`.
+
+For C and C++, `format` tries the search when brackets do not balance in one of the initial combinations of arms. If the search fails, it can still format the balanced combinations and leave the remaining arms as written. When none balance or the code looks incomplete, the syntax check can still throw. In all three languages, `format` throws when conditional directives do not pair up, such as on a missing `#endif`.
 
 ### Metrics
 
@@ -210,17 +213,15 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 ### Formatting
 
-`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
+`format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
 
-Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
+Formatting throws on syntax errors. Tree-based formatters reparse layout changes and keep the previous layout when the syntax tree would change. The [C and C++](#c-and-c) formatter compares tokens, including comments, because conditional directives can split a statement across branches. Rust macro token trees keep their inline layout.
 
-| Language                          | Additional formatting                                                                                               |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
-| C#, Java, PHP, Rust, Zig          | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin                            | Inline spacing for operators, parameters, and argument lists                                                        |
-
-JavaScript, TypeScript, and TSX also format named imports and exports, object destructuring, and ternary expressions.
+| Language           | Additional formatting                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| Dart               | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
+| C#, PHP, Rust, Zig | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
+| Kotlin             | Inline spacing for operators, parameters, and argument lists                                                        |
 
 For example, `format('javascript', 'function add(a,b){return a+b;}')` returns:
 
@@ -229,6 +230,30 @@ function add(a, b) {
   return a + b;
 }
 ```
+
+#### JavaScript, JSX, TypeScript, and TSX
+
+The layout aims for lines of at most 100 columns with two-space indentation. The formatter chooses line breaks independently of the source in most code. It keeps one blank line between statements and class members, and usually between entries in a multiline list. Comments, code protected by directives and line breaks beside JSX text can also affect the result. The formatter parses the output again to check that it is the same program with the same comments. If that check fails, the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
+
+These are the main choices and their reasons, not every rule. Code can get a different layout where the usual one would change the program or be hard to read.
+
+- An object stays on one line if it takes at most 50 columns. Longer ones have one member per line, because their structure is hard to see. An object in an array stays on one line if it fits, like a row of a table.
+- A chain of ternaries, or of conditional types, that does not fit on one line has one line per case, like a table: `n < 10 ? "small"`, then `: n < 100 ? "medium"`, then `: "large"`.
+- Statements end with semicolons, and most lists on several lines end with a comma, so that adding a line does not change the one before it. Type arguments and the arguments of `import()` have none, because a comma there is an error or unsupported in some engines.
+- Parentheses show the order of operators that are often confused, such as `(a && b) || c` and `(a + b) % c`. Other redundant ones are removed. Those of JSDoc casts stay.
+- Parentheses that mark code as intended stay as written, and are never added: those around an assignment or a comma expression in other code, such as `if ((a = b))` and `return (a, b)`, and those in `(a < b) < c`, `(!a) in b`, and `(a!) == b`. They tell readers and linters that the code is not a mistake, so adding them to `if (a = 5)` would hide the mistake, and removing them would report intended code.
+- Strings have double quotes unless single quotes take fewer escapes, and property names of objects and types that are plain ASCII names have no quotes. Each name is decided by itself, so that adding one does not change the others. Names of class members keep their quotes, and so does `"new"`, which without them can be read as a construct signature.
+- Numeric literals use lowercase letters and omit a positive exponent sign and a trailing decimal point. A fraction starts with a digit, as in `0.5`, so readers can spot the decimal point. These spellings keep equal numbers easy to compare without changing their base.
+- Arrays of numbers fit as many entries on each line as possible to keep long tables compact. Arrays with at least two nonempty objects or arrays break above 50 columns, so readers can distinguish each nested value.
+- Parameters of arrow functions always have parentheses, so that adding a type or a second parameter does not add them.
+- A decorator is above what it decorates, except in a parameter list, so that members start in the same column and an argument or a second decorator does not move them. Authors differ by framework: Angular code often has short ones beside fields, TypeORM and NestJS code has them above.
+- A long chain of members and calls has one line per step, such as `.map(...)`. If it has more than two calls and one takes a function or an operation, it has them even if it fits on one line, because the steps are then hard to tell apart. A chain with few steps can break inside its arguments instead.
+- A template keeps its text. An expression in it stays on one line unless it is too wide or contains something that needs its own lines, such as a block of statements, a line comment or nested JSX elements. Code of other languages in templates stays as written.
+- JSX text fills the lines and breaks only between words, because `{" "}` is a child of its own and is neither added nor removed. No line break is added or removed beside a full-width or no-break space at the edge of a word, because some compilers drop such a space there. In a multiline element, the formatter can keep a break between text and a tag to preserve the author's division of the prose. In that layout, `{" "}` ends a line unless a space or another `{" "}` follows it.
+- Imports, members, and class names keep their order, and bodies without braces stay without them, because these are not matters of layout.
+- For `@ts-ignore` and `@ts-expect-error`, TypeScript skips blank lines and standalone `//` comments between the directive and the code it protects. `eslint-disable-next-line` and `oxlint-disable-next-line` apply to the very next line. `eslint-disable-line` and `oxlint-disable-line` protect the code on their own line. A break there could bring back a warning or suppress a different one. After printing, the formatter compares the code that each directive covers. If it changed, the formatter tries once more, keeping the enclosing statement, member or JSX element as written. In JSX this protects text as well as tags and expressions. When the protected line ends at an opening brace, a multiline body such as a function or interface can still be laid out. A closing brace on a line of its own stays there even for an empty body. A second mismatch sends the file to whitespace cleanup.
+- The WebAssembly package uses whitespace cleanup instead of width-based layout above 200,000 syntax nodes. This applies to Node.js, Bun, browsers and Cloudflare Workers alike. Native Rust builds can still lay out these files by width. Node count tracks layout cost more closely than source length. The limit reduces memory use, but parsing and whitespace cleanup alone can exceed a Worker’s 128 MiB budget on very large files.
+- A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the code after it as written.
 
 #### JSON, JSON with comments, and JSON5
 
@@ -243,6 +268,36 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the entry after it as written.
 
 `lint` reports syntax that the language does not have as `syntax-error`: comments, trailing commas, and other JSON5 syntax in `json`, and JSON5 syntax other than comments and trailing commas in `jsonc`. `format` still accepts such files, and files without a value, and removes trailing commas.
+
+#### C and C++
+
+The layout aims for lines of at most 100 columns with an indentation of two spaces, which most clang-format styles use. It never adds or removes braces, reorders `#include` lines, or wraps comments. It changes only whitespace, with two exceptions: a `//` comment after code can move behind an opening brace, comma, `&&`, `||`, `|`, `+`, or `==` that starts the next line, because these end lines, and a backslash that continues a line outside directives, or a directive with an empty line, goes away. Line endings become LF, except in a file whose raw strings span lines that end with CRLF, because these are part of the string. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
+
+- `*` and `&` stick to the name (`int *p, &r`), because they belong to it and not to the type. C and C++ agree, because headers are shared.
+- Opening braces end the line that they belong to. Empty bodies are `{}`.
+- A body has lines of its own, even without braces. Only a function in a class or a lambda with one simple statement can stay on one line.
+- Arguments and parameters that do not fit get a line each, indented by one level, with the closing parenthesis on its own line. Aligning them with the opening parenthesis would move them all when the name changes. A lambda or braced list in the last position stays beside the parenthesis.
+- Binary operators end a line. `<<`, `>>`, `?`, `:`, `.`, and `->` start one, because they say what the line is for.
+- When a stream chain does not fit on one line, it fills its lines and starts a new one after `std::endl` or `"\n"`, so that it looks like its output.
+- Three or more calls on members that do not fit get a line each.
+- Constructor initializers and base classes stay on one line if they fit, and otherwise get a line each after the colon.
+- `template <…>` has its own line, so that the name of what it declares starts the next one.
+- Members of a type and enumerators have a line each. `case` labels are indented in their `switch`, and a jump such as `break` or `return`, or `[[fallthrough]];` in any spelling, after the block of a `case` stays beside its brace. Labels for `goto` and access specifiers are one level left of the code. A blank line precedes an access specifier.
+- The contents of namespaces and `extern "C"` are not indented, because they often span the file.
+- Numbers and other short values fill the lines, and keep their rows if all rows have the same length and fit. A list of up to 32 rows such as `{1, 2}` has a line for each, and a longer one fills the lines. A trailing comma keeps a list on several lines.
+- String literals beside each other have a line each.
+- The operand lists of inline assembly that does not fit get a line each, with the colon in front.
+- A macro in a braced list that stands for entries with their commas, such as `NAME_METHODDEF`, keeps a line of its own.
+- Comments that end consecutive lines share a column.
+- A blank line separates definitions that take several lines.
+
+Conditional directives do not stop the layout, even if an arm holds half of a statement or an opening brace. Directives start in the first column. If the file indents nested ones after the `#`, they are indented by their depth. A macro body is laid out if it has statements or braces, or if it is in parentheses and the macro has parameters. Any other body, such as `(4 * 1024)`, keeps its spaces, because `#` can turn them into text. The arguments of a macro are laid out like code, so the text that `#` makes of an expression can change its spaces. The backslashes of a macro share a column. A statement stays indented below a macro call without a semicolon if every such call in the file has it so, because nothing else tells that the macro controls it.
+
+Code on one line stays on one line, however long it is, if a comment there or before it is for a linter or a coverage tool, such as `// NOLINT`, `// NOLINTNEXTLINE`, `// NOSONAR`, or `// LCOV_EXCL_LINE`, because the tool looks for the comment on that line.
+
+These stay as written: a statement after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, unbalanced code in `#if 0`, Microsoft assembly blocks, Objective-C classes, the arguments of a macro that have a brace without its counterpart, code nested deeper than 150 levels, and a single function or type of several hundred thousand tokens, whose layout would take too much memory for a Worker.
+
+A macro can make valid code look incomplete to the grammar, so `format` throws only on a missing bracket or operand, or where a semicolon or comma seems to be missing and adding it removes an error of the grammar. A call without a semicolon of a macro that the file does not define can look like that too. Files of more than 2 MiB are checked for brackets only, because of the memory limit of a Worker.
 
 #### CSS, SCSS, and LESS
 
@@ -265,6 +320,31 @@ The layout aims for lines of at most 100 columns and does not depend on the layo
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the statement after it as written.
 
 `lint` also reports code that parses but that browsers do not read as it looks: `//` comments in CSS, a semicolon that makes browsers ignore the next rule, a declaration outside a rule, a missing value, a selector list that ends with a comma, punctuation that has no meaning in its place, and a no-break or ideographic space (U+00A0 or U+3000) where it looks like an ordinary one, for example in a class name or in an unquoted value. `format` accepts and keeps all of it.
+
+#### Java
+
+The layout aims for lines of at most 100 columns with an indentation of four spaces, which most Java code uses. It never adds or removes braces or parentheses, reorders imports or modifiers, or wraps comments. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
+
+- What does not fit is indented by one level on lines of its own, and the closing parenthesis goes back to the level of the line that opened it. Aligning code with a parenthesis would move it all when a name changes.
+- Arguments and parameters that do not fit usually get a line each. When the opening line fits, a final block lambda, long expression lambda, anonymous class, or array can start on the same line as the opening parenthesis. A long lambda can break after `->` to keep its parameters with the call. A text block can also share the opening line with up to two short arguments. Other lists containing a text block put each element on its own line because the next element is hard to see after the closing quotes.
+- In a wrapped binary or conditional expression, the operator starts the next line so readers can see how it continues the expression. An assignment operator stays with its left-hand side so readers can see which variable receives the value below.
+- A method or constructor call that fits only below the assignment moves there to keep its arguments together. A longer chain can move down for the same reason when its first call fits only there. Otherwise the arguments can wrap in place.
+- A lambda can start below the assignment when its parameters do not fit. If even the variable name and assignment operator would overflow, the declaration can break after the type to keep the name and value together.
+- A concatenation of strings that does not fit fills its lines and starts a new one after a literal that ends with a newline and between two literals, so that it looks like its text.
+- Conditional operators in the `else` part of each other that do not fit have one line per case, like a table.
+- A single call keeps its name beside the receiver when the opening parenthesis fits. Its arguments can wrap independently. A chain that wraps puts each call on its own line so the steps line up. A chain with more than two calls that take arguments also wraps when a lambda expression or method reference appears directly as an argument, because it forms a pipeline even when short.
+- A body has lines of its own, even without braces, because a debugger and a diff show lines. Empty bodies are `{}`.
+- A long method header can wrap after its type parameters and before the method name. A continuation starts two levels deeper than the declaration to distinguish it from the body, as does a wrapped `throws` clause. A short prefix such as `void` stays beside the name when a break would only move the name farther to the right.
+- Annotations of types, methods, and fields have a line each, so that the declarations below each other line up. Parameter annotations stay beside their parameters if they fit. Field annotations that only tell whether the value can be null read as part of the type, so they stay beside the declaration when no other kind of annotation follows them.
+- A blank line surrounds each member with a body, but not the first and the last one. After a type header of several lines, such as the components of a record, one follows, because the members have the same indentation as the header.
+- Each enum constant has its own line, and a comma follows the last one unless members do. The rows of a two-dimensional array have a line each, unless one is empty. More than 32 rows of short values and other short values fill the lines, and keep their rows if all rows have the same length and fit.
+- Array initializers have no spaces inside their braces, as in `{1, 2}`, because most Java projects write them so.
+- The lines of a text block are aligned with its opening quotes if those start a line, and indented one level deeper than that line otherwise, but only by the whitespace that the compiler removes, so the value stays the same. A text block whose value could change stays as written.
+- A `//` comment at the end of a line that the layout joins with the next one moves to the end of the joined line. A `/* */` comment there stays near the code before it, but can change places with an operator, a comma, a semicolon, or an opening brace next to it.
+
+A statement or member after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` stays as written. So does every statement or member touched by a region between `// @formatter:off` and `// @formatter:on`. Without a second marker the region extends to the end of the file. The comments and blank lines around these regions get the usual indentation.
+
+If formatting requires more than 500 nested formatter calls, the entire file gets basic indentation and spacing. A method invocation and its argument list each use a level. A long sequence of additions can still wrap because the formatter walks the sequence in a loop.
 
 #### Python
 

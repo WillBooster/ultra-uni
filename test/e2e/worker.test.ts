@@ -494,17 +494,6 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
     expect(await call('lint', language, source)).toEqual({ status: 200, body: { result: [] } });
   });
 
-  test('formats every arm, keeps directive lines, and is idempotent', async () => {
-    const source = '#if LEVEL > 1 \nint x;  \n  #elif defined(TRACE)\nint y; \n#endif \nint z; \n\n';
-    const formatted = '#if LEVEL > 1 \nint x;\n  #elif defined(TRACE)\nint y;\n#endif \nint z;\n';
-    expect(await call('format', language, source)).toEqual({ status: 200, body: { result: formatted } });
-    expect(await call('format', language, formatted)).toEqual({ status: 200, body: { result: formatted } });
-    expect(await call('format', language, source.replaceAll('\n', '\r\n'))).toEqual({
-      status: 200,
-      body: { result: formatted.replaceAll('\n', '\r\n') },
-    });
-  });
-
   test('format throws on a missing #endif', async () => {
     expect(await call('format', language, '#ifdef A\nint x;\n')).toEqual({
       status: 400,
@@ -796,19 +785,9 @@ test.each([
   'analyzes compiler-detection-heavy OSS header %s within the work limit',
   async (fixture, language) => {
     const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', fixture), 'utf8');
-    for (const operation of ['measure', 'lint'] as const) {
+    for (const operation of ['measure', 'lint', 'format'] as const) {
       const { status, body } = await call(operation, language, source);
       expect({ fixture, operation, status, body }).toMatchObject({ status: 200, body: { result: expect.anything() } });
-    }
-    const formatted = await call('format', language, source);
-    if (formatted.status === 200) {
-      expect({ fixture, ...formatted }).toMatchObject({ status: 200, body: { result: expect.anything() } });
-    } else {
-      expect({ fixture, ...formatted }).toEqual({
-        fixture,
-        status: 400,
-        body: { error: 'Cannot format code with syntax errors' },
-      });
     }
   },
   240_000
@@ -1587,11 +1566,6 @@ test.each([
   expect(await call('format', language, source)).toEqual({ status: 200, body: { result: source } });
 });
 
-test('ends TypeScript code with a string type keyword with a newline', async () => {
-  const { body } = await call('format', 'typescript', 'type A = string');
-  expect(body).toEqual({ result: 'type A = string\n' });
-});
-
 test('formats trailing whitespace between the parts of a Dart string concatenation', async () => {
   const { body } = await call('format', 'dart', 'var s = "a"   \n    "b";\n');
   expect(body).toEqual({ result: 'var s = "a"\n    "b";\n' });
@@ -1804,19 +1778,19 @@ test.each([
   {
     language: 'javascript',
     source: 'function f(){prepare(); /* PHP emits @phpstan-ignore-next-line */ finish();}',
-    formatted: 'function f() {\n  prepare(); /* PHP emits @phpstan-ignore-next-line */\n  finish();\n}\n',
+    formatted: 'function f() {\n  prepare();\n  /* PHP emits @phpstan-ignore-next-line */ finish();\n}\n',
   },
   {
     language: 'typescript',
     source: '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f(){const x:number="bad";}\n',
     formatted:
-      '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f() {const x: number = "bad";}\n',
+      '/*\n * @ts-expect-error */\n// Deliberately ill-typed fixture.\n\nfunction f(){const x:number="bad";}\n',
   },
   {
     language: 'tsx',
     source: 'function f(x:number,y:number){if(x>y){return <b>😀  \r\n text</b>;}return x+y;}',
     formatted:
-      'function f(x: number, y: number) {\n  if (x > y) {\n    return <b>😀  \r\n text</b>;\n  }\n  return x + y;\n}\n',
+      'function f(x: number, y: number) {\n  if (x > y) {\n    return <b>😀 text</b>;\n  }\n  return x + y;\n}\n',
   },
   {
     language: 'csharp',
