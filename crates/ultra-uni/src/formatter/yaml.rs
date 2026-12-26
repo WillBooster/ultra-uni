@@ -17,6 +17,11 @@ pub(super) fn format(source: &str) -> Result<String, Rejection> {
         return Ok(source.to_owned());
     };
     drop(tree);
+    let output = if output.contains("\r\n") {
+        output.replace("\r\n", "\n")
+    } else {
+        output
+    };
     if source == output || yaml::equivalent(source, &output) {
         Ok(output)
     } else {

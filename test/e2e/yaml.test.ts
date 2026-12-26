@@ -42,6 +42,14 @@ test('keeps multiline YAML scalars stable inside broken flow mappings', async ()
   expect(await format('yaml', formatted)).toBe(formatted);
 });
 
+test('normalizes CRLF inside YAML block scalars with the surrounding file', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'azure-pipelines-react.yml');
+  const source = readFileSync(file, 'utf8').replaceAll('\n', '\r\n');
+  const formatted = await format('yaml', source);
+  expect(formatted).toContain('\n');
+  expect(formatted).not.toContain('\r\n');
+});
+
 test('keeps whitespace and hash signs inside YAML block scalars', async () => {
   const source = 'job:\n    script: |-\n      # input  \n      run\n    # configuration\n    retry:  yes\n';
   expect(await format('yaml', source)).toBe(
