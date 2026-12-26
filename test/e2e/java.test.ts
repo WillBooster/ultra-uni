@@ -75,10 +75,9 @@ public final class OrderService<K extends Comparable<K> & Cloneable, V>
                 return (T) order;
             })
             .collect(toList());
-        executor
-            .submit(() -> {
-                log(found);
-            });
+        executor.submit(() -> {
+            log(found);
+        });
         if (
             found.isEmpty()
             && customer != Customers.ANONYMOUS
@@ -169,6 +168,11 @@ test('counts a statically imported call as the first stage of a pipeline', async
   );
 });
 
+test('keeps a single call beside its receiver when only its argument needs to wrap', async () => {
+  const result = await formatFixture('algorithms-CircularLookSchedulingTest.java');
+  expect(result).toContain('System.out.println(\n            "Final CircularLookScheduling Position: "');
+});
+
 test('moves a builder call with its type when the pair does not fit after the assignment', async () => {
   const result = await formatFixture('spring-ai-AsyncMcpProgressMethodCallbackTests.java');
   expect(result).toContain('callback =\n            AsyncMcpProgressMethodCallback.builder()');
@@ -231,18 +235,16 @@ test('indents a text block only as far as its value allows', async () => {
             i,
             ${quotes}
             e
-            ${quotes}
-                .formatted(
-                    ${'f'.repeat(50)},
-                    ${'g'.repeat(40)}
-                ),
+            ${quotes}.formatted(
+                ${'f'.repeat(50)},
+                ${'g'.repeat(40)}
+            ),
             ${quotes}
             h
-            ${quotes}
-                .formatted(
-                    ${'j'.repeat(50)},
-                    ${'k'.repeat(40)}
-                )
+            ${quotes}.formatted(
+                ${'j'.repeat(50)},
+                ${'k'.repeat(40)}
+            )
         );
     }
 
@@ -273,10 +275,9 @@ test('indents a text block only as far as its value allows', async () => {
             ${quotes}
         : ${quotes}
             g
-              g${quotes}
-            .h(${quotes}
-                i
-                ${quotes});
+              g${quotes}.h(${quotes}
+            i
+            ${quotes});
 }
 `);
 });

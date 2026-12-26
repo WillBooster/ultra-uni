@@ -169,6 +169,9 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
             .iter()
             .any(|link| link.comments.is_some() || link.ends_line);
     let groups = call_groups(&links[members..]);
+    if !has_comments && let [only] = groups[..] {
+        return continue_line(f, receiver, f.soft_line(), link_docs(f, only));
+    }
     let lines = groups.iter().map(|group| {
         let comments = group.iter().filter_map(|link| link.comments);
         let comments = f.concat(comments.collect::<Vec<_>>());
@@ -310,13 +313,15 @@ pub fn assign(f: &Formatter, left: Doc, value: Doc, layout: ValueLayout) -> Doc 
             let below = f.indent(f.concat([f.line(), value]));
             f.concat([left, f.group(below)])
         }
-        ValueLayout::Fluid => {
-            let id = f.group_id();
-            let line = f.group_with_id(id, f.indent(f.line()));
-            f.concat([left, line, f.indent_if_group_breaks(id, f.group(value))])
-        }
+        ValueLayout::Fluid => continue_line(f, left, f.line(), f.group(value)),
         ValueLayout::Separate => f.concat([left, f.indent(f.concat([f.hard_line(), value]))]),
     }
+}
+
+fn continue_line(f: &Formatter, prefix: Doc, separator: Doc, rest: Doc) -> Doc {
+    let id = f.group_id();
+    let line = f.group_with_id(id, f.indent(separator));
+    f.concat([prefix, line, f.indent_if_group_breaks(id, rest)])
 }
 
 /// Numbers and other short values, which fill the lines, but keep rows of the same length.
