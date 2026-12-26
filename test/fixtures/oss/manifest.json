@@ -1282,5 +1282,11 @@
     "repository": "https://github.com/ruby/repl_type_completor",
     "commit": "36b01970a80e3271c13442aa16cc3b81d479cebf",
     "path": "lib/repl_type_completor/types.rb"
+  },
+  {
+    "file": "rbs-prototype.rb",
+    "repository": "https://github.com/ruby/rbs",
+    "commit": "d95a129516dcd32c29b409dd692b39cb123e21f7",
+    "path": "lib/rbs/prototype/rb.rb"
   }
 ]

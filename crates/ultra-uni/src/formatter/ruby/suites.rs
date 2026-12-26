@@ -13,7 +13,6 @@ pub struct Suite {
     /// The comments on the line of the header.
     pub header: Vec<Doc>,
     pub lines: Option<Doc>,
-    starts_with_separate_comment: bool,
     /// The comment lines that belong to the clause after the suite.
     pub after: Option<Doc>,
 }
@@ -117,9 +116,6 @@ fn suite_with_comments<'a>(
     Suite {
         header,
         lines: (!body.is_empty()).then(|| lines(f, container, body)),
-        starts_with_separate_comment: body
-            .first()
-            .is_some_and(|item| item.comment.is_some() && item.has_blank_line),
         after: after.first().map(|first| {
             let comments = lines(f, container, after);
             f.concat([
@@ -343,11 +339,11 @@ pub fn section<'a>(
                 .partition(|(comment, _)| !starts_line(*comment))
         };
     let (header, start) = directives::header(f, owner, header, container, &comments);
+    let (header, gap) = superclass_header(f, owner).unwrap_or((header, f.hard_line()));
     let mut parts = vec![header];
     parts.extend(comments.into_iter().map(|(_, doc)| header_comment(f, doc)));
     let Some(container) = container else {
-        if let Some((first, _)) = body_comments.first() {
-            let gap = header_gap(f, owner, f.newlines_before(first.start()) > 1);
+        if !body_comments.is_empty() {
             parts.push(f.indent(f.concat([gap, f.comment_lines(body_comments)])));
         }
         return f.concat(parts);
@@ -365,7 +361,6 @@ pub fn section<'a>(
     let suite = suite_with_comments(f, container, start..end, next, body_comments);
     parts.extend(suite.header.into_iter().map(|doc| header_comment(f, doc)));
     if let Some(lines) = suite.lines {
-        let gap = header_gap(f, owner, suite.starts_with_separate_comment);
         parts.push(f.indent(f.concat([gap, lines])));
     }
     parts.extend(suite.after);
@@ -375,15 +370,17 @@ pub fn section<'a>(
     f.concat(parts)
 }
 
-// RDoc's Ruby parser can consume the line after a superclass call while reading its arguments.
-fn header_gap(f: &Formatter, owner: Node, separate_comment: bool) -> Doc {
-    f.line_gap(
-        separate_comment
-            && owner
-                .field("superclass")
-                .and_then(|superclass| superclass.code_children().next())
-                .is_some_and(|value| value.kind() == "call"),
-    )
+// RDoc's Ruby parser consumes the next line differently when a superclass call wraps.
+fn superclass_header<'a>(f: &Formatter<'a>, owner: Node<'a>) -> Option<(Doc, Doc)> {
+    let superclass = owner.field("superclass")?;
+    let value = superclass.code_children().next()?;
+    let comment = f.comments_in(superclass.end()..owner.end()).first()?;
+    let gap = &owner.source()[superclass.end()..comment.start()];
+    if value.kind() != "call" || !gap.contains('\n') || !gap.trim().is_empty() {
+        return None;
+    }
+    let header = source(f, owner, owner.start()..superclass.end());
+    Some((header, f.line_gap(f.newlines_before(comment.start()) > 1)))
 }
 
 /// Whether `node` takes several lines even if it is short, because it has statements that each get

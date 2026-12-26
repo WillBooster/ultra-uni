@@ -1238,6 +1238,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keeps_rdoc_comments_with_their_class_or_method_after_a_superclass_call() {
+        for (source, expected) in [
+            (
+                include_str!("../../../../test/fixtures/oss/rbs-prototype.rb"),
+                "Struct.new(:module_function, :singleton, :namespace, :in_def, keyword_init: true)\n        # @implements Context",
+            ),
+            (
+                include_str!("../../../../test/fixtures/oss/net-imap-vanished_data.rb"),
+                "Data.define(:uids, :earlier)\n\n      # Returns a new VanishedData object.",
+            ),
+        ] {
+            let output = format("ruby", source, None).unwrap().unwrap();
+            assert!(output.contains(expected), "{expected}");
+        }
+    }
+
+    #[test]
     fn keeps_explicit_empty_parameters_on_endless_methods_for_rdoc() {
         let source = include_str!("../../../../test/fixtures/oss/repl-types.rb");
         let output = format("ruby", source, None).unwrap().unwrap();
@@ -1250,15 +1267,6 @@ mod tests {
         let source = include_str!("../../../../test/fixtures/oss/securerandom.rb");
         let output = format("ruby", source, None).unwrap().unwrap();
         assert!(output.contains("after dropping to support Ruby 3.2\n    def alphanumeric("));
-    }
-
-    #[test]
-    fn keeps_the_constructor_summary_after_a_superclass_call_visible_to_rdoc() {
-        let source = include_str!("../../../../test/fixtures/oss/net-imap-vanished_data.rb");
-        let output = format("ruby", source, None).unwrap().unwrap();
-        assert!(output.contains(
-            "Data.define(:uids, :earlier)\n\n      # Returns a new VanishedData object."
-        ));
     }
 
     #[test]
