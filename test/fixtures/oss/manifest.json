@@ -784,5 +784,11 @@
     "repository": "https://github.com/airbnb/lottie-web",
     "commit": "bede03d25d232826e0c9dca1733d542d8a7754fb",
     "path": "player/js/modules/main.js"
+  },
+  {
+    "file": "vinext-strip-server-exports.ts",
+    "repository": "https://github.com/cloudflare/vinext",
+    "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
+    "path": "packages/vinext/src/plugins/strip-server-exports.ts"
   }
 ]

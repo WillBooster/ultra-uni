@@ -189,7 +189,7 @@ pub fn has_breakable_condition<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
 ///   : "large";
 /// ```
 pub fn conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let doc = ungrouped_conditional(f, node);
+    let doc = ungrouped_conditional(f, node, |case| condition(f, case));
     if !is_consequence(node) {
         return f.group(doc);
     }
@@ -203,7 +203,11 @@ pub fn conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 // code-gauge-allow functionNcss -- the layouts of one kind of node, from the simplest
 // code-gauge-allow functionCognitiveComplexity -- the layouts of one kind of node, from the simplest
-fn ungrouped_conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+fn ungrouped_conditional<'a>(
+    f: &Formatter<'a>,
+    node: Node<'a>,
+    test: impl Fn(Node<'a>) -> Doc,
+) -> Doc {
     let mut cases = vec![node];
     let mut last = node;
     loop {
@@ -225,7 +229,7 @@ fn ungrouped_conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .into_iter()
         .any(|result| super::jsx::is_element(bare(f, result)))
     {
-        return jsx_conditional(f, &cases);
+        return jsx_conditional(f, &cases, test);
     }
     let alternative = super::optional(f, child(last, "alternative"));
     // The `? ` before a nested condition already indents it.
@@ -244,11 +248,11 @@ fn ungrouped_conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         } else {
             results
         };
-        return f.concat([condition(f, case), results]);
+        return f.concat([test(case), results]);
     }
     let mut parts = Vec::new();
     for (index, case) in cases.into_iter().enumerate() {
-        let test = condition(f, case);
+        let test = test(case);
         let test = if index > 0 {
             parts.extend([f.line(), f.text(": ")]);
             f.align(2, test)
@@ -293,10 +297,12 @@ fn is_consequence(mut node: Node) -> bool {
 pub fn returned_conditional<'a>(f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> Doc {
     let lines = f.indent(f.concat([f.hard_line(), doc]));
     let wrapped = f.concat([f.text("("), lines, f.hard_line(), f.text(")")]);
-    // The second state only fits with the whole condition on its first line.
+    if f.forces_break(condition(f, node)) {
+        return wrapped;
+    }
     let one_line_condition = f.concat([
         f.leading_comments(node),
-        ungrouped_conditional(f, node),
+        ungrouped_conditional(f, node, |case| f.flat(condition(f, case))),
         f.trailing_comments(node),
     ]);
     f.conditional_group([doc, one_line_condition, wrapped])
@@ -329,7 +335,11 @@ fn condition<'a>(f: &Formatter<'a>, case: Node<'a>) -> Doc {
 ///   <Spinner />
 /// )
 /// ```
-fn jsx_conditional<'a>(f: &Formatter<'a>, cases: &[Node<'a>]) -> Doc {
+fn jsx_conditional<'a>(
+    f: &Formatter<'a>,
+    cases: &[Node<'a>],
+    test: impl Fn(Node<'a>) -> Doc,
+) -> Doc {
     let wrapped = |result: Option<Node<'a>>| {
         let Some(result) = result else {
             return f.empty();
@@ -343,7 +353,7 @@ fn jsx_conditional<'a>(f: &Formatter<'a>, cases: &[Node<'a>]) -> Doc {
     let mut parts = Vec::new();
     for &case in cases {
         parts.extend([
-            condition(f, case),
+            test(case),
             f.text(" ? "),
             wrapped(child(case, "consequence")),
             f.text(" : "),

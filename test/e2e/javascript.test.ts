@@ -338,6 +338,10 @@ test.each([
     kept: /typeof module !== "undefined"\) &&\n +!\(typeof define === "function" && define\.amd\) \/\/ eslint-disable-line no-undef/,
   },
   {
+    file: 'vinext-strip-server-exports.ts',
+    kept: /return \(\n +exportStatement \|\|\n +statements\.includes\(declaration\) \|\|\n +loopHeadDeclarations\.has\(declaration\)/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },
