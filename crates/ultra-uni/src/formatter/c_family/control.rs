@@ -1,9 +1,31 @@
 //! Lays out statements that control others.
 
-use super::parser::{Context, Item, ItemKind, Mode, Parser};
+use super::{
+    names,
+    parser::{Context, Item, ItemKind, Mode, Parser},
+};
 use crate::formatter::doc::Doc;
 
 impl Parser<'_, '_> {
+    /// Whether the brace opens a requirement: what follows it, or an expression without a semicolon
+    /// in it, rules out a block.
+    pub fn is_compound_requirement(&self, open: usize) -> bool {
+        let close = self.v.mate(open);
+        let content = self.text(open + 1);
+        match self.text(close + 1) {
+            "->" | "noexcept" => true,
+            ";" => {
+                self.v.cpp
+                    && close > open + 1
+                    && !self.v.has_statements(open)
+                    && self.text(close - 1) != "}"
+                    && !names::starts_statement(content)
+                    && !self.v.names.is_macro(content)
+            }
+            _ => false,
+        }
+    }
+
     /// A requirement such as `{ a.size() } noexcept -> std::integral;`.
     pub fn compound_requirement(&mut self, open: usize, end: usize) -> Item {
         let d = self.d;
@@ -257,12 +279,11 @@ impl Parser<'_, '_> {
             parts.push(self.token(colon));
             next += 1;
         }
-        if next < end && self.text(next) == "{" && self.leading_range(next).is_empty() {
-            let block = self.block(next);
-            parts.extend([d.space(), block]);
-            next = self.v.mate(next) + 1;
-            let is_jump = matches!(self.text(next), "break" | "continue" | "return" | "goto");
-            if next < end && is_jump && self.v.trivia(next).is_empty() {
+        if next < end && self.starts_block(next) && self.leading_range(next).is_empty() {
+            let (block, after) = self.body_of(next, end);
+            parts.push(block);
+            next = after;
+            if next < end && self.ends_case(next) && self.v.trivia(next).is_empty() {
                 let jump = self.item(next, end, Context::Function);
                 parts.extend([d.space(), jump.doc]);
                 next = jump.next;
@@ -273,6 +294,15 @@ impl Parser<'_, '_> {
             next,
             kind: ItemKind::Case,
         }
+    }
+
+    /// Whether a jump or an attribute such as `[[fallthrough]];` is at `index`.
+    fn ends_case(&self, index: usize) -> bool {
+        let after = self.after_attributes(index);
+        matches!(
+            self.text(index),
+            "break" | "continue" | "return" | "goto" | "co_return" | "throw"
+        ) || after > index && self.text(after) == ";"
     }
 
     /// The colon after the value of a `case` at `index`.

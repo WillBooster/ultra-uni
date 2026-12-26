@@ -6,8 +6,13 @@
 
 use std::ops::Range;
 
-use super::super::{LINE_WIDTH, doc::Doc};
+use super::super::{
+    LINE_WIDTH,
+    doc::{Doc, Docs},
+    printer,
+};
 use super::{
+    INDENT,
     lexer::Kind,
     names,
     parser::{MAX_DEPTH, Mode, Parser},
@@ -40,8 +45,8 @@ enum Before {
 /// lines in a longer one.
 const MOST_ROWS: usize = 32;
 
-/// The most elements of a table that have a document each.
-const LONG_TABLE: usize = 1000;
+/// The most elements of a table whose documents exist at the same time.
+pub const LONG_TABLE: usize = 1000;
 
 const LOWEST: u8 = 1;
 const SHIFT: u8 = 8;
@@ -368,6 +373,9 @@ impl<'a> Parser<'_, 'a> {
                 let operand = d.concat([introduction, operand]);
                 ends_line.push(self.ends_output_line(start));
                 operands.push((Some(operator), operand));
+                if self.failed {
+                    self.pos = self.end;
+                }
             }
             left = if level == SHIFT {
                 self.stream(operands, &ends_line)
@@ -401,7 +409,6 @@ impl<'a> Parser<'_, 'a> {
         }
     }
 
-    /// Whether the operand ends a line of the text that a stream prints.
     /// Whether the operand from `start` to the current token is `std::endl` or ends with `\n`.
     fn ends_output_line(&self, start: usize) -> bool {
         let last = self.text(self.pos - 1);
@@ -499,8 +506,7 @@ impl<'a> Parser<'_, 'a> {
                     if before != Before::Prefix {
                         before = Before::Operand;
                     }
-                    if matches!(self.kind(self.pos), Kind::Number | Kind::Text) {
-                        // A range of case labels.
+                    if self.is_range() {
                         parts.insert(parts.len() - 1, d.space());
                     }
                 }
@@ -512,6 +518,7 @@ impl<'a> Parser<'_, 'a> {
                 _ if self.v.cpp && is_operand && names::operator_word(text).is_some() => break,
                 _ => {
                     let qualifies = before == Before::Prefix
+                        && self.v.cpp
                         && matches!(text, "override" | "final" | "noexcept" | "requires");
                     if matches!(before, Before::Operand | Before::Keyword) || qualifies {
                         parts.push(d.space());
@@ -524,6 +531,18 @@ impl<'a> Parser<'_, 'a> {
             }
         }
         d.concat(parts)
+    }
+
+    /// Whether the dots before the current token make a range, such as `case FIRST ... LAST`, and
+    /// not a parameter pack.
+    fn is_range(&self) -> bool {
+        let can_be_range = !self.v.cpp || matches!(self.text(self.end), ":" | "]");
+        self.pos < self.end
+            && match self.kind(self.pos) {
+                Kind::Number | Kind::Text => true,
+                Kind::Word => can_be_range,
+                _ => false,
+            }
     }
 
     /// An operand with what sticks to its end.
@@ -994,7 +1013,10 @@ impl<'a> Parser<'_, 'a> {
         if items.is_empty() {
             return d.concat([open, close]);
         }
-        let body = d.indent(d.concat([d.soft_line(), d.join(d.line(), items)]));
+        let body = d.indent(d.concat([
+            d.soft_line(),
+            d.join(d.line(), items.into_iter().map(|(_, item)| item)),
+        ]));
         d.group(d.concat([open, body, d.soft_line(), close]))
     }
 
@@ -1004,11 +1026,11 @@ impl<'a> Parser<'_, 'a> {
         start: usize,
         end: usize,
         mode: impl Fn(&Self) -> Mode,
-    ) -> Vec<Doc> {
+    ) -> Vec<(Range<usize>, Doc)> {
         let items = self.introduced_items(start, end, mode);
         items
             .into_iter()
-            .map(|(_, (introduction, item))| self.d.concat([introduction, item]))
+            .map(|(range, (introduction, item))| (range, self.d.concat([introduction, item])))
             .collect()
     }
 
@@ -1023,7 +1045,7 @@ impl<'a> Parser<'_, 'a> {
         let mut items = Vec::new();
         self.within(start, end, |parser| {
             let blocks = parser.blocks;
-            while parser.pos < end {
+            while parser.pos < end && !parser.failed {
                 let breaks = parser.blocks > blocks;
                 let mode = mode(parser);
                 let introduction = parser.introduce(parser.pos);
@@ -1106,38 +1128,28 @@ impl<'a> Parser<'_, 'a> {
         let start = self.pos;
         let end = self.v.mate(start);
         let open = self.advance();
-        let mut last = start + 1;
-        let items = {
-            let is_outer = mode == Mode::Outer;
-            let mut starts = Vec::new();
-            let items = self.items_of_list(start + 1, end, |parser| {
+        let is_outer = mode == Mode::Outer;
+        let (elements, items): (Vec<_>, Vec<_>) = self
+            .items_of_list(start + 1, end, |parser| {
                 if parser.is_parameter(parser.pos, end, is_outer) {
                     Mode::Parameter
                 } else {
                     Mode::Expression
                 }
-            });
-            let mut index = start + 1;
-            while index < end {
-                starts.push(index);
-                while index < end && !matches!(self.text(index), "," | ";") {
-                    index = self.v.skip(index) + 1;
-                }
-                index += 1;
-            }
-            last = starts.last().copied().unwrap_or(last);
-            items
-        };
+            })
+            .into_iter()
+            .unzip();
         self.pos = end;
         let close = self.advance();
-        if items.is_empty() {
+        let Some(last) = elements.last().map(|element| element.start) else {
             return d.concat([open, close]);
-        }
+        };
         let hugs = self.can_hug(last, end) && self.v.trivia(last).is_empty();
-        let elements = self.elements(start + 1, end);
-        let is_numbers =
-            elements.len() == items.len() && elements.iter().all(|element| self.is_number(element));
-        let list = if is_numbers && items.len() > 4 {
+        let is_numbers = items.len() > 4
+            && elements.iter().all(|element| {
+                self.is_number(element) && (element.end == end || self.text(element.end) == ",")
+            });
+        let list = if is_numbers {
             let items: Vec<(Doc, Doc)> = items.iter().map(|&item| (d.empty(), item)).collect();
             self.filled(&items, &elements)
         } else {
@@ -1200,9 +1212,11 @@ impl<'a> Parser<'_, 'a> {
         let end = self.v.mate(start);
         let is_initializer = start > 0 && self.text(start - 1) == "=";
         let open = self.advance();
-        let scalars = self.elements(start + 1, end);
-        if scalars.len() > LONG_TABLE && scalars.iter().all(|element| self.is_scalar(element)) {
-            let table = self.table(&scalars, end);
+        if end - start > LONG_TABLE
+            && let elements = self.elements(start + 1, end)
+            && elements.len() > LONG_TABLE
+        {
+            let table = self.table(&elements, end);
             self.pos = end;
             let close = self.advance();
             self.shape = Shape::Braces;
@@ -1277,31 +1291,45 @@ impl<'a> Parser<'_, 'a> {
             || element.len() == 2 && matches!(self.text(element.start), "-" | "+" | "&" | "~")
     }
 
-    /// The rows of a list with so many short values that a document for each takes too much memory.
-    /// They break like those of [`Parser::filled`].
+    /// The rows of a list with so many elements that keeping a document for each takes too much
+    /// memory. They break like those of shorter lists.
     // code-gauge-allow functionCognitiveComplexity -- one pass that fills each row in turn
     // code-gauge-allow functionNcss -- one pass that fills each row in turn
     fn table(&mut self, elements: &[Range<usize>], end: usize) -> Doc {
         let d = self.d;
-        let row = self.row_length(elements);
+        let fills = elements
+            .iter()
+            .all(|element| self.is_scalar(element) || self.is_row_of_numbers(element));
+        let row = if fills {
+            self.row_length(elements)
+        } else {
+            Some(1)
+        };
         let room = LINE_WIDTH.saturating_sub(2 * self.v.depth(elements[0].start));
         let mut parts = Vec::new();
         let mut text = String::new();
         let mut width = 0;
         for (index, element) in elements.iter().enumerate() {
             let tokens = element.start..(element.end + 1).min(end);
-            let length: usize = tokens.clone().map(|index| self.text(index).len()).sum();
-            let has_introduction = !self.leading_range(element.start).is_empty();
+            // With the space after each comma.
+            let length: usize = tokens
+                .clone()
+                .map(|index| self.text(index).len() + usize::from(self.text(index) == ","))
+                .sum();
             if index > 0 {
                 let newlines = self.token_newlines(element.start);
-                let breaks = row.map_or(width + 1 + length > room, |row| index % row == 0)
+                let has_introduction = !self.leading_range(element.start).is_empty();
+                let breaks = row.map_or(width + length > room + 1, |row| index % row == 0)
                     || !self.trailing(element.start - 1).is_empty()
                     || has_introduction && newlines > 0;
-                if self.follows_directive(element.start - 1) || newlines < 2 && !breaks {
+                let continues = fills && self.follows_directive(element.start - 1);
+                if continues || newlines < 2 && !breaks {
                     text.push(' ');
-                    width += 1;
                 } else {
-                    parts.extend([d.text(std::mem::take(&mut text)), d.hard_line()]);
+                    if !text.is_empty() {
+                        parts.push(d.text(std::mem::take(&mut text)));
+                    }
+                    parts.push(d.hard_line());
                     if newlines > 1 {
                         parts.push(d.hard_line());
                     }
@@ -1312,19 +1340,51 @@ impl<'a> Parser<'_, 'a> {
             let is_plain = tokens.clone().all(|index| {
                 self.leading_range(index).is_empty() && self.trailing(index).is_empty()
             });
-            if is_plain {
+            if is_plain && self.is_scalar(element) {
                 text.extend(tokens.map(|index| self.v.written(index)));
                 continue;
             }
-            parts.push(d.text(std::mem::take(&mut text)));
-            for (_, (introduction, item)) in
-                self.introduced_items(tokens.start, tokens.end, |_| Mode::Expression)
-            {
-                parts.extend([introduction, item]);
+            if !text.is_empty() {
+                parts.push(d.text(std::mem::take(&mut text)));
             }
+            parts.push(self.apart(tokens.clone(), |parser| {
+                let items = parser.items_of_list(tokens.start, tokens.end, |_| Mode::Expression);
+                parser.d.concat(items.into_iter().map(|(_, item)| item))
+            }));
         }
         parts.push(d.text(text));
         d.concat(parts)
+    }
+
+    /// Prints what `parse` makes of the tokens at once, so that only its text takes memory.
+    pub fn apart(
+        &mut self,
+        tokens: Range<usize>,
+        parse: impl FnOnce(&mut Parser<'_, 'a>) -> Doc,
+    ) -> Doc {
+        // The lines of a token cannot be indented like the others.
+        let mut seen = self.v.trivia(tokens.start).start..self.v.position(tokens.end);
+        if seen.any(|position| {
+            self.v
+                .seen_token(position)
+                .text(self.v.source)
+                .contains('\n')
+        }) {
+            return parse(self);
+        }
+        let docs = Docs::new();
+        let mut parser = Parser::new(self.v, &docs);
+        parser.depth = self.depth;
+        let doc = parse(&mut parser);
+        self.failed |= parser.failed;
+        self.notes.append(parser.notes);
+        let width = LINE_WIDTH.saturating_sub(2 * self.v.depth(tokens.start));
+        let text = printer::print(&docs, doc, "", &[], width, INDENT).text;
+        if !text.contains('\n') {
+            return self.d.text(text);
+        }
+        let lines = text.lines().map(|line| self.d.text(line.to_owned()));
+        self.d.join(self.d.hard_line(), lines)
     }
 
     fn is_row_of_numbers(&self, element: &Range<usize>) -> bool {

@@ -1,7 +1,12 @@
 //! Lays out statements and declarations. `expressions.rs` lays out what is in them.
 // code-gauge-allow-file fileNcss -- one parser for statements, whose methods call each other recursively
 
-use super::{expressions::Shape, lexer::Kind, names, view::View};
+use super::{
+    expressions::{LONG_TABLE, Shape},
+    lexer::Kind,
+    names,
+    view::View,
+};
 use crate::formatter::doc::{Doc, Docs};
 
 /// What a range of tokens is, where the tokens alone leave a choice.
@@ -75,6 +80,10 @@ enum Form {
     },
 }
 
+/// The most documents of one statement, which has to fit into the 128 MB of a Worker. The largest
+/// classes and functions of SQLite and nlohmann's JSON library take about 100,000.
+const MOST_DOCS: usize = 500_000;
+
 /// Formatting deeper statements than this could exhaust the stack.
 pub const MAX_DEPTH: usize = 150;
 
@@ -87,6 +96,14 @@ pub struct Notes {
     pub separated: Vec<usize>,
     /// The ranges of tokens that stay as written.
     pub kept: Vec<std::ops::Range<usize>>,
+}
+
+impl Notes {
+    pub fn append(&mut self, mut other: Self) {
+        self.outdented.append(&mut other.outdented);
+        self.separated.append(&mut other.separated);
+        self.kept.append(&mut other.kept);
+    }
 }
 
 pub struct Parser<'d, 'a> {
@@ -147,8 +164,8 @@ impl<'d, 'a> Parser<'d, 'a> {
     /// A token with the comments before it, and those that end its line.
     pub fn token(&mut self, index: usize) -> Doc {
         let d = self.d;
-        if index >= self.v.len() {
-            // The code ends before what the last tokens need.
+        if index >= self.v.len() || d.count() > MOST_DOCS {
+            // The code ends before what the last tokens need, or the statement is too long.
             self.failed = true;
             return d.empty();
         }
@@ -377,7 +394,7 @@ impl<'d, 'a> Parser<'d, 'a> {
             } else {
                 item.doc
             });
-            if item.next == index {
+            if item.next == index || self.failed {
                 break;
             }
             index = item.next;
@@ -442,18 +459,32 @@ impl<'d, 'a> Parser<'d, 'a> {
         self.statements(0, self.v.len(), Context::Function, false)
     }
 
-    /// Whether the body of a macro is a braced list, such as `{ #id, size },`, and not a block.
+    /// Whether the body of a macro is a list with braces, such as `{ #id, size },` or
+    /// `(struct point){ 1, 2 }`, and not a block.
     pub fn is_value(&self) -> bool {
-        if self.text(0) != "{" {
+        let is_statement =
+            |index: usize| self.text(index) == ";" || names::starts_statement(self.text(index));
+        if (0..self.v.len()).any(is_statement) {
             return false;
         }
-        let after = self.v.mate(0) + 1;
-        let is_whole =
-            after == self.v.len() || self.text(after) == "," && after + 1 == self.v.len();
-        is_whole
-            && after > 2
-            && !(0..after)
-                .any(|index| self.text(index) == ";" || names::starts_statement(self.text(index)))
+        let starts_element = |index: usize| index == 0 || self.text(index - 1) == ",";
+        let mut has_braces = false;
+        let mut index = 0;
+        while index < self.v.len() {
+            let close = self.v.mate_or(index);
+            if self.text(index) == "{" {
+                let follows_type = index > 0
+                    && self.text(index - 1) == ")"
+                    && starts_element(self.v.mate(index - 1));
+                let ends_element = close + 1 == self.v.len() || self.text(close + 1) == ",";
+                if close == index + 1 || !ends_element || !(starts_element(index) || follows_type) {
+                    return false;
+                }
+                has_braces = true;
+            }
+            index = close + 1;
+        }
+        has_braces
     }
 
     /// Braces with statements, at `open`.
@@ -568,7 +599,7 @@ impl<'d, 'a> Parser<'d, 'a> {
             return self.foreign(index, stop.min(end));
         }
         let after = self.after_attributes(index);
-        if after > index && after < end && names::starts_statement(self.text(after)) {
+        if after > index && after < end && self.starts_statement(after) {
             return self.attributed(index, after, end, context);
         }
         match self.text(index) {
@@ -577,9 +608,7 @@ impl<'d, 'a> Parser<'d, 'a> {
                 next: index + 1,
                 kind: ItemKind::Other,
             },
-            "{" if matches!(self.text(self.v.mate(index) + 1), "->" | "noexcept") => {
-                self.compound_requirement(index, end)
-            }
+            "{" if self.is_compound_requirement(index) => self.compound_requirement(index, end),
             "{" => Item {
                 doc: self.block(index),
                 next: self.v.mate(index) + 1,
@@ -643,6 +672,14 @@ impl<'d, 'a> Parser<'d, 'a> {
             }
             _ => self.declaration(index, end, context),
         }
+    }
+
+    /// Whether a statement that is no declaration or expression starts at `index`.
+    fn starts_statement(&self, index: usize) -> bool {
+        let text = self.text(index);
+        names::starts_statement(text)
+            || text == "{"
+            || text == "default" && self.text(index + 1) == ":"
     }
 
     /// A statement at `start` with the attributes at `index` before it.
@@ -1029,6 +1066,7 @@ impl<'d, 'a> Parser<'d, 'a> {
     fn enumerators(&mut self, open: usize) -> Doc {
         let d = self.d;
         let close = self.v.mate(open);
+        let is_long = close - open > LONG_TABLE;
         let before = self.token(open);
         let mut parts = Vec::new();
         let mut index = open + 1;
@@ -1048,14 +1086,23 @@ impl<'d, 'a> Parser<'d, 'a> {
             if index > open + 1 && first.newlines > 1 {
                 parts.push(d.hard_line());
             }
-            parts.push(self.introduction(index, false));
-            self.introduced = index;
-            if stop > index {
-                parts.push(self.range(index, stop, Mode::Expression));
-            }
-            if stop < close {
-                parts.push(self.token(stop));
-            }
+            let enumerator = |parser: &mut Parser<'_, 'a>| {
+                let introduction = parser.introduction(index, false);
+                parser.introduced = index;
+                let mut parts = vec![introduction];
+                if stop > index {
+                    parts.push(parser.range(index, stop, Mode::Expression));
+                }
+                if stop < close {
+                    parts.push(parser.token(stop));
+                }
+                parser.d.concat(parts)
+            };
+            parts.push(if is_long {
+                self.apart(index..(stop + 1).min(close), enumerator)
+            } else {
+                enumerator(self)
+            });
             index = stop + 1;
         }
         let rest = self.leading_range(close);

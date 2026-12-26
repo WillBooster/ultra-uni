@@ -315,10 +315,10 @@ fn same_directive(a: &str, b: &str, cpp: bool) -> bool {
             if name.end == open.start && open.text(text) == "(")
     };
     left.len() == right.len()
-        && left
-            .iter()
-            .zip(&right)
-            .all(|(left, right)| left.text(a) == right.text(b))
+        && left.iter().zip(&right).all(|(left, right)| {
+            let (before, after) = (left.text(a), right.text(b));
+            before == after || left.is_comment() && same_lines(before, after)
+        })
         && (lexer::directive_name(a) != "define"
             || has_parameters(a, &left) == has_parameters(b, &right))
 }

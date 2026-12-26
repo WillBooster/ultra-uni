@@ -131,6 +131,11 @@ impl<'a> Docs<'a> {
         (Slice { start, end }, breaks)
     }
 
+    /// How many documents there are, which tells how much memory they take.
+    pub fn count(&self) -> usize {
+        self.parts.borrow().len()
+    }
+
     /// Whether `doc` makes the groups around it break, as a hard line does.
     pub fn forces_break(&self, doc: Doc) -> bool {
         self.breaks.borrow()[doc.0 as usize]

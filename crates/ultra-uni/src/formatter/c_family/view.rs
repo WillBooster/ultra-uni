@@ -12,6 +12,17 @@ const UNMATCHED: u32 = u32::MAX;
 /// How deep brackets can nest. The parser and the printer recurse for each level.
 const MAX_NESTING: usize = 150;
 
+/// What the angle brackets hold beside names, in [`View::template_end`].
+#[derive(Clone, Copy, Default)]
+struct Operators {
+    compares: bool,
+    /// `&&` or `||`.
+    joins: bool,
+    /// `.` or `->`.
+    selects: bool,
+    separates: bool,
+}
+
 pub struct View<'a> {
     pub source: &'a str,
     pub tokens: &'a [Token],
@@ -216,6 +227,14 @@ impl<'a> View<'a> {
         self.is_word(index) || self.text(index) == "[" && self.text(index + 1) == "["
     }
 
+    /// The end of the bracket at `index`, or `index` itself.
+    pub fn mate_or(&self, index: usize) -> usize {
+        match self.text(index) {
+            "(" | "[" | "{" => self.mate(index),
+            _ => index,
+        }
+    }
+
     /// Like [`View::skip`] for code that ends at `limit`.
     pub fn skip_before(&self, index: usize, limit: usize) -> usize {
         match self.text(index) {
@@ -242,7 +261,7 @@ impl<'a> View<'a> {
         }
         let mut depth = 0;
         let mut index = open;
-        let mut compares = false;
+        let mut content = Operators::default();
         while index < self.len() && index - open < LONGEST {
             match self.text(index) {
                 "<" if index > open && self.ends_number(index - 1) => {}
@@ -252,15 +271,17 @@ impl<'a> View<'a> {
                     depth -= 1;
                     if depth == 0 {
                         return self
-                            .closes_template(index, limit, is_certain, compares)
+                            .closes_template(index, limit, is_certain, content)
                             .then_some(index);
                     }
                 }
                 "(" | "[" | "{" => index = self.mate(index),
                 ")" | "]" | "}" | ";" => return None,
-                "||" | "&&" if !is_certain && !self.is_reference(index) => compares = true,
-                "=" | "==" | "<=" | "!=" | "+=" | "-=" | "?" | "<<" | "->" | "." if !is_certain => {
-                    compares = true;
+                "," if depth == 1 => content.separates = true,
+                "||" | "&&" if !self.is_reference(index) => content.joins = true,
+                "->" | "." => content.selects = true,
+                "=" | "==" | "<=" | "!=" | "+=" | "-=" | "?" | "<<" => {
+                    content.compares = true;
                 }
                 _ => {}
             }
@@ -269,21 +290,25 @@ impl<'a> View<'a> {
         None
     }
 
-    /// Whether the `>` at `index` closes a list, judged by what follows. `compares` tells whether
-    /// the list holds an operator, which makes a comparison more likely.
+    /// Whether the `>` at `index` closes a list, judged by what follows and by the
+    /// operators in the list, which make a comparison more likely.
     fn closes_template(
         &self,
         index: usize,
         limit: usize,
         is_certain: bool,
-        compares: bool,
+        content: Operators,
     ) -> bool {
         if self.lacks_operand(index + 1) {
             return true;
         }
         let is_shift =
             self.text(index + 1) == ">" && self.touches_next(index) && index + 1 != limit;
-        !compares && (is_certain || !is_shift) && self.can_follow_template(index + 1, is_certain)
+        // `c<T>>` cannot end an operand, and `a < b.c > (d)` would compare a truth value.
+        let is_nested = self.text(index - 1) == ">" && self.touches_next(index - 1);
+        let compares = content.compares || content.selects && content.separates;
+        let is_list = !content.joins && (is_nested || !compares);
+        (is_certain || is_list && !is_shift) && self.can_follow_template(index + 1, is_certain)
     }
 
     /// Whether the name at `index` can only be that of a template.
@@ -300,7 +325,7 @@ impl<'a> View<'a> {
     /// Whether the token cannot follow the `>` of a comparison, which needs an operand.
     fn lacks_operand(&self, index: usize) -> bool {
         match self.text(index) {
-            "," | ")" | "]" | "}" | ";" | "..." => true,
+            "," | ")" | "]" | "{" | "}" | ";" | "..." => true,
             "::" => self.touches_next(index - 1),
             "(" => self.text(index + 1) == ")",
             _ => false,

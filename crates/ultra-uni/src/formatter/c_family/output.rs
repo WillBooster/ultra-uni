@@ -205,7 +205,7 @@ pub fn write(
                     directives::print(text, directive, &hashes, names, cpp)
                 };
                 directive += 1;
-                writer.text.push_str(&printed.text);
+                writer.lines(&printed.text);
                 comment_column = None;
                 if let Some(comment) = printed.comment {
                     let start = token.end as usize - comment.len();
@@ -222,10 +222,10 @@ pub fn write(
                     if is_trailing && before.is_some() {
                         writer.mark_comment();
                     }
-                    // A comment where the next code starts belongs to that code.
-                    comment_column = (is_trailing
-                        && next_code_column(source, &tokens[index + 1..]) != column)
-                        .then_some(column);
+                    // The comments below a brace on a line of its own describe the block.
+                    let follows_brace =
+                        before.is_some_and(|token| token.newlines > 0 && token.text(source) == "{");
+                    comment_column = (is_trailing && !follows_brace).then_some(column);
                 } else if comment_column == Some(column) && token.newlines == 1 && ends_line {
                     writer.lines.last_mut().expect("a line is open").continues = true;
                 } else {
@@ -246,17 +246,6 @@ pub fn write(
         text.push('\n');
     }
     text
-}
-
-/// The column of the first token that is not a comment, or a column that no comment has if it does
-/// not start a line.
-fn next_code_column(source: &str, tokens: &[Token]) -> usize {
-    let next = tokens.iter().find(|token| !token.is_comment());
-    next.filter(|token| token.is_code() && token.newlines > 0)
-        .map_or(usize::MAX, |token| {
-            let before = &source[..token.start as usize];
-            columns(&before[before.rfind('\n').map_or(0, |end| end + 1)..])
-        })
 }
 
 /// The gap that keeps `token` apart from `before` where the layout has too little space.
@@ -372,6 +361,17 @@ impl Writer<'_> {
                     }
                 }
             }
+        }
+    }
+
+    /// Writes text whose lines keep their indentation.
+    fn lines(&mut self, text: &str) {
+        for (index, line) in text.split('\n').enumerate() {
+            if index > 0 {
+                self.text.push('\n');
+                self.start_line(0);
+            }
+            self.text.push_str(line);
         }
     }
 

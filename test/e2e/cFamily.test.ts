@@ -235,9 +235,10 @@ it's not code   at all
 namespace app
 {
 #define ENTRY(id) { #id, id },
-template<class T>concept Sized=requires(T v){{ v.size() } noexcept -> std::convertible_to<std::size_t>;};
+template<class T>concept Sized=requires(T v){{ v.begin() };{ v.size() } noexcept -> std::convertible_to<std::size_t>;};
 struct Pool{void *operator new(size_t n);};
 auto y=foo<a.b, c<T>>::value;
+auto z=parse<options.strict>(y, 1);
 PUSH
 IGNORE("-Wall")
 
@@ -247,7 +248,7 @@ if(x)
 { // why
 // The body starts here.
 next();}
-switch(y){case 1:{stop();}break;default:{}}
+switch(y){case 1:{stop();}break;case 2:{stop();}[[fallthrough]];default:{}}
 apply([](int) {});apply([] __device__(int &ref) { ref = 9; });
 [this]<auto... I>(seq<I...>) {stop();}(all);
 connection.on_close([&](std::shared_ptr<connection_interface> closed, int /*code*/, std::string_view /*reason*/) {stop();next();});
@@ -260,12 +261,14 @@ namespace app {
 #define ENTRY(id) {#id, id},
 template <class T>
 concept Sized = requires(T v) {
+  { v.begin() };
   { v.size() } noexcept -> std::convertible_to<std::size_t>;
 };
 struct Pool {
   void *operator new(size_t n);
 };
 auto y = foo<a.b, c<T>>::value;
+auto z = parse<options.strict>(y, 1);
 PUSH
 IGNORE("-Wall")
 
@@ -282,6 +285,9 @@ int run() {
     case 1: {
       stop();
     } break;
+    case 2: {
+      stop();
+    } [[fallthrough]];
     default: {}
   }
   apply([](int) {});
@@ -335,6 +341,7 @@ test.each([
   ['a semicolon after an assignment', 'void f(void) {\n  x = g(1)\n  y = 2;\n}\n'],
   ['a semicolon after a type', 'struct s {\n  int a;\n}\nint x;\n'],
   ['an operand', 'int x = (1 + );\n'],
+  ['a semicolon after an increment', 'void f(void) {\n  i++\n  j = 1;\n}\n'],
 ])('throws on C without %s', async (_, source) => {
   expect(await call('format', 'c', source)).toMatchObject({ status: 400 });
 });
@@ -352,11 +359,15 @@ test.each([
   expect(await call('format', 'cpp', source)).toMatchObject({ status: 200 });
 });
 
-test.each(['int x =\n// todo', 'ptr->~', 'a.template', 'int x[] = {new <A, B>};', 'int x = sizeof <A, B>;'])(
+test.each(['int x =\n// todo', 'ptr->~', 'a.template', 'int x[] = {new <A, B>};', 'int x[] = {sizeof <A, B>};'])(
   'answers for the incomplete code %j',
   async (source) => {
-    const { status } = await call('format', 'cpp', source);
-    expect([200, 400]).toContain(status);
+    const { body } = await call('format', 'cpp', source);
+    // The worker reports a trap as an error with another message.
+    expect(body).toSatisfy(
+      (answer: { error?: string; result?: string }) =>
+        answer.result !== undefined || answer.error === 'Cannot format code with syntax errors'
+    );
   }
 );
 
