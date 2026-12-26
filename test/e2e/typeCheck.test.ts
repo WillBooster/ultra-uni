@@ -274,6 +274,8 @@ test.each([
   { file: 'scira-page.tsx', code: 'TS2304', line: 697 },
   { file: 'scira-page.tsx', code: 'TS2304', line: 2546 },
   { file: 'vscode-npmPackage.ts', code: 'TS2304', line: 118 },
+  { file: 'hono-jsx-base.ts', code: 'TS2339', line: 175 },
+  { file: 'hono-serve-static.ts', code: 'TS18047', line: 101 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

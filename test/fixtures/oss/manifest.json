@@ -1540,5 +1540,17 @@
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
     "path": "build/lib/npmPackage.ts"
+  },
+  {
+    "file": "hono-jsx-base.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/jsx/base.ts"
+  },
+  {
+    "file": "hono-serve-static.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/middleware/serve-static/index.ts"
   }
 ]
