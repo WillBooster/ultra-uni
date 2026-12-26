@@ -3,11 +3,10 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { call } from '../helpers/worker';
+import { format as formatCode } from '../helpers/worker';
 
-async function format(source: string): Promise<unknown> {
-  const { body } = await call('format', 'ruby', source);
-  return (body as { result?: string }).result ?? body;
+function format(source: string): Promise<unknown> {
+  return formatCode('ruby', source);
 }
 
 const formatted = String.raw`# frozen_string_literal: true
