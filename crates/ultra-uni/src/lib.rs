@@ -385,6 +385,7 @@ fn format_source(language: &str, source: &str) -> Result<String, JsError> {
     let original = &source[..code.len()];
     let directives = directives(language, original, tree.as_ref(), Recovery::Fail)?;
     match formatter::format_prepared(language, original, tree.as_ref(), directives.as_ref()) {
+        Some(Err(_)) if !worker::has_room(0) => return Err(JsError::new(worker::ERROR)),
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
         Some(Err(_)) if matches!(language, "graphql" | "html" | "markdown" | "vue") => {

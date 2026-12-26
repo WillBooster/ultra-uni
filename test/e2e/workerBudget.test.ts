@@ -74,6 +74,13 @@ test('cancelled JSON does not keep pushing nested array frames', async () => {
   expect(await call('measure', 'json', '[0]')).toMatchObject({ status: 200 });
 });
 
+test('the Worker budgets YAML flow layout separately from parsing', { timeout: 30_000 }, async () => {
+  const sequence = `[${'1,'.repeat(2_200_000)}1]`;
+  expect(await call('measure', 'yaml', sequence)).toMatchObject({ status: 200 });
+  expect(await call('format', 'yaml', sequence)).toEqual(overBudget);
+  expect(await call('format', 'yaml', '[1,2]')).toEqual({ status: 200, body: { result: '[1, 2]\n' } });
+});
+
 const stressList = initializerList(200_000);
 const suffix = 'int inspect(int x) { if (x) return x; return 0; }\n';
 const complexity = { cyclomaticComplexity: 2, cognitiveComplexity: 1 };
