@@ -425,6 +425,14 @@ test.each([
     kept: /^import \{\n {2}append,[^]+\n +else if \(typeof target === "object".+ \/\/ eslint-disable-line no-restricted-syntax\n[^]+\n +else if \(target === null\) \{ \/\/ eslint-disable-line no-restricted-syntax\n/,
   },
   {
+    file: 'kitten-listCustomItem.component.tsx',
+    kept: /from "react";[^]+no-unescaped-entities \*\/\}\n +Lorem Ipsum .+industry's\n/,
+  },
+  {
+    file: 'onedrive-FourOhFour.tsx',
+    kept: /from "next\/image";[^]+no-unescaped-entities \*\/\}\n +Oops, that's a <span .+>four-oh-four<\/span>\./,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /\n {2}outermostContext,[^]+-next-line eqeqeq\n +if \( isIE && preferredDoc != document &&\n/,
   },

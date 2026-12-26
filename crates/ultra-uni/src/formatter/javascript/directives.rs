@@ -104,7 +104,7 @@ fn code_lines<'t>(
     language: &JavaScript,
     tree: &'t SyntaxTree<'t>,
 ) -> impl Iterator<Item = (usize, Range<usize>, usize, usize)> {
-    let mut tokens = verify::tokens(language, tree).peekable();
+    let mut tokens = positions(language, tree).peekable();
     let mut position = 0;
     tree.source
         .match_indices(BREAKS)
@@ -113,10 +113,10 @@ fn code_lines<'t>(
         .enumerate()
         .filter_map(move |(number, end)| {
             let first = position;
-            let mut owner = tokens.next_if(|token| token.start() < end)?;
+            let (_, mut owner) = tokens.next_if(|(at, _)| *at < end)?;
             let mut last = owner.index();
             position += 1;
-            while let Some(token) = tokens.next_if(|node| node.start() < end) {
+            while let Some((_, token)) = tokens.next_if(|(at, _)| *at < end) {
                 last = token.index();
                 position += 1;
                 while owner.subtree_end() <= token.index() {
@@ -127,8 +127,36 @@ fn code_lines<'t>(
         })
 }
 
+/// The program comparison checks all JSX text at the enclosing element. Its
+/// non-whitespace characters can move between lines independently of the tags.
+fn positions<'t>(
+    language: &JavaScript,
+    tree: &'t SyntaxTree<'t>,
+) -> impl Iterator<Item = (usize, Node<'t>)> {
+    let mut verified = verify::tokens(language, tree).peekable();
+    tree.nodes().flat_map(move |node| {
+        let code = verified
+            .next_if(|next| next.index() == node.index())
+            .map(Node::start);
+        let text = match node.kind() {
+            "jsx_text" | "html_character_reference" => node.text(),
+            _ => "",
+        };
+        let positions = text
+            .match_indices(|c: char| !c.is_whitespace())
+            .map(move |(index, _)| node.start() + index);
+        code.into_iter().chain(positions).map(move |at| (at, node))
+    })
+}
+
 fn enclosing_statement(mut node: Node) -> Node {
     while let Some(parent) = node.parent() {
+        if node.kind() == "jsx_element" {
+            return node;
+        }
+        if parent.kind() == "jsx_element" {
+            return parent;
+        }
         if node.is_named()
             && matches!(
                 parent.kind(),
@@ -138,7 +166,6 @@ fn enclosing_statement(mut node: Node) -> Node {
                     | "object"
                     | "object_type"
                     | "interface_body"
-                    | "jsx_element"
                     | "switch_case"
                     | "switch_default"
             )

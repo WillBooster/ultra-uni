@@ -958,5 +958,17 @@
     "repository": "https://github.com/microsoft/TypeScript",
     "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
     "path": "src/compiler/moduleNameResolver.ts"
+  },
+  {
+    "file": "kitten-listCustomItem.component.tsx",
+    "repository": "https://github.com/akveo/react-native-ui-kitten",
+    "commit": "e73dce62f946e39c946ba4006dbd6c082d393161",
+    "path": "src/showcases/components/list/listCustomItem.component.tsx"
+  },
+  {
+    "file": "onedrive-FourOhFour.tsx",
+    "repository": "https://github.com/vvbbnn00/onedrive-index",
+    "commit": "d47c0765b3830f1b4cf7475a4d46d38ce940ce98",
+    "path": "app/src/components/FourOhFour.tsx"
   }
 ]
