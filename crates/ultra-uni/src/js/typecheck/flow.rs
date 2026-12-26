@@ -12,11 +12,16 @@ enum Guard<'a> {
 }
 
 impl<'a> Project<'a> {
-    pub(super) fn narrow(&self, site: Site, mut ty: Type<'a>) -> Type<'a> {
+    pub(super) fn narrow(&self, site: Site, ty: Type<'a>) -> Type<'a> {
+        self.narrow_at(site, site, ty)
+    }
+
+    fn narrow_at(&self, read: Site, site: Site, mut ty: Type<'a>) -> Type<'a> {
         let ast = self.ast(site);
-        let guards = conditions(ast, site.id, self.stable_reference(site));
+        let guards = conditions(ast, read.id, self.stable_reference(read));
         for (test, positive) in guards.into_iter().rev() {
             ty = match ast.kind(test) {
+                _ if test == read.id => ty.without_null(),
                 K::ForIn => self.assigned_element(site, test).unwrap_or(ty),
                 K::Default => self.switch_default(site, test, ty),
                 K::If => {
@@ -70,17 +75,10 @@ impl<'a> Project<'a> {
             _ if ast.kind(test) == K::Case => self.case_type(site, test, ty),
             _ if ast.kind(test) == K::Call => self.call_guard(site, test, ty, truth),
             _ if ast.is(test, &[K::Assign, K::AugAssign]) => self.after_write(site, test, ty),
-            _ if ast.kind(test) == K::Member
-                && ast
-                    .field(test, F::Object)
-                    .is_some_and(|object| same_value(ast, object, site.id)) =>
-            {
+            _ if same_value(ast, test, site.id) => ty.when(truth),
+            _ if let Some(key) = self.guard_key(site, test) => {
                 let value = if truth { ty.without_null() } else { ty };
-                if let Some(name) = ast.property_name(test) {
-                    self.boolean_property(value, name, truth)
-                } else {
-                    value
-                }
+                filter(value, truth, |part| self.property(part, key)?.truth())
             }
             _ if truth && accesses(ast, test, site.id) => ty.without_null(),
             _ => ty,
@@ -122,7 +120,7 @@ impl<'a> Project<'a> {
             return ty;
         };
         let subject = ast.peel(subject);
-        if !accesses(ast, subject, site.id) {
+        if !accesses(ast, subject, site.id) && self.guard_key(site, subject).is_none() {
             return ty;
         }
         let mut choices = Vec::new();
@@ -155,18 +153,14 @@ impl<'a> Project<'a> {
             return ty;
         };
         let subject = ast.peel(subject);
-        if !accesses(ast, subject, site.id) {
+        if !accesses(ast, subject, site.id) && self.guard_key(site, subject).is_none() {
             return ty;
         }
         let labels = excluded_labels(ast, body, default);
         if same_value(ast, subject, site.id) {
             return filter(ty, false, |part| string_matches(part, &labels));
         }
-        if ast
-            .field(subject, F::Object)
-            .is_some_and(|object| same_value(ast, object, site.id))
-            && let Some(key) = ast.property_name(subject)
-        {
+        if let Some(key) = self.guard_key(site, subject) {
             return filter(ty, false, |part| {
                 string_matches(&self.property(part, key)?, &labels)
             });
@@ -382,11 +376,7 @@ impl<'a> Project<'a> {
         } else {
             ty
         };
-        if ast
-            .field(subject, F::Object)
-            .is_some_and(|object| same_value(ast, object, site.id))
-            && let Some(key) = ast.property_name(subject)
-        {
+        if let Some(key) = self.guard_key(site, subject) {
             return filter(ty, equal, |part| {
                 string_matches(&self.property(part, key)?, &[value])
             });

@@ -70,7 +70,7 @@ impl<'a> Type<'a> {
         }
     }
 
-    fn truth(&self) -> Option<bool> {
+    pub(super) fn truth(&self) -> Option<bool> {
         use Type::*;
         match self {
             Literal("boolean", text) => Some(*text == "true"),
