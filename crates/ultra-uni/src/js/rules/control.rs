@@ -291,9 +291,10 @@ pub fn try_statement(ctx: &mut Ctx, id: Id) {
 
 pub fn jump(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
+    let around = ctx.flow.around(id);
     if ast.kind(id) == K::Return
         && ast.first(id).is_some_and(|value| !ast.has_effects(value))
-        && let Some(function) = ast.ancestors(id).find(|&outer| ast.is_function(outer))
+        && let Some(function) = around.function
         && accessor(ctx, function) == Some("set")
     {
         ctx.report(
@@ -302,33 +303,32 @@ pub fn jump(ctx: &mut Ctx, id: Id) {
             "The value that a setter returns is ignored; remove it",
         );
     }
-    let label = jump_label(ast, id);
-    for outer in ast.ancestors(id) {
-        let ends = match ast.kind(outer) {
-            K::Labeled => {
-                label.is_some() && ast.field(outer, F::Label).map(|name| ast.text(name)) == label
-            }
-            K::Switch => ast.kind(id) == K::Break && label.is_none(),
-            _ if ast.is_loop(outer) => ast.is(id, &[K::Break, K::Continue]) && label.is_none(),
-            _ => ast.is_function(outer) || ast.is(outer, &[K::ClassBody, K::StaticBlock]),
-        };
-        if ends {
-            return;
-        }
-        if ast.kind(outer) == K::Finally {
-            let keyword = ast
-                .text(id)
-                .split(|c: char| !c.is_ascii_alphabetic())
-                .next()
-                .unwrap_or_default();
-            ctx.report(
-                "no-unsafe-finally",
-                id,
-                format!("`{keyword}` in `finally` replaces the error or return value of the `try` statement; move it after the statement unless it should win"),
-            );
-            return;
-        }
+    let Some(finalizer) = around.finalizer else {
+        return;
+    };
+    let target = match (ast.kind(id), jump_label(ast, id)) {
+        (_, Some(label)) => ast.near_ancestors(id).find(|&outer| {
+            ast.kind(outer) == K::Labeled
+                && ast.field(outer, F::Label).map(|name| ast.text(name)) == Some(label)
+        }),
+        (K::Break, None) => around.breakable,
+        (K::Continue, None) => around.looped,
+        _ => None,
+    };
+    // The jump stays inside the `finally`.
+    if target > Some(finalizer) {
+        return;
     }
+    let keyword = ast
+        .text(id)
+        .split(|c: char| !c.is_ascii_alphabetic())
+        .next()
+        .unwrap_or_default();
+    ctx.report(
+        "no-unsafe-finally",
+        id,
+        format!("`{keyword}` in `finally` replaces the error or return value of the `try` statement; move it after the statement unless it should win"),
+    );
 }
 
 pub fn discouraged(ctx: &mut Ctx, id: Id) {
@@ -401,14 +401,7 @@ fn falls_through(ctx: &Ctx, body: Id) -> bool {
                     return true;
                 };
                 let has_default = ast.children(cases).any(|case| ast.kind(case) == K::Default);
-                let breaks = own_nodes(ast, cases).any(|node| {
-                    ast.kind(node) == K::Break
-                        && ast
-                            .ancestors(node)
-                            .find(|&outer| ast.is_loop(outer) || ast.kind(outer) == K::Switch)
-                            == Some(id)
-                });
-                if breaks || !has_default && !ctx.typescript {
+                if ctx.flow.is_broken(id) || !has_default && !ctx.typescript {
                     return true;
                 }
                 pending.extend(ast.children(cases).last());

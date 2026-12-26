@@ -6,7 +6,19 @@ use super::ast::{Ast, F, Id, K};
 
 pub struct Flow {
     completes: Vec<bool>,
+    broken: Vec<bool>,
+    around: Vec<Around>,
     used_labels: HashSet<Id>,
+}
+
+/// The nearest nodes of each kind around a node, within its function or class.
+#[derive(Clone, Copy, Default)]
+pub struct Around {
+    pub function: Option<Id>,
+    pub finalizer: Option<Id>,
+    pub looped: Option<Id>,
+    /// The nearest loop or `switch`.
+    pub breakable: Option<Id>,
 }
 
 impl Flow {
@@ -14,8 +26,7 @@ impl Flow {
     // code-gauge-allow functionNcss -- one walk resolves every jump against the labels and loops still open
     pub fn new(ast: &Ast) -> Self {
         let count = ast.nodes.len();
-        // The nearest loop or `switch` around each node within its function.
-        let mut breakable: Vec<Option<Id>> = vec![None; count];
+        let mut around = vec![Around::default(); count];
         let mut broken = vec![false; count];
         let mut continued = vec![false; count];
         let mut used_labels = HashSet::new();
@@ -30,13 +41,7 @@ impl Flow {
             let Some(parent) = ast.parent(id) else {
                 continue;
             };
-            breakable[id] = if ast.is_loop(parent) || ast.kind(parent) == K::Switch {
-                Some(parent)
-            } else if ast.is_function(parent) || ast.kind(parent) == K::StaticBlock {
-                None
-            } else {
-                breakable[parent]
-            };
+            around[id] = around_child(ast, parent, around[parent]);
             let jumps = match ast.kind(id) {
                 K::Break => &mut broken,
                 K::Continue => &mut continued,
@@ -44,9 +49,9 @@ impl Flow {
             };
             match jump_label(ast, id) {
                 Some(label) => {
-                    let around = labels.entry(label).or_default();
-                    while around.pop_if(|outer| ast.last(*outer) < id).is_some() {}
-                    if let Some(&target) = around.last() {
+                    let open = labels.entry(label).or_default();
+                    while open.pop_if(|outer| ast.last(*outer) < id).is_some() {}
+                    if let Some(&target) = open.last() {
                         used_labels.insert(target);
                         jumps[target] = true;
                         // `continue label` continues the loop that the label names.
@@ -56,9 +61,11 @@ impl Flow {
                     }
                 }
                 None => {
-                    let around = std::iter::successors(breakable[id], |&outer| breakable[outer]);
-                    let is_target = |&outer: &Id| ast.kind(id) == K::Break || ast.is_loop(outer);
-                    if let Some(target) = around.into_iter().find(is_target) {
+                    let target = match ast.kind(id) {
+                        K::Break => around[id].breakable,
+                        _ => around[id].looped,
+                    };
+                    if let Some(target) = target {
                         jumps[target] = true;
                     }
                 }
@@ -66,10 +73,12 @@ impl Flow {
         }
         let mut flow = Self {
             completes: vec![true; count],
+            broken,
+            around,
             used_labels,
         };
         for id in (0..count).rev() {
-            flow.completes[id] = flow.statement(ast, id, broken[id], continued[id]);
+            flow.completes[id] = flow.statement(ast, id, flow.broken[id], continued[id]);
         }
         flow
     }
@@ -77,6 +86,15 @@ impl Flow {
     /// Whether a `break` or `continue` names the label of the labeled statement `id`.
     pub fn is_label_used(&self, id: Id) -> bool {
         self.used_labels.contains(&id)
+    }
+
+    /// Whether a `break` ends the loop or `switch`.
+    pub fn is_broken(&self, id: Id) -> bool {
+        self.broken[id]
+    }
+
+    pub fn around(&self, id: Id) -> Around {
+        self.around[id]
     }
 
     /// Whether control can continue after the statement `id`.
@@ -135,6 +153,26 @@ impl Flow {
             _ => true,
         }
     }
+}
+
+fn around_child(ast: &Ast, parent: Id, mut around: Around) -> Around {
+    match ast.kind(parent) {
+        _ if ast.is_function(parent) => {
+            around = Around {
+                function: Some(parent),
+                ..Around::default()
+            }
+        }
+        K::ClassBody | K::StaticBlock => around = Around::default(),
+        K::Finally => around.finalizer = Some(parent),
+        K::Switch => around.breakable = Some(parent),
+        _ if ast.is_loop(parent) => {
+            around.looped = Some(parent);
+            around.breakable = Some(parent);
+        }
+        _ => {}
+    }
+    around
 }
 
 pub fn jump_label<'a>(ast: &Ast<'a>, jump: Id) -> Option<&'a str> {

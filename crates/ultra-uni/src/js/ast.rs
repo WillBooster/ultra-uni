@@ -439,8 +439,10 @@ impl<'a> Ast<'a> {
 
     /// The expression inside parentheses.
     pub fn peel(&self, id: Id) -> Id {
-        let inner = |&id: &Id| self.first(id).filter(|_| self.kind(id) == K::Paren);
-        self.unwrapped(id, inner)
+        self.unwrapped(id, |&id| match self.kind(id) {
+            K::Paren => self.first(id),
+            _ => None,
+        })
     }
 
     /// The expression inside parentheses and TypeScript assertions, which do not exist at run time.

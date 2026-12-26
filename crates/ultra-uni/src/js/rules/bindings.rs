@@ -262,12 +262,11 @@ fn restricted(ctx: &mut Ctx, symbol: &Symbol) {
         // `function (undefined) {}` is an old way to obtain `undefined`, which callers never pass.
         let parameter = symbol.name == "undefined" && !written && symbol.flags & flag::PARAM != 0;
         // The parameter names of a type or signature only document it.
-        let documents = ast
-            .ancestors(decl.node)
-            .find(|&outer| ast.field(outer, F::Parameters).is_some())
-            .is_some_and(|outer| {
-                symbol.flags & flag::PARAM != 0 && ast.field(outer, F::Body).is_none()
-            });
+        let documents = symbol.flags & flag::PARAM != 0
+            && ast
+                .near_ancestors(decl.node)
+                .find(|&outer| ast.field(outer, F::Parameters).is_some())
+                .is_some_and(|outer| ast.field(outer, F::Body).is_none());
         if !harmless && !parameter && !documents && !ast.nodes[decl.node].ambient {
             let name = symbol.name;
             ctx.report(

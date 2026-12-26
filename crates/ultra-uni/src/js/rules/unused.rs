@@ -114,6 +114,9 @@ fn jsx_factories<'a>(ctx: &Ctx<'a, '_>) -> HashSet<&'a str> {
     factories
 }
 
+/// How many declarations of a name to look at for each use.
+const MAX_DECLARATIONS: usize = 100;
+
 fn is_use(ctx: &Ctx, id: SymbolId, symbol: &Symbol, reference: &Ref) -> bool {
     let ast = ctx.ast;
     let at = reference.id;
@@ -124,22 +127,26 @@ fn is_use(ctx: &Ctx, id: SymbolId, symbol: &Symbol, reference: &Ref) -> bool {
             .any(|each| ast.kind(each) == K::ForIn && returns_at_once(ast, each));
     }
     // A function, class, or type that only refers to itself is not used.
-    let inside = symbol.decls.iter().any(|decl| match ast.kind(decl.node) {
-        K::Declarator => ast.field(decl.node, F::Value).is_some_and(|value| {
-            let value = ast.peel_types(value);
-            ast.is(value, &[K::Function, K::Generator, K::Arrow, K::Class])
-                && ast.contains(value, at)
-        }),
-        K::FunctionDecl
-        | K::GeneratorDecl
-        | K::ClassDecl
-        | K::AbstractClassDecl
-        | K::Interface
-        | K::TypeAlias
-        | K::Enum
-        | K::Namespace => ast.contains(decl.node, at) && decl.name != at,
-        _ => false,
-    });
+    let inside = symbol
+        .decls
+        .iter()
+        .take(MAX_DECLARATIONS)
+        .any(|decl| match ast.kind(decl.node) {
+            K::Declarator => ast.field(decl.node, F::Value).is_some_and(|value| {
+                let value = ast.peel_types(value);
+                ast.is(value, &[K::Function, K::Generator, K::Arrow, K::Class])
+                    && ast.contains(value, at)
+            }),
+            K::FunctionDecl
+            | K::GeneratorDecl
+            | K::ClassDecl
+            | K::AbstractClassDecl
+            | K::Interface
+            | K::TypeAlias
+            | K::Enum
+            | K::Namespace => ast.contains(decl.node, at) && decl.name != at,
+            _ => false,
+        });
     if inside {
         return false;
     }

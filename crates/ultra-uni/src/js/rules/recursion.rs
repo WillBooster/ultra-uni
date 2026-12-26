@@ -1,6 +1,9 @@
 use super::super::Ctx;
-use super::super::ast::{F, K};
+use super::super::ast::{Ast, F, K};
 use super::super::scope::{Access, flag};
+
+/// How many declarations of one function to look at for each call.
+const MAX_DECLARATIONS: usize = 100;
 
 /// Reports parameters that a function only passes on to itself. Methods are left out, because an
 /// override may use the parameter.
@@ -8,6 +11,7 @@ use super::super::scope::{Access, flag};
 pub fn check(ctx: &mut Ctx) {
     let ast = ctx.ast;
     let scopes = ctx.scopes;
+    let indexes = list_indexes(ast);
     for symbol in scopes
         .symbols
         .iter()
@@ -26,15 +30,13 @@ pub fn check(ctx: &mut Ctx) {
         else {
             continue;
         };
-        let (function, index) = if ast.kind(list) == K::Params {
-            (
-                ast.parent(list),
-                ast.children(list).position(|child| child == parameter),
-            )
+        let index = indexes[parameter];
+        let function = if ast.kind(list) == K::Params {
+            ast.parent(list)
         } else {
-            (Some(list), Some(0))
+            Some(list)
         };
-        let (Some(function), Some(index)) = (function, index) else {
+        let Some(function) = function else {
             continue;
         };
         let owner = match ast.kind(function) {
@@ -52,12 +54,13 @@ pub fn check(ctx: &mut Ctx) {
                 return false;
             };
             let callee = ast.parent(args).and_then(|call| ast.callee(call));
-            ast.children(args).position(|argument| argument == id) == Some(index)
+            indexes[id] == index
                 && callee
                     .and_then(|callee| scopes.resolve(callee))
                     .map(|callee| &scopes.symbols[callee])
                     .is_some_and(|callee| {
-                        !callee.written && callee.decls.iter().any(|decl| decl.name == name)
+                        let mut decls = callee.decls.iter().take(MAX_DECLARATIONS);
+                        !callee.written && decls.any(|decl| decl.name == name)
                     })
         };
         let mut refs = scopes.refs_of(symbol).peekable();
@@ -71,4 +74,15 @@ pub fn check(ctx: &mut Ctx) {
             );
         }
     }
+}
+
+/// The position of each parameter and argument in its list, and 0 for other nodes.
+fn list_indexes(ast: &Ast) -> Vec<usize> {
+    let mut indexes = vec![0; ast.nodes.len()];
+    for list in (0..ast.nodes.len()).filter(|&id| ast.is(id, &[K::Params, K::Args])) {
+        for (index, item) in ast.children(list).enumerate() {
+            indexes[item] = index;
+        }
+    }
+    indexes
 }
