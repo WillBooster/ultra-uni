@@ -156,9 +156,16 @@ fn is_statement_by_position(
             )
 }
 
-/// Whether a node of `kind` holds statements in the place of the list around it.
+/// Whether a node of `kind` holds statements, or members of a type, in the place of the node around it.
 pub fn is_transparent(kind: &str) -> bool {
-    matches!(kind, "parenthesized_statements" | "attributed_declaration")
+    matches!(
+        kind,
+        "parenthesized_statements"
+            | "attributed_declaration"
+            | "intersection_type"
+            | "union_type"
+            | "parenthesized_type"
+    )
 }
 
 // code-gauge-allow functionNcss -- one arm per place where a grammar gives a statement no kind of its own.
@@ -184,7 +191,7 @@ fn is_statement_by_context(current: &Step, cursor: &TreeCursor, path: &[Step]) -
             | "call_signature",
         )
         | ("class_body", "method_signature" | "index_signature") => true,
-        // `type A = { x: number }` declares what an interface does.
+        // `type A = B & { x: number }` declares what an interface does.
         (
             "object_type",
             "property_signature"
@@ -192,7 +199,7 @@ fn is_statement_by_context(current: &Step, cursor: &TreeCursor, path: &[Step]) -
             | "index_signature"
             | "construct_signature"
             | "call_signature",
-        ) => ancestor(2) == "type_alias_declaration",
+        ) => path.len() > 1 && path[path.len() - 2].holder == "type_alias_declaration",
         ("match_arm", kind) => kind != "block" && cursor.field_name() == Some("value"),
         // Ruby's `def f(x) = x`.
         ("method" | "singleton_method", kind) => {

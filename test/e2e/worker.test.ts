@@ -1072,7 +1072,7 @@ test.each([
   {
     construct: 'a TypeScript type alias and its members',
     language: 'typescript',
-    source: 'type A = {\n  x: number;\n  f(): void;\n};\nlet a: { y: number };\n',
+    source: 'type A = B & C & ({ x: number } | { f(): void });\nlet a: B & { y: number };\n',
     ncss: 4,
   },
   {
