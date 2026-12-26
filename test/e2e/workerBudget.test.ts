@@ -71,6 +71,15 @@ test('the Worker bounds the metrics stack on long concatenations', { timeout: 30
   expect(await call('measure', 'javascript', 'x;')).toMatchObject({ status: 200, body: { result: { ncss: 1 } } });
 });
 
+test('the Worker checks the function index before merging a large dispatch table', { timeout: 30_000 }, async () => {
+  const table = `const handlers=[${'()=>0,'.repeat(200_000)}];`;
+  expect(await call('measure', 'javascript', table)).toEqual(overBudget);
+  expect(await call('measure', 'javascript', 'const handlers=[()=>0,()=>1];')).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 2 } },
+  });
+});
+
 test('top-level PHP statements contribute one executable entry point', { timeout: 30_000 }, async () => {
   const statements = 'echo 1;'.repeat(120_000);
   const larger = await call('measure', 'php', '<?php ' + statements + statements);

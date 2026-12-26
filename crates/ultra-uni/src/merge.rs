@@ -64,6 +64,9 @@ impl Merged {
     /// Adds a scan and returns the levels it found.
     pub fn add(&mut self, scan: Scan) -> Vec<Nesting> {
         let known = self.functions.len();
+        if !crate::worker::function_space(known.saturating_add(scan.functions.len())) {
+            return Vec::new();
+        }
         let rebase = |mut place: Nesting| {
             place.function = place.function.map(|function| function + known);
             place

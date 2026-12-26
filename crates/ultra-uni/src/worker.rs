@@ -134,6 +134,12 @@ pub fn can_collect<T>(records: &Vec<T>) -> bool {
         || has_room(std::mem::size_of_val(records.as_slice()).saturating_mul(3))
 }
 
+pub fn function_space(count: usize) -> bool {
+    // Each function can have two endpoint keys, their hash table slots,
+    // a union-find entry, a score and an output record during merging.
+    has_room(count.saturating_mul(224))
+}
+
 pub fn has_room(additional: usize) -> bool {
     #[cfg(target_arch = "wasm32")]
     return allocation::allows(additional);

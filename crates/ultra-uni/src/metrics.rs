@@ -460,6 +460,9 @@ impl<'a> Scanner<'a> {
             return;
         }
         let index = self.found.functions.len();
+        if index.is_multiple_of(2048) && !crate::worker::function_space(index) {
+            return;
+        }
         if let (Some(name), Some(holder)) = (name, path.last_mut()) {
             holder.equation = Some((name, index, false));
         }
