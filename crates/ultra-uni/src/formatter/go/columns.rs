@@ -9,11 +9,16 @@ const TAB_WIDTH: usize = 8;
 /// small file could otherwise take more memory than there is. Real files need less than 1 MiB.
 const PADDING_LIMIT: usize = 8 << 20;
 
+/// The most cells that a file gets. Each level of indentation is one on each of its lines. Real files
+/// of 2 MiB need less than a million.
+const CELL_LIMIT: usize = 1 << 20;
+
 #[derive(Default)]
 pub struct Columns {
     text: String,
     cells: Vec<Cell>,
     lines: Vec<Line>,
+    has_dropped_cell: bool,
     /// Where the text ends that keeps its trailing whitespace.
     literal_end: u32,
 }
@@ -49,6 +54,10 @@ impl Columns {
     }
 
     pub fn end_cell(&mut self, keeps_width: bool) {
+        if self.cells.len() == CELL_LIMIT {
+            self.has_dropped_cell = true;
+            return;
+        }
         self.cells.push(Cell {
             end: self.text.len() as u32,
             keeps_width,
@@ -67,6 +76,9 @@ impl Columns {
     /// The finished text, unless its columns are too large.
     // code-gauge-allow functionNcss -- one walk over the cells of a column
     pub fn align(mut self) -> Option<String> {
+        if self.has_dropped_cell {
+            return None;
+        }
         if self.text.len() as u32 > self.lines.last().map_or(0, |line| line.end) {
             self.end_line(true);
         }

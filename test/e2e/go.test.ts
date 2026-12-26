@@ -331,6 +331,12 @@ test('does not align columns that would fill the memory', async () => {
   expect(await format(source)).toBe(source);
 });
 
+test('does not indent lines that would fill the memory', async () => {
+  const depth = 450;
+  const source = `package p\n\nfunc f() {\n${'{'.repeat(depth)}\n${'x++\n'.repeat(12_000)}${'}'.repeat(depth)}\n}\n`;
+  expect(await format(source)).toBe(source);
+});
+
 function switchCase(lines: string[]): string {
   return `package p\n\nfunc f() {\n\tswitch x {\n\tcase ${lines.join(',\n\t\t')}:\n\t}\n}\n`;
 }
