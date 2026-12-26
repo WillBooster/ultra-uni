@@ -700,5 +700,11 @@
     "repository": "https://github.com/gridatek/semantic-components",
     "commit": "60e02b63c02f8df7eb3a7be42f654e5aa5499378",
     "path": "packages/ui/src/lib/components/calendar/calendar-day.ts"
+  },
+  {
+    "file": "honeykingdom-logs.service.ts",
+    "repository": "https://github.com/honeykingdom/honeykingdom-server",
+    "commit": "ec88dc56b75285555531596434c542a32a7e8d82",
+    "path": "src/custom-logger/logs.service.ts"
   }
 ]

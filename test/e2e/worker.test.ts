@@ -2049,7 +2049,7 @@ test.each([
   ['typescript', 'semantic-components-chart-pages.ts', 'no-unused-private-class-members at 101:'],
   ['typescript', 'angular-http.ts', 'no-unused-private-class-members at 36:'],
   ['typescript', 'jchat-my-model.directive.ts', 'no-unused-private-class-members at 22:'],
-  ['typescript', 'jchat-my-model.directive.ts', 'no-unused-private-class-members at 27:'],
+  ['typescript', 'honeykingdom-logs.service.ts', 'no-unused-private-class-members at 46:'],
   ['typescript', 'angular-metadata.ts', 'no-unused-private-class-members at 182:'],
   ['typescript', 'angular-resource-api.ts', 'no-unused-private-class-members at 30:'],
   ['typescript', 'angular-validation_errors.ts', 'no-unused-private-class-members at 434:'],
