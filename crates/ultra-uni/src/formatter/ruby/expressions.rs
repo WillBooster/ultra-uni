@@ -195,20 +195,10 @@ fn targets<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 /// The value of `assignment` with the space or the line break before it.
-// code-gauge-allow functionNcss -- one arm per kind of value
 pub fn assigned<'a>(f: &Formatter<'a>, assignment: Node<'a>, value: Node<'a>) -> Doc {
     let inner = parentheses::unwrapped(value);
     if f.has_dangling_comments(assignment) {
-        let comments = f.dangling(assignment).into_iter();
-        let comments = comments.map(|(comment, doc)| {
-            if suites::starts_line(comment) {
-                f.concat([f.hard_line(), doc])
-            } else {
-                f.line_suffix(f.concat([f.space(), doc]))
-            }
-        });
-        let comments = f.concat(comments);
-        return f.indent(f.concat([comments, f.hard_line(), f.node(value)]));
+        return suites::after_comments(f, assignment, value);
     }
     match inner.kind() {
         _ if starts_with_keyword(inner) => f.indent(f.concat([f.hard_line(), f.node(value)])),

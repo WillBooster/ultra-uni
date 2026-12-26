@@ -110,10 +110,10 @@ for i in 1..15
     puts i
   end
 end
-[3, 1, 2].sort.each do |x|
+[3, 1, 2].sort.each { |x|
   y = x * 2
   puts "#{x}: #{y}"
-end
+}
 `);
 });
 
@@ -240,10 +240,16 @@ test('formats a real program of a beginner', async () => {
   expect(await formatFixture('codewars-katas-sudoku.rb')).toContain(`
   puzzle.each { |r| fail("invalid puzzle") if invalid_row(r) }
   (0..9).each { |i| fail("invalid puzzle") if invalid_row(col_arr(puzzle, i)) }
-  (0..3).each do |i|
+  (0..3).each { |i|
     (0..3).each { |j| fail("invalid puzzle") if invalid_row(square_arr(puzzle, i, j)) }
-  end
+  }
 `);
+});
+
+test('ignores an empty first statement when fitting a block on one line', async () => {
+  const output = await formatFixture('puppet-appdmg.rb');
+  expect(output).toContain('.select { |mountloc| mountloc }');
+  expect(await format(String(output))).toBe(output);
 });
 
 test('keeps the Rack options marker on the config line', async () => {
@@ -314,13 +320,13 @@ test('keeps braces after a constant assignment so RDoc keeps the enclosing class
   expect(output).toContain(
     '(Tk_VARIABLE_ID = ["v".freeze, "00000"]).instance_eval {\n    @mutex = Mutex.new\n\n    def mutex\n'
   );
-  expect(output).toContain('TkCore::INTERP.init_ip_env do\n');
+  expect(output).toContain('TkCore::INTERP.init_ip_env {\n');
 });
 
 test('keeps an embedded document inside the final conditional branch', async () => {
   const output = await formatFixture('rubytk-tk.rb');
   expect(output).toContain('else\n            RUN_EVENTLOOP_ON_MAIN_THREAD = false\n=begin\n            ip.delete');
-  expect(output).toContain('INTERP_THREAD = Thread.new do');
+  expect(output).toContain('INTERP_THREAD = Thread.new {');
 });
 
 test('keeps comments inside empty clauses', async () => {

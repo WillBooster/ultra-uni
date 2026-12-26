@@ -667,10 +667,7 @@ impl<'a> Formatter<'a> {
         let mut parts = Vec::new();
         for (comment, doc) in comments {
             if !parts.is_empty() {
-                parts.push(self.hard_line());
-                if self.newlines_before(comment.start()) > 1 {
-                    parts.push(self.hard_line());
-                }
+                parts.push(self.line_gap(self.newlines_before(comment.start()) > 1));
             }
             parts.push(doc);
             if !self.rules.is_block_comment(comment.text()) {
@@ -722,11 +719,8 @@ impl<'a> Formatter<'a> {
                 parts.push(self.space());
                 continue;
             }
-            parts.push(self.hard_line());
             let end = comment.start() + comment.text().trim_end().len();
-            if self.newlines_after(end) > 1 {
-                parts.push(self.hard_line());
-            }
+            parts.push(self.line_gap(self.newlines_after(end) > 1));
         }
         self.concat(parts)
     }
@@ -751,8 +745,7 @@ impl<'a> Formatter<'a> {
                 .max(usize::from(line_ended));
             let separator = match breaks {
                 0 => self.text(self.rules.comment_gap()),
-                1 => self.hard_line(),
-                _ => self.concat([self.hard_line(), self.hard_line()]),
+                _ => self.line_gap(breaks > 1),
             };
             let separated = self.concat([separator, doc]);
             let index = self.comments.starts.binary_search(&comment.start());
@@ -798,6 +791,14 @@ impl<'a> Formatter<'a> {
             self.concat([content, self.line_comment_end()])
         };
         self.comment_mark(index, content)
+    }
+
+    fn line_gap(&self, has_blank_line: bool) -> Doc {
+        if has_blank_line {
+            self.concat([self.hard_line(), self.hard_line()])
+        } else {
+            self.hard_line()
+        }
     }
 
     fn newlines_before(&self, offset: usize) -> usize {

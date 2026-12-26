@@ -80,35 +80,19 @@ pub fn separated<'a>(f: &Formatter<'a>, elements: &[Node<'a>], last_comma: bool)
 }
 
 fn trailing_comma<'a>(f: &Formatter<'a>, last: Node<'a>) -> Doc {
-    let method = last
+    if last
         .parent()
-        .filter(|list| list.kind() == "argument_list")
-        .and_then(Node::parent)
-        .and_then(|call| call.field("method"));
-    // RDoc's parse_symbol_arg_paren reads past the closing parenthesis after a comma,
-    // which can hide the documentation of the next declaration.
-    if method.is_some_and(|method| {
-        matches!(
-            method.text(),
-            "attr_reader"
-                | "attr_writer"
-                | "attr_accessor"
-                | "private"
-                | "protected"
-                | "public"
-                | "private_class_method"
-                | "public_class_method"
-                | "module_function"
-                | "private_constant"
-                | "public_constant"
-        )
-    }) {
-        let comma = std::iter::successors(last.next_sibling(), |node| node.next_sibling())
-            .find(|node| !node.is_extra())
-            .is_some_and(|node| node.kind() == ",");
-        return if comma { f.text(",") } else { f.empty() };
+        .is_some_and(|list| list.kind() == "argument_list")
+    {
+        return f.text(",");
     }
     f.if_break(f.text(","), f.empty())
+}
+
+pub fn has_final_comma(last: Node) -> bool {
+    std::iter::successors(last.next_sibling(), |node| node.next_sibling())
+        .find(|node| !node.is_extra())
+        .is_some_and(|node| node.kind() == ",")
 }
 
 pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -157,12 +141,12 @@ pub fn allows_last_comma(elements: &[Node]) -> bool {
     let Some(list) = last.parent() else {
         return false;
     };
-    let allows_comma = match list.kind() {
-        "argument_list" => list.parent().is_none_or(|owner| owner.kind() != "yield"),
-        "array" | "hash" => true,
+    match list.kind() {
+        // RDoc's Ruby parser can consume the next declaration after an added comma.
+        "argument_list" => has_final_comma(*last),
+        "array" | "hash" => is_whole(*last),
         _ => false,
-    };
-    allows_comma && is_whole(*last)
+    }
 }
 
 /// Whether `comma` comes after the last element of a list that means the same without it.
@@ -170,10 +154,7 @@ pub fn is_optional_comma(comma: Node) -> bool {
     let Some(parent) = comma.parent() else {
         return false;
     };
-    if !matches!(
-        parent.kind(),
-        "argument_list" | "array" | "hash" | "element_reference"
-    ) {
+    if !matches!(parent.kind(), "array" | "hash" | "element_reference") {
         return false;
     }
     std::iter::successors(comma.next_sibling(), |node| node.next_sibling())

@@ -99,14 +99,6 @@ fn case<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         parts.push(f.nested(|| self::clause(f, clause, is_table).unwrap_or(f.empty())));
         parts.push(f.trailing_comments(clause));
     }
-    let first = node
-        .code_children()
-        .find(|child| super::is_clause(child.kind()));
-    for (comment, doc) in f.dangling(node) {
-        if first.is_some_and(|first| first.start() < comment.start()) {
-            parts.push(f.indent(f.concat([f.hard_line(), doc])));
-        }
-    }
     ended(f, f.concat(parts))
 }
 

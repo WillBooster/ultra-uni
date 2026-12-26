@@ -784,5 +784,11 @@
     "repository": "https://github.com/ruby/ruby",
     "commit": "a704b7cd95a42cc0cf5f307137bf3aac0285b915",
     "path": "lib/bundler/definition.rb"
+  },
+  {
+    "file": "puppet-appdmg.rb",
+    "repository": "https://github.com/puppetlabs/puppet",
+    "commit": "e227c27540975c25aa22d533a52424a9d2fc886a",
+    "path": "lib/puppet/provider/package/appdmg.rb"
   }
 ]

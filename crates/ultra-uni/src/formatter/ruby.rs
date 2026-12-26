@@ -156,7 +156,7 @@ fn place_comment<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
                 Some(Placement::Dangling(body.unwrap_or(clause)))
             }
             _ if !starts_line => Some(Placement::Trailing(clause)),
-            None => Some(Placement::Dangling(enclosing)),
+            None => Some(Placement::Dangling(body.unwrap_or(clause))),
             Some(_) => None,
         };
     }
@@ -236,7 +236,6 @@ fn normalize<'a>(node: Node<'a>) -> Normalized<'a> {
         return match kind {
             ";" | "then" => Normalized::Skip,
             "do" if parent == "do" => Normalized::Skip,
-            "do" | "end" | "{" | "}" if matches!(parent, "block" | "do_block") => Normalized::Skip,
             "," if lists::is_optional_comma(node) => Normalized::Skip,
             "(" | ")" => match node.parent() {
                 Some(_) if matches!(parent, "method_parameters" | "lambda_parameters") => {
@@ -262,9 +261,6 @@ fn normalize<'a>(node: Node<'a>) -> Normalized<'a> {
                 None => Normalized::Keep,
             }
         }
-        "block" | "do_block" => Normalized::As("block"),
-        "block_body" => Normalized::As("body"),
-        "body_statement" if parent == "do_block" => Normalized::As("body"),
         "chained_string" => Normalized::As("adjacent"),
         "string" | "delimited_symbol" if !literals::has_code(node) => {
             Normalized::Text(Cow::Owned(literals::value(node)))

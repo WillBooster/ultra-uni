@@ -1,6 +1,6 @@
 //! Method calls: chains, arguments, and blocks.
 
-use super::{expressions, is_suite, lists, suites};
+use super::{expressions, lists, suites};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -296,6 +296,7 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .split_last()
         .filter(|(last, others)| {
             opens_line(**last)
+                && !lists::has_final_comma(**last)
                 && !others.iter().any(|other| is_open(*other))
                 && f.comments_in(node.start()..last.start()).is_empty()
                 && f.comments_in(last.end()..node.end()).is_empty()
@@ -373,11 +374,10 @@ pub fn block_forms<'a>(f: &Formatter<'a>, node: Node<'a>) -> (Option<Doc>, Doc) 
         .map(|parameters| f.concat([f.space(), f.node(parameters)]));
     let parameters = parameters.unwrap_or(f.empty());
     let body = suites::body(node);
-    let statements = body.map_or(0, |body| body.code_children().count());
     let is_do = node.kind() == "do_block";
     let is_apart =
         !f.comments_in(node.range()).is_empty() || body.is_some_and(suites::has_statement_lines);
-    let on_line = (!is_do && statements < 2 && !is_apart).then(|| {
+    let on_line = (!is_do && !is_apart).then(|| {
         let content = match body {
             Some(body) => f.concat([f.space(), f.node(body)]),
             None => f.empty(),
@@ -387,11 +387,7 @@ pub fn block_forms<'a>(f: &Formatter<'a>, node: Node<'a>) -> (Option<Doc>, Doc) 
         f.concat([f.text("{"), parameters, content, end])
     });
     let on_line = on_line.filter(|&doc| !f.forces_break(doc));
-    let [open, close] = if is_do || takes_do(node) {
-        ["do", "end"]
-    } else {
-        ["{", "}"]
-    };
+    let [open, close] = if is_do { ["do", "end"] } else { ["{", "}"] };
     let header = f.concat([f.text(open), parameters]);
     let on_lines = suites::section(f, node, header, body);
     let on_lines = f.concat([on_lines, f.hard_line(), f.text(close)]);
@@ -404,40 +400,4 @@ pub fn block<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         Some(on_line) => f.conditional_group([on_line, on_lines]),
         None => on_lines,
     }
-}
-
-/// Whether `do` and `end` preserve the block's binding and RDoc's enclosing class.
-fn takes_do(block: Node) -> bool {
-    let Some(call) = block.parent().filter(|call| call.kind() == "call") else {
-        return false;
-    };
-    if is_command(call) {
-        return false;
-    }
-    let mut node = call;
-    loop {
-        let Some(parent) = node.parent() else {
-            return false;
-        };
-        match parent.kind() {
-            kind if is_suite(kind) => return !receiver(call).is_some_and(assigns_constant),
-            "assignment" | "operator_assignment" => node = parent,
-            "if_modifier" | "unless_modifier" if node.field_name() == Some("body") => {
-                node = parent;
-            }
-            _ => return false,
-        }
-    }
-}
-
-// RDoc's Ruby parser can mistake the block's `end` for the end of the enclosing class
-// when the receiver declares a constant, as in `(Registry = {}).tap { ... }`.
-fn assigns_constant(node: Node) -> bool {
-    (node.index()..node.subtree_end()).any(|index| {
-        let inner = node.at_index(index);
-        matches!(inner.kind(), "assignment" | "operator_assignment")
-            && inner
-                .field("left")
-                .is_some_and(|target| matches!(target.kind(), "constant" | "scope_resolution"))
-    })
 }

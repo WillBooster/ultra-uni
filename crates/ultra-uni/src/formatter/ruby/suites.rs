@@ -62,8 +62,24 @@ pub fn suite<'a>(
     range: Range<usize>,
     next: Option<Node<'a>>,
 ) -> Suite {
-    let mut comments = f
-        .dangling(container)
+    suite_with_comments(f, container, range, next, Vec::new())
+}
+
+fn suite_with_comments<'a>(
+    f: &Formatter<'a>,
+    container: Node<'a>,
+    range: Range<usize>,
+    next: Option<Node<'a>>,
+    mut comments: Vec<(Node<'a>, Doc)>,
+) -> Suite {
+    let dangling = f.dangling(container);
+    if comments.is_empty() {
+        comments = dangling;
+    } else {
+        comments.extend(dangling);
+        comments.sort_by_key(|(comment, _)| comment.start());
+    }
+    let mut comments = comments
         .into_iter()
         .filter(|(comment, _)| range.contains(&comment.start()))
         .peekable();
@@ -102,11 +118,10 @@ pub fn suite<'a>(
         lines: (!body.is_empty()).then(|| lines(f, container, body)),
         after: after.first().map(|first| {
             let comments = lines(f, container, after);
-            if first.has_blank_line && !body.is_empty() {
-                f.concat([f.hard_line(), comments])
-            } else {
-                comments
-            }
+            f.concat([
+                f.line_gap(first.has_blank_line && !body.is_empty()),
+                comments,
+            ])
         }),
     }
 }
@@ -142,10 +157,8 @@ fn lines<'a>(f: &Formatter<'a>, container: Node<'a>, items: &[Item<'a>]) -> Doc 
     let mut parts = Vec::new();
     for (index, item) in items.iter().enumerate() {
         if index > 0 {
-            parts.push(f.hard_line());
-            if item.has_blank_line || needs_blank_line(container, items, index) {
-                parts.push(f.hard_line());
-            }
+            parts
+                .push(f.line_gap(item.has_blank_line || needs_blank_line(container, items, index)));
         }
         parts.push(match item.comment {
             Some(comment) => comment,
@@ -294,72 +307,65 @@ fn has_place(parent: Node, comment: Node) -> bool {
     }
 }
 
-/// `header` with the suite of `owner` below it, and the comments that describe what follows.
-// code-gauge-allow functionCognitiveComplexity -- the parts of a section in source order
-// code-gauge-allow functionNcss -- the parts of a section in source order
+/// The right side after an operator that shares its line with a comment or precedes a comment block.
+pub fn after_comments<'a>(f: &Formatter<'a>, owner: Node<'a>, value: Node<'a>) -> Doc {
+    let (header, lines): (Vec<_>, Vec<_>) = f
+        .dangling(owner)
+        .into_iter()
+        .partition(|(comment, _)| !starts_line(*comment));
+    let mut parts = vec![f.comments_after(&header)];
+    if let Some((first, _)) = lines.first() {
+        parts.push(f.line_gap(f.newlines_before(first.start()) > 1));
+        parts.push(f.comment_lines(lines));
+    }
+    parts.push(f.line_gap(f.newlines_before(value.start()) > 1));
+    parts.push(f.node(value));
+    f.indent(f.concat(parts))
+}
+
+/// `header` followed by the suite of `owner`, bounded by its clauses.
 pub fn section<'a>(
     f: &Formatter<'a>,
     owner: Node<'a>,
     header: Doc,
     container: Option<Node<'a>>,
 ) -> Doc {
-    let mut comments = Vec::new();
-    let mut body_comments = Vec::new();
-    // Embedded documents after the suite, which the grammar leaves outside it.
-    let mut last = Vec::new();
-    if container.is_none_or(|container| container.index() != owner.index()) {
-        let clause = owner
-            .code_children()
-            .find(|child| matches!(owner.kind(), "case" | "case_match") && is_clause(child.kind()));
-        for (comment, doc) in f.dangling(owner) {
-            if clause.is_some_and(|clause| clause.start() < comment.start()) {
-                continue;
-            }
-            if !starts_line(comment) {
-                comments.push((comment, doc));
-            } else if container.is_some_and(|container| container.start() < comment.start()) {
-                let is_apart = f.newlines_before(comment.start()) > 1;
-                let blank_line = if is_apart { f.hard_line() } else { f.empty() };
-                last.extend([f.hard_line(), blank_line, doc]);
-            } else {
-                body_comments.push((comment, doc));
-            }
-        }
-    }
+    let (comments, body_comments): (Vec<_>, Vec<_>) =
+        if container.is_some_and(|body| body.index() == owner.index()) {
+            (Vec::new(), Vec::new())
+        } else {
+            f.dangling(owner)
+                .into_iter()
+                .partition(|(comment, _)| !starts_line(*comment))
+        };
     let (header, start) = directives::header(f, owner, header, container, &comments);
     let mut parts = vec![header];
     parts.extend(comments.into_iter().map(|(_, doc)| header_comment(f, doc)));
-    let mut lines = Vec::new();
-    if !body_comments.is_empty() {
-        lines.push(f.comment_lines(body_comments));
-    }
     let Some(container) = container else {
-        if !lines.is_empty() {
-            let lines = f.join(f.hard_line(), lines);
-            parts.push(f.indent(f.concat([f.hard_line(), lines])));
+        if !body_comments.is_empty() {
+            parts.push(f.indent(f.concat([f.hard_line(), f.comment_lines(body_comments)])));
         }
         return f.concat(parts);
     };
     let clauses: Vec<Node> = if matches!(container.kind(), "body_statement" | "begin") {
-        let is_clause = |child: &Node| is_clause(child.kind());
-        container.code_children().filter(is_clause).collect()
+        container
+            .code_children()
+            .filter(|child| is_clause(child.kind()))
+            .collect()
     } else {
         Vec::new()
     };
     let end = clauses.first().map_or(usize::MAX, |clause| clause.start());
     let next = clauses.first().copied().or_else(|| next_clause(container));
-    let suite = suite(f, container, start..end, next);
+    let suite = suite_with_comments(f, container, start..end, next, body_comments);
     parts.extend(suite.header.into_iter().map(|doc| header_comment(f, doc)));
-    lines.extend(suite.lines);
-    if !lines.is_empty() {
-        let lines = f.join(f.hard_line(), lines);
+    if let Some(lines) = suite.lines {
         parts.push(f.indent(f.concat([f.hard_line(), lines])));
     }
-    parts.extend(suite.after.map(|after| f.concat([f.hard_line(), after])));
+    parts.extend(suite.after);
     for clause in clauses {
         parts.extend([f.hard_line(), f.node(clause)]);
     }
-    parts.push(f.indent(f.concat(last)));
     f.concat(parts)
 }
 
@@ -379,7 +385,15 @@ pub fn has_statement_lines(node: Node) -> bool {
             }
             "do_block" | "case" | "case_match" | "begin" | "if" | "unless" | "while" | "until"
             | "for" | "then" => return true,
-            "block_body" if inner.code_children().nth(1).is_some() => return true,
+            "block_body"
+                if inner
+                    .code_children()
+                    .filter(|item| item.kind() != "empty_statement")
+                    .nth(1)
+                    .is_some() =>
+            {
+                return true;
+            }
             "class" | "module" | "method" | "singleton_method" | "singleton_class"
                 if inner
                     .field("body")
