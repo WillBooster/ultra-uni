@@ -88,6 +88,7 @@ pub fn unused_private_members(ctx: &mut Ctx) {
     let mut declaring: HashMap<&str, Vec<usize>> = HashMap::new();
     // A class in a declaration file has no code that could read its members.
     let mut last_code = None;
+    let mut skip_until = 0;
     let mut unused: Vec<Id> = Vec::new();
     for id in 0..=ast.nodes.len() {
         while let Some(class) = open.pop_if(|class| ast.last(class.body) < id) {
@@ -100,6 +101,13 @@ pub fn unused_private_members(ctx: &mut Ctx) {
         }
         if id == ast.nodes.len() {
             break;
+        }
+        if id < skip_until {
+            continue;
+        }
+        if ast.kind(id) == K::TypeQuery {
+            skip_until = ast.last(id) + 1;
+            continue;
         }
         if ast.is_function(id) || ast.kind(id) == K::StaticBlock {
             last_code = Some(id);

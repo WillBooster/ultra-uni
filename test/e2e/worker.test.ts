@@ -2079,14 +2079,17 @@ test.each([
   expect(reports).not.toContainEqual(expect.stringContaining(report));
 });
 
-test('reports the unread private property passed to super as a parameter in Angular', async () => {
-  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'angular-server_events.ts');
+test.each([
+  ['angular-server_events.ts', 15],
+  ['vscode-chat.contribution.ts', 83],
+] as const)('reports an unread private property in %s at line %i', async (filename, line) => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', filename);
   const { body } = await call('lint', 'typescript', readFileSync(file, 'utf8'));
   expect(body).toEqual({
     result: expect.arrayContaining([
       expect.objectContaining({
         rule: 'no-unused-private-class-members',
-        start: expect.objectContaining({ line: 15 }),
+        start: expect.objectContaining({ line }),
       }),
     ]),
   });
