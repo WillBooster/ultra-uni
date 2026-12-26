@@ -160,15 +160,14 @@ fn is_python_2(node: Node) -> bool {
             .count()
     };
     match node.kind() {
-        "yield" => is_print_statement(node),
+        "yield" => is_legacy_statement(node),
+        "!=" => node.text() == "<>",
         "delete_statement" => is_exec_statement(node),
         "identifier" => node.text().starts_with('`'),
-        "except_clause" => fields("value") > 1,
+        "except_clause" => node
+            .field("value")
+            .is_some_and(|value| value.kind() == "expression_list"),
         "for_in_clause" => fields("right") > 1,
-        "raise_statement" => {
-            let mut children = node.code_children();
-            children.any(|child| child.kind() == "expression_list")
-        }
         "tuple_pattern" => node
             .parent()
             .is_some_and(|parent| matches!(parent.kind(), "parameters" | "lambda_parameters")),
@@ -187,11 +186,11 @@ fn is_python_2(node: Node) -> bool {
     }
 }
 
-fn is_print_statement(node: Node) -> bool {
+fn is_legacy_statement(node: Node) -> bool {
     node.kind() == "yield"
         && node
             .first_child()
-            .is_some_and(|keyword| keyword.text() == "print")
+            .is_some_and(|keyword| matches!(keyword.text(), "print" | "raise"))
 }
 
 fn is_exec_statement(node: Node) -> bool {
@@ -222,7 +221,7 @@ fn is_optional_comma(comma: Node) -> bool {
     match parent.kind() {
         // Python 2 prints no line break after a trailing comma.
         "expression_list"
-            if parent.parent().is_some_and(is_print_statement) || starts_with_print(parent) =>
+            if parent.parent().is_some_and(is_legacy_statement) || starts_with_print(parent) =>
         {
             follows
         }

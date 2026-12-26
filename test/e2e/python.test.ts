@@ -251,12 +251,28 @@ test('accepts Python 2 prints alongside redirected output', async () => {
   const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'django-fastcgi.py');
   const output = await format(readFileSync(file, 'utf8'));
   expect(output).toContain('print FASTCGI_HELP');
+  expect(output).toContain('except ImportError, e:');
   expect(output).toContain('print >> sys.stderr, "ERROR: %s" % e');
 });
 
 test('accepts consecutive Python 2 prints in a block', async () => {
   const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'django-make-messages.py');
   expect(await format(readFileSync(file, 'utf8'))).toContain('print "and application) directory?"');
+});
+
+test('keeps Python 2 prints whose operands call methods', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'django-management.py');
+  expect(await format(readFileSync(file, 'utf8'))).toContain('print style.ERROR(');
+});
+
+test('keeps separate Python 2 raise operands alongside prints', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'scons-install.py');
+  expect(await format(readFileSync(file, 'utf8'))).toContain('raise CopytreeError, errors');
+});
+
+test('keeps the Python 2 inequality operator', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'django-basehttp.py');
+  expect(await format(readFileSync(file, 'utf8'))).toContain('kv[0].lower() <> name');
 });
 
 test('keeps Python 2 code valid', async () => {

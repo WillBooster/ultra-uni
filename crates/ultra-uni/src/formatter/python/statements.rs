@@ -231,12 +231,20 @@ fn expression_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     };
     match value.kind() {
         "assignment" | "augmented_assignment" | "ellipsis" => f.node(value),
-        "yield" if super::is_print_statement(value) => {
+        "yield" if super::is_legacy_statement(value) => {
             let args = value
                 .code_children()
                 .next()
                 .map(|args| expressions_on_line(f, args));
-            keyword(f, "print", args)
+            keyword(
+                f,
+                if value.text().starts_with("raise") {
+                    "raise"
+                } else {
+                    "print"
+                },
+                args,
+            )
         }
         "expression_list" => expressions_on_line(f, value),
         kind if kind != "call" && super::starts_with_print(value) => expressions::fixed(f, value),
@@ -332,15 +340,7 @@ fn raise<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let value = node.code_children().next();
     if let Some(value) = value.filter(|value| Some(value.index()) != cause.map(Node::index)) {
         parts.push(f.space());
-        if value.kind() == "expression_list" {
-            // Python 2 raises `E, "message", traceback`.
-            let values = value
-                .code_children()
-                .map(|value| expressions::fixed(f, value));
-            parts.push(f.join(f.text(", "), values));
-        } else {
-            parts.push(parentheses::optional(f, value));
-        }
+        parts.push(parentheses::optional(f, value));
     }
     if let Some(cause) = cause {
         let is_simple = expressions::is_simple(parentheses::unwrapped(cause), true);
@@ -378,18 +378,15 @@ fn except<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let is_group = node.children().any(|child| child.kind() == "*");
     let mut header = vec![f.text(if is_group { "except*" } else { "except" })];
     let alias = node.field("alias");
-    let is_value = |child: &Node| child.is_named() && child.field_name() == Some("value");
-    let values: Vec<Node> = node.children().filter(is_value).collect();
-    if !values.is_empty() {
+    if let Some(value) = node.field("value") {
         header.push(f.space());
+        // In Python 2, `except A, e` binds e. Parenthesizing the list would catch e instead.
+        header.push(if value.kind() == "expression_list" {
+            expressions_on_line(f, value)
+        } else {
+            parentheses::optional(f, value)
+        });
     }
-    header.push(match values[..] {
-        [value] => parentheses::optional(f, value),
-        _ => f.join(
-            f.text(", "),
-            values.iter().map(|&value| expressions::fixed(f, value)),
-        ),
-    });
     if let Some(alias) = alias {
         header.extend([f.text(" as "), f.node(alias)]);
     }

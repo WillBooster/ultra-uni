@@ -8,24 +8,19 @@ use crate::tree::walk;
 pub(super) fn legacy(source: &str, tree: &Tree) -> Option<Tree> {
     let mut code = source.to_owned();
     let mut opening = None;
-    let mut integer_end = None;
+    let mut previous: Option<Node> = None;
     walk(tree.root_node(), |node, _| {
         if node.child_count() != 0 {
             return true;
         }
-        let range = node.byte_range();
-        let text = &source[range.clone()];
-        if node.is_error() && text == "`" {
+        if node.is_error() && &source[node.byte_range()] == "`" {
             backtick(&mut code, &mut opening, node.start_byte());
-        } else if node.kind() == "identifier" && opening.is_none() {
-            match text {
-                "print" if starts_statement(node, source) => code.replace_range(range, "yield"),
-                "exec" if starts_statement(node, source) => code.replace_range(range, "del "),
-                "L" | "l" if integer_end == Some(range.start) => code.replace_range(range, "0"),
-                _ => {}
-            }
+        } else if opening.is_none()
+            && let Some(replacement) = substitution(previous, node, source)
+        {
+            code.replace_range(node.byte_range(), replacement);
         }
-        integer_end = (node.kind() == "integer").then_some(node.end_byte());
+        previous = Some(node);
         false
     });
     if code == source {
@@ -33,6 +28,40 @@ pub(super) fn legacy(source: &str, tree: &Tree) -> Option<Tree> {
     }
     let (_, recovered) = super::parse("python", &code).ok()?;
     recovered.filter(|tree| !tree.root_node().has_error())
+}
+
+fn substitution(previous: Option<Node>, node: Node, source: &str) -> Option<&'static str> {
+    let adjacent = |kind: &str| {
+        previous.is_some_and(|token| token.kind() == kind && token.end_byte() == node.start_byte())
+    };
+    match (node.kind(), &source[node.byte_range()]) {
+        ("identifier", "print") if starts_statement(previous, node, source) => Some("yield"),
+        ("identifier", "exec") if starts_statement(previous, node, source) => Some("del "),
+        ("identifier", "L" | "l") if adjacent("integer") => Some("0"),
+        ("raise", _) if has_rejected_comma(node) => Some("yield"),
+        ("<", _) if source[node.end_byte()..].starts_with('>') => Some("!"),
+        (">", _) if adjacent("<") => Some("="),
+        _ => None,
+    }
+}
+
+fn has_rejected_comma(keyword: Node) -> bool {
+    let Some(statement) = keyword
+        .parent()
+        .filter(|parent| parent.kind() == "raise_statement")
+    else {
+        return false;
+    };
+    // The extra operand can be rejected either within or just after the statement.
+    statement
+        .children(&mut statement.walk())
+        .chain(statement.next_sibling())
+        .filter(|node| node.is_error())
+        .any(|error| {
+            error
+                .children(&mut error.walk())
+                .any(|token| token.kind() == ",")
+        })
 }
 
 fn backtick(code: &mut String, opening: &mut Option<usize>, at: usize) {
@@ -45,15 +74,19 @@ fn backtick(code: &mut String, opening: &mut Option<usize>, at: usize) {
     }
 }
 
-fn starts_statement(node: Node, source: &str) -> bool {
-    let rest = &source[node.end_byte()..];
-    if !rest.starts_with([' ', '\t'])
-        || rest
-            .trim_start_matches([' ', '\t'])
-            .starts_with(['(', '=', '#', '\n'])
+fn starts_statement(previous: Option<Node>, node: Node, source: &str) -> bool {
+    // An error can cover several statements or hide the first operand in a call.
+    // Find the boundary in the token stream, independent of those wrappers.
+    if let Some(token) = previous
+        && !matches!(token.kind(), ":" | ";")
+        && (token.kind() == "line_continuation"
+            || token.end_position().row == node.start_position().row)
     {
         return false;
     }
-    node.parent()
-        .is_some_and(|parent| parent.kind() == "expression_statement" || parent.is_error())
+    let rest = &source[node.end_byte()..];
+    rest.starts_with([' ', '\t'])
+        && !rest
+            .trim_start_matches([' ', '\t'])
+            .starts_with(['(', '=', '#', '\n', '>'])
 }

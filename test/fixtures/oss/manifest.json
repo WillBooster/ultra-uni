@@ -1198,5 +1198,23 @@
     "repository": "https://github.com/django/django",
     "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
     "path": "django/bin/make-messages.py"
+  },
+  {
+    "file": "django-management.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/core/management.py"
+  },
+  {
+    "file": "scons-install.py",
+    "repository": "https://github.com/SCons/scons",
+    "commit": "aa8c3a4fe2c22d95f23b0ab52cd483b55c370ae6",
+    "path": "src/engine/SCons/Tool/install.py"
+  },
+  {
+    "file": "django-basehttp.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/core/servers/basehttp.py"
   }
 ]
