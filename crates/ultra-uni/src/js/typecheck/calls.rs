@@ -168,6 +168,57 @@ impl<'a> Project<'a> {
         }
     }
 
+    pub(super) fn constructor_compatible(
+        &self,
+        value: &Type<'a>,
+        target: Site,
+        compare: &mut impl FnMut(&Type<'a>, &Type<'a>) -> bool,
+    ) -> bool {
+        let Some(instance) = self.instance(value.clone(), None) else {
+            return false;
+        };
+        if !compare(&instance, &Shape(target)) {
+            return false;
+        }
+        let (Class(owner) | Shape(owner) | Applied(owner, _)) = value else {
+            return false;
+        };
+        if self.ast(*owner).kind(owner.id) == K::AbstractClassDecl
+            && self.ast(target).kind(target.id) != K::AbstractClassDecl
+        {
+            return false;
+        }
+        let Some(source) = self.constructor(*owner) else {
+            return true;
+        };
+        let required = self
+            .constructor(target)
+            .map(|ctor| self.parameters(ctor))
+            .unwrap_or_default();
+        let actual = self.parameters(source);
+        for (index, param) in actual.iter().enumerate() {
+            let ast = self.ast(*param);
+            if ast.children(param.id).any(|id| ast.kind(id) == K::Rest) {
+                return true;
+            }
+            let Some(&input) = required.get(index) else {
+                return ast.kind(param.id) == K::OptionalParam
+                    || ast.field(param.id, F::Value).is_some();
+            };
+            if self
+                .ast(input)
+                .children(input.id)
+                .any(|id| self.ast(input).kind(id) == K::Rest)
+            {
+                return true;
+            }
+            if !compare(&self.infer(input), &self.infer(*param)) {
+                return false;
+            }
+        }
+        true
+    }
+
     fn constructor(&self, decl: Site) -> Option<Site> {
         self.signatures(decl, K::ConstructSig, None).next()
     }

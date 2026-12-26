@@ -146,6 +146,10 @@ impl<'a> Project<'a> {
             (Class(a), Class(b)) | (Shape(a), Shape(b)) if a == b => true,
             (Generator(a), Generator(b)) => compare(&a[0], &b[0]) && compare(&a[1], &b[1]),
             (_, Shape(b) | Applied(b, _)) => self.matches_shape(actual, expected, *b, &mut compare),
+            (_, Class(target)) => {
+                self.constructor_compatible(actual, *target, &mut compare)
+                    && self.matches_shape(actual, expected, *target, &mut compare)
+            }
             (_, Function(_)) => self.callable(actual).is_some(),
             (Window, Window) => true,
             (_, Atom("object")) => !matches!(
@@ -172,7 +176,7 @@ impl<'a> Project<'a> {
         b: Site,
         compare: &mut impl FnMut(&Type<'a>, &Type<'a>) -> bool,
     ) -> bool {
-        let Some(members) = self.structural_members(b) else {
+        let Some(members) = self.members_for(b, matches!(expected, Type::Class(_))) else {
             return true;
         };
         members
@@ -187,15 +191,19 @@ impl<'a> Project<'a> {
     }
 
     pub(super) fn structural_members(&self, target: Site) -> Option<Vec<(&'a str, bool)>> {
+        self.members_for(target, false)
+    }
+
+    fn members_for(&self, target: Site, class_value: bool) -> Option<Vec<(&'a str, bool)>> {
         let mut members = Vec::new();
-        let complete = self.visit_hierarchy(target, false, |owner, partial| {
+        let complete = self.visit_hierarchy(target, class_value, |owner, partial| {
             let ast = self.ast(owner);
             let body = ast.field(owner.id, F::Body).unwrap_or(owner.id);
             for member in ast.children(body) {
                 if ast.is(
                     member,
                     &[K::PropertySignature, K::Field, K::MethodSig, K::Method],
-                ) && let Some(key) = self.structural_key(owner.at(member))
+                ) && let Some(key) = self.structural_key(owner.at(member), class_value)
                 {
                     members.push((key, partial || ast.token(member, "?").is_some()));
                     if members.len() > 1024 {
@@ -461,9 +469,10 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn structural_key(&self, member: Site) -> Option<&'a str> {
+    fn structural_key(&self, member: Site, class_value: bool) -> Option<&'a str> {
         let ast = self.ast(member);
-        if ast.token(member.id, "static").is_some() || self.class_constructor(member) {
+        if ast.token(member.id, "static").is_some() != class_value || self.class_constructor(member)
+        {
             return None;
         }
         self.member_name(member)

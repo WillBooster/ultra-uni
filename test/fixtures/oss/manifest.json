@@ -1636,5 +1636,17 @@
     "repository": "https://github.com/colinhacks/zod",
     "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
     "path": "packages/zod/src/v4/core/registries.ts"
+  },
+  {
+    "file": "zod-errors.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/errors.ts"
+  },
+  {
+    "file": "zod-core.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/core.ts"
   }
 ]
