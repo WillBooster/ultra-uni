@@ -426,6 +426,7 @@ fn add_field(field: Node, value: &mut String) {
             Normalized::Skip => {}
             Normalized::Unwrap => index = node.index() + 1,
             Normalized::Text(text) => value.extend(["\0", &text]),
+            Normalized::KeepWith(_) => value.extend(["\0", node.text()]),
             Normalized::Keep
                 if node.first_child().is_none() || node.kind() == "format_specifier" =>
             {

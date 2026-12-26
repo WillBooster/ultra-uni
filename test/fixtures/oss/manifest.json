@@ -756,6 +756,354 @@
     "path": "streams/src/main/java/org/apache/kafka/streams/kstream/Printed.java"
   },
   {
+    "file": "tanstack-router-matches.test-d.tsx",
+    "repository": "https://github.com/TanStack/router",
+    "commit": "07a1652020ee22b7dafebaa847dae4cd8ad6ba62",
+    "path": "packages/vue-router/tests/Matches.test-d.tsx"
+  },
+  {
+    "file": "kysely-readonly.test-d.ts",
+    "repository": "https://github.com/kysely-org/kysely",
+    "commit": "ed80b2c83e179a1eed486a4a7483a5785eeff776",
+    "path": "test/typings/test-d/readonly.test-d.ts"
+  },
+  {
+    "file": "angular-components-dialog-harness.ts",
+    "repository": "https://github.com/angular/components",
+    "commit": "142972f355c7f68dbd6daacf1ab4e82ae87e7e1e",
+    "path": "src/material/dialog/testing/dialog-harness.ts"
+  },
+  {
+    "file": "gogs-Landing.tsx",
+    "repository": "https://github.com/gogs/gogs",
+    "commit": "43bf2190ee540967c0564fddfd9ae8168a37d0c1",
+    "path": "web/src/pages/Landing.tsx"
+  },
+  {
+    "file": "t3code-ProviderCommitBatch.ts",
+    "repository": "https://github.com/pingdotgg/t3code",
+    "commit": "2b9b62d88df82fa37d6ae8be304bdcf75e93aeba",
+    "path": "apps/server/src/orchestration-v2/ProviderCommitBatch.ts"
+  },
+  {
+    "file": "blog-project-FutureSelfCard.tsx",
+    "repository": "https://github.com/lichenxigk2002/blog-project",
+    "commit": "4e2cdb223b9778aae8803c4972d84be20b3bc362",
+    "path": "blogFrontend/src/pages/main/About/components/FutureSelfCard/FutureSelfCard.tsx"
+  },
+  {
+    "file": "solidified-source-LanguageSwitcher.tsx",
+    "repository": "https://github.com/saiwal/Solidified-Source",
+    "commit": "89139083779985f75ecebf0c5662db12b7c7adc9",
+    "path": "src/shared/views/LanguageSwitcher.tsx"
+  },
+  {
+    "file": "eagle-markdown-App.tsx",
+    "repository": "https://github.com/power-eagle/eagle-markdown",
+    "commit": "5fa6d5338e3afe44fc63c05e338d80b6ef525d17",
+    "path": "src/App.tsx"
+  },
+  {
+    "file": "synerunify-CustomizedNumberInput.tsx",
+    "repository": "https://github.com/QiusHosens/synerunify",
+    "commit": "be47d555e92864c22c947dcced28fa4b5a2e63a1",
+    "path": "admin/src/components/CustomizedNumberInput.tsx"
+  },
+  {
+    "file": "ip-address-tracker-Header.tsx",
+    "repository": "https://github.com/yakin-ts/ip-address-tracker",
+    "commit": "cec4dc56ae53b1fa62df819fd79cdd39b5b5c794",
+    "path": "src/component/Header.tsx"
+  },
+  {
+    "file": "chartjs-helpers.segment.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "75ccd56ecb4f19b4ae28acec85cab66aa189c4d5",
+    "path": "src/helpers/helpers.segment.ts"
+  },
+  {
+    "file": "chartjs-scale.time.js",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "75ccd56ecb4f19b4ae28acec85cab66aa189c4d5",
+    "path": "src/scales/scale.time.js"
+  },
+  {
+    "file": "ti-broish-me.controller.ts",
+    "repository": "https://github.com/ti-broish/api",
+    "commit": "5bc94331450d183a25b20778d76fab3c07175a34",
+    "path": "src/me/api/me.controller.ts"
+  },
+  {
+    "file": "calcom-renderEmail.ts",
+    "repository": "https://github.com/calcom/cal.com",
+    "commit": "f54cedca20f59de526c432f06d26e26ecd71b9ee",
+    "path": "packages/emails/src/renderEmail.ts"
+  },
+  {
+    "file": "base-ui-useSyncedValues.ts",
+    "repository": "https://github.com/mui/base-ui",
+    "commit": "d87f30d2905df5ee3902d326ea1aaa9167a27a1f",
+    "path": "packages/utils/src/store/useSyncedValues.ts"
+  },
+  {
+    "file": "scira-page.tsx",
+    "repository": "https://github.com/garylab/scira",
+    "commit": "053258db64d90085a2dde0af9e610d17b4a3575e",
+    "path": "app/page.tsx"
+  },
+  {
+    "file": "endofie-useWindowSize.js",
+    "repository": "https://github.com/jchiatt/endofie",
+    "commit": "70245232947a50418796df1df3f047250409d376",
+    "path": "src/hooks/useWindowSize.js"
+  },
+  {
+    "file": "bootstrap-strength.js",
+    "repository": "https://github.com/twbs/bootstrap",
+    "commit": "1ad03a13b2e7d34cee40289282ddbfe941108d06",
+    "path": "js/tests/unit/strength.spec.js"
+  },
+  {
+    "file": "leaflet-Path.js",
+    "repository": "https://github.com/Leaflet/Leaflet",
+    "commit": "462326d476a68b498a706c3567e362d3d96766d0",
+    "path": "src/layer/vector/Path.js"
+  },
+  {
+    "file": "excalidraw-TTDDialog-types.ts",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+    "path": "packages/excalidraw/components/TTDDialog/types.ts"
+  },
+  {
+    "file": "webpack-WebpackOptions.ts",
+    "repository": "https://github.com/webpack/webpack",
+    "commit": "de6b7842804e7cbf072776f98cdafb31fc4a376f",
+    "path": "declarations/WebpackOptions.ts"
+  },
+  {
+    "file": "undici-client-errors.js",
+    "repository": "https://github.com/nodejs/undici",
+    "commit": "1c13124331979e1f251e0cf05026863b556a8784",
+    "path": "test/node-test/client-errors.js"
+  },
+  {
+    "file": "chartjs-helpers.rtl.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "75ccd56ecb4f19b4ae28acec85cab66aa189c4d5",
+    "path": "src/helpers/helpers.rtl.ts"
+  },
+  {
+    "file": "visibilityjs-index.js",
+    "repository": "https://github.com/ai/visibilityjs",
+    "commit": "08a5afd3f50812bd5cc5eb9a20a2cb00753969b6",
+    "path": "index.js"
+  },
+  {
+    "file": "vue-core-resolveType.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "2f58b13776679d67f1de87f45e148d72ea73ef9e",
+    "path": "packages/compiler-sfc/src/script/resolveType.ts"
+  },
+  {
+    "file": "playwright-dependencies.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "e37c0154b5ba3016ff215a628dd05238c6c993e7",
+    "path": "packages/playwright-core/src/server/registry/dependencies.ts"
+  },
+  {
+    "file": "playwright-registry.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "e37c0154b5ba3016ff215a628dd05238c6c993e7",
+    "path": "packages/playwright-core/src/server/registry/index.ts"
+  },
+  {
+    "file": "vinext-shims.ts",
+    "repository": "https://github.com/cloudflare/vinext",
+    "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
+    "path": "tests/shims.test.ts"
+  },
+  {
+    "file": "playwright-teleReceiver.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "e37c0154b5ba3016ff215a628dd05238c6c993e7",
+    "path": "packages/playwright/src/isomorphic/teleReceiver.ts"
+  },
+  {
+    "file": "vscode-textModelResolverService.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "src/vs/workbench/services/textmodelResolver/common/textModelResolverService.ts"
+  },
+  {
+    "file": "lottie-web-main.js",
+    "repository": "https://github.com/airbnb/lottie-web",
+    "commit": "bede03d25d232826e0c9dca1733d542d8a7754fb",
+    "path": "player/js/modules/main.js"
+  },
+  {
+    "file": "vinext-strip-server-exports.ts",
+    "repository": "https://github.com/cloudflare/vinext",
+    "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
+    "path": "packages/vinext/src/plugins/strip-server-exports.ts"
+  },
+  {
+    "file": "corejs-array-includes.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "be62cf60113d99c87464c4ddbe695be56d31cb2c",
+    "path": "packages/core-js/modules/es.array.includes.js"
+  },
+  {
+    "file": "etherpad-migrateDirtyDBtoRealDB.ts",
+    "repository": "https://github.com/ether/etherpad-lite",
+    "commit": "38257db7311e6153bc44387e5812a4c31ef24cf3",
+    "path": "bin/migrateDirtyDBtoRealDB.ts"
+  },
+  {
+    "file": "corejs2-set-proto.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "ffb783b746849c2b14258e6bef6106f1dcab2a66",
+    "path": "modules/_set-proto.js"
+  },
+  {
+    "file": "typescript-dtsBundler.mjs",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "c8a7d589e647e19c94150d9892909f3aa93e48eb",
+    "path": "scripts/dtsBundler.mjs"
+  },
+  {
+    "file": "mathjs-constants.js",
+    "repository": "https://github.com/josdejong/mathjs",
+    "commit": "b4e83bebb5411630b2278fb9e4737f1999e693ae",
+    "path": "src/constants.js"
+  },
+  {
+    "file": "pdfjs-api_utils.js",
+    "repository": "https://github.com/mozilla/pdf.js",
+    "commit": "901028623eabe97a7bd611627200d4a3659de4aa",
+    "path": "src/display/api_utils.js"
+  },
+  {
+    "file": "quill-clipboard.ts",
+    "repository": "https://github.com/slab/quill",
+    "commit": "539cbffd0a13b18e9c65eb84dd35e6596e403158",
+    "path": "packages/quill/src/modules/clipboard.ts"
+  },
+  {
+    "file": "corejs-try.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "be62cf60113d99c87464c4ddbe695be56d31cb2c",
+    "path": "packages/core-js/es/promise/try.js"
+  },
+  {
+    "file": "hotshots-originDetection.js",
+    "repository": "https://github.com/bdeitte/hot-shots",
+    "commit": "6ecf6cfe87b1e8c154564722fa0d6e98c03f885a",
+    "path": "lib/originDetection.js"
+  },
+  {
+    "file": "jitsi-functions.native.ts",
+    "repository": "https://github.com/jitsi/jitsi-meet",
+    "commit": "73e50274373c842a530db6bb2edb1f05d760b19e",
+    "path": "react/features/authentication/functions.native.ts"
+  },
+  {
+    "file": "corejs-math-trunc.js",
+    "repository": "https://github.com/zloirock/core-js",
+    "commit": "be62cf60113d99c87464c4ddbe695be56d31cb2c",
+    "path": "packages/core-js/internals/math-trunc.js"
+  },
+  {
+    "file": "vitest-when.ts",
+    "repository": "https://github.com/vitest-dev/vitest",
+    "commit": "8871f2e50492ab68f314ed04dbe07704439cdc43",
+    "path": "packages/vitest/src/integrations/mock/when.ts"
+  },
+  {
+    "file": "mathjs-parse.js",
+    "repository": "https://github.com/josdejong/mathjs",
+    "commit": "b4e83bebb5411630b2278fb9e4737f1999e693ae",
+    "path": "src/expression/parse.js"
+  },
+  {
+    "file": "jitsi-functions.web.ts",
+    "repository": "https://github.com/jitsi/jitsi-meet",
+    "commit": "73e50274373c842a530db6bb2edb1f05d760b19e",
+    "path": "react/features/device-selection/functions.web.ts"
+  },
+  {
+    "file": "supabase-component-props.tsx",
+    "repository": "https://github.com/supabase/supabase",
+    "commit": "8110c060f80469254a97f5a7c2f0486213faa5dc",
+    "path": "apps/design-system/components/component-props.tsx"
+  },
+  {
+    "file": "babylon-webgpuCacheSampler.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "60b26813abbabfa6033b79b63d588a2a852b8e5d",
+    "path": "packages/dev/core/src/Engines/WebGPU/webgpuCacheSampler.ts"
+  },
+  {
+    "file": "vscode-edit.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "234b127eff0d15bcc74b185e647af1cfec9a17b8",
+    "path": "src/vs/editor/common/core/edits/edit.ts"
+  },
+  {
+    "file": "babylon-flowGraphBlockFactory.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "60b26813abbabfa6033b79b63d588a2a852b8e5d",
+    "path": "packages/dev/core/src/FlowGraph/Blocks/flowGraphBlockFactory.ts"
+  },
+  {
+    "file": "postfix-extension.ts",
+    "repository": "https://github.com/ipatalas/vscode-postfix-ts",
+    "commit": "3c3b4d04d6ab095b76a02bc4dc10f23a1705bb21",
+    "path": "src/extension.ts"
+  },
+  {
+    "file": "babylon-pathTransform.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "60b26813abbabfa6033b79b63d588a2a852b8e5d",
+    "path": "packages/dev/buildTools/src/pathTransform.ts"
+  },
+  {
+    "file": "babylon-nodeMaterialBlock.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "60b26813abbabfa6033b79b63d588a2a852b8e5d",
+    "path": "packages/dev/core/src/Materials/Node/nodeMaterialBlock.ts"
+  },
+  {
+    "file": "babylon-liteTranscoder.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "60b26813abbabfa6033b79b63d588a2a852b8e5d",
+    "path": "packages/tools/ktx2Decoder/src/Transcoders/liteTranscoder.ts"
+  },
+  {
+    "file": "typescript-moduleNameResolver.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
+    "path": "src/compiler/moduleNameResolver.ts"
+  },
+  {
+    "file": "kitten-listCustomItem.component.tsx",
+    "repository": "https://github.com/akveo/react-native-ui-kitten",
+    "commit": "e73dce62f946e39c946ba4006dbd6c082d393161",
+    "path": "src/showcases/components/list/listCustomItem.component.tsx"
+  },
+  {
+    "file": "onedrive-FourOhFour.tsx",
+    "repository": "https://github.com/vvbbnn00/onedrive-index",
+    "commit": "d47c0765b3830f1b4cf7475a4d46d38ce940ce98",
+    "path": "app/src/components/FourOhFour.tsx"
+  },
+  {
+    "file": "node10-util.js",
+    "repository": "https://github.com/nodejs/node",
+    "commit": "8c70b2084ce5f76ea1e3b3c4ccdeee4483fe338b",
+    "path": "lib/util.js"
+  },
+  {
     "file": "media-sort-search.go",
     "repository": "https://github.com/jpillora/media-sort",
     "commit": "0d13a8a0d3418b3726eaa6b0d87c69b7ac3e592c",
