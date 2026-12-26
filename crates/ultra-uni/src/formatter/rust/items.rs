@@ -419,7 +419,7 @@ impl<'t> Layout<'t> {
         let mut children: Vec<Node> = body.children().collect();
         children.pop();
         let nested = shape.whole_line().nested();
-        let text = self.lines(&children[1..], nested, true)?;
+        let text = self.lines(&children[1..], nested, true);
         if text.is_empty() {
             return Some("{}".to_owned());
         }

@@ -23,17 +23,17 @@ struct Line {
 }
 
 impl<'t> Layout<'t> {
-    pub fn file(&self, root: Node<'t>) -> Option<String> {
+    pub fn file(&self, root: Node<'t>) -> String {
         let children: Vec<Node> = root.children().collect();
-        let mut result = self.lines(&children, Shape::indented(0), true)?;
+        let mut result = self.lines(&children, Shape::indented(0), true);
         if !result.is_empty() {
             result.push('\n');
         }
-        Some(result)
+        result
     }
 
     /// The statements or the items of `children`.
-    pub fn lines(&self, children: &[Node<'t>], shape: Shape, is_file: bool) -> Option<String> {
+    pub fn lines(&self, children: &[Node<'t>], shape: Shape, is_file: bool) -> String {
         let mut lines: Vec<Line> = Vec::new();
         let mut end = None;
         for (index, &child) in children.iter().enumerate() {
@@ -80,7 +80,7 @@ impl<'t> Layout<'t> {
             }
             end = Some(self.end(child));
         }
-        Some(join_lines(lines, shape))
+        join_lines(lines, shape)
     }
 
     fn attach_comment(
@@ -298,7 +298,7 @@ impl<'t> Layout<'t> {
                 return Some(head + &short);
             }
         }
-        let text = self.with_one_line_chains(false, || self.lines(content, nested, false))?;
+        let text = self.with_one_line_chains(false, || self.lines(content, nested, false));
         if text.is_empty() {
             return Some(format!("{head}{{}}"));
         }

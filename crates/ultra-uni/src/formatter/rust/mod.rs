@@ -75,7 +75,7 @@ pub(super) fn format(source: &str, tree: Option<&tree_sitter::Tree>) -> Result<S
         if let Some(failure) = layout.failure.into_inner() {
             return Err(failure);
         }
-        text.ok_or(Rejection::Unsound)?
+        text
     };
     if source.starts_with('\u{feff}') && !output.starts_with('\u{feff}') {
         output.insert(0, '\u{feff}');
