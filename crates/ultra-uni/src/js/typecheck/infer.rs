@@ -22,8 +22,10 @@ impl<'a> Project<'a> {
         let result = if matches!(
             result,
             Union(_) | Shape(_) | Applied(_, _) | Evolving | Atom("unknown")
-        ) && ast.is(site.id, &[K::Ident, K::Member, K::Subscript])
-        {
+        ) && ast.is(
+            site.id,
+            &[K::Ident, K::ShorthandProp, K::Member, K::Subscript],
+        ) {
             self.narrow(site, result)
         } else {
             result
