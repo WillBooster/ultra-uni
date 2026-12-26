@@ -1,0 +1,342 @@
+//! The tokens that one pass over a file sees, with the structure of their brackets.
+
+use super::{
+    lexer::{Kind, Token},
+    names::{self, Names},
+};
+
+const UNMATCHED: u32 = u32::MAX;
+
+/// How deep brackets can nest. The parser and the printer recurse for each level.
+const MAX_NESTING: usize = 150;
+
+pub struct View<'a> {
+    pub source: &'a str,
+    pub tokens: &'a [Token],
+    pub names: &'a Names<'a>,
+    pub cpp: bool,
+    /// The visible tokens.
+    pub seen: Vec<u32>,
+    /// The code tokens, as positions in `seen`.
+    code: Vec<u32>,
+    mates: Vec<u32>,
+    /// Whether a semicolon is directly in the braces that this code token opens.
+    has_statements: Vec<bool>,
+    /// How many brackets are open at each code token.
+    depths: Vec<u8>,
+    /// The code tokens that open brackets which nest too deep.
+    pub deep: Vec<usize>,
+}
+
+impl<'a> View<'a> {
+    /// `None` if the brackets do not match.
+    pub fn new(
+        source: &'a str,
+        tokens: &'a [Token],
+        names: &'a Names<'a>,
+        cpp: bool,
+        seen: Vec<u32>,
+    ) -> Option<Self> {
+        let is_code = |&position: &u32| tokens[seen[position as usize] as usize].is_code();
+        let code: Vec<u32> = (0..seen.len() as u32).filter(is_code).collect();
+        let mut view = Self {
+            source,
+            tokens,
+            names,
+            cpp,
+            mates: vec![UNMATCHED; code.len()],
+            has_statements: vec![false; code.len()],
+            depths: Vec::with_capacity(code.len()),
+            seen,
+            code,
+            deep: Vec::new(),
+        };
+        let mut open: Vec<usize> = Vec::new();
+        for index in 0..view.len() {
+            view.depths.push(open.len().min(255) as u8);
+            match view.text(index) {
+                "(" | "[" | "{" => {
+                    open.push(index);
+                    if open.len() == MAX_NESTING {
+                        view.deep.push(index);
+                    }
+                }
+                closing @ (")" | "]" | "}") => {
+                    let start = open.pop()?;
+                    if !matches!(
+                        (view.text(start), closing),
+                        ("(", ")") | ("[", "]") | ("{", "}")
+                    ) {
+                        return None;
+                    }
+                    view.mates[start] = index as u32;
+                    view.mates[index] = start as u32;
+                }
+                ";" => {
+                    if let Some(&start) = open.last() {
+                        view.has_statements[start] = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        open.is_empty().then_some(view)
+    }
+
+    /// The number of code tokens.
+    pub fn len(&self) -> usize {
+        self.code.len()
+    }
+
+    pub fn token(&self, index: usize) -> Token {
+        self.tokens[self.seen[self.code[index] as usize] as usize]
+    }
+
+    /// The text of a code token, or nothing past the end. Brackets in the spelling for keyboards
+    /// without them have the usual one.
+    pub fn text(&self, index: usize) -> &'a str {
+        if index >= self.len() {
+            return "";
+        }
+        match self.token(index).text(self.source) {
+            "<:" => "[",
+            ":>" => "]",
+            "<%" => "{",
+            "%>" => "}",
+            text => text,
+        }
+    }
+
+    pub fn written(&self, index: usize) -> &'a str {
+        self.token(index).text(self.source)
+    }
+
+    pub fn kind(&self, index: usize) -> Kind {
+        if index < self.len() {
+            self.token(index).kind
+        } else {
+            Kind::Raw
+        }
+    }
+
+    pub fn is_word(&self, index: usize) -> bool {
+        self.kind(index) == Kind::Word
+    }
+
+    /// Whether the token is a word other than a keyword.
+    pub fn is_name(&self, index: usize) -> bool {
+        let text = self.text(index);
+        self.is_word(index)
+            && (!names::is_reserved(text) || !self.cpp && names::is_only_reserved_in_cpp(text))
+    }
+
+    /// The position of a code token in `seen`, or the end past the last one.
+    pub fn position(&self, index: usize) -> usize {
+        self.code
+            .get(index)
+            .map_or(self.seen.len(), |&position| position as usize)
+    }
+
+    /// The comments and directives before a code token, as positions in `seen`.
+    pub fn trivia(&self, index: usize) -> std::ops::Range<usize> {
+        let start = match index.checked_sub(1) {
+            Some(before) => self.position(before) + 1,
+            None => 0,
+        };
+        start..self.position(index)
+    }
+
+    pub fn seen_token(&self, position: usize) -> Token {
+        self.tokens[self.seen[position] as usize]
+    }
+
+    /// The bracket that matches the one at `index`.
+    pub fn mate(&self, index: usize) -> usize {
+        self.mates[index] as usize
+    }
+
+    pub fn depth(&self, index: usize) -> usize {
+        self.depths[index].into()
+    }
+
+    pub fn has_statements(&self, open: usize) -> bool {
+        self.has_statements[open]
+    }
+
+    /// The end of the assembly code of Microsoft's compiler that starts at `index`, if any. Its
+    /// line breaks separate the instructions.
+    pub fn asm_end(&self, index: usize) -> Option<usize> {
+        let keyword = self.text(index);
+        let next = self.text(index + 1);
+        if !names::is_asm(keyword) || matches!(next, "(" | "volatile" | "goto" | "inline" | "") {
+            return None;
+        }
+        if next == "{" {
+            return Some(self.mate(index + 1) + 1);
+        }
+        if keyword == "asm" || keyword == "__asm__" || next == "__volatile__" {
+            return None;
+        }
+        (index + 1..=self.len()).find(|&at| {
+            at == self.len() || self.token(at).newlines > 0 || matches!(self.text(at), "}" | ";")
+        })
+    }
+
+    /// Whether a line break, a comment, or a directive is before the token.
+    pub fn starts_line(&self, index: usize) -> bool {
+        index >= self.len() || self.token(index).newlines > 0 || !self.trivia(index).is_empty()
+    }
+
+    /// Whether the line of the token at `index` is indented more than the one at `outer`.
+    pub fn is_nested_line(&self, index: usize, outer: usize) -> bool {
+        let indentation = |index: usize| {
+            let start = self.source[..self.token(index).start as usize]
+                .rfind('\n')
+                .map_or(0, |end| end + 1);
+            let line = &self.source[start..];
+            &line[..line.len() - line.trim_start_matches([' ', '\t']).len()]
+        };
+        let (inner, outer) = (indentation(index), indentation(outer));
+        inner.len() > outer.len() && inner.starts_with(outer)
+    }
+
+    /// Whether no whitespace is between the token and the next one.
+    pub fn touches_next(&self, index: usize) -> bool {
+        index + 1 < self.len() && self.token(index).end == self.token(index + 1).start
+    }
+
+    /// The end of the bracket or template argument list at `index`, or `index` itself.
+    pub fn skip(&self, index: usize) -> usize {
+        self.skip_before(index, usize::MAX)
+    }
+
+    /// Like [`View::skip`] for code that ends at `limit`.
+    pub fn skip_before(&self, index: usize, limit: usize) -> usize {
+        match self.text(index) {
+            "(" | "[" | "{" => self.mate(index),
+            "<" => self.template_end(index, limit).unwrap_or(index),
+            _ => index,
+        }
+    }
+
+    /// The `>` that closes the template argument list that `open` starts, if it is one. The code
+    /// around it ends at `limit`, where the `>` of an outer list can be.
+    // code-gauge-allow functionCognitiveComplexity -- one scan, whose arms update the same depth
+    // code-gauge-allow functionNcss -- one scan, whose arms update the same depth
+    pub fn template_end(&self, open: usize, limit: usize) -> Option<usize> {
+        const LONGEST: usize = 2000;
+        if !self.cpp || open == 0 {
+            return None;
+        }
+        let name = self.text(open - 1);
+        let is_certain = name == "template"
+            || name.ends_with("_cast")
+            || self.names.is_template(name)
+            || self.names_type(open - 1)
+            || open > 1 && self.text(open - 2) == "template"
+            || open > 2 && self.text(open - 2) == "::" && self.text(open - 3) == "std";
+        if !self.is_word(open - 1) && !matches!(name, "]" | "operator") {
+            return None;
+        }
+        let mut depth = 0;
+        let mut index = open;
+        while index < self.len() && index - open < LONGEST {
+            match self.text(index) {
+                "<" => depth += 1,
+                ">" => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let is_shift = self.text(index + 1) == ">"
+                            && self.touches_next(index)
+                            && index + 1 != limit;
+                        if is_shift && !is_certain {
+                            return None;
+                        }
+                        return self
+                            .can_follow_template(index + 1, is_certain)
+                            .then_some(index);
+                    }
+                }
+                "(" | "[" | "{" => index = self.mate(index),
+                ")" | "]" | "}" | ";" => return None,
+                "||" | "&&" if !is_certain && !self.is_reference(index) => return None,
+                "=" | "==" | "<=" | "!=" | "+=" | "-=" | "?" | "<<" | "->" | "." if !is_certain => {
+                    return None;
+                }
+                _ => {}
+            }
+            index += 1;
+        }
+        None
+    }
+
+    /// Whether the name that ends at `index` can only be that of a type.
+    fn names_type(&self, index: usize) -> bool {
+        let mut start = index;
+        while start > 1 && self.text(start - 1) == "::" {
+            start -= 2;
+        }
+        let before = |offset: usize| start.checked_sub(offset).map_or("", |at| self.text(at));
+        match before(1) {
+            "typename" | "struct" | "class" | "public" | "private" | "protected" => true,
+            "=" => before(3) == "using",
+            ":" => matches!(before(3), "struct" | "class"),
+            _ => false,
+        }
+    }
+
+    /// Whether `&&` ends a type instead of joining two conditions.
+    fn is_reference(&self, index: usize) -> bool {
+        matches!(self.text(index + 1), ">" | "," | ")" | "...")
+    }
+
+    fn can_follow_template(&self, index: usize, is_certain: bool) -> bool {
+        is_certain
+            || !matches!(self.kind(index), Kind::Number | Kind::Text)
+                && !(matches!(self.text(index), "=" | "-" | "!" | "~" | "+")
+                    && self.touches_next(index - 1))
+    }
+}
+
+impl View<'_> {
+    /// The end of the comments that end the line of the code token before `index`.
+    pub fn trailing_end(&self, index: usize) -> usize {
+        let trivia = self.trivia(index);
+        if index == 0 {
+            return trivia.start;
+        }
+        let mut end = trivia.start;
+        while end < trivia.end {
+            let token = self.seen_token(end);
+            if !token.is_comment() || token.newlines > 0 {
+                break;
+            }
+            end += 1;
+        }
+        if end == trivia.end && self.precedes_closer(index) {
+            return end;
+        }
+        let ends_block = end == trivia.end
+            && self.text(index) == "}"
+            && matches!(self.text(index - 1), ";" | "}");
+        let ends_line = end > trivia.start
+            && (ends_block
+                || self.seen_token(end - 1).kind == Kind::LineComment
+                || end == self.seen.len()
+                || self.seen_token(end).newlines > 0);
+        if ends_line { end } else { trivia.start }
+    }
+
+    /// Whether the comments before the token belong to the code before them, because the token
+    /// closes or separates something and is on their line.
+    pub fn precedes_closer(&self, index: usize) -> bool {
+        index > 0
+            && index < self.len()
+            && self.token(index).newlines == 0
+            && matches!(self.text(index), ")" | "]" | "}" | "," | ";" | ">")
+            && !matches!(
+                self.text(index - 1),
+                "(" | "[" | "{" | "<" | "," | ";" | "}"
+            )
+    }
+}

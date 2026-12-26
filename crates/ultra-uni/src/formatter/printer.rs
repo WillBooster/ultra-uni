@@ -147,11 +147,7 @@ impl Printer<'_> {
                 });
             }
             &Part::Fill(slice) => return self.fill(command, slice),
-            &Part::Conditional(slice) => {
-                let chosen = self.choose_state(command, slice);
-                self.remeasures = false;
-                return self.commands.push(chosen);
-            }
+            &Part::Conditional(slice) => return self.conditional(command, slice),
             &Part::LineSuffix(content) => {
                 return self.suffixes.push(Command {
                     item: Item::Doc(content),
@@ -177,9 +173,13 @@ impl Printer<'_> {
                 inner.indentation.levels += 1;
                 content
             }
+            &Part::Flat(content) => {
+                inner.mode = Mode::Flat;
+                content
+            }
             &Part::IndentIfBreak(id, content) => {
-                let breaks = self.mode_of(Some(id), command.mode) == Mode::Break;
-                inner.indentation.levels += usize::from(breaks);
+                inner.indentation.levels +=
+                    usize::from(self.mode_of(Some(id), command.mode) == Mode::Break);
                 content
             }
             &Part::Align(width, content) => {
@@ -297,6 +297,12 @@ impl Printer<'_> {
             Mode::Break => broken,
             Mode::Flat => flat,
         }
+    }
+
+    fn conditional(&mut self, command: Command, slice: Slice) {
+        let chosen = self.choose_state(command, slice);
+        self.remeasures = false;
+        self.commands.push(chosen);
     }
 
     fn choose_state(&self, command: Command, slice: Slice) -> Command {
@@ -448,6 +454,7 @@ impl Printer<'_> {
                 Mode::Flat => self.lists[slice.start as usize],
                 Mode::Break => self.lists[slice.end as usize - 1],
             }),
+            &Part::Flat(content) => Measured::Contents(Mode::Flat, Item::Doc(content)),
             &Part::IfBreak {
                 group,
                 broken,

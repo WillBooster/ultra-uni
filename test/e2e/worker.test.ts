@@ -492,17 +492,6 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
     expect(await call('lint', language, source)).toEqual({ status: 200, body: { result: [] } });
   });
 
-  test('formats every arm, keeps directive lines, and is idempotent', async () => {
-    const source = '#if LEVEL > 1 \nint x;  \n  #elif defined(TRACE)\nint y; \n#endif \nint z; \n\n';
-    const formatted = '#if LEVEL > 1 \nint x;\n  #elif defined(TRACE)\nint y;\n#endif \nint z;\n';
-    expect(await call('format', language, source)).toEqual({ status: 200, body: { result: formatted } });
-    expect(await call('format', language, formatted)).toEqual({ status: 200, body: { result: formatted } });
-    expect(await call('format', language, source.replaceAll('\n', '\r\n'))).toEqual({
-      status: 200,
-      body: { result: formatted.replaceAll('\n', '\r\n') },
-    });
-  });
-
   test('format throws on a missing #endif', async () => {
     expect(await call('format', language, '#ifdef A\nint x;\n')).toEqual({
       status: 400,
@@ -794,19 +783,9 @@ test.each([
   'analyzes compiler-detection-heavy OSS header %s within the work limit',
   async (fixture, language) => {
     const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', fixture), 'utf8');
-    for (const operation of ['measure', 'lint'] as const) {
+    for (const operation of ['measure', 'lint', 'format'] as const) {
       const { status, body } = await call(operation, language, source);
       expect({ fixture, operation, status, body }).toMatchObject({ status: 200, body: { result: expect.anything() } });
-    }
-    const formatted = await call('format', language, source);
-    if (formatted.status === 200) {
-      expect({ fixture, ...formatted }).toMatchObject({ status: 200, body: { result: expect.anything() } });
-    } else {
-      expect({ fixture, ...formatted }).toEqual({
-        fixture,
-        status: 400,
-        body: { error: 'Cannot format code with syntax errors' },
-      });
     }
   },
   240_000

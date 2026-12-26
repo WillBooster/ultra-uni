@@ -1,0 +1,262 @@
+import { expect, test } from 'vitest';
+
+import { call } from '../helpers/worker';
+
+async function format(language: string, source: string): Promise<unknown> {
+  const { body } = await call('format', language, source);
+  return (body as { result?: string }).result ?? body;
+}
+
+test.each([
+  {
+    title: 'C',
+    language: 'c',
+    source: `#include "z.h"
+#include <a.h>
+#define SQUARE(x) ((x)*(x))
+#define SWAP(a,b) do{int t=a;a=b;\\
+ b=t;}while(0)
+#define PATH a/b  c
+struct point{int x,y; // position
+unsigned flags:3; /* bits */};
+static const int primes[]={2,3,5,7,11,13,17,19,23,29,31,37,41,43,47,53,59,61,67,71,73,79,83,89,97,101,103,107,109,113};
+static const struct option options[]={{"help",0,NULL,'h'},{"verbose",1,&verbose,1}};
+int main(int argc,char**argv){
+int i,*p=&i;
+if(argc<2)return-1;else if(argc==3){i++;}else i=- -i;
+switch(i){case 1:case 2:SWAP(i,*p);break;default:goto end;}
+int sum=checksum_of_buffer(buffer_with_a_long_name,sizeof(buffer_with_a_long_name),INITIAL_SEED);
+if((first_condition&&second_condition)||(third_condition&&!fourth_condition)||fifth_condition>5){return(int)i;}
+end:
+return i*2+(a?b:c)/ *p;
+}
+`,
+    formatted: `#include "z.h"
+#include <a.h>
+#define SQUARE(x) ((x) * (x))
+#define SWAP(a, b) \\
+  do {             \\
+    int t = a;     \\
+    a = b;         \\
+    b = t;         \\
+  } while (0)
+#define PATH a/b  c
+struct point {
+  int x, y;           // position
+  unsigned flags : 3; /* bits */
+};
+static const int primes[] = {
+  2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97,
+  101, 103, 107, 109, 113
+};
+static const struct option options[] = {
+  {"help", 0, NULL, 'h'},
+  {"verbose", 1, &verbose, 1}
+};
+int main(int argc, char **argv) {
+  int i, *p = &i;
+  if (argc < 2)
+    return -1;
+  else if (argc == 3) {
+    i++;
+  } else
+    i = - -i;
+  switch (i) {
+    case 1:
+    case 2:
+      SWAP(i, *p);
+      break;
+    default:
+      goto end;
+  }
+  int sum = checksum_of_buffer(
+    buffer_with_a_long_name,
+    sizeof(buffer_with_a_long_name),
+    INITIAL_SEED
+  );
+  if (
+    (first_condition && second_condition) ||
+    (third_condition && !fourth_condition) ||
+    fifth_condition > 5
+  ) {
+    return (int)i;
+  }
+end:
+  return i * 2 + (a ? b : c) / *p;
+}
+`,
+  },
+  {
+    title: 'C++',
+    language: 'cpp',
+    source: `namespace geometry{template<typename T,int N=3>class Shape:public Base<T>{public:Shape(int id,std::string name):id_(id),name_{std::move(name)}{}
+int id()const{return id_;}
+void stop(){LOCK(mutex_)
+id_=0;}
+Shape&operator=(const Shape&)=delete;
+private:std::vector<std::vector<int> >grid_;std::map<int,std::set<T>>index_;};}
+const char*text=R"(raw
+   text)";
+Processor::Processor(std::shared_ptr<Configuration>configuration,Logger&logger):configuration_(std::move(configuration)),logger_(logger){start();}
+int main(){
+for(const auto&[key,value]:table)cout<<key<<": "<<value<<endl;
+std::cout<<"The first line of the output has "<<first_count<<" elements"<<std::endl<<"The second has "<<second_count<<std::endl;
+std::sort(items.begin(),items.end(),[&](const Item&a,const Item&b){return a.score>b.score;});
+auto total=orders.filter([](const Order&o){return o.paid;}).map([](const Order&o){return o.amount;}).reduce(0,std::plus<>());
+bool ok=a<b&&c>d;x=a< ::b;
+}
+`,
+    formatted: `namespace geometry {
+template <typename T, int N = 3>
+class Shape : public Base<T> {
+public:
+  Shape(int id, std::string name) : id_(id), name_{std::move(name)} {}
+  int id() const { return id_; }
+  void stop() {
+    LOCK(mutex_)
+    id_ = 0;
+  }
+  Shape &operator=(const Shape &) = delete;
+
+private:
+  std::vector<std::vector<int> > grid_;
+  std::map<int, std::set<T>> index_;
+};
+}
+const char *text = R"(raw
+   text)";
+Processor::Processor(std::shared_ptr<Configuration> configuration, Logger &logger)
+  : configuration_(std::move(configuration)),
+    logger_(logger) {
+  start();
+}
+
+int main() {
+  for (const auto &[key, value] : table)
+    cout << key << ": " << value << endl;
+  std::cout << "The first line of the output has " << first_count << " elements" << std::endl
+    << "The second has " << second_count << std::endl;
+  std::sort(items.begin(), items.end(), [&](const Item &a, const Item &b) {
+    return a.score > b.score;
+  });
+  auto total = orders
+    .filter([](const Order &o) { return o.paid; })
+    .map([](const Order &o) { return o.amount; })
+    .reduce(0, std::plus<>());
+  bool ok = a < b && c > d;
+  x = a < ::b;
+}
+`,
+  },
+  {
+    title: 'every arm of conditional directives that split statements',
+    language: 'c',
+    source: `#ifndef GUARD_H
+#define GUARD_H
+#ifdef OLD
+int area(int width)
+#else
+int area(int width,int height)
+#endif
+{return width;}
+#if defined(A)&&!defined(B)
+int f(void){if(x){
+#else
+int f(void){if(y){
+#endif
+return 1;}
+#ifdef C
+else{return 2;}
+#endif
+return call(1,
+#if D
+2,
+#endif
+3);}
+#if 0
+it's not code   at all
+#endif
+#endif // GUARD_H
+`,
+    formatted: `#ifndef GUARD_H
+#define GUARD_H
+#ifdef OLD
+int area(int width)
+#else
+int area(int width, int height)
+#endif
+{
+  return width;
+}
+#if defined(A) && !defined(B)
+int f(void) {
+  if (x) {
+#else
+int f(void) {
+  if (y) {
+#endif
+    return 1;
+  }
+#ifdef C
+  else {
+    return 2;
+  }
+#endif
+  return call(
+    1,
+#if D
+    2,
+#endif
+    3
+  );
+}
+#if 0
+it's not code   at all
+#endif
+#endif // GUARD_H
+`,
+  },
+])('lays out $title', async ({ language, source, formatted }) => {
+  expect(await format(language, source)).toBe(formatted);
+  expect(await format(language, source.replaceAll('\n', '\r\n').replace('raw\r\n', 'raw\n'))).toBe(formatted);
+  expect(await format(language, formatted)).toBe(formatted);
+});
+
+test('keeps what a macro, a comment, or another language gives a meaning to its layout', async () => {
+  const source = `#define VERSION 1.2-beta  3
+#pragma  omp   parallel for
+// clang-format off
+int a[]={1,0,
+         0,1};
+// clang-format on
+/* ultra-uni-ignore */
+bool  b  =  c // why
+  && d;
+OPERATOR(->>, <=)
+void f() {
+  __asm {
+     mov eax, 1
+       int 3
+  }
+}
+`;
+  expect(await format('cpp', source)).toBe(source);
+});
+
+test.each([
+  ['a semicolon after a declaration', 'int main(void) {\n  int a = 5\n  return a;\n}\n'],
+  ['a semicolon after a call', 'int main(void) {\n  puts("a")\n  return 0;\n}\n'],
+  ['a value', 'int a = ;\n'],
+  ['a brace', 'int main(void) {\n'],
+])('throws on C without %s', async (_, source) => {
+  expect(await call('format', 'c', source)).toMatchObject({ status: 400 });
+});
+
+test.each([
+  ['parentheses', `int x = ${'('.repeat(5000)}1${')'.repeat(5000)};\n`],
+  ['blocks', `void f() {${'{'.repeat(5000)}${'}'.repeat(5000)}}\n`],
+  ['else-if branches', `void f() {if (a) b();${'else if (a) b();'.repeat(5000)}}\n`],
+  ['comments on one line', `int x;${'/* a */'.repeat(20_000)}\n`],
+])('formats thousands of %s', async (_, source) => {
+  expect(await call('format', 'cpp', source)).toMatchObject({ status: 200 });
+});

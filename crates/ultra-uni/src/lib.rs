@@ -202,6 +202,10 @@ pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
+    // Parsing comes later, because the trees of large files take much memory.
+    if let Some(Ok(formatted)) = formatter::format_tokens(language, source) {
+        return Ok(formatted);
+    }
     let (_, written) = parse(language, source)?;
     if let Some(directives) = directives(language, source, written.as_ref(), Recovery::Fail)? {
         return format_configurations(language, source, &directives);
@@ -209,7 +213,7 @@ pub fn format(
     let (code, tree) = parse_code(language, source, written)?;
     // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
-    match formatter::format(language, original, tree.as_ref()) {
+    match formatter::format_tree(language, original, tree.as_ref()) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
         Some(Err(_)) | None => {}

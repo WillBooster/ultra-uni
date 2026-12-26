@@ -64,6 +64,8 @@ pub(super) enum Part<'a> {
         broken: Doc,
         flat: Doc,
     },
+    /// Printed flat even if it does not fit.
+    Flat(Doc),
     IndentIfBreak(GroupId, Doc),
     LineSuffix(Doc),
     LineSuffixBoundary,
@@ -228,6 +230,11 @@ impl<'a> Docs<'a> {
     /// Prints flat if that fits, and otherwise breaks every line directly in it.
     pub fn group(&self, content: Doc) -> Doc {
         self.add_group(content, None, false)
+    }
+
+    /// Prints on one line whether or not it fits, except for what a forced break in it breaks.
+    pub fn flat(&self, content: Doc) -> Doc {
+        self.add(Part::Flat(content), self.forces_break(content))
     }
 
     pub fn broken_group(&self, content: Doc) -> Doc {
