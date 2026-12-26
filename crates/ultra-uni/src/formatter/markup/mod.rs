@@ -46,6 +46,7 @@ fn render(language: &str, source: &str, root: Node) -> Result<String, Rejection>
         vue: language == "vue",
         output: String::with_capacity(source.len()),
         styled: whitespace::styled(source, root),
+        preserve_inline: embedded::has_policy(source, root),
     };
     if source.starts_with('\u{feff}') {
         writer.output.push('\u{feff}');
@@ -91,6 +92,7 @@ struct Writer<'s> {
     source: &'s str,
     vue: bool,
     styled: bool,
+    preserve_inline: bool,
     output: String,
 }
 

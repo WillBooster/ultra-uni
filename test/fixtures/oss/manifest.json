@@ -1288,5 +1288,17 @@
     "repository": "https://github.com/louislam/uptime-kuma",
     "commit": "90ad84f78c9f4ae9a00b0dc38cc90496694e6b73",
     "path": "src/components/Tooltip.vue"
+  },
+  {
+    "file": "workledger-index.html",
+    "repository": "https://github.com/gruberb/workledger",
+    "commit": "0f90730cb66667350fc83c09c676aab86b3d240a",
+    "path": "index.html"
+  },
+  {
+    "file": "fixinator-index.html",
+    "repository": "https://github.com/foundeo/fixinator-gui",
+    "commit": "b0d88a065072e7a47ef568fcac1bd3af95978e58",
+    "path": "index.html"
   }
 ]

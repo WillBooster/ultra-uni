@@ -2,6 +2,25 @@ use super::{Node, Writer};
 use crate::formatter::format_embedded;
 use crate::parse::vue::attribute;
 
+pub(super) fn has_policy(source: &str, root: Node) -> bool {
+    let mut policy = false;
+    crate::tree::walk(root, |node, _| {
+        if matches!(
+            node.kind(),
+            "void_element" | "self_closing_tag" | "start_tag"
+        ) && node
+            .named_child(0)
+            .is_some_and(|tag| source[tag.byte_range()].eq_ignore_ascii_case("meta"))
+            && attribute(source, node, "http-equiv")
+                .is_some_and(|name| name.eq_ignore_ascii_case("Content-Security-Policy"))
+        {
+            policy = true;
+        }
+        !policy
+    });
+    policy
+}
+
 impl<'s> Writer<'s> {
     pub(super) fn embedded(&mut self, node: Node, level: usize) {
         let Some(open) = node.named_child(0) else {
@@ -31,7 +50,7 @@ impl<'s> Writer<'s> {
     }
 
     fn language(&self, node: Node, open: Node) -> Option<&'static str> {
-        if attribute(self.source, open, "src").is_some() {
+        if self.preserve_inline || attribute(self.source, open, "src").is_some() {
             return None;
         }
         let lang = attribute(self.source, open, "lang")
