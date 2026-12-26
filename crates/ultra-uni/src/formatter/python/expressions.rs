@@ -122,7 +122,7 @@ pub fn fixed<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 /// `node` without redundant parentheses.
 pub fn operand<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
-    let inner = parentheses::unwrapped(f, node);
+    let inner = parentheses::unwrapped(node);
     let doc = if lines != Lines::Break && is_fixable(inner.kind()) {
         let content = bare(f, inner, lines);
         f.concat([
@@ -140,7 +140,7 @@ pub fn operand<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
 
 /// An operand that has parentheses if it consists of strings on lines of their own.
 fn piece<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
-    let inner = parentheses::unwrapped(f, node);
+    let inner = parentheses::unwrapped(node);
     let is_open = match lines {
         Lines::Break => true,
         Lines::Within(index) => index == inner.index(),
@@ -257,7 +257,7 @@ fn operators<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
     let left = first.code_children().next();
     // Values that fill a string stay on its last line if it has several.
     let filled = left
-        .map(|left| parentheses::unwrapped(f, left))
+        .map(|left| parentheses::unwrapped(left))
         .filter(|inner| {
             inner.kind() == "concatenated_string"
                 && operator(node) == "%"
@@ -348,7 +348,7 @@ fn power<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
     };
     let is_tight = [left, right]
         .iter()
-        .all(|&child| is_simple(parentheses::unwrapped(f, child), true));
+        .all(|&child| is_simple(parentheses::unwrapped(child), true));
     let is_commented = f.has_trailing_comments(left);
     let operator = if is_tight && !is_commented {
         f.text("**")
@@ -416,7 +416,7 @@ fn chain<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
         };
         links.push((base, std::mem::take(&mut comments)));
         // Redundant parentheses around the value hold a part of the same chain.
-        let inner = parentheses::unwrapped(f, value);
+        let inner = parentheses::unwrapped(value);
         let is_commented = parentheses::outer(value, inner)
             .chain([inner])
             .any(|node| f.has_leading_comments(node));
@@ -539,7 +539,7 @@ fn yield_expression<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc 
 
 /// The value of a `return` or a `yield`, whose tuple has parentheses only if it needs them.
 pub fn value_or_tuple<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let inner = parentheses::unwrapped(f, node);
+    let inner = parentheses::unwrapped(node);
     match inner.kind() {
         "tuple" | "expression_list" => brackets::bare_tuple(f, inner),
         _ => parentheses::optional(f, node),
@@ -573,7 +573,7 @@ fn for_in_clause<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 fn slice<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let is_spaced = node
         .code_children()
-        .any(|child| !is_simple(parentheses::unwrapped(f, child), false));
+        .any(|child| !is_simple(parentheses::unwrapped(child), false));
     let mut parts = Vec::new();
     let mut colon_before = false;
     for child in node.children().filter(|child| !child.is_extra()) {

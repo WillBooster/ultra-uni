@@ -34,7 +34,7 @@ pub fn collection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let has_many = elements.len() > 1;
     let separated = separated(f, &elements, |element| {
         // Without parentheses, a list of strings on lines of their own hides a missing comma.
-        if has_many && parentheses::unwrapped(f, element).kind() == "concatenated_string" {
+        if has_many && parentheses::unwrapped(element).kind() == "concatenated_string" {
             parentheses::optional_element(f, element)
         } else {
             sibling(f, element, has_many)
@@ -46,7 +46,7 @@ pub fn collection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// `elements` without redundant parentheses if all of them are numbers.
 fn numbers<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Option<Vec<Node<'a>>> {
     let number = |&element: &Node<'a>| {
-        let inner = parentheses::unwrapped(f, element);
+        let inner = parentheses::unwrapped(element);
         let value = match inner.kind() {
             "unary_operator" => expressions::without_parentheses(inner.field("argument")?),
             _ => inner,
@@ -59,7 +59,7 @@ fn numbers<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Option<Vec<Node<'a>>
 }
 
 fn sibling<'a>(f: &Formatter<'a>, element: Node<'a>, has_many: bool) -> Doc {
-    if has_many && parentheses::unwrapped(f, element).kind() == "conditional_expression" {
+    if has_many && parentheses::unwrapped(element).kind() == "conditional_expression" {
         parentheses::optional_element(f, element)
     } else {
         expressions::element(f, element)
@@ -177,7 +177,7 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 /// The only element between brackets if its own brackets can share their lines: `f([` ... `])`.
 fn hugged<'a>(f: &Formatter<'a>, node: Node<'a>, element: Node<'a>) -> Option<Doc> {
-    let inner = parentheses::unwrapped(f, element);
+    let inner = parentheses::unwrapped(element);
     let is_hugged = match inner.kind() {
         // A line for each element of a short tuple would hide that it is one value.
         "tuple" | "generator_expression" | "parenthesized_expression" => false,

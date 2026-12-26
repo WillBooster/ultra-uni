@@ -6,19 +6,17 @@ use super::{
     expressions::{self, Lines},
 };
 use crate::{
-    formatter::{Doc, Formatter, Placement},
+    formatter::{Doc, Formatter},
     syntax::Node,
 };
 
-/// How many ancestors a node looks at, so that a deep nest whose layers all do so takes linear
-/// time.
-const MAX_ANCESTORS: usize = 200;
-
-/// The expression in redundant parentheses around `node`, or `node` itself.
-pub fn unwrapped<'a>(f: &Formatter<'a>, node: Node<'a>) -> Node<'a> {
+/// The expression in redundant parentheses around `node`, or `node` itself. Parentheses with a
+/// comment stay, so that no comment needs another place.
+pub fn unwrapped<'a>(node: Node<'a>) -> Node<'a> {
     let mut inner = node;
+    let is_comment = |node: Node| node.is_extra() && node.kind() == "comment";
     while matches!(inner.kind(), "parenthesized_expression" | "type")
-        && !f.has_dangling_comments(inner)
+        && !inner.children().any(is_comment)
     {
         match inner.code_children().next() {
             Some(child) if inner.kind() == "type" || is_redundant(inner, child) => inner = child,
@@ -26,104 +24,6 @@ pub fn unwrapped<'a>(f: &Formatter<'a>, node: Node<'a>) -> Node<'a> {
         }
     }
     inner
-}
-
-/// The place of a comment line between the redundant parentheses `node` and `child`: before the
-/// line that starts with the operand, which the operator before it can start.
-pub fn place_first_comment<'a>(node: Node<'a>, child: Node<'a>) -> Option<Placement<'a>> {
-    if !is_removable(node, child) {
-        return None;
-    }
-    let enclosing = node;
-    let mut node = node;
-    for (depth, parent) in ancestors(node).enumerate() {
-        if depth + 1 == MAX_ANCESTORS {
-            return Some(Placement::Leading(enclosing));
-        }
-        let is_first = || parent.code_children().next().map(Node::index) == Some(node.index());
-        let is_inside = match parent.kind() {
-            "parenthesized_expression" => is_removable(parent, node),
-            "attribute" | "call" | "subscript" => is_first(),
-            "binary_operator"
-            | "boolean_operator"
-            | "comparison_operator"
-            | "conditional_expression"
-                if !is_first() =>
-            {
-                let previous = previous_operand(parent, node);
-                return Some(previous.map_or(Placement::Leading(enclosing), Placement::Trailing));
-            }
-            _ => {
-                parent.first_child().map(Node::index) == Some(node.index())
-                    && (parent.kind() == "comparison_operator"
-                        || expressions::rank(parent).is_some())
-            }
-        };
-        if !is_inside {
-            break;
-        }
-        node = parent;
-    }
-    Some(Placement::Leading(node))
-}
-
-/// The place of a comment at the end of the redundant parentheses `node` around `child`: after
-/// everything else that ends there.
-pub fn place_last_comment<'a>(node: Node<'a>, child: Node<'a>) -> Option<Placement<'a>> {
-    if !is_removable(node, child) {
-        return None;
-    }
-    let enclosing = node;
-    let mut node = node;
-    for (depth, parent) in ancestors(node).enumerate() {
-        if depth + 1 == MAX_ANCESTORS {
-            return Some(Placement::Trailing(enclosing));
-        }
-        let rest = &parent.source()[node.end()..parent.end()];
-        let is_last = match parent.kind() {
-            "parenthesized_expression" => is_removable(parent, node),
-            // A comment cannot be between a function and its arguments.
-            "call" | "subscript" => node.start() == parent.start() && !rest.contains('#'),
-            kind => rest.is_empty() && expressions::is_spine(kind) && kind != "lambda",
-        };
-        if !is_last {
-            break;
-        }
-        node = parent;
-    }
-    Some(Placement::Trailing(node))
-}
-
-/// The operand of `parent` before `node` if it is near, found from its end because a comparison can
-/// have many operands.
-fn previous_operand<'a>(parent: Node<'a>, node: Node<'a>) -> Option<Node<'a>> {
-    let is_child = |node: &Node| node.parent().map(Node::index) == Some(parent.index());
-    let previous = |node: &Node<'a>| {
-        let last = node.at_index(node.index() - 1);
-        std::iter::once(last).chain(ancestors(last)).find(is_child)
-    };
-    std::iter::successors(previous(&node), previous)
-        .take(MAX_ANCESTORS)
-        .find(|node| node.is_named() && !node.is_extra())
-}
-
-fn ancestors<'a>(node: Node<'a>) -> impl Iterator<Item = Node<'a>> {
-    std::iter::successors(node.parent(), |node| node.parent()).take(MAX_ANCESTORS)
-}
-
-/// Whether the parentheses `node` around `child` say nothing and no comment depends on them.
-fn is_removable(node: Node, child: Node) -> bool {
-    let first = node.first_child().and_then(Node::next_sibling);
-    let is_commented = first.is_some_and(|first| {
-        first.is_extra() && !node.source()[node.start()..first.start()].contains('\n')
-    });
-    // Every comment in the innermost parentheses of a nest looks at all of it.
-    let is_deep = expressions::untyped(child).kind() != "parenthesized_expression"
-        && ancestors(node)
-            .take_while(|node| matches!(node.kind(), "parenthesized_expression" | "type"))
-            .count()
-            == MAX_ANCESTORS;
-    !is_commented && !is_deep && is_redundant(node, child)
 }
 
 /// `doc`, the printed `inner`, with the comments of the parentheses between it and `node`.
@@ -205,8 +105,9 @@ fn is_redundant(node: Node, child: Node) -> bool {
 
 /// Whether `node`, an attribute or a subscript, is a type or starts one.
 fn starts_type(node: Node) -> bool {
-    std::iter::once(node)
-        .chain(ancestors(node))
+    // The limit keeps the time linear for a deep chain, whose links all ask this.
+    std::iter::successors(Some(node), |node| node.parent())
+        .take(100)
         .find(|node| {
             !matches!(
                 node.kind(),
@@ -236,7 +137,7 @@ fn is_value(kind: &str) -> bool {
 
 /// Whether comments in `node` need lines that only parentheses around it allow.
 pub fn needs_lines<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    let inner = unwrapped(f, node);
+    let inner = unwrapped(node);
     let is_line = |comment: &Node| f.newlines_before(comment.start()) > 0;
     // Those of the first operand go before the whole expression.
     let starts_inside = |outer: Node<'a>| {
@@ -273,7 +174,7 @@ pub fn is_display(kind: &str) -> bool {
 
 /// An expression outside brackets, in parentheses if it needs them to fit.
 pub fn optional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let inner = unwrapped(f, node);
+    let inner = unwrapped(node);
     if outer(node, inner)
         .chain([inner])
         .any(|node| f.has_leading_comments(node))
@@ -286,7 +187,7 @@ pub fn optional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// The message of an `assert`. Even if it is too long for a line of its own, it takes the
 /// parentheses, and the condition stays whole.
 pub fn message<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let inner = unwrapped(f, node);
+    let inner = unwrapped(node);
     let is_commented = outer(node, inner)
         .chain([inner])
         .any(|node| has_comments(f, node));
@@ -300,7 +201,7 @@ pub fn message<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// An element between brackets that has parentheses of its own if it breaks. Comment lines stay
 /// in front of them.
 pub fn optional_element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let inner = unwrapped(f, node);
+    let inner = unwrapped(node);
     let element = f.concat([
         f.leading_comments(inner),
         without_leading_comments(f, node, inner),
@@ -473,7 +374,7 @@ impl<'a> Spine<'a> {
                 spine.add_end(node);
                 continue;
             }
-            let inner = unwrapped(f, node);
+            let inner = unwrapped(node);
             spine.has_comments |= node.index() != root.index() && has_comments(f, node)
                 || inner.index() != node.index() && has_comments(f, inner);
             let kind = inner.kind();

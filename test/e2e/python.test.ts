@@ -145,7 +145,9 @@ def f(
         pass  # yes
     # before else
     else:  # no
-        return a  # returned
+        return (
+            a  # returned
+        )
     # end
 
 

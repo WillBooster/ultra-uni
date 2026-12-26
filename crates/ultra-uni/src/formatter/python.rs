@@ -97,18 +97,12 @@ fn place_comment<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         "union_type" => return preceding.map(expressions::untyped).map(Placement::Trailing),
         // Printed before the period of a method call that starts a line.
         "attribute" if context.starts_line => return Some(Placement::Dangling(enclosing)),
-        "parenthesized_expression" if context.starts_line && preceding.is_none() => {
-            return parentheses::place_first_comment(enclosing, following?);
-        }
         // Only the name of the class is there.
         "class_pattern"
             if following.is_none()
                 && preceding.map(Node::index) == enclosing.first_child().map(Node::index) =>
         {
             return Some(Placement::Dangling(enclosing));
-        }
-        "parenthesized_expression" if following.is_none() => {
-            return parentheses::place_last_comment(enclosing, preceding?);
         }
         _ => {}
     }

@@ -299,7 +299,7 @@ fn assignment<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// The value of an assignment. A tuple has parentheses, except where it swaps or unpacks values
 /// into targets that have none either.
 fn assigned<'a>(f: &Formatter<'a>, value: Node<'a>, unpacks: bool) -> Doc {
-    let inner = parentheses::unwrapped(f, value);
+    let inner = parentheses::unwrapped(value);
     match inner.kind() {
         "tuple" | "expression_list" if unpacks && !parentheses::needs_lines(f, value) => {
             let content = brackets::bare_tuple(f, inner);
@@ -351,7 +351,7 @@ fn raise<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         }
     }
     if let Some(cause) = cause {
-        let is_simple = expressions::is_simple(parentheses::unwrapped(f, cause), true);
+        let is_simple = expressions::is_simple(parentheses::unwrapped(cause), true);
         let cause = if is_simple {
             expressions::fixed(f, cause)
         } else {
