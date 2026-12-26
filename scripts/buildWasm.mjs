@@ -82,5 +82,5 @@ for (const [fileName, setup] of Object.entries(entryPoints)) {
 }
 fs.writeFileSync(
   path.join(distDir, 'index.d.ts'),
-  `${exports}export type { Diagnostic, Language, Metrics, Position } from './ultra_uni.js';\n`
+  `${exports}export type { Diagnostic, FunctionMetrics, Language, Metrics, Position } from './ultra_uni.js';\n`
 );
