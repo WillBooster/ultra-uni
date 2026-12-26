@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::{has_header, heredocs, is_clause, is_suite};
+use super::{directives, has_header, heredocs, is_clause, is_suite};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -224,107 +224,20 @@ fn statement<'a>(
     if is_ignored || has_odd_comment(f, container, node) {
         return as_written(f, node);
     }
-    // RDoc also accepts a modifier on the last line of a constant's value.
-    let is_assignment = matches!(node.kind(), "assignment" | "operator_assignment");
-    let is_checked = f.trailing(node).iter().any(|(comment, _)| {
-        is_checker_directive(comment.text())
-            || !is_assignment && comment.text().split_whitespace().any(is_rdoc_modifier)
-    });
-    let last_line = node.text().rsplit('\n').next().unwrap_or_default().trim();
-    let is_end = last_line.starts_with("end") || last_line.chars().all(|c| ")]}".contains(c));
-    if is_checked && node.text().contains('\n') && !is_end {
-        return as_written(f, node);
-    }
-    if is_checked && !node.text().contains('\n') {
-        let doc = f.node_without_leading_comments(node);
-        // The trailing comment breaks the lines around it, so only the code decides.
-        let code = f.rules.format_node(f, node);
-        return if f.forces_break(code) {
-            as_written(f, node)
-        } else {
-            f.flat(doc)
-        };
-    }
-    f.node(node)
-}
-
-/// Whether a directive in the header of `owner` applies to all the code from `start`.
-pub fn has_line_directive<'a>(f: &Formatter<'a>, owner: Node<'a>, start: usize) -> bool {
-    f.dangling(owner).iter().any(|(comment, _)| {
-        is_line_directive(comment.text())
-            && !comment.source()[start..comment.start()].contains('\n')
-    })
-}
-
-/// Whether the first line of `range` ends with a directive in the range.
-pub fn is_checked(f: &Formatter, range: Range<usize>) -> bool {
-    let first = f.comments_in(range.clone()).first();
-    first.is_some_and(|comment| {
-        is_line_directive(comment.text())
-            && !comment.source()[range.start..comment.start()].contains('\n')
-    })
-}
-
-/// The first statement of the suite in `container` if a directive applies to it together with the
-/// header of `owner`, which is on its line.
-fn checked_with_header<'a>(
-    f: &Formatter<'a>,
-    owner: Node<'a>,
-    container: Node<'a>,
-) -> Option<Node<'a>> {
-    if matches!(
-        owner.kind(),
-        "block" | "do_block" | "parenthesized_statements"
-    ) || matches!(container.kind(), "when" | "in_clause")
-    {
-        return None;
-    }
-    let statement = container.code_children().next()?;
-    let line = owner.start()..statement.end();
-    let is_whole = f.comments_in(line.clone()).is_empty() && !owner.source()[line].contains('\n');
-    let after = owner.start()..owner.source().len();
-    let is_trailed = || f.has_trailing_comments(statement) && is_checked(f, after);
-    (is_whole && is_trailed()).then_some(statement)
-}
-
-/// Whether `comment` tells a tool to accept what it finds on its line.
-pub fn is_line_directive(comment: &str) -> bool {
-    is_checker_directive(comment) || comment.split_whitespace().any(is_rdoc_modifier)
-}
-
-fn is_checker_directive(comment: &str) -> bool {
-    let text = comment.trim_start_matches('#').trim_start();
-    [
-        "rubocop:",
-        "standard:",
-        "steep:ignore",
-        "nosec",
-        "brakeman:",
-        "noqa",
-    ]
-    .iter()
-    .any(|tool| text.starts_with(tool))
-        || comment.contains("# rubocop:")
-}
-
-fn is_rdoc_modifier(word: &str) -> bool {
-    let Some((name, _)) = word.trim_start_matches(['#', ':']).split_once(':') else {
-        return false;
-    };
-    [
-        "nodoc", "arg", "args", "yield", "yields", "notnew", "not-new", "not_new", "doc",
-    ]
-    .iter()
-    .any(|modifier| name.eq_ignore_ascii_case(modifier))
+    directives::statement(f, node).unwrap_or_else(|| f.node(node))
 }
 
 /// `node` with its trailing comments, without changes other than its indentation.
-fn as_written<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+pub(super) fn as_written<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.concat([written(f, node), f.trailing_comments(node)])
 }
 
-/// `node` without its trailing comments and without changes other than its indentation.
-pub fn written<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+pub(super) fn written<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let code = source(f, node, node.range());
+    f.concat([code, heredocs::bodies_after(f, node)])
+}
+
+pub(super) fn source<'a>(f: &Formatter<'a>, node: Node<'a>, range: Range<usize>) -> Doc {
     let is_literal = |node: Node| {
         matches!(
             node.kind(),
@@ -338,8 +251,7 @@ pub fn written<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 | "comment"
         )
     };
-    let code = f.moved(node, node.range(), is_literal);
-    f.concat([code, heredocs::bodies_after(f, node)])
+    f.moved(node, range, is_literal)
 }
 
 /// Whether a comment in `statement`, but not in a suite inside it, is in a place without a layout.
@@ -414,10 +326,8 @@ pub fn section<'a>(
             }
         }
     }
-    let is_checked = comments
-        .iter()
-        .any(|(comment, _)| is_line_directive(comment.text()));
-    let mut parts = vec![if is_checked { f.flat(header) } else { header }];
+    let (header, start) = directives::header(f, owner, header, container, &comments);
+    let mut parts = vec![header];
     parts.extend(comments.into_iter().map(|(_, doc)| header_comment(f, doc)));
     let mut lines = Vec::new();
     if !body_comments.is_empty() {
@@ -438,12 +348,6 @@ pub fn section<'a>(
     };
     let end = clauses.first().map_or(usize::MAX, |clause| clause.start());
     let next = clauses.first().copied().or_else(|| next_clause(container));
-    let mut start = 0;
-    if let Some(statement) = checked_with_header(f, owner, container) {
-        start = statement.end();
-        let line = f.docs.source(owner.start()..start, false);
-        parts = vec![line, f.trailing_comments(statement)];
-    }
     let suite = suite(f, container, start..end, next);
     parts.extend(suite.header.into_iter().map(|doc| header_comment(f, doc)));
     lines.extend(suite.lines);

@@ -210,14 +210,6 @@ pub fn assigned<'a>(f: &Formatter<'a>, assignment: Node<'a>, value: Node<'a>) ->
         let comments = f.concat(comments);
         return f.indent(f.concat([comments, f.hard_line(), f.node(value)]));
     }
-    if suites::is_checked(f, assignment.start()..value.end()) {
-        let protected = if matches!(inner.kind(), "binary" | "conditional") {
-            suites::written(f, value)
-        } else {
-            f.node(value)
-        };
-        return f.concat([f.space(), protected]);
-    }
     match inner.kind() {
         _ if starts_with_keyword(inner) => f.indent(f.concat([f.hard_line(), f.node(value)])),
         "binary" => {

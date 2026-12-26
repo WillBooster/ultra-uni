@@ -288,27 +288,10 @@ fn with_block<'a>(f: &Formatter<'a>, link: &Link<'a>, block: Option<Doc>) -> Doc
 }
 
 /// The arguments of a call, with or without parentheses.
-// code-gauge-allow functionCognitiveComplexity -- the layouts of arguments in order of preference
 // code-gauge-allow functionNcss -- the layouts of arguments in order of preference
 pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    if lists::keeps_lines(f, node) {
-        return suites::written(f, node);
-    }
     let elements: Vec<Node> = node.code_children().collect();
     let has_parentheses = has_parentheses(node);
-    let block = node.parent().and_then(|call| call.field("block"));
-    if block.is_some_and(|block| suites::has_line_directive(f, block, node.start())) {
-        let content = f.join(
-            f.text(", "),
-            elements.iter().map(|&element| f.node(element)),
-        );
-        let [open, close] = if has_parentheses {
-            ["(", ")"]
-        } else {
-            ["", ""]
-        };
-        return f.flat(f.concat([f.text(open), content, f.text(close)]));
-    }
     let hugged = elements
         .split_last()
         .filter(|(last, others)| {

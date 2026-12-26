@@ -3,6 +3,7 @@
 
 mod calls;
 mod compounds;
+mod directives;
 mod expressions;
 mod heredocs;
 mod lists;
@@ -26,7 +27,8 @@ impl LanguageFormatter for Ruby {
     }
 
     fn format_node<'a>(&self, f: &Formatter<'a>, node: Node<'a>) -> Doc {
-        compounds::compound(f, node)
+        directives::list_item(f, node)
+            .or_else(|| compounds::compound(f, node))
             .or_else(|| expressions::expression(f, node))
             .or_else(|| literals::literal(f, node))
             .unwrap_or_else(|| f.text(node.text()))

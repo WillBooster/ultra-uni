@@ -18,23 +18,6 @@ pub fn enclosed<'a>(
     f.group(enclosed_lines(f, node, brackets, padding, content))
 }
 
-/// Whether a comment in `node` is about the elements on its line, so that they have to stay there.
-pub fn keeps_lines<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    let starts_line = |comment: Node| {
-        let source = node.source();
-        let line_start = source[..comment.start()].rfind('\n').map_or(0, |at| at + 1);
-        let line = &source[line_start.max(node.start())..comment.start()];
-        let after_first = line.chars().skip(1);
-        line_start <= node.start() && !after_first.collect::<String>().trim().is_empty()
-            || line.trim_end_matches([' ', ',']).contains(", ")
-    };
-    f.comments_in(node.range()).iter().any(|&comment| {
-        comment.parent().map(Node::index) == Some(node.index())
-            && suites::is_line_directive(comment.text())
-            && starts_line(comment)
-    })
-}
-
 fn enclosed_lines<'a>(
     f: &Formatter<'a>,
     node: Node<'a>,
@@ -97,9 +80,6 @@ pub fn separated<'a>(f: &Formatter<'a>, elements: &[Node<'a>], last_comma: bool)
 }
 
 pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    if keeps_lines(f, node) {
-        return suites::written(f, node);
-    }
     let elements: Vec<Node> = node.code_children().collect();
     let is_number = |node: &Node| {
         let is_simple = |kind: &str| matches!(kind, "integer" | "float");
@@ -120,9 +100,6 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 pub fn hash<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    if keeps_lines(f, node) {
-        return suites::written(f, node);
-    }
     let elements: Vec<Node> = node.code_children().collect();
     if elements.is_empty() {
         return enclosed(f, node, ["{", "}"], f.soft_line(), f.empty());
@@ -178,15 +155,6 @@ pub fn aligned<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Doc {
 }
 
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    if keeps_lines(f, node) {
-        // RDoc's default parser overlooks a modifier inside added parentheses.
-        let written = suites::written(f, node);
-        return if calls::has_parentheses(node) {
-            written
-        } else {
-            f.concat([f.space(), written])
-        };
-    }
     let elements: Vec<Node> = node.code_children().collect();
     if elements.is_empty() && !f.has_dangling_comments(node) {
         return f.empty();
