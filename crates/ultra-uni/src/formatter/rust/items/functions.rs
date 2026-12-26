@@ -88,18 +88,21 @@ impl<'t> Layout<'t> {
         if let Some(content) = self.inline_parameters(list, shape.lenient(false).with_width(room)) {
             return Some(format!("({content})"));
         }
+        self.vertical_parameters(list, shape, true)
+    }
+
+    pub(in crate::formatter::rust) fn vertical_parameters(
+        &self,
+        list: &ItemList<'t>,
+        shape: Shape,
+        keep_blanks: bool,
+    ) -> Option<String> {
         let nested = shape.nested().narrower(1)?;
-        let is_variadic = list
-            .items
-            .last()
-            .is_some_and(|item| item.node().kind() == "variadic_parameter");
-        let trailing = if is_variadic {
-            Trailing::Never
-        } else {
-            Trailing::Vertical
-        };
         let entries = self.entries(&list.items, nested, |item| self.item(item, nested));
-        let format = ListFormat::commas(Tactic::Vertical, trailing, nested).keep_blanks();
+        let mut format = ListFormat::commas(Tactic::Vertical, list.parameter_comma(), nested);
+        if keep_blanks {
+            format = format.keep_blanks();
+        }
         let mut content = write(&entries, &format)?;
         self.add_rest(&mut content, &list.rest, nested);
         Some(format!(

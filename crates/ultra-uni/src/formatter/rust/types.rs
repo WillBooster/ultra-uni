@@ -3,7 +3,6 @@
 use super::{
     Layout,
     calls::Brackets,
-    lists::{ListFormat, Tactic, Trailing, write},
     shape::Shape,
     text::{is_extendable, is_multi_line, last_line, width},
 };
@@ -137,7 +136,6 @@ impl<'t> Layout<'t> {
         if list.items.is_empty() && list.rest.is_empty() {
             return self.checked(format!("{prefix}(){output}"), shape);
         }
-        let nested = shape.nested().narrower(1)?;
         let line = shape
             .lenient(false)
             .after(used + 1)
@@ -145,19 +143,12 @@ impl<'t> Layout<'t> {
         if let Some(content) = line.and_then(|line| self.inline_parameters(&list, line)) {
             return Some(format!("{prefix}({content}){output}"));
         }
-        let entries = self.entries(&list.items, nested, |item| self.item(item, nested));
-        let format = ListFormat::commas(Tactic::Vertical, Trailing::Vertical, nested);
-        let mut content = write(&entries, &format)?;
-        self.add_rest(&mut content, &list.rest, nested);
+        let parameters = self.vertical_parameters(&list, shape, false)?;
         let output = match node.field("return_type") {
             Some(ty) => format!(" -> {}", self.node(ty, shape.whole_line().after(5)?)?),
             None => String::new(),
         };
-        Some(format!(
-            "{prefix}({}{content}{}){output}",
-            nested.line_break(),
-            shape.line_break()
-        ))
+        Some(format!("{prefix}{parameters}{output}"))
     }
 
     fn function_type_prefix(&self, node: Node<'t>, end: usize, shape: Shape) -> Option<String> {

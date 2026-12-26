@@ -48,6 +48,18 @@ impl ItemList<'_> {
     pub fn has_comments(&self) -> bool {
         !self.rest.is_empty() || self.items.iter().any(Item::has_comments)
     }
+
+    pub fn parameter_comma(&self) -> Trailing {
+        if self
+            .items
+            .last()
+            .is_some_and(|item| item.node().kind() == "variadic_parameter")
+        {
+            Trailing::Never
+        } else {
+            Trailing::Vertical
+        }
+    }
 }
 
 /// A formatted item.

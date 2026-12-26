@@ -1,6 +1,14 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { format } from '../helpers/worker';
+
+test('omits the comma after a Rust variadic function type parameter', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'jni-sys-lib.rs');
+  expect(await format('rust', readFileSync(file, 'utf8'))).not.toContain('...,');
+});
 
 test('bounds retries when nested Rust attributes have both inline and indented layouts', async () => {
   const condition = 'not('.repeat(60) + 'unix' + ')'.repeat(60);
