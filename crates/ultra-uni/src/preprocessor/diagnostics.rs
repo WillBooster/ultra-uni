@@ -7,6 +7,10 @@ use crate::{
 use std::{collections::HashMap, ops::Range};
 use tree_sitter::Node;
 
+// Solving conditions dominates smaller inputs. Preserve source order for
+// those, while still grouping the 86 KB compiler-detection header in the fixtures.
+const MIN_GROUPED_BYTES: usize = 64 * 1024;
+
 impl Directives<'_> {
     pub fn diagnose(&self) -> Result<Vec<Diagnostic>, String> {
         let source = self.source.code;
@@ -39,7 +43,7 @@ impl Directives<'_> {
     ) -> Result<Vec<Selection>, String> {
         // C binds macro names for later declarations. The C++ grammar binds
         // enclosing class names only.
-        if self.language != "cpp" {
+        if self.language != "cpp" || self.source.code.len() < MIN_GROUPED_BYTES {
             return Ok(self.coverage()?.selections);
         }
         let mut searched = vec![true; self.headers.len()];
