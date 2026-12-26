@@ -2,6 +2,7 @@
 
 use super::super::Ctx;
 use super::super::ast::{Ast, F, Id, K};
+use super::control::own_nodes;
 
 /// Checks what an `if`, a loop, or a ternary tests.
 pub fn condition(ctx: &mut Ctx, id: Id) {
@@ -60,7 +61,9 @@ fn steps(ast: &Ast, assignment: Id) -> bool {
     ) else {
         return false;
     };
-    ast.has_effects(value) || ast.subtree(value).any(|part| ast.same(part, target))
+    // Functions inside do not run here, and scanning them again at each level is quadratic.
+    let mut nodes = own_nodes(ast, value).filter(|_| !ast.is_function(value));
+    ast.has_effects(value) || nodes.any(|part| ast.same(part, target))
 }
 
 /// The left operand of `&&`, `||`, or `??` that decides the result alone, and how.
