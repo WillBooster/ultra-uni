@@ -264,3 +264,17 @@ pub fn is_literal_kind(language: &str, kind: &str) -> bool {
         || matches!(kind, "raw_text" | "jsx_text")
         || (language == "jsp" && matches!(kind, "code" | "content"))
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn whitespace_cleanup_adds_a_newline_after_the_typescript_string_keyword() {
+        let source = "type A = string";
+        let (_, tree) = crate::parse::parse("typescript", source).unwrap();
+        let tree = tree.unwrap();
+        assert_eq!(
+            super::format("typescript", source, Some(&tree), &[]),
+            "type A = string\n"
+        );
+    }
+}
