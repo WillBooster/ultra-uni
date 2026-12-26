@@ -66,3 +66,8 @@ test('does not break a string in a template directive into separate HTML element
     `content='<span class="fa fa-eye glyphicon glyphicon-eye-open"></span>'`
   );
 });
+
+test('preserves adjacent inline Vue children without introducing a visible space', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vueadmin-UserCard.vue'), 'utf8');
+  expect(await format('vue', source)).toContain('<svg-icon icon-class="education" /><span>Education</span>');
+});

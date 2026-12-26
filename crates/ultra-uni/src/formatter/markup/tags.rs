@@ -98,11 +98,7 @@ impl<'s> Writer<'s> {
             self.output.push_str(gap);
             return;
         }
-        let block = if self.vue {
-            gap.is_empty() || gap.contains(['\n', '\r']) || root
-        } else {
-            self.block(left) || self.block(right) || gap.contains(['\n', '\r'])
-        };
+        let block = gap.contains(['\n', '\r']) || self.break_between(left, right, gap, root);
         if block {
             if root && self.vue
                 || before != "start_tag" && after != "end_tag" && gap.matches('\n').count() > 1
@@ -113,6 +109,18 @@ impl<'s> Writer<'s> {
         } else if !gap.is_empty() {
             self.output.push(' ');
         }
+    }
+
+    fn break_between(&self, left: Node, right: Node, gap: &str, root: bool) -> bool {
+        if self.vue {
+            if root || !gap.is_empty() {
+                return root;
+            }
+            if left.kind() == "start_tag" || right.kind() == "end_tag" {
+                return true;
+            }
+        }
+        self.block(left) || self.block(right)
     }
 
     fn keep_gap(&self, left: Node, right: Node, gap: &str) -> bool {

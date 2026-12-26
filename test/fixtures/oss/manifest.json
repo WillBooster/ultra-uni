@@ -1150,5 +1150,11 @@
     "repository": "https://github.com/flask-admin/flask-admin",
     "commit": "c515eab3d696f8cea58b2699b7dd286aa9ccdf00",
     "path": "flask_admin/templates/bootstrap4/admin/model/row_actions.html"
+  },
+  {
+    "file": "vueadmin-UserCard.vue",
+    "repository": "https://github.com/PanJiaChen/vue-element-admin",
+    "commit": "6858a9ad67483025f6a9432a926beb9327037be3",
+    "path": "src/views/profile/components/UserCard.vue"
   }
 ]
