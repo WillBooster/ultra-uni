@@ -588,6 +588,12 @@
     "path": "findoctor/src/main/resources/static/admin-doctor/css/style_reservation.css"
   },
   {
+    "file": "django-humanize.py",
+    "repository": "https://github.com/django/django",
+    "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
+    "path": "django/contrib/humanize/templatetags/humanize.py"
+  },
+  {
     "file": "prisma-enum-type.ts",
     "repository": "https://github.com/prisma/orm",
     "commit": "2708915d16ce977bc629ab6d2f923948c70c20dc",
