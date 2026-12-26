@@ -18,6 +18,7 @@ const LANGUAGES: &[Names] = &[
     names("css", &["css"], &[]),
     names("dart", &["dart"], &[]),
     names("go", &["go"], &[]),
+    names("graphql", &["gql", "graphql", "graphqls"], &[]),
     names("haskell", &["hs"], &[]),
     names("html", &["htm", "html", "xht", "xhtml"], &[]),
     names("java", &["java"], &[]),
@@ -131,6 +132,8 @@ const LANGUAGES: &[Names] = &[
     names("text", &["text", "txt"], &[]),
     names("tsx", &["tsx"], &[]),
     names("typescript", &["cts", "mts", "ts"], &[]),
+    names("vue", &["vue"], &[]),
+    names("yaml", &["yaml", "yml"], &[]),
     names("zig", &["zig", "zon"], &[]),
 ];
 

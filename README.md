@@ -53,9 +53,9 @@ syntaxTree('typescript', 'const x = 1;');
 
 Every function throws on an unsupported language, and `syntaxTree` also throws for `text`, which has no grammar.
 
-Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `markdown`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, and `zig`.
+Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `markdown`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, `vue`, `yaml`, and `zig`.
 
-`detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise.
+`detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise. The extensions `.graphql`, `.graphqls` and `.gql` select `graphql`.
 
 Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax diagnostics, and formatting requires a successful parse.
 
@@ -96,7 +96,7 @@ The definitions follow the effort of reading the code where the usual ones leave
 - An accessor without a body (`get;`) is no statement, because it only completes its property.
 - Tokens inside a Rust macro call add nothing, because only the macro defines what they mean.
 
-`measure` reads no functions or control flow in CSS, SCSS, LESS, HTML, JSON, JSP, Markdown, and text, so their complexity metrics are omitted (`undefined`).
+`measure` reads no functions or control flow in CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Markdown, Vue, YAML, and text, so their complexity metrics are omitted (`undefined`).
 
 ### Linting and formatting
 
@@ -207,6 +207,15 @@ function add(a, b) {
 }
 ```
 
+#### HTML and Vue
+
+HTML and Vue templates use two spaces per level and aim for 100 columns. Block elements start new lines to show the page hierarchy. A long start tag has one attribute per line, with the closing delimiter aligned to the tag. The order and spelling of attributes, including the quoted values, stay intact. Void elements retain their closing style.
+
+- Spaces around inline elements can change rendered text. Adjacent inline tags therefore sometimes share a long line. Plain prose can wrap at spaces. Interpolations, comments and preformatted contents such as `pre` and `textarea` stay as written. Slot content can supply text to another component, so the formatter preserves the spacing between its children. An inline `white-space` rule protects the contents of its element unless the value is known to collapse whitespace. A local stylesheet with such a rule protects spacing across the markup because a selector can apply to multiple elements.
+- Each top-level Vue block stands apart, in its original order. JavaScript, TypeScript and supported style sheets use their own formatter. Component scripts and styles start at the left margin to give the code the same space as a standalone file. Embedded code in HTML is indented one level inside the tag.
+- Unsupported script types and custom Vue blocks keep their bodies. A Content Security Policy in a meta tag can depend on the exact bytes of inline code, so pages with one keep all inline script and style bodies unchanged. The Vue parser treats less-than signs in a recognized interpolation as part of its expression. Other template dialects such as Angular and Jinja can produce syntax errors. When a template directive appears to span several HTML nodes, the file keeps its original layout because a tag there could be part of a string. A comment containing only `prettier-ignore`, `oxfmt-ignore` or `ultra-uni-ignore` preserves the next element.
+- Files with more than 96 levels of markup, and WebAssembly inputs with more than 300,000 syntax nodes, keep their original layout to limit stack and memory use.
+
 #### JavaScript, JSX, TypeScript, and TSX
 
 The layout aims for lines of at most 100 columns with two-space indentation. The formatter chooses line breaks independently of the source in most code. It keeps one blank line between statements and class members, and usually between entries in a multiline list. Comments, code protected by directives and line breaks beside JSX text can also affect the result. The formatter parses the output again to check that it is the same program with the same comments. If that check fails, the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
@@ -244,6 +253,24 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the entry after it as written.
 
 `lint` reports syntax that the language does not have as `syntax-error`: comments, trailing commas, and other JSON5 syntax in `json`, and JSON5 syntax other than comments and trailing commas in `jsonc`. `format` still accepts such files, and files without a value, and removes trailing commas.
+
+#### GraphQL
+
+GraphQL operations, fragments and schema definitions use two spaces per level and aim for 100 columns. A blank line separates definitions, and each selected field, schema field and enum member has its own line. Descriptions stay above the definitions they describe. String contents, including the whitespace inside a block string, stay intact.
+
+- A short list of arguments, variables or input values uses commas to make the boundaries visible. In a long list, each entry gets a line instead. GraphQL treats both line breaks and commas as separators.
+- Long directives can start a new line beneath their field. A line protected by `# eslint-disable-next-line` or `# eslint-disable-line` can stay wider to avoid changing the code it covers.
+- The parser checks document syntax without loading a schema or resolving imports. Its recursion limit can reject extremely deep nesting. Above 300,000 syntax nodes in WebAssembly the formatter keeps the original document to leave memory for the caller.
+
+#### YAML
+
+`format('yaml', source)` uses two spaces per level for mappings and sequences. A sequence under a key indents its dashes to show which key owns the items. `detectLanguage` recognizes both `.yaml` and `.yml`.
+
+- A short flow collection stays together, as in `[one, two]` or `{ name: app, port: 80 }`. A long one breaks at its commas so the entries are easy to scan.
+- The formatter keeps key order, quote style, anchors, aliases, tags and document boundaries. This keeps the spelling of values such as `"on"` distinct from plain `on` even when applications use different YAML schemas.
+- Block scalar indentation can move with the containing mapping or sequence. Spaces and lines that are part of the value stay intact. Text inside a scalar never counts as a YAML comment.
+- The result must parse into the same sequence of YAML events with the same values. When a change cannot preserve those events, the formatter keeps the original text. Syntax checks cover the YAML stream without expanding aliases or validating application schemas.
+- The parser supports up to 512 nested collections. The formatter keeps the original text when layout would require more than 200 spaces of indentation.
 
 #### C and C++
 

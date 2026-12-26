@@ -32,13 +32,13 @@ use crate::preprocessor::Recovery;
 #[wasm_bindgen(typescript_custom_section)]
 const TYPES: &str = r#"
 export type Language =
-  | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'go' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
+  | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'go' | 'graphql' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
   | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'markdown' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
-  | 'typescript' | 'zig';
+  | 'typescript' | 'vue' | 'yaml' | 'zig';
 
 export interface Metrics {
   lines: { total: number; code: number; comment: number; blank: number };
-  /** The metrics below are omitted for CSS, SCSS, LESS, HTML, JSON, JSP, Markdown, and text, in which no functions or control flow are read. */
+  /** The metrics below are omitted for CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Markdown, Vue, YAML, and text, in which no functions or control flow are read. */
   functionCount?: number;
   cyclomaticComplexity?: number;
   cognitiveComplexity?: number;
@@ -205,7 +205,7 @@ pub fn syntax_tree(
     #[wasm_bindgen(unchecked_param_type = "Language | (string & {})")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
-    if let Some(tree) = parse::by_hand(language, source) {
+    if let Some(tree) = parse::custom_syntax(language, source) {
         return Ok(tree.to_sexp());
     }
     let (_, tree) = parse(language, source)?;
@@ -232,7 +232,7 @@ struct Metrics {
 }
 
 fn measure_source(language: &str, source: &str) -> Result<Metrics, JsError> {
-    if let Some(tree) = parse::by_hand(language, source) {
+    if let Some(tree) = parse::custom_syntax(language, source) {
         return Ok(Metrics {
             lines: lines::measure_syntax_lines(&tree),
             complexity: None,
@@ -303,9 +303,16 @@ fn read_options(options: &JsValue) -> Result<lint::Options, JsError> {
 }
 
 fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsError> {
-    if let Some(tree) = parse::by_hand(language, source) {
-        let hidden = if language == "markdown" {
+    if let Some(tree) = parse::custom_syntax(language, source) {
+        let hidden: Vec<_> = if language == "graphql" {
+            tree.nodes()
+                .filter(|node| node.kind() == "string")
+                .map(|node| node.range())
+                .collect()
+        } else if language == "markdown" {
             syntax::markdown::protected(&tree)
+        } else if language == "yaml" {
+            syntax::yaml::literal_ranges(&tree)
         } else {
             Vec::new()
         };
@@ -326,12 +333,12 @@ fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsErr
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
 /// and `jsonc`, even where `lint` reports them. Syntax-aware layout edits must preserve the parse
-/// tree. In C and C++ they preserve the tokens instead, and comments can move behind an operator or
+/// tree. HTML and Vue compare normalized markup, so indentation can add or remove whitespace-only
+/// text nodes from `syntaxTree`. In C and C++ the edits preserve tokens, and comments can move behind an operator or
 /// brace. There, a syntax error of the grammar throws only if the code also looks incomplete at the
 /// same place without it, because macros can make valid code look broken. Conditional directives
 /// must pair up. The token layout needs balanced brackets in at least one view of the code and
 /// skips unbalanced code in `#if 0`.
-/// HTML whitespace cleanup may add a trailing text node for the final newline.
 #[wasm_bindgen]
 pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
@@ -340,7 +347,6 @@ pub fn format(
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),
-        Some(Err(_)) if language == "markdown" => return Ok(source.to_owned()),
         Some(Err(formatter::Rejection::IncompleteStatement)) => {
             return Err(JsError::new(SYNTAX_ERROR));
         }
@@ -354,6 +360,9 @@ pub fn format(
     match formatter::format_prepared(language, original, tree.as_ref(), directives.as_ref()) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
+        Some(Err(_)) if matches!(language, "graphql" | "html" | "markdown" | "vue") => {
+            return Ok(source.to_owned());
+        }
         Some(Err(_)) | None => {}
     }
     if let Some(directives) = directives {
@@ -504,13 +513,7 @@ fn format_code(
         let Some((candidate, candidate_hidden)) = reparse(&formatted)? else {
             return Ok(source.to_owned());
         };
-        // HTML represents the final newline after a tag as a separate text node.
-        let valid = if language == "html" {
-            !lint::has_syntax_errors(&candidate)
-        } else {
-            tree::same_structure(&cleaned, &candidate)
-        };
-        if !valid {
+        if !tree::same_structure(&cleaned, &candidate) {
             return Ok(source.to_owned());
         }
         cleaned = candidate;

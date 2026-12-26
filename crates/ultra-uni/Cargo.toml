@@ -9,6 +9,8 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+apollo-parser = "=0.8.8"
+libyaml-rs = "=0.3.0"
 pulldown-cmark = { version = "=0.13.6", default-features = false }
 regex = "=1.13.1"
 serde = { version = "=1.0.229", features = ["derive"] }

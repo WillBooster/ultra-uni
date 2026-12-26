@@ -95,11 +95,13 @@ mod css;
 mod directives;
 mod doc;
 mod go;
+mod graphql;
 mod java;
 mod javascript;
 mod json;
 mod layouts;
 mod markdown;
+mod markup;
 mod nodes;
 mod php;
 mod printer;
@@ -108,6 +110,7 @@ mod quotes;
 mod regions;
 mod rust;
 mod verify;
+mod yaml;
 
 use std::{
     borrow::Cow,
@@ -139,6 +142,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         // accept only comments.
         "json" | "jsonc" => &json::Json { json5: false },
         "json5" => &json::Json { json5: true },
+        "graphql" => &graphql::Graphql,
         "java" => &java::Java,
         "csharp" => &csharp::CSharp { has_arms: false },
         "javascript" | "typescript" => &javascript::JavaScript {
@@ -380,12 +384,22 @@ pub(super) fn format_prepared(
     tree: Option<&Tree>,
     directives: Option<&preprocessor::Directives>,
 ) -> Option<Result<String, Rejection>> {
-    if language == "go" {
-        return Some(format_go(source, tree));
+    match language {
+        "go" => Some(format_go(source, tree)),
+        "html" | "vue" => Some(markup::format(language, source, tree)),
+        "markdown" => Some(markdown::format(source)),
+        "rust" => Some(rust::format(source, tree)),
+        "yaml" => Some(yaml::format(source)),
+        _ => format_with_rules(language, source, tree, directives),
     }
-    if language == "rust" {
-        return Some(rust::format(source, tree));
-    }
+}
+
+fn format_with_rules(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+    directives: Option<&preprocessor::Directives>,
+) -> Option<Result<String, Rejection>> {
     let rules = resolve(language)?;
     if language == "php"
         && let Some(cleaned) = php::keep_line_offsets(source, tree)
@@ -491,9 +505,6 @@ fn format_text(
 /// Like [`format`] for a language whose formatter reads tokens instead of a tree, or `None` for any
 /// other language.
 pub fn format_tokens(language: &str, source: &str) -> Option<Result<String, Rejection>> {
-    if language == "markdown" {
-        return Some(markdown::format(source));
-    }
     if !matches!(language, "c" | "cpp") {
         return None;
     }

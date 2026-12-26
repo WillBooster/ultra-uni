@@ -217,6 +217,7 @@ test('lists the supported languages in identifier order', async () => {
       'css',
       'dart',
       'go',
+      'graphql',
       'haskell',
       'html',
       'java',
@@ -236,6 +237,8 @@ test('lists the supported languages in identifier order', async () => {
       'text',
       'tsx',
       'typescript',
+      'vue',
+      'yaml',
       'zig',
     ],
   });
@@ -1556,7 +1559,7 @@ test('trims whitespace after a self-closing HTML pre', async () => {
 
 test('trims line-end whitespace inside multi-line HTML text', async () => {
   const { body } = await call('format', 'html', '<p>\nHello   \nworld\n</p>\n');
-  expect(body).toEqual({ result: '<p>\nHello\nworld\n</p>\n' });
+  expect(body).toEqual({ result: '<p>\n  Hello\n  world\n</p>\n' });
 });
 
 test("keeps an unclosed HTML pre's trailing whitespace but trims the whitespace after its closed parent", async () => {
