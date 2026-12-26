@@ -77,8 +77,9 @@ pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let starts_line = previous.is_some_and(|previous| {
             is_string(previous)
                 && (previous.text().ends_with("\\n\"") || right.is_some_and(is_string))
-                || f.forces_break(f.trailing_comments_of(previous))
+                || f.forces_break(f.trailing_comments(previous))
         });
+        let follows_lines = previous.is_some_and(super::texts::is_text_block);
         previous = right;
         let mark = f.text(operator(operation));
         match right {
@@ -87,11 +88,13 @@ pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 operator: f.concat([f.leading_comments(right), mark]),
                 operand: f.node_without_leading_comments(right),
                 starts_line: true,
+                follows_lines: false,
             },
             _ => TextPart {
                 operator: mark,
                 operand: optional(f, right),
                 starts_line,
+                follows_lines,
             },
         }
     });

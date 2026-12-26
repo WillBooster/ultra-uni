@@ -188,11 +188,13 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, JSX text, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. A protected value that reaches the end of the file keeps its original ending.
 
+Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
+
 | Language                          | Additional formatting                                                                                               |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | Dart, JavaScript, TypeScript, TSX | Two-space block indentation, statement or declaration breaks, and spacing around supported operators and separators |
 | C#, PHP, Rust, Zig                | Four-space block indentation, statement breaks, and spacing around supported operators and separators               |
-| Kotlin, Python                    | Inline spacing for operators, parameters, and argument lists                                                        |
+| Kotlin                            | Inline spacing for operators, parameters, and argument lists                                                        |
 
 JavaScript, TypeScript, and TSX also format named imports and exports, object destructuring, and ternary expressions.
 
@@ -260,7 +262,25 @@ The layout aims for lines of at most 100 columns with an indentation of four spa
 
 These stay as written: a statement or member after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, and those between `// @formatter:off` and `// @formatter:on`, which other formatters know too. Every statement or member that such a pair touches stays as written, from the one with the first marker to the one with the second. Without a second marker, all of them until the end of the file do. The comments and blank lines around them get the usual indentation. Code nested deeper than 500 levels gets only the indentation and spacing of the table above for C#.
 
-Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
+#### Python
+
+The layout is close to the one that Black and Ruff made common, and lines aim for at most 88 columns like theirs, because most Python code is written for that width. A comment at the end of a line does not count, and a long string, a long name, or a statement that stays as written can be longer. The result does not depend on the layout of the input, except for blank lines and the lines that comments are on.
+
+- Brackets decide where lines break: a call breaks inside its last brackets, and an expression with operators gets parentheses, with an operator at the start of each line. Operators that bind more tightly are indented further.
+- Elements of a list, tuple, dictionary, set, or `from` import that do not fit on one line have a line each and a trailing comma. Arguments and parameters first try one indented line together. A trailing comma in the input does not keep brackets apart, so two people who write the same code get the same layout. There is no comma after a last `*args` or `**kwargs`, or at the end of a call with `*args`, because Python 2 rejects it.
+- Several items of a `with` that do not fit get parentheses. They need Python 3.9, but the alternative is a backslash at the end of each line, which breaks with a space after it. A file with syntax that only Python 2 has gets none of these parentheses.
+- Collections of numbers fill each line.
+- A list, dictionary, set, or comprehension that is the only argument of a call opens on the line of the call.
+- Parentheses that change nothing go away, except around operands that contain operators, because they show how the operands group. Parentheses with a comment stay, so that the comment keeps its place.
+- A statement, a header, a dictionary entry, or a named argument on one line stays there, however long it is, if a comment such as `# noqa`, `# type: ignore`, or `# pylint: disable=…` follows it, because the checker looks for the comment on that line. So does a header with its only statement, as in `def f(self): ...  # type: ignore[override]`.
+- Strings use double quotes unless single quotes take fewer escapes. Adjacent strings become one if it fits on a line. Strings that need different quotes stay apart, and so do those with triple quotes, a `u`, or an escape that would take in the next digit. Prefixes are lowercase except for `R` and `U`, and in an order that Python 2 also accepts, such as `br`.
+- A docstring in triple quotes uses `"""` unless it contains them. Only its shared indentation, the blank lines around its text, and the whitespace at the ends of its lines change. `inspect.cleandoc` ignores all of these except for the ends of lines, which no reader sees. If it has several lines, the closing quotes are on their own line. A docstring is treated like any other string, and keeps its whitespace, if it has a tab inside a line, or if it has several lines and an escape for whitespace such as `\n` or a backslash at the end of a line, because its text would change.
+- A definition has two blank lines around it at the top level and one inside a class or a function. Definitions whose body is only `...` can stay together, because overloads and stubs read as one group. Elsewhere, one blank line stays, or two at the top level.
+- `# fmt: off`, `# fmt: on`, and `# fmt: skip`, their `yapf` equivalents, and `ultra-uni-ignore` keep statements as written.
+- A statement with a comment in an unusual place, such as between the parameters of a `lambda`, stays as written.
+- A file with tabs after spaces at the start of a line can stay as written, because the parser and Python may disagree on how deep that line is.
+
+Python 2 code such as `print "a"` also works.
 
 ## Development
 

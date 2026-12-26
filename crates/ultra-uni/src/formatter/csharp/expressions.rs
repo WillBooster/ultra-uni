@@ -98,6 +98,7 @@ fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let starts_line = previous.is_some_and(|previous| {
             is_string(previous) && (previous.text().ends_with("\\n\"") || is_string(right))
         });
+        let follows_lines = previous.is_some_and(texts::is_multiline);
         previous = Some(right);
         let mark = f.text(operator);
         // The operator after the comment, so that the comment is not between it and its operand.
@@ -106,12 +107,14 @@ fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 operator: f.concat([f.leading_comments(right), mark]),
                 operand: f.node_without_leading_comments(right),
                 starts_line: true,
+                follows_lines: false,
             }
         } else {
             TextPart {
                 operator: mark,
                 operand: part(f, right),
                 starts_line,
+                follows_lines,
             }
         }
     });

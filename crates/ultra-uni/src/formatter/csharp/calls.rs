@@ -43,7 +43,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let trailing = if link_node.index() == node.index() {
             f.empty()
         } else {
-            f.trailing_comments_of(link_node)
+            f.trailing_comments(link_node)
         };
         link(f, link_node, trailing)
     });
@@ -52,7 +52,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         Chain {
             head: part(f, head),
             head_is_short: is_short_head(head, &nodes),
-            head_ends_line: f.forces_break(f.trailing_comments_of(head)),
+            head_ends_line: f.forces_break(f.trailing_comments(head)),
             head_can_break: head.first_child().is_some(),
             links: links.collect(),
         },
@@ -124,7 +124,7 @@ fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
     for part in parts(node) {
         if is_field(part, "function") && Some(part.index()) != object {
             own_parts.extend(parts(part).filter(|part| Some(part.index()) != object));
-            inner = f.trailing_comments_of(part);
+            inner = f.trailing_comments(part);
         } else if Some(part.index()) != object {
             own_parts.push(part);
         }

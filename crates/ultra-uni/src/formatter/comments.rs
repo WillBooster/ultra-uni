@@ -47,6 +47,8 @@ pub(super) struct LineEnd {
     /// Whether no code can follow the comment, or none does in the source.
     pub ends: bool,
     pub only_comments_follow: bool,
+    /// Whether an operator or a closing bracket is beside the comment.
+    pub is_inside_expression: bool,
 }
 
 pub(super) struct Comments<'t> {
@@ -63,13 +65,14 @@ impl<'t> Comments<'t> {
             .filter(|&node| language.is_comment(node))
             .collect();
         let contexts = contexts(language, tree, &nodes);
+        let chosen: Vec<Option<Placement>> = contexts
+            .iter()
+            .map(|context| language.place_comment(context))
+            .collect();
         let mut placements: Vec<Placement> = contexts
             .iter()
-            .map(|context| {
-                language
-                    .place_comment(context)
-                    .unwrap_or_else(|| default_placement(context))
-            })
+            .zip(&chosen)
+            .map(|(context, chosen)| chosen.unwrap_or_else(|| default_placement(context)))
             .collect();
         let same = |a: Option<Node>, b: Option<Node>| a.map(Node::index) == b.map(Node::index);
         // Whether a line comment came earlier in the same gap between two nodes.
@@ -78,7 +81,7 @@ impl<'t> Comments<'t> {
             line_ended &= index > 0 && same(contexts[index - 1].following, context.following);
             // The comment gets a line of its own, where it describes the code below.
             if line_ended
-                && !language.keeps_place(context.comment.text())
+                && chosen[index].is_none()
                 && let (Placement::Trailing(_), Some(following)) =
                     (placements[index], context.following)
             {
@@ -141,10 +144,27 @@ fn line_ends(
         lines.push(LineEnd {
             ends,
             only_comments_follow,
+            is_inside_expression: is_inside_expression(tree, context),
         });
     }
     lines.reverse();
     lines
+}
+
+/// Whether an operator is before or after the comment of `context`, or a closing bracket after it.
+fn is_inside_expression(tree: &SyntaxTree, context: &CommentContext) -> bool {
+    let comment = context.comment;
+    let before = tree.source[..comment.start()].trim_end();
+    // A colon before the comment ends a label.
+    if context.follows_token && before.ends_with(|c| "?&|=<>+-*%.".contains(c)) {
+        return true;
+    }
+    // Operands and selectors can start with the same characters, but they are named.
+    let next = std::iter::successors(Some(comment), |node| node.parent())
+        .find_map(|node| node.next_sibling());
+    next.is_some_and(|next| {
+        !next.is_named() && next.text().starts_with(|c| ")]?:&|=<>+-*%.".contains(c))
+    })
 }
 
 /// The context of each of `comments`, which are in document order. Each parent's children are

@@ -204,8 +204,14 @@ fn place_in_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         return Some(Placement::Trailing(group));
     }
     let last = group.code_children().last()?;
-    Some(if last.kind() == "switch_label" && context.starts_line {
+    if last.kind() != "switch_label" {
+        return Some(Placement::Trailing(last));
+    }
+    let has_empty_statement = group.children().any(|part| part.kind() == ";");
+    Some(if context.starts_line {
         Placement::Dangling(group)
+    } else if has_empty_statement {
+        Placement::Trailing(group)
     } else {
         Placement::Trailing(last)
     })

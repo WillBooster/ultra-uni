@@ -3,7 +3,8 @@
 //! # Writing a formatter
 //!
 //! Add a file here with a type that implements [`LanguageFormatter`], and return it from
-//! [`resolve`]. `json.rs` is a complete example. A language that `resolve` does not know keeps the
+//! [`resolve`]. `json.rs` is a complete small example, and `python.rs` one of a language with
+//! statements and operators. A language that `resolve` does not know keeps the
 //! whitespace cleanup of `format.rs` and `layout.rs`.
 //!
 //! ## What the output should look like
@@ -92,6 +93,7 @@ mod json;
 mod layouts;
 mod nodes;
 mod printer;
+mod python;
 mod quotes;
 mod regions;
 mod verify;
@@ -126,6 +128,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         "json5" => &json::Json { json5: true },
         "java" => &java::Java,
         "csharp" => &csharp::CSharp { has_arms: false },
+        "python" => &python::Python,
         _ => return None,
     })
 }
@@ -175,6 +178,16 @@ pub trait LanguageFormatter: Sync {
         text.starts_with("/*")
     }
 
+    /// What separates a comment from the code before it on its line.
+    fn comment_gap(&self) -> &'static str {
+        " "
+    }
+
+    /// How to print the text of a comment on one line.
+    fn comment_text<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        Cow::Borrowed(text)
+    }
+
     /// Whether the code after a comment always goes on the next line, even if a block comment is on
     /// the same line in the source.
     fn ends_line(&self, _context: &CommentContext) -> bool {
@@ -208,6 +221,17 @@ pub trait LanguageFormatter: Sync {
         true
     }
 
+    /// Whether `tree` has syntax that the newest version of the language no longer has.
+    fn is_old(&self, _tree: &SyntaxTree) -> bool {
+        false
+    }
+
+    /// Whether the language has the structure of `tree`, which can come from a grammar that
+    /// accepts more.
+    fn is_sound(&self, _tree: &SyntaxTree, _is_output: bool) -> bool {
+        true
+    }
+
     /// How to compare `node` before and after formatting.
     fn normalize<'a>(&self, _node: Node<'a>) -> Normalized<'a> {
         Normalized::Keep
@@ -215,7 +239,8 @@ pub trait LanguageFormatter: Sync {
 
     /// The part of a comment that formatting must keep.
     fn normalize_comment(&self, text: &str) -> String {
-        let lines: Vec<&str> = text.trim_end().lines().map(str::trim).collect();
+        let text = self.comment_text(text.trim_end());
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
         lines.join("\n")
     }
 
@@ -233,6 +258,8 @@ pub enum Normalized<'a> {
     Skip,
     /// Compare only its children, as for redundant parentheses.
     Unwrap,
+    /// Compare this kind and its children, as for a tuple with or without parentheses.
+    As(&'static str),
     /// Compare only this text, not its kind or its children.
     Text(Cow<'a, str>),
 }
@@ -247,6 +274,8 @@ pub enum Rejection {
     MixedLineEndings,
     /// The formatter would drop, repeat, or reorder comments.
     CommentsChanged,
+    /// The language reads the source or the output differently than the grammar.
+    Unsound,
     /// The output would not parse to the same code.
     CodeChanged,
 }
@@ -386,10 +415,16 @@ fn format_part(
     if !tree.is_formattable() {
         return Err(Rejection::SyntaxError);
     }
+    if !rules.is_sound(tree, false) {
+        return Err(Rejection::Unsound);
+    }
     // Checks an output and formats it again if that can change it.
     let check = |text: &str| {
         let mut next = None;
         reparse(text, &mut |after| {
+            if !rules.is_sound(after, true) {
+                return Err(Rejection::Unsound);
+            }
             if !verify::same_code(rules, tree, after) {
                 if std::env::var("DBG").is_ok() {
                     eprintln!("CODE\n<<<<\n{}\n====\n{}\n>>>>", tree.source, after.source);
@@ -446,6 +481,7 @@ fn print_tree(
         rules,
         depth: Cell::new(0),
         too_deep: Cell::new(false),
+        is_old: rules.is_old(tree),
         printed: RefCell::new(vec![UNPRINTED; tree.len()]),
     };
     let mut root = formatter.node(tree.root());
@@ -487,6 +523,7 @@ pub struct Formatter<'a> {
     rules: &'a dyn LanguageFormatter,
     depth: Cell<u32>,
     too_deep: Cell<bool>,
+    is_old: bool,
     /// The documents of the nodes printed so far.
     printed: RefCell<Vec<Doc>>,
 }
@@ -527,24 +564,32 @@ impl<'a> Formatter<'a> {
         if printed != UNPRINTED {
             return printed;
         }
+        let content = self.nested(|| {
+            if self.is_ignored(node) {
+                self.verbatim(node.range())
+            } else {
+                self.rules.format_node(self, node)
+            }
+        });
+        let doc = if self.has_trailing_comments(node) {
+            self.concat([content, self.trailing_comments(node)])
+        } else {
+            content
+        };
+        self.printed.borrow_mut()[node.index()] = doc;
+        doc
+    }
+
+    /// Runs `print` one level deeper, for recursion that does not go through
+    /// [`Formatter::node`].
+    pub fn nested(&self, print: impl FnOnce() -> Doc) -> Doc {
         if self.depth.get() >= MAX_DEPTH {
             self.too_deep.set(true);
             return self.empty();
         }
         self.depth.set(self.depth.get() + 1);
-        let content = if self.is_ignored(node) {
-            self.verbatim(node.range())
-        } else {
-            self.rules.format_node(self, node)
-        };
+        let doc = print();
         self.depth.set(self.depth.get() - 1);
-        let trailing = self.attached(node, |attached| &attached.trailing);
-        let doc = if trailing.is_empty() {
-            content
-        } else {
-            self.concat([content, self.trailing_comments(node, trailing)])
-        };
-        self.printed.borrow_mut()[node.index()] = doc;
         doc
     }
 
@@ -588,15 +633,15 @@ impl<'a> Formatter<'a> {
         let trailing = last_parts.iter().rev().flat_map(|part| {
             self.attached(*part, |attached| &attached.trailing)
                 .iter()
-                .copied()
+                .map(|&index| (self.comments.nodes[index], self.comment(index)))
         });
         // The text has the other ones.
         let before = leading.partition_point(|&index| self.comments.starts[index] < first.start());
-        let after = trailing.filter(|&index| self.comments.starts[index] >= last.end());
+        let after = trailing.filter(|(comment, _)| comment.start() >= last.end());
         self.concat([
             self.comments_before(&leading[..before]),
             self.verbatim(first.start()..last.end()),
-            self.trailing_comments(last, &after.collect::<Vec<_>>()),
+            self.comments_after(&after.collect::<Vec<_>>()),
         ])
     }
 
@@ -610,14 +655,16 @@ impl<'a> Formatter<'a> {
             .is_empty()
     }
 
-    /// The trailing comments of `node`, for callers that print the parts of `node` themselves.
-    pub fn trailing_comments_of(&self, node: Node<'a>) -> Doc {
-        self.trailing_comments(node, self.attached(node, |attached| &attached.trailing))
-    }
-
     /// Whether the leading comments of `node` put it on a line of its own.
     pub fn has_comment_line_before(&self, node: Node<'a>) -> bool {
         self.attached(node, |attached| &attached.leading)
+            .iter()
+            .any(|&index| self.comments.lines[index].ends)
+    }
+
+    /// Whether a comment after `node` ends its line.
+    pub fn has_comment_line_after(&self, node: Node<'a>) -> bool {
+        self.attached(node, |attached| &attached.trailing)
             .iter()
             .any(|&index| self.comments.lines[index].ends)
     }
@@ -626,6 +673,24 @@ impl<'a> Formatter<'a> {
         !self
             .attached(node, |attached| &attached.dangling)
             .is_empty()
+    }
+
+    /// The comments attached to `node` as dangling, with their printed forms.
+    pub fn dangling(&self, node: Node<'a>) -> Vec<(Node<'a>, Doc)> {
+        self.printed_comments(node, |attached| &attached.dangling)
+    }
+
+    /// The comments that trail `node`, with their printed forms.
+    pub fn trailing(&self, node: Node<'a>) -> Vec<(Node<'a>, Doc)> {
+        self.printed_comments(node, |attached| &attached.trailing)
+    }
+
+    /// The comments in `range`, whichever nodes they are attached to.
+    pub fn comments_in(&self, range: Range<usize>) -> &[Node<'a>] {
+        let starts = &self.comments.starts;
+        let first = starts.partition_point(|&start| start < range.start);
+        let last = starts.partition_point(|&start| start < range.end);
+        &self.comments.nodes[first..last]
     }
 
     /// The comments that `node` has to print itself, each on its own line, without a line break
@@ -724,6 +789,17 @@ impl<'a> Formatter<'a> {
             .map_or(&[], |attached| select(attached))
     }
 
+    fn printed_comments(
+        &self,
+        node: Node<'a>,
+        select: impl FnOnce(&Attached) -> &Vec<usize>,
+    ) -> Vec<(Node<'a>, Doc)> {
+        self.attached(node, select)
+            .iter()
+            .map(|&index| (self.comments.nodes[index], self.comment(index)))
+            .collect()
+    }
+
     /// The leading comments of `node` with the space or line break after each.
     pub fn leading_comments(&self, node: Node<'a>) -> Doc {
         self.comments_before(self.attached(node, |attached| &attached.leading))
@@ -751,39 +827,49 @@ impl<'a> Formatter<'a> {
 
     /// The leading comments of `node` after what is before it, without a line break at the end.
     pub fn comments_beside(&self, node: Node<'a>) -> Doc {
-        self.trailing_comments(node, self.attached(node, |attached| &attached.leading))
+        self.comments_after(&self.printed_comments(node, |attached| &attached.leading))
     }
 
-    fn trailing_comments(&self, node: Node<'a>, trailing: &[usize]) -> Doc {
+    /// The trailing comments of `node`, for callers that print its parts without
+    /// [`Formatter::node`].
+    pub fn trailing_comments(&self, node: Node<'a>) -> Doc {
+        self.comments_after(&self.trailing(node))
+    }
+
+    /// The same for some of the comments that [`Self::trailing`] returns.
+    pub fn comments_after(&self, comments: &[(Node<'a>, Doc)]) -> Doc {
         let mut parts = Vec::new();
         // After a comment that waits for the line break, the later ones have to wait too, and
         // after one that reaches it, they need a line of their own.
         let mut waiting = false;
         let mut line_ended = false;
-        for &index in trailing {
-            let comment = self.comments.nodes[index];
+        for &(comment, doc) in comments {
             let text = comment.text();
             let breaks = self
                 .newlines_before(comment.start())
                 .max(usize::from(line_ended));
             let separator = match breaks {
-                0 => self.space(),
+                0 => self.text(self.rules.comment_gap()),
                 1 => self.hard_line(),
                 _ => self.concat([self.hard_line(), self.hard_line()]),
             };
-            let separated = self.concat([separator, self.comment(index)]);
+            let separated = self.concat([separator, doc]);
+            let index = self.comments.starts.binary_search(&comment.start());
+            let line = index.ok().map(|index| &self.comments.lines[index]);
             let ends_line = breaks > 0
-                || self.comments.lines[index].only_comments_follow
+                || line.is_some_and(|line| line.only_comments_follow)
                 || text.contains('\n');
             line_ended = !self.rules.is_block_comment(text);
             if self.rules.keeps_place(text) {
-                parts.extend([self.fresh_line(), self.comment(index)]);
+                parts.extend([self.fresh_line(), doc]);
                 continue;
             }
             // Before a part that the layout can move to the next line, the comment ends its line only
             // if the layout breaks there, so it has to look the same either way.
             let waits = ends_line
-                && (breaks > 0 || line_ended || !self.is_inside_expression(node, comment));
+                && (breaks > 0
+                    || line_ended
+                    || !line.is_some_and(|line| line.is_inside_expression));
             if waits {
                 parts.push(self.break_parent());
             }
@@ -801,17 +887,6 @@ impl<'a> Formatter<'a> {
         self.concat(parts)
     }
 
-    /// Whether an operator or a closing bracket follows `node`, before or after `comment`.
-    fn is_inside_expression(&self, node: Node<'a>, comment: Node<'a>) -> bool {
-        let source = self.source();
-        let before = source.get(node.end()..comment.start());
-        let before = before.unwrap_or_default().trim_start();
-        let after = source[comment.end()..].trim_start();
-        // A colon before the comment ends a label.
-        before.starts_with(|c| "?&|=<>+-*%.".contains(c))
-            || after.starts_with(|c| ")]?:&|=<>+-*%.".contains(c))
-    }
-
     fn comment(&self, index: usize) -> Doc {
         let text = self.comments.nodes[index].text().trim_end();
         let mut lines = text.lines().map(str::trim);
@@ -824,7 +899,12 @@ impl<'a> Formatter<'a> {
                 std::iter::once(self.text(first)).chain(rest),
             )
         } else {
-            self.literal(text)
+            self.literal(self.rules.comment_text(text))
+        };
+        let content = if self.rules.is_block_comment(text) {
+            content
+        } else {
+            self.concat([content, self.line_comment_end()])
         };
         self.comment_mark(index, content)
     }

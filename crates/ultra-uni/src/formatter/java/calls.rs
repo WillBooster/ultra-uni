@@ -39,7 +39,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let trailing = if link_node.index() == node.index() {
             f.empty()
         } else {
-            f.trailing_comments_of(link_node)
+            f.trailing_comments(link_node)
         };
         link(f, link_node, trailing)
     });
@@ -48,7 +48,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         Chain {
             head: f.node(head),
             head_is_short: is_short_head(head, &nodes),
-            head_ends_line: f.forces_break(f.trailing_comments_of(head)),
+            head_ends_line: f.forces_break(f.trailing_comments(head)),
             head_can_break: head.first_child().is_some(),
             links: links.collect(),
         },

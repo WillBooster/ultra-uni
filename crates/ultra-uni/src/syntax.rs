@@ -128,6 +128,11 @@ impl<'t> Node<'t> {
         &self.tree.nodes[self.index as usize]
     }
 
+    /// The node at a preorder position of the same tree.
+    pub fn at_index(self, index: usize) -> Self {
+        self.at(index as u32)
+    }
+
     fn at(self, index: u32) -> Self {
         Self {
             tree: self.tree,
@@ -176,6 +181,11 @@ impl<'t> Node<'t> {
 
     pub fn text(self) -> &'t str {
         &self.tree.source[self.range()]
+    }
+
+    /// The source of the whole tree.
+    pub fn source(self) -> &'t str {
+        self.tree.source
     }
 
     /// The field of its parent that the node fills.

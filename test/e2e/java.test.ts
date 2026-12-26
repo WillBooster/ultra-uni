@@ -156,6 +156,15 @@ test('indents a text block only as far as its value allows', async () => {
   String b = f(${quotes}
 \ta
     \tb${quotes}, 1);
+  @Q(${quotes}
+  c
+  ${quotes}) String d = e ? ${quotes}
+  f
+  ${quotes} : ${quotes}
+  g
+    g${quotes}.h(${quotes}
+  i
+  ${quotes});
 }
 `;
   expect(await format(source)).toBe(`class A {
@@ -167,6 +176,16 @@ test('indents a text block only as far as its value allows', async () => {
     String b = f(${quotes}
         a
            \tb${quotes}, 1);
+    @Q(${quotes}
+        c
+        ${quotes})
+    String d = e ? ${quotes}
+        f
+        ${quotes} : ${quotes}
+        g
+          g${quotes}.h(${quotes}
+        i
+        ${quotes});
 }
 `);
 });
@@ -181,13 +200,24 @@ int[]  m = { 1,0,
 // @formatter:on
 // ultra-uni-ignore
 int  z  = 1;
+void e(@Alias("o") // o
+@Name("p") int p) {}
 void f(/* f */) { if (a) b(); // g
 // h
 else c(/* i */ 1, // j
 2); /* k */
+if (a) b();
+else if (b) { }
+// k2
+else if (c) c(); // k3
 switch (a) { default:
 // m
 }
+switch (a) { default: ; // m2
+}
+int[] l = { 1, /*
+*/
+-1 };
 switch (a) { default -> // n
 b(); }
 switch (a) { case 1: /* na */
@@ -248,6 +278,11 @@ class  C { }
     // ultra-uni-ignore
     int  z  = 1;
 
+    void e(
+        @Alias("o") // o
+        @Name("p") int p
+    ) {}
+
     void f(/* f */) {
         if (a)
             b(); // g
@@ -257,10 +292,25 @@ class  C { }
                 /* i */ 1, // j
                 2
             ); /* k */
+        if (a)
+            b();
+        else if (b) {}
+        // k2
+        else if (c)
+            c(); // k3
         switch (a) {
             default:
                 // m
         }
+        switch (a) {
+            default:
+                ; // m2
+        }
+        int[] l = {
+            1, /*
+             */
+            -1,
+        };
         switch (a) {
             default ->
                 // n
@@ -298,7 +348,8 @@ class  C { }
     }
 
     boolean g = h == 1 /* r */ || i == 2 /* s */ || i == 3;
-    @Nullable String t; // t
+    @Nullable // t
+    String t;
     int u, // u
         v; // v
 
