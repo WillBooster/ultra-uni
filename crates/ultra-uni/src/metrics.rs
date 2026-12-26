@@ -146,9 +146,11 @@ struct LogicalOperator<'t> {
 }
 
 /// The complexity of `tree`, parsed from `source`.
-pub fn complexity(source: &str, tree: &Tree, profile: &Profile) -> Complexity {
+pub fn complexity(source: &str, tree: Tree, profile: &Profile) -> Complexity {
+    let scan = scan(source, tree.root_node(), profile, &|_| 0, &[]);
+    drop(tree);
     let mut merged = Merged::default();
-    merged.add(scan(source, tree.root_node(), profile, &|_| 0, &[]));
+    merged.add(scan);
     merged.complexity(source)
 }
 

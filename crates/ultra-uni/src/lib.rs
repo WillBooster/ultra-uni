@@ -21,7 +21,7 @@ pub mod syntax;
 mod tree;
 mod whitespace;
 
-use std::ops::Range;
+use std::{cell::OnceCell, ops::Range};
 
 use serde::Serialize;
 use tree_sitter::{SourceView, Tree};
@@ -263,7 +263,7 @@ fn measure_source(language: &str, source: &str) -> Result<Metrics, JsError> {
         });
     metrics.directives_ignored = configured.is_err();
     metrics.complexity = Some(
-        (configured.ok().flatten()).unwrap_or_else(|| metrics::complexity(source, &tree, profile)),
+        (configured.ok().flatten()).unwrap_or_else(|| metrics::complexity(source, tree, profile)),
     );
     Ok(metrics)
 }
@@ -339,14 +339,7 @@ fn diagnose(
     let (_, written) = parse(language, source)?;
     let Some(directives) = directives(language, source, written.as_ref(), Recovery::Repair)? else {
         let (code, tree) = parse_code(language, source, written)?;
-        return Ok(lint::lint(
-            language,
-            source,
-            code,
-            &[],
-            tree.as_ref(),
-            source_type,
-        ));
+        return Ok(lint::lint(language, source, code, &[], tree, source_type));
     };
     let nodes = written.map_or(0, |tree| tree.root_node().descendant_count());
     directives.diagnose(nodes).map_err(js_error)
@@ -392,7 +385,7 @@ pub fn format(
     let reparse = |text: &str| -> Result<Option<Reparsed>, JsError> {
         Ok(parse(language, text)?.1.map(|tree| (tree, Vec::new())))
     };
-    let formatted = format_code(language, original, tree, &[], reparse)?;
+    let formatted = format_code(language, original, tree, None, reparse)?;
     Ok(format!(
         "{}{}",
         keep_crlf(language == "csharp", source, formatted),
@@ -436,7 +429,7 @@ fn format_configurations(
     directives: &preprocessor::Directives,
 ) -> Result<String, JsError> {
     let selections = directives.format_selections().map_err(js_error)?;
-    let mut trees = Vec::with_capacity(selections.len());
+    let mut structures = Vec::with_capacity(selections.len());
     let mut results = Vec::with_capacity(selections.len());
     for selection in selections {
         let excluded = directives.excluded(selection);
@@ -449,18 +442,25 @@ fn format_configurations(
                 Some(other) => project_selection(language, &other, selection, text),
                 None => Ok(None),
             };
-        let formatted = format_code(language, source, Some(tree.clone()), &hidden, reparse)?;
+        let structure = tree::Structure::new(&tree);
+        let formatted = format_code(
+            language,
+            source,
+            Some(tree),
+            Some((&hidden, &structure)),
+            reparse,
+        )?;
+        structures.push(structure);
         results.push((formatted, hidden));
-        trees.push(tree);
     }
     let combined = whitespace::agree(source, &results);
     if combined != source {
         let Some(other) = read_matching(language, directives, &combined).map_err(js_error)? else {
             return Ok(source.to_owned());
         };
-        for (selection, tree) in selections.iter().zip(&trees) {
+        for (selection, structure) in selections.iter().zip(&structures) {
             match project_selection(language, &other, selection, &combined)? {
-                Some((candidate, _)) if tree::same_structure(tree, &candidate) => {}
+                Some((candidate, _)) if structure.matches(&candidate) => {}
                 _ => return Ok(source.to_owned()),
             }
         }
@@ -519,24 +519,31 @@ fn format_code(
     language: &str,
     source: &str,
     tree: Option<Tree>,
-    hidden: &[Range<usize>],
+    configuration: Option<(&[Range<usize>], &tree::Structure)>,
     reparse: impl Fn(&str) -> Result<Option<Reparsed>, JsError>,
 ) -> Result<String, JsError> {
     if tree.as_ref().is_some_and(lint::has_syntax_errors) {
         return Err(JsError::new(SYNTAX_ERROR));
     }
+    let hidden = configuration.map_or(&[][..], |(ranges, _)| ranges);
     let formatted = format::format(language, source, tree.as_ref(), hidden);
     let Some(mut cleaned) = tree else {
         return Ok(formatted);
     };
+    let original = OnceCell::new();
+    let validate = |tree: Tree, text: &str| -> Result<Option<Reparsed>, JsError> {
+        let expected = match configuration {
+            Some((_, structure)) => structure,
+            None => original.get_or_init(|| tree::Structure::new(&tree)),
+        };
+        drop(tree);
+        Ok(reparse(text)?.filter(|(candidate, _)| expected.matches(candidate)))
+    };
     let mut hidden = hidden.to_vec();
     if formatted != source {
-        let Some((candidate, candidate_hidden)) = reparse(&formatted)? else {
+        let Some((candidate, candidate_hidden)) = validate(cleaned, &formatted)? else {
             return Ok(source.to_owned());
         };
-        if !tree::same_structure(&cleaned, &candidate) {
-            return Ok(source.to_owned());
-        }
         cleaned = candidate;
         hidden = candidate_hidden;
     }
@@ -544,9 +551,10 @@ fn format_code(
     else {
         return Ok(formatted);
     };
-    Ok(match reparse(&styled)? {
-        Some((candidate, _)) if tree::same_structure(&cleaned, &candidate) => styled,
-        _ => formatted,
+    Ok(if validate(cleaned, &styled)?.is_some() {
+        styled
+    } else {
+        formatted
     })
 }
 

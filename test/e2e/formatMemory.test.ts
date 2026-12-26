@@ -25,11 +25,23 @@ test('lays out wide JSON and minified CSS in one Worker memory budget', { timeou
   `);
 });
 
+test('checks, formats and fixes dense JavaScript in the same Wasm instance', { timeout }, () => {
+  checkMemory(String.raw`
+    const count = 100_000;
+    const calls = 'n();'.repeat(count);
+    const source = calls + 'debugger;';
+    assert.ok(format('javascript', source) === 'n();\n'.repeat(count) + 'debugger;\n');
+    assert.deepEqual(lint('javascript', source).map(diagnostic => diagnostic.rule), ['no-debugger']);
+    assert.equal(measure('javascript', source).ncss, count + 1);
+    assert.ok(fix('javascript', source, { unsafe: true }) === calls);
+  `);
+});
+
 function checkMemory(commands: string, args: string[] = [], input?: Buffer): void {
   const script = `
     import assert from "node:assert/strict";
     import { readFileSync } from "node:fs";
-    import { format, initSync } from "./dist/ultra_uni.js";
+    import { fix, format, initSync, lint, measure } from "./dist/ultra_uni.js";
     const { memory } = initSync({ module: readFileSync("./dist/ultra_uni_bg.wasm") });
     ${commands}
     process.stdout.write(String(memory.buffer.byteLength));
