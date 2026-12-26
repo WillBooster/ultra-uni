@@ -234,24 +234,6 @@
     "path": "packages/platform-server/src/server_events.ts"
   },
   {
-    "file": "angular-validation_errors.ts",
-    "repository": "https://github.com/angular/angular",
-    "commit": "70ea353a47673476d46724308220a7db1747e77d",
-    "path": "packages/forms/signals/src/api/rules/validation/validation_errors.ts"
-  },
-  {
-    "file": "angular-resource-api.ts",
-    "repository": "https://github.com/angular/angular",
-    "commit": "70ea353a47673476d46724308220a7db1747e77d",
-    "path": "packages/core/src/resource/api.ts"
-  },
-  {
-    "file": "vscode-event.ts",
-    "repository": "https://github.com/microsoft/vscode",
-    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
-    "path": "src/vs/base/common/event.ts"
-  },
-  {
     "file": "vscode-chat.contribution.ts",
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
@@ -636,93 +618,15 @@
     "path": "src/vs/workbench/contrib/sessions/browser/agentFeedback/editorWindowAgentFeedback.contribution.ts"
   },
   {
-    "file": "angular-source_file_utils.ts",
-    "repository": "https://github.com/angular/angular",
-    "commit": "70ea353a47673476d46724308220a7db1747e77d",
-    "path": "packages/localize/tools/src/source_file_utils.ts"
-  },
-  {
     "file": "jchat-image-viewer.component.ts",
     "repository": "https://github.com/jpush/jchat-web",
     "commit": "6ec256524f167abb7df559414e809bdbe6074e50",
     "path": "src/app/components/image-viewer/image-viewer.component.ts"
   },
   {
-    "file": "angular-metadata.ts",
+    "file": "angular-testing-backend.ts",
     "repository": "https://github.com/angular/angular",
     "commit": "70ea353a47673476d46724308220a7db1747e77d",
-    "path": "packages/forms/signals/src/api/rules/metadata.ts"
-  },
-  {
-    "file": "jchat-my-model.directive.ts",
-    "repository": "https://github.com/jpush/jchat-web",
-    "commit": "6ec256524f167abb7df559414e809bdbe6074e50",
-    "path": "src/app/directives/my-model.directive.ts"
-  },
-  {
-    "file": "angular-http.ts",
-    "repository": "https://github.com/angular/angular",
-    "commit": "70ea353a47673476d46724308220a7db1747e77d",
-    "path": "packages/platform-server/src/http.ts"
-  },
-  {
-    "file": "semantic-components-calendar-clear.ts",
-    "repository": "https://github.com/gridatek/semantic-components",
-    "commit": "60e02b63c02f8df7eb3a7be42f654e5aa5499378",
-    "path": "packages/ui/src/lib/components/calendar/calendar-clear.ts"
-  },
-  {
-    "file": "definitely-typed-node-util-types.d.ts",
-    "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
-    "commit": "a690570ae7a9786bed6cab227f50fecb0122f7d0",
-    "path": "types/node/util/types.d.ts"
-  },
-  {
-    "file": "hypospray-tokens.ts",
-    "repository": "https://github.com/texel/hypospray",
-    "commit": "a76966233192483db15bb6ed75d7f2e3f7570fa8",
-    "path": "packages/core/src/tokens.ts"
-  },
-  {
-    "file": "semantic-components-combobox-base.ts",
-    "repository": "https://github.com/gridatek/semantic-components",
-    "commit": "60e02b63c02f8df7eb3a7be42f654e5aa5499378",
-    "path": "packages/ui/src/lib/components/combobox/combobox-base.ts"
-  },
-  {
-    "file": "semantic-components-chart-pages.ts",
-    "repository": "https://github.com/gridatek/semantic-components",
-    "commit": "60e02b63c02f8df7eb3a7be42f654e5aa5499378",
-    "path": "apps/dashboard/src/app/pages/charts/chart-pages.ts"
-  },
-  {
-    "file": "semantic-components-calendar-day.ts",
-    "repository": "https://github.com/gridatek/semantic-components",
-    "commit": "60e02b63c02f8df7eb3a7be42f654e5aa5499378",
-    "path": "packages/ui/src/lib/components/calendar/calendar-day.ts"
-  },
-  {
-    "file": "honeykingdom-logs.service.ts",
-    "repository": "https://github.com/honeykingdom/honeykingdom-server",
-    "commit": "ec88dc56b75285555531596434c542a32a7e8d82",
-    "path": "src/custom-logger/logs.service.ts"
-  },
-  {
-    "file": "angular-material-date-selection-model.ts",
-    "repository": "https://github.com/angular/components",
-    "commit": "142972f355c7f68dbd6daacf1ab4e82ae87e7e1e",
-    "path": "src/material/datepicker/date-selection-model.ts"
-  },
-  {
-    "file": "playwright-channelOwner.ts",
-    "repository": "https://github.com/microsoft/playwright",
-    "commit": "e37c0154b5ba3016ff215a628dd05238c6c993e7",
-    "path": "packages/playwright-core/src/client/channelOwner.ts"
-  },
-  {
-    "file": "react-router-utils.ts",
-    "repository": "https://github.com/remix-run/react-router",
-    "commit": "be57755bccfb62233f3dbf456317a30ceadbe2b0",
-    "path": "packages/react-router/lib/router/utils.ts"
+    "path": "packages/common/http/testing/src/backend.ts"
   }
 ]

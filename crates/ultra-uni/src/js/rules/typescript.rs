@@ -79,7 +79,7 @@ pub fn interface(ctx: &mut Ctx, id: Id) {
     }
 }
 
-// code-gauge-allow functionNcss -- the table of wrappers and its exceptions belong together
+// code-gauge-allow functionNcss -- the table of wrappers and its one exception belong together
 pub fn wrapper_type(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let name = ast.text(id);
@@ -92,13 +92,13 @@ pub fn wrapper_type(ctx: &mut Ctx, id: Id) {
         "Object" => "object",
         _ => return,
     };
-    // Supertypes require objects, and a predicate may intentionally test for a boxed value.
-    let accepts_wrapper = match ast.parent_kind(id) {
+    // A class can implement and an interface can extend only the object type.
+    let is_supertype = match ast.parent_kind(id) {
         K::ImplementsClause => true,
-        K::TypePredicate | K::Other => ast.field_of(id) == F::Type,
+        K::Other => ast.field_of(id) == F::Type,
         _ => false,
     };
-    if accepts_wrapper || !ctx.scopes.is_unresolved(id) {
+    if is_supertype || !ctx.scopes.is_unresolved(id) {
         return;
     }
     let (message, fix) = if name == "Object" {

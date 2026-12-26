@@ -72,6 +72,7 @@ struct PrivateMember {
     /// Writing to it runs code.
     is_accessor: bool,
     used: bool,
+    candidate: bool,
 }
 
 struct OpenClass<'a> {
@@ -80,8 +81,19 @@ struct OpenClass<'a> {
 }
 
 /// Reports unread private members, including TypeScript constructor parameter properties.
-// code-gauge-allow functionCognitiveComplexity -- one pass opens classes, records reads, and closes classes in order
 pub fn unused_private_members(ctx: &mut Ctx) {
+    for name in unread_members(ctx) {
+        let text = ctx.ast.text(name);
+        ctx.report(
+            "no-unused-private-class-members",
+            name,
+            format!("No runtime read of the private member `{text}` was found"),
+        );
+    }
+}
+
+// code-gauge-allow functionCognitiveComplexity -- one pass opens classes, records reads, and closes classes in order
+fn unread_members(ctx: &Ctx) -> Vec<Id> {
     let ast = ctx.ast;
     let templates = template_bodies(ctx);
     let mut open: Vec<OpenClass> = Vec::new();
@@ -95,8 +107,8 @@ pub fn unused_private_members(ctx: &mut Ctx) {
         while let Some(class) = open.pop_if(|class| ast.last(class.body) < id) {
             for (name, member) in class.members {
                 declaring.get_mut(name).and_then(Vec::pop);
-                if !member.used && last_code > Some(class.body) {
-                    unused.push((class.body, member.name));
+                if member.candidate && !member.used && last_code > Some(class.body) {
+                    unused.push(member.name);
                 }
             }
         }
@@ -119,142 +131,27 @@ pub fn unused_private_members(ctx: &mut Ctx) {
             && let Some(&class) = declaring.get(name).and_then(|open| open.last())
             && let Some(member) = open[class].members.get_mut(name)
         {
-            member.used |= member.is_accessor || !is_only_written(ast, access);
+            member.record_access(ast, access);
         }
     }
-    report_unused(ctx, unused);
-}
-
-fn report_unused(ctx: &mut Ctx, unused: Vec<(Id, Id)>) {
-    let ast = ctx.ast;
-    let reads = if unused
-        .iter()
-        .any(|&(_, name)| ast.kind(name) != K::PrivateId)
-    {
-        typed_reads(ast)
-    } else {
-        HashSet::new()
-    };
-    let angular = ast.children(0).any(|statement| {
-        ast.kind(statement) == K::ImportStatement
-            && ast
-                .field(statement, F::Source)
-                .and_then(|source| ast.plain_string(source))
-                .is_some_and(|source| source.starts_with("@angular/"))
-    });
-    let shared = shared_field_bodies(ast, &unused, &reads);
-    for (body, name) in unused {
-        if shared.contains(&body)
-            && ast.parent_kind(name) == K::Field
-            && ast.kind(name) != K::PrivateId
-        {
-            continue;
-        }
-        // Angular uses ɵ-prefixed hooks through structural types in other packages.
-        if angular
-            && ast.text(name).starts_with('ɵ')
-            && ast
-                .parent(body)
-                .is_some_and(|class| ast.parent_kind(class) == K::ExportStatement)
-        {
-            continue;
-        }
-        if ast.kind(name) != K::PrivateId
-            && let Some(class) = ast.parent(body)
-            && ast
-                .field(class, F::Name)
-                .into_iter()
-                .chain(interfaces(ast, class))
-                .any(|ty| reads.contains(&(ast.text(ty), ast.text(name))))
-        {
-            continue;
-        }
-        let text = ast.text(name);
-        ctx.report(
-            "no-unused-private-class-members",
-            name,
-            format!("No runtime read of the private member `{text}` was found"),
-        );
-    }
-}
-
-// A private tag checked through a public interface is evidence that other modules
-// can read the payload through the same interface.
-fn shared_field_bodies(
-    ast: &Ast,
-    unused: &[(Id, Id)],
-    reads: &HashSet<(&str, &str)>,
-) -> HashSet<Id> {
     unused
-        .iter()
-        .filter_map(|&(body, name)| {
-            let class = ast.parent(body)?;
-            (ast.parent_kind(class) == K::ExportStatement
-                && ast.parent_kind(name) == K::Field
-                && ast.kind(name) != K::PrivateId
-                && interfaces(ast, class).any(|ty| reads.contains(&(ast.text(ty), ast.text(name)))))
-            .then_some(body)
-        })
-        .collect()
 }
 
-fn interfaces(ast: &Ast, class: Id) -> impl Iterator<Item = Id> {
-    ast.children(class)
-        .filter(|&id| ast.kind(id) == K::ClassHeritage)
-        .flat_map(|id| ast.children(id))
-        .filter(|&id| ast.kind(id) == K::ImplementsClause)
-        .flat_map(|id| ast.children(id))
-        .filter(|&id| ast.kind(id) == K::TypeId)
-}
-
-/// A companion type guard can read a private tag through an untyped parameter.
-fn typed_reads<'a>(ast: &Ast<'a>) -> HashSet<(&'a str, &'a str)> {
-    let mut reads = HashSet::new();
-    let mut functions = Vec::new();
-    let mut query_end = 0;
-    for id in 0..ast.nodes.len() {
-        while functions.pop_if(|(end, _)| *end < id).is_some() {}
-        if ast.kind(id) == K::TypeQuery {
-            query_end = ast.last(id);
-        } else if ast.is_function(id) {
-            functions.push((ast.last(id), parameter_types(ast, id)));
-        } else if id > query_end
-            && ast.is(id, &[K::Member, K::Subscript])
-            && let Some((_, types)) = functions.last()
-            && let Some(object) = ast.field(id, F::Object)
-            && ast.kind(object) == K::Ident
-            && let Some(&class) = types.get(ast.text(object))
-            && let Some(name) = ast.property_name(id)
-            && !is_only_written(ast, id)
+impl PrivateMember {
+    fn record_access(&mut self, ast: &Ast, access: Id) {
+        if self.is_accessor || !is_only_written(ast, access) {
+            self.used = true;
+        } else if !self.candidate
+            && ast
+                .field(access, F::Object)
+                .is_some_and(|id| ast.kind(id) == K::This)
         {
-            reads.insert((class, name));
+            self.candidate = ast
+                .near_ancestors(access)
+                .find(|&outer| ast.is_function(outer) || ast.kind(outer) == K::ClassBody)
+                .is_some_and(|outer| ast.is_function(outer) && !is_constructor(ast, outer));
         }
     }
-    reads
-}
-
-fn parameter_types<'a>(ast: &Ast<'a>, function: Id) -> HashMap<&'a str, &'a str> {
-    let mut types = HashMap::new();
-    if let Some(params) = ast.field(function, F::Parameters) {
-        for param in ast.children(params) {
-            if let Some(name) = ast.field(param, F::Pattern)
-                && let Some(ty) = ast.field(param, F::Type).and_then(|id| ast.first(id))
-                && ast.kind(ty) == K::TypeId
-            {
-                types.insert(ast.text(name), ast.text(ty));
-            }
-        }
-    }
-    for part in ast.children(function) {
-        if let Some(predicate) = ast.first(part)
-            && ast.kind(predicate) == K::TypePredicate
-            && let Some(name) = ast.field(predicate, F::Name)
-            && let Some(ty) = ast.field(predicate, F::Type)
-        {
-            types.insert(ast.text(name), ast.text(ty));
-        }
-    }
-    types
 }
 
 fn private_access<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'a str, Id)> {
@@ -372,15 +269,15 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id, template: bool) -> HashMap<&'a s
                         name,
                         is_accessor: false,
                         used: false,
+                        candidate: true,
                     },
                 );
             }
         } else if ast.kind(name) == K::PrivateId
-            || (ast.kind(name) == K::PropId
+            || (ast.kind(member) == K::Field
+                && ast.kind(name) == K::PropId
                 && is_ts_private(ast, member)
                 && ast.token(member, "declare").is_none()
-                && !is_brand(ast, member, name)
-                && !is_json_hook(ast, member, name)
                 && !ast.children(member).any(|id| ast.kind(id) == K::Decorator)
                 && !ast
                     .previous(member)
@@ -390,6 +287,8 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id, template: bool) -> HashMap<&'a s
                 name,
                 is_accessor: false,
                 used: false,
+                // An ordinary TypeScript field may exist only for readers outside this file.
+                candidate: ast.kind(name) == K::PrivateId,
             });
             entry.is_accessor |= ast.token(member, "set").is_some();
         }
@@ -404,35 +303,6 @@ fn private_parameters<'a>(ast: &'a Ast, constructor: Id) -> impl Iterator<Item =
         .filter(|&param| is_ts_private(ast, param))
         .filter_map(|param| ast.field(param, F::Pattern))
         .filter(|&name| ast.kind(name) == K::Ident)
-}
-
-fn is_json_hook(ast: &Ast, member: Id, name: Id) -> bool {
-    ast.text(name) == "toJSON"
-        && ast.token(member, "static").is_none()
-        && (ast.kind(member) == K::Method
-            || ast
-                .field(member, F::Value)
-                .is_some_and(|value| ast.is_function(value)))
-}
-
-fn is_brand(ast: &Ast, member: Id, name: Id) -> bool {
-    if ast.kind(member) != K::Field {
-        return false;
-    }
-    let named_brand = matches!(ast.text(name), "brand" | "_brand" | "__brand");
-    if let Some(value) = ast.field(member, F::Value) {
-        return named_brand && ast.text(value) == "undefined";
-    }
-    let Some(ty) = ast
-        .field(member, F::Type)
-        .and_then(|annotation| ast.first(annotation))
-    else {
-        return false;
-    };
-    ast.text(ty) == "never"
-        || (named_brand
-            && (matches!(ast.text(ty), "undefined" | "void")
-                || (ast.kind(ty) == K::FunctionType && ast.token(member, "!").is_some())))
 }
 
 /// Whether the class can read its members, unlike one in a declaration file.
