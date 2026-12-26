@@ -977,6 +977,15 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keeps_the_constructor_summary_after_a_superclass_call_visible_to_rdoc() {
+        let source = include_str!("../../../../test/fixtures/oss/net-imap-vanished_data.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains(
+            "Data.define(:uids, :earlier)\n\n      # Returns a new VanishedData object."
+        ));
+    }
+
+    #[test]
     fn keeps_the_end_of_an_attribute_list_readable_by_rdoc() {
         let source = include_str!("../../../../test/fixtures/oss/bundler-definition.rb");
         let output = format("ruby", source, None).unwrap().unwrap();

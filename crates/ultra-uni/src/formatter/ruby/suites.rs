@@ -13,6 +13,7 @@ pub struct Suite {
     /// The comments on the line of the header.
     pub header: Vec<Doc>,
     pub lines: Option<Doc>,
+    starts_with_separate_comment: bool,
     /// The comment lines that belong to the clause after the suite.
     pub after: Option<Doc>,
 }
@@ -116,6 +117,9 @@ fn suite_with_comments<'a>(
     Suite {
         header,
         lines: (!body.is_empty()).then(|| lines(f, container, body)),
+        starts_with_separate_comment: body
+            .first()
+            .is_some_and(|item| item.comment.is_some() && item.has_blank_line),
         after: after.first().map(|first| {
             let comments = lines(f, container, after);
             f.concat([
@@ -342,8 +346,9 @@ pub fn section<'a>(
     let mut parts = vec![header];
     parts.extend(comments.into_iter().map(|(_, doc)| header_comment(f, doc)));
     let Some(container) = container else {
-        if !body_comments.is_empty() {
-            parts.push(f.indent(f.concat([f.hard_line(), f.comment_lines(body_comments)])));
+        if let Some((first, _)) = body_comments.first() {
+            let gap = header_gap(f, owner, f.newlines_before(first.start()) > 1);
+            parts.push(f.indent(f.concat([gap, f.comment_lines(body_comments)])));
         }
         return f.concat(parts);
     };
@@ -360,13 +365,25 @@ pub fn section<'a>(
     let suite = suite_with_comments(f, container, start..end, next, body_comments);
     parts.extend(suite.header.into_iter().map(|doc| header_comment(f, doc)));
     if let Some(lines) = suite.lines {
-        parts.push(f.indent(f.concat([f.hard_line(), lines])));
+        let gap = header_gap(f, owner, suite.starts_with_separate_comment);
+        parts.push(f.indent(f.concat([gap, lines])));
     }
     parts.extend(suite.after);
     for clause in clauses {
         parts.extend([f.hard_line(), f.node(clause)]);
     }
     f.concat(parts)
+}
+
+// RDoc's Ruby parser can consume the line after a superclass call while reading its arguments.
+fn header_gap(f: &Formatter, owner: Node, separate_comment: bool) -> Doc {
+    f.line_gap(
+        separate_comment
+            && owner
+                .field("superclass")
+                .and_then(|superclass| superclass.code_children().next())
+                .is_some_and(|value| value.kind() == "call"),
+    )
 }
 
 /// Whether `node` takes several lines even if it is short, because it has statements that each get
