@@ -610,5 +610,11 @@
     "repository": "https://github.com/spring-projects/spring-framework",
     "commit": "e10abffd4398bfd17280ced2a992d348c8f0de8a",
     "path": "spring-test/src/test/java/org/springframework/test/web/servlet/client/samples/JsonContentTests.java"
+  },
+  {
+    "file": "spring-framework-SetFactoryBean.java",
+    "repository": "https://github.com/spring-projects/spring-framework",
+    "commit": "4c134254642d88e058aa004bdaf44168e1be7bb2",
+    "path": "spring-beans/src/main/java/org/springframework/beans/factory/config/SetFactoryBean.java"
   }
 ]

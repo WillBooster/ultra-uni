@@ -148,6 +148,11 @@ test('formats Java the same however it was laid out', async () => {
   }
 });
 
+test('keeps a trailing nullability qualifier with its field after another annotation', async () => {
+  const result = await formatFixture('spring-framework-SetFactoryBean.java');
+  expect(result).toContain('@SuppressWarnings("rawtypes")\n    @Nullable private Class<? extends Set> targetSetClass;');
+});
+
 test('moves a builder call with its type when the pair does not fit after the assignment', async () => {
   const result = await formatFixture('spring-ai-AsyncMcpProgressMethodCallbackTests.java');
   expect(result).toContain('callback =\n            AsyncMcpProgressMethodCallback.builder()');

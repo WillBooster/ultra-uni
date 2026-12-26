@@ -28,10 +28,11 @@ fn place_in_header<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     }
     if let Some(preceding) = context.preceding
         && preceding.kind() == "modifiers"
-        && (context.starts_line || ends_line && declarations::is_above(preceding))
-        && preceding
-            .code_children()
-            .all(|part| part.kind().ends_with("annotation"))
+        && (ends_line && declarations::ends_above(preceding)
+            || context.starts_line
+                && preceding
+                    .code_children()
+                    .all(|part| part.kind().ends_with("annotation")))
     {
         return Some(Placement::Trailing(preceding));
     }

@@ -66,28 +66,16 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
     })
 }
 
-/// Annotations and keywords before a declaration. The annotations are on lines of their own where
-/// [`is_above`] tells so.
 pub fn modifiers<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let is_above = is_above(node);
+    let above_end = last_above(node).map_or(0, Node::end);
     let mut docs = Vec::new();
-    let mut previous: Option<Node> = None;
     let mut line_ended = false;
     for modifier in node.code_children() {
-        if let Some(previous) = previous {
-            docs.push(if line_ended || is_above && is_annotation(previous) {
-                f.hard_line()
-            } else {
-                f.space()
-            });
+        if !docs.is_empty() {
+            docs.push(if line_ended { f.hard_line() } else { f.space() });
         }
         docs.push(f.node(modifier));
-        line_ended = f.has_comment_line_after(modifier);
-        // An annotation after a keyword belongs to the type.
-        previous = Some(match previous {
-            Some(previous) if !is_annotation(previous) => previous,
-            _ => modifier,
-        });
+        line_ended = modifier.end() <= above_end || f.has_comment_line_after(modifier);
     }
     f.concat(docs)
 }
@@ -96,22 +84,29 @@ fn is_annotation(node: Node) -> bool {
     matches!(node.kind(), "annotation" | "marker_annotation")
 }
 
-/// Whether the annotations before a declaration have lines of their own.
-pub fn is_above(modifiers: Node) -> bool {
+pub fn ends_above(modifiers: Node) -> bool {
+    last_above(modifiers).is_some_and(|above| {
+        modifiers.code_children().last().map(Node::index) == Some(above.index())
+    })
+}
+
+fn last_above(modifiers: Node) -> Option<Node> {
     let annotations = || {
         modifiers
             .code_children()
             .take_while(|part| is_annotation(*part))
     };
     match modifiers.parent().map_or("", Node::kind) {
-        "field_declaration" | "constant_declaration" => !annotations().all(is_type_qualifier),
-        "local_variable_declaration" => annotations().any(|it| it.kind() == "annotation"),
+        "field_declaration" | "constant_declaration" => annotations()
+            .filter(|part| !is_type_qualifier(*part))
+            .last(),
+        "local_variable_declaration" if !annotations().any(|it| it.kind() == "annotation") => None,
         "formal_parameter"
         | "spread_parameter"
         | "catch_formal_parameter"
         | "resource"
-        | "enhanced_for_statement" => false,
-        _ => true,
+        | "enhanced_for_statement" => None,
+        _ => annotations().last(),
     }
 }
 
@@ -132,7 +127,7 @@ fn split_declaration<'a>(f: &Formatter<'a>, parts: impl Iterator<Item = Node<'a>
         return (f.empty(), join_pieces(f, parts));
     };
     let last = modifiers.code_children().last();
-    let ends_line = is_above(modifiers) && modifiers.code_children().all(is_annotation)
+    let ends_line = ends_above(modifiers)
         || f.has_comment_line_after(modifiers)
         || last.is_some_and(|last| f.has_comment_line_after(last));
     let separator = if ends_line { f.hard_line() } else { f.space() };
