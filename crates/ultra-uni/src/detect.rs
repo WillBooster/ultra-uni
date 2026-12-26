@@ -104,6 +104,7 @@ const LANGUAGES: &[Names] = &[
     names("jsp", &["jsp", "jspf", "tag"], &[]),
     names("kotlin", &["kt", "kts"], &[]),
     names("less", &["less"], &[]),
+    names("markdown", &["markdown", "md", "mdown", "mkd", "mkdn"], &[]),
     names("php", &["php", "phtml"], &[".php_cs", ".php_cs.dist"]),
     names(
         "python",

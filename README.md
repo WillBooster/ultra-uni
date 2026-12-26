@@ -53,7 +53,7 @@ syntaxTree('typescript', 'const x = 1;');
 
 Every function throws on an unsupported language, and `syntaxTree` also throws for `text`, which has no grammar.
 
-Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, and `zig`.
+Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `markdown`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, and `zig`.
 
 `detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise.
 
@@ -96,7 +96,7 @@ The definitions follow the effort of reading the code where the usual ones leave
 - An accessor without a body (`get;`) is no statement, because it only completes its property.
 - Tokens inside a Rust macro call add nothing, because only the macro defines what they mean.
 
-`measure` reads no functions or control flow in CSS, SCSS, LESS, HTML, JSON, JSP, and text, so their complexity metrics are omitted (`undefined`).
+`measure` reads no functions or control flow in CSS, SCSS, LESS, HTML, JSON, JSP, Markdown, and text, so their complexity metrics are omitted (`undefined`).
 
 ### Linting and formatting
 
@@ -369,6 +369,17 @@ Rust follows the four-space indentation and 100-column target of rustfmt's 2024 
 - `#[rustfmt::skip]` keeps the following item or statement as written, apart from indentation and trailing whitespace. `#![rustfmt::skip]` at the top level skips the file.
 - A construct with no safe layout can keep its original spacing. To bound work on deeply nested input, each statement has a budget for alternative layouts, and a file whose syntax tree exceeds 500 levels keeps its layout.
 - Above 320,000 syntax nodes, the WebAssembly build uses whitespace cleanup to leave memory for the caller in a Worker. Parsing alone can still exceed a Worker's memory limit on very large files.
+
+#### Markdown
+
+Use `markdown` for `.md`, `.markdown`, `.mdown`, `.mkd` and `.mkdn`. Markdown accepts any text. Its syntax tree describes blocks and inline elements, without interpreting syntax in examples.
+
+- One blank line separates blocks. Single-line headings use leading hashes so their level is visible on the same line. Prose keeps its line breaks for small diffs, including hard breaks made with a backslash or two spaces.
+- Bullets use a dash, alternating with a star where adjacent lists would merge. In tight lists, nested markers align with the parent item text. Loose lists keep their indentation so paragraphs stay with their items. Explicit numbers keep the author’s sequence. Underscores distinguish emphasis from bold where the delimiters are interchangeable.
+- GitHub-style tables line up by display width, including wide characters. A very sparse table keeps its layout when alignment would expand it to more than eight times its size.
+- Front matter, raw HTML, indented code and link definitions carry meaning for other tools and keep their content. An HTML comment containing `prettier-ignore`, `oxfmt-ignore` or `ultra-uni-ignore` before a top-level block protects that block. A pair of `prettier-ignore-start` and `prettier-ignore-end` comments protects a region.
+- Top-level fences marked with just a JavaScript, TypeScript, JSON or CSS language identifier use the corresponding formatter. A label can also be a property copied from an object. Examples with a top-level label, a syntax error or extra fence options keep their layout.
+- Markdown reparses the document and checks that the same blocks, links, text and comments remain, accounting for the formatted examples. If the structure changes or another pass would make further changes, the document stays as written.
 
 #### PHP
 

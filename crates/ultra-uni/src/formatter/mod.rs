@@ -99,6 +99,7 @@ mod java;
 mod javascript;
 mod json;
 mod layouts;
+mod markdown;
 mod nodes;
 mod php;
 mod printer;
@@ -490,6 +491,9 @@ fn format_text(
 /// Like [`format`] for a language whose formatter reads tokens instead of a tree, or `None` for any
 /// other language.
 pub fn format_tokens(language: &str, source: &str) -> Option<Result<String, Rejection>> {
+    if language == "markdown" {
+        return Some(markdown::format(source));
+    }
     if !matches!(language, "c" | "cpp") {
         return None;
     }

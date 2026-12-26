@@ -33,12 +33,12 @@ use crate::preprocessor::Recovery;
 const TYPES: &str = r#"
 export type Language =
   | 'c' | 'cpp' | 'csharp' | 'css' | 'dart' | 'go' | 'haskell' | 'html' | 'java' | 'javascript' | 'json'
-  | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
+  | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'markdown' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
   | 'typescript' | 'zig';
 
 export interface Metrics {
   lines: { total: number; code: number; comment: number; blank: number };
-  /** The metrics below are omitted for CSS, SCSS, LESS, HTML, JSON, JSP, and text, in which no functions or control flow are read. */
+  /** The metrics below are omitted for CSS, SCSS, LESS, HTML, JSON, JSP, Markdown, and text, in which no functions or control flow are read. */
   functionCount?: number;
   cyclomaticComplexity?: number;
   cognitiveComplexity?: number;
@@ -304,10 +304,15 @@ fn read_options(options: &JsValue) -> Result<lint::Options, JsError> {
 
 fn diagnose(language: &str, source: &str) -> Result<Vec<lint::Diagnostic>, JsError> {
     if let Some(tree) = parse::by_hand(language, source) {
+        let hidden = if language == "markdown" {
+            syntax::markdown::protected(&tree)
+        } else {
+            Vec::new()
+        };
         let errors = tree.errors.into_iter();
         let mut diagnostics =
             lint::syntax_errors(source, errors.map(|error| (error.range, error.message)));
-        diagnostics.extend(lint::lint(language, source, source, &[], None));
+        diagnostics.extend(lint::lint(language, source, source, &hidden, None));
         return Ok(lint::sorted(diagnostics));
     }
     let (_, written) = parse(language, source)?;
@@ -335,6 +340,7 @@ pub fn format(
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),
+        Some(Err(_)) if language == "markdown" => return Ok(source.to_owned()),
         Some(Err(formatter::Rejection::IncompleteStatement)) => {
             return Err(JsError::new(SYNTAX_ERROR));
         }
