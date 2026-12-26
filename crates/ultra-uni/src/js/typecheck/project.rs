@@ -94,13 +94,17 @@ impl<'a> Project<'a> {
             }
             for (name, id) in declarations(&input.ast, statement) {
                 let site = Site { file, id };
-                if input.ast.kind(id) == K::Module {
+                let kind = input.ast.kind(id);
+                let primary = if kind == K::Module {
                     self.ambient.insert(name, site);
+                    site
                 } else {
-                    input.names.add(name, site, input.ast.kind(id));
-                }
+                    let primary = input.names.add(name, site, kind);
+                    self.extend_interface(primary, site);
+                    primary
+                };
                 if export {
-                    input.exports.add(name, site, input.ast.kind(id));
+                    input.exports.add(name, primary, kind);
                 }
             }
         }
@@ -130,12 +134,13 @@ impl<'a> Project<'a> {
     }
 
     fn add_global(&mut self, name: &'a str, site: Site, kind: K) {
-        if kind == K::Interface
-            && let Some(primary) = self.globals.types.get(name)
-        {
-            self.augmentations.entry(*primary).or_default().push(site);
-        } else {
-            self.globals.add(name, site, kind);
+        let primary = self.globals.add(name, site, kind);
+        self.extend_interface(primary, site);
+    }
+
+    fn extend_interface(&mut self, primary: Site, site: Site) {
+        if primary != site {
+            self.augmentations.entry(primary).or_default().push(site);
         }
     }
 
@@ -386,17 +391,21 @@ impl<'a> Exports<'a> {
         preferred.get(name).or_else(|| fallback.get(name)).copied()
     }
 
-    fn add(&mut self, name: &'a str, site: Site, kind: K) {
-        if kind == K::Namespace {
-            self.namespaces.insert(name, site);
-            self.values.entry(name).or_insert(site);
-            return;
+    fn add(&mut self, name: &'a str, site: Site, kind: K) -> Site {
+        match kind {
+            K::Namespace => {
+                self.namespaces.insert(name, site);
+                self.values.entry(name).or_insert(site);
+            }
+            K::Interface => return *self.types.entry(name).or_insert(site),
+            K::TypeAlias => {
+                self.types.insert(name, site);
+            }
+            _ => {
+                self.values.insert(name, site);
+            }
         }
-        let entries = match kind {
-            K::Interface | K::TypeAlias => &mut self.types,
-            _ => &mut self.values,
-        };
-        entries.insert(name, site);
+        site
     }
 }
 

@@ -343,6 +343,12 @@ test.each([
     code: 'TS2339',
     line: 17,
   },
+  {
+    paths: { 'index.ts': 'better-auth-api-key-index.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    file: 'index.ts',
+    code: 'TS2339',
+    line: 106,
+  },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
     Object.entries(paths).map(([input, fixture]) => [
