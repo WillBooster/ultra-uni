@@ -578,6 +578,44 @@ const count: number = patch.fileName;`,
   }
 });
 
+test('relative module declarations augment only the module they resolve to', async () => {
+  const files = {
+    'src/fiber.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cordis-fiber.ts'), 'utf8'),
+    'src/context.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cordis-context.ts'), 'utf8'),
+    'src/reflect.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cordis-reflect.ts'), 'utf8'),
+    'src/client.ts': `import type { Context } from './context.ts'
+declare const ctx: Context
+const url: number = ctx.baseUrl
+ctx.accessor(42, {})`,
+    'other/context.ts': 'export interface Context { other:string }',
+    'other/client.ts': `import type { Context } from './context.ts'
+declare const ctx: Context
+ctx.other
+ctx.accessor`,
+    'missing/client.ts': "import type { Context } from './context.ts'",
+  };
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  for (const line of [124, 235]) {
+    expect(body).toMatchObject({
+      result: {
+        'src/fiber.ts': expect.not.arrayContaining([
+          expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) }),
+        ]),
+      },
+    });
+  }
+  expect(body).toMatchObject({
+    result: {
+      'src/client.ts': [
+        { code: 'TS2322', start: { line: 3 } },
+        { code: 'TS2345', start: { line: 4 } },
+      ],
+      'other/client.ts': [{ code: 'TS2339', start: { line: 4 } }],
+      'missing/client.ts': [{ code: 'TS2307' }],
+    },
+  });
+});
+
 test('a bare arrow parameter shadows a global declaration when checking its body', async () => {
   const files = {
     'npmPackage.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-npmPackage.ts'), 'utf8'),

@@ -354,10 +354,12 @@ impl<'a> Project<'a> {
             if visited.len() > 256 || !visit(owner, partial) {
                 return false;
             }
-            if let Some(primary) = self.primary_interfaces.get(&owner) {
-                pending.push((*primary, partial));
-            } else if let Some(extra) = self.augmentations.get(&owner) {
-                pending.extend(extra.iter().map(|item| (*item, partial)));
+            if !class_value {
+                if let Some(primary) = self.primary_interfaces.get(&owner) {
+                    pending.push((*primary, partial));
+                } else if let Some(extra) = self.augmentations.get(&owner) {
+                    pending.extend(extra.iter().map(|item| (*item, partial)));
+                }
             }
             complete &= !self.files[owner.file].path.is_empty();
             complete &= self.add_bases(owner, &mut pending, class_value, partial);

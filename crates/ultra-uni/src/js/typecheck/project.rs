@@ -51,7 +51,68 @@ impl<'a> Project<'a> {
                 project.add_file(path, source, language, checked, esm)?;
             }
         }
+        project.join_module_fragments();
         Ok(project)
+    }
+
+    fn join_module_fragments(&mut self) {
+        let mut pairs = Vec::new();
+        for (file, input) in self.files.iter().enumerate() {
+            let ast = &input.ast;
+            for (name, &interface) in &input.exports.types {
+                if ast.kind(interface.id) == K::Interface
+                    && let Some(&class) = input.exports.values.get(name)
+                    && ast.is(class.id, &[K::ClassDecl, K::AbstractClassDecl])
+                {
+                    pairs.push((class, interface));
+                }
+            }
+            for statement in ast.children(0) {
+                if ast.kind(statement) == K::Ambient
+                    && let Some(id) = ast.first(statement)
+                    && ast.kind(id) == K::Module
+                {
+                    self.collect_module_fragments(Site { file, id }, &mut pairs);
+                }
+            }
+        }
+        for (owner, fragment) in pairs {
+            self.extend_interface(
+                self.primary_interface(owner),
+                self.primary_interface(fragment),
+            );
+        }
+    }
+
+    fn collect_module_fragments(&self, site: Site, pairs: &mut Vec<(Site, Site)>) {
+        let ast = self.ast(site);
+        let Some(name) = ast
+            .field(site.id, F::Name)
+            .and_then(|key| ast.plain_string(key))
+        else {
+            return;
+        };
+        if !relative(name) {
+            return;
+        }
+        let Some(target) = self.module(site, name).filter(|item| item.id == 0) else {
+            return;
+        };
+        let Some(body) = ast.field(site.id, F::Body) else {
+            return;
+        };
+        let exports = &self.files[target.file].exports;
+        for (name, id) in ast.children(body).flat_map(|id| declarations(ast, id)) {
+            if ast.kind(id) == K::Interface
+                && let Some(owner) = exports.lookup(name, true)
+                && self.ast(owner).is(
+                    owner.id,
+                    &[K::ClassDecl, K::AbstractClassDecl, K::Interface],
+                )
+            {
+                pairs.push((owner, site.at(id)))
+            }
+        }
     }
 
     fn add_file(
@@ -103,16 +164,7 @@ impl<'a> Project<'a> {
             for (name, id) in declarations(&input.ast, statement) {
                 let site = Site { file, id };
                 let kind = input.ast.kind(id);
-                let primary = if matches!(kind, K::ExportSpecifier | K::NamespaceExport) {
-                    site
-                } else if kind == K::Module {
-                    self.ambient.insert(name, site);
-                    site
-                } else {
-                    let primary = input.names.add(name, site, kind);
-                    self.extend_interface(primary, site);
-                    primary
-                };
+                let primary = self.index_binding(&mut input.names, name, site, kind);
                 if export {
                     input.exports.add(name, primary, kind);
                 }
@@ -121,6 +173,27 @@ impl<'a> Project<'a> {
         self.index_script(input);
         self.namespace_interfaces(file, &input.ast);
         self.index_assignments(file, input);
+    }
+
+    fn index_binding(
+        &mut self,
+        names: &mut Exports<'a>,
+        name: &'a str,
+        site: Site,
+        kind: K,
+    ) -> Site {
+        if matches!(kind, K::ExportSpecifier | K::NamespaceExport) {
+            site
+        } else if kind == K::Module {
+            if !relative(name) {
+                self.ambient.insert(name, site);
+            }
+            site
+        } else {
+            let primary = names.add(name, site, kind);
+            self.extend_interface(primary, site);
+            primary
+        }
     }
 
     fn namespace_interfaces(&mut self, file: usize, ast: &Ast<'a>) {
@@ -281,7 +354,7 @@ impl<'a> Project<'a> {
             }
         }
         let from = normalize(self.files[site.file].path).ok()?;
-        let joined = if specifier.starts_with('.') {
+        let joined = if relative(specifier) {
             let dir = directory(&from);
             if dir.is_empty() {
                 specifier.to_owned()
@@ -432,6 +505,10 @@ fn normalize_path(path: &str) -> Result<String, String> {
         }
     }
     Ok(parts.join("/"))
+}
+
+fn relative(specifier: &str) -> bool {
+    matches!(specifier, "." | "..") || specifier.starts_with("./") || specifier.starts_with("../")
 }
 
 fn directory(path: &str) -> &str {
