@@ -1600,5 +1600,11 @@
     "repository": "https://github.com/colinhacks/zod",
     "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
     "path": "packages/zod/src/v4/core/util.ts"
+  },
+  {
+    "file": "zod-schemas.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/schemas.ts"
   }
 ]

@@ -290,6 +290,7 @@ impl<'a> Project<'a> {
         }
         let (left, right) = (ast.peel(left), ast.peel(right));
         let (subject, literal) = if is_value_literal(ast, left)
+            || same_value(ast, right, site.id)
             || ast.kind(left) == K::Null
             || ast.is_ident(left, "undefined")
         {
@@ -378,7 +379,7 @@ impl<'a> Project<'a> {
         equal: bool,
     ) -> Type<'a> {
         let ast = self.ast(site);
-        let Some((kind, value)) = guard_literal(ast, literal) else {
+        let Some((kind, value)) = self.singleton(site.at(literal)) else {
             return ty;
         };
         if same_value(ast, subject, site.id) {
@@ -394,6 +395,23 @@ impl<'a> Project<'a> {
             });
         }
         ty
+    }
+
+    fn singleton(&self, site: Site) -> Option<(&'static str, &'a str)> {
+        let ast = self.ast(site);
+        if ast.kind(site.id) != K::Ident {
+            return guard_literal(ast, site.id);
+        }
+        let decl = self.declaration(site)?;
+        let ast = self.ast(decl);
+        if ast.kind(decl.id) != K::Declarator || ast.token(ast.parent(decl.id)?, "const").is_none()
+        {
+            return None;
+        }
+        let Literal(kind, value) = self.infer(decl) else {
+            return None;
+        };
+        Some((kind, value))
     }
 }
 
@@ -419,6 +437,7 @@ fn is_value_literal(ast: &Ast, id: Id) -> bool {
 fn guard_literal<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'static str, &'a str)> {
     match ast.kind(id) {
         K::True | K::False => Some(("boolean", ast.text(id))),
+        K::Number if !ast.text(id).ends_with('n') => Some(("number", ast.text(id))),
         _ => ast.plain_string(id).map(|value| ("string", value)),
     }
 }
@@ -467,7 +486,9 @@ fn literal_matches(ty: &Type, values: &[(&str, &str)]) -> Option<bool> {
         let Literal(kind, text) = choice else {
             return None;
         };
-        let equal = values.contains(&(*kind, *text));
+        let equal = values
+            .iter()
+            .any(|(other, value)| kind == other && super::types::same_literal(kind, text, value));
         if result.is_some_and(|prev| prev != equal) {
             return None;
         }

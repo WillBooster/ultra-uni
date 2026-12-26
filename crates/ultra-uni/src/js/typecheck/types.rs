@@ -137,7 +137,7 @@ impl<'a> Project<'a> {
             (_, Intersection(types)) => types.iter().all(|b| compare(actual, b)),
             (Intersection(types), _) => types.iter().any(|a| compare(a, expected)),
             (Atom(a) | Literal(a, _), Atom(b)) => a == b,
-            (Literal(a, x), Literal(b, y)) => a == b && x == y,
+            (Literal(a, x), Literal(b, y)) => a == b && same_literal(a, x, y),
             (Array(a), Array(b)) | (Promise(a), Promise(b)) => compare(a, b),
             (Tuple(a), Array(b)) => a.iter().all(|item| compare(item, b)),
             (Tuple(a), Tuple(b)) => {
@@ -561,4 +561,25 @@ fn primitive_method(kind: &str, name: &str) -> bool {
         ),
         _ => false,
     }
+}
+
+pub(super) fn same_literal(kind: &str, left: &str, right: &str) -> bool {
+    left == right
+        || kind == "number"
+            && number_value(left)
+                .zip(number_value(right))
+                .is_some_and(|(a, b)| a == b)
+}
+
+fn number_value(text: &str) -> Option<f64> {
+    let token = text.replace('_', "").to_ascii_lowercase();
+    let radix = match token.get(..2) {
+        Some("0x") => 16,
+        Some("0o") => 8,
+        Some("0b") => 2,
+        _ => return token.parse().ok(),
+    };
+    u128::from_str_radix(&token[2..], radix)
+        .ok()
+        .map(|n| n as f64)
 }
