@@ -259,7 +259,7 @@ pub fn assignment(ctx: &mut Ctx, id: Id) {
         .collect();
     while let Some((left, right)) = pending.pop() {
         // `x = x as T` and `x = /** @type {T} */ (x)` narrow the type of the variable.
-        if ast.kind(right) == K::Paren && is_after_type_comment(ast, right) {
+        if ast.kind(right) == K::Paren && ast.is_after_type_comment(right) {
             continue;
         }
         let (left, right) = (ast.peel_types(left), ast.peel(right));
@@ -290,22 +290,6 @@ pub fn assignment(ctx: &mut Ctx, id: Id) {
             _ => {}
         }
     }
-}
-
-/// Whether a JSDoc comment before the node gives it a type.
-pub fn is_after_type_comment(ast: &Ast, id: Id) -> bool {
-    jsdoc_before(ast, id).is_some_and(|comment| comment.contains("@type "))
-}
-
-/// The JSDoc comment that ends right before the node.
-pub fn jsdoc_before<'a>(ast: &Ast<'a>, id: Id) -> Option<&'a str> {
-    let start = ast.range(id).start;
-    let index = ast
-        .comments
-        .partition_point(|comment| comment.start < start);
-    let comment = ast.comments[index.checked_sub(1)?].clone();
-    let is_adjacent = ast.src[comment.end..start].trim().is_empty();
-    Some(&ast.src[comment]).filter(|text| is_adjacent && text.starts_with("/**"))
 }
 
 /// Whether assigning the same value to the property is known to act, such as reloading the page.

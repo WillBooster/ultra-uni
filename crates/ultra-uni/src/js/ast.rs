@@ -2,6 +2,7 @@
 //! preorder, so a subtree is an index range and a reverse scan visits children before parents, which
 //! keeps every analysis iterative and gives constant-time access to parents.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use tree_sitter::{Node as TsNode, TreeCursor};
@@ -228,6 +229,10 @@ pub struct Ast<'a> {
     pub src: &'a str,
     pub nodes: Vec<Node>,
     pub comments: Vec<Range<usize>>,
+    /// Where the code after each JSDoc comment with `@type` starts.
+    typed: HashSet<usize>,
+    /// Where the code after each JSDoc comment with `@param` starts.
+    documented: HashSet<usize>,
 }
 
 const NONE: u32 = u32::MAX;
@@ -259,6 +264,8 @@ impl<'a> Ast<'a> {
             src,
             nodes: Vec::new(),
             comments: Vec::new(),
+            typed: HashSet::new(),
+            documented: HashSet::new(),
         };
         let mut kinds: Vec<Option<K>> = Vec::new();
         let mut cursor = root.walk();
@@ -272,7 +279,7 @@ impl<'a> Ast<'a> {
             // The JavaScript grammar wraps loop headers in nodes that the TypeScript one lacks.
             let flatten = matches!(kind, K::ForClause | K::ForInClause);
             if comment {
-                ast.comments.push(node.byte_range());
+                ast.push_comment(node.byte_range());
             } else if !flatten {
                 ast.push(&cursor, kind, open.last_mut());
             }
@@ -319,6 +326,30 @@ impl<'a> Ast<'a> {
             new.ambient |= self.nodes[*parent].ambient;
         }
         self.nodes.push(new);
+    }
+
+    fn push_comment(&mut self, range: Range<usize>) {
+        let text = &self.src[range.clone()];
+        if text.starts_with("/**") {
+            let after = self.src.len() - self.src[range.end..].trim_start().len();
+            if text.contains("@type ") {
+                self.typed.insert(after);
+            }
+            if text.contains("@param") {
+                self.documented.insert(after);
+            }
+        }
+        self.comments.push(range);
+    }
+
+    /// Whether a JSDoc comment before the node gives it a type.
+    pub fn is_after_type_comment(&self, id: Id) -> bool {
+        self.typed.contains(&self.range(id).start)
+    }
+
+    /// Whether a JSDoc comment before the node describes parameters.
+    pub fn is_after_param_comment(&self, id: Id) -> bool {
+        self.documented.contains(&self.range(id).start)
     }
 
     pub fn kind(&self, id: Id) -> K {

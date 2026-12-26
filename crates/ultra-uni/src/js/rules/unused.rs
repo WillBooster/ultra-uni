@@ -6,7 +6,6 @@ use super::super::ast::{Ast, F, Id, K, Node};
 use super::super::scope::{Access, MAX_DECLARATIONS, Ref, Symbol, SymbolId, flag};
 use super::super::{Ctx, Fix, whole_line};
 use super::bindings::is_exported;
-use super::expressions::jsdoc_before;
 
 // code-gauge-allow functionCognitiveComplexity -- the exemptions apply in order to one binding
 // code-gauge-allow functionNcss -- the exemptions apply in order to one binding
@@ -461,8 +460,7 @@ fn is_documented(ast: &Ast, parameter: Id) -> bool {
             return false;
         }
         in_function |= ast.is_function(outer);
-        if in_function && jsdoc_before(ast, outer).is_some_and(|comment| comment.contains("@param"))
-        {
+        if in_function && ast.is_after_param_comment(outer) {
             return true;
         }
     }

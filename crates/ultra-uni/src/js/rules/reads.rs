@@ -3,7 +3,6 @@
 use super::super::Ctx;
 use super::super::ast::{F, Id, K};
 use super::super::scope::Symbol;
-use super::expressions::is_after_type_comment;
 
 /// How many members of a class or object to search for a name.
 const MAX_MEMBERS: usize = 200;
@@ -28,7 +27,7 @@ pub fn describe(ctx: &Ctx, statement: Id, value: Id) -> Option<String> {
                 named || !symbol.written && is_function_value(ctx, decl.node)
             })
         }
-        K::Member if !is_after_type_comment(ast, statement) => {
+        K::Member if !ast.is_after_type_comment(statement) => {
             method_named(ctx, value)?;
             true
         }
