@@ -21,20 +21,54 @@ pub(crate) fn parser(source: &str) -> Parser<'_> {
 pub fn parse(source: &str) -> SyntaxTree<'_> {
     let mut builder = TreeBuilder::new(source);
     builder.open("document", 0);
-    for (event, range) in parser(source).into_offset_iter() {
-        append(&mut builder, event, range);
+    let mut events = parser(source).into_offset_iter().peekable();
+    while let Some((event, range)) = events.next() {
+        if matches!(event, Event::Start(Tag::HtmlBlock)) {
+            builder.open("html_block", range.start);
+            html(&mut builder, &source[range.clone()], range.start);
+            while events
+                .next_if(|(e, _)| matches!(e, Event::Html(_)))
+                .is_some()
+            {}
+        } else {
+            append(&mut builder, event, range);
+        }
     }
     builder.close(source.len());
     builder.finish()
+}
+
+fn html(builder: &mut TreeBuilder, block: &str, offset: usize) {
+    // Markdown splits raw HTML into lines. Only the HTML grammar knows where a
+    // comment ends and whether a comment marker occurs inside a script.
+    let mut start = 0;
+    if let Ok((_, Some(tree))) = crate::parse::parse("html", block) {
+        crate::tree::walk(tree.root_node(), |node, _| {
+            if node.kind() != "comment" {
+                return true;
+            }
+            raw(builder, &block[start..node.start_byte()], offset + start);
+            builder.comment(offset + node.start_byte()..offset + node.end_byte());
+            start = node.end_byte();
+            false
+        });
+    }
+    raw(builder, &block[start..], offset + start);
+}
+
+fn raw(builder: &mut TreeBuilder, text: &str, offset: usize) {
+    let content = text.trim_ascii();
+    if !content.is_empty() {
+        let start = offset + text.len() - text.trim_ascii_start().len();
+        builder.leaf("html", start..start + content.len());
+    }
 }
 
 fn append(builder: &mut TreeBuilder, event: Event, range: Range<usize>) {
     match event {
         Event::Start(tag) => builder.open(label(&tag), range.start),
         Event::End(_) => builder.close(range.end),
-        Event::Html(text) | Event::InlineHtml(text) if text.starts_with("<!--") => {
-            builder.comment(range)
-        }
+        Event::InlineHtml(text) if text.starts_with("<!--") => builder.comment(range),
         Event::Html(_) | Event::InlineHtml(_) => builder.leaf("html", range),
         Event::Text(_) => builder.leaf("text", range),
         Event::Code(_) => builder.leaf("code", range),
@@ -54,7 +88,6 @@ fn label(tag: &Tag) -> &'static str {
         Tag::Heading { .. } => "heading",
         Tag::BlockQuote(_) => "block_quote",
         Tag::CodeBlock(_) => "code_block",
-        Tag::HtmlBlock => "html_block",
         Tag::List(_) => "list",
         Tag::Item => "item",
         Tag::FootnoteDefinition(_) => "footnote_definition",

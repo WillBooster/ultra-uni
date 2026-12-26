@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call, format } from '../helpers/worker';
@@ -32,4 +35,10 @@ test('formats complete examples while preserving front matter, partial code and 
   const expected = metadata + '\n# Test\n\n```js\nconst answer = 42;\n```\n\n' + rest;
   expect(await format('markdown', source)).toBe(expected);
   expect(await format('markdown', expected)).toBe(expected);
+});
+
+test('counts the complete multiline comment in the VS Code pull request template', async () => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'vscode-pull_request_template.md');
+  const source = readFileSync(file, 'utf8');
+  expect(await call('measure', 'markdown', source)).toMatchObject({ body: { result: { lines: { comment: 7 } } } });
 });
