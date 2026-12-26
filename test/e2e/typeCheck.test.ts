@@ -402,3 +402,21 @@ test('requires a directory index path for a relative import in an ECMAScript mod
     },
   });
 });
+
+test('narrows an optional receiver after matching a required ID in a supplied declaration', async () => {
+  const files = {
+    'client.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/pi-client.ts'), 'utf8'),
+    'node_modules/@earendil-works/pi-protocol/index.d.ts': `
+      export interface SessionTarget {serverId: string; sessionId: string; attachmentId: string}
+      export type RpcTarget = SessionTarget | {serverId: string}
+    `,
+  };
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  expect(body).toMatchObject({
+    result: {
+      'client.ts': expect.not.arrayContaining([
+        expect.objectContaining({ code: 'TS18048', start: expect.objectContaining({ line: 428 }) }),
+      ]),
+    },
+  });
+});

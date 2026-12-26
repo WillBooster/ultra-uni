@@ -396,12 +396,23 @@ impl<'a> Project<'a> {
         if ast.kind(literal) == K::Null || ast.is_ident(literal, "undefined") {
             return null_guard(ast, site.id, ty, (subject, literal), equal, loose);
         }
-        let ty = if equal && is_value_literal(ast, literal) && accesses(ast, subject, site.id) {
+        let ty = if equal && self.compared_to_value(site, subject, literal, loose) {
             ty.without_null()
         } else {
             ty
         };
         self.discriminant(site, ty, subject, literal, equal)
+    }
+
+    fn compared_to_value(&self, site: Site, left: Id, right: Id, loose: bool) -> bool {
+        let ast = self.ast(site);
+        [(left, right), (right, left)]
+            .into_iter()
+            .any(|(tested, other)| {
+                accesses(ast, tested, site.id)
+                    && (is_value_literal(ast, other)
+                        || !loose && definitely_present(&self.infer(site.at(other))))
+            })
     }
 
     fn discriminant(
@@ -429,6 +440,14 @@ impl<'a> Project<'a> {
             });
         }
         ty
+    }
+}
+
+fn definitely_present(ty: &Type) -> bool {
+    match ty {
+        Type::Union(items) => items.iter().all(definitely_present),
+        Type::Literal(..) | Type::Atom("number" | "bigint" | "string" | "boolean") => true,
+        other => other.truth() == Some(true),
     }
 }
 
