@@ -68,6 +68,8 @@ match command.split():
         go(direction)
     case {"x": 0, **rest} | Point(x=0) | -1 | None:
         key = lambda item, *rest: (item.price, item.name)
+    case str() | bytes() as text:
+        del text
 `;
 
 test('formats Python the same however it was laid out', async () => {
@@ -88,6 +90,8 @@ test('keeps every comment and the statements that comments protect', async () =>
   2 # two
   # last
 ]
+call(1 if a else 2, # first
+  b)
 result = (first # why first
   + # why second
   second)
@@ -116,6 +120,10 @@ table = [ 1,   2 ]
     2,  # two
     # last
 ]
+call(
+    1 if a else 2,  # first
+    b,
+)
 result = (
     first  # why first
     # why second
@@ -173,6 +181,7 @@ def g():
 });
 
 test('keeps the expressions that Python 2 has in backticks', async () => {
-  const source = 'x = `"""é` + `1L`\n';
-  expect(await format(source)).toBe(source);
+  for (const source of ['x = `"""あ`\n', 'x = `1L` + `2L`\n']) {
+    expect(await format(source)).toBe(source);
+  }
 });

@@ -109,7 +109,7 @@ pub fn bare<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
 }
 
 fn is_fixable(kind: &str) -> bool {
-    is_spine(kind) || kind == "concatenated_string"
+    is_spine(kind) && kind != "lambda" || kind == "concatenated_string"
 }
 
 /// `node` in a place where only its brackets can break.
@@ -127,6 +127,8 @@ pub fn operand<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
             content,
             f.trailing_comments(inner),
         ])
+    } else if inner.kind() == "lambda" {
+        f.node(inner)
     } else {
         lines.brackets(f, inner, f.node(inner))
     };
@@ -184,7 +186,10 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Option
         "conditional_expression" => conditional(f, node, lines),
         "not_operator" => f.concat([f.text("not "), operand(f, node.field("argument")?, lines)]),
         "await" => f.concat([f.text("await "), operand(f, only_child()?, lines)]),
-        "unary_operator" => unary(f, node, node.field("argument")?, lines),
+        "unary_operator" => {
+            let value = operand(f, node.field("argument")?, lines);
+            f.concat([f.text(operator(node)), value])
+        }
         "lambda" => lambda(f, node),
         "yield" => yield_expression(f, node, lines),
         "list_splat"
@@ -239,17 +244,6 @@ fn pair<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Option<Doc> {
 
 pub fn operator<'a>(node: Node<'a>) -> &'a str {
     node.field("operator").map_or("", Node::kind)
-}
-
-fn unary<'a>(f: &Formatter<'a>, node: Node<'a>, argument: Node<'a>, lines: Lines) -> Doc {
-    let value = operand(f, argument, lines);
-    let operator = f.text(operator(node));
-    // `-x**2` reads like `(-x)**2`.
-    if argument.kind() == "binary_operator" {
-        f.concat([operator, f.text("("), value, f.text(")")])
-    } else {
-        f.concat([operator, value])
-    }
 }
 
 /// Operators that bind equally, each at the start of a line if they do not fit on one.
@@ -385,13 +379,20 @@ pub fn is_simple(node: Node, attributes: bool) -> bool {
 
 /// Whether `node`, an attribute, belongs to the result of a call or a subscript.
 fn follows_call(node: Node) -> bool {
-    let mut object = node.field("object");
-    while let Some(parentheses) =
-        object.filter(|object| object.kind() == "parenthesized_expression")
+    node.field("object")
+        .map(without_parentheses)
+        .is_some_and(|object| matches!(object.kind(), "call" | "subscript"))
+}
+
+/// What is in the parentheses around `node`, which only group it.
+pub fn without_parentheses(node: Node) -> Node {
+    let mut inner = node;
+    while inner.kind() == "parenthesized_expression"
+        && let Some(child) = inner.code_children().next()
     {
-        object = parentheses.code_children().next();
+        inner = child;
     }
-    object.is_some_and(|object| matches!(object.kind(), "call" | "subscript"))
+    inner
 }
 
 /// Attributes, calls, and subscripts of one value. A chain of method calls has a line for each
@@ -517,6 +518,7 @@ fn yield_expression<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc 
     };
     let value = match lines {
         Lines::Break => operand(f, value, lines),
+        Lines::Fixed | Lines::Within(_) if is_from => parentheses::optional(f, value),
         Lines::Fixed | Lines::Within(_) => value_or_tuple(f, value),
     };
     f.concat([keyword, f.space(), value])

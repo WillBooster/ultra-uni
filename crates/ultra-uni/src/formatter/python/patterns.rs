@@ -99,7 +99,9 @@ fn tokens<'a>(f: &Formatter<'a>, children: impl Iterator<Item = Node<'a>>) -> Do
         let kind = child.kind();
         let is_binary = follows_value && matches!(kind, "+" | "-");
         follows_value = child.is_named();
-        if child.is_named() {
+        if breaks(child) && !has_parentheses(child) {
+            parts.push(f.group(parentheses::if_broken(f, f.node(child))));
+        } else if child.is_named() {
             parts.push(f.node(child));
         } else if is_binary {
             parts.push(f.text(format!(" {kind} ")));
@@ -112,6 +114,18 @@ fn tokens<'a>(f: &Formatter<'a>, children: impl Iterator<Item = Node<'a>>) -> Do
         }
     }
     f.concat(parts)
+}
+
+/// Whether the pattern `node` can have line breaks outside brackets.
+fn breaks(node: Node) -> bool {
+    matches!(node.kind(), "union_pattern" | "concatenated_string")
+}
+
+/// Whether parentheses around the pattern `node` stay or belong to the union it is in.
+fn has_parentheses(node: Node) -> bool {
+    node.parent().is_some_and(|parent| {
+        parent.kind() == "union_pattern" || parent.parent().is_some_and(is_group)
+    })
 }
 
 fn default_type_parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -163,10 +177,12 @@ pub fn case_patterns<'a>(f: &Formatter<'a>, clause: Node<'a>) -> Doc {
         [pattern] if has_comma => f.concat([f.node(pattern), f.text(",")]),
         [pattern] => {
             let inner = grouped(f, pattern);
-            let breaks_outside_brackets = inner.code_children().next().is_some_and(|child| {
-                matches!(child.kind(), "union_pattern" | "concatenated_string")
-            });
-            if breaks_outside_brackets {
+            let has_lost_parentheses = |child| breaks(child) && has_parentheses(child);
+            if inner
+                .code_children()
+                .next()
+                .is_some_and(has_lost_parentheses)
+            {
                 f.group(parentheses::if_broken(f, f.node(inner)))
             } else {
                 f.node(inner)

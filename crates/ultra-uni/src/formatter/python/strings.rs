@@ -593,7 +593,7 @@ fn has_whitespace_escape(text: &str) -> bool {
 fn docstring<'a>(f: &Formatter<'a>, node: Node<'a>, lines: &[String]) -> Doc {
     let literal = Literal::new(node);
     let quote = if literal.content.contains("\"\"\"") {
-        "'''"
+        literal.quote
     } else {
         "\"\"\""
     };

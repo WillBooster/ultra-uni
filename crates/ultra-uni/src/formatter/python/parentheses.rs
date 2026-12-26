@@ -134,6 +134,10 @@ fn is_redundant(node: Node, child: Node) -> bool {
     }
     match parent.kind() {
         "print_statement" | "exec_statement" | "interpolation" | "format_expression" => false,
+        // `1, (yield 2)`
+        "expression_statement" if parent.code_children().nth(1).is_some() => {
+            !matches!(kind, "yield" | "named_expression")
+        }
         "assignment" if node.field_name() == Some("type") => {
             !matches!(kind, "yield" | "named_expression")
         }
@@ -261,12 +265,18 @@ fn without_leading_comments<'a>(f: &Formatter<'a>, node: Node<'a>, inner: Node<'
         });
         return enclosed(f, content);
     }
+    // An element beside it has to stay on another line.
+    let line_end = if !trailing.is_empty() && is_between_brackets(node) {
+        f.break_parent()
+    } else {
+        f.empty()
+    };
     let suffix = f.concat(trailing.into_iter().map(|(_, comment)| {
         let separated = f.concat([f.text("  "), comment]);
         f.line_suffix(separated)
     }));
     let fixed = f.concat([expressions::bare(f, inner, Lines::Fixed), suffix]);
-    match spine.layout(inner) {
+    let content = match spine.layout(inner) {
         Layout::Alone => fixed,
         Layout::Value => f.wrap_if_fits(fixed, fixed),
         Layout::Brackets(_) if f.forces_break(fixed) => fixed,
@@ -277,11 +287,21 @@ fn without_leading_comments<'a>(f: &Formatter<'a>, node: Node<'a>, inner: Node<'
             let content = if_broken(f, content);
             f.group(f.concat([content, f.if_break(f.empty(), suffix)]))
         }
-    }
+    };
+    f.concat([content, line_end])
 }
 
-/// `inner` on one line, as in `fixed`, or with line breaks in the brackets of the node with `index`, or else in
-/// parentheses of its own. `suffix` holds the comments after it.
+fn is_between_brackets(node: Node) -> bool {
+    std::iter::successors(node.parent(), |node| node.parent())
+        .take_while(|node| node.kind() != "block")
+        .any(|node| {
+            is_display(node.kind())
+                || matches!(node.kind(), "argument_list" | "subscript" | "parameters")
+        })
+}
+
+/// `inner` on one line, as in `fixed`, or with line breaks in the brackets of the node with
+/// `index`, or else in parentheses of its own. `suffix` holds the comments after it.
 fn breaking_brackets<'a>(
     f: &Formatter<'a>,
     inner: Node<'a>,

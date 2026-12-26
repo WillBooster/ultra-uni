@@ -71,10 +71,19 @@ pub fn separated<'a>(
         }
         parts.push(print(element));
     }
-    if !parts.is_empty() {
+    if elements.last().is_some_and(|&last| !is_unpacked(last)) {
         parts.push(f.if_break(f.text(","), f.empty()));
     }
     f.concat(parts)
+}
+
+/// Whether `node` is an argument or a parameter such as `*args`, after which Python before 3.6
+/// does not accept a comma.
+fn is_unpacked(node: Node) -> bool {
+    let is_splat = |node: Node| node.kind().contains("_splat");
+    node.parent()
+        .is_some_and(|parent| matches!(parent.kind(), "argument_list" | "parameters"))
+        && (is_splat(node) || node.first_child().is_some_and(is_splat))
 }
 
 /// `content` between brackets, on lines of its own if it does not fit.
@@ -189,7 +198,10 @@ pub fn subscript<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let index = index.unwrap_or(f.empty());
         let on_line = f.concat([f.text("["), index, f.text("]")]);
         let is_code = |c: &char| !c.is_whitespace() && *c != '\\';
-        let width = |index: &Node| index.text().chars().filter(is_code).count();
+        let width = |&index: &Node| {
+            let text = expressions::without_parentheses(index).text();
+            text.chars().filter(is_code).count()
+        };
         if elements
             .first()
             .is_none_or(|index| width(index) < MIN_BREAKING_INDEX)
@@ -232,6 +244,7 @@ pub fn has_simple_index(node: Node) -> bool {
     let is_part = |child: &Node| !child.is_extra() && (child.is_named() || child.kind() == ",");
     let mut indices = node.children().skip(1).filter(is_part);
     let is_short = |index: Node| {
+        let index = expressions::without_parentheses(index);
         expressions::is_simple(index, true)
             || index.kind() == "string" && !index.text().contains('\n')
             || index.kind() == "slice"
