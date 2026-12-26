@@ -3,10 +3,10 @@
 //!
 //! # Writing a formatter
 //!
-//! Add a file here with a type that implements [`LanguageFormatter`], and return it from
-//! [`resolve`]. `json.rs` is a complete small example, and `python.rs` one of a language with
-//! statements and operators. A language that `resolve` does not know keeps the
-//! whitespace cleanup of `format.rs` and `layout.rs`.
+//! Start at [`format`] to see how each language reaches its formatter. [`resolve`] registers
+//! implementations of [`LanguageFormatter`]. `json.rs` is a complete small example, and
+//! `python.rs` shows a language with statements and operators. C, C++ and Go have separate
+//! paths through [`format_tokens`] and [`format_prepared`].
 //!
 //! ## What the output should look like
 //!
@@ -65,6 +65,11 @@
 //! running `examples/format_directory.rs` on real files. It also formats each result a second time,
 //! and its output directory can be compared with what the yardstick makes of the same files.
 //!
+//! ## Go
+//!
+//! `go/` has a printer of its own, because the layout of Go depends on the line breaks of the source
+//! and aligns columns. Its module documentation explains how it works.
+//!
 //! ## Code inside files of other languages
 //!
 //! [`format_fragment`] formats JavaScript or TypeScript, such as that of a `<script>` element or an
@@ -88,6 +93,7 @@ mod comments;
 mod csharp;
 mod css;
 mod doc;
+mod go;
 mod java;
 mod javascript;
 mod json;
@@ -119,7 +125,8 @@ use crate::{
     syntax::{Node, SyntaxTree, css::parse_declarations},
 };
 
-/// The formatter of `language`, if it has one that lays code out by width.
+/// The registered [`LanguageFormatter`] for `language`, if any. Use [`format`] to dispatch
+/// to all formatters, including the separate Go, C and C++ printers.
 pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
     Some(match language {
         "css" | "less" => &css::CSS,
@@ -314,6 +321,7 @@ pub enum Rejection {
     ParseFailed(String),
     SyntaxError,
     TooDeep,
+    /// The output would take too much memory.
     TooLarge,
     /// The grammar reads some of it as other code.
     Misread,
@@ -325,6 +333,8 @@ pub enum Rejection {
     Unsound,
     /// The output would not parse to the same code.
     CodeChanged,
+    /// Formatting the output again would change it.
+    Unstable,
 }
 
 /// Formats `source`, or returns `None` if `language` has no formatter of this kind. `tree` is the
@@ -360,14 +370,18 @@ pub(super) fn format_prepared(
     tree: Option<&Tree>,
     directives: Option<&preprocessor::Directives>,
 ) -> Option<Result<String, Rejection>> {
+    if language == "go" {
+        return Some(format_go(source, tree));
+    }
     let rules = resolve(language)?;
-    if tree.is_some_and(|tree| layout_too_large(rules, tree.root_node().descendant_count())) {
+    if tree.is_some_and(|tree| {
+        layout_too_large(rules.wasm_node_limit(), tree.root_node().descendant_count())
+    }) {
         return Some(Err(Rejection::TooLarge));
     }
-    let (mark, text) = match source.strip_prefix('\u{feff}') {
-        Some(text) => ("\u{feff}", text),
-        None => ("", source),
-    };
+    let (mark, text) = source
+        .strip_prefix('\u{feff}')
+        .map_or(("", source), |text| ("\u{feff}", text));
     let result = match tree {
         Some(tree) if mark.is_empty() && !text.contains("\r\n") => {
             format_text(rules, language, text, Some((tree, directives)))
@@ -398,6 +412,27 @@ pub(super) fn format_prepared(
         }
         Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
     }))
+}
+
+/// Removes a leading byte order mark and converts CRLF to LF, as `gofmt` does. Go discards
+/// carriage returns in raw strings, but a lone CR in a double-quoted string is part of its value.
+fn format_go(source: &str, tree: Option<&Tree>) -> Result<String, Rejection> {
+    if tree.is_some_and(|tree| {
+        layout_too_large(go::WASM_NODE_LIMIT, tree.root_node().descendant_count())
+    }) {
+        return Err(Rejection::TooLarge);
+    }
+    let reparse = |text: &str, check: &mut dyn FnMut(&SyntaxTree) -> Result<(), Rejection>| {
+        with_syntax("go", text, check)
+    };
+    if let Some(tree) = tree
+        && !source.starts_with('\u{feff}')
+        && !source.contains("\r\n")
+    {
+        return go::format(&SyntaxTree::from_tree_sitter(source, tree), &reparse);
+    }
+    let text = source.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    with_syntax("go", &text, |tree| go::format(tree, &reparse))
 }
 
 /// Formats `source`, which has no carriage returns before its line breaks.
@@ -677,7 +712,7 @@ fn print_node<'t>(
     levels: usize,
     keep: &[Preserved],
 ) -> Result<Printed, Rejection> {
-    if layout_too_large(rules, tree.len()) {
+    if layout_too_large(rules.wasm_node_limit(), tree.len()) {
         return Err(Rejection::TooLarge);
     }
     if tree.nodes().any(|node| rules.is_misread(node)) {
@@ -723,8 +758,8 @@ fn print_node<'t>(
     Ok(printed)
 }
 
-fn layout_too_large(rules: &dyn LanguageFormatter, nodes: usize) -> bool {
-    cfg!(target_arch = "wasm32") && nodes > rules.wasm_node_limit()
+fn layout_too_large(limit: usize, nodes: usize) -> bool {
+    cfg!(target_arch = "wasm32") && nodes > limit
 }
 
 /// The state of formatting one file. It derefs to [`Docs`] for the document builders.

@@ -1122,6 +1122,18 @@
     "path": "src/ProjectTemplates/Web.ItemTemplates/content/ApiController/ValueController.cs"
   },
   {
+    "file": "media-sort-search.go",
+    "repository": "https://github.com/jpillora/media-sort",
+    "commit": "0d13a8a0d3418b3726eaa6b0d87c69b7ac3e592c",
+    "path": "search/search.go"
+  },
+  {
+    "file": "kubernetes-generated.pb.go",
+    "repository": "https://github.com/kubernetes/api",
+    "commit": "04391d92e2153a9d05f4c2d158e66be42b732f44",
+    "path": "core/v1/generated.pb.go"
+  },
+  {
     "file": "yaml-anchors.ts",
     "repository": "https://github.com/eemeli/yaml",
     "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
