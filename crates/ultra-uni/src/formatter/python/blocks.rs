@@ -20,6 +20,7 @@ struct Item<'a> {
 }
 
 /// The lines of a module or a block.
+// code-gauge-allow functionNcss -- one pass that carries the previous item
 pub fn suite<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let items = items(f, node);
     let mut parts = Vec::new();
@@ -93,6 +94,7 @@ fn items<'a>(f: &Formatter<'a>, block: Node<'a>) -> Vec<Item<'a>> {
     items
 }
 
+// code-gauge-allow functionCognitiveComplexity -- one list of rules, the first of which applies
 fn blank_lines(block: Node, previous: &Item, item: &Item, is_top_level: bool) -> usize {
     let most = if is_top_level { 2 } else { 1 };
     let written = item.blank_lines.min(most);
@@ -273,7 +275,12 @@ fn has_place(parent: Node, comment: Node) -> bool {
         "attribute" => std::iter::successors(comment.next_sibling(), |node| node.next_sibling())
             .find(|node| !node.is_extra())
             .is_some_and(|node| node.kind() == "."),
-        "pair" | "keyword_argument" => comment_prefix(comment).ends_with(['\n', ':', '=']),
+        "pair" | "keyword_argument" => {
+            // Two comments before the value would share a line.
+            let rest = parent.source()[comment.end()..].trim_start_matches(['(', ' ', '\t', '\n']);
+            let before = comment_prefix(comment);
+            before.ends_with('\n') || before.ends_with([':', '=']) && !rest.starts_with('#')
+        }
         "subscript"
         | "class_pattern"
         | "dict_pattern"
@@ -301,6 +308,7 @@ fn trailing_end<'a>(f: &Formatter<'a>, node: Node<'a>) -> usize {
 }
 
 /// The source text of `range`, which starts with `first`, moved to the current indentation.
+// code-gauge-allow functionCognitiveComplexity -- one pass over the lines and the strings in them
 pub fn as_written<'a>(f: &Formatter<'a>, first: Node<'a>, range: Range<usize>) -> Doc {
     let source = f.source();
     let line_start = source[..first.start()].rfind('\n').map_or(0, |at| at + 1);

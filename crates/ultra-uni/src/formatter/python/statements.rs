@@ -7,10 +7,6 @@ use crate::{
 /// The document of a statement or of a clause of one, or `None` if `node` is something else.
 // code-gauge-allow functionNcss -- one arm per kind of statement
 pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
-    let keyword = |text: &'static str, value: Option<Doc>| match value {
-        Some(value) => f.concat([f.text(text), f.space(), value]),
-        None => f.text(text),
-    };
     Some(match node.kind() {
         "module" | "block" => blocks::suite(f, node),
         "expression_statement" => expression_statement(f, node),
@@ -29,16 +25,17 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "return_statement" => {
             let value = node.code_children().next();
             keyword(
+                f,
                 "return",
                 value.map(|value| expressions::value_or_tuple(f, value)),
             )
         }
         "delete_statement" => {
             let targets = node.code_children().next()?;
-            keyword("del", Some(names(f, targets)))
+            keyword(f, "del", Some(names(f, targets)))
         }
-        "global_statement" => keyword("global", Some(names(f, node))),
-        "nonlocal_statement" => keyword("nonlocal", Some(names(f, node))),
+        "global_statement" => keyword(f, "global", Some(names(f, node))),
+        "nonlocal_statement" => keyword(f, "nonlocal", Some(names(f, node))),
         "raise_statement" => raise(f, node),
         "assert_statement" => {
             let mut values = node.code_children();
@@ -47,7 +44,7 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
                 parts.push(f.text(", "));
                 parts.push(parentheses::message(f, message));
             }
-            keyword("assert", Some(f.concat(parts)))
+            keyword(f, "assert", Some(f.concat(parts)))
         }
         "print_statement" => print(f, node),
         "exec_statement" => {
@@ -61,7 +58,7 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             } else {
                 f.concat([f.text(" in "), f.join(f.text(", "), scopes)])
             };
-            keyword("exec", Some(f.concat([code, scopes])))
+            keyword(f, "exec", Some(f.concat([code, scopes])))
         }
         "type_alias_statement" => {
             let [name, value] = [node.field("left")?, node.field("right")?];
@@ -73,9 +70,10 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
                 parentheses::optional(f, value),
             ])
         }
-        "import_statement" => keyword("import", Some(names(f, node))),
+        "import_statement" => keyword(f, "import", Some(names(f, node))),
         "import_from_statement" | "future_import_statement" => import_from(f, node),
         "lazy_import_statement" => keyword(
+            f,
             "lazy",
             node.code_children().next().map(|import| f.node(import)),
         ),
@@ -88,6 +86,14 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             f.text(" as "),
             f.node(node.field("alias")?),
         ]),
+        _ => return compound_statement(f, node),
+    })
+}
+
+/// The same for a statement or a clause that has a block, and for its parts.
+// code-gauge-allow functionNcss -- one arm per kind of statement
+fn compound_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
+    Some(match node.kind() {
         "if_statement" | "elif_clause" | "while_statement" => {
             let header = match node.kind() {
                 "if_statement" => "if",
@@ -95,7 +101,7 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
                 _ => "while",
             };
             let condition = parentheses::optional(f, node.field("condition")?);
-            compound(f, node, keyword(header, Some(condition)))
+            compound(f, node, keyword(f, header, Some(condition)))
         }
         "for_statement" => {
             let target = f.node(node.field("left")?);
@@ -137,23 +143,8 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             expressions::fixed(f, node.code_children().next()?),
         ]),
         "match_statement" => {
-            let subjects = node
-                .children()
-                .filter(|child| child.field_name() == Some("subject"));
-            let subjects: Vec<Node> = subjects.filter(|child| child.is_named()).collect();
-            let subject = match subjects[..] {
-                [subject] if !node.children().any(|child| child.kind() == ",") => {
-                    parentheses::optional(f, subject)
-                }
-                [subject] => f.concat([expressions::fixed(f, subject), f.text(",")]),
-                _ => f.join(
-                    f.text(", "),
-                    subjects
-                        .iter()
-                        .map(|&subject| expressions::fixed(f, subject)),
-                ),
-            };
-            compound(f, node, keyword("match", Some(subject)))
+            let subject = subject(f, node);
+            compound(f, node, keyword(f, "match", Some(subject)))
         }
         "case_clause" => {
             let guard = node.field("guard").map(|guard| {
@@ -167,6 +158,7 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
                 f,
                 node,
                 keyword(
+                    f,
                     "case",
                     Some(f.concat([patterns, guard.unwrap_or(f.empty())])),
                 ),
@@ -174,6 +166,27 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         }
         _ => return None,
     })
+}
+
+/// What a `match` compares.
+fn subject<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let is_subject = |child: &Node| child.is_named() && child.field_name() == Some("subject");
+    let subjects: Vec<Node> = node.children().filter(is_subject).collect();
+    let fixed = |&subject| expressions::fixed(f, subject);
+    match subjects[..] {
+        [subject] if node.children().any(|child| child.kind() == ",") => {
+            f.concat([fixed(&subject), f.text(",")])
+        }
+        [subject] => parentheses::optional(f, subject),
+        _ => f.join(f.text(", "), subjects.iter().map(fixed)),
+    }
+}
+
+fn keyword(f: &Formatter, text: &'static str, value: Option<Doc>) -> Doc {
+    match value {
+        Some(value) => f.concat([f.text(text), f.space(), value]),
+        None => f.text(text),
+    }
 }
 
 /// A header with its block and the clauses after it.

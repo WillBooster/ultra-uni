@@ -4,6 +4,7 @@
 mod blocks;
 mod brackets;
 mod expressions;
+mod numbers;
 mod parentheses;
 mod patterns;
 mod statements;
@@ -117,6 +118,7 @@ fn comment_prefix<'a>(comment: Node<'a>) -> &'a str {
     comment.source()[..comment.start()].trim_end_matches([' ', '\t'])
 }
 
+// code-gauge-allow functionNcss -- one arm per kind of node
 fn normalize<'a>(node: Node<'a>) -> Normalized<'a> {
     let parent = || node.parent().map_or("", Node::kind);
     match node.kind() {
@@ -147,7 +149,7 @@ fn normalize<'a>(node: Node<'a>) -> Normalized<'a> {
             Normalized::Skip
         }
         "string" | "concatenated_string" => Normalized::Text(Cow::Owned(strings::value(node))),
-        "integer" | "float" => Normalized::Text(expressions::number(node.text())),
+        "integer" | "float" => Normalized::Text(numbers::spelling(node.text())),
         _ => Normalized::Keep,
     }
 }

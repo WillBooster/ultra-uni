@@ -49,6 +49,7 @@ fn targets<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.group(parentheses::if_broken(f, content))
 }
 
+// code-gauge-allow functionNcss -- one pass that groups tokens into elements
 fn sequence<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let (open, close) = match node.kind() {
         "tuple_pattern" => ("(", ")"),

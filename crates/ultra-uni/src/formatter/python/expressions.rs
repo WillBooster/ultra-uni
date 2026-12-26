@@ -1,6 +1,4 @@
-use std::borrow::Cow;
-
-use super::{brackets, parentheses, strings};
+use super::{brackets, numbers, parentheses, strings};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -163,7 +161,7 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Option
     Some(match node.kind() {
         "string" => strings::string(f, node),
         "concatenated_string" => strings::concatenation(f, node, lines),
-        "integer" | "float" => f.text(number(node.text())),
+        "integer" | "float" => f.text(numbers::spelling(node.text())),
         "attribute" | "call" | "subscript" | "generic_type" | "member_type" => {
             chain(f, node, lines)
         }
@@ -186,18 +184,7 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Option
         "conditional_expression" => conditional(f, node, lines),
         "not_operator" => f.concat([f.text("not "), operand(f, node.field("argument")?, lines)]),
         "await" => f.concat([f.text("await "), operand(f, only_child()?, lines)]),
-        "unary_operator" => {
-            let argument = node.field("argument")?;
-            let value = operand(f, argument, lines);
-            // `-x**2` reads like `(-x)**2`.
-            let is_power = argument.kind() == "binary_operator";
-            let [open, close] = if is_power { ["(", ")"] } else { ["", ""] };
-            f.concat([f.text(operator(node)), f.text(open), value, f.text(close)])
-        }
-        "named_expression" => {
-            let value = operand(f, node.field("value")?, lines);
-            f.concat([f.node(node.field("name")?), f.text(" := "), value])
-        }
+        "unary_operator" => unary(f, node, node.field("argument")?, lines),
         "lambda" => lambda(f, node),
         "yield" => yield_expression(f, node, lines),
         "list_splat"
@@ -209,29 +196,42 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Option
             f.concat([f.text(star), operand(f, only_child()?, lines)])
         }
         "type" | "as_pattern_target" => operand(f, only_child()?, lines),
+        "slice" => slice(f, node),
+        _ => return pair(f, node, lines),
+    })
+}
+
+/// The document of two parts with a separator, such as a key and its value.
+fn pair<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Option<Doc> {
+    Some(match node.kind() {
+        "named_expression" => {
+            let value = operand(f, node.field("value")?, lines);
+            f.concat([f.node(node.field("name")?), f.text(" := "), value])
+        }
         "constrained_type" => {
             let types = node.code_children().map(|child| element(f, child));
             f.join(f.text(": "), types)
         }
         "keyword_argument" => {
-            let value = parentheses::optional(f, node.field("value")?);
-            f.concat([f.node(node.field("name")?), f.text("="), value])
-        }
-        "pair" => {
-            let [key, value] = [node.field("key")?, node.field("value")?];
+            let name = f.node(node.field("name")?);
             f.concat([
-                element(f, key),
-                f.text(": "),
-                parentheses::optional(f, value),
+                name,
+                f.text("="),
+                parentheses::optional(f, node.field("value")?),
             ])
         }
-        "slice" => slice(f, node),
+        "pair" => {
+            let key = element(f, node.field("key")?);
+            f.concat([
+                key,
+                f.text(": "),
+                parentheses::optional(f, node.field("value")?),
+            ])
+        }
         "as_pattern" => {
-            let children: Vec<Node> = node.code_children().collect();
-            let [value, target] = children[..] else {
-                return None;
-            };
-            f.concat([operand(f, value, lines), f.text(" as "), fixed(f, target)])
+            let mut children = node.code_children();
+            let value = operand(f, children.next()?, lines);
+            f.concat([value, f.text(" as "), fixed(f, children.next()?)])
         }
         _ => return None,
     })
@@ -241,43 +241,44 @@ pub fn operator<'a>(node: Node<'a>) -> &'a str {
     node.field("operator").map_or("", Node::kind)
 }
 
-/// Operators that bind equally, each at the start of a line if they do not fit on one.
-fn operators<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
-    let rank_of = |node: Node| rank(node).map(|(rank, _)| rank);
-    // The left operands nest deeply: `a + b + c` is `(a + b) + c`.
-    let mut nodes = vec![node];
-    let mut first = node;
-    if node.kind() != "comparison_operator" {
-        while let Some(left) = first.code_children().next().map(untyped) {
-            if left.kind() != node.kind() || rank_of(left) != rank_of(node) {
-                break;
-            }
-            nodes.push(left);
-            first = left;
-        }
+fn unary<'a>(f: &Formatter<'a>, node: Node<'a>, argument: Node<'a>, lines: Lines) -> Doc {
+    let value = operand(f, argument, lines);
+    let operator = f.text(operator(node));
+    // `-x**2` reads like `(-x)**2`.
+    if argument.kind() == "binary_operator" {
+        f.concat([operator, f.text("("), value, f.text(")")])
+    } else {
+        f.concat([operator, value])
     }
-    let mut head = f.empty();
-    let mut parts = Vec::new();
-    for (index, &node) in nodes.iter().rev().enumerate() {
-        let mut children = node.children().filter(|child| !child.is_extra());
-        let left = children.next();
-        // Values that fill a string stay on its last line if it has several.
-        let mut strings = None;
-        if let Some(left) = left.filter(|_| index == 0) {
-            let inner = parentheses::unwrapped(f, left);
-            let is_filled = inner.kind() == "concatenated_string"
+}
+
+/// Operators that bind equally, each at the start of a line if they do not fit on one.
+// code-gauge-allow functionNcss -- one pass over the operands of a flat chain
+fn operators<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
+    let nodes = equal_operations(node);
+    let first = nodes[0];
+    let left = first.code_children().next();
+    // Values that fill a string stay on its last line if it has several.
+    let filled = left
+        .map(|left| parentheses::unwrapped(f, left))
+        .filter(|inner| {
+            inner.kind() == "concatenated_string"
                 && operator(node) == "%"
                 && nodes.len() == 1
-                && f.comments_in(left.start()..node.end()).is_empty();
-            if is_filled {
-                let (doc, id) = strings::concatenation_group(f, inner, lines);
-                head = doc;
-                strings = Some(id);
-            } else {
-                head = piece(f, left, lines);
-            }
-        }
-        for child in children {
+                && f.comments_in(node.range()).is_empty()
+        })
+        .map(|inner| strings::concatenation_group(f, inner, lines));
+    let line = match filled {
+        Some((_, id)) if lines == Lines::Break => f.if_group_breaks(id, f.space(), f.line()),
+        _ => lines.space(f),
+    };
+    let head = match filled {
+        Some((strings, _)) => strings,
+        None => left.map_or(f.empty(), |left| piece(f, left, lines)),
+    };
+    let mut parts = Vec::new();
+    for (index, &node) in nodes.iter().enumerate() {
+        for child in node.children().filter(|child| !child.is_extra()).skip(1) {
             if child.is_named() {
                 parts.push(piece(f, child, lines));
                 continue;
@@ -285,33 +286,50 @@ fn operators<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
             // `is not` can have a line break.
             let words = child.text().split_whitespace();
             let spelling: Vec<&str> = words.filter(|&word| word != "\\").collect();
-            parts.push(match strings {
-                Some(id) if lines == Lines::Break => f.if_group_breaks(id, f.space(), f.line()),
-                _ => lines.space(f),
-            });
-            parts.push(f.text(spelling.join(" ")));
-            parts.push(f.space());
+            parts.extend([line, f.text(spelling.join(" ")), f.space()]);
         }
         // The comments of `node` itself are for the caller to print.
         if index + 1 < nodes.len() {
             parts.push(f.trailing_comments(node));
         }
     }
-    let rest = f.concat(parts);
-    // Operators that bind more than those around them are further in.
-    let outer = std::iter::successors(node.parent(), |node| node.parent())
-        .find(|parent| parent.kind() != "type");
-    let is_nested = outer.is_some_and(|outer| {
-        matches!(
-            outer.kind(),
-            "binary_operator" | "boolean_operator" | "comparison_operator" | "not_operator"
-        )
-    });
-    let is_indented = is_nested && lines == Lines::Break;
-    lines.group(
-        f,
-        f.concat([head, if is_indented { f.indent(rest) } else { rest }]),
-    )
+    let mut rest = f.concat(parts);
+    if lines == Lines::Break && is_operand(node) {
+        rest = f.indent(rest);
+    }
+    lines.group(f, f.concat([head, rest]))
+}
+
+/// The operations in `node` that bind as it does, from the left: `a + b + c` is `(a + b) + c`,
+/// which nests deeply.
+fn equal_operations(node: Node) -> Vec<Node> {
+    let rank_of = |node: Node| rank(node).map(|(rank, _)| rank);
+    let is_equal = |left: &Node| {
+        node.kind() != "comparison_operator"
+            && left.kind() == node.kind()
+            && rank_of(*left) == rank_of(node)
+    };
+    let mut nodes = vec![node];
+    let mut left = node.code_children().next().map(untyped);
+    while let Some(node) = left.filter(is_equal) {
+        nodes.push(node);
+        left = node.code_children().next().map(untyped);
+    }
+    nodes.reverse();
+    nodes
+}
+
+/// Whether `node` is directly in an operation that binds less, so its operators are further in.
+fn is_operand(node: Node) -> bool {
+    let mut parents = std::iter::successors(node.parent(), |node| node.parent());
+    parents
+        .find(|parent| parent.kind() != "type")
+        .is_some_and(|outer| {
+            matches!(
+                outer.kind(),
+                "binary_operator" | "boolean_operator" | "comparison_operator" | "not_operator"
+            )
+        })
 }
 
 /// The expression in a `type` node, which has no text of its own.
@@ -373,6 +391,8 @@ fn follows_call(node: Node) -> bool {
 
 /// Attributes, calls, and subscripts of one value. A chain of method calls has a line for each
 /// call if it does not fit on one.
+// code-gauge-allow functionNcss -- one pass over the links of a chain
+// code-gauge-allow functionCognitiveComplexity -- one pass over the links of a chain
 fn chain<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
     let mut links = Vec::new();
     let mut base = node;
@@ -551,34 +571,4 @@ fn slice<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         }
     }
     f.concat(parts)
-}
-
-/// `1.` and `.5` as `1.0` and `0.5`, whose period is easier to see.
-fn with_digits_around_period(number: &str) -> String {
-    let Some((whole, rest)) = number.split_once('.') else {
-        return number.to_owned();
-    };
-    let whole = if whole.is_empty() { "0" } else { whole };
-    let zero = if rest.starts_with(|c: char| c.is_ascii_digit()) {
-        ""
-    } else {
-        "0"
-    };
-    format!("{whole}.{zero}{rest}")
-}
-
-/// `0xFF`, `1e5`, and `1j`: letters that name the notation are lowercase, and digits uppercase.
-pub fn number(text: &str) -> Cow<'_, str> {
-    let lower = text.to_ascii_lowercase();
-    let normalized = match lower.strip_prefix("0x") {
-        Some(digits) => format!("0x{}", digits.to_ascii_uppercase()),
-        // Python 2 marks long integers.
-        None if lower.starts_with("0b") || lower.starts_with("0o") => lower.replace('l', "L"),
-        None => with_digits_around_period(&lower.replace('l', "L")),
-    };
-    if normalized == text {
-        Cow::Borrowed(text)
-    } else {
-        Cow::Owned(normalized)
-    }
 }

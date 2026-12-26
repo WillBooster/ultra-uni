@@ -116,6 +116,7 @@ fn outer<'a>(node: Node<'a>, inner: Node<'a>) -> impl Iterator<Item = Node<'a>> 
 
 /// Whether the parentheses `node` around `child` can go. Between operators they stay, because they
 /// show how the operands group, except around a single value.
+// code-gauge-allow functionNcss -- one arm per kind of parent
 fn is_redundant(node: Node, child: Node) -> bool {
     let mut node = node;
     let parent = loop {
@@ -237,6 +238,7 @@ pub fn optional_element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 /// `inner` instead of `node`, the redundant parentheses around it.
+// code-gauge-allow functionNcss -- the layouts share the comments
 fn without_leading_comments<'a>(f: &Formatter<'a>, node: Node<'a>, inner: Node<'a>) -> Doc {
     let spine = Spine::new(f, inner);
     let trailing: Vec<(Node, Doc)> =
@@ -268,38 +270,48 @@ fn without_leading_comments<'a>(f: &Formatter<'a>, node: Node<'a>, inner: Node<'
         Layout::Alone => fixed,
         Layout::Value => f.wrap_if_fits(fixed, fixed),
         Layout::Brackets(_) if f.forces_break(fixed) => fixed,
-        Layout::Brackets(index) => {
-            let within = expressions::bare(f, inner, Lines::Within(index));
-            let mut states = vec![fixed, f.concat([within, suffix])];
-            if spine.is_simple() {
-                states.push(f.wrap_if_fits(fixed, fixed));
-            }
-            let content = f.concat([expressions::bare(f, inner, Lines::Break), suffix]);
-            // Strings before a method call have parentheses of their own.
-            let starts_with_strings = spine
-                .first
-                .is_some_and(|first| first.kind() == "concatenated_string");
-            if spine.is_simple() && starts_with_strings {
-                states.pop();
-                states.push(content);
-            } else {
-                states.push(enclosed(f, content));
-            }
-            let states = f.conditional_group(states);
-            // A call reads best in one piece, but a collection grows line by line.
-            let breaks_call = matches!(f.tree.node(index).kind(), "argument_list" | "subscript");
-            if breaks_call && !spine.is_simple() {
-                f.wrap_if_fits(fixed, states)
-            } else {
-                states
-            }
-        }
+        Layout::Brackets(index) => breaking_brackets(f, inner, &spine, index, [fixed, suffix]),
         Layout::Parentheses => {
             let content = expressions::bare(f, inner, Lines::Break);
             let content = f.concat([content, f.if_break(suffix, f.empty())]);
             let content = if_broken(f, content);
             f.group(f.concat([content, f.if_break(f.empty(), suffix)]))
         }
+    }
+}
+
+/// `inner` on one line, as in `fixed`, or with line breaks in the brackets of the node with `index`, or else in
+/// parentheses of its own. `suffix` holds the comments after it.
+fn breaking_brackets<'a>(
+    f: &Formatter<'a>,
+    inner: Node<'a>,
+    spine: &Spine<'a>,
+    index: usize,
+    [fixed, suffix]: [Doc; 2],
+) -> Doc {
+    let within = expressions::bare(f, inner, Lines::Within(index));
+    let mut states = vec![fixed, f.concat([within, suffix])];
+    if spine.is_simple() {
+        states.push(f.wrap_if_fits(fixed, fixed));
+    }
+    let content = f.concat([expressions::bare(f, inner, Lines::Break), suffix]);
+    // Strings before a method call have parentheses of their own.
+    let starts_with_strings = spine
+        .first
+        .is_some_and(|first| first.kind() == "concatenated_string");
+    if spine.is_simple() && starts_with_strings {
+        states.pop();
+        states.push(content);
+    } else {
+        states.push(enclosed(f, content));
+    }
+    let states = f.conditional_group(states);
+    // A call reads best in one piece, but a collection grows line by line.
+    let breaks_call = matches!(f.tree.node(index).kind(), "argument_list" | "subscript");
+    if breaks_call && !spine.is_simple() {
+        f.wrap_if_fits(fixed, states)
+    } else {
+        states
     }
 }
 
