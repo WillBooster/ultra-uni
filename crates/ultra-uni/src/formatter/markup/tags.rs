@@ -88,7 +88,7 @@ impl<'s> Writer<'s> {
     ) {
         let before = left.kind();
         let after = right.kind();
-        if self.implicit(left) {
+        if super::html::implicit(left) {
             self.output.push_str(gap);
             if !self.open_literal(left) {
                 self.align_next_line(level);
@@ -223,12 +223,7 @@ impl<'s> Writer<'s> {
     }
 
     pub(super) fn name(&self, node: Node) -> &'s str {
-        let tag = if node.kind() == "element" {
-            node.named_child(0).unwrap_or(node)
-        } else {
-            node
-        };
-        tag.named_child(0).map_or("", |name| self.text(name))
+        super::html::name(self.source, node)
     }
 
     pub(super) fn preserve(&self, node: Node, level: usize) -> bool {
@@ -240,35 +235,11 @@ impl<'s> Writer<'s> {
     }
 
     pub(super) fn literal(&self, node: Node) -> bool {
-        self.preformatted(node)
-            || matches!(
-                self.name(node).to_ascii_lowercase().as_str(),
-                "pre"
-                    | "textarea"
-                    | "title"
-                    | "listing"
-                    | "xmp"
-                    | "plaintext"
-                    | "code"
-                    | "text"
-                    | "tspan"
-                    | "foreignobject"
-                    | "math"
-                    | "iframe"
-                    | "noscript"
-                    | "noembed"
-                    | "noframes"
-            )
+        self.preformatted(node) || super::html::literal(self.name(node))
     }
 
     fn incomplete_literal(&self, node: Node) -> bool {
-        self.implicit(node) && self.literal(node)
-    }
-
-    fn implicit(&self, node: Node) -> bool {
-        node.kind() == "element"
-            && super::last_child(node)
-                .is_some_and(|last| !matches!(last.kind(), "end_tag" | "self_closing_tag"))
+        super::html::implicit(node) && self.literal(node)
     }
 
     pub(super) fn open_literal(&self, mut node: Node) -> bool {
