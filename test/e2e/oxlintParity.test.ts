@@ -112,6 +112,20 @@ export class P { constructor(private x: number) { this.x = x; } }
 module N { export const n = 1; }
 export { N };
 `,
+  'names.js': `export function run() {
+  let count = 0;
+  count;
+  stop;
+  count > 0 && stop;
+  const app = { start() { return count; } };
+  app.start;
+}
+function stop() {}
+export class Timer {
+  start() {}
+  restart() { this.start; }
+}
+`,
   'recursion.ts': `export const count = (n: number, unused: string): number => (n ? count(n - 1, unused) : 0);
 `,
 };

@@ -1996,7 +1996,7 @@ test.each([
     'interface A { a: 1 } export default class B { #private; constructor(a: A); } export function f(): A; export {};',
   ],
   ['typescript', 'export declare enum Target { ESNext = "esnext", Latest = "esnext" }'],
-  ['typescript', 'let count!: number; export const total = () => { count; return count; };'],
+  ['typescript', 'let count!: number; export const total = () => count;'],
   ['typescript', 'export interface Calls { f(...arguments): void } if ("_DEV_") g("_DEV_" === true);'],
   ['javascript', 'export const count = (rows) => f(...(rows || [])?.filter(Boolean));'],
   ['javascript', 'if (next()) f(1); else if (next()) f(2);'],

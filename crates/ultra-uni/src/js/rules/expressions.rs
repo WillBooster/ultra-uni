@@ -44,6 +44,10 @@ pub fn statement(ctx: &mut Ctx, id: Id) {
     if directive || is_type_check(ast, value) {
         return;
     }
+    if let Some(message) = super::reads::describe(ctx, id, value) {
+        ctx.report("no-unused-expressions", id, message);
+        return;
+    }
     let mut pending = vec![value];
     let mut acts = true;
     while let Some(expression) = pending.pop() {
