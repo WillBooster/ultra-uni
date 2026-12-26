@@ -866,14 +866,18 @@ impl<'d, 'a> Parser<'d, 'a> {
                     }
                 }
                 _ => {
+                    next = self.v.skip(next) + 1;
                     while next < end {
-                        next = self.v.skip(next) + 1;
-                        match self.text(next) {
-                            "::" => next += 1,
-                            "<" if self.v.skip(next) > next => {}
-                            "(" => {}
+                        next = match self.text(next) {
+                            "::" => self.v.skip(next + 1) + 1,
+                            "<" if let close = self.v.skip(next)
+                                && close > next =>
+                            {
+                                close + 1
+                            }
+                            "(" => self.v.mate(next) + 1,
                             _ => break,
-                        }
+                        };
                     }
                 }
             }

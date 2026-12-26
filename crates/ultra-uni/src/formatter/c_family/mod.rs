@@ -46,7 +46,7 @@ pub fn format(
     source: &str,
     cpp: bool,
     configurations: impl FnOnce(&str) -> Option<Configurations>,
-    errors_of: impl FnOnce(&str) -> Vec<Range<usize>>,
+    errors_of: impl Fn(&str) -> Vec<Range<usize>>,
 ) -> Result<String, Rejection> {
     let (mark, text) = match source.strip_prefix('\u{feff}') {
         Some(text) => ("\u{feff}", text),
@@ -128,7 +128,7 @@ fn layout(
     tokens: &[Token],
     cpp: bool,
     configurations: impl FnOnce(&str) -> Option<Configurations>,
-    errors_of: impl FnOnce(&str) -> Vec<Range<usize>>,
+    errors_of: impl Fn(&str) -> Vec<Range<usize>>,
 ) -> Result<String, Rejection> {
     let mut groups = conditionals::read(tokens, source)?;
     let passes = conditionals::plan(&mut groups, tokens, source);
@@ -161,15 +161,8 @@ fn layout(
     if !is_laid_out {
         return Err(Rejection::SyntaxError);
     }
-    if !suspicions.is_empty() {
-        let is_near = |error: &Range<usize>| {
-            suspicions
-                .iter()
-                .any(|place| error.start <= place.end && place.start <= error.end)
-        };
-        if errors_of(source).iter().any(is_near) {
-            return Err(Rejection::SyntaxError);
-        }
+    if errors::confirms(source, &suspicions, errors_of) {
+        return Err(Rejection::SyntaxError);
     }
     output::keep_disabled(source, tokens, &mut gaps);
     let tokens = restore_kept_comments(tokens, &mut gaps);

@@ -243,7 +243,7 @@ Conditional directives do not stop the layout, even if an arm holds half of a st
 
 These stay as written: a statement after a comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore`, code between `// clang-format off` and `// clang-format on`, arms that hold prose or unfinished literals, unbalanced code in `#if 0`, Microsoft assembly blocks, Objective-C classes, code nested deeper than 150 levels, and a single function or type of several hundred thousand tokens, whose layout would take too much memory for a Worker.
 
-A macro can make valid code look incomplete to the grammar, so `format` throws only on a missing bracket or where the grammar and the parser of `format` find the same place incomplete, for example without a semicolon. A call without a semicolon of a macro that the file does not define can look like that too.
+A macro can make valid code look incomplete to the grammar, so `format` throws only on a missing bracket or operand, or where a semicolon or comma seems to be missing and adding it removes an error of the grammar. A call without a semicolon of a macro that the file does not define can look like that too. Files of more than 2 MiB are checked for brackets only, because of the memory limit of a Worker.
 
 #### CSS, SCSS, and LESS
 

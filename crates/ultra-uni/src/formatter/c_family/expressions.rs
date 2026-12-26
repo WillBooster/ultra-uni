@@ -701,7 +701,12 @@ impl<'a> Parser<'_, 'a> {
                     }
                     is_certain |= next == ")" || next == "*";
                 }
-                "[" | "<" if self.v.skip(index) > index => index = self.v.skip(index),
+                "[" | "<"
+                    if let close = self.v.skip(index)
+                        && close > index =>
+                {
+                    index = close;
+                }
                 "(" if self.text(index + 1) == "*" => {
                     is_certain = true;
                     index = self.v.mate(index);
@@ -1337,7 +1342,12 @@ impl<'a> Parser<'_, 'a> {
                     width = 0;
                 }
             }
-            width += length;
+            width = match &printed {
+                Ok(line) if !line.contains('\n') => width + length,
+                Ok(lines) => lines.lines().last().unwrap_or_default().width(),
+                // The next element starts a line.
+                Err(_) => LINE_WIDTH,
+            };
             match printed {
                 Ok(line) if !line.contains('\n') => text.push_str(&line),
                 printed => {

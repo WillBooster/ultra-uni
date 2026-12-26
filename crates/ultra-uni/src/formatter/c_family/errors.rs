@@ -1,70 +1,312 @@
-//! Finds code that looks like a syntax error, which must not be laid out as if it were complete.
+//! Finds code that is a syntax error, which must not be laid out as if it were complete.
 //!
 //! The parser accepts anything whose brackets match, so a statement without its semicolon would
-//! share a line with the next one. Macros can look the same, so the caller asks the grammar whether
-//! it finds an error at the same place.
+//! share a line with the next one. Macros can look the same, and the grammar finds errors in valid
+//! code with macros, so neither decides alone: what is suspected here is an error if the grammar
+//! finds one at the same place that goes away with the missing token.
 
 use std::ops::Range;
 
 use super::{lexer::Kind, names, view::View};
 
-/// Where a semicolon or an operand seems to be missing: from the token before that place to the second one
-/// after it, because the grammar can still accept the first.
-// code-gauge-allow functionCognitiveComplexity -- one check per statement form, which share the scan
-pub fn suspicions(view: &View, found: &mut Vec<Range<usize>>) {
+/// A place where the code looks incomplete.
+pub struct Suspicion {
+    /// From the token before that place to the second one after it, because the grammar can still
+    /// accept the first.
+    place: Range<usize>,
+    /// Where the missing separator would be, and which one, or `None` for a missing operand.
+    missing: Option<(usize, &'static str)>,
+}
+
+/// Whether the grammar, whose errors `errors_of` finds, confirms one of the suspicions.
+pub fn confirms(
+    source: &str,
+    suspicions: &[Suspicion],
+    errors_of: impl Fn(&str) -> Vec<Range<usize>>,
+) -> bool {
+    // The tree of a larger file does not fit in the memory of a Worker.
+    const LARGEST_FILE: usize = 2 << 20;
+    // Each suspicion beside an error of the grammar takes another parse.
+    const MOST_BYTES: usize = 8 << 20;
+    if suspicions.is_empty() || source.len() > LARGEST_FILE {
+        return false;
+    }
+    let errors = errors_of(source);
+    let is_near = |suspicion: &&Suspicion| {
+        let place = &suspicion.place;
+        errors
+            .iter()
+            .any(|error| error.start <= place.end && place.start <= error.end)
+    };
+    suspicions
+        .iter()
+        .filter(is_near)
+        .take(1 + MOST_BYTES / (source.len() + 1))
+        .any(|suspicion| {
+            suspicion.missing.is_none_or(|(at, separator)| {
+                let completed = [&source[..at], separator, &source[at..]].concat();
+                errors_of(&completed).len() < errors.len()
+            })
+        })
+}
+
+pub fn suspicions(view: &View, found: &mut Vec<Suspicion>) {
     // For the code outside brackets and inside each open one.
-    let mut scopes = vec![Scope::default()];
+    let mut scopes = vec![Scope::new(Content::Declarations, 0)];
     let mut index = 0;
     while index < view.len() {
-        if let Some(end) = view.asm_end(index) {
+        if let Some(end) = view.asm_end(index).or_else(|| objective_c_end(view, index)) {
             index = end;
+            let scope = scopes.last_mut().expect("the file has a scope");
+            *scope = Scope::new(scope.content, index);
             continue;
         }
+        // The grammar reports errors beside many directives inside valid statements.
         let follows_directive = view
             .trivia(index)
             .any(|position| !view.seen_token(position).is_comment());
-        let scope = scopes.last().copied().unwrap_or_default();
+        let scope = *scopes.last().expect("the file has a scope");
         if index > 0 && !follows_directive && lacks_something(view, index, scope) {
-            let after = view.token((index + 1).min(view.len() - 1));
-            found.push(view.token(index - 1).start as usize..after.end as usize);
+            // The error can be in the head of the statement that follows.
+            let next = (index + 1).min(view.len() - 1);
+            let after = view.token(view.mate_or(next));
+            let before = view.token(index - 1);
+            let missing = match (view.text(index), scope.content) {
+                (";" | ")", _) => None,
+                (_, Content::List | Content::Enumerators | Content::Values) => Some(","),
+                _ => Some(";"),
+            };
+            found.push(Suspicion {
+                place: before.start as usize..after.end as usize,
+                missing: missing.map(|separator| (before.end as usize, separator)),
+            });
         }
         match view.text(index) {
             // No statement starts in template arguments, but unknown qualifiers are common there.
             "<" if let Some(close) = view.template_end(index, view.len()) => index = close,
-            text @ ("(" | "[" | "{") => {
-                let before = if index > 0 { view.text(index - 1) } else { "" };
-                scopes.push(Scope {
-                    in_parentheses: text == "(",
-                    is_block: text == "{"
-                        && matches!(before, ")" | "else" | "do" | "try" | "const"),
-                    ..Scope::default()
-                });
-            }
-            text @ (")" | "]" | "}") => {
-                scopes.pop();
-                if let Some(scope) = scopes.last_mut().filter(|_| view.text(index + 1) != ";") {
-                    // A block ends a statement, and so may the braces of a value.
-                    scope.has_value &= text != "}";
-                    scope.has_type &= text != "}";
+            "(" => scopes.push(Scope::new(Content::Values, index + 1)),
+            "[" => scopes.push(Scope::new(Content::Values, index + 1)),
+            "{" => scopes.push(Scope::new(content(view, index, scope), index + 1)),
+            ")" | "]" | "}" => {
+                if scopes.len() > 1 {
+                    scopes.pop();
                 }
+                let outer = scopes.last_mut().expect("the file has a scope");
+                outer.close(view, index, scope.content);
             }
-            text @ (";" | "," | "=" | ">") => {
-                if let Some(scope) = scopes.last_mut() {
-                    scope.has_value = text == "=";
-                    scope.has_type &= text != ";";
-                }
-            }
-            text => {
-                if let Some(scope) = scopes.last_mut() {
-                    scope.has_type |= starts_type(text);
-                }
-            }
+            text => scopes
+                .last_mut()
+                .expect("the file has a scope")
+                .read(view, text, index),
         }
         index += 1;
     }
     if index > 1 && lacks_operand(view, index) {
         let last = view.token(index - 1);
-        found.push(last.start as usize..last.end as usize);
+        found.push(Suspicion {
+            place: last.start as usize..last.end as usize,
+            missing: None,
+        });
+    }
+}
+
+/// What brackets hold.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Content {
+    /// The declarations of a file or of a namespace, whose brace ends it.
+    Declarations,
+    /// The declarations of a type.
+    Members,
+    Statements,
+    Enumerators,
+    /// A list in braces.
+    List,
+    /// The content of parentheses or brackets, which can be anything if a macro takes it.
+    Values,
+}
+
+#[derive(Clone, Copy)]
+struct Scope {
+    content: Content,
+    /// The first token of the current statement.
+    start: usize,
+    /// Whether the statement has a value: something after a `=`, a `?`, or a `return`.
+    has_value: bool,
+}
+
+impl Scope {
+    fn new(content: Content, start: usize) -> Self {
+        Self {
+            content,
+            start,
+            has_value: false,
+        }
+    }
+
+    fn has_declarations(self) -> bool {
+        matches!(self.content, Content::Declarations | Content::Members)
+    }
+
+    /// Goes past a token other than a bracket.
+    fn read(&mut self, view: &View, text: &str, index: usize) {
+        match text {
+            _ if index > 0 && view.text(index - 1) == "operator" => {}
+            ";" | "else" | "do" => *self = Self::new(self.content, index + 1),
+            // A label.
+            ":" if index == self.start + 1
+                || matches!(
+                    view.text(self.start),
+                    "case" | "public" | "private" | "protected"
+                ) =>
+            {
+                *self = Self::new(self.content, index + 1);
+            }
+            "," => self.has_value = false,
+            "return" | "co_return" | "?" => self.has_value = true,
+            _ => self.has_value |= text.ends_with('=') && !is_comparison(text),
+        }
+    }
+
+    /// Goes past the bracket that closes `content` in this scope.
+    fn close(&mut self, view: &View, close: usize, content: Content) {
+        let open = view.mate(close);
+        let name = open.wrapping_sub(1);
+        let ends_statement = match view.text(close) {
+            // The head of a statement, or a macro that is one or controls the next.
+            ")" => {
+                let is_macro = view.names.is_macro(view.text(name));
+                let follows_macros =
+                    (self.start..name).all(|index| view.names.is_macro(view.text(index)));
+                // `if constexpr (a)`
+                is_head(view.text(self.start)) && name <= self.start + 1
+                    || is_head(view.text(name))
+                    || follows_macros
+                        && (is_macro
+                            || self.has_declarations()
+                            || view.names.is_control(view.text(name)))
+                    || is_macro && self.has_declarations() && !self.has_value
+            }
+            "}" => {
+                content == Content::Declarations
+                    || content == Content::Statements && !is_lambda(view, open)
+            }
+            _ => false,
+        };
+        if ends_statement {
+            *self = Self::new(self.content, close + 1);
+        }
+    }
+}
+
+fn is_comparison(text: &str) -> bool {
+    matches!(text, "==" | "!=" | "<=" | ">=")
+}
+
+fn is_head(text: &str) -> bool {
+    matches!(text, "if" | "for" | "while" | "switch" | "catch")
+}
+
+/// What the brace at `open` in `scope` starts.
+fn content(view: &View, open: usize, scope: Scope) -> Content {
+    let introduction = || (scope.start..open).map(|index| view.text(index));
+    match before(view, open, 1) {
+        ")" => {
+            let name = before(view, view.mate(open - 1), 1);
+            let is_name = view.is_word(view.mate(open - 1).wrapping_sub(1));
+            // `int count GUARDED_BY(lock){0};` is a value.
+            let is_body = is_name
+                && !matches!(name, "return" | "sizeof")
+                && view.text(view.mate(open) + 1) != ";";
+            if is_head(name) || is_body || is_lambda(view, open) || view.has_statements(open) {
+                Content::Statements
+            } else {
+                Content::List
+            }
+        }
+        "else" | "do" | "try" | "const" | "noexcept" | "override" => Content::Statements,
+        "" | ";" | "{" | "}" | ":" if scope.start == open => match scope.content {
+            Content::Declarations | Content::Members | Content::Statements => Content::Statements,
+            _ => Content::List,
+        },
+        _ if scope.has_value => Content::List,
+        _ if introduction().any(|text| text == "enum") => Content::Enumerators,
+        _ if introduction().any(|text| matches!(text, "struct" | "class" | "union")) => {
+            Content::Members
+        }
+        _ if introduction().any(|text| matches!(text, "namespace" | "extern")) => {
+            Content::Declarations
+        }
+        // `auto f() -> int {`
+        _ if view.has_statements(open)
+            || view.text(open + 1) == "return"
+            || scope.has_declarations() && introduction().any(|text| text == ")") =>
+        {
+            Content::Statements
+        }
+        _ => Content::List,
+    }
+}
+
+/// Whether the brace at `open` starts the body of a lambda with parameters.
+fn is_lambda(view: &View, open: usize) -> bool {
+    let parameters = open.checked_sub(1).filter(|&end| view.text(end) == ")");
+    let captures = parameters.and_then(|end| view.mate(end).checked_sub(1));
+    captures
+        .is_some_and(|end| view.text(end) == "]" && before(view, view.mate(end), 1) != "operator")
+}
+
+/// The end of the Objective-C class at `index`, if any.
+fn objective_c_end(view: &View, index: usize) -> Option<usize> {
+    let starts = view.text(index) == "@"
+        && matches!(
+            view.text(index + 1),
+            "interface" | "implementation" | "protocol"
+        );
+    starts.then(|| {
+        (index + 1..view.len())
+            .find(|&at| view.text(at) == "end" && view.text(at - 1) == "@")
+            .map_or(view.len(), |end| end + 1)
+    })
+}
+
+/// The token `offset` tokens before `index`.
+fn before<'a>(view: &View<'a>, index: usize, offset: usize) -> &'a str {
+    index.checked_sub(offset).map_or("", |at| view.text(at))
+}
+
+/// Whether something is missing before the token at `index`.
+fn lacks_something(view: &View, index: usize, scope: Scope) -> bool {
+    match view.text(index) {
+        ";" => lacks_operand(view, index),
+        ")" => {
+            // A macro can take an operator, or code that ends with one, as its argument.
+            let open = view.mate(index);
+            let is_argument =
+                open > 0 && view.is_word(open - 1) && !names::starts_statement(view.text(open - 1));
+            !is_argument
+                && !matches!(before(view, index, 2), "(" | "...")
+                && lacks_operand(view, index)
+        }
+        "}" => match scope.content {
+            Content::Statements | Content::Declarations | Content::Members => {
+                matches!(before(view, index, 1), "return" | "break" | "continue")
+                    || index > scope.start && ends_statement(view, index, scope)
+            }
+            _ => false,
+        },
+        "++" | "--" => {
+            view.token(index).newlines > 0
+                && scope.content == Content::Statements
+                && index > scope.start
+                && ends_statement(view, index, scope)
+        }
+        _ if view.is_word(index) => starts_another(view, index, scope),
+        _ => {
+            view.kind(index) == Kind::Number
+                && view.token(index).newlines > 0
+                && index > scope.start
+                && matches!(view.kind(index - 1), Kind::Number | Kind::Text)
+        }
     }
 }
 
@@ -100,212 +342,135 @@ fn is_binary(text: &str) -> bool {
     )
 }
 
-#[derive(Clone, Copy, Default)]
-struct Scope {
-    /// Whether a `=` precedes in the statement.
-    has_value: bool,
-    /// Whether a type that is a keyword precedes in the statement.
-    has_type: bool,
-    in_parentheses: bool,
-    /// Whether it is the body of a function or of a statement.
-    is_block: bool,
-}
-
-/// Whether something is missing before the token at `index`.
-fn lacks_something(view: &View, index: usize, scope: Scope) -> bool {
-    match view.text(index) {
-        ";" => lacks_operand(view, index),
-        ")" => {
-            // A macro can take an operator, or code that ends with one, as its argument.
-            let open = view.mate(index);
-            let is_argument =
-                open > 0 && view.is_word(open - 1) && !names::starts_statement(view.text(open - 1));
-            !is_argument
-                && !matches!(before(view, index, 2), "(" | "...")
-                && lacks_operand(view, index)
-        }
-        "}" => {
-            let open = view.mate(index);
-            let is_block =
-                view.has_statements(open) || view.text(open + 1) == "return" || is_body(view, open);
-            matches!(before(view, index, 1), "return" | "break" | "continue")
-                || is_block && !follows_lone_name(view, index) && ends_operand(view, index - 1)
-        }
-        _ => view.is_word(index) && lacks_semicolon(view, index, scope),
-    }
-}
-
-/// Whether the word at `index` starts a statement although the one before it has no end.
-fn lacks_semicolon(view: &View, index: usize, scope: Scope) -> bool {
+/// Whether the word at `index` starts another statement or element although the one before it has no
+/// end.
+fn starts_another(view: &View, index: usize, scope: Scope) -> bool {
     let text = view.text(index);
-    let starts_line = view.token(index).newlines > 0;
-    match before(view, index, 1) {
-        "}" if starts_declaration(view, index, index - 1) => true,
-        "break" | "continue" => !scope.in_parentheses,
-        _ if view.names.is_macro(text)
-            || names::follows_parameters(text)
-            || names::operator_word(text).is_some() =>
-        {
-            false
-        }
-        "}" => starts_line && view.is_name(index) && ends_value(view, index - 1),
-        _ if view.kind(index - 1) == Kind::Number => true,
-        _ if scope.is_block => {
-            (starts_line || names::starts_statement(text)) && ends_statement(view, index)
-        }
-        _ => (starts_line || view.is_name(index - 1)) && follows_declaration(view, index, scope),
-    }
-}
-
-/// Whether the code before the word at `index` in a block can only be a whole statement.
-fn ends_statement(view: &View, index: usize) -> bool {
-    let last = index - 1;
-    match view.text(last) {
-        ")" => {
-            let name = view.mate(last).wrapping_sub(1);
-            if view.is_name(name) {
-                !view.names.is_macro(view.text(name)) && !view.names.is_control(view.text(name))
-            } else {
-                !names::starts_statement(view.text(name)) && follows_value(view, index)
-            }
-        }
-        "]" => view.text(last - 1) != "]" && view.text(last - 1) != "[",
-        "++" | "--" => ends_operand(view, last - 1),
-        _ => {
-            view.kind(last) == Kind::Text
-                || view.is_name(last)
-                    && !view.names.is_macro(view.text(last))
-                    && !follows_lone_name(view, index)
-        }
-    }
-}
-
-/// Whether the word at `index` outside blocks, where unknown macros precede many declarations,
-/// starts another declaration.
-fn follows_declaration(view: &View, index: usize, scope: Scope) -> bool {
-    let last = index - 1;
-    let text = view.text(index);
-    let is_statement = !scope.in_parentheses && names::starts_statement(text);
-    let is_assigned = scope.has_value && view.text(index + 1) == "=";
-    let is_specifier = names::is_specifier(text) && !matches!(text, "const" | "volatile");
-    if view.kind(last) == Kind::Text {
-        return before(view, index, 2) != "extern"
-            && (is_statement || is_specifier || follows_value(view, index));
-    }
-    if view.text(last) == ")" {
-        return scope.has_value && (is_statement || is_assigned);
-    }
-    if view.text(last) == "]" {
-        return view.text(last - 1) != "]" && (scope.has_type || scope.has_value) && is_specifier;
-    }
-    if !view.is_name(last) || view.names.is_macro(view.text(last)) {
+    let is_statement = names::starts_statement(text);
+    if index <= scope.start
+        || names::operator_word(text).is_some()
+        || names::follows_parameters(text)
+            && !(text == "const" && (scope.has_value || before(view, index, 1) != ")"))
+        || view.names.is_macro(text) && !precedes_declaration(view, index)
+    {
         return false;
     }
-    if before(view, index, 2) == "}" {
-        // The name of a type or a variable after the members.
-        return view.token(last).newlines == 0
-            && view.token(index).newlines > 0
-            && is_definition(view, view.mate(index - 2));
+    if matches!(before(view, index, 1), "break" | "continue") {
+        return scope.content == Content::Statements;
     }
-    !follows_lone_name(view, index)
-        && (is_statement
-            || scope.has_value && (is_specifier || is_assigned)
-            || scope.has_type && !scope.in_parentheses && starts_type(text))
-}
-
-/// Whether the word is a type of its own, which cannot follow another one and a name.
-fn starts_type(word: &str) -> bool {
-    names::is_type_keyword(word) || matches!(word, "struct" | "union" | "enum")
-}
-
-/// Whether the statement before the token is only a name, which can only be a macro.
-fn follows_lone_name(view: &View, index: usize) -> bool {
-    view.is_word(index - 1)
-        && match before(view, index, 2) {
-            // The head of a statement, and not a cast.
-            ")" => view.is_word(view.mate(index - 2).wrapping_sub(1)),
-            "}" => !is_definition(view, view.mate(index - 2)),
-            text => matches!(text, ";" | "{" | ":"),
+    let starts_line = view.token(index).newlines > 0;
+    let is_specifier = names::is_specifier(text) && text != "const";
+    match scope.content {
+        Content::Values => view.kind(index - 1) == Kind::Number && !view.names.is_macro(text),
+        Content::List | Content::Enumerators => {
+            starts_line && ends_operand(view, index - 1, scope) && view.is_name(index)
         }
+        _ if !starts_line => {
+            view.kind(index - 1) == Kind::Number
+                || (is_statement
+                    || is_specifier
+                        && scope.has_value
+                        && !names::is_specifier(view.text(index - 1)))
+                    && ends_statement(view, index, scope)
+        }
+        Content::Statements => ends_statement(view, index, scope),
+        Content::Declarations | Content::Members => {
+            // The name of a function can be below the type that it returns.
+            let is_function =
+                !scope.has_value && view.is_name(index - 1) && names_function(view, index);
+            !is_function && ends_statement(view, index, scope)
+        }
+    }
 }
 
-/// The token `offset` tokens before `index`.
-fn before<'a>(view: &View<'a>, index: usize, offset: usize) -> &'a str {
-    index.checked_sub(offset).map_or("", |at| view.text(at))
+/// Whether the word at `index` is a macro between the parameters of a function and another
+/// declaration.
+fn precedes_declaration(view: &View, index: usize) -> bool {
+    let name = view.mate(index - 1).wrapping_sub(1);
+    view.text(index - 1) == ")"
+        && view.is_word(index + 1)
+        && !names::follows_parameters(view.text(index + 1))
+        && !view.names.is_macro(view.text(index + 1))
+        && !view.names.is_macro(view.text(name))
 }
 
-/// Whether the token starts a line with an assignment, a call, or another statement, so that it
-/// does not go on with the value before it.
-fn follows_value(view: &View, index: usize) -> bool {
+/// Whether a name that can be qualified and parameters are at `index`.
+fn names_function(view: &View, mut index: usize) -> bool {
+    loop {
+        index = match view.text(index + 1) {
+            "<" => view.skip(index + 1),
+            "::" => index + 2,
+            next => return next == "(",
+        };
+        if view.text(index) == "<" {
+            return false;
+        }
+    }
+}
+
+/// Whether the statement can end before `index` and lacks only its semicolon.
+fn ends_statement(view: &View, index: usize, scope: Scope) -> bool {
+    let last = index - 1;
+    let is_block = scope.content == Content::Statements;
+    match view.text(last) {
+        ")" => {
+            let open = view.mate(last);
+            let name = open.wrapping_sub(1);
+            if view.is_word(name) && before(view, name, 1) == "}" {
+                // `} MACRO_AFTER_TABLE(a)`
+                false
+            } else if open > scope.start
+                && (view.is_word(name) || matches!(view.text(name), ">" | "]"))
+            {
+                // Outside functions, only a declaration with a type is no macro.
+                is_block || scope.has_value || name > scope.start
+            } else {
+                // A cast can precede the next line.
+                starts_assignment(view, index)
+                    || names::starts_statement(view.text(index))
+                    || is_block && view.text(index) == "}"
+            }
+        }
+        "}" => {
+            let open = view.mate(last);
+            let is_value = scope.has_value || is_block && view.is_name(open.wrapping_sub(1));
+            let starts_declaration =
+                names::is_specifier(view.text(index)) && view.text(index) != "const";
+            is_value || starts_declaration
+        }
+        // A lone name is a macro or a label.
+        _ if last == scope.start => matches!(view.kind(last), Kind::Number),
+        _ => ends_operand(view, last, scope),
+    }
+}
+
+/// Whether the token ends an operand.
+fn ends_operand(view: &View, index: usize, scope: Scope) -> bool {
+    let text = view.text(index);
+    match view.kind(index) {
+        Kind::Number => true,
+        Kind::Text => before(view, index, 1) != "extern",
+        Kind::Word if scope.has_value => {
+            !names::starts_statement(text)
+                && names::operator_word(text).is_none()
+                && !matches!(text, "sizeof" | "new" | "co_await" | "throw")
+        }
+        Kind::Word => view.is_name(index) && !view.names.is_macro(text),
+        _ => match text {
+            "]" => !matches!(before(view, index, 1), "]" | "["),
+            "++" | "--" => index > 0 && ends_operand(view, index - 1, scope),
+            _ => false,
+        },
+    }
+}
+
+/// Whether the name at `index` starts a line with an assignment or a call, and is no operand of the
+/// cast before it.
+fn starts_assignment(view: &View, index: usize) -> bool {
     view.token(index).newlines > 0
         && view.is_name(index)
         && matches!(
             view.text(index + 1),
             "=" | "." | "->" | "[" | "(" | "++" | "--" | "+=" | "-="
         )
-}
-
-/// Whether the brace at `close` ends the value of an assignment or a lambda.
-fn ends_value(view: &View, close: usize) -> bool {
-    let open = view.mate(close);
-    if before(view, open, 1) == "=" {
-        return true;
-    }
-    let parameters = open.checked_sub(1).filter(|&end| view.text(end) == ")");
-    let captures = parameters.and_then(|end| view.mate(end).checked_sub(1));
-    captures
-        .is_some_and(|end| view.text(end) == "]" && before(view, view.mate(end), 1) != "operator")
-}
-
-/// Whether the braces hold the body of a function, of a control statement, or of a namespace.
-fn is_body(view: &View, open: usize) -> bool {
-    if before(view, open, 1) == ")" {
-        let name = before(view, view.mate(open - 1), 1);
-        // `int count GUARDED_BY(lock){0};` is a value.
-        return matches!(name, "if" | "for" | "while" | "switch" | "catch")
-            || view.mate(open - 1) > 0
-                && view.is_name(view.mate(open - 1) - 1)
-                && view.text(view.mate(open) + 1) != ";";
-    }
-    matches!(before(view, open, 1), "do" | "else")
-        || (1..=2).any(|offset| before(view, open, offset) == "namespace")
-}
-
-/// Whether a declaration starts at `index`, on a new line after the definition that ends at `close`.
-fn starts_declaration(view: &View, index: usize, close: usize) -> bool {
-    let text = view.text(index);
-    view.token(index).newlines > 0
-        && !matches!(text, "const" | "volatile")
-        && names::is_specifier(text)
-        && is_definition(view, view.mate(close))
-}
-
-/// Whether the braces at `open` hold the members of a type or a value, so that a semicolon ends the
-/// statement after them.
-fn is_definition(view: &View, open: usize) -> bool {
-    if open == 0 || view.text(open - 1) == "=" {
-        return open > 0;
-    }
-    let mut start = open;
-    while start > 0 && (view.is_word(start - 1) || matches!(view.text(start - 1), "::" | ":" | ","))
-    {
-        start -= 1;
-    }
-    (start..open).any(|at| matches!(view.text(at), "struct" | "class" | "union" | "enum"))
-}
-
-/// Whether the token ends a value that needs a semicolon after it.
-fn ends_operand(view: &View, index: usize) -> bool {
-    match view.kind(index) {
-        Kind::Number | Kind::Text => true,
-        Kind::Word => {
-            matches!(view.text(index), "break" | "continue" | "return")
-                || view.is_name(index) && !view.names.is_macro(view.text(index))
-        }
-        _ if view.text(index) == ")" => {
-            let name = view.mate(index).wrapping_sub(1);
-            view.is_name(name) && !view.names.is_macro(view.text(name))
-        }
-        _ => matches!(view.text(index), "]" | "++" | "--"),
-    }
 }
