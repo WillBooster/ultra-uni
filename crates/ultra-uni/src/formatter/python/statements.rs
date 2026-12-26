@@ -204,6 +204,9 @@ fn compound<'a>(f: &Formatter<'a>, node: Node<'a>, header: Doc) -> Doc {
     if let Some(end) = kept_end {
         parts = vec![blocks::as_written(f, node, node.start()..end)];
     }
+    if let Some(colon) = colon {
+        parts[0] = blocks::on_checked_line(f, node.start()..colon.end(), &comments, parts[0]);
+    }
     let is_plain = comments.is_empty();
     for (_, comment) in comments {
         parts.push(f.line_suffix(f.concat([f.text("  "), comment])));

@@ -319,6 +319,37 @@ fn is_skip_comment(comment: Node) -> bool {
     switch(comment.text()) == Some(Switch::Skip)
 }
 
+/// `doc`, the printed `code`, on one line if it is on one line in the source and one of the
+/// `comments` after it tells a checker to accept that line. The checker would not find the comment
+/// at the end of several lines.
+pub fn on_checked_line<'a>(
+    f: &Formatter<'a>,
+    code: Range<usize>,
+    comments: &[(Node<'a>, Doc)],
+    doc: Doc,
+) -> Doc {
+    let is_checked = comments
+        .iter()
+        .any(|(comment, _)| accepts_line(comment.text()));
+    if is_checked && !f.source()[code].contains('\n') && !f.forces_break(doc) {
+        f.flat(doc)
+    } else {
+        doc
+    }
+}
+
+fn accepts_line(comment: &str) -> bool {
+    comment.split('#').any(|part| {
+        let part = part.trim_start().to_ascii_lowercase();
+        let (tool, rest) = part.split_once(':').unwrap_or((&part, ""));
+        match tool.trim() {
+            "type" | "pyright" | "ty" => rest.trim_start().starts_with("ignore"),
+            "pylint" => rest.trim_start().starts_with("disable"),
+            tool => matches!(tool.split_whitespace().next(), Some("noqa" | "nosec")),
+        }
+    })
+}
+
 /// The end of `node` and the comments that trail it.
 fn trailing_end<'a>(f: &Formatter<'a>, node: Node<'a>) -> usize {
     f.trailing(node)

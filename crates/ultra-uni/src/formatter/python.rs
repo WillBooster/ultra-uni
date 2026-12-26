@@ -32,10 +32,11 @@ impl LanguageFormatter for Python {
     }
 
     fn format_node<'a>(&self, f: &Formatter<'a>, node: Node<'a>) -> Doc {
-        statements::statement(f, node)
+        let doc = statements::statement(f, node)
             .or_else(|| expressions::expression(f, node, expressions::Lines::Break))
             .or_else(|| patterns::pattern(f, node))
-            .unwrap_or_else(|| f.text(node.text()))
+            .unwrap_or_else(|| f.text(node.text()));
+        blocks::on_checked_line(f, node.range(), &f.trailing(node), doc)
     }
 
     fn place_comment<'a>(&self, context: &CommentContext<'a>) -> Option<Placement<'a>> {

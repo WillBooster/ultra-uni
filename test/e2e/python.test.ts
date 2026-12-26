@@ -239,3 +239,10 @@ test('keeps Python 2 code valid', async () => {
 `
   );
 });
+
+test('keeps code on the line of the comment that a checker reads there', async () => {
+  const call = 'result = some_function_with_a_long_name(the_first_argument, the_second_argument, the_third)';
+  const code = `${call}  # type: ignore[arg-type]\nif ${call.slice(9)}:  # noqa: E501\n    pass\n`;
+  expect(await format(code)).toBe(code);
+  expect(await format(`${call}  # why\n`)).not.toContain(call);
+});
