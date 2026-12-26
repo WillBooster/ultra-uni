@@ -94,7 +94,7 @@ impl<'t> Layout<'t> {
         }
         let pattern = self.node(last, shape.after(prefix.len())?)?;
         let start = before.first().unwrap_or(&last).start();
-        self.with_attributes(attributes, start, prefix + &pattern, shape)
+        Some(self.with_attributes(attributes, start, prefix + &pattern, shape))
     }
 
     fn alternatives(&self, node: Node<'t>, shape: Shape) -> Option<String> {

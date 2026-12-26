@@ -363,7 +363,7 @@ impl<'t> Layout<'t> {
             // As in rustfmt, except that where the author put them makes no difference.
             return Some(self.attributes(attributes, shape) + &shape.line_break() + &text);
         }
-        self.with_attributes(attributes, start, text, shape)
+        Some(self.with_attributes(attributes, start, text, shape))
     }
 
     fn list_item(&self, node: Node<'t>, shape: Shape) -> Option<String> {

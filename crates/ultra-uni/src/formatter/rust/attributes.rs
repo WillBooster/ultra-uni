@@ -139,9 +139,9 @@ impl<'t> Layout<'t> {
         start: usize,
         text: String,
         shape: Shape,
-    ) -> Option<String> {
+    ) -> String {
         let Some(last) = attributes.last() else {
-            return Some(text);
+            return text;
         };
         let result = self.attributes(attributes, shape);
         let is_beside = !is_multi_line(&result)
@@ -153,7 +153,7 @@ impl<'t> Layout<'t> {
         } else {
             shape.line_break()
         };
-        Some(result + &separator + &text)
+        result + &separator + &text
     }
 }
 
