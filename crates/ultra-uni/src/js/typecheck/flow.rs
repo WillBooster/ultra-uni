@@ -597,7 +597,12 @@ fn same_value(ast: &Ast, a: Id, b: Id) -> bool {
                 .is_some_and(|(x, y)| ast.same(x, y))
 }
 pub(super) fn exits(ast: &Ast, statement: Id) -> bool {
-    let Some(mut then) = ast.field(statement, F::Consequence) else {
+    let field = if ast.kind(statement) == K::Catch {
+        F::Body
+    } else {
+        F::Consequence
+    };
+    let Some(mut then) = ast.field(statement, field) else {
         return false;
     };
     if ast.kind(then) == K::Block

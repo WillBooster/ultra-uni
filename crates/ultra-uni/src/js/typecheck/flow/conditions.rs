@@ -72,6 +72,18 @@ fn preceding_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
         return guarded_initialization(ast, statement, id)
             .or_else(|| conditional_value(ast, statement, id).map(|_| statement));
     }
+    if ast.kind(statement) == K::Try {
+        let handler = ast.field(statement, F::Handler)?;
+        if !exits(ast, handler)
+            || ast
+                .field(statement, F::Finalizer)
+                .is_some_and(|body| writes_to(ast, body, id))
+        {
+            return None;
+        }
+        let body = ast.field(statement, F::Body)?;
+        return last_write(ast, body, id, |item| direct_write(ast, item, id));
+    }
     direct_write(ast, statement, id)
 }
 
@@ -112,12 +124,18 @@ fn direct_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
     {
         return None;
     }
-    let mut write = None;
-    for arg in ast.children(ast.field(expression, F::Arguments)?) {
+    last_write(ast, ast.field(expression, F::Arguments)?, id, |arg| {
         let arg = ast.peel(arg);
-        if writes_binding(ast, arg, id) {
-            write = Some(arg);
-        } else if write.is_some() && writes_to(ast, arg, id) {
+        writes_binding(ast, arg, id).then_some(arg)
+    })
+}
+
+fn last_write(ast: &Ast, body: Id, id: Id, unconditional: impl Fn(Id) -> Option<Id>) -> Option<Id> {
+    let mut write = None;
+    for item in ast.children(body) {
+        if let Some(next) = unconditional(item) {
+            write = Some(next);
+        } else if write.is_some() && writes_to(ast, item, id) {
             write = None;
         }
     }
