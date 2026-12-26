@@ -100,6 +100,7 @@ mod java;
 mod javascript;
 mod json;
 mod layouts;
+mod markdown;
 mod markup;
 mod nodes;
 mod php;
@@ -386,6 +387,7 @@ pub(super) fn format_prepared(
     match language {
         "go" => Some(format_go(source, tree)),
         "html" | "vue" => Some(markup::format(language, source, tree)),
+        "markdown" => Some(markdown::format(source)),
         "rust" => Some(rust::format(source, tree)),
         "yaml" => Some(yaml::format(source)),
         _ => format_with_rules(language, source, tree, directives),
