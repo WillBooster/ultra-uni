@@ -6,6 +6,36 @@
     "path": "drizzle-orm/src/pglite/session.ts"
   },
   {
+    "file": "vscode-pull_request_template.md",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": ".github/pull_request_template.md"
+  },
+  {
+    "file": "awesome-copilot-power-bi.instructions.md",
+    "repository": "https://github.com/github/awesome-copilot",
+    "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+    "path": "instructions/power-bi-security-rls-best-practices.instructions.md"
+  },
+  {
+    "file": "rust-blog-annual-survey.md",
+    "repository": "https://github.com/rust-lang/blog.rust-lang.org",
+    "commit": "6e934174a3c3609d740f6322d60edc3f7db57d64",
+    "path": "content/2023-Rust-Annual-Survey-2023-results/index.md"
+  },
+  {
+    "file": "crunchy-containers-pull_request_template.md",
+    "repository": "https://github.com/CrunchyData/crunchy-containers",
+    "commit": "c7398a94d2419a05172b16d977c07f8794b62288",
+    "path": "PULL_REQUEST_TEMPLATE.md"
+  },
+  {
+    "file": "rust-blog-release-1.101.0.md",
+    "repository": "https://github.com/rust-lang/blog.rust-lang.org",
+    "commit": "6e934174a3c3609d740f6322d60edc3f7db57d64",
+    "path": "content/Rust-1.101.0.md"
+  },
+  {
     "file": "jni-sys-lib.rs",
     "repository": "https://github.com/jni-rs/jni-sys",
     "commit": "65ea279041232aec345dbd9483b3956c788862aa",

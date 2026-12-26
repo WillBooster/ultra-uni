@@ -228,6 +228,7 @@ test('lists the supported languages in identifier order', async () => {
       'jsp',
       'kotlin',
       'less',
+      'markdown',
       'php',
       'python',
       'ruby',
