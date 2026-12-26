@@ -316,8 +316,8 @@ pub fn format(
     }))
 }
 
-/// Like `gofmt`, it removes a byte order mark and ends lines with LF. The compiler ignores both the
-/// mark and a CR, even in a string.
+/// Removes a leading byte order mark and converts CRLF to LF, as `gofmt` does. Go discards
+/// carriage returns in raw strings, but a lone CR in a double-quoted string is part of its value.
 fn format_go(source: &str, tree: Option<&Tree>) -> Result<String, Rejection> {
     let reparse = |text: &str, check: &mut dyn FnMut(&SyntaxTree) -> Result<(), Rejection>| {
         with_syntax("go", text, check)
