@@ -310,7 +310,8 @@ test.each([
   },
 ])('keeps the program and the comments of $file', async ({ file, isInSource = false, kept }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
-  expect(await format(file.endsWith('.ts') ? 'typescript' : 'tsx', source)).toMatch(kept);
+  const language = file.endsWith('.js') ? 'javascript' : file.endsWith('.ts') ? 'typescript' : 'tsx';
+  expect(await format(language, source)).toMatch(kept);
   // A rejected layout leaves the file as it is, which other patterns must not accept.
   expect(kept.test(source)).toBe(isInSource);
 });
