@@ -135,13 +135,13 @@ const errors = typeCheck({
 // errors['app.ts'][0].code === 'TS2345'
 ```
 
-Every input path has an entry. A leading `// @ts-nocheck` skips diagnostics for that file while preserving its exports for other files. Each diagnostic has a TypeScript code, an error severity, a message, and a half-open range in the same one-based UTF-16 coordinates as `lint`. Call `lint` separately for syntax errors and lint rules. Rust callers can use `typecheck::check`.
+Every input path has an entry. Both `@ts-ignore` and `@ts-expect-error` suppress diagnostics on the targeted line. A partial check can miss the error a directive suppresses, so the checker omits TS2578 for unused directives. A leading `// @ts-nocheck` skips diagnostics for that file while preserving its exports for other files. Each diagnostic has a TypeScript code, an error severity, a message, and a half-open range in the same one-based UTF-16 coordinates as `lint`. Call `lint` separately for syntax errors and lint rules. Rust callers can use `typecheck::check`.
 
 The optional second argument accepts these settings.
 
 - `strict` defaults to `true`. It checks unannotated parameters in declarations and distinguishes null and undefined in assignments and property access.
 - `browser` defaults to `true`. It provides common browser names and types for selected DOM operations, including element lookups and storage.
-- `moduleResolution` defaults to `'nodenext'`. Relative ECMAScript imports require extensions in `.mts` files and in packages whose nearest supplied `package.json` sets `"type": "module"`. Use `'bundler'` to accept extensionless imports. Explicit TypeScript extensions resolve to the supplied sources. The checker does not read build options from `tsconfig.json` or predict whether a compiler will rewrite these imports. It omits TS5097, so an `@ts-expect-error` that suppresses only this diagnostic can be reported as unused.
+- `moduleResolution` defaults to `'nodenext'`. Relative ECMAScript imports require extensions in `.mts` files and in packages whose nearest supplied `package.json` sets `"type": "module"`. Use `'bundler'` to accept extensionless imports. Explicit TypeScript extensions resolve to the supplied sources. The checker does not read build options from `tsconfig.json` or predict whether a compiler will rewrite these imports. It omits TS5097 and the isolated-module re-export check TS1205.
 
 This is a partial TypeScript checker. It checks assignments, return values, calls, properties, imports and references. It understands common generic and structural types and narrows unions in guarded code. It can miss errors or report valid code in programs that rely on advanced type transformations, inherited members, complex control flow, package exports or platform declarations beyond its built-in set. It bounds inference on recursive or very large types. A clean result does not guarantee that the TypeScript compiler will accept the program.
 

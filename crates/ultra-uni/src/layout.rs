@@ -145,7 +145,7 @@ fn directive_lines(language: &str, root: Node, source: &str) -> DirectiveLines {
     });
     if !ts_directives.is_empty() {
         lines.typescript = ts_directive_lines(source, ts_directives.iter())
-            .filter(|line| line.contains_directive || line.target_of.is_some())
+            .filter(|line| line.contains_directive || line.target)
             .map(|line| line.bytes)
             .collect();
     }
@@ -185,41 +185,41 @@ pub(crate) fn php_directive_following_rows(comment: &str) -> Option<usize> {
         .max()
 }
 
-pub(crate) struct TsDirectiveLine<'a> {
+pub(crate) struct TsDirectiveLine {
     pub bytes: Range<usize>,
     pub contains_directive: bool,
-    pub target_of: Option<&'a Range<usize>>,
+    pub target: bool,
 }
 
 pub(crate) fn ts_directive_lines<'a>(
     source: &'a str,
     directives: impl Iterator<Item = &'a Range<usize>> + 'a,
-) -> impl Iterator<Item = TsDirectiveLine<'a>> + 'a {
+) -> impl Iterator<Item = TsDirectiveLine> + 'a {
     let mut directives = directives.peekable();
     let mut start = 0;
-    let mut pending = None;
+    let mut pending = false;
     source
         .split_inclusive(['\n', '\r', '\u{2028}', '\u{2029}'])
         .map(move |line| {
             let end = start + line.len();
             let text = line.trim_matches(js_whitespace);
-            let target_of = if text.is_empty() || text.starts_with("//") {
-                None
-            } else {
-                pending.take()
-            };
+            let target = pending && !text.is_empty() && !text.starts_with("//");
+            pending &= !target;
             let contains_directive = directives
                 .peek()
                 .is_some_and(|directive| directive.start < end);
-            while let Some(range) = directives.next_if(|directive| directive.end <= end) {
-                pending = Some(range);
+            while directives
+                .next_if(|directive| directive.end <= end)
+                .is_some()
+            {
+                pending = true;
             }
             let bytes = start..end;
             start = end;
             TsDirectiveLine {
                 bytes,
                 contains_directive,
-                target_of,
+                target,
             }
         })
 }

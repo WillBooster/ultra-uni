@@ -185,34 +185,15 @@ fn check_enabled(ast: &Ast) -> bool {
 }
 
 fn apply_directives(ast: &Ast, lines: &LineIndex, issues: &mut Vec<Issue>) {
-    let mut expected = BTreeMap::new();
     let directives = ast
         .comments
         .iter()
-        .filter(|r| crate::layout::ts_directive(&ast.src[(*r).clone()]))
-        .inspect(|r| {
-            if ast.src[(*r).clone()].contains("@ts-expect-error") {
-                expected.insert(r.start, (*r).clone());
-            }
-        });
-    let targets: HashMap<_, _> = crate::layout::ts_directive_lines(ast.src, directives)
-        .filter_map(|line| {
-            line.target_of
-                .map(|r| (lines.position(line.bytes.start).line, r.start))
-        })
+        .filter(|r| crate::layout::ts_directive(&ast.src[(*r).clone()]));
+    let targets: HashSet<_> = crate::layout::ts_directive_lines(ast.src, directives)
+        .filter(|line| line.target)
+        .map(|line| lines.position(line.bytes.start).line)
         .collect();
-    issues.retain(|issue| {
-        let Some(comment) = targets.get(&lines.position(issue.range.start).line) else {
-            return true;
-        };
-        expected.remove(comment);
-        false
-    });
-    issues.extend(expected.into_values().map(|range| Issue {
-        code: 2578,
-        range,
-        message: "Unused '@ts-expect-error' directive.".to_string(),
-    }));
+    issues.retain(|issue| !targets.contains(&lines.position(issue.range.start).line));
 }
 
 impl<'a> Project<'a> {

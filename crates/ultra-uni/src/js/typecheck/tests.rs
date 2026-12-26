@@ -53,3 +53,45 @@ fn shared_conditional_branches_do_not_expand_exponentially() {
     assert_eq!(errors[0].code, "TS2322");
     assert_eq!(errors[0].start.line, 1002);
 }
+
+#[test]
+fn diagnoses_suppressed_reads_and_calls_before_applying_directives() {
+    let files = [
+        (
+            "lib.es5.d.ts",
+            include_str!("../../../../../test/fixtures/oss/typescript-es5.d.ts"),
+        ),
+        (
+            "lib.es2015.core.d.ts",
+            include_str!("../../../../../test/fixtures/oss/typescript-es2015.core.d.ts"),
+        ),
+        (
+            "helper.ts",
+            include_str!("../../../../../test/fixtures/oss/babel-setPrototypeOf.ts"),
+        ),
+        (
+            "observable.ts",
+            include_str!("../../../../../test/fixtures/oss/rxjs-observable-polyfill.ts"),
+        ),
+    ]
+    .map(|(name, text)| (name.to_owned(), text.to_owned()))
+    .into_iter()
+    .collect();
+    let project = Project::load(&files, Options::default()).unwrap();
+    for (path, expected) in [
+        ("helper.ts", [(5, 2630), (7, 2769)]),
+        ("observable.ts", [(1209, 2454), (1211, 2454)]),
+    ] {
+        let lines = LineIndex::new(&files[path]);
+        let issues = project.diagnose(project.paths[path]);
+        for (line, code) in expected {
+            assert!(
+                issues
+                    .iter()
+                    .any(|issue| issue.code == code
+                        && lines.position(issue.range.start).line == line),
+                "{path} at {line} should have TS{code}"
+            );
+        }
+    }
+}

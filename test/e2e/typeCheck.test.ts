@@ -76,10 +76,7 @@ export const fine:number=7`,
   const project = await checkProject(files);
   expect(project.body).toMatchObject({
     result: {
-      'a.ts': [
-        { code: 'TS2322', start: { line: 5, column: 14 }, end: { line: 5, column: 15 } },
-        { code: 'TS2578', start: { line: 6 } },
-      ],
+      'a.ts': [{ code: 'TS2322', start: { line: 5, column: 14 }, end: { line: 5, column: 15 } }],
       'b.ts': [],
     },
   });
@@ -211,7 +208,6 @@ test.each([
   { file: 'playwright-registry.ts', code: 'TS2322', line: 1366 },
   { file: 'playwright-registry.ts', code: 'TS2322', line: 1384 },
   { file: 'mermaid-pre-push.ts', code: 'TS2322', line: 132 },
-  { file: 'babel-setPrototypeOf.ts', code: 'TS2578', line: 4 },
   { file: 'playwright-teleReceiver.ts', code: 'TS18048', line: 337 },
   { file: 'playwright-teleReceiver.ts', code: 'TS2345', line: 348 },
   { file: 'yaml-tags.ts', code: 'TS2741', line: 74 },
@@ -268,8 +264,6 @@ test.each([
   { file: 'tauri-dialog.ts', code: 'TS2339', line: 550 },
   { file: 'xstate-devTools.ts', code: 'TS2304', line: 22 },
   { file: 'xstate-devTools.ts', code: 'TS2304', line: 23 },
-  { file: 'rxjs-observable-polyfill.ts', code: 'TS2578', line: 1208 },
-  { file: 'rxjs-observable-polyfill.ts', code: 'TS2578', line: 1210 },
   { file: 'immer-immerClass.ts', code: 'TS2454', line: 156 },
   { file: 'quill-clipboard.ts', code: 'TS2304', line: 128 },
   { file: 'quill-clipboard.ts', code: 'TS2304', line: 557 },
@@ -388,16 +382,6 @@ test.each([
     file: 'src/core/immerClass.ts',
     code: 'TS2345',
     line: 56,
-  },
-  {
-    paths: {
-      'helper.ts': 'babel-setPrototypeOf.ts',
-      'lib.es5.d.ts': 'typescript-es5.d.ts',
-      'lib.es2015.core.d.ts': 'typescript-es2015.core.d.ts',
-    },
-    file: 'helper.ts',
-    code: 'TS2578',
-    line: 6,
   },
 ])('checks project source $file without an erroneous $code at line $line', async ({ paths, file, code, line }) => {
   const files = Object.fromEntries(
