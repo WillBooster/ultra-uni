@@ -98,10 +98,7 @@ fn is_optional_token(node: Node) -> bool {
     match node.kind() {
         "," => is_optional_comma(node, parent),
         ";" if parent.kind() == "empty_statement" => is_optional_token(parent),
-        ";" => match parent.kind() {
-            "expression_statement" => is_optional_semicolon(parent),
-            _ => node.index() == parent.index(),
-        },
+        ";" if parent.kind() == "expression_statement" => is_optional_semicolon(parent),
         "empty_statement" => {
             let before =
                 std::iter::successors(node.previous_sibling(), |node| node.previous_sibling());
