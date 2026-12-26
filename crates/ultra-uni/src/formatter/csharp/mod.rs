@@ -43,6 +43,10 @@ impl LanguageFormatter for CSharp {
             && comments::has_lines(context.enclosing)
     }
 
+    fn moves_comments(&self) -> bool {
+        true
+    }
+
     fn adds_commas(&self) -> bool {
         !self.has_arms
     }
