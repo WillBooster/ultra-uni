@@ -778,5 +778,11 @@
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
     "path": "src/vs/workbench/services/textmodelResolver/common/textModelResolverService.ts"
+  },
+  {
+    "file": "lottie-web-main.js",
+    "repository": "https://github.com/airbnb/lottie-web",
+    "commit": "bede03d25d232826e0c9dca1733d542d8a7754fb",
+    "path": "player/js/modules/main.js"
   }
 ]

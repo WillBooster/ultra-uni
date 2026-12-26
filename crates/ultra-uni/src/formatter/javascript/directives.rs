@@ -48,9 +48,6 @@ pub(super) fn follows_covered_code<'a>(f: &Formatter<'a>, node: Node<'a>) -> boo
     if !has_covered_lines(f) {
         return false;
     }
-    let is_first = |token: Node| {
-        !token.is_named() && !matches!(token.kind(), "(" | "[" | "{" | "<") && is_first_token(token)
-    };
     node.first_answer("follows_covered_code", Node::previous, |node| {
         // A separator between elements can be text.
         let is_separable = node.parent().is_none_or(|it| it.kind() != "jsx_element");
@@ -61,15 +58,19 @@ pub(super) fn follows_covered_code<'a>(f: &Formatter<'a>, node: Node<'a>) -> boo
         let previous = node.previous()?;
         // A first child follows what its parent, the node before it, follows.
         (previous.end() <= node.start())
-            .then(|| starts_on_covered_line(f, node) && !is_first(previous))
+            .then(|| starts_on_covered_line(f, node) && !starts_with_operators(previous))
     })
 }
 
-fn is_first_token(mut token: Node) -> bool {
-    while let Some(parent) = token.parent().filter(|it| it.start() == token.start()) {
-        token = parent;
-    }
-    starts_line(token)
+fn starts_with_operators(token: Node) -> bool {
+    token.first_answer("starts_with_operators", Node::previous, |node| {
+        if node.first_child().is_none()
+            && (node.is_named() || matches!(node.kind(), "(" | ")" | "[" | "]" | "{" | "}" | "<"))
+        {
+            return Some(false);
+        }
+        starts_line(node).then_some(true)
+    })
 }
 
 /// Whether a line break is between the start of `node` and that of the node before it.

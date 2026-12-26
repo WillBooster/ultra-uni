@@ -334,6 +334,10 @@ test.each([
     kept: /if \(result\.status === "interrupted"\) \{\n +\+\+interrupted; \/\/ eslint-disable-line/,
   },
   {
+    file: 'lottie-web-main.js',
+    kept: /typeof module !== "undefined"\) &&\n +!\(typeof define === "function" && define\.amd\) \/\/ eslint-disable-line no-undef/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },
