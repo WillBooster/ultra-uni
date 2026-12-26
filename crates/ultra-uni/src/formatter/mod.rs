@@ -508,6 +508,11 @@ impl<'a> Formatter<'a> {
             })
     }
 
+    pub fn leading(&self, node: Node<'a>) -> impl DoubleEndedIterator<Item = Node<'a>> {
+        let indices = self.attached(node, |attached| &attached.leading).iter();
+        indices.map(|&index| self.comments.nodes[index])
+    }
+
     pub fn has_leading_comments(&self, node: Node<'a>) -> bool {
         !self.attached(node, |attached| &attached.leading).is_empty()
     }

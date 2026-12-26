@@ -238,7 +238,13 @@ fn is_value(kind: &str) -> bool {
 pub fn needs_lines<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     let inner = unwrapped(f, node);
     let is_line = |comment: &Node| f.newlines_before(comment.start()) > 0;
-    !f.comments_in(node.start()..inner.start()).is_empty()
+    // Those of the first operand go before the whole expression.
+    let starts_inside = |outer: Node<'a>| {
+        let first = f.leading(outer).last();
+        first.is_some_and(|comment| comment.start() > node.start())
+    };
+    outer(node, inner).chain([inner]).any(starts_inside)
+        || !f.comments_in(node.start()..inner.start()).is_empty()
         || f.comments_in(inner.end()..node.end()).iter().any(is_line)
         || has_comments_outside_brackets(f, inner)
 }
