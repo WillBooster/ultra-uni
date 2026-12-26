@@ -159,7 +159,9 @@ pub fn modified<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// A parameter whose annotations have a line each if they do not fit beside the type.
 fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut docs = Vec::new();
-    let mut parts = parts(node).peekable();
+    let parts: Vec<Node> = parts(node).collect();
+    let has_text = texts::separates(&parts);
+    let mut parts = parts.into_iter().peekable();
     // The components of records have their annotations without a node around them.
     while let Some(part) = parts.next_if(|part| {
         is_annotation(*part) || part.kind() == "modifiers" && !super::has_comments(f, *part)
@@ -181,7 +183,12 @@ fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         }
     }
     docs.push(declaration_parts(f, parts));
-    f.group(f.concat(docs))
+    let content = f.concat(docs);
+    if has_text {
+        f.broken_group(content)
+    } else {
+        f.group(content)
+    }
 }
 
 /// `provides A with B, C;`

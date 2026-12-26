@@ -164,7 +164,9 @@ test('indents a text block only as far as its value allows', async () => {
   @P(a = {${quotes}
   l
   ${quotes}, "m"}, b = 1) record N(@O // o
-  int p) {}
+  int p, @Q(${quotes}
+  n
+  ${quotes}) int q) {}
   @Q(${quotes}
   c
   ${quotes}) String d = e ? ${quotes}
@@ -215,7 +217,11 @@ test('indents a text block only as far as its value allows', async () => {
     )
     record N(
         @O // o
-        int p
+        int p,
+        @Q(${quotes}
+            n
+            ${quotes})
+        int q
     ) {}
 
     @Q(${quotes}
