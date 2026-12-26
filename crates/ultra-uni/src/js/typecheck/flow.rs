@@ -291,7 +291,8 @@ impl<'a> Project<'a> {
                 _ => None,
             });
         }
-        let (subject, literal) = if ast.kind(left) == K::Str
+        let (left, right) = (ast.peel(left), ast.peel(right));
+        let (subject, literal) = if is_value_literal(ast, left)
             || ast.kind(left) == K::Null
             || ast.is_ident(left, "undefined")
         {
@@ -349,6 +350,11 @@ impl<'a> Project<'a> {
         if ast.kind(literal) == K::Null || ast.is_ident(literal, "undefined") {
             return null_guard(ast, site.id, ty, (subject, literal), equal, loose);
         }
+        let ty = if equal && is_value_literal(ast, literal) && accesses(ast, subject, site.id) {
+            ty.without_null()
+        } else {
+            ty
+        };
         self.discriminant(site, ty, subject, literal, equal)
     }
 
@@ -371,11 +377,6 @@ impl<'a> Project<'a> {
                 filter(ty, false, |part| string_matches(part, &[value]))
             };
         }
-        let ty = if equal && accesses(ast, subject, site.id) {
-            ty.without_null()
-        } else {
-            ty
-        };
         if let Some(key) = self.guard_key(site, subject) {
             return filter(ty, equal, |part| {
                 string_matches(&self.property(part, key)?, &[value])
@@ -383,6 +384,10 @@ impl<'a> Project<'a> {
         }
         ty
     }
+}
+
+fn is_value_literal(ast: &Ast, id: Id) -> bool {
+    ast.is(id, &[K::Str, K::Number, K::True, K::False, K::Template])
 }
 
 fn excluded_labels<'a>(ast: &Ast<'a>, body: Id, default: Id) -> Vec<&'a str> {
@@ -455,7 +460,7 @@ fn null_guard<'a>(
             })
         });
     }
-    if !equal && accesses(ast, subject, id) {
+    if !equal && (loose || ast.is_ident(literal, "undefined")) && accesses(ast, subject, id) {
         ty.without_null()
     } else {
         ty

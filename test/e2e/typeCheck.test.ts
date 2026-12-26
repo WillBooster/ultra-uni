@@ -245,6 +245,8 @@ test.each([
   { file: 'vinext-shims.ts', code: 'TS2322', line: 7741 },
   { file: 'typescript-moduleNameResolver.ts', code: 'TS2322', line: 2538 },
   { file: 'typescript-moduleNameResolver.ts', code: 'TS2345', line: 3130 },
+  { file: 'vinext-app-ssr-entry.ts', code: 'TS18048', line: 459 },
+  { file: 'vinext-hybrid-client-route-owner-direct.ts', code: 'TS18047', line: 143 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

@@ -1234,5 +1234,17 @@
     "repository": "https://github.com/earendil-works/pi",
     "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
     "path": "packages/client/src/unix.ts"
+  },
+  {
+    "file": "vinext-app-ssr-entry.ts",
+    "repository": "https://github.com/cloudflare/vinext",
+    "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
+    "path": "packages/vinext/src/server/app-ssr-entry.ts"
+  },
+  {
+    "file": "vinext-hybrid-client-route-owner-direct.ts",
+    "repository": "https://github.com/cloudflare/vinext",
+    "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
+    "path": "packages/vinext/src/shims/internal/hybrid-client-route-owner-direct.ts"
   }
 ]
