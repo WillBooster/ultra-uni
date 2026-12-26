@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use tree_sitter::{Node, Tree};
 
-use crate::tree::{first_code_child, walk};
+use crate::tree::walk;
 
 /// Removes trailing whitespace (including the `\r` of CRLF) and trailing blank lines outside
 /// value regions and `hidden` text, and ends non-empty code with a single newline unless it ends
@@ -106,30 +106,15 @@ fn php_template_ranges(source: &str, root: Node) -> Vec<Range<usize>> {
     ranges
 }
 
-pub fn php_halt_start(root: Node, source: &str) -> Option<usize> {
+pub fn php_halt_start(root: Node) -> Option<usize> {
     let mut offset = None;
     walk(root, |node, depth| {
-        if offset.is_none()
-            && node.kind() == "expression_statement"
-            && !node.has_error()
-            && first_code_child(node).is_some_and(|call| is_php_halt(call, source))
-        {
+        if offset.is_none() && node.kind() == "halt_compiler_statement" {
             offset = Some(node.start_byte());
         }
         offset.is_none() && (depth == 0 || node.is_error())
     });
     offset
-}
-
-fn is_php_halt(call: Node, source: &str) -> bool {
-    call.kind() == "function_call_expression"
-        && call.child_by_field_name("function").is_some_and(|name| {
-            name.kind() == "name"
-                && source[name.byte_range()].eq_ignore_ascii_case("__halt_compiler")
-        })
-        && call
-            .child_by_field_name("arguments")
-            .is_some_and(|args| first_code_child(args).is_none())
 }
 
 /// Byte ranges of whitespace before each line break or the end of `source`, excluding whitespace
@@ -153,36 +138,16 @@ pub fn trailing_whitespace(source: &str, values: &[Range<usize>]) -> Vec<Range<u
     ranges
 }
 
-/// Whether the node joins separate literals, whose parts are protected one by one because the
-/// whitespace between them is code. Dart puts adjacent literals in one `string_literal` whose named
-/// children are all quoted literals, while other grammars' `string_literal` holds fragments.
-fn is_concatenation(node: Node) -> bool {
-    if matches!(
-        node.kind(),
-        "concatenated_string" | "chained_string" | "string_array"
-    ) {
-        return true;
-    }
-    let mut cursor = node.walk();
-    let mut count = 0;
-    for part in node
-        .named_children(&mut cursor)
-        .filter(|child| !child.is_extra())
-    {
-        if !part.kind().contains("string_literal") {
-            return false;
-        }
-        count += 1;
-    }
-    count > 1
-}
-
 /// Collects the outermost value nodes, because a grammar can leave value bytes outside every
 /// child node, such as the leading whitespace of a Rust raw string or a whitespace-only PHP heredoc
 /// body.
 fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut Vec<Range<usize>>) {
     walk(root, |node, _| {
         let kind = node.kind();
+        if language == "dart" && kind == "string_literal" {
+            collect_dart_strings(node, ranges);
+            return false;
+        }
         if kind == "jsx_element" {
             collect_jsx_gaps(node, ranges);
         }
@@ -210,10 +175,22 @@ fn is_value_node(language: &str, source: &str, node: Node) -> bool {
     let kind = node.kind();
     node.is_named()
             && is_literal_kind(language, kind)
-            && !is_concatenation(node)
+            && !matches!(kind, "concatenated_string" | "chained_string" | "string_array")
             // An escaped space is a value byte even where no value node encloses it.
             || kind.contains("escape_sequence")
             || is_preformatted_element(source, node)
+}
+
+fn collect_dart_strings(node: Node, ranges: &mut Vec<Range<usize>>) {
+    let mut cursor = node.walk();
+    let mut start = node.start_byte();
+    for part in node.children(&mut cursor) {
+        match part.kind() {
+            "string_start" => start = part.start_byte(),
+            "string_end" => ranges.push(start..part.end_byte()),
+            _ => {}
+        }
+    }
 }
 
 fn collect_jsx_gaps(node: Node, ranges: &mut Vec<Range<usize>>) {

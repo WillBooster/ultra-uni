@@ -94,8 +94,6 @@ fn place_comment<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         | "boolean_operator"
         | "comparison_operator"
         | "conditional_expression" => return preceding.map(Placement::Trailing),
-        // The operands are in nodes of their own, which the layout of a chain of operators skips.
-        "union_type" => return preceding.map(expressions::untyped).map(Placement::Trailing),
         // Printed before the period of a method call that starts a line.
         "attribute" if context.starts_line => return Some(Placement::Dangling(enclosing)),
         // Only the name of the class is there.
@@ -126,7 +124,6 @@ fn comment_prefix<'a>(comment: Node<'a>) -> &'a str {
     comment.source()[..comment.start()].trim_end_matches([' ', '\t'])
 }
 
-// code-gauge-allow functionNcss -- one arm per kind of node
 fn normalize<'a>(node: Node<'a>) -> Normalized<'a> {
     let parent = || node.parent().map_or("", Node::kind);
     match node.kind() {
@@ -137,20 +134,12 @@ fn normalize<'a>(node: Node<'a>) -> Normalized<'a> {
             | "tuple"
             | "with_clause"
             | "import_from_statement"
-            | "future_import_statement" => Normalized::Skip,
-            "tuple_pattern"
-                if is_sequence_target(node.parent())
-                    || node.parent().is_some_and(patterns::is_group) =>
-            {
-                Normalized::Skip
-            }
+            | "parenthesized_pattern" => Normalized::Skip,
             _ => Normalized::Keep,
         },
         "parenthesized_expression" | "type" | "case_pattern" => Normalized::Unwrap,
-        "tuple_pattern" if patterns::is_group(node) => Normalized::Unwrap,
+        "parenthesized_pattern" => Normalized::Unwrap,
         "tuple" | "expression_list" => Normalized::As("tuple"),
-        "pattern_list" => Normalized::As("targets"),
-        "tuple_pattern" if is_sequence_target(Some(node)) => Normalized::As("targets"),
         "argument_list"
             if parent() == "class_definition" && node.code_children().next().is_none() =>
         {
@@ -162,15 +151,6 @@ fn normalize<'a>(node: Node<'a>) -> Normalized<'a> {
     }
 }
 
-/// Whether `node` is an assignment target like `(a, b)`, which `a, b` means too.
-fn is_sequence_target(node: Option<Node>) -> bool {
-    node.is_some_and(|node| {
-        node.kind() == "tuple_pattern"
-            && node.field_name() == Some("left")
-            && node.children().any(|child| child.kind() == ",")
-    })
-}
-
 /// Whether Python 3 rejects `node`.
 fn is_python_2(node: Node) -> bool {
     let fields = |field| {
@@ -180,7 +160,9 @@ fn is_python_2(node: Node) -> bool {
             .count()
     };
     match node.kind() {
-        "print_statement" | "exec_statement" | "<>" => true,
+        "yield" => is_print_statement(node),
+        "delete_statement" => is_exec_statement(node),
+        "identifier" => node.text().starts_with('`'),
         "except_clause" => fields("value") > 1,
         "for_in_clause" => fields("right") > 1,
         "raise_statement" => {
@@ -205,6 +187,17 @@ fn is_python_2(node: Node) -> bool {
     }
 }
 
+fn is_print_statement(node: Node) -> bool {
+    node.kind() == "yield"
+        && node
+            .first_child()
+            .is_some_and(|keyword| keyword.text() == "print")
+}
+
+fn is_exec_statement(node: Node) -> bool {
+    node.kind() == "delete_statement" && node.text().starts_with("exec")
+}
+
 /// Whether `node` can be what follows `print` in Python 2, as in `print (a) % b, c,`, although it
 /// looks like an expression that starts with a call.
 fn starts_with_print(node: Node) -> bool {
@@ -227,13 +220,15 @@ fn is_optional_comma(comma: Node) -> bool {
     let follows = std::iter::successors(comma.next_sibling(), |node| node.next_sibling())
         .any(|node| node.is_named() && !node.is_extra());
     match parent.kind() {
-        "tuple_pattern" if is_sequence_target(Some(parent)) => true,
         // Python 2 prints no line break after a trailing comma.
-        "print_statement" => follows,
-        "expression_statement" if parent.first_child().is_some_and(starts_with_print) => follows,
+        "expression_list"
+            if parent.parent().is_some_and(is_print_statement) || starts_with_print(parent) =>
+        {
+            follows
+        }
         // A single element before a comma is a tuple.
         "subscript"
-        | "type_parameter"
+        | "type_parameters"
         | "tuple_pattern"
         | "expression_statement"
         | "for_in_clause"

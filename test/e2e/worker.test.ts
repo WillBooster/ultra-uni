@@ -1566,6 +1566,13 @@ test.each([
   expect(await call('format', language, source)).toEqual({ status: 200, body: { result: source } });
 });
 
+test('keeps the two stars of Zig array repetition together', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/zig-encoder.zig'), 'utf8');
+  expect(await call('format', 'zig', source)).toMatchObject({
+    body: { result: expect.stringContaining('.{.none} ** 3') },
+  });
+});
+
 test('formats trailing whitespace between the parts of a Dart string concatenation', async () => {
   const { body } = await call('format', 'dart', 'var s = "a"   \n    "b";\n');
   expect(body).toEqual({ result: 'var s = "a"\n    "b";\n' });

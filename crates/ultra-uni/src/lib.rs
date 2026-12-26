@@ -353,8 +353,12 @@ pub fn format(
     source: &str,
 ) -> Result<String, JsError> {
     // Parsing comes later, because the trees of large files take much memory.
-    if let Some(Ok(formatted)) = formatter::format_tokens(language, source) {
-        return Ok(formatted);
+    match formatter::format_tokens(language, source) {
+        Some(Ok(formatted)) => return Ok(formatted),
+        Some(Err(formatter::Rejection::IncompleteStatement)) => {
+            return Err(JsError::new(SYNTAX_ERROR));
+        }
+        _ => {}
     }
     let (_, written) = parse(language, source)?;
     if let Some(directives) = directives(language, source, written.as_ref(), Recovery::Fail)? {
@@ -542,7 +546,7 @@ fn parse_code<'a>(
 ) -> Result<(&'a str, Option<Tree>), JsError> {
     if language == "php"
         && let Some(tree) = &tree
-        && let Some(offset) = format::php_halt_start(tree.root_node(), source)
+        && let Some(offset) = format::php_halt_start(tree.root_node())
     {
         let code = &source[..offset];
         let (_, prefix) = parse(language, code)?;

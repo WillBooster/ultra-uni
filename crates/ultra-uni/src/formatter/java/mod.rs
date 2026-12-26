@@ -62,7 +62,7 @@ fn is_optional_separator(node: Node) -> bool {
     let is_followed_by =
         |kinds: &[&str]| next_part(node).is_some_and(|next| kinds.contains(&next.kind()));
     match (node.kind(), list.kind()) {
-        (",", "array_initializer" | "element_value_array_initializer") => is_followed_by(&["}"]),
+        (",", "array_initializer") => is_followed_by(&["}"]),
         (",", "enum_body") => is_followed_by(&["}", "enum_body_declarations"]),
         (";", "resource_specification") => is_followed_by(&[")"]),
         _ => false,
@@ -158,13 +158,12 @@ fn sticks(left: Node, right: Node) -> bool {
         | "argument_list"
         | "annotation_argument_list"
         | "formal_parameters"
-        | "record_header"
         | "record_pattern_body"
         | "type_parameters" => {
             // `public <T> void`
             right.kind() != "type_parameters" || left.kind() == "identifier"
         }
-        "[" => left.kind() != "annotation" && left.kind() != "marker_annotation",
+        "[" => left.kind() != "annotation",
         "dimensions" | "dimensions_expr" => !has_leading_annotation(right),
         "type_arguments" => left.kind() != "new",
         "..." => !left.kind().ends_with("annotation"),

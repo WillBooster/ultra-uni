@@ -312,6 +312,7 @@ pub enum Normalized<'a> {
 pub enum Rejection {
     ParseFailed(String),
     SyntaxError,
+    IncompleteStatement,
     TooDeep,
     TooLarge,
     /// The grammar reads some of it as other code.
@@ -352,7 +353,9 @@ pub fn format_tree(
     };
     let result = match tree {
         Some(tree) if mark.is_empty() && !text.contains("\r\n") => {
-            format_syntax(rules, language, &SyntaxTree::from_tree_sitter(text, tree))
+            parse::with_tree(language, text, tree, |tree| {
+                format_syntax(rules, language, tree)
+            })
         }
         _ => {
             let normalized = text.replace("\r\n", "\n");
@@ -394,7 +397,7 @@ pub fn format_tokens(language: &str, source: &str) -> Option<Result<String, Reje
         return None;
     }
     let errors_of = |text: &str| match parse::parse(language, text) {
-        Ok((_, Some(tree))) => crate::lint::syntax_error_ranges(&tree),
+        Ok((_, Some(tree))) => c_family::syntax_error_ranges(&tree),
         _ => std::iter::once(0..text.len()).collect(),
     };
     let configurations = |text: &str| configurations(language, text);

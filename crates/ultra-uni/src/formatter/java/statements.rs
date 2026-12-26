@@ -11,7 +11,7 @@ use crate::{
 pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
     Some(match node.kind() {
         "program" => program(f, node),
-        "block" | "constructor_body" => block(f, node),
+        "block" => block(f, node),
         "if_statement" => if_statement(f, node),
         "for_statement" => for_statement(f, node),
         "while_statement"
@@ -23,7 +23,7 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "switch_block_statement_group" => switch_group(f, node),
         "switch_rule" => switch_rule(f, node),
         "switch_label" => switch_label(f, node),
-        "try_statement" | "try_with_resources_statement" => try_statement(f, node),
+        "try_statement" => try_statement(f, node),
         "resource_specification" => resources(f, node),
         "labeled_statement" => labeled_statement(f, node),
         "assert_statement" => assert_statement(f, node),

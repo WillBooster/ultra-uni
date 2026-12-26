@@ -31,7 +31,7 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "parenthesized_expression" => parenthesized(f, node),
         "cast_expression" => cast(f, node),
         "unary_expression" => unary(f, node),
-        "array_initializer" | "element_value_array_initializer" => array(f, node),
+        "array_initializer" => array(f, node),
         "string_literal" => texts::string(f, node),
         _ => return None,
     })

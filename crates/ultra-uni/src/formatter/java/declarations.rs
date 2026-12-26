@@ -27,43 +27,33 @@ const TYPE_QUALIFIERS: [&str; 6] = [
 // code-gauge-allow functionNcss -- one arm per kind of node
 pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
     Some(match node.kind() {
-        "local_variable_declaration" | "field_declaration" | "constant_declaration" => {
-            variables(f, node)
-        }
+        "local_variable_declaration" | "field_declaration" => variables(f, node),
         "variable_declarator" | "resource" => declarator(f, node),
         "class_declaration"
         | "interface_declaration"
         | "record_declaration"
         | "enum_declaration"
         | "annotation_type_declaration" => type_declaration(f, node),
-        "superclass" | "super_interfaces" | "extends_interfaces" | "permits" | "throws" => {
-            heritage(f, node)
-        }
-        "class_body" | "interface_body" | "annotation_type_body" | "module_body" => body(f, node),
+        "superclass" | "super_interfaces" | "permits" | "throws" => heritage(f, node),
+        "class_body" | "module_body" => body(f, node),
         "enum_body" => enum_body(f, node),
         "enum_body_declarations" => enum_members(f, node),
-        "method_declaration"
-        | "constructor_declaration"
-        | "compact_constructor_declaration"
-        | "annotation_type_element_declaration" => method(f, node),
+        "method_declaration" | "constructor_declaration" | "compact_constructor_declaration" => {
+            method(f, node)
+        }
         "enum_constant"
         | "formal_parameter"
-        | "record_component"
         | "spread_parameter"
         | "catch_formal_parameter"
         | "package_declaration"
         | "module_declaration" => modified(f, node),
         "modifiers" => modifiers(f, node),
-        "formal_parameters" | "inferred_parameters" | "record_header" | "record_pattern_body" => {
-            parameters(f, node)
-        }
+        "formal_parameters" | "inferred_parameters" | "record_pattern_body" => parameters(f, node),
         "type_list" => types(f, node),
         "type_parameters" | "type_arguments" => type_list(f, node),
         "annotation_argument_list" => annotation_arguments(f, node),
         "element_value_pair" => element_value(f, node),
-        "provides_module_directive" | "exports_module_directive" | "opens_module_directive" => {
-            module_directive(f, node)
-        }
+        "module_directive" => module_directive(f, node),
         _ => return None,
     })
 }
@@ -83,7 +73,7 @@ pub fn modifiers<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 fn is_annotation(node: Node) -> bool {
-    matches!(node.kind(), "annotation" | "marker_annotation")
+    node.kind() == "annotation"
 }
 
 pub fn ends_above(modifiers: Node) -> bool {
@@ -99,10 +89,10 @@ fn last_above(modifiers: Node) -> Option<Node> {
             .take_while(|part| is_annotation(*part))
     };
     match modifiers.parent().map_or("", Node::kind) {
-        "field_declaration" | "constant_declaration" => annotations()
+        "field_declaration" => annotations()
             .filter(|part| !is_type_qualifier(*part))
             .last(),
-        "local_variable_declaration" if !annotations().any(|it| it.kind() == "annotation") => None,
+        "local_variable_declaration" if !annotations().any(has_arguments) => None,
         "formal_parameter"
         | "spread_parameter"
         | "catch_formal_parameter"
@@ -110,6 +100,10 @@ fn last_above(modifiers: Node) -> Option<Node> {
         | "enhanced_for_statement" => None,
         _ => annotations().last(),
     }
+}
+
+fn has_arguments(part: Node) -> bool {
+    is_annotation(part) && part.field("arguments").is_some()
 }
 
 fn is_type_qualifier(annotation: Node) -> bool {
@@ -146,18 +140,12 @@ fn take_modifiers<'a>(
 
 /// A declaration with modifiers and no other layout.
 pub fn modified<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    if !matches!(node.kind(), "package_declaration" | "module_declaration") {
-        return if node.kind() == "enum_constant" {
+    match node.kind() {
+        "package_declaration" | "module_declaration" | "enum_constant" => {
             declaration_parts(f, parts(node))
-        } else {
-            parameter(f, node)
-        };
+        }
+        _ => parameter(f, node),
     }
-    let annotations = parts(node).filter(|part| is_annotation(*part));
-    let annotations = annotations.map(|part| f.concat([f.node(part), f.hard_line()]));
-    let annotations = f.concat(annotations.collect::<Vec<_>>());
-    let rest = join_pieces(f, parts(node).filter(|part| !is_annotation(*part)));
-    f.concat([annotations, rest])
 }
 
 /// A parameter whose annotations have a line each if they do not fit beside the type. Those after a
@@ -165,7 +153,6 @@ pub fn modified<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut parts = parts(node).peekable();
     let mut modifiers = Vec::new();
-    // The components of records have their annotations without a node around them.
     while let Some(part) = parts.next_if(|part| {
         is_annotation(*part) || part.kind() == "modifiers" && !super::has_comments(f, *part)
     }) {
@@ -189,7 +176,7 @@ fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     };
     let mut docs: Vec<Doc> = beside
         .iter()
-        .map(|part| separated(*part, part.kind() == "annotation"))
+        .map(|part| separated(*part, has_arguments(*part)))
         .collect();
     docs.push(declaration_parts(f, parts));
     let declaration = f.group(f.concat(docs));
@@ -236,12 +223,8 @@ pub fn declarator<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 pub fn type_declaration<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let is_heritage = |part: &Node| {
-        matches!(
-            part.kind(),
-            "superclass" | "super_interfaces" | "extends_interfaces" | "permits"
-        )
-    };
+    let is_heritage =
+        |part: &Node| matches!(part.kind(), "superclass" | "super_interfaces" | "permits");
     let (modifiers, head) = split_declaration(
         f,
         parts(node).filter(|part| !is_heritage(part) && !is_field(*part, "body")),
@@ -474,7 +457,7 @@ pub fn annotation_arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             .filter(|_| only.kind() == "element_value_pair")
             .unwrap_or(only);
         let hugs = is_annotation(value)
-            || value.kind() == "element_value_array_initializer"
+            || value.kind() == "array_initializer"
             || texts::is_text_block(value);
         if hugs && !super::has_comments(f, only) {
             return f.concat([f.text("("), f.node(only), f.text(")")]);

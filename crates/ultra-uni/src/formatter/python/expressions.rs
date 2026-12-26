@@ -61,12 +61,7 @@ pub fn is_spine(kind: &str) -> bool {
             | "list_splat"
             | "dictionary_splat"
             | "type"
-            | "union_type"
-            | "generic_type"
-            | "member_type"
-            | "splat_type"
             | "as_pattern"
-            | "as_pattern_target"
             | "slice"
     )
 }
@@ -79,7 +74,6 @@ pub fn rank(node: Node) -> Option<(u32, usize)> {
         "boolean_operator" => (3, 1),
         "not_operator" => (4, 1),
         "comparison_operator" => (5, node.code_children().count() - 1),
-        "union_type" => (6, 1),
         "binary_operator" => (binary_rank(operator(node)), 1),
         "unary_operator" => (12, 1),
         "attribute" if follows_call(node) => (CHAIN_RANK, 1),
@@ -168,8 +162,12 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Option
         "string" => strings::string(f, node),
         "concatenated_string" => strings::concatenation(f, node, lines),
         "integer" | "float" => f.text(numbers::spelling(node.text())),
-        "attribute" | "call" | "subscript" | "generic_type" | "member_type" => {
-            chain(f, node, lines)
+        "attribute" | "call" | "subscript" => chain(f, node, lines),
+        "tuple" | "expression_list"
+            if node.field_name() == Some("left")
+                && node.children().any(|child| child.kind() == ",") =>
+        {
+            super::patterns::targets(f, node)
         }
         "list" | "set" | "tuple" | "dictionary" | "expression_list" => {
             brackets::collection(f, node)
@@ -179,14 +177,12 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Option
         | "dictionary_comprehension"
         | "generator_expression" => brackets::comprehension(f, node),
         "argument_list" => brackets::arguments(f, node),
-        "type_parameter" => brackets::type_parameters(f, node),
+        "type_parameters" => brackets::type_parameters(f, node),
         "for_in_clause" => for_in_clause(f, node),
         "if_clause" => f.concat([f.text("if "), parentheses::optional(f, only_child()?)]),
         "parenthesized_expression" => brackets::parenthesized(f, node, only_child()?),
         "binary_operator" if operator(node) == "**" => power(f, node, lines),
-        "binary_operator" | "boolean_operator" | "comparison_operator" | "union_type" => {
-            operators(f, node, lines)
-        }
+        "binary_operator" | "boolean_operator" | "comparison_operator" => operators(f, node, lines),
         "conditional_expression" => conditional(f, node, lines),
         "not_operator" => f.concat([f.text("not "), operand(f, node.field("argument")?, lines)]),
         "await" => f.concat([f.text("await "), operand(f, only_child()?, lines)]),
@@ -196,15 +192,11 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Option
         }
         "lambda" => lambda(f, node),
         "yield" => yield_expression(f, node, lines),
-        "list_splat"
-        | "dictionary_splat"
-        | "splat_type"
-        | "list_splat_pattern"
-        | "dictionary_splat_pattern" => {
+        "list_splat" | "dictionary_splat" | "list_splat_pattern" | "dictionary_splat_pattern" => {
             let star = node.first_child()?.kind();
             f.concat([f.text(star), operand(f, only_child()?, lines)])
         }
-        "type" | "as_pattern_target" => operand(f, only_child()?, lines),
+        "type" => operand(f, only_child()?, lines),
         "slice" => slice(f, node),
         _ => return pair(f, node, lines),
     })
@@ -216,10 +208,6 @@ fn pair<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Option<Doc> {
         "named_expression" => {
             let value = operand(f, node.field("value")?, lines);
             f.concat([f.node(node.field("name")?), f.text(" := "), value])
-        }
-        "constrained_type" => {
-            let types = node.code_children().map(|child| element(f, child));
-            f.join(f.text(": "), types)
         }
         "keyword_argument" => {
             let name = f.node(node.field("name")?);
@@ -410,7 +398,7 @@ fn chain<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
     let mut links = Vec::new();
     let mut base = node;
     let mut comments = Vec::new();
-    while let "attribute" | "call" | "subscript" | "generic_type" | "member_type" = base.kind() {
+    while let "attribute" | "call" | "subscript" = base.kind() {
         let Some(value) = base.first_child() else {
             break;
         };
@@ -435,7 +423,7 @@ fn chain<'a>(f: &Formatter<'a>, node: Node<'a>, lines: Lines) -> Doc {
     for (index, (link, comments)) in links.iter().rev().enumerate() {
         let link = *link;
         match link.kind() {
-            "attribute" | "member_type" => {
+            "attribute" => {
                 let breaks = lines == Lines::Break && is_long && follows_call(link);
                 if line_ended && !breaks && !f.has_dangling_comments(link) {
                     parts.push(f.hard_line());

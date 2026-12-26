@@ -3,11 +3,10 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { call } from '../helpers/worker';
+import { call, format as formatCode } from '../helpers/worker';
 
-async function format(source: string): Promise<unknown> {
-  const { body } = await call('format', 'python', source);
-  return (body as { result?: string }).result ?? body;
+function format(source: string): Promise<unknown> {
+  return formatCode('python', source);
 }
 
 const formatted = String.raw`#!/usr/bin/env python
@@ -221,11 +220,31 @@ test('keeps a block on the line of its header with `# fmt: skip`', async () => {
   );
 });
 
-test('keeps statements in their block where the grammar and Python see different depths of tabs', async () => {
+test('treats four spaces followed by a tab as eight columns in Python 2', async () => {
   const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'django-humanize.py');
-  expect(await format(readFileSync(file, 'utf8'))).toContain(
-    "    \tnew_value = value / 1000000.0\n        return ngettext('%(value).1f million'"
-  );
+  const source = readFileSync(file, 'utf8');
+  expect(await format(source)).toContain('        new_value = value / 1000000.0\n        return ngettext(');
+  expect(await call('lint', 'python', source)).toMatchObject({
+    body: { result: expect.not.arrayContaining([expect.objectContaining({ rule: 'unreachable-code' })]) },
+  });
+});
+
+test('measures the entire Python function when indentation switches from tabs to spaces', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'pyes-aggs.py');
+  expect(await call('measure', 'python', readFileSync(file, 'utf8'))).toMatchObject({
+    body: {
+      result: {
+        functions: expect.arrayContaining([
+          expect.objectContaining({ start: { line: 12, column: 5 }, end: { line: 49, column: 51 }, ncss: 8 }),
+        ]),
+      },
+    },
+  });
+});
+
+test('keeps a Python 2 print statement and its operand on the same line', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'django-sites-management.py');
+  expect(await format(readFileSync(file, 'utf8'))).toContain('print "Creating example.com Site object"');
 });
 
 test('keeps Python 2 code valid', async () => {

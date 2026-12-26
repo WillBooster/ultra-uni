@@ -30,6 +30,7 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
                 value.map(|value| expressions::value_or_tuple(f, value)),
             )
         }
+        "delete_statement" if super::is_exec_statement(node) => f.text(node.text()),
         "delete_statement" => {
             let targets = node.code_children().next()?;
             keyword(f, "del", Some(names(f, targets)))
@@ -46,20 +47,6 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             }
             keyword(f, "assert", Some(f.concat(parts)))
         }
-        "print_statement" => print(f, node),
-        "exec_statement" => {
-            let mut values = node
-                .code_children()
-                .map(|value| expressions::fixed(f, value));
-            let code = values.next()?;
-            let scopes: Vec<Doc> = values.collect();
-            let scopes = if scopes.is_empty() {
-                f.empty()
-            } else {
-                f.concat([f.text(" in "), f.join(f.text(", "), scopes)])
-            };
-            keyword(f, "exec", Some(f.concat([code, scopes])))
-        }
         "type_alias_statement" => {
             let [name, value] = [node.field("left")?, node.field("right")?];
             let name = expressions::fixed(f, name);
@@ -71,7 +58,7 @@ pub fn statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             ])
         }
         "import_statement" => keyword(f, "import", Some(names(f, node))),
-        "import_from_statement" | "future_import_statement" => import_from(f, node),
+        "import_from_statement" => import_from(f, node),
         "lazy_import_statement" => keyword(
             f,
             "lazy",
@@ -249,30 +236,40 @@ fn is_async(f: &Formatter, node: Node) -> Doc {
 }
 
 fn expression_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let values: Vec<Node> = node.code_children().collect();
-    match values[..] {
-        [value] if !node.children().any(|child| child.kind() == ",") => match value.kind() {
-            "assignment" | "augmented_assignment" | "ellipsis" => f.node(value),
-            // Python 2 does not allow parentheses around a statement.
-            kind if kind != "call" && super::starts_with_print(value) => {
-                expressions::fixed(f, value)
-            }
-            _ => parentheses::optional(f, value),
-        },
-        _ => {
-            let ends_with_comma = node
-                .children()
-                .filter(|child| !child.is_extra())
-                .last()
-                .is_some_and(|child| child.kind() == ",");
-            // Python 2 prints no line break after a trailing comma.
-            let is_kept =
-                values.len() == 1 || ends_with_comma && super::starts_with_print(values[0]);
-            let comma = if is_kept { "," } else { "" };
-            let values = values.iter().map(|&value| expressions::fixed(f, value));
-            f.concat([f.join(f.text(", "), values), f.text(comma)])
+    let Some(value) = node.code_children().next() else {
+        return f.text(node.text());
+    };
+    match value.kind() {
+        "assignment" | "augmented_assignment" | "ellipsis" => f.node(value),
+        "yield" if super::is_print_statement(value) => {
+            let args = value
+                .code_children()
+                .next()
+                .map(|args| expressions_on_line(f, args));
+            keyword(f, "print", args)
         }
+        "expression_list" => expressions_on_line(f, value),
+        kind if kind != "call" && super::starts_with_print(value) => expressions::fixed(f, value),
+        _ => parentheses::optional(f, value),
     }
+}
+
+fn expressions_on_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if node.kind() != "expression_list" {
+        return expressions::fixed(f, node);
+    }
+    let values = node
+        .code_children()
+        .map(|value| expressions::fixed(f, value));
+    let comma = node
+        .children()
+        .filter(|child| !child.is_extra())
+        .last()
+        .is_some_and(|child| child.kind() == ",");
+    f.concat([
+        f.join(f.text(", "), values),
+        f.text(if comma { "," } else { "" }),
+    ])
 }
 
 fn assignment<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -284,10 +281,7 @@ fn assignment<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let Some(target) = node.field("left") else {
             return f.text(node.text());
         };
-        unpacks |= matches!(
-            target.kind(),
-            "pattern_list" | "tuple_pattern" | "list_pattern"
-        );
+        unpacks |= matches!(target.kind(), "expression_list" | "tuple" | "list");
         parts.push(expressions::fixed(f, target));
         if let Some(annotation) = node.field("type") {
             parts.extend([f.text(": "), parentheses::optional(f, annotation)]);
@@ -370,32 +364,11 @@ fn raise<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.concat(parts)
 }
 
-fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let values: Vec<Doc> = node
-        .code_children()
-        .map(|value| match value.kind() {
-            "chevron" => {
-                let stream = value.code_children().next();
-                let stream = stream.map_or(f.empty(), |stream| expressions::fixed(f, stream));
-                f.concat([f.text(">>"), stream])
-            }
-            _ => expressions::fixed(f, value),
-        })
-        .collect();
-    // A trailing comma keeps the line open.
-    let ends_open = node
-        .children()
-        .last()
-        .is_some_and(|child| child.kind() == ",");
-    let comma = f.text(if ends_open { "," } else { "" });
-    f.concat([f.text("print "), f.join(f.text(", "), values), comma])
-}
-
 fn import_from<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let module = match node.field("module_name") {
-        Some(module) => f.node(module),
-        None => f.text("__future__"),
+    let Some(module) = node.field("module_name") else {
+        return f.text(node.text());
     };
+    let module = f.node(module);
     let is_name = |child: &Node| child.field_name() == Some("name");
     let names: Vec<Node> = node.code_children().filter(is_name).collect();
     let start = f.concat([f.text("from "), module, f.text(" import ")]);
@@ -463,21 +436,15 @@ fn with_item<'a>(f: &Formatter<'a>, node: Node<'a>, in_parentheses: bool) -> Doc
     let Some(value) = node.field("value") else {
         return f.text(node.text());
     };
-    if in_parentheses {
-        return expressions::element(f, value);
-    }
-    if value.kind() != "as_pattern" {
-        return parentheses::optional(f, value);
-    }
-    let mut children = value.code_children();
-    let [Some(value), Some(target)] = [children.next(), children.next()] else {
-        return f.text(node.text());
+    let value = if in_parentheses {
+        expressions::element(f, value)
+    } else {
+        parentheses::optional(f, value)
     };
-    f.concat([
-        parentheses::optional(f, value),
-        f.text(" as "),
-        expressions::fixed(f, target),
-    ])
+    match node.field("target") {
+        Some(target) => f.concat([value, f.text(" as "), expressions::fixed(f, target)]),
+        None => value,
+    }
 }
 
 fn function<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
