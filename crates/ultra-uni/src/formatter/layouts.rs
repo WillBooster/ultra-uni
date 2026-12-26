@@ -172,7 +172,11 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
     let has_calls = links.iter().any(|link| link.arguments.is_some());
     let is_simple = !has_calls || groups.is_empty() || groups.len() == 1 && !last.has_arguments;
     if is_simple && !has_comments {
-        return one_line;
+        if !has_calls || !chain.head_is_long_string {
+            return one_line;
+        }
+        let below = f.indent(f.concat([f.hard_line(), link_docs(f, links)]));
+        return f.conditional_group([one_line, f.concat([chain.head, below])]);
     }
     let first_member = f.concat([chain.head, link_docs(f, &links[..members])]);
     let first_call = link_docs(f, &links[members..start]);

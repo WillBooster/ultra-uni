@@ -161,6 +161,10 @@ test('indents a text block only as far as its value allows', async () => {
   ${quotes}.formatted(${'f'.repeat(50)}, ${'g'.repeat(40)}), ${quotes}
   h
   ${quotes}.formatted(${'j'.repeat(50)}, ${'k'.repeat(40)})); }
+  @P(a = {${quotes}
+  l
+  ${quotes}, "m"}, b = 1) record N(@O // o
+  int p) {}
   @Q(${quotes}
   c
   ${quotes}) String d = e ? ${quotes}
@@ -199,6 +203,20 @@ test('indents a text block only as far as its value allows', async () => {
             )
         );
     }
+
+    @P(
+        a = {
+            ${quotes}
+            l
+            ${quotes},
+            "m",
+        },
+        b = 1
+    )
+    record N(
+        @O // o
+        int p
+    ) {}
 
     @Q(${quotes}
         c
@@ -254,6 +272,7 @@ int[]  n = {
       // @formatter:on
 }; }
 @A(1) @B // o
+String p = "${'p'.repeat(90)}".strip();
 String s = "a" + b // p
 + c;
 enum E { C, D; // q
@@ -358,6 +377,9 @@ class  C { }
 
     @A(1)
     @B // o
+    String p =
+        "${'p'.repeat(90)}"
+            .strip();
     String s =
         "a" + b // p
         + c;

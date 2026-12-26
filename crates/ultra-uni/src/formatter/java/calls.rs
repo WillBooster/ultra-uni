@@ -144,7 +144,6 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     } else {
         hugged_text(f, &values)
     };
-    // Behind the end of a text, the start of the next argument is hard to see.
     let has_text = values.len() > 1
         && values
             .iter()
