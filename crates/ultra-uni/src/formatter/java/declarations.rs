@@ -9,10 +9,6 @@ use crate::{
     syntax::Node,
 };
 
-/// A list of types that takes at most this many columns has no line breaks, because `Map<` at the
-/// end of a line is hard to read.
-const UNBROKEN_TYPES: usize = 60;
-
 /// Names of annotations that read as a part of the type after them.
 const TYPE_QUALIFIERS: [&str; 6] = [
     "Nullable",
@@ -446,25 +442,8 @@ pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     )
 }
 
-/// `<A, B>`
 pub fn type_list<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let items: Vec<Doc> = node.code_children().map(|part| f.node(part)).collect();
-    if node.kind() == "type_arguments" {
-        let types = f.join(f.text(", "), items.iter().copied());
-        if f.is_within(types, UNBROKEN_TYPES) {
-            return f.concat([f.text("<"), types, f.text(">")]);
-        }
-    }
-    layouts::list(
-        f,
-        List {
-            open: "<",
-            close: ">",
-            items,
-            trailing_comma: false,
-            is_broken: false,
-        },
-    )
+    super::super::nodes::type_list(f, node, node.kind() == "type_arguments")
 }
 
 pub fn annotation_arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
