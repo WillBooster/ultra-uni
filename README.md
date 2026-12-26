@@ -135,7 +135,7 @@ These are the main choices and their reasons, not every rule. Code can get a dif
 
 - An object stays on one line if it takes at most 50 columns. Longer ones have one member per line, because their structure is hard to see. An object in an array stays on one line if it fits, like a row of a table.
 - A chain of ternaries, or of conditional types, that does not fit on one line has one line per case, like a table: `n < 10 ? "small"`, then `: n < 100 ? "medium"`, then `: "large"`.
-- Statements end with semicolons, and most lists on several lines end with a comma, so that adding a line does not change the one before it. Lists where a comma is an error, unsupported in some engines, or easy to misread have none, such as type arguments, the arguments of `import()`, and arrays with empty slots.
+- Statements end with semicolons, and most lists on several lines end with a comma, so that adding a line does not change the one before it. Type arguments and the arguments of `import()` have none, because a comma there is an error or unsupported in some engines.
 - Parentheses show the order of operators that are often confused, such as `(a && b) || c`, `(a + b) % c`, and `(a = b)` as a value. Other redundant ones are removed. Those of JSDoc casts stay.
 - Strings have double quotes unless single quotes take fewer escapes, and property names of objects and types that are plain ASCII names have no quotes. Each name is decided by itself, so that adding one does not change the others. Names of class members keep their quotes, and so does `"new"`, which without them can be read as a construct signature.
 - Parameters of arrow functions always have parentheses, so that adding a type or a second parameter does not add them.
