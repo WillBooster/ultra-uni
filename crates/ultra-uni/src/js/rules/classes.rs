@@ -83,6 +83,7 @@ struct OpenClass<'a> {
 // code-gauge-allow functionCognitiveComplexity -- one pass opens classes, records reads, and closes classes in order
 pub fn unused_private_members(ctx: &mut Ctx) {
     let ast = ctx.ast;
+    let templates = template_bodies(ctx);
     let mut open: Vec<OpenClass> = Vec::new();
     // For each name, the positions in `open` of the classes that declare it.
     let mut declaring: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -106,7 +107,7 @@ pub fn unused_private_members(ctx: &mut Ctx) {
             last_code = Some(id);
         }
         if ast.kind(id) == K::ClassBody {
-            let members = private_members(ast, id);
+            let members = private_members(ast, id, templates.contains(&id));
             for name in members.keys() {
                 declaring.entry(name).or_default().push(open.len());
             }
@@ -244,6 +245,47 @@ fn is_ts_private(ast: &Ast, id: Id) -> bool {
         .any(|part| ast.kind(part) == K::AccessModifier && ast.text(part) == "private")
 }
 
+fn template_bodies(ctx: &Ctx) -> HashSet<Id> {
+    let ast = ctx.ast;
+    let mut bodies = HashSet::new();
+    for mut body in 0..ast.nodes.len() {
+        if ast.kind(body) != K::ClassBody || !has_template_bindings(ast, body) {
+            continue;
+        }
+        while bodies.insert(body)
+            && let Some(class) = ast.parent(body)
+            && let Some(base) = superclass_expression(ast, class)
+            && let Some(symbol) = ctx.scopes.resolve(base)
+            && let Some(decl) = ctx.scopes.symbols[symbol]
+                .decls
+                .iter()
+                .find(|decl| ast.is(decl.node, &[K::ClassDecl, K::AbstractClassDecl]))
+            && let Some(parent_body) = ast.field(decl.node, F::Body)
+        {
+            body = parent_body;
+        }
+    }
+    bodies
+}
+
+fn superclass_expression(ast: &Ast, class: Id) -> Option<Id> {
+    let heritage = ast
+        .children(class)
+        .find(|&part| ast.kind(part) == K::ClassHeritage);
+    // The JavaScript grammar puts the superclass directly into the heritage.
+    heritage.and_then(|heritage| {
+        let clause = ast
+            .children(heritage)
+            .find(|&part| ast.kind(part) == K::ExtendsClause);
+        match clause {
+            Some(clause) => ast.field(clause, F::Value),
+            None => ast
+                .first(heritage)
+                .filter(|&part| ast.kind(part) != K::ImplementsClause),
+        }
+    })
+}
+
 /// Angular templates can use TypeScript members without a read in the class file.
 fn has_template_bindings(ast: &Ast, body: Id) -> bool {
     let Some(class) = ast.parent(body) else {
@@ -285,9 +327,8 @@ fn has_host_metadata(ast: &Ast, call: Id) -> bool {
     })
 }
 
-fn private_members<'a>(ast: &Ast<'a>, body: Id) -> HashMap<&'a str, PrivateMember> {
+fn private_members<'a>(ast: &Ast<'a>, body: Id, template: bool) -> HashMap<&'a str, PrivateMember> {
     let mut members: HashMap<&str, PrivateMember> = HashMap::new();
-    let template = has_template_bindings(ast, body);
     for member in ast
         .children(body)
         .filter(|&member| ast.is(member, &[K::Method, K::Field]))
@@ -381,21 +422,7 @@ fn constructor(ctx: &mut Ctx, class: Id, method: Id) {
     let (Some(name), Some(body)) = (ast.field(method, F::Name), ast.field(method, F::Body)) else {
         return;
     };
-    let heritage = ast
-        .children(class)
-        .find(|&part| ast.kind(part) == K::ClassHeritage);
-    // The JavaScript grammar puts the superclass directly into the heritage.
-    let superclass = heritage.and_then(|heritage| {
-        let clause = ast
-            .children(heritage)
-            .find(|&part| ast.kind(part) == K::ExtendsClause);
-        match clause {
-            Some(clause) => ast.field(clause, F::Value),
-            None => ast
-                .first(heritage)
-                .filter(|&part| ast.kind(part) != K::ImplementsClause),
-        }
-    });
+    let superclass = superclass_expression(ast, class);
     let is_super_call = |id: Id| {
         ast.kind(id) == K::Call
             && ast

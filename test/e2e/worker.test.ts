@@ -2045,6 +2045,7 @@ test.each([
   ['typescript', 'definitely-typed-node-util-types.d.ts', 'typescript/no-wrapper-object-types at 457:'],
   ['typescript', 'hypospray-tokens.ts', 'no-unused-private-class-members at 59:'],
   ['typescript', 'semantic-components-combobox-base.ts', 'no-unused-private-class-members at 178:'],
+  ['typescript', 'semantic-components-chart-pages.ts', 'no-unused-private-class-members at 101:'],
   ['typescript', 'angular-http.ts', 'no-unused-private-class-members at 36:'],
   ['typescript', 'jchat-my-model.directive.ts', 'no-unused-private-class-members at 22:'],
   ['typescript', 'jchat-my-model.directive.ts', 'no-unused-private-class-members at 27:'],
