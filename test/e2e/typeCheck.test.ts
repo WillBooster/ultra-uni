@@ -257,6 +257,7 @@ test.each([
   { file: 'vinext-shims.ts', code: 'TS18048', line: 22_045 },
   { file: 'vinext-app-ssr-entry.ts', code: 'TS18048', line: 853 },
   { file: 'babel-asyncIterator.ts', code: 'TS2322', line: 68 },
+  { file: 'rxjs-observable-polyfill.ts', code: 'TS2554', line: 974 },
 ])('checks $file without an erroneous $code at line $line', async ({ file, code, line }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const { body } = await checkProject({ [file]: source }, { moduleResolution: 'bundler' });

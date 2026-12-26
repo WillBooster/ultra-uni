@@ -297,23 +297,14 @@ impl<'a> Project<'a> {
 
     fn check_arguments(&self, site: Site, function: Site, args: &[usize]) -> Option<Issue> {
         let ast = self.ast(site);
-        let signature = self.ast(function);
         let params = self.parameters(function);
+        let signature = self.ast(function);
         let rest = params.last().is_some_and(|p| {
             signature
                 .children(p.id)
                 .any(|id| signature.kind(id) == K::Rest)
         });
-        let min = params
-            .iter()
-            .take_while(|param| {
-                signature.kind(param.id) != K::OptionalParam
-                    && signature.field(param.id, F::Value).is_none()
-                    && !signature
-                        .children(param.id)
-                        .any(|id| signature.kind(id) == K::Rest)
-            })
-            .count();
+        let min = self.minimum_arguments(site, function, &params, args.len(), rest);
         if args.len() < min || !rest && args.len() > params.len() {
             let mut problem = issue(
                 ast,
@@ -352,6 +343,38 @@ impl<'a> Project<'a> {
         None
     }
 
+    fn minimum_arguments(
+        &self,
+        site: Site,
+        function: Site,
+        params: &[Site],
+        supplied: usize,
+        rest: bool,
+    ) -> usize {
+        let signature = self.ast(function);
+        params
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, param)| {
+                if signature.kind(param.id) == K::OptionalParam
+                    || signature.field(param.id, F::Value).is_some()
+                    || (rest && i + 1 == params.len())
+                {
+                    return None;
+                }
+                if i >= supplied
+                    && self
+                        .parameter_type(site, function, params, i, rest)
+                        .is_some_and(|ty| ty.accepts_void())
+                {
+                    return None;
+                }
+                Some(i + 1)
+            })
+            .unwrap_or(0)
+    }
+
     fn parameter_type(
         &self,
         site: Site,
@@ -370,13 +393,14 @@ impl<'a> Project<'a> {
                 Opaque
             };
         }
-        if let Parameter(key) = expected {
-            if ast.children(site.id).any(|id| ast.kind(id) == K::TypeArgs) {
-                expected = self.type_argument(function, site, key);
-            } else if let Some(bound) = self.receiver_type_argument(site, key) {
-                expected = bound;
+        let explicit = ast.children(site.id).any(|id| ast.kind(id) == K::TypeArgs);
+        Some(expected.substitute(|key| {
+            if explicit {
+                self.type_argument(function, site, key)
+            } else {
+                self.receiver_type_argument(site, key)
+                    .unwrap_or(Parameter(key))
             }
-        }
-        Some(expected)
+        }))
     }
 }

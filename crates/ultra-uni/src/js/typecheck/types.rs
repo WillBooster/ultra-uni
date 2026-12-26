@@ -119,6 +119,14 @@ impl<'a> Type<'a> {
         }
     }
 
+    pub(super) fn accepts_void(&self) -> bool {
+        match self {
+            Self::Union(parts) => parts.iter().any(|part| matches!(part, Self::Atom("void"))),
+            Self::Atom("void") => true,
+            _ => false,
+        }
+    }
+
     pub(super) fn optional(self) -> Self {
         Self::union([self, Self::Atom("undefined")])
     }
