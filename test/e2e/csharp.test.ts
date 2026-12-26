@@ -220,7 +220,9 @@ test('preserves CRLF inside a reindented raw string', async () => {
     path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'powertoys-DocumentationGeneration.cs'),
     'utf8'
   ).replaceAll(/\r?\n/g, '\r\n');
-  expect(await format(source)).toContain('| Name | Type | Description | Available |\r\n');
+  const result = await format(source);
+  expect(result).toContain('\r\n            | Name | Type | Description | Available |\r\n');
+  expect(result).toContain('\r\n            """;');
 });
 
 test('keeps the values of strings and every comment', async () => {
