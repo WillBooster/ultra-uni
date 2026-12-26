@@ -24,27 +24,6 @@ pub fn new_expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let arguments: Vec<Node> = node.code_children().collect();
-    if arguments.is_empty() {
-        return super::empty_list(f, node, "(", ")");
-    }
-    if is_effect(f, &arguments)
-        || is_titled_block(f, &arguments)
-        || is_held_by_comment(f, &arguments)
-    {
-        let docs = arguments.iter().enumerate().map(|(index, &argument)| {
-            let argument = bare(f, argument);
-            let is_last = index + 1 == arguments.len();
-            match argument.kind() {
-                "function_expression" => functions::function_with(f, argument, true),
-                "arrow_function" if is_last => {
-                    functions::arrow(f, argument, ArrowPlace::LastArgument)
-                }
-                _ => f.node(argument),
-            }
-        });
-        let docs = f.join(f.text(", "), docs.collect::<Vec<_>>());
-        return f.concat([f.text("("), docs, f.text(")")]);
-    }
     let is_import = node
         .parent()
         .and_then(|call| child(call, "function"))
@@ -64,6 +43,27 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             },
         )
     };
+    if arguments.is_empty() || f.has_dangling_comments(node) {
+        return list(true);
+    }
+    if is_effect(f, &arguments)
+        || is_titled_block(f, &arguments)
+        || is_held_by_comment(f, &arguments)
+    {
+        let docs = arguments.iter().enumerate().map(|(index, &argument)| {
+            let argument = bare(f, argument);
+            let is_last = index + 1 == arguments.len();
+            match argument.kind() {
+                "function_expression" => functions::function_with(f, argument, true),
+                "arrow_function" if is_last => {
+                    functions::arrow(f, argument, ArrowPlace::LastArgument)
+                }
+                _ => f.node(argument),
+            }
+        });
+        let docs = f.join(f.text(", "), docs.collect::<Vec<_>>());
+        return f.concat([f.text("("), docs, f.text(")")]);
+    }
     let is_module_name = |argument: Node| {
         argument.kind() == "string"
             && node

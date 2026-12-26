@@ -814,5 +814,17 @@
     "repository": "https://github.com/microsoft/TypeScript",
     "commit": "c8a7d589e647e19c94150d9892909f3aa93e48eb",
     "path": "scripts/dtsBundler.mjs"
+  },
+  {
+    "file": "mathjs-constants.js",
+    "repository": "https://github.com/josdejong/mathjs",
+    "commit": "b4e83bebb5411630b2278fb9e4737f1999e693ae",
+    "path": "src/constants.js"
+  },
+  {
+    "file": "pdfjs-api_utils.js",
+    "repository": "https://github.com/mozilla/pdf.js",
+    "commit": "901028623eabe97a7bd611627200d4a3659de4aa",
+    "path": "src/display/api_utils.js"
   }
 ]

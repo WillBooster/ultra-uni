@@ -358,6 +358,14 @@ test.each([
     kept: /\.some\(\(m\) => m\.kind[^]+\.\.\.\/\*\*\s*@type \{ts\.NodeArray<ts\.Modifier> \| undefined\}\s*\*\/ \(updated\.modifiers\) \?\? \[\]/,
   },
   {
+    file: 'mathjs-constants.js',
+    kept: /from "[^]+createSQRT1_2 = [^\n]+recreateFactory\( \/\/ eslint-disable-line camelcase\n/,
+  },
+  {
+    file: 'pdfjs-api_utils.js',
+    kept: /import \{ _isValidExplicitDest,[^]+\n( +)typeof PDFJSDev !== "undefined" &&\n\1PDFJSDev\.test\("GENERIC"\) &&\n\1isNodeJS &&\n\1typeof Buffer !== "undefined" && \/\/ eslint-disable-line no-undef\n\1val instanceof Buffer/,
+  },
+  {
     file: 'jquery-selector.js',
     kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },

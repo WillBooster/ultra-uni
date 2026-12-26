@@ -330,10 +330,17 @@ fn starts_with_comment_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
 }
 
 fn prints_dangling_comments(node: Node) -> bool {
+    is_bracketed_list(node)
+        || matches!(
+            node.kind(),
+            "program" | "jsx_expression" | "switch_case" | "switch_default"
+        )
+}
+
+fn is_bracketed_list(node: Node) -> bool {
     matches!(
         node.kind(),
-        "program"
-            | "statement_block"
+        "statement_block"
             | "class_body"
             | "switch_body"
             | "object"
@@ -348,9 +355,6 @@ fn prints_dangling_comments(node: Node) -> bool {
             | "interface_body"
             | "enum_body"
             | "tuple_type"
-            | "jsx_expression"
-            | "switch_case"
-            | "switch_default"
     )
 }
 

@@ -132,9 +132,17 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
 fn place_between<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let preceding = context.preceding?;
     let following = context.following?;
-    let before_body = matches!(following.kind(), "class_body" | "interface_body")
-        && !is_line_comment(context.comment);
-    if !context.starts_line && (is_about_same_line(context.comment.text()) || before_body) {
+    let stays_before = match following.kind() {
+        "class_body" | "interface_body" => !is_line_comment(context.comment),
+        "else_clause" => is_about_same_line(context.comment.text()),
+        _ => {
+            matches!(
+                context.enclosing.kind(),
+                "ternary_expression" | "conditional_type" | "arrow_function"
+            ) && is_about_same_line(context.comment.text())
+        }
+    };
+    if !context.starts_line && stays_before {
         return Some(Placement::Trailing(preceding));
     }
     if preceding.kind() == "decorator" {
@@ -146,17 +154,7 @@ fn place_between<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
 /// Whether `node` has brackets around some code, so that a comment can be after the first one:
 /// `{ // eslint-disable-line`.
 pub fn can_have_opening_comment(node: Node) -> bool {
-    matches!(
-        node.kind(),
-        "statement_block"
-            | "class_body"
-            | "switch_body"
-            | "object"
-            | "object_type"
-            | "array"
-            | "arguments"
-            | "formal_parameters"
-    ) && node.code_children().next().is_some()
+    super::is_bracketed_list(node) && node.code_children().next().is_some()
 }
 
 /// The outermost statement that ends with `comment`, apart from a semicolon below it. Such a
