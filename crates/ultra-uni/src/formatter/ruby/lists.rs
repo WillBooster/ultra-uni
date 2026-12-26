@@ -66,8 +66,8 @@ pub fn separated<'a>(f: &Formatter<'a>, elements: &[Node<'a>], last_comma: bool)
         }
         parts.push(f.node(element));
     }
-    if last_comma {
-        parts.push(f.if_break(f.text(","), f.empty()));
+    if last_comma && let Some(&last) = elements.last() {
+        parts.push(trailing_comma(f, last));
     }
     if elements.len() > 1
         && elements
@@ -77,6 +77,38 @@ pub fn separated<'a>(f: &Formatter<'a>, elements: &[Node<'a>], last_comma: bool)
         parts.push(f.break_parent());
     }
     f.concat(parts)
+}
+
+fn trailing_comma<'a>(f: &Formatter<'a>, last: Node<'a>) -> Doc {
+    let method = last
+        .parent()
+        .filter(|list| list.kind() == "argument_list")
+        .and_then(Node::parent)
+        .and_then(|call| call.field("method"));
+    // RDoc's parse_symbol_arg_paren reads past the closing parenthesis after a comma,
+    // which can hide the documentation of the next declaration.
+    if method.is_some_and(|method| {
+        matches!(
+            method.text(),
+            "attr_reader"
+                | "attr_writer"
+                | "attr_accessor"
+                | "private"
+                | "protected"
+                | "public"
+                | "private_class_method"
+                | "public_class_method"
+                | "module_function"
+                | "private_constant"
+                | "public_constant"
+        )
+    }) {
+        let comma = std::iter::successors(last.next_sibling(), |node| node.next_sibling())
+            .find(|node| !node.is_extra())
+            .is_some_and(|node| node.kind() == ",");
+        return if comma { f.text(",") } else { f.empty() };
+    }
+    f.if_break(f.text(","), f.empty())
 }
 
 pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

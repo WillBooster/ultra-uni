@@ -822,6 +822,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keeps_the_end_of_an_attribute_list_readable_by_rdoc() {
+        let source = include_str!("../../../../test/fixtures/oss/bundler-definition.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains(":gemfiles,\n      :sources\n    )"));
+    }
+
+    #[test]
     fn keeps_rdoc_attribute_paragraphs_separate_in_a_comment_only_class() {
         let source = include_str!("../../../../test/fixtures/oss/nokogiri-notation.rb");
         let output = format("ruby", source, None).unwrap().unwrap();
