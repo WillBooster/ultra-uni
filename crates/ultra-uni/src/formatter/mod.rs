@@ -385,6 +385,11 @@ pub(super) fn format_prepared(
         return Some(rust::format(source, tree));
     }
     let rules = resolve(language)?;
+    if language == "php"
+        && let Some(cleaned) = php::keep_line_offsets(source, tree)
+    {
+        return Some(Ok(cleaned));
+    }
     if tree.is_some_and(|tree| {
         layout_too_large(rules.wasm_node_limit(), tree.root_node().descendant_count())
     }) {
@@ -413,12 +418,11 @@ pub(super) fn format_prepared(
             has_multiline_literal,
             ..
         } = output;
-        let breaks = text.matches('\n').count();
         let crlf = text.matches("\r\n").count();
         if crlf == 0 || !has_multiline_literal || !rules.keeps_crlf_in_literals() {
             return Ok(format!("{mark}{formatted}"));
         }
-        if crlf < breaks {
+        if crlf < text.matches('\n').count() {
             return Err(Rejection::MixedLineEndings);
         }
         Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))

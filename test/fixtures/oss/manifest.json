@@ -1150,5 +1150,17 @@
     "repository": "https://github.com/WordPress/WordPress",
     "commit": "ec24ee6087dad52052c7d8a11d50c24c9ba89a3b",
     "path": "wp-includes/blocks/block.php"
+  },
+  {
+    "file": "symfony-HttpKernel.php",
+    "repository": "https://github.com/symfony/symfony",
+    "commit": "6f841c00f41e5c037d40e1d739e2dc602c8f289d",
+    "path": "src/Symfony/Component/HttpKernel/HttpKernel.php"
+  },
+  {
+    "file": "wordpress-formatting.php",
+    "repository": "https://github.com/WordPress/WordPress",
+    "commit": "ec24ee6087dad52052c7d8a11d50c24c9ba89a3b",
+    "path": "wp-includes/formatting.php"
   }
 ]

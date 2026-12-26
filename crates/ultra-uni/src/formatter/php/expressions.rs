@@ -13,13 +13,7 @@ pub(super) fn expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         | "list_literal"
         | "anonymous_function_use_clause" => list(f, node)?,
         "parenthesized_expression" => parentheses(f, node)?,
-        "assignment_expression"
-        | "augmented_assignment_expression"
-        | "array_element_initializer"
-        | "property_element"
-        | "const_element"
-        | "match_conditional_expression"
-        | "match_default_expression" => assignment(f, node)?,
+        kind if uses_assignment_layout(kind) => assignment(f, node)?,
         "binary_expression" => binary(f, node)?,
         "conditional_expression" => conditional(f, node)?,
         "member_call_expression"
@@ -81,6 +75,19 @@ fn parentheses<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         f.node(content),
         f.node(close),
     )))
+}
+
+pub(super) fn uses_assignment_layout(kind: &str) -> bool {
+    matches!(
+        kind,
+        "assignment_expression"
+            | "augmented_assignment_expression"
+            | "array_element_initializer"
+            | "property_element"
+            | "const_element"
+            | "match_conditional_expression"
+            | "match_default_expression"
+    )
 }
 
 fn assignment<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {

@@ -83,3 +83,17 @@ test('keeps the translator comment on its conditional branch on a second pass', 
   expect(output).toContain('? // translators:');
   expect(await format('php', String(output))).toBe(output);
 });
+
+test('keeps a relative PHP source location pointing at the controller call', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'symfony-HttpKernel.php');
+  const lines = String(await format('php', readFileSync(file, 'utf8'))).split('\n');
+  const origin = lines.findIndex((line) => line.includes('__LINE__ - 17'));
+  expect(lines[origin - 17]).toContain('$response = $controller(...$arguments)');
+});
+
+test('preserves distinct comments on a PHP assignment and its first operand', async () => {
+  const file = path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'wordpress-formatting.php');
+  const output = await format('php', readFileSync(file, 'utf8'));
+  expect(output).toContain("'<' // Find start of element.");
+  expect(await format('php', String(output))).toBe(output);
+});

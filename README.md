@@ -378,6 +378,7 @@ PHP uses four spaces and a width of 100 columns. The width is a target. A long s
 - Long argument lists and arrays put one entry on each line. A trailing comma also selects that layout, so adding another entry changes only one line. A sequence of calls can break before each `->` or `?->`. Spaces around operators and array arrows stay single so renaming a key leaves other lines alone.
 - Visibility, braces around statements, quotes and trailing commas stay as written. Adding these could change behavior or require a different PHP version. The formatter leaves template output, heredoc bodies and everything from `__halt_compiler` onward intact.
 - A line directive such as `@phpstan-ignore-next-line` or `phpcs:ignore` must keep covering the same code. When wrapping would move that code, the formatter retries with the affected statement as written.
+- A relative source position such as `__LINE__ - 17` can point to a different statement after wrapping. PHP files using such offsets get whitespace cleanup only. Plain logging with `__LINE__` still follows the location of the log call.
 - In WebAssembly, above 240,000 syntax nodes PHP uses the simpler spacing and indentation pass to leave memory for the caller. File size alone tells little about the memory used by nested expressions.
 
 #### Python

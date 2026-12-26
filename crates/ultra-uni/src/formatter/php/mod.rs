@@ -81,10 +81,10 @@ impl LanguageFormatter for Php {
     fn place_comment<'a>(&self, context: &CommentContext<'a>) -> Option<Placement<'a>> {
         if context.follows_token
             && !context.precedes_token
-            && matches!(
+            && (matches!(
                 context.enclosing.kind(),
                 "binary_expression" | "conditional_expression"
-            )
+            ) || expressions::uses_assignment_layout(context.enclosing.kind()))
             && let Some(right) = context.following
         {
             return Some(Placement::Leading(right));
@@ -114,6 +114,43 @@ impl LanguageFormatter for Php {
     fn adds_commas(&self) -> bool {
         false
     }
+}
+
+// A location such as `__LINE__ - 17` points at another statement. Even the
+// spacing fallback can insert line breaks, so only clean trailing whitespace.
+pub(super) fn keep_line_offsets(source: &str, tree: Option<&tree_sitter::Tree>) -> Option<String> {
+    if !source.contains("__") {
+        return None;
+    }
+    let parsed;
+    let tree = match tree {
+        Some(tree) => tree,
+        None => {
+            parsed = crate::parse::parse("php", source).ok()?.1?;
+            &parsed
+        }
+    };
+    if tree.root_node().has_error() {
+        return None;
+    }
+    let mut relative = false;
+    crate::tree::walk(tree.root_node(), |node, _| {
+        if !relative
+            && node.kind() == "name"
+            && source[node.byte_range()].eq_ignore_ascii_case("__LINE__")
+        {
+            relative = std::iter::successors(node.parent(), |node| node.parent())
+                .find(|parent| parent.kind() != "parenthesized_expression")
+                .is_some_and(|parent| {
+                    parent.kind() == "binary_expression"
+                        && parent
+                            .child_by_field_name("operator")
+                            .is_some_and(|op| matches!(op.kind(), "+" | "-"))
+                });
+        }
+        !relative
+    });
+    relative.then(|| crate::format::format("php", source, Some(tree), &[]))
 }
 
 fn directive(node: Node) -> Option<bool> {
