@@ -1,6 +1,6 @@
 //! A flat copy of the syntax tree of a JavaScript, TypeScript, or TSX file. Nodes are stored in
 //! preorder, so a subtree is an index range and a reverse scan visits children before parents, which
-//! keeps every analysis iterative and gives constant-time access to parents.
+//! allows walks without recursion; the WASM stack is small.
 
 use std::collections::HashSet;
 use std::ops::Range;
