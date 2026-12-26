@@ -248,7 +248,7 @@ The layout aims for lines of at most 100 columns with an indentation of four spa
 
 - What does not fit is indented by one level on lines of its own, and the closing parenthesis goes back to the level of the line that opened it. Aligning code with a parenthesis would move it all when a name changes.
 - Arguments and parameters that do not fit get a line each. A block lambda, an anonymous class, or an array in the last position stays beside the parenthesis, and so does a text block with at most two short arguments around it. Otherwise, the elements of a list have a line each if one of them holds a text block, because the start of an element is hard to see behind the end of a text.
-- An operator starts its line, as the style guides of Google and Oracle ask for, so that the first characters of a line tell how it continues the one before.
+- In a wrapped binary or conditional expression, the operator starts the next line so readers can see how it continues the expression. An assignment operator stays with its left-hand side so readers can see which variable receives the value below.
 - A concatenation of strings that does not fit fills its lines and starts a new one after a literal that ends with a newline and between two literals, so that it looks like its text.
 - Conditional operators in the `else` part of each other that do not fit have one line per case, like a table.
 - Calls on the result of each other that do not fit get a line each. So do more than two of them with arguments if one takes a function, because they are a pipeline even when they are short. The first call stays with a short name or a type, as in `Stream.of(a)`, and so does one without arguments, as in `list.stream()`.
