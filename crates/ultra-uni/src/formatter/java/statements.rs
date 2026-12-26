@@ -110,7 +110,11 @@ pub fn for_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let semicolon = f.text(if has_declaration { "" } else { ";" });
     let line_if = |has_more: bool| if has_more { f.line() } else { f.empty() };
     let header = f.concat([
-        values(init),
+        if has_declaration {
+            f.concat(init)
+        } else {
+            values(init)
+        },
         semicolon,
         line_if(!condition.is_empty() || !updates.is_empty()),
         f.concat(condition),

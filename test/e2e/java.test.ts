@@ -190,6 +190,10 @@ switch (a) { default:
 }
 switch (a) { default -> // n
 b(); }
+switch (a) { case 1: /* na */
+// ultra-uni-ignore
+case  2: b(); // nb
+}
 int[]  n = {
       // @formatter:off
       1,0
@@ -262,6 +266,11 @@ class  C { }
                 // n
                 b();
         }
+        switch (a) {
+            case 1: /* na */
+            // ultra-uni-ignore
+            case  2: b(); // nb
+        }
         int[]  n = {
       // @formatter:off
       1,0
@@ -289,8 +298,7 @@ class  C { }
     }
 
     boolean g = h == 1 /* r */ || i == 2 /* s */ || i == 3;
-    // t
-    @Nullable String t;
+    @Nullable String t; // t
     int u, // u
         v; // v
 

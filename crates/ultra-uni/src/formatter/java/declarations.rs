@@ -58,6 +58,9 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "type_parameters" | "type_arguments" => type_list(f, node),
         "annotation_argument_list" => annotation_arguments(f, node),
         "element_value_pair" => element_value(f, node),
+        "provides_module_directive" | "exports_module_directive" | "opens_module_directive" => {
+            module_directive(f, node)
+        }
         _ => return None,
     })
 }
@@ -141,6 +144,20 @@ pub fn modified<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let annotations = f.concat(annotations.collect::<Vec<_>>());
     let rest = join_pieces(f, parts(node).filter(|part| !is_annotation(*part)));
     f.concat([annotations, rest])
+}
+
+/// `provides A with B, C;`
+fn module_directive<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let is_keyword = |part: &Node| matches!(part.kind(), "with" | "to");
+    let head = join_pieces(f, parts(node).take_while(|part| !is_keyword(part)));
+    let mut rest = parts(node).skip_while(|part| !is_keyword(part));
+    let Some(keyword) = rest.next() else {
+        return head;
+    };
+    let names = rest.filter(|part| part.is_named()).map(|part| f.node(part));
+    let names = f.join(f.concat([f.text(","), f.line()]), names);
+    let names = f.concat([f.text(keyword.text()), f.space(), f.indent(names)]);
+    f.group(f.concat([head, f.indent(f.concat([f.line(), names])), f.text(";")]))
 }
 
 pub fn variables<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

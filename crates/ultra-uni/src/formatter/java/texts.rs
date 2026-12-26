@@ -20,7 +20,12 @@ pub fn string<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         }
     });
     let lines = lines.collect::<Vec<_>>();
-    let block = f.concat([f.text("\"\"\""), f.indent(f.concat(lines))]);
+    let block = f.concat([
+        // A comment that waits for the end of the line would go into the text.
+        f.line_suffix_boundary(),
+        f.text("\"\"\""),
+        f.indent(f.concat(lines)),
+    ]);
     // Its line breaks do not make the code around it take more lines.
     f.conditional_group([block])
 }
