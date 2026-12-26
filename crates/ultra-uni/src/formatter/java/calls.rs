@@ -45,8 +45,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         Chain {
             head: f.node(head),
             head_values: if head.kind() == "method_invocation" {
-                let arguments = child(head, "arguments");
-                call_arguments(arguments.into_iter().flat_map(Node::code_children))
+                call_arguments(child(head, "arguments"))
             } else {
                 CallArguments::Empty
             },
@@ -67,15 +66,14 @@ pub fn object(node: Node) -> Option<Node> {
 
 fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
     let object = object(node).map(Node::index);
-    let is_last = |part: Node| part.kind() == "argument_list";
-    let own_parts: Vec<Node> = parts(node)
-        .filter(|part| Some(part.index()) != object)
-        .collect();
+    let mut arguments = None;
     let sticks = node.kind() == "array_access";
     let mut comments = None;
     let mut name = Vec::new();
-    for &part in own_parts.iter().filter(|part| !is_last(**part)) {
-        if !part.is_named() {
+    for part in parts(node).filter(|part| Some(part.index()) != object) {
+        if part.kind() == "argument_list" {
+            arguments = Some(part);
+        } else if !part.is_named() {
             name.push(f.text(part.text()));
         } else if !sticks && f.has_comment_line_before(part) && comments.is_none() {
             comments = Some(f.leading_comments(part));
@@ -84,27 +82,22 @@ fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
             name.push(f.node(part));
         }
     }
-    let arguments = own_parts.last().copied().filter(|part| is_last(*part));
     if arguments.is_none() {
         name.push(trailing);
     }
-    let values: Vec<Node> = arguments
-        .into_iter()
-        .flat_map(Node::code_children)
-        .collect();
     Link {
         name: f.concat(name),
         arguments: arguments.map(|arguments| f.concat([f.node(arguments), trailing])),
-        values: call_arguments(values.iter().copied()),
+        values: call_arguments(arguments),
         sticks,
         comments,
         ends_line: f.forces_break(trailing),
     }
 }
 
-fn call_arguments<'a>(values: impl Iterator<Item = Node<'a>>) -> CallArguments {
+fn call_arguments(arguments: Option<Node>) -> CallArguments {
     let mut kind = CallArguments::Empty;
-    for value in values {
+    for value in arguments.into_iter().flat_map(Node::code_children) {
         if matches!(value.kind(), "lambda_expression" | "method_reference") {
             return CallArguments::WithFunction;
         }
