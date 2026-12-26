@@ -88,8 +88,8 @@ struct Scope {
     end: Id,
     /// The last scope nested in this one; scopes are numbered in preorder.
     last: u32,
-    /// Whether `var` declarations belong to this scope.
-    hoists: bool,
+    /// The scope that `var` declarations in this one belong to.
+    hoisting: u32,
 }
 
 pub struct Scopes<'a> {
@@ -185,12 +185,14 @@ impl<'a> Builder<'a, '_> {
     }
 
     fn push_until(&mut self, node: Id, end: Id, hoists: bool) {
-        self.open.push(self.scopes.len() as u32);
+        let id = self.scopes.len() as u32;
+        let hoisting = if hoists { id } else { self.hoisting_scope() };
+        self.open.push(id);
         self.scopes.push(Scope {
             node,
             end,
             last: 0,
-            hoists,
+            hoisting,
         });
     }
 
@@ -484,9 +486,7 @@ impl<'a> Builder<'a, '_> {
     }
 
     fn hoisting_scope(&self) -> u32 {
-        let mut open = self.open.iter().rev().copied();
-        open.find(|&scope| self.scopes[scope as usize].hoists)
-            .unwrap_or(0)
+        self.scopes[self.current() as usize].hoisting
     }
 
     fn function(&mut self, id: Id) {
