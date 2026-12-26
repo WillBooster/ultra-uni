@@ -1959,6 +1959,15 @@ eval(7);
   });
 });
 
+// Scanning the whole line for each comment would take minutes.
+test('honors disable comments that share one long line in linear time', async () => {
+  const source = `${'/* eslint-disable-next-line */ '.repeat(80_000)}\ndebugger;\ndebugger;\n`;
+  const { body } = await call('lint', 'javascript', source);
+  expect(body).toMatchObject({
+    result: [{ rule: 'trailing-whitespace' }, { rule: 'no-debugger', start: { line: 3 } }],
+  });
+}, 60_000);
+
 test('rejects an unknown rule', async () => {
   expect(await call('lint', 'javascript', '', { rules: { 'no-such-rule': 'off' } })).toEqual({
     status: 400,

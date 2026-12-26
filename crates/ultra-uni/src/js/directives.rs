@@ -26,16 +26,21 @@ pub fn regions<'a>(source: &'a str, root: Node) -> Regions<'a> {
     });
     let mut switches = Switches::new();
     let mut lines: HashMap<Option<&str>, Vec<Range<usize>>> = HashMap::new();
-    let mut line = 0..0;
+    let breaks: Vec<usize> = source.match_indices('\n').map(|(at, _)| at).collect();
+    let line_of = |byte| {
+        let after = breaks.partition_point(|&at| at < byte);
+        let start = after.checked_sub(1).map_or(0, |before| breaks[before] + 1);
+        start..breaks.get(after).copied().unwrap_or(source.len())
+    };
     for comment in comments {
         let Some((name, rules)) = parse(&source[comment.clone()]) else {
             continue;
         };
-        match name {
-            "disable-line" => line = line_of(source, comment.start, line),
+        let line = match name {
+            "disable-line" => line_of(comment.start),
             "disable-next-line" => {
-                line = line_of(source, comment.end, line);
-                line = line_of(source, (line.end + 1).min(source.len()), line);
+                let line = line_of(comment.end);
+                line_of((line.end + 1).min(source.len()))
             }
             "disable" | "enable" => {
                 for rule in rules {
@@ -47,7 +52,7 @@ pub fn regions<'a>(source: &'a str, root: Node) -> Regions<'a> {
                 continue;
             }
             _ => continue,
-        }
+        };
         for rule in rules {
             lines.entry(rule).or_default().push(line.clone());
         }
@@ -111,16 +116,4 @@ impl Regions<'_> {
 /// A rule name without its plugin, because tools spell the plugins differently.
 fn base_name(rule: &str) -> &str {
     rule.rsplit('/').next().unwrap_or(rule)
-}
-
-/// The line of `byte` without its line feed. `known` is a line that may already be the answer.
-fn line_of(source: &str, byte: usize, known: Range<usize>) -> Range<usize> {
-    if known.contains(&byte) {
-        return known;
-    }
-    let start = source[..byte].rfind('\n').map_or(0, |index| index + 1);
-    let end = source[byte..]
-        .find('\n')
-        .map_or(source.len(), |length| byte + length);
-    start..end
 }
