@@ -150,6 +150,10 @@ test.each([
     file: 'angular-components-dialog-harness.ts',
     kept: /from "@angular\/cdk\/testing";\n[^]+class MatDialogHarness\n {2}\/\/ @breaking-change .+\n {2}extends ContentContainerComponentHarness</,
   },
+  {
+    file: 'gogs-Landing.tsx',
+    kept: /from "react-i18next";\n[^]+align-baseline"> <\/span>\n/,
+  },
 ])('keeps the program and the comments of $file', async ({ file, kept }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   expect(await format(file.endsWith('x') ? 'tsx' : 'typescript', source)).toMatch(kept);

@@ -156,19 +156,20 @@ fn element_with_children<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let open = optional(f, child(node, "open_tag"));
     let close = optional(f, child(node, "close_tag"));
     let items = items(node);
-    let has_content = items.iter().any(|item| match item {
+    let has_text = items.iter().any(|item| match item {
         Item::Gap { spaces, .. } => !spaces.is_empty(),
-        _ => true,
+        Item::Word(_) => true,
+        Item::Node(_) => false,
     });
-    if !has_content {
-        return f.concat([open, close]);
+    if let [] | [Item::Gap { .. }] = items[..] {
+        return f.concat([open, f.concat(contents(f, &items)), close]);
     }
     let mut nodes = items.iter().filter_map(|item| match item {
         Item::Node(node) => Some(*node),
         _ => None,
     });
     if let (Some(only), None) = (nodes.next(), nodes.next())
-        && !items.iter().any(|item| matches!(item, Item::Word(_)))
+        && !has_text
         && only.kind() == "jsx_expression"
         && !has_comments(f, only)
         && only
