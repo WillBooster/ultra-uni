@@ -2,6 +2,12 @@ import { expect, test } from 'vitest';
 
 import { format } from '../helpers/worker';
 
+test('bounds retries when nested Rust attributes have both inline and indented layouts', async () => {
+  const condition = 'not('.repeat(60) + 'unix' + ')'.repeat(60);
+  const source = `#[cfg(${condition})]fn f(){}`;
+  expect(await format('rust', source)).toContain('unix');
+});
+
 test('recovers a Rust function signature and iterator chain from cramped input', async () => {
   const source =
     "pub fn names<'a,T:AsRef<str>>(items:&'a [T],first:usize,take:usize,predicate:impl Fn(&str)->bool)->Vec<&'a str>{items.iter().map(|item|item.as_ref()).filter(|name|predicate(name)).skip(first).take(take).collect()}";

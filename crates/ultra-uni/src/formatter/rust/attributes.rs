@@ -1,7 +1,7 @@
 //! Attributes.
 
 use super::{
-    Layout,
+    Context, Layout,
     calls::{ATTRIBUTE_WIDTH, Brackets},
     lists::Trailing,
     shape::Shape,
@@ -70,6 +70,12 @@ impl<'t> Layout<'t> {
 
     /// `path`, `path = literal`, `path(meta, ...)`, or a literal. Other tokens have no layout.
     pub fn meta(&self, tokens: &[Node<'t>], shape: Shape) -> Option<String> {
+        self.cached(*tokens.first()?, shape, Context::Attribute, || {
+            self.meta_content(tokens, shape)
+        })
+    }
+
+    fn meta_content(&self, tokens: &[Node<'t>], shape: Shape) -> Option<String> {
         let (last, before) = tokens.split_last()?;
         if last.kind() == "token_tree" {
             if last.children().next()?.kind() != "(" {

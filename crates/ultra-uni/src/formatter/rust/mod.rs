@@ -100,7 +100,13 @@ fn exceeds_depth(tree: &SyntaxTree) -> bool {
     false
 }
 
-type Key = (usize, Shape, bool, bool);
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Context {
+    Expression { is_statement: bool },
+    Attribute,
+}
+
+type Key = (usize, Shape, Context, bool);
 
 pub struct Layout<'t> {
     source: &'t str,
@@ -146,12 +152,19 @@ impl<'t> Layout<'t> {
                 return strict;
             }
         }
-        let key = (
-            node.index(),
-            shape,
-            is_statement,
-            self.has_one_line_chains.get(),
-        );
+        self.cached(node, shape, Context::Expression { is_statement }, || {
+            self.expression(node, shape, is_statement)
+        })
+    }
+
+    fn cached(
+        &self,
+        node: Node<'t>,
+        shape: Shape,
+        context: Context,
+        format: impl FnOnce() -> Option<String>,
+    ) -> Option<String> {
+        let key = (node.index(), shape, context, self.has_one_line_chains.get());
         if let Some(text) = self.memo.borrow().get(&key) {
             return text.as_deref().map(str::to_owned);
         }
@@ -164,7 +177,7 @@ impl<'t> Layout<'t> {
             return None;
         }
         self.depth.set(self.depth.get() + 1);
-        let text = self.expression(node, shape, is_statement);
+        let text = format();
         self.depth.set(self.depth.get() - 1);
         let work = STEP + text.as_ref().map_or(0, String::len);
         let budget = self
