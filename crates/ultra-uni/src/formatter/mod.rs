@@ -62,6 +62,11 @@
 //! running `examples/format_directory.rs` on real files. It also formats each result a second time,
 //! and its output directory can be compared with what the yardstick makes of the same files.
 //!
+//! ## Go
+//!
+//! `go/` has a printer of its own, because the layout of Go depends on the line breaks of the source
+//! and aligns columns. Its module documentation explains how it works.
+//!
 //! ## Languages with a preprocessor (C, C++, C#)
 //!
 //! `format` in `lib.rs` uses a registered formatter for a file without conditional directives.
@@ -85,6 +90,7 @@
 mod comments;
 mod css;
 mod doc;
+mod go;
 mod json;
 mod printer;
 mod python;
@@ -234,6 +240,8 @@ pub enum Rejection {
     ParseFailed(String),
     SyntaxError,
     TooDeep,
+    /// The output would take too much memory.
+    TooLarge,
     /// Mixed line endings, some of which are in literals that keep them.
     MixedLineEndings,
     /// The formatter would drop, repeat, or reorder comments.
@@ -242,6 +250,8 @@ pub enum Rejection {
     Unsound,
     /// The output would not parse to the same code.
     CodeChanged,
+    /// Formatting the output again would change it.
+    Unstable,
 }
 
 /// Formats `source`, or returns `None` if `language` has no formatter of this kind. `tree` is the
@@ -251,6 +261,9 @@ pub fn format(
     source: &str,
     tree: Option<&Tree>,
 ) -> Option<Result<String, Rejection>> {
+    if language == "go" {
+        return Some(format_go(source, tree));
+    }
     let rules = resolve(language)?;
     let (mark, text) = match source.strip_prefix('\u{feff}') {
         Some(text) => ("\u{feff}", text),
@@ -278,6 +291,22 @@ pub fn format(
         }
         Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
     }))
+}
+
+/// Like `gofmt`, it removes a byte order mark and ends lines with LF. The compiler ignores both the
+/// mark and a CR, even in a string.
+fn format_go(source: &str, tree: Option<&Tree>) -> Result<String, Rejection> {
+    let reparse = |text: &str, check: &mut dyn FnMut(&SyntaxTree) -> Result<(), Rejection>| {
+        with_syntax("go", text, check)
+    };
+    if let Some(tree) = tree
+        && !source.starts_with('\u{feff}')
+        && !source.contains("\r\n")
+    {
+        return go::format(&SyntaxTree::from_tree_sitter(source, tree), &reparse);
+    }
+    let text = source.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    with_syntax("go", &text, |tree| go::format(tree, &reparse))
 }
 
 /// Formats a file that is a part of another one, such as the content of a `<style>` element, as

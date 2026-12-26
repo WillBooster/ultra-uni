@@ -87,6 +87,12 @@ impl<'t> SyntaxTree<'t> {
         (0..self.nodes.len()).map(|index| self.node(index))
     }
 
+    /// The first position of a node that starts at or after `offset`.
+    pub fn first_node_at(&self, offset: usize) -> usize {
+        self.nodes
+            .partition_point(|node| (node.start as usize) < offset)
+    }
+
     pub fn len(&self) -> usize {
         self.nodes.len()
     }
@@ -222,6 +228,14 @@ impl<'t> Node<'t> {
         let next = self.data().subtree_end;
         ((next as usize) < self.tree.len() && self.at(next).parent_index() == self.parent_index())
             .then(|| self.at(next))
+    }
+
+    pub fn previous_sibling(self) -> Option<Self> {
+        let parent = self.parent()?;
+        let last = self.at(self.index - 1);
+        std::iter::successors(Some(last), |node| node.parent())
+            .take_while(|node| node.index > parent.index)
+            .last()
     }
 }
 
