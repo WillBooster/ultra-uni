@@ -145,7 +145,7 @@ The layout aims for lines of at most 100 columns and does not depend on the layo
 - A comment at the end of the line of an opening brace can be a directive of a linter for that line, so it stays there if it is the only comment next to the brace. Other comments next to the brace can move into the block.
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the statement after it as written.
 
-`lint` also reports code that parses but that browsers do not read as it looks: `//` comments in CSS, a semicolon that makes browsers ignore the next rule, a declaration outside a rule, a missing value, a selector list that ends with a comma, punctuation that has no meaning in its place, and spaces that are not ASCII. `format` accepts and keeps all of it.
+`lint` also reports code that parses but that browsers do not read as it looks: `//` comments in CSS, a semicolon that makes browsers ignore the next rule, a declaration outside a rule, a missing value, a selector list that ends with a comma, punctuation that has no meaning in its place, and a no-break or ideographic space (U+00A0 or U+3000) between or in names. `format` accepts and keeps all of it.
 
 Formatting throws on syntax errors. It reparses layout changes and keeps the previous layout when the syntax tree would change. Rust macro token trees keep their inline layout.
 
