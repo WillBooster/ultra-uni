@@ -63,9 +63,7 @@ impl<'a> Type<'a> {
 
     pub(super) fn truthy(self) -> Self {
         let falsy = |item: &Self| match item {
-            Self::Literal("boolean", "false")
-            | Self::Literal("bigint", "0n")
-            | Self::Literal("string", "") => true,
+            Self::Literal("boolean", "false") | Self::Literal("string", "") => true,
             Self::Literal("number", text) => text.parse::<f64>() == Ok(0.0),
             _ => item.absent(),
         };
