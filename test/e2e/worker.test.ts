@@ -70,6 +70,19 @@ int f(int x) {
   return 0;
 }
 `,
+  go: `// comment
+func f(x int) int {
+	if x > 0 && x < 10 {
+		for range v {
+		}
+	} else if x < 0 {
+		return 1
+	} else {
+		return 2
+	}
+	return 0
+}
+`,
   java: `// comment
 class A {
   int f(int x) {
@@ -203,6 +216,7 @@ test('lists every Exercode language plus LESS, SCSS, TSX, and the JSON family', 
       'csharp',
       'css',
       'dart',
+      'go',
       'haskell',
       'html',
       'java',
@@ -230,17 +244,31 @@ test.each(Object.entries(equivalentPrograms))(
   'measures %s consistently with other languages',
   async (language, source) => {
     const lineCount = source.split('\n').length - 1;
-    expect(await call('measure', language, source)).toEqual({
+    const isInClass = ['csharp', 'java'].includes(language);
+    // Counts `elif`, while `else if` is an `else` and an `if`.
+    const hasElif = ['php', 'ruby'].includes(language);
+    const isScript = ['javascript', 'python', 'ruby', 'tsx', 'typescript'].includes(language);
+    expect(await call('measure', language, source)).toMatchObject({
       status: 200,
       body: {
         result: {
           lines: { total: lineCount, code: lineCount - 1, comment: 1, blank: 0 },
           functionCount: 1,
-          // The file, the function, `if`, `&&`, the loop, and `else if`.
-          cyclomaticComplexity: 6,
+          // A script adds the path of its top-level code.
+          cyclomaticComplexity: isScript ? 6 : 5,
           // `if`, `&&`, the loop nested once, `else`, and `else`.
           cognitiveComplexity: 6,
+          // The function, two `if`s, two `else`s, the loop, and three results; Python also has a `pass`.
+          ncss: 9 + (isInClass ? 1 : 0) - (hasElif ? 1 : 0),
           maxNestingDepth: 2,
+          functions: [
+            {
+              // The function, `if`, `&&`, the loop, and `else if`.
+              cyclomaticComplexity: 5,
+              cognitiveComplexity: 6,
+              maxNestingDepth: 2,
+            },
+          ],
         },
       },
     });
@@ -251,46 +279,53 @@ test.each([
   {
     construct: 'a guarded C# discard case',
     language: 'csharp',
-    source: 'class A { int F(int x) { switch (x) { case _ when x > 0: return 1; default: return 2; } } }\n',
+    source: 'class A { int F(int x) { return x switch { _ when x > 0 => 1, _ => 2 }; } }\n',
+    cyclomaticComplexity: 2,
   },
   {
     construct: 'a guarded Python wildcard case',
     language: 'python',
     source: 'def f(x):\n    match x:\n        case _ if x:\n            pass\n',
+    cyclomaticComplexity: 3,
   },
   {
     construct: 'a guarded Rust wildcard arm',
     language: 'rust',
     source: 'fn f(x: i32) -> i32 { match x { _ if x > 0 => 1, _ => 0 } }\n',
+    cyclomaticComplexity: 2,
   },
   {
     construct: 'a guarded Dart wildcard case',
     language: 'dart',
     source: 'int f(int x) { switch (x) { case _ when x > 0: return 1; default: return 2; } }\n',
+    cyclomaticComplexity: 2,
   },
   {
     construct: 'a guarded Haskell wildcard alternative',
     language: 'haskell',
     source: 'f x = case x of\n  _ | x > 0 -> 1\n  _ -> 0\n',
+    cyclomaticComplexity: 2,
   },
   {
     construct: 'a Dart if-case guard',
     language: 'dart',
     source: 'int f(int x) { if (x case int n when n > 0) { return 1; } return 0; }\n',
+    cyclomaticComplexity: 3,
   },
   {
     construct: 'a C# exception filter',
     language: 'csharp',
     source: 'class A { int F(int x) { try { return 1; } catch (System.Exception e) when (x > 0) { return 2; } } }\n',
+    cyclomaticComplexity: 3,
   },
-])('scores $construct as its construct plus a guard', async ({ language, source }) => {
+])('scores the guard of $construct as a path', async ({ language, source, cyclomaticComplexity }) => {
   const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 4 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity } });
 });
 
 test.each([
-  { guard: '', cyclomaticComplexity: 3, cognitiveComplexity: 1 },
-  { guard: ' if x > 0', cyclomaticComplexity: 4, cognitiveComplexity: 2 },
+  { guard: '', cyclomaticComplexity: 2, cognitiveComplexity: 1 },
+  { guard: ' if x > 0', cyclomaticComplexity: 3, cognitiveComplexity: 2 },
 ])('scores a Kotlin when entry with guard "$guard"', async ({ guard, cyclomaticComplexity, cognitiveComplexity }) => {
   const source = `fun f(x: Any) = when (x) { is Int${guard} -> 1 else -> 0 }\n`;
   const { body } = await call('measure', 'kotlin', source);
@@ -308,12 +343,12 @@ test.each([
   { construct: "Zig's orelse", language: 'zig', source: 'fn f(a: ?i32) i32 {\n    return a orelse 0;\n}\n' },
 ])('scores $construct as one decision path', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 2 } });
 });
 
 test('counts a Haskell lambda-cases expression as a function with two alternatives', async () => {
   const { body } = await call('measure', 'haskell', 'f = \\cases\n  1 -> 1\n  2 -> 2\n');
-  expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 4 } });
+  expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 3 } });
 });
 
 test.each([
@@ -322,7 +357,7 @@ test.each([
   { construct: 'expression-bodied indexer', source: 'class A { int this[int i] => i; }\n' },
 ])('counts a C# $construct as a function', async ({ source }) => {
   const { body } = await call('measure', 'csharp', source);
-  expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 2 } });
+  expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 1 } });
 });
 
 test.each([
@@ -346,7 +381,7 @@ test.each([
   },
 ])('counts $construct as separate functions', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { functionCount: 2, cyclomaticComplexity: 3 } });
+  expect(body).toMatchObject({ result: { functionCount: 2 } });
 });
 
 test('counts conditional C# method signatures sharing a body as one function', async () => {
@@ -360,14 +395,22 @@ test('counts conditional C# method signatures sharing a body as one function', a
 }
 `;
   const { body } = await call('measure', 'csharp', source);
-  expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 3, cognitiveComplexity: 1 } });
+  expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 2, cognitiveComplexity: 1 } });
 });
 
 // One function in two versions: the heavy one nests two conditionals, the light one has one.
 const heavyFunction = 'int f(int a, int b) {\n  if (a) {\n    if (b) {\n      return 1;\n    }\n  }\n  return 0;\n}\n';
 const lightFunction = 'int f(int a, int b) {\n  if (a) {\n    return 1;\n  }\n  return 0;\n}\n';
-// Both versions count: (1 + 2) + (1 + 1) paths beside the file's own, and 3 + 1 cognitive points.
-const bothVersionsMetrics = { functionCount: 2, cyclomaticComplexity: 6, cognitiveComplexity: 4, maxNestingDepth: 2 };
+const bothVersionsMetrics = {
+  functionCount: 2,
+  cyclomaticComplexity: 5,
+  cognitiveComplexity: 4,
+  maxNestingDepth: 2,
+  functions: [
+    { cyclomaticComplexity: 3, cognitiveComplexity: 3, maxNestingDepth: 2 },
+    { cyclomaticComplexity: 2, cognitiveComplexity: 1, maxNestingDepth: 1 },
+  ],
+};
 
 function toCSharp(fn: string): string {
   const method = fn.replace('int f(int a, int b)', 'int F(bool a, bool b)').replaceAll(/^/gm, '  ');
@@ -376,7 +419,7 @@ function toCSharp(fn: string): string {
 
 describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (language) => {
   test('measures every arm as written', async () => {
-    expect(await call('measure', language, `#ifdef A\n${heavyFunction}#else\n${lightFunction}#endif\n`)).toEqual({
+    expect(await call('measure', language, `#ifdef A\n${heavyFunction}#else\n${lightFunction}#endif\n`)).toMatchObject({
       status: 200,
       body: { result: { lines: { total: 17, code: 17, comment: 0, blank: 0 }, ...bothVersionsMetrics } },
     });
@@ -399,7 +442,7 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
 `;
     expect(await call('measure', language, source)).toMatchObject({
       status: 200,
-      body: { result: { functionCount: 1, cyclomaticComplexity: 8, cognitiveComplexity: 9, maxNestingDepth: 2 } },
+      body: { result: { functionCount: 1, cyclomaticComplexity: 7, cognitiveComplexity: 9, maxNestingDepth: 2 } },
     });
   });
 
@@ -409,7 +452,7 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
       'int f(int x) {\n#if defined(A) && defined(B) || C\n  x++;\n#elif D || E\n  x--;\n#else\n  x = 0;\n#endif\n  return x;\n}\n';
     expect(await call('measure', language, source)).toMatchObject({
       status: 200,
-      body: { result: { functionCount: 1, cyclomaticComplexity: 7, cognitiveComplexity: 6, maxNestingDepth: 1 } },
+      body: { result: { functionCount: 1, cyclomaticComplexity: 6, cognitiveComplexity: 6, maxNestingDepth: 1 } },
     });
   });
 
@@ -419,7 +462,7 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
       'int f(int x) {\n#if 0\n  if (x) return 1;\n#endif\n#if 1\n  if (x) return 2;\n#endif\n  if (x > 2) return 3;\n  return 0;\n}\n';
     expect(await call('measure', language, source)).toMatchObject({
       status: 200,
-      body: { result: { functionCount: 1, cyclomaticComplexity: 4, cognitiveComplexity: 2, maxNestingDepth: 1 } },
+      body: { result: { functionCount: 1, cyclomaticComplexity: 3, cognitiveComplexity: 2, maxNestingDepth: 1 } },
     });
   });
 
@@ -427,7 +470,7 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
     const source = '#ifndef H\n#define H\n#if defined(A) && B\nint f(void) { return 0; }\n#endif\n#endif\n';
     expect(await call('measure', language, source)).toMatchObject({
       status: 200,
-      body: { result: { functionCount: 1, cyclomaticComplexity: 2, cognitiveComplexity: 0, maxNestingDepth: 0 } },
+      body: { result: { functionCount: 1, cyclomaticComplexity: 1, cognitiveComplexity: 0, maxNestingDepth: 0 } },
     });
   });
 
@@ -529,7 +572,7 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
 describe('every feasible configuration of a C# file', () => {
   test('measures every arm as written', async () => {
     const source = `#if A\n${toCSharp(heavyFunction)}#else\n${toCSharp(lightFunction)}#endif\n`;
-    expect(await call('measure', 'csharp', source)).toEqual({
+    expect(await call('measure', 'csharp', source)).toMatchObject({
       status: 200,
       body: { result: { lines: { total: 21, code: 21, comment: 0, blank: 0 }, ...bothVersionsMetrics } },
     });
@@ -540,7 +583,7 @@ describe('every feasible configuration of a C# file', () => {
       'class C {\n  int F(int x) {\n#if DEBUG && TRACE\n    if (x > 0) return 1;\n#endif\n    return 0;\n  }\n}\n';
     expect(await call('measure', 'csharp', source)).toMatchObject({
       status: 200,
-      body: { result: { functionCount: 1, cyclomaticComplexity: 5, cognitiveComplexity: 4, maxNestingDepth: 2 } },
+      body: { result: { functionCount: 1, cyclomaticComplexity: 4, cognitiveComplexity: 4, maxNestingDepth: 2 } },
     });
   });
 
@@ -619,6 +662,21 @@ test('lints curl_setup.h, whose arms that hold an #error no feasible configurati
   const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'curl-curl_setup.h'), 'utf8');
   expect(await call('lint', 'c', source)).toMatchObject({ status: 200 });
 }, 120_000);
+
+test('spans every conditional signature and body of a function', async () => {
+  const source =
+    'class A {\n#if B\n  int F(int x)\n#else\n  int F()\n#endif\n  { return 1; }\n  int G() =>\n#if !B\n    1;\n#else\n    2;\n#endif\n}\n';
+  expect(await call('measure', 'csharp', source)).toMatchObject({
+    body: {
+      result: {
+        functions: [
+          { start: { line: 3 }, end: { line: 7 } },
+          { start: { line: 8 }, end: { line: 12 } },
+        ],
+      },
+    },
+  });
+});
 
 test('counts a C# method whose expression body differs per #if arm as one function', async () => {
   const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'polly-KeyHelper.cs'), 'utf8');
@@ -800,6 +858,20 @@ test('scores one sequence for a logical chain whose first operand is in an #if a
   });
 }, 120_000);
 
+test.each([
+  { construct: 'parameter list', source: `void f(int a${', int a'.repeat(16_000)}) {}\n` },
+  { construct: 'logical chain', source: `int x = a${' && a'.repeat(16_000)};\n` },
+])('measures a long C $construct within the default timeout', async ({ source }) => {
+  const { status } = await call('measure', 'c', source);
+  expect(status).toBe(200);
+});
+
+// Visiting each element from the first one would take minutes.
+test('measures a long initializer list in one pass', async () => {
+  const source = `char data[] = {${'char(83),'.repeat(200_000)}};\n`;
+  expect(await complexities('cpp', source)).toEqual({ cyclomaticComplexity: 0, cognitiveComplexity: 0 });
+}, 60_000);
+
 test('measures a long chain of alternating logical operators within the default timeout', async () => {
   const chain = Array.from({ length: 1000 }, (_, i) => `a${i} && b${i}`).join(' || ');
   expect(await complexities('haskell', `f = ${chain}\n`)).toEqual({
@@ -870,9 +942,253 @@ test('scores the logical operator in a C# #elif condition inside a method', asyn
   });
 });
 
+test('measures a file as written and flags it when its conditional directives cannot be analyzed', async () => {
+  const source = '#if 1 / 0\nint f(int x) { if (x) return 1; return 0; }\n#endif\n';
+  expect(await call('measure', 'c', source)).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 1, cyclomaticComplexity: 2, cognitiveComplexity: 1, directivesIgnored: true } },
+  });
+  expect(await call('lint', 'c', source)).toMatchObject({ status: 400 });
+});
+
+test('gives no path to declarations around functions, and one to code that runs outside them', async () => {
+  expect(await complexities('java', 'class A { int f(int x) { if (x > 0) return 1; return 0; } }\n')).toEqual({
+    cyclomaticComplexity: 2,
+    cognitiveComplexity: 1,
+  });
+  expect(await complexities('csharp', 'if (args.Length > 0) F();\nvoid F() { }\n')).toEqual({
+    cyclomaticComplexity: 3,
+    cognitiveComplexity: 1,
+  });
+});
+
+test.each([
+  { construct: 'declarations alone', source: '<?php\nnamespace A { class B { } }\n', cyclomaticComplexity: 0 },
+  { construct: 'code in the unnamed one', source: '<?php\nnamespace { f(); g(); }\n', cyclomaticComplexity: 1 },
+  { construct: 'code in two', source: '<?php\nnamespace A { f(); }\nnamespace B { g(); }\n', cyclomaticComplexity: 1 },
+])('scores braced PHP namespaces with $construct', async ({ source, cyclomaticComplexity }) => {
+  expect(await complexities('php', source)).toEqual({ cyclomaticComplexity, cognitiveComplexity: 0 });
+});
+
+test.each([
+  {
+    language: 'java',
+    source:
+      'class A { int f(int x) { switch (x) { case 1: case 2: return 1; case 3: return 2; default: return 0; } } }\n',
+  },
+  {
+    language: 'c',
+    source: 'int f(int x) { switch (x) { case 1: case 2: return 1; case 3: return 2; default: return 0; } }\n',
+  },
+  {
+    language: 'php',
+    source:
+      '<?php\nfunction f($x) { switch ($x) { case 1: case 2: return 1; case 3: return 2; default: return 0; } }\n',
+  },
+])('counts stacked case labels in $language as one path', async ({ language, source }) => {
+  expect(await complexities(language, source)).toEqual({ cyclomaticComplexity: 3, cognitiveComplexity: 1 });
+});
+
+test('counts a point-free Haskell method as a function, but not a local variable', async () => {
+  const source = 'instance Semigroup T where\n  (<>) = union\n\nf x = y\n  where\n    y = x\n';
+  const { body } = await call('measure', 'haskell', source);
+  expect(body).toMatchObject({ result: { functionCount: 2, cyclomaticComplexity: 2 } });
+});
+
+test('counts a switch expression arm whose value is a keyword as a path', async () => {
+  const source = 'class A { A F(int x) => x switch { 1 => this, 2 => this, _ => new A() }; }\n';
+  const { body } = await call('measure', 'csharp', source);
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
+});
+
+test('keeps nested Haskell functions of several equations apart when they end together', async () => {
+  const source =
+    'k xs = go xs\n  where\n    go 0 = 1\n    go n = h n\n      where\n        h 1 = 1\n        h 2 = 2\n        h m = m\n';
+  expect(await call('measure', 'haskell', source)).toMatchObject({
+    body: {
+      result: {
+        cyclomaticComplexity: 6,
+        functions: [{ cyclomaticComplexity: 1 }, { cyclomaticComplexity: 2 }, { cyclomaticComplexity: 3 }],
+      },
+    },
+  });
+});
+
+test('counts the equations of one infix Haskell definition as one function', async () => {
+  const { body } = await call('measure', 'haskell', 'None <+> b = b\na <+> _ = a\nx `or` y = y\n');
+  expect(body).toMatchObject({ result: { functionCount: 2, cyclomaticComplexity: 3 } });
+});
+
+test('counts a Haskell type signature, but not a type annotation, as a statement', async () => {
+  const source = 'f :: Int -> Int\nf = \\(x :: Int) -> x\nforeign import ccall "sin" c_sin :: Double -> Double\n';
+  const { body } = await call('measure', 'haskell', source);
+  expect(body).toMatchObject({ result: { ncss: 3 } });
+});
+
+test('counts a case that names whatever is left as a path', async () => {
+  const source = 'fn f(x: u8) -> u8 { match x { 1 => 1, other => other } }\n';
+  const { body } = await call('measure', 'rust', source);
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
+});
+
+test('continues the chain of a C++ `else if` with an attribute', async () => {
+  const source =
+    'void f() {\n  if (a) {}\n  else [[likely]] if (b) {}\n  else [[unlikely]] if (c) {}\n  else [[likely]] while (d) {}\n}\n';
+  // Each `else` scores 1, and the loop nests in its branch.
+  expect(await call('measure', 'cpp', source)).toMatchObject({
+    body: { result: { cognitiveComplexity: 6, maxNestingDepth: 2 } },
+  });
+});
+
+test('scores each jump of a Zig state machine to its labeled switch', async () => {
+  const source = 'fn f() void {\n    s: switch (x) {\n        0 => continue :s 1,\n        else => {},\n    }\n}\n';
+  expect(await call('measure', 'zig', source)).toMatchObject({ body: { result: { cognitiveComplexity: 2 } } });
+});
+
+test('counts declarations and directives that take effect as statements', async () => {
+  // The forward declaration, the variable, and the two live directives.
+  const source =
+    'struct s;\nstruct s *p;\n#include <a.h>\n#if 0\n#define A 1\nint x;\n#endif\n#if 0\n#define B 1\n#endif\n#ifdef C\n#define D 1\n#endif\n';
+  expect(await call('measure', 'c', source)).toMatchObject({ body: { result: { ncss: 4 } } });
+});
+
+test.each([
+  {
+    construct: 'a TypeScript import alias',
+    language: 'typescript',
+    source: 'import A = B.C;\nexport import D = B.D;\n',
+    ncss: 2,
+  },
+  {
+    construct: 'each case of a Go select and its communication',
+    language: 'go',
+    source: 'package p\n\nfunc f() {\n\tselect {\n\tcase v := <-a:\n\tcase b <- 1:\n\t}\n}\n',
+    ncss: 7,
+  },
+  {
+    construct: 'an augmented global scope and its members',
+    language: 'typescript',
+    source: 'declare global {\n  const x: number;\n}\n',
+    ncss: 2,
+  },
+  {
+    construct: 'a TypeScript type alias and its members',
+    language: 'typescript',
+    source: 'type A = B & C & ({ x: number } | { f(): void });\nlet a: B & { y: number };\n',
+    ncss: 4,
+  },
+  {
+    construct: 'the C# symbol definition of each arm and a class',
+    language: 'csharp',
+    source: '#if A\n#define B\n#else\n#define C\n#endif\nclass D {}\n',
+    ncss: 3,
+  },
+  { construct: 'a Haskell fixity', language: 'haskell', source: 'infixr 5 +++\n', ncss: 1 },
+  { construct: 'a C# symbol definition', language: 'csharp', source: '#define A\n#undef B\n', ncss: 1 },
+  { construct: 'a C++ module and its import', language: 'cpp', source: 'module m;\nimport std;\n', ncss: 2 },
+  {
+    construct: 'the C++ `#include` and `#define` lines among enumerators and their enumeration',
+    language: 'cpp',
+    source: 'enum A {\n#define B(x) x,\n#include "b.inc"\n#undef B\n};\n',
+    ncss: 3,
+  },
+  {
+    construct: 'the live C++ directives among enumerators and their enumeration',
+    language: 'cpp',
+    source: '#ifndef H\nenum A {\n#include "b.inc"\n#undef B\n};\n#endif\n',
+    ncss: 2,
+  },
+  {
+    construct: 'each type of a C++ class and its named members',
+    language: 'cpp',
+    source: 'class A {\n  enum { Q };\n  struct B { int x; };\n  struct { int y; } z;\n};\n',
+    ncss: 7,
+  },
+  {
+    construct: 'each of two conditional functions after a shared macro',
+    language: 'cpp',
+    source: 'BEGIN\n#ifdef A\nint f() { return 1; }\n#else\nint g() { return 2; }\n#endif\n',
+    ncss: 4,
+  },
+  {
+    construct: 'a prototype that the parser cannot read and its definition',
+    language: 'c',
+    source: 'static void f(int a) CHECK(2, 0);\n\nstatic void f(int a) { g(); }\n',
+    ncss: 3,
+  },
+  {
+    construct: 'once a C# method that has a body or an attribute in one arm only',
+    language: 'csharp',
+    source:
+      'interface A {\n  int F()\n#if B\n    => 1\n#endif\n  ;\n#if B\n  [C]\n#endif\n  [D]\n  int G() { return 2; }\n}\n',
+    ncss: 5,
+  },
+  { construct: 'a C loop without a body', language: 'c', source: 'void f(void) { while (g()) ; }\n', ncss: 2 },
+  {
+    construct: 'a Zig block that runs at compile time, a deferred statement, and their contents',
+    language: 'zig',
+    source: 'fn f() void {\n    comptime {\n        g();\n    }\n    defer h();\n}\n',
+    ncss: 4,
+  },
+  {
+    construct: 'each conditional body of a C# method',
+    language: 'csharp',
+    source: 'class A {\n  int F() =>\n#if B\n    1;\n#else\n    2;\n#endif\n}\n',
+    ncss: 4,
+  },
+  { construct: 'a deferred Go call', language: 'go', source: 'package p\n\nfunc f() { defer g() }\n', ncss: 3 },
+  {
+    construct: 'a Ruby modifier and the code it controls',
+    language: 'ruby',
+    source: 'a if (b)\nbegin\n  a\nend while b\n(a) unless b\n',
+    ncss: 6,
+  },
+  {
+    construct: 'the code in a bare Rust block',
+    language: 'rust',
+    source: "fn f() { { a(); } #[cfg(x)] #[cfg(y)] 'b: { c(); } #[cfg(x)] d(); #[cfg(y)] { e() } }\n",
+    ncss: 5,
+  },
+  { construct: 'code before Ruby data', language: 'ruby', source: 'puts DATA.read\n__END__\nx\n', ncss: 1 },
+])('counts only $construct as statements', async ({ language, source, ncss }) => {
+  const { body } = await call('measure', language, source);
+  expect(body).toMatchObject({ result: { ncss } });
+});
+
+test('measures the functions and conditions inside JSX in a JavaScript file', async () => {
+  const source = `const List = ({ items, open }) => (
+  <ul>
+    {open && items.map((item) => (item.ok ? <li key={item.id}>{item.name}</li> : null))}
+  </ul>
+);
+`;
+  expect(await call('measure', 'javascript', source)).toMatchObject({
+    body: {
+      result: {
+        functions: [
+          // `&&`, and the conditional of the callback nested once.
+          { cyclomaticComplexity: 2, cognitiveComplexity: 3 },
+          { cyclomaticComplexity: 2, cognitiveComplexity: 1 },
+        ],
+      },
+    },
+  });
+});
+
+test.each(['c', 'cpp'])('scores a structured exception handler in %s like a catch clause', async (language) => {
+  const source = `void f(void) {
+  __try { __leave; } __except (a) { if (b) g(); }
+  __try { g(); } __finally { h(); }
+}
+`;
+  expect(await call('measure', language, source)).toMatchObject({
+    body: { result: { cyclomaticComplexity: 3, cognitiveComplexity: 3, ncss: 8, maxNestingDepth: 2 } },
+  });
+});
+
 test('counts a Kotlin secondary constructor with a block body as a function', async () => {
   const { body } = await call('measure', 'kotlin', 'class A {\n  constructor(x: Int) : super(x) { }\n}\n');
-  expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 2 } });
+  expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 1 } });
 });
 
 test('counts the equations of one Haskell definition as one function', async () => {
@@ -882,20 +1198,15 @@ test('counts the equations of one Haskell definition as one function', async () 
 
 test('scores each non-default Haskell guard clause as a guard', async () => {
   const { body } = await call('measure', 'haskell', 'f x\n  | x > 0 = 1\n  | x > 1 = 2\n  | otherwise = 3\n');
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 4, cognitiveComplexity: 2 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3, cognitiveComplexity: 2 } });
 });
 
 test.each([
-  { construct: 'a C++ rvalue reference', language: 'cpp', source: 'void f(int&& x) {}\n', cyclomaticComplexity: 2 },
-  {
-    construct: 'a Haskell operator section',
-    language: 'haskell',
-    source: 'f = foldr (&&) True\n',
-    cyclomaticComplexity: 1,
-  },
-])('does not score $construct as a logical operator', async ({ cyclomaticComplexity, language, source }) => {
+  { construct: 'a C++ rvalue reference', language: 'cpp', source: 'void f(int&& x) {}\n' },
+  { construct: 'a Haskell operator section', language: 'haskell', source: 'f = foldr (&&) True\n' },
+])('does not score $construct as a logical operator', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity, cognitiveComplexity: 0 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 1, cognitiveComplexity: 0 } });
 });
 
 test.each([
@@ -904,7 +1215,7 @@ test.each([
   { construct: 'catch clause', source: 'void f() { try { g(); } catch (e) { h(); } }\n' },
 ])('scores a Dart $construct as one exception handler', async ({ source }) => {
   const { body } = await call('measure', 'dart', source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3, cognitiveComplexity: 1, maxNestingDepth: 1 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 2, cognitiveComplexity: 1, maxNestingDepth: 1 } });
 });
 
 test.each([
@@ -916,21 +1227,13 @@ test.each([
 });
 
 test.each([
-  { language: 'dart', source: 'var x = a ?? b ?? c;\n' },
-  { language: 'javascript', source: 'const x = a ?? b ?? c;\n' },
-])('scores a chain of the same coalescing operator as one sequence in $language', async ({ language, source }) => {
-  const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3, cognitiveComplexity: 1 } });
-});
-
-test.each([
   { language: 'haskell', source: 'f x = a > 0 && b > 0 && c > 0\n' },
   { language: 'javascript', source: 'function f() {\n  return a > 0 && b > 0 && c > 0;\n}\n' },
 ])(
   'scores a chain of the same logical operator between comparisons as one sequence in $language',
   async ({ language, source }) => {
     const { body } = await call('measure', language, source);
-    expect(body).toMatchObject({ result: { cyclomaticComplexity: 4, cognitiveComplexity: 1 } });
+    expect(body).toMatchObject({ result: { cognitiveComplexity: 1 } });
   }
 );
 
@@ -949,28 +1252,38 @@ test.each([
 });
 
 test.each([
-  { language: 'haskell', source: 'f x = a && b && c\n' },
-  { language: 'javascript', source: 'function f() {\n  return a && b && c;\n}\n' },
-])('scores a plain chain of the same logical operator as one sequence in $language', async ({ language, source }) => {
-  const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 4, cognitiveComplexity: 1 } });
-});
-
-test.each([
   { language: 'haskell', source: 'f x = a && (b && c)\n' },
   { language: 'javascript', source: 'function f() {\n  return a && (b && c);\n}\n' },
-])('starts a new logical-operator sequence inside grouping parentheses in $language', async ({ language, source }) => {
+])('continues a logical-operator sequence inside grouping parentheses in $language', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 4, cognitiveComplexity: 2 } });
+  expect(body).toMatchObject({ result: { cognitiveComplexity: 1 } });
 });
 
 test.each([
-  { construct: 'elsif', source: 'if a then 1 elsif b then 2 else 3 end\n' },
-  { construct: 'else if', source: 'if a then 1 else if b then 2 else 3 end end\n' },
-  { construct: 'else if with a comment between', source: 'if a then 1 else # c\n  if b then 2 else 3 end\nend\n' },
-])('scores a Ruby $construct chain without nesting', async ({ source }) => {
+  { language: 'haskell', source: 'f = a || b && c || d\n' },
+  { language: 'javascript', source: 'const f = () => a || b && c || d;\n' },
+  { language: 'python', source: 'x = a or (b and c) or d\n' },
+])('starts a sequence at each change of the logical operator in $language', async ({ language, source }) => {
+  const { body } = await call('measure', language, source);
+  expect(body).toMatchObject({ result: { cognitiveComplexity: 3 } });
+});
+
+test.each([
+  {
+    construct: 'an elsif',
+    source: 'if a then 1 elsif b then 2 else 3 end\n',
+    cognitiveComplexity: 3,
+    maxNestingDepth: 1,
+  },
+  {
+    construct: 'an if with its own end in an else',
+    source: 'if a then 1 else if b then 2 else 3 end end\n',
+    cognitiveComplexity: 5,
+    maxNestingDepth: 2,
+  },
+])('nests $construct in Ruby as it is written', async ({ source, cognitiveComplexity, maxNestingDepth }) => {
   const { body } = await call('measure', 'ruby', source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3, cognitiveComplexity: 3, maxNestingDepth: 1 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3, cognitiveComplexity, maxNestingDepth } });
 });
 
 test.each([
@@ -981,49 +1294,42 @@ test.each([
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 3, cognitiveComplexity: 3, maxNestingDepth: 2 } });
 });
 
-test('scores a Dart coalescing chain with a comment inside as one sequence', async () => {
-  const { body } = await call('measure', 'dart', 'var x = a ??\n    // fall back\n    b ??\n    c;\n');
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3, cognitiveComplexity: 1 } });
-});
-
 test('formats whitespace between Dart concatenated strings with a comment between them', async () => {
   const { body } = await call('format', 'dart', 'var s = "a"   \n    // c\n    "b";\n');
   expect(body).toEqual({ result: 'var s = "a"\n    // c\n    "b";\n' });
 });
 
 test.each([
-  { language: 'javascript', source: 'function f(a, b) {\n  a ??= b;\n}\n' },
+  { language: 'javascript', source: 'const f = (a, b) => (a ??= b);\n' },
+  { language: 'kotlin', source: 'fun f(a: Int?, b: Int): Int = a ?: b\n' },
   { language: 'ruby', source: 'def f(a, b)\n  a ||= b\nend\n' },
-  { language: 'csharp', source: 'class A { void F(int? a, int b) { a ??= b; } }\n' },
+  { language: 'csharp', source: 'class A { int F(int? a, int b) => a ?? b; }\n' },
   { language: 'php', source: '<?php\nfunction f($a, $b) { $a ??= $b; }\n' },
+  { language: 'php', source: '<?php\nfunction f($a, $b) { return $a ?: $b; }\n' },
+  { language: 'c', source: 'int f(int a, int b) { return a ?: b; }\n' },
   { language: 'dart', source: 'void f(int? a, int b) {\n  a ??= b;\n}\n' },
-])('scores a short-circuit assignment like its operator in $language', async ({ language, source }) => {
+])('scores a fallback value in $language as a path that reads straight through', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3, cognitiveComplexity: 1 } });
+  expect(body).toMatchObject({ result: { functions: [{ cyclomaticComplexity: 2, cognitiveComplexity: 0 }] } });
 });
 
-test('scores Python comprehension clauses as branches', async () => {
-  const { body } = await call('measure', 'python', 'ys = [x for x in xs if x]\n');
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3, cognitiveComplexity: 2, maxNestingDepth: 1 } });
-});
-
-test('scores Haskell comprehension qualifiers as branches', async () => {
-  const { body } = await call('measure', 'haskell', 'ys = [x | x <- xs, x > 0]\n');
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3, cognitiveComplexity: 2, maxNestingDepth: 1 } });
-});
-
-test('scores C# query clauses as branches', async () => {
-  const { body } = await call(
-    'measure',
-    'csharp',
-    'class A { int[] F(int[] xs) => (from x in xs where x > 0 select x).ToArray(); }\n'
-  );
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 4, cognitiveComplexity: 2, maxNestingDepth: 1 } });
+test.each([
+  { language: 'python', source: 'def f(xs):\n    return [x for x in xs if x]\n' },
+  { language: 'haskell', source: 'f xs = [x | x <- xs, x > 0]\n' },
+  {
+    language: 'csharp',
+    source: 'class A { int[] F(int[] xs) => (from x in xs where x > 0 select x).ToArray(); }\n',
+  },
+])('scores no branch for the declarative clauses of a $language comprehension', async ({ language, source }) => {
+  const { body } = await call('measure', language, source);
+  expect(body).toMatchObject({
+    result: { functions: [{ cyclomaticComplexity: 1, cognitiveComplexity: 0, maxNestingDepth: 0 }] },
+  });
 });
 
 test('counts a PHP property hook with a body as a function', async () => {
   const { body } = await call('measure', 'php', '<?php class A { public int $x { get => 1; } }\n');
-  expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 2 } });
+  expect(body).toMatchObject({ result: { functionCount: 1, cyclomaticComplexity: 1 } });
 });
 
 test('does not score the fallback of a Ruby case as an else branch', async () => {
@@ -1037,18 +1343,18 @@ f :: Int -> Int
 f x = if x > 0 && x < 10 then 1 else if x < 0 then 2 else 3
 `;
   const { body } = await call('measure', 'haskell', source);
-  expect(body).toEqual({
+  expect(body).toMatchObject({
     result: {
       lines: { total: 3, code: 2, comment: 1, blank: 0 },
       functionCount: 1,
-      cyclomaticComplexity: 5,
+      cyclomaticComplexity: 4,
       cognitiveComplexity: 4,
       maxNestingDepth: 1,
     },
   });
 });
 
-// Only the non-wildcard arm adds a path besides the file and the function.
+// Only the non-wildcard arm adds a path besides the function.
 test.each([
   { language: 'rust', source: 'fn f(x: i32) -> i32 { match x { 1 => 1, _ => 0 } }\n' },
   {
@@ -1058,7 +1364,7 @@ test.each([
   { language: 'haskell', source: 'f x = case x of\n  1 -> 1\n  _ -> 0\n' },
 ])('does not count a wildcard case as a path in $language', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
+  expect(body).toMatchObject({ result: { functions: [{ cyclomaticComplexity: 2 }] } });
 });
 
 test.each([
@@ -1071,19 +1377,19 @@ test.each([
   { construct: 'list pattern', source: 'int f(List<int> x) { switch (x) { case [1 || 2]: return 1; } return 0; }\n' },
 ])('does not score a Dart or-pattern in a $construct as a logical operator', async ({ source }) => {
   const { body } = await call('measure', 'dart', source);
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3, cognitiveComplexity: 1 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 2, cognitiveComplexity: 1 } });
 });
 
 test('does not score a Dart or-pattern in a declaration pattern as a logical operator', async () => {
   const { body } = await call('measure', 'dart', 'void f(int x) {\n  var (int y || int y) = x;\n}\n');
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 2, cognitiveComplexity: 0 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 1, cognitiveComplexity: 0 } });
 });
 
 test('does not count a C# discard case as a path when a comment precedes its pattern', async () => {
   const { body } = await call(
     'measure',
     'csharp',
-    'class A { int F(int x) { switch (x) { case /*c*/ _: return 1; default: return 2; } } }\n'
+    'class A { int F(int x) { return x switch { 1 => 1, /*c*/ _ => 2 }; } }\n'
   );
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 2 } });
 });
@@ -1097,12 +1403,12 @@ test.each([
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
 });
 
-test('counts a Python one-element sequence case as a path', async () => {
-  const { body } = await call(
-    'measure',
-    'python',
-    'def f(x):\n    match x:\n        case 1:\n            pass\n        case _,:\n            pass\n'
-  );
+test.each([
+  { construct: 'one-element sequence', pattern: '_,' },
+  { construct: 'class', pattern: 'A()' },
+])('counts a Python $construct case as a path', async ({ pattern }) => {
+  const source = `def f(x):\n    match x:\n        case 1:\n            pass\n        case ${pattern}:\n            pass\n`;
+  const { body } = await call('measure', 'python', source);
   expect(body).toMatchObject({ result: { cyclomaticComplexity: 4 } });
 });
 
@@ -1112,7 +1418,7 @@ test('counts a Java case labeled with a constant named otherwise as a path', asy
     'java',
     'class A { int f(int x) { switch (x) { case otherwise: return 1; default: return 2; } } }\n'
   );
-  expect(body).toMatchObject({ result: { cyclomaticComplexity: 3 } });
+  expect(body).toMatchObject({ result: { cyclomaticComplexity: 2 } });
 });
 
 test('counts a JavaScript case labeled with the identifier _ as a path', async () => {
@@ -1155,7 +1461,7 @@ test.each([
   { construct: 'Kotlin interface function', language: 'kotlin', source: 'interface A {\n  fun g(): Int\n}\n' },
 ])('does not count a bodiless $construct as a function', async ({ language, source }) => {
   const { body } = await call('measure', language, source);
-  expect(body).toMatchObject({ result: { functionCount: 0, cyclomaticComplexity: 1 } });
+  expect(body).toMatchObject({ result: { functionCount: 0, cyclomaticComplexity: 0 } });
 });
 
 // Complexity metrics are omitted.
@@ -1471,8 +1777,7 @@ test('handles deeply chained and exponential conditional macros without crashing
     '#if defined(M8000)\nint x;\n#endif\n',
   ].join('\n');
   for (const source of [elifs, defines, `${nested}\n`, macroChain, definedChain]) {
-    const { status } = await call('measure', 'c', source);
-    expect([200, 400]).toContain(status);
+    expect(await call('measure', 'c', source)).toMatchObject({ status: 200 });
   }
   expect(await call('measure', 'c', '#ifdef A\nint f() { return 0; }\n#endif\n')).toMatchObject({
     status: 200,

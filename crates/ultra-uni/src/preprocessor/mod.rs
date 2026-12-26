@@ -19,7 +19,7 @@ mod structure;
 mod symbolic;
 mod tokens;
 
-pub use conditionals::Conditional;
+pub use conditionals::{ArmDirective, Conditional};
 pub use covering::{Coverage, Space};
 
 use condition::Environment;
