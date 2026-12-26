@@ -118,6 +118,25 @@ impl<'a> Project<'a> {
             }
         }
         self.index_script(input);
+        self.namespace_interfaces(file, &input.ast);
+    }
+
+    fn namespace_interfaces(&mut self, file: usize, ast: &Ast<'a>) {
+        let mut interfaces = HashMap::new();
+        for (id, node) in ast.nodes.iter().enumerate() {
+            if node.kind == K::Interface
+                && let Some(name) = ast.field(id, F::Name)
+                && let Some(block) = ast
+                    .ancestors(id)
+                    .find(|&parent| !ast.is(parent, &[K::ExportStatement, K::Ambient]))
+                && ast.kind(block) == K::Block
+                && matches!(ast.parent_kind(block), K::Namespace | K::Module)
+            {
+                let site = Site { file, id };
+                let primary = *interfaces.entry((block, ast.text(name))).or_insert(site);
+                self.extend_interface(primary, site);
+            }
+        }
     }
 
     fn index_script(&mut self, input: &File<'a>) {
@@ -323,24 +342,24 @@ impl<'a> Project<'a> {
         let mut modules = vec![module];
         let mut visited = HashSet::new();
         while let Some(item) = modules.pop() {
-            let file = &self.files[item.file];
-            if item.id != 0 {
-                if let Some(member) = self.ambient_member(item, name) {
-                    return Some(member);
-                }
+            if !visited.insert(item) {
                 continue;
             }
-            if let Some(site) = file.exports.lookup(name, type_name) {
-                return Some(site);
+            let file = &self.files[item.file];
+            let found = if item.id != 0 {
+                self.ambient_member(item, name)
+            } else {
+                file.exports.lookup(name, type_name)
+            };
+            if found.is_some() {
+                return found;
             }
-            if type_name
-                && let Some(assigned) = self.assigned_export(item)
-                && self.ast(assigned).kind(assigned.id) == K::Namespace
-                && let Some(member) = self.ambient_member(assigned, name)
+            if let Some(namespace) = self.assigned_export(item)
+                && self.ast(namespace).kind(namespace.id) == K::Namespace
             {
-                return Some(member);
+                modules.push(namespace);
             }
-            if name != "default" && visited.insert(item.file) {
+            if item.id == 0 && name != "default" {
                 modules.extend(
                     file.exports
                         .stars

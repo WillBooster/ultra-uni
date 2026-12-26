@@ -1648,5 +1648,17 @@
     "repository": "https://github.com/colinhacks/zod",
     "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
     "path": "packages/zod/src/v4/core/core.ts"
+  },
+  {
+    "file": "tsquery-ast.ts",
+    "repository": "https://github.com/phenomnomnominal/tsquery",
+    "commit": "e606433fed78afe44342d83b6c1bacb47e7762f3",
+    "path": "src/ast.ts"
+  },
+  {
+    "file": "tsquery-index.ts",
+    "repository": "https://github.com/phenomnomnominal/tsquery",
+    "commit": "e606433fed78afe44342d83b6c1bacb47e7762f3",
+    "path": "src/index.ts"
   }
 ]

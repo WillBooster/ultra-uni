@@ -461,6 +461,35 @@ test.each([
   }
 );
 
+test('named imports and re-exports see merged declarations in an assigned namespace', async () => {
+  const files = {
+    'src/ast.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/tsquery-ast.ts'), 'utf8'),
+    'src/index.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/tsquery-index.ts'), 'utf8'),
+    'node_modules/typescript/index.d.ts': `declare namespace ts {
+      interface Node { parent: Node }
+      interface Node { getSourceFile(): SourceFile }
+      interface SourceFile extends Node {}
+      function createSourceFile(name: string, text: string, target: ScriptTarget, parents?: boolean, kind?: ScriptKind): SourceFile
+      enum ScriptTarget { Latest }
+      enum ScriptKind { TSX }
+    }
+    export = ts`,
+  };
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  for (const [code, line] of [
+    ['TS2305', 3],
+    ['TS2339', 45],
+  ]) {
+    expect(body).toMatchObject({
+      result: {
+        'src/ast.ts': expect.not.arrayContaining([
+          expect.objectContaining({ code, start: expect.objectContaining({ line }) }),
+        ]),
+      },
+    });
+  }
+});
+
 test('a bare arrow parameter shadows a global declaration when checking its body', async () => {
   const files = {
     'npmPackage.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-npmPackage.ts'), 'utf8'),
