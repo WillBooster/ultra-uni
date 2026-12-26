@@ -67,7 +67,7 @@ fn is_redundant(node: Node, child: Node) -> bool {
         }
     };
     match parent.kind() {
-        "print_statement" | "exec_statement" | "interpolation" | "format_expression" => false,
+        "interpolation" | "format_expression" => false,
         // `1, (yield 2)`
         "expression_statement" if parent.code_children().nth(1).is_some() => {
             !matches!(kind, "yield" | "named_expression")
@@ -80,7 +80,7 @@ fn is_redundant(node: Node, child: Node) -> bool {
         // `with (a, b):` has two items.
         "with_item" if kind == "tuple" => false,
         "return_statement" | "raise_statement" | "assert_statement" | "for_statement"
-        | "typed_parameter" | "function_definition" | "type_parameter" | "constrained_type"
+        | "typed_parameter" | "function_definition" | "type_parameter"
         | "with_item" | "except_clause" | "match_statement" | "type_alias_statement"
         | "argument_list" | "keyword_argument" | "default_parameter" | "typed_default_parameter"
         | "list" | "set" | "tuple" | "expression_list" | "list_comprehension" | "set_comprehension"
@@ -402,7 +402,7 @@ impl<'a> Spine<'a> {
 /// Whether `node` has brackets with something in them, or a string with line breaks.
 fn breaks_inside(node: Node) -> bool {
     match node.kind() {
-        "argument_list" | "type_parameter" => node.code_children().next().is_some(),
+        "argument_list" | "type_parameters" => node.code_children().next().is_some(),
         "subscript" => !brackets::has_simple_index(node),
         "string" => node.text().contains('\n'),
         "concatenated_string" => true,

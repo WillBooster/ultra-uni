@@ -256,7 +256,7 @@ impl<'t> Search<'_, 't> {
                 is_one_line.then(|| vec![first.start(), close])
             }
             "binary_expression" => self.operator_breaks(node),
-            "call_expression" | "type_conversion_expression" => {
+            "call_expression" => {
                 let Form::Call {
                     arguments, dots, ..
                 } = Expression::Node(node).form()

@@ -47,12 +47,7 @@ fn place_in_header<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         }
         let has_line = matches!(
             following.kind(),
-            "catch_clause"
-                | "finally_clause"
-                | "superclass"
-                | "super_interfaces"
-                | "extends_interfaces"
-                | "permits"
+            "catch_clause" | "finally_clause" | "superclass" | "super_interfaces" | "permits"
         );
         if has_line && ends_line {
             return Some(Placement::Leading(following));
@@ -107,11 +102,9 @@ fn prints_dangling_comments(node: Node) -> bool {
             node.kind(),
             "switch_block_statement_group"
                 | "array_initializer"
-                | "element_value_array_initializer"
                 | "argument_list"
                 | "annotation_argument_list"
                 | "formal_parameters"
-                | "record_header"
                 | "record_pattern_body"
                 | "if_statement"
         )
@@ -135,14 +128,7 @@ fn body_of_constants<'a>(context: &CommentContext<'a>) -> Option<Node<'a>> {
 fn is_braced(node: Node) -> bool {
     matches!(
         node.kind(),
-        "block"
-            | "constructor_body"
-            | "class_body"
-            | "interface_body"
-            | "annotation_type_body"
-            | "enum_body"
-            | "module_body"
-            | "switch_block"
+        "block" | "class_body" | "enum_body" | "module_body" | "switch_block"
     )
 }
 

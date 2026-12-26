@@ -1,3 +1,4 @@
+mod python;
 pub(crate) mod vue;
 
 use std::cell::RefCell;
@@ -56,8 +57,23 @@ pub fn with_syntax<R>(
         return Ok(run(Some(&tree)));
     }
     let (_, tree) = parse(language, source)?;
-    let tree = tree
-        .as_ref()
-        .map(|tree| SyntaxTree::from_tree_sitter(source, tree));
-    Ok(run(tree.as_ref()))
+    Ok(match tree {
+        Some(tree) => with_tree(language, source, &tree, |tree| run(Some(tree))),
+        None => run(None),
+    })
+}
+
+pub fn with_tree<R>(
+    language: &str,
+    source: &str,
+    tree: &Tree,
+    run: impl FnOnce(&SyntaxTree) -> R,
+) -> R {
+    let recovered = if language == "python" && tree.root_node().has_error() {
+        python::legacy(source, tree)
+    } else {
+        None
+    };
+    let tree = recovered.as_ref().unwrap_or(tree);
+    run(&SyntaxTree::from_tree_sitter(source, tree))
 }

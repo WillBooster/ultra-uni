@@ -21,6 +21,25 @@ pub struct Suspicion {
     missing: Option<(usize, &'static str)>,
 }
 
+/// The grammar accepts a call on its own line as a possible macro. A missing
+/// semicolon there matters only when the token parser also suspects an error
+/// after ruling out macros.
+pub fn syntax_error_ranges(tree: &tree_sitter::Tree) -> Vec<Range<usize>> {
+    let mut errors = crate::lint::syntax_error_ranges(tree);
+    crate::tree::walk(tree.root_node(), |node, _| {
+        if node.kind() == "expression_statement"
+            && node.child(0).is_some_and(|child| {
+                child.kind() == "call_expression" && child.end_byte() == node.end_byte()
+            })
+        {
+            errors.push(node.end_byte()..node.end_byte());
+        }
+        true
+    });
+    errors.sort_unstable_by_key(|error| error.end);
+    errors
+}
+
 /// Whether the grammar, whose errors `errors_of` finds, confirms one of the suspicions.
 pub fn confirms(
     source: &str,
@@ -64,6 +83,18 @@ impl Suspicion {
             missing: separator.map(|separator| (before.end as usize, separator)),
         }
     }
+}
+
+pub fn argument(view: &View, found: &mut Vec<Suspicion>, start: usize, range: Range<usize>) {
+    // A macro can splice several statements from a single argument into its body.
+    if start >= 2
+        && view.text(start - 1) == "("
+        && view.names.is_macro(view.text(start - 2))
+        && names::starts_statement(view.text(range.start))
+    {
+        return;
+    }
+    item(view, found, range, ",");
 }
 
 /// Checks the line boundaries that the parser read as part of a single item.
