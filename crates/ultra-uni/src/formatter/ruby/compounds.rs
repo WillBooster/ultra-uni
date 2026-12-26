@@ -165,11 +165,16 @@ fn method<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         parts.push(f.text(operator.kind()));
     }
     parts.push(f.text(node.field("name")?.text()));
-    parts.extend(
-        node.field("parameters")
-            .map(|parameters| f.node(parameters)),
-    );
     let is_endless = node.children().any(|child| child.kind() == "=");
+    if let Some(parameters) = node.field("parameters") {
+        let parameters = f.node(parameters);
+        // Without explicit parentheses RDoc can read an endless body as the parameter list.
+        parts.push(if is_endless && parameters == f.empty() {
+            f.text("()")
+        } else {
+            parameters
+        });
+    }
     if is_endless {
         let value = expressions::assigned(f, node, node.field("body")?);
         parts.extend([f.text(" ="), value]);

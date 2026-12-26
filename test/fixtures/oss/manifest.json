@@ -1276,5 +1276,11 @@
     "repository": "https://github.com/ruby/securerandom",
     "commit": "65fb8ddcc34f8d3b85aaa39b76554b686c3df280",
     "path": "lib/securerandom.rb"
+  },
+  {
+    "file": "repl-types.rb",
+    "repository": "https://github.com/ruby/repl_type_completor",
+    "commit": "36b01970a80e3271c13442aa16cc3b81d479cebf",
+    "path": "lib/repl_type_completor/types.rb"
   }
 ]

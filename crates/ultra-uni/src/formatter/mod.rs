@@ -1238,6 +1238,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keeps_explicit_empty_parameters_on_endless_methods_for_rdoc() {
+        let source = include_str!("../../../../test/fixtures/oss/repl-types.rb");
+        let output = format("ruby", source, None).unwrap().unwrap();
+        assert!(output.contains("def transform() = yield(self)"));
+        assert!(output.contains("def methods() = @module_or_class.methods"));
+    }
+
+    #[test]
     fn keeps_rdoc_next_to_a_conditional_method_definition() {
         let source = include_str!("../../../../test/fixtures/oss/securerandom.rb");
         let output = format("ruby", source, None).unwrap().unwrap();
