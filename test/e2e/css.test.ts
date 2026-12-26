@@ -233,19 +233,24 @@ test.each([
   { file: 'designlab-main.css', kept: '\n  margin-top: 0px\\0/IE8+9;\n' },
   { file: 'dijit.css', kept: 'behavior: expression( /* if the font-family = inherit' },
   { file: 'reshaped-Text.module.css', kept: '.--color-$(color) {' },
-])('keeps $kept in $file', async ({ file, kept }) => {
+])('accepts $file and keeps $kept', async ({ file, kept }) => {
   const language = path.extname(file).slice(1);
-  expect(await format(language, readOssFile(file))).toContain(kept);
+  const source = readOssFile(file);
+  expect(await format(language, source)).toContain(kept);
+  expect(await syntaxErrorLines(language, source)).toEqual([]);
 });
 
 test('refuses a file with a merge conflict', async () => {
   const source = readOssFile('anima-source-_fonts.scss');
-  const { body } = await call('lint', 'scss', source);
-  const errors = (body as { result: { rule: string; start: { line: number } }[] }).result;
-  const lines = errors.filter(({ rule }) => rule === 'syntax-error').map(({ start }) => start.line);
-  expect(lines).toEqual([28, 32, 36]);
+  expect(await syntaxErrorLines('scss', source)).toEqual([28, 32, 36]);
   expect(await call('format', 'scss', source)).toMatchObject({ status: 400 });
 });
+
+async function syntaxErrorLines(language: string, source: string): Promise<number[]> {
+  const { body } = await call('lint', language, source);
+  const { result } = body as { result: { rule: string; start: { line: number } }[] };
+  return result.filter(({ rule }) => rule === 'syntax-error').map(({ start }) => start.line);
+}
 
 function readOssFile(file: string): string {
   return readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8');
