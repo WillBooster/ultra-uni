@@ -105,6 +105,7 @@ mod printer;
 mod python;
 mod quotes;
 mod regions;
+mod rust;
 mod verify;
 
 use std::{
@@ -379,6 +380,9 @@ pub(super) fn format_prepared(
 ) -> Option<Result<String, Rejection>> {
     if language == "go" {
         return Some(format_go(source, tree));
+    }
+    if language == "rust" {
+        return Some(rust::format(source, tree));
     }
     let rules = resolve(language)?;
     if tree.is_some_and(|tree| {
