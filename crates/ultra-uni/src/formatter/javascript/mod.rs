@@ -70,7 +70,7 @@ impl LanguageFormatter for JavaScript {
             doc = parentheses::wrap(f, node, doc);
         }
         if is_covered_by_comment(f, node) {
-            return if !f.forces_break(doc) {
+            doc = if !f.forces_break(doc) {
                 f.flat(doc)
             } else if node.parent().is_some_and(|it| is_covered_by_comment(f, it))
                 || f.has_outer_comments(node)
@@ -80,6 +80,9 @@ impl LanguageFormatter for JavaScript {
             } else {
                 f.verbatim(node.range())
             };
+        }
+        if follows_covered_code(f, node) {
+            doc = f.concat([f.rejoin(None), doc]);
         }
         doc
     }
@@ -203,17 +206,42 @@ impl LanguageFormatter for JavaScript {
 /// Whether `node` starts on the line that a comment covers, where it may go on below that line.
 fn starts_on_covered_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     node.previous().is_some_and(|token| {
-        is_covered_by_comment(f, token) && !f.source()[token.end()..node.start()].contains('\n')
+        // The node before a first child is its parent, which contains it.
+        let between = f.source().get(token.end()..node.start());
+        between.is_some_and(|it| !it.contains('\n')) && is_covered_by_comment(f, token)
     })
+}
+
+/// Whether `node` has to stay on the line of the code before it, because a comment covers it.
+fn follows_covered_code<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    let is_first = |token: Node| {
+        !token.is_named() && !matches!(token.kind(), "(" | "[" | "{" | "<") && starts_line(token)
+    };
+    node.first_answer("follows_covered_code", Node::previous, |node| {
+        // A separator between elements can be text.
+        let is_separable = node.parent().is_none_or(|it| it.kind() != "jsx_element");
+        let has_code_on_line = !node.text().starts_with("(\n");
+        if moves_to_next_line(node) || !is_separable || !has_code_on_line {
+            return Some(false);
+        }
+        let previous = node.previous()?;
+        // A first child follows what its parent, the node before it, follows.
+        (previous.end() <= node.start())
+            .then(|| starts_on_covered_line(f, node) && !is_first(previous))
+    })
+}
+
+/// Whether a line break is between the start of `node` and that of the node before it.
+fn starts_line(node: Node) -> bool {
+    // Nodes come one after the other in the text, so asking each one reads each part of it once.
+    let start = node.previous().map_or(0, |it| it.start());
+    node.source()[start..node.start()].contains('\n')
 }
 
 /// Whether `node` is on the line that a comment such as `@ts-expect-error` or
 /// `eslint-disable-next-line` covers, from which nothing may move.
 fn is_covered_by_comment<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     let has_break = |start: usize, end: usize| f.source()[start..end].contains('\n');
-    // Nodes come one after the other in the text, so this reads each part of it once.
-    let starts_line =
-        |node: Node| has_break(node.previous().map_or(0, |it| it.start()), node.start());
     let is_on_line = node.first_answer("is_covered_by_comment", Node::previous, |node| {
         if jsx::follows_directive(node) {
             return Some(true);

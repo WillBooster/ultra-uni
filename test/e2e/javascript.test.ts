@@ -160,6 +160,28 @@ test.skip("can update the email of a user (verification enabled)", async ({ page
   expect(await format('typescript', source)).toBe(source);
 });
 
+test('keeps the start of code that goes on below the line that a comment covers', async () => {
+  const source = `// eslint-disable-next-line eqeqeq
+while (a == firstOperandOfTheCondition &&
+  secondOperandOfTheCondition &&
+  thirdOperandOfTheCondition
+) {
+  f();
+}
+/* eslint-disable-next-line eqeqeq */
+(a == b ? f : g)(() => {
+  c();
+});
+// @ts-expect-error
+register([{
+  f: () => {
+    g();
+  },
+}]);
+`;
+  expect(await format('typescript', source)).toBe(source);
+});
+
 test('lays out code that shares a line with the code that a comment covers', async () => {
   const source = `{
   // @ts-expect-error
@@ -257,6 +279,18 @@ test.each([
   {
     file: 'chartjs-scale.time.js',
     kept: /from "[^]+\n {2}parse\(raw, index\) \{ \/\/ eslint-disable-line no-unused-vars\n/,
+  },
+  {
+    file: 'calcom-renderEmail.ts',
+    kept: /\/\/ @ts-expect-error\n +ReactDOMServer\.renderToStaticMarkup\(Component\(props\)\)\n[^]+">`,\n/,
+  },
+  {
+    file: 'base-ui-useSyncedValues.ts',
+    kept: /from "react"[^]+-next-line react-hooks\/exhaustive-deps\n {2}\}, \[store, \.\.\.dependencies\]\);\n/,
+  },
+  {
+    file: 'jquery-selector.js',
+    kept: /-next-line eqeqeq\n +if \(isIE && preferredDoc != document &&\n/,
   },
   {
     file: 'gogs-Landing.tsx',

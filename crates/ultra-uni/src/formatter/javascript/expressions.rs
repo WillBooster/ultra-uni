@@ -1,6 +1,6 @@
 //! Object, array, and template literals, and the types that look like them.
 
-use super::{Grouping, List, bare, child, is_field, list, lists};
+use super::{Grouping, List, bare, calls, child, is_field, list, lists};
 use crate::{
     formatter::{Doc, Formatter, LINE_WIDTH},
     syntax::Node,
@@ -140,6 +140,11 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             .is_some_and(|last| last.kind() == "rest_pattern");
     if elements.len() > 1 && elements.iter().all(|element| is_number(*element)) {
         return numbers(f, &elements);
+    }
+    if let [element] = elements[..]
+        && calls::is_held_by_comment(f, &elements)
+    {
+        return f.concat([f.text("["), f.node(element), f.text("]")]);
     }
     list(
         f,

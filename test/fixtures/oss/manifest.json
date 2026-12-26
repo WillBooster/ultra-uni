@@ -676,5 +676,17 @@
     "repository": "https://github.com/django/django",
     "commit": "b1eea1af4041989e40b9102d05e836c97f223409",
     "path": "django/contrib/humanize/templatetags/humanize.py"
+  },
+  {
+    "file": "calcom-renderEmail.ts",
+    "repository": "https://github.com/calcom/cal.com",
+    "commit": "f54cedca20f59de526c432f06d26e26ecd71b9ee",
+    "path": "packages/emails/src/renderEmail.ts"
+  },
+  {
+    "file": "base-ui-useSyncedValues.ts",
+    "repository": "https://github.com/mui/base-ui",
+    "commit": "d87f30d2905df5ee3902d326ea1aaa9167a27a1f",
+    "path": "packages/utils/src/store/useSyncedValues.ts"
   }
 ]
