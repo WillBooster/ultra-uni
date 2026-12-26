@@ -98,7 +98,6 @@ mod verify;
 use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
-    collections::HashMap,
     ops::{Deref, Range},
 };
 
@@ -185,6 +184,12 @@ pub trait LanguageFormatter: Sync {
         false
     }
 
+    /// Whether the output has what is in `node` but not `node` itself, such as redundant
+    /// parentheses. A layout may depend on them, so such an output is formatted once more.
+    fn is_left_out(&self, _node: Node) -> bool {
+        false
+    }
+
     /// How to compare `node` before and after formatting.
     fn normalize<'a>(&self, _node: Node<'a>) -> Normalized<'a> {
         Normalized::Keep
@@ -255,7 +260,20 @@ pub fn format(
             })
         }
     };
-    Some(result.and_then(|(formatted, has_multiline_literal)| {
+    let result = result.and_then(|output| {
+        if !output.is_draft {
+            return Ok(output);
+        }
+        with_syntax(language, &output.text, |tree| {
+            format_tree(rules, language, tree)
+        })
+    });
+    Some(result.and_then(|output| {
+        let Output {
+            text: formatted,
+            has_multiline_literal,
+            ..
+        } = output;
         let breaks = text.matches('\n').count();
         let crlf = text.matches("\r\n").count();
         if crlf == 0 || !has_multiline_literal || !rules.keeps_crlf_in_literals() {
@@ -295,13 +313,26 @@ pub fn format_fragment(
         tsx: language == "tsx",
         in_attribute: fragment.in_attribute,
     };
+    let run = |source: &str| format_fragment_once(&rules, language, source, fragment);
+    let output = run(&source.replace("\r\n", "\n"))?;
+    if output.is_draft {
+        return Ok(run(&output.text)?.text);
+    }
+    Ok(output.text)
+}
+
+fn format_fragment_once(
+    rules: &javascript::JavaScript,
+    language: &str,
+    source: &str,
+    fragment: Fragment,
+) -> Result<Output, Rejection> {
     // The line break ends a comment at the end.
     let wrap = |source: &str| match fragment.kind {
         FragmentKind::Statements => source.to_owned(),
         FragmentKind::Expression => format!("_ = ({source}\n)"),
     };
-    let source = wrap(&source.replace("\r\n", "\n"));
-    with_syntax(language, &source, |tree| {
+    with_syntax(language, &wrap(source), |tree| {
         if !tree.is_formattable() {
             return Err(Rejection::SyntaxError);
         }
@@ -311,10 +342,11 @@ pub fn format_fragment(
                 javascript::wrapped_expression(tree.root()).ok_or(Rejection::SyntaxError)?
             }
         };
-        let mut printed = print_node(&rules, tree, root, fragment.indentation)?.text;
-        printed.truncate(printed.trim_end_matches('\n').len());
-        check(&rules, language, tree, &wrap(&printed))?;
-        Ok(printed)
+        let mut printed = print_node(rules, tree, root, fragment.indentation)?;
+        let length = printed.text.trim_end_matches('\n').len();
+        printed.text.truncate(length);
+        check(rules, language, tree, &wrap(&printed.text))?;
+        Ok(Output::new(rules, tree, root, printed))
     })
 }
 
@@ -330,12 +362,30 @@ fn with_syntax<R>(
     .map_err(Rejection::ParseFailed)?
 }
 
-/// The formatted text and whether it has a literal with a line break.
+struct Output {
+    text: String,
+    has_multiline_literal: bool,
+    /// Whether it has to be formatted once more. See [`LanguageFormatter::is_left_out`].
+    is_draft: bool,
+}
+
+impl Output {
+    fn new(rules: &dyn LanguageFormatter, tree: &SyntaxTree, root: Node, printed: Printed) -> Self {
+        Self {
+            text: printed.text,
+            has_multiline_literal: printed.has_multiline_literal,
+            is_draft: tree
+                .nodes()
+                .any(|node| node.index() > root.index() && rules.is_left_out(node)),
+        }
+    }
+}
+
 fn format_tree(
     rules: &dyn LanguageFormatter,
     language: &str,
     tree: &SyntaxTree,
-) -> Result<(String, bool), Rejection> {
+) -> Result<Output, Rejection> {
     if !tree.is_formattable() {
         return Err(Rejection::SyntaxError);
     }
@@ -345,7 +395,7 @@ fn format_tree(
         printed.text.push('\n');
     }
     check(rules, language, tree, &printed.text)?;
-    Ok((printed.text, printed.has_multiline_literal))
+    Ok(Output::new(rules, tree, tree.root(), printed))
 }
 
 /// Rejects `printed` unless it is the same code with the same comments as `tree`.
@@ -384,7 +434,6 @@ fn print_node<'t>(
         depth: Cell::new(0),
         too_deep: Cell::new(false),
         printed: RefCell::new(vec![UNPRINTED; tree.len()]),
-        inherited: RefCell::default(),
     };
     let root = formatter.node(node);
     if formatter.too_deep.get() {
@@ -418,8 +467,6 @@ pub struct Formatter<'a> {
     too_deep: Cell<bool>,
     /// The documents of the nodes printed so far.
     printed: RefCell<Vec<Doc>>,
-    /// The answers of [`Formatter::inherited`].
-    inherited: RefCell<HashMap<(&'static str, usize), bool>>,
 }
 
 impl<'a> Deref for Formatter<'a> {
@@ -488,30 +535,6 @@ impl<'a> Formatter<'a> {
 
     pub fn is_ignore_comment(&self, comment: Node) -> bool {
         self.rules.is_ignore_comment(comment.text())
-    }
-
-    /// The answer to a question about `node` that its parents have as well unless `own_answer`
-    /// decides it. Each node is looked at once, however often it is on the way to a root.
-    pub fn inherited(
-        &self,
-        question: &'static str,
-        node: Node<'a>,
-        own_answer: impl Fn(Node<'a>) -> Option<bool>,
-    ) -> bool {
-        let mut answers = self.inherited.borrow_mut();
-        let mut path = Vec::new();
-        let mut current = Some(node);
-        let answer = loop {
-            let Some(node) = current else { break false };
-            let known = answers.get(&(question, node.index())).copied();
-            if let Some(answer) = known.or_else(|| own_answer(node)) {
-                break answer;
-            }
-            path.push(node.index());
-            current = node.parent();
-        };
-        answers.extend(path.into_iter().map(|index| ((question, index), answer)));
-        answer
     }
 
     pub fn leading_comment_texts(&self, node: Node<'a>) -> impl Iterator<Item = &'a str> {

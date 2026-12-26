@@ -248,7 +248,8 @@ fn is_titled_block<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> bool {
         && child(*block, "body").is_some_and(|body| body.kind() == "statement_block")
         && child(*block, "return_type").is_none();
     let has_short_parameters = child(*block, "parameters").map_or_else(
-        || child(*block, "parameter").is_some(),
+        // In the parentheses that it gets.
+        || child(*block, "parameter").is_some_and(|it| f.is_within(f.node(it), LINE_WIDTH / 4 - 2)),
         |parameters| {
             !has_comments(f, parameters)
                 && parameters.code_children().count() <= 1
@@ -306,14 +307,21 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .iter()
         .filter(|link| link.kind == LinkKind::Call)
         .count();
-    let has_comments = links
-        .iter()
-        .any(|link| link.comments.is_some() || link.ends_line);
+    let ends_line =
+        |node| f.has_trailing_comments(node) && f.forces_break(f.trailing_comments_of(node));
+    let has_comments = ends_line(head)
+        || links
+            .iter()
+            .any(|link| link.comments.is_some() || link.ends_line);
     if call_count == 0 && !has_comments {
         let docs = links.iter().map(|link| link.doc);
         return f.concat([head_doc].into_iter().chain(docs).collect::<Vec<_>>());
     }
-    let start = first_group_length(&links);
+    let start = if ends_line(head) {
+        0
+    } else {
+        first_group_length(&links)
+    };
     let groups = groups(&links[start..]);
     let docs = |links: &[Link]| f.concat(links.iter().map(|link| link.doc).collect::<Vec<_>>());
     let first = f.concat([head_doc, docs(&links[..start])]);

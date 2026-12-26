@@ -45,7 +45,7 @@ pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let doc = f.node(inner);
     if !is_printed(node) {
         doc
-    } else if super::has_comments(f, inner) {
+    } else if super::has_comments(f, super::without_dropped(inner)) {
         lists::parenthesized(f, doc)
     } else {
         wrap(f, node, doc)
@@ -527,27 +527,19 @@ fn starts_statement(node: Node, child: Node) -> bool {
 
 /// Whether removing the parentheses around `node` would expose an `in` to the head of a `for`.
 fn exposes_in(node: Node) -> bool {
-    // First, because the way up to the statement is long in a long chain of operators.
-    if !has_in(node) {
-        return false;
-    }
-    let mut current = node;
-    while let Some(parent) = current.parent() {
-        let kind = parent.kind();
-        if matches!(kind, "for_statement" | "for_clause") {
-            return is_field(current, "initializer");
-        }
-        if kind.ends_with("_statement")
-            || matches!(
-                kind,
-                "program" | "statement_block" | "arguments" | "array" | "object" | "class_body"
-            )
-        {
-            return false;
-        }
-        current = parent;
-    }
-    false
+    has_in(node)
+        && node.first_answer("exposes_in", Node::parent, |node| {
+            let kind = node.parent()?.kind();
+            if matches!(kind, "for_statement" | "for_clause") {
+                return Some(is_field(node, "initializer"));
+            }
+            let is_enclosed = kind.ends_with("_statement")
+                || matches!(
+                    kind,
+                    "program" | "statement_block" | "arguments" | "array" | "object" | "class_body"
+                );
+            is_enclosed.then_some(false)
+        })
 }
 
 fn has_in(node: Node) -> bool {

@@ -56,18 +56,19 @@ fn object_grouping<'a>(f: &Formatter<'a>, node: Node<'a>, members: &[Node<'a>]) 
         }
         // Objects in an array are like the rows of a table, which look alike.
         "object" if node.parent().is_some_and(|parent| parent.kind() == "array") => Grouping::Own,
-        "object_type" if is_argument_or_result(f, node) => Grouping::Own,
+        "object_type" if is_argument_or_result(node) => Grouping::Own,
         _ if stays_on_one_line(f, node) => Grouping::Own,
         _ => Grouping::Within(OBJECT_WIDTH),
     }
 }
 
 /// Whether the type `node` is a type argument or what a function returns, apart from unions.
-fn is_argument_or_result<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    f.inherited("is_argument_or_result", node, |node| {
+fn is_argument_or_result(node: Node) -> bool {
+    node.first_answer("is_argument_or_result", Node::parent, |node| {
         let parent = node.parent()?;
         match parent.kind() {
             "union_type" => None,
+            _ if super::is_dropped(parent) => None,
             "type_arguments" => Some(true),
             _ => Some(is_field(parent, "return_type")),
         }
@@ -94,10 +95,12 @@ fn is_typed_pattern(node: Node) -> bool {
 
 /// Whether `node` is in an expression of a template or in code that a comment keeps on one line.
 fn stays_on_one_line<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    f.inherited("stays_on_one_line", node, |node| match node.kind() {
-        "template_substitution" | "template_type" => Some(true),
-        "statement_block" | "class_body" | "program" => Some(false),
-        _ => super::is_suppressed_line(f, node).then_some(true),
+    node.first_answer("stays_on_one_line", Node::parent, |node| {
+        match node.kind() {
+            "template_substitution" | "template_type" => Some(true),
+            "statement_block" | "class_body" | "program" => Some(false),
+            _ => super::is_suppressed_line(f, node).then_some(true),
+        }
     })
 }
 

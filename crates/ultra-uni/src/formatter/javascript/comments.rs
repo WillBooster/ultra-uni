@@ -58,9 +58,8 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         return Some(at_start_of(following));
     }
     if context.ends_line
-        && !context.starts_line
         && context.following.is_none()
-        && let Some(statement) = unterminated_statement(context.comment)
+        && let Some(statement) = unterminated_statement(context.comment, context.starts_line)
     {
         let alternative = statement
             .parent()
@@ -118,7 +117,7 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
             }
             _ => None,
         },
-        "call_expression" | "new_expression" if !is_line_comment(context.comment) => context
+        "call_expression" | "new_expression" => context
             .following
             .filter(|following| following.kind() == "arguments")
             .map(Placement::Leading),
@@ -132,7 +131,7 @@ fn place_specially<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
 
 /// The outermost statement that ends with `comment`, apart from a semicolon below it. Such a
 /// comment is in the statement.
-fn unterminated_statement(comment: Node) -> Option<Node> {
+fn unterminated_statement(comment: Node, starts_line: bool) -> Option<Node> {
     let mut statement = None;
     let mut current = comment;
     while let Some(parent) = current.parent() {
@@ -141,7 +140,8 @@ fn unterminated_statement(comment: Node) -> Option<Node> {
             "program" | "statement_block" | "switch_case" | "switch_default"
         );
         let rest = &parent.text()[comment.end() - parent.start()..];
-        if is_list || !matches!(rest.trim_start(), "" | ";") {
+        let is_last = rest.trim_start() == ";" || rest.is_empty() && !starts_line;
+        if is_list || !is_last {
             break;
         }
         if parent.kind().ends_with("_statement") || parent.kind().ends_with("_declaration") {

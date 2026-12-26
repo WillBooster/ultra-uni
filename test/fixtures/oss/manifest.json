@@ -196,5 +196,11 @@
     "repository": "https://github.com/kysely-org/kysely",
     "commit": "ed80b2c83e179a1eed486a4a7483a5785eeff776",
     "path": "test/typings/test-d/readonly.test-d.ts"
+  },
+  {
+    "file": "angular-components-dialog-harness.ts",
+    "repository": "https://github.com/angular/components",
+    "commit": "142972f355c7f68dbd6daacf1ab4e82ae87e7e1e",
+    "path": "src/material/dialog/testing/dialog-harness.ts"
   }
 ]

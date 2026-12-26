@@ -121,6 +121,10 @@ impl LanguageFormatter for JavaScript {
         false
     }
 
+    fn is_left_out(&self, node: Node) -> bool {
+        is_dropped(node)
+    }
+
     fn place_comment<'a>(&self, context: &CommentContext<'a>) -> Option<Placement<'a>> {
         comments::place(context)
     }
@@ -229,9 +233,12 @@ fn is_removable(node: Node) -> bool {
                 "program" | "statement_block" | "switch_case" | "switch_default"
             )
         })
-        && !std::iter::successors(node.next_sibling(), |next| next.next_sibling())
-            .find(|next| !next.is_extra() && next.kind() != "empty_statement")
-            .is_some_and(is_string_statement)
+        && !node.next_sibling().is_some_and(|next| {
+            next.first_answer("is_string_statement", Node::next_sibling, |next| {
+                (!next.is_extra() && next.kind() != "empty_statement")
+                    .then(|| is_string_statement(next))
+            })
+        })
 }
 
 fn is_string_statement(node: Node) -> bool {

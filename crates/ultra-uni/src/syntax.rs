@@ -6,7 +6,7 @@
 
 pub mod json;
 
-use std::{collections::HashMap, ops::Range};
+use std::{cell::RefCell, collections::HashMap, ops::Range};
 
 use tree_sitter::Tree;
 
@@ -16,6 +16,8 @@ pub struct SyntaxTree<'t> {
     /// The distinct kinds and field names, which nodes refer to by position.
     names: Vec<&'t str>,
     pub errors: Vec<SyntaxError>,
+    /// The answers of [`Node::first_answer`].
+    answers: RefCell<HashMap<(&'static str, u32), bool>>,
 }
 
 pub struct SyntaxError {
@@ -134,6 +136,36 @@ impl<'t> Node<'t> {
         }
     }
 
+    /// The first answer to `question` that `own_answer` gives for this node or the ones that
+    /// follow it by `next`, or `false`. Answers are kept, so each node is asked once, however many
+    /// nodes lead to it.
+    pub fn first_answer(
+        self,
+        question: &'static str,
+        next: impl Fn(Self) -> Option<Self>,
+        own_answer: impl Fn(Self) -> Option<bool>,
+    ) -> bool {
+        let mut path = Vec::new();
+        let mut current = Some(self);
+        let answer = loop {
+            let Some(node) = current else { break false };
+            let known = self
+                .tree
+                .answers
+                .borrow()
+                .get(&(question, node.index))
+                .copied();
+            if let Some(answer) = known.or_else(|| own_answer(node)) {
+                break answer;
+            }
+            path.push(node.index);
+            current = next(node);
+        };
+        let answers = path.into_iter().map(|index| ((question, index), answer));
+        self.tree.answers.borrow_mut().extend(answers);
+        answer
+    }
+
     fn parent_index(self) -> u32 {
         self.data().parent & !FLAG
     }
@@ -235,6 +267,7 @@ impl<'t> TreeBuilder<'t> {
                 nodes: Vec::new(),
                 names: Vec::new(),
                 errors: Vec::new(),
+                answers: RefCell::default(),
             },
             open: Vec::new(),
             names: HashMap::new(),

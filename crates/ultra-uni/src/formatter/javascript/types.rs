@@ -82,23 +82,27 @@ pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         parts.extend([comments, bar, operand]);
     }
     let content = f.concat(parts);
+    let mut parent = node.parent();
+    while let Some(dropped) = parent.filter(|parent| super::is_dropped(*parent)) {
+        parent = dropped.parent();
+    }
+    let parent_kind = parent.map_or("", Node::kind);
     // These print the line break before the union and its indentation.
-    let is_placed = node.parent().is_some_and(|parent| {
-        matches!(
-            parent.kind(),
-            "type_alias_declaration"
-                | "conditional_type"
-                | "parenthesized_type"
-                | "tuple_type"
-                | "type_arguments"
-        )
-    }) || f.has_comment_line_before(node);
+    let is_placed = matches!(
+        parent_kind,
+        "type_alias_declaration"
+            | "conditional_type"
+            | "parenthesized_type"
+            | "tuple_type"
+            | "type_arguments"
+    ) || f.has_comment_line_before(node);
     if is_placed {
         // A type alias breaks all lines of a union together with the one after `=`.
-        let is_alias = node
-            .parent()
-            .is_some_and(|parent| parent.kind() == "type_alias_declaration");
-        return if is_alias { content } else { f.group(content) };
+        return if parent_kind == "type_alias_declaration" {
+            content
+        } else {
+            f.group(content)
+        };
     }
     f.group(f.indent(f.concat([f.soft_line(), content])))
 }
@@ -231,7 +235,8 @@ pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if !prints_parentheses(node) {
         return doc;
     }
-    if inner.kind() == "union_type" || has_comments(f, inner) {
+    let core = super::without_dropped(inner);
+    if core.kind() == "union_type" || has_comments(f, core) {
         return lists::parenthesized(f, doc);
     }
     f.concat([f.text("("), doc, f.text(")")])

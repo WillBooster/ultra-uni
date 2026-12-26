@@ -146,7 +146,11 @@ test.each([
     file: 'kysely-readonly.test-d.ts',
     kept: /'not allowed with a read-only Kysely instance\.' ?>>\n +expectDeprecated\(/,
   },
-])('keeps type arguments that end a statement without a semicolon in $file', async ({ file, kept }) => {
+  {
+    file: 'angular-components-dialog-harness.ts',
+    kept: /class MatDialogHarness\n {2}\/\/ @breaking-change .+\n {2}extends ContentContainerComponentHarness</,
+  },
+])('keeps the program and the comments of $file', async ({ file, kept }) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   expect(await format(file.endsWith('x') ? 'tsx' : 'typescript', source)).toMatch(kept);
 });
