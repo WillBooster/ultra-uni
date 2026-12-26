@@ -9,10 +9,6 @@ use crate::{
     syntax::Node,
 };
 
-/// A list of types that takes at most this many columns has no line breaks, because `Map<` at the
-/// end of a line is hard to read.
-const UNBROKEN_TYPES: usize = 60;
-
 /// Names of annotations that read as a part of the type after them.
 const TYPE_QUALIFIERS: [&str; 6] = [
     "Nullable",
@@ -30,14 +26,15 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "local_variable_declaration" | "field_declaration" | "constant_declaration" => {
             variables(f, node)
         }
-        "variable_declarator" => declarator(f, node),
-        "resource" => declarator(f, node),
+        "variable_declarator" | "resource" => declarator(f, node),
         "class_declaration"
         | "interface_declaration"
         | "record_declaration"
         | "enum_declaration"
         | "annotation_type_declaration" => type_declaration(f, node),
-        "superclass" | "super_interfaces" | "extends_interfaces" | "permits" => heritage(f, node),
+        "superclass" | "super_interfaces" | "extends_interfaces" | "permits" | "throws" => {
+            heritage(f, node)
+        }
         "class_body" | "interface_body" | "annotation_type_body" | "module_body" => body(f, node),
         "enum_body" => enum_body(f, node),
         "enum_body_declarations" => enum_members(f, node),
@@ -53,9 +50,10 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         | "package_declaration"
         | "module_declaration" => modified(f, node),
         "modifiers" => modifiers(f, node),
-        "formal_parameters" | "record_header" | "record_pattern_body" => parameters(f, node),
+        "formal_parameters" | "inferred_parameters" | "record_header" | "record_pattern_body" => {
+            parameters(f, node)
+        }
         "type_list" => types(f, node),
-        "throws" => throws(f, node),
         "type_parameters" | "type_arguments" => type_list(f, node),
         "annotation_argument_list" => annotation_arguments(f, node),
         "element_value_pair" => element_value(f, node),
@@ -66,28 +64,16 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
     })
 }
 
-/// Annotations and keywords before a declaration. The annotations are on lines of their own where
-/// [`is_above`] tells so.
 pub fn modifiers<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let is_above = is_above(node);
+    let above_end = last_above(node).map_or(0, Node::end);
     let mut docs = Vec::new();
-    let mut previous: Option<Node> = None;
     let mut line_ended = false;
     for modifier in node.code_children() {
-        if let Some(previous) = previous {
-            docs.push(if line_ended || is_above && is_annotation(previous) {
-                f.hard_line()
-            } else {
-                f.space()
-            });
+        if !docs.is_empty() {
+            docs.push(if line_ended { f.hard_line() } else { f.space() });
         }
         docs.push(f.node(modifier));
-        line_ended = f.has_comment_line_after(modifier);
-        // An annotation after a keyword belongs to the type.
-        previous = Some(match previous {
-            Some(previous) if !is_annotation(previous) => previous,
-            _ => modifier,
-        });
+        line_ended = modifier.end() <= above_end || f.has_comment_line_after(modifier);
     }
     f.concat(docs)
 }
@@ -96,22 +82,29 @@ fn is_annotation(node: Node) -> bool {
     matches!(node.kind(), "annotation" | "marker_annotation")
 }
 
-/// Whether the annotations before a declaration have lines of their own.
-pub fn is_above(modifiers: Node) -> bool {
+pub fn ends_above(modifiers: Node) -> bool {
+    last_above(modifiers).is_some_and(|above| {
+        modifiers.code_children().last().map(Node::index) == Some(above.index())
+    })
+}
+
+fn last_above(modifiers: Node) -> Option<Node> {
     let annotations = || {
         modifiers
             .code_children()
             .take_while(|part| is_annotation(*part))
     };
     match modifiers.parent().map_or("", Node::kind) {
-        "field_declaration" | "constant_declaration" => !annotations().all(is_type_qualifier),
-        "local_variable_declaration" => annotations().any(|it| it.kind() == "annotation"),
+        "field_declaration" | "constant_declaration" => annotations()
+            .filter(|part| !is_type_qualifier(*part))
+            .last(),
+        "local_variable_declaration" if !annotations().any(|it| it.kind() == "annotation") => None,
         "formal_parameter"
         | "spread_parameter"
         | "catch_formal_parameter"
         | "resource"
-        | "enhanced_for_statement" => false,
-        _ => true,
+        | "enhanced_for_statement" => None,
+        _ => annotations().last(),
     }
 }
 
@@ -128,16 +121,23 @@ fn declaration_parts<'a>(f: &Formatter<'a>, parts: impl Iterator<Item = Node<'a>
 /// The modifiers with what separates them from the other parts, and those.
 fn split_declaration<'a>(f: &Formatter<'a>, parts: impl Iterator<Item = Node<'a>>) -> (Doc, Doc) {
     let mut parts = parts.peekable();
+    let (modifiers, _) = take_modifiers(f, &mut parts);
+    (modifiers, join_pieces(f, parts))
+}
+
+fn take_modifiers<'a>(
+    f: &Formatter<'a>,
+    parts: &mut std::iter::Peekable<impl Iterator<Item = Node<'a>>>,
+) -> (Doc, bool) {
     let Some(modifiers) = parts.next_if(|part| part.kind() == "modifiers") else {
-        return (f.empty(), join_pieces(f, parts));
+        return (f.empty(), false);
     };
     let last = modifiers.code_children().last();
-    let ends_line = is_above(modifiers) && modifiers.code_children().all(is_annotation)
+    let ends_line = ends_above(modifiers)
         || f.has_comment_line_after(modifiers)
         || last.is_some_and(|last| f.has_comment_line_after(last));
     let separator = if ends_line { f.hard_line() } else { f.space() };
-    let modifiers = f.concat([f.node(modifiers), separator]);
-    (modifiers, join_pieces(f, parts))
+    (f.concat([f.node(modifiers), separator]), !ends_line)
 }
 
 /// A declaration with modifiers and no other layout.
@@ -156,31 +156,41 @@ pub fn modified<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.concat([annotations, rest])
 }
 
-/// A parameter whose annotations have a line each if they do not fit beside the type.
+/// A parameter whose annotations have a line each if they do not fit beside the type. Those after a
+/// keyword belong to the type, so only the ones with arguments can end a line.
 fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let mut docs = Vec::new();
     let mut parts = parts(node).peekable();
+    let mut modifiers = Vec::new();
     // The components of records have their annotations without a node around them.
     while let Some(part) = parts.next_if(|part| {
         is_annotation(*part) || part.kind() == "modifiers" && !super::has_comments(f, *part)
     }) {
-        let modifiers: Vec<Node> = if is_annotation(part) {
-            vec![part]
+        if is_annotation(part) {
+            modifiers.push(part);
         } else {
-            part.code_children().collect()
-        };
-        for modifier in modifiers {
-            docs.push(f.node(modifier));
-            docs.push(if f.has_comment_line_after(modifier) {
-                f.hard_line()
-            } else if is_annotation(modifier) {
-                f.line()
-            } else {
-                f.space()
-            });
+            modifiers.extend(part.code_children());
         }
     }
+    let keyword = modifiers.iter().position(|part| !is_annotation(*part));
+    let (above, beside) = modifiers.split_at(keyword.unwrap_or(modifiers.len()));
+    let separated = |modifier: Node<'a>, breaks: bool| {
+        let separator = if f.has_comment_line_after(modifier) {
+            f.hard_line()
+        } else if breaks {
+            f.line()
+        } else {
+            f.space()
+        };
+        f.concat([f.node(modifier), separator])
+    };
+    let mut docs: Vec<Doc> = beside
+        .iter()
+        .map(|part| separated(*part, part.kind() == "annotation"))
+        .collect();
     docs.push(declaration_parts(f, parts));
+    let declaration = f.group(f.concat(docs));
+    let mut docs: Vec<Doc> = above.iter().map(|part| separated(*part, true)).collect();
+    docs.push(declaration);
     f.group(f.concat(docs))
 }
 
@@ -205,9 +215,10 @@ pub fn variables<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut declarators = declarators.map(|part| f.node(part));
     let first = declarators.next().unwrap_or(f.empty());
     let rest = declarators.map(|part| f.concat([f.text(","), f.line(), part]));
-    let rest = f.indent(f.concat(rest.collect::<Vec<_>>()));
+    let rest = f.indent(f.concat(rest));
     let variables = f.group(f.concat([first, rest]));
-    f.concat([head, f.space(), variables, f.text(";")])
+    let declaration = layouts::continue_line(f, head, f.line(), variables);
+    f.concat([declaration, f.text(";")])
 }
 
 /// `name = value`, with a type before it in the header of a `try`.
@@ -354,23 +365,10 @@ pub fn enum_members<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 pub fn method<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let is_rest = |part: &Node| part.kind() == "throws" || is_field(*part, "body");
-    let head = declaration_parts(
-        f,
-        parts(node).filter(|part| !is_rest(part) && part.kind() != ";"),
-    );
-    let mut docs = vec![head];
+    let mut docs = vec![method_header(f, node)];
     if let Some(throws) = node.code_children().find(|part| part.kind() == "throws") {
-        let has_parameters = child(node, "parameters")
-            .is_some_and(|parameters| parameters.code_children().next().is_some());
-        let throws = f.node(throws);
-        // With parameters, those get the lines, and `throws` follows their parenthesis.
-        docs.push(if has_parameters {
-            f.concat([f.space(), throws])
-        } else {
-            // Indented more than the body.
-            f.group(f.indent(f.indent(f.concat([f.line(), throws]))))
-        });
+        let clause = f.concat([f.line(), f.node(throws)]);
+        docs.push(f.group(signature_continuation(f, clause)));
     }
     docs.push(match child(node, "body") {
         Some(body) => f.concat([f.space(), f.node(body)]),
@@ -379,13 +377,56 @@ pub fn method<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.concat(docs)
 }
 
-pub fn throws<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    heritage(f, node)
+fn method_header<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let header = || {
+        parts(node)
+            .filter(|part| !matches!(part.kind(), "throws" | ";") && !is_field(*part, "body"))
+    };
+    let Some(name) = child(node, "name") else {
+        return declaration_parts(f, header());
+    };
+    let mut prefix = header()
+        .take_while(|part| part.start() < name.start())
+        .peekable();
+    let (modifiers, has_keyword) = take_modifiers(f, &mut prefix);
+    let type_parameters = prefix.next_if(|part| part.kind() == "type_parameters");
+    let has_type = prefix.peek().is_some();
+    let result = join_pieces(f, prefix);
+    let rest = join_pieces(f, header().filter(|part| part.start() > name.start()));
+    let name = f.node(name);
+    let saves_space =
+        |first: Doc| has_keyword || !f.is_within(first, 2 * f.rules.indent().width() - 1);
+    let (first, next) = match (type_parameters.map(|part| f.node(part)), has_type) {
+        (Some(parameters), true) if saves_space(parameters) => {
+            (parameters, f.group(f.concat([result, f.line(), name])))
+        }
+        (Some(parameters), true) => (f.concat([parameters, f.space(), result]), name),
+        (Some(parameters), false) => (parameters, name),
+        (None, true) => (result, name),
+        (None, false) => return f.concat([modifiers, name, rest]),
+    };
+    let signature = if saves_space(first) {
+        wrap_signature(f, first, next, rest)
+    } else {
+        f.concat([first, f.space(), next, rest])
+    };
+    f.concat([modifiers, signature])
+}
+
+fn wrap_signature(f: &Formatter, first: Doc, next: Doc, rest: Doc) -> Doc {
+    let id = f.group_id();
+    let continuation = signature_continuation(f, f.concat([f.line(), next]));
+    let header = f.group_with_id(id, continuation);
+    let rest = f.if_group_breaks(id, signature_continuation(f, rest), rest);
+    f.concat([first, header, rest])
+}
+
+fn signature_continuation(f: &Formatter, content: Doc) -> Doc {
+    f.indent(f.indent(content))
 }
 
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let parts: Vec<Node> = node.code_children().collect();
-    let items: Vec<Doc> = parts.iter().map(|part| f.node(*part)).collect();
+    let items: Vec<Doc> = node.code_children().map(|part| f.node(part)).collect();
     if items.is_empty() {
         return super::empty_list(f, node, "(", ")");
     }
@@ -394,32 +435,15 @@ pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         List {
             open: "(",
             close: ")",
-            edge: f.soft_line(),
-            items,
-            trailing_comma: false,
-            is_broken: texts::separates(&parts),
-        },
-    )
-}
-
-/// `<A, B>`
-pub fn type_list<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let items: Vec<Doc> = node.code_children().map(|part| f.node(part)).collect();
-    let types = f.join(f.text(", "), items.iter().copied());
-    if f.is_within(types, UNBROKEN_TYPES) {
-        return f.concat([f.text("<"), types, f.text(">")]);
-    }
-    layouts::list(
-        f,
-        List {
-            open: "<",
-            close: ">",
-            edge: f.soft_line(),
             items,
             trailing_comma: false,
             is_broken: false,
         },
     )
+}
+
+pub fn type_list<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    super::super::nodes::type_list(f, node, node.kind() == "type_arguments")
 }
 
 pub fn annotation_arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -428,9 +452,10 @@ pub fn annotation_arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let value = child(only, "value")
             .filter(|_| only.kind() == "element_value_pair")
             .unwrap_or(only);
-        let has_brackets =
-            is_annotation(value) || value.kind() == "element_value_array_initializer";
-        if has_brackets && !super::has_comments(f, only) {
+        let hugs = is_annotation(value)
+            || value.kind() == "element_value_array_initializer"
+            || texts::is_text_block(value);
+        if hugs && !super::has_comments(f, only) {
             return f.concat([f.text("("), f.node(only), f.text(")")]);
         }
     }

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { expect, test } from 'vitest';
 
 import { call } from '../helpers/worker';
@@ -64,7 +67,8 @@ public final class OrderService<K extends Comparable<K> & Cloneable, V>
         @PathVariable("customer") long customer,
         @RequestParam(defaultValue = "20") int size
     ) throws NotFoundException {
-        List<T> found = repository.stream()
+        List<T> found = repository
+            .stream()
             .filter(order -> order.getCustomer() == customer && !order.isCancelled())
             .map(order -> {
                 order.touch(clock);
@@ -145,6 +149,134 @@ test('formats Java the same however it was laid out', async () => {
   }
 });
 
+test('keeps a trailing nullability qualifier with its field after another annotation', async () => {
+  const result = await formatFixture('spring-framework-SetFactoryBean.java');
+  expect(result).toContain('@SuppressWarnings("rawtypes")\n    @Nullable private Class<? extends Set> targetSetClass;');
+});
+
+test('keeps a constructor beside the lambda arrow when its arguments take several lines', async () => {
+  const result = await formatFixture('guava-CollectCollectors.java');
+  expect(result).toContain('() -> new EnumMapAccumulator<K, V>((v1, v2) -> {');
+});
+
+test('wraps long lambda parameter lists without explicit types', async () => {
+  const result = await formatFixture('kafka-AsyncKafkaConsumerTest.java');
+  expect(result).toContain('asyncConsumerMetrics\n            ) -> applicationEventHandler');
+});
+
+test('moves a lambda parameter list together when it fits below the assignment', async () => {
+  const result = await formatFixture('kafka-StickyTaskAssignor.java');
+  expect(result).toContain('STANDBY_CANDIDATE_ORDER =\n        (candidate1, candidate2) -> {');
+});
+
+test('counts a cast with the parameters when moving a lambda below the assignment', async () => {
+  const result = await formatFixture('kafka-Printed.java');
+  expect(result).toContain('mapper =\n        (KeyValueMapper<K, V, String>) (key, value) -> String.format(');
+});
+
+test('keeps the first call of a wrapped chain together below the assignment', async () => {
+  const result = await formatFixture('guava-FilteredCollectionsTestUtil.java');
+  expect(result).toContain(
+    'subsetFilter =\n                                    filter(createUnfiltered(contents), EVEN)\n                                        .subSet(i, fromInclusive, j, toInclusive);'
+  );
+});
+
+test('indents a wrapped argument relative to the constructor below the assignment', async () => {
+  const result = await formatFixture('kafka-RequestResponseTest.java');
+  expect(result).toContain('new UnregisterControllerRequestData()).build(\n                (short) 0\n            );');
+});
+
+test('wraps a call in place when it cannot fit on the next indented line either', async () => {
+  const result = await formatFixture('netty-Socket.java');
+  expect(result).toContain('res = connect(\n                fd,\n                useIpv6(inetAddress),');
+});
+
+test('keeps the type and name together before an overlong literal', async () => {
+  const result = await formatFixture('commons-lang-DateUtilsTest.java');
+  expect(result).toContain('final String outsideOfRangeAssertionMessage =\n            "DateUtils.setDays');
+});
+
+test('moves a lambda below the assignment when its parameters do not fit', async () => {
+  const result = await formatFixture('spring-ai-SseWebClientWebFluxServerIT.java');
+  expect(result).toContain('samplingHandler =\n                    llmRequest -> {');
+});
+
+test('keeps a lambda assignment within the width after a long generic type', async () => {
+  const result = await formatFixture('vertx-DefaultConnectionPool.java');
+  expect(result).toContain(
+    'List<PoolConnection>, PoolConnection>\n        SAME_EVENT_LOOP_SELECTOR = (waiter, list) -> {'
+  );
+});
+
+test('keeps a short return type beside a name that would move farther right on a new line', async () => {
+  const result = await formatFixture('jenkins-HistoryPageFilterCaseSensitiveSearchTest.java');
+  expect(result).toContain(
+    'void should_skip_result_with_different_capitalization_when_case_sensitively_search_is_enabled_for_user()'
+  );
+});
+
+test('wraps class type parameters when the class name leaves too little room', async () => {
+  const result = await formatFixture('guava-Multimaps.java');
+  expect(result).toContain(
+    'class UnmodifiableSortedSetMultimap<\n        K extends @Nullable Object,\n        V extends @Nullable Object'
+  );
+});
+
+test('wraps long generic method headers after the type parameters', async () => {
+  const result = await formatFixture('guava-Multimaps.java');
+  expect(result).toContain(
+    'V extends @Nullable Object>\n            SortedSetMultimap<K, V> synchronizedSortedSetMultimap('
+  );
+});
+
+test('uses the space after the closing angle bracket of a multiline method header', async () => {
+  const result = await formatFixture('guava-CollectCollectors.java');
+  expect(result).toContain('M extends Multimap<K, V>\n    > Collector<T, ?, M> toMultimap(');
+});
+
+test('distinguishes a wrapped throws clause from the method body', async () => {
+  const result = await formatFixture('gson-JsonParser.java');
+  expect(result).toContain(
+    'parseReader(Reader reader)\n            throws JsonIOException, JsonSyntaxException {\n        try {'
+  );
+});
+
+test('counts a statically imported call as the first stage of a pipeline', async () => {
+  const result = await formatFixture('langchain4j-ExpandingQueryTransformer.java');
+  expect(result).toContain(
+    'stream(queries.split("\\n"))\n            .filter(Utils::isNotNullOrBlank)\n            .collect(toList())'
+  );
+});
+
+test('keeps a single call with its receiver before a field read', async () => {
+  const result = await formatFixture('kafka-RocksDBTimestampedStoreTest.java');
+  expect(result).toContain('rocksDBStore.putIfAbsent(\n                new Bytes("key4".getBytes())');
+});
+
+test('includes an unqualified empty call when wrapping a two-call chain', async () => {
+  const result = await formatFixture('spring-framework-AbstractBindingResult.java');
+  expect(result).toContain('getMessageCodesResolver()\n            .resolveMessageCodes(');
+});
+
+test('keeps a single call beside its receiver when only its argument needs to wrap', async () => {
+  const result = await formatFixture('algorithms-CircularLookSchedulingTest.java');
+  expect(result).toContain('System.out.println(\n            "Final CircularLookScheduling Position: "');
+});
+
+test('moves a builder call with its type when the pair does not fit after the assignment', async () => {
+  const result = await formatFixture('spring-ai-AsyncMcpProgressMethodCallbackTests.java');
+  expect(result).toContain('callback =\n            AsyncMcpProgressMethodCallback.builder()');
+});
+
+test('starts new lines for chained calls following a text block argument', async () => {
+  const result = await formatFixture('spring-framework-JsonContentTests.java');
+  expect(result).toContain('""")\n            .exchange()\n            .expectStatus()');
+});
+
+function formatFixture(file: string): Promise<unknown> {
+  return format(readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'oss', file), 'utf8'));
+}
+
 test('indents a text block only as far as its value allows', async () => {
   const quotes = '"""';
   const source = `class A {
@@ -164,7 +296,9 @@ test('indents a text block only as far as its value allows', async () => {
   @P(a = {${quotes}
   l
   ${quotes}, "m"}, b = 1) record N(@O // o
-  int p) {}
+  int p, @Q(${quotes}
+  n
+  ${quotes}) int q) {}
   @Q(${quotes}
   c
   ${quotes}) String d = e ? ${quotes}
@@ -215,21 +349,32 @@ test('indents a text block only as far as its value allows', async () => {
     )
     record N(
         @O // o
-        int p
+        int p,
+        @Q(${quotes}
+            n
+            ${quotes})
+        int q
     ) {}
 
     @Q(${quotes}
         c
         ${quotes})
-    String d = e ? ${quotes}
-        f
-        ${quotes} : ${quotes}
-        g
-          g${quotes}.h(${quotes}
-        i
-        ${quotes});
+    String d = e
+        ? ${quotes}
+            f
+            ${quotes}
+        : ${quotes}
+            g
+              g${quotes}.h(${quotes}
+            i
+            ${quotes});
 }
 `);
+});
+
+test('preserves the first indentation inside a formatter-off region', async () => {
+  const result = await formatFixture('spring-framework-TestContextManagerListenerExecutionOrderTests.java');
+  expect(result).toContain('// @formatter:off\n\t\tassertThat(this.testContextManager.getTestExecutionListeners())');
 });
 
 test('keeps every comment and the code that a comment excludes', async () => {
@@ -243,7 +388,7 @@ int[]  m = { 1,0,
 // ultra-uni-ignore
 int  z  = 1;
 void e(@Alias("o") // o
-@Name("p") int p, @Q("${'q'.repeat(50)}") @R final String ${'r'.repeat(30)}) {}
+@Name("p") int p, @Q("${'q'.repeat(50)}") @R final @S(1) @T String ${'r'.repeat(75)}) {}
 void f(/* f */) { if (a) b(); // g
 // h
 else c(/* i */ 1, // j
@@ -273,6 +418,7 @@ int[]  n = {
 }; }
 @A(1) @B // o
 String p = "${'p'.repeat(90)}".strip();
+String q = this.${'q'.repeat(86)}.r(1);
 String s = "a" + b // p
 + c;
 enum E { C, D; // q
@@ -315,7 +461,7 @@ class  C { }
     // c
     int x = 1, /* d */ y; // e
     // @formatter:off
-    int[]  m = { 1,0,
+int[]  m = { 1,0,
              0,1 };
     // @formatter:on
     // ultra-uni-ignore
@@ -327,7 +473,8 @@ class  C { }
         int p,
         @Q("${'q'.repeat(50)}")
         @R
-        final String ${'r'.repeat(30)}
+        final @S(1)
+        @T String ${'r'.repeat(75)}
     ) {}
 
     void f(/* f */) {
@@ -380,6 +527,9 @@ class  C { }
     String p =
         "${'p'.repeat(90)}"
             .strip();
+    String q =
+        this.${'q'.repeat(86)}
+            .r(1);
     String s =
         "a" + b // p
         + c;
@@ -391,7 +541,7 @@ class  C { }
 
     enum F {
         // @formatter:off
-        G,  H;
+G,  H;
 
         // @formatter:on
         int i;
@@ -416,7 +566,7 @@ class  C { }
                 j--
         ) {} // y
         // @formatter:off
-        a .b() // z
+a .b() // z
 ;
         // @formatter:on
     }

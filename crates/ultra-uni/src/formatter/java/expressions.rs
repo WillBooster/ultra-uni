@@ -1,6 +1,9 @@
 //! Operators, assignments, and arrays.
 
-use super::{calls, child, has_comments, optional, pieces, starts_with_comment_line, texts};
+use super::{
+    calls, child, has_comments, join_pieces, optional, parts, pieces, starts_with_comment_line,
+    texts,
+};
 use crate::{
     formatter::{
         Doc, Formatter, LINE_WIDTH,
@@ -26,11 +29,21 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "binary_expression" => binary(f, node),
         "ternary_expression" => conditional(f, node),
         "parenthesized_expression" => parenthesized(f, node),
+        "cast_expression" => cast(f, node),
         "unary_expression" => unary(f, node),
         "array_initializer" | "element_value_array_initializer" => array(f, node),
         "string_literal" => texts::string(f, node),
         _ => return None,
     })
+}
+
+fn cast<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let Some(value) = child(node, "value") else {
+        return pieces(f, node);
+    };
+    let cast = parts(node).take_while(|part| part.index() != value.index());
+    let prefix = f.concat([join_pieces(f, cast), f.space()]);
+    f.prepend(prefix, f.node(value))
 }
 
 pub fn unary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -44,7 +57,7 @@ pub fn unary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     } else {
         f.empty()
     };
-    f.concat([f.text(operator.text()), space, f.node(operand)])
+    f.prepend(f.concat([f.text(operator.text()), space]), f.node(operand))
 }
 
 pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -79,7 +92,6 @@ pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 && (previous.text().ends_with("\\n\"") || right.is_some_and(is_string))
                 || f.forces_break(f.trailing_comments(previous))
         });
-        let follows_lines = previous.is_some_and(super::texts::is_text_block);
         previous = right;
         let mark = f.text(operator(operation));
         match right {
@@ -88,13 +100,11 @@ pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 operator: f.concat([f.leading_comments(right), mark]),
                 operand: f.node_without_leading_comments(right),
                 starts_line: true,
-                follows_lines: false,
             },
             _ => TextPart {
                 operator: mark,
                 operand: optional(f, right),
                 starts_line,
-                follows_lines,
             },
         }
     });
@@ -162,27 +172,18 @@ fn is_indented(node: Node) -> bool {
 pub fn conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut cases = Vec::new();
     let mut last = node;
-    // A text block hides that its line ends, but after calls on one, the next case is hard to see.
-    let mut hides_case = false;
     while last.kind() == node.kind() && (last.index() == node.index() || !has_comments(f, last)) {
         cases.push((
             optional(f, child(last, "condition")),
             optional(f, child(last, "consequence")),
         ));
-        hides_case |= child(last, "consequence").is_some_and(|result| {
-            !texts::is_text_block(result) && texts::starts_with_text_block(result)
-        });
         let Some(alternative) = child(last, "alternative") else {
             return pieces(f, node);
         };
         last = alternative;
     }
     let content = layouts::conditional(f, cases, f.node(last), is_indented(node));
-    if hides_case {
-        f.broken_group(content)
-    } else {
-        f.group(content)
-    }
+    f.group(content)
 }
 
 /// `A | B` in a `catch`.
@@ -220,14 +221,14 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
     {
         core = inner;
     }
-    if calls::ends_with_braces(core) && core.kind() != "object_creation_expression" {
-        return ValueLayout::Inline;
-    }
     match core.kind() {
-        _ if texts::starts_with_text_block(core) => ValueLayout::Inline,
-        // A text that is as long as a line does not fit on the next one either.
-        "string_literal" if core.text().len() > LINE_WIDTH - 4 => ValueLayout::Inline,
-        "assignment_expression" | "lambda_expression" => ValueLayout::Inline,
+        "lambda_expression" => f
+            .head(f.node(value))
+            .map_or(ValueLayout::Fluid, ValueLayout::Head),
+        "assignment_expression" => ValueLayout::Fluid,
+        _ if calls::ends_with_braces(core) || texts::starts_with_text_block(core) => {
+            ValueLayout::Fluid
+        }
         "ternary_expression" => {
             let is_simple = child(core, "condition")
                 .is_some_and(|it| it.kind() != "binary_expression")
@@ -238,16 +239,10 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
                 ValueLayout::Below
             }
         }
-        "method_invocation" | "field_access" | "object_creation_expression"
-            if calls::is_poorly_breakable(f, core) && !calls::ends_with_braces(core) =>
-        {
-            ValueLayout::Below
+        "method_invocation" | "field_access" | "object_creation_expression" => {
+            ValueLayout::PreferBelow(f.head(f.node(value)))
         }
-        "method_invocation"
-        | "field_access"
-        | "object_creation_expression"
-        | "parenthesized_expression"
-        | "array_creation_expression" => ValueLayout::Fluid,
+        "parenthesized_expression" | "array_creation_expression" => ValueLayout::Fluid,
         _ => ValueLayout::Below,
     }
 }
@@ -280,16 +275,14 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         List {
             open: "{",
             close: "}",
-            edge: f.soft_line(),
             items: values.iter().map(|value| f.node(*value)).collect(),
             trailing_comma: true,
             // The rows of a table are easier to read below each other.
-            is_broken: texts::separates(&values)
-                || is_table
-                    && values.len() > 1
-                    && values
-                        .iter()
-                        .all(|row| row.code_children().next().is_some()),
+            is_broken: is_table
+                && values.len() > 1
+                && values
+                    .iter()
+                    .all(|row| row.code_children().next().is_some()),
         },
     )
 }

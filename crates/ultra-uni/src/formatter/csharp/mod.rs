@@ -1,5 +1,6 @@
 //! C#.
 
+mod binary;
 mod calls;
 mod comments;
 mod declarations;

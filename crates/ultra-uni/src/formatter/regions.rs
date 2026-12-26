@@ -11,6 +11,10 @@ pub(super) struct Region<'t> {
 }
 
 impl Region<'_> {
+    pub fn contains_start(&self, node: Node) -> bool {
+        (self.start..self.end).contains(&node.start())
+    }
+
     pub fn touches(&self, node: Node) -> bool {
         self.start < node.end() && node.start() < self.end
     }

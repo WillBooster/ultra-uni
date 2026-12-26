@@ -2,7 +2,10 @@
 
 use super::directives;
 use crate::{
-    formatter::{CommentContext, Placement, nodes::next_part},
+    formatter::{
+        CommentContext, Placement,
+        nodes::{self, ends_line, place_in_line},
+    },
     syntax::Node,
 };
 
@@ -36,10 +39,6 @@ fn place_directive<'a>(context: &CommentContext<'a>, mark: directives::Mark) -> 
         leading.or(trailing)
     };
     preferred.unwrap_or(Placement::Dangling(context.enclosing))
-}
-
-fn ends_line(context: &CommentContext) -> bool {
-    context.ends_line || context.comment.text().starts_with("//")
 }
 
 /// A comment beside the header of a block or between the parts of a statement with blocks.
@@ -76,27 +75,6 @@ fn is_control(node: Node) -> bool {
     )
 }
 
-/// A comment where the code around it has to stay on one line.
-fn place_in_line<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
-    let enclosing = context.enclosing;
-    if !ends_line(context) && !context.starts_line {
-        return None;
-    }
-    if let Some(following) = context.following
-        && following.kind() == "argument_list"
-    {
-        return Some(match following.code_children().next() {
-            Some(first) => Placement::Leading(first),
-            None => Placement::Dangling(following),
-        });
-    }
-    let is_before_end = next_part(context.comment).is_some_and(|it| it.kind() == ";");
-    if is_before_end && context.following.is_none() && !context.starts_line {
-        return Some(Placement::Trailing(enclosing));
-    }
-    None
-}
-
 /// A comment in a node that needs a rule of its own.
 fn place_in_kind<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let enclosing = context.enclosing;
@@ -107,16 +85,7 @@ fn place_in_kind<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         return Some(Placement::Trailing(enclosing));
     }
     match enclosing.kind() {
-        "if_statement" if context.precedes_token => {
-            let body = context.preceding.filter(|preceding| {
-                preceding.field_name() == Some("consequence") && ends_line(context)
-            })?;
-            Some(if context.starts_line {
-                Placement::Dangling(enclosing)
-            } else {
-                Placement::Trailing(body)
-            })
-        }
+        "if_statement" if context.precedes_token => nodes::before_else(context, false),
         // The operator stays on the line of the name, so the comment describes the value.
         "variable_declarator"
         | "assignment_expression"
@@ -195,29 +164,14 @@ fn place_in_operation<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>>
     Some(Placement::Trailing(operand))
 }
 
-/// A comment between two cases describes the case below it, unless it is indented like the
-/// statements above it, as `// falls through` is.
 fn place_in_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
-    let section = if context.enclosing.kind() == "switch_body" {
-        context.preceding?
-    } else if context.following.is_none() {
-        context.enclosing
-    } else {
-        return None;
-    };
-    let next = context.following.or_else(|| next_part(section));
-    if context.starts_line
-        && let Some(next) = next.filter(|next| next.is_named())
-        && let Some(owner) = section.parent()
-        && column(owner, context.comment) <= column(owner, next)
-    {
-        return Some(Placement::Leading(next));
-    }
-    if context.starts_line {
-        end_of_section(section)
-    } else {
-        section.code_children().last().map(Placement::Trailing)
-    }
+    nodes::place_in_switch(context, "switch_body", |section| {
+        if context.starts_line {
+            end_of_section(section)
+        } else {
+            section.code_children().last().map(Placement::Trailing)
+        }
+    })
 }
 
 fn end_of_section<'a>(section: Node<'a>) -> Option<Placement<'a>> {
@@ -227,10 +181,4 @@ fn end_of_section<'a>(section: Node<'a>) -> Option<Placement<'a>> {
     } else {
         Placement::Dangling(section)
     })
-}
-
-/// The distance of `node` from the start of its line, or from the start of `owner`.
-fn column(owner: Node, node: Node) -> usize {
-    let before = &owner.text()[..node.start() - owner.start()];
-    before.len() - before.rfind('\n').map_or(0, |at| at + 1)
 }

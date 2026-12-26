@@ -1,10 +1,10 @@
 //! Operators, assignments, initializers, patterns, and queries.
 
-use super::{calls, declarations, directives, join_pieces, pieces, sticks, texts};
+use super::{binary, calls, declarations, join_pieces, pieces, sticks, texts};
 use crate::{
     formatter::{
         Doc, Formatter, LINE_WIDTH,
-        layouts::{self, TextPart, ValueLayout},
+        layouts::{self, ValueLayout},
         nodes::{child, empty_list, has_comments, part, parts, starts_with_comment_line},
     },
     syntax::Node,
@@ -31,15 +31,14 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         | "conditional_access_expression"
         | "element_access_expression"
         | "postfix_unary_expression" => calls::chain(f, node),
-        "argument_list" => calls::arguments(f, node, ["(", ")"]),
-        "tuple_expression" => calls::arguments(f, node, ["(", ")"]),
+        "argument_list" | "tuple_expression" => calls::arguments(f, node, ["(", ")"]),
         "bracketed_argument_list" | "element_binding_expression" => {
             calls::arguments(f, node, ["[", "]"])
         }
         "lambda_expression" => calls::lambda(f, node, false),
         "anonymous_method_expression" => calls::anonymous_method(f, node),
         "assignment_expression" => assignment(f, node),
-        "binary_expression" | "or_pattern" | "and_pattern" => binary(f, node),
+        "binary_expression" | "or_pattern" | "and_pattern" => binary::print(f, node),
         "conditional_expression" => conditional(f, node),
         "parenthesized_expression" | "parenthesized_pattern" => parenthesized(f, node),
         "prefix_unary_expression" => unary(f, node),
@@ -84,130 +83,9 @@ fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.group(layouts::bracketed(f, f.text("("), value, f.text(")")))
 }
 
-/// The operands of operators of the same precedence.
-// code-gauge-allow functionNcss -- one pass over the operands
-fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let (first, operations) = operations(f, node);
-    let is_text = operator(node) == "+"
-        && first
-            .into_iter()
-            .chain(operations.iter().map(|(_, right)| *right))
-            .any(is_string);
-    let mut previous = first;
-    let operands = operations.into_iter().map(|(operator, right)| {
-        let starts_line = previous.is_some_and(|previous| {
-            is_string(previous) && (previous.text().ends_with("\\n\"") || is_string(right))
-        });
-        let follows_lines = previous.is_some_and(texts::is_multiline);
-        previous = Some(right);
-        let mark = f.text(operator);
-        let comments = f.comments_in(f.start_with_comments(right)..right.start());
-        let has_directive = comments.iter().any(|it| directives::is_mark(it.text()));
-        // The operator after the comment, so that the comment is not between it and its operand.
-        if f.has_comment_line_before(right) && !has_directive {
-            TextPart {
-                operator: f.concat([f.leading_comments(right), mark]),
-                operand: f.node_without_leading_comments(right),
-                starts_line: true,
-                follows_lines: false,
-            }
-        } else {
-            TextPart {
-                operator: mark,
-                operand: part(f, right),
-                starts_line,
-                follows_lines,
-            }
-        }
-    });
-    let operands: Vec<TextPart> = operands.collect();
-    let first = first.map_or(f.empty(), |first| part(f, first));
-    let doc = if is_text {
-        layouts::text_operands(f, first, operands)
-    } else {
-        let operands = operands
-            .into_iter()
-            .map(|part| (part.operator, part.operand));
-        layouts::operands(f, first, operands)
-    };
-    f.group(if is_indented(node) {
-        doc
-    } else {
-        f.indent(doc)
-    })
-}
-
-/// The first operand of `node`, and the others with the operators before them. Both the operators
-/// that group to the left and `??`, which groups to the right, read as a list.
-type Operations<'a> = (Option<Node<'a>>, Vec<(&'a str, Node<'a>)>);
-
-fn operations<'a>(f: &Formatter<'a>, node: Node<'a>) -> Operations<'a> {
-    let level = precedence(node);
-    let continues = |next: Node<'a>| {
-        next.kind() == node.kind() && precedence(next) == level && !has_comments(f, next)
-    };
-    let mut operations = Vec::new();
-    let mut current = node;
-    if operator(node) == "??" {
-        let first = node.field("left");
-        while let Some(right) = current.field("right") {
-            if !continues(right) {
-                operations.push(("??", right));
-                break;
-            }
-            operations.extend(right.field("left").map(|left| ("??", left)));
-            current = right;
-        }
-        return (first, operations);
-    }
-    loop {
-        operations.extend(
-            current
-                .field("right")
-                .map(|right| (operator(current), right)),
-        );
-        match current.field("left") {
-            Some(left) if continues(left) => current = left,
-            first => {
-                operations.reverse();
-                return (first, operations);
-            }
-        }
-    }
-}
-
-fn is_string(node: Node) -> bool {
-    matches!(
-        node.kind(),
-        "string_literal"
-            | "interpolated_string_expression"
-            | "verbatim_string_literal"
-            | "raw_string_literal"
-    )
-}
-
-fn operator<'a>(node: Node<'a>) -> &'a str {
-    node.field("operator").map_or("", Node::kind)
-}
-
-/// Operators of the same level read as a list. Comparisons do not chain.
-fn precedence(node: Node) -> u32 {
-    match operator(node) {
-        "??" => 0,
-        "||" | "or" => 1,
-        "&&" | "and" => 2,
-        "|" => 3,
-        "^" => 4,
-        "&" => 5,
-        "+" | "-" => 6,
-        "*" | "/" | "%" => 7,
-        _ => node.start() as u32 + 8,
-    }
-}
-
 /// Whether the lines of an expression after the first one need no indentation, because it starts
 /// a line that only it is on.
-fn is_indented(node: Node) -> bool {
+pub(super) fn is_indented(node: Node) -> bool {
     let Some(parent) = node.parent() else {
         return false;
     };
@@ -307,18 +185,9 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
     {
         core = inner;
     }
-    if ends_with_braces(core) {
-        return if core.kind().ends_with("creation_expression") {
-            ValueLayout::Fluid
-        } else {
-            ValueLayout::Inline
-        };
-    }
     match core.kind() {
-        _ if starts_with_multiline_text(core) => ValueLayout::Inline,
-        // A text that is as long as a line does not fit on the next one either.
-        _ if is_string(core) && core.text().len() > LINE_WIDTH - 4 => ValueLayout::Inline,
-        "assignment_expression" | "lambda_expression" => ValueLayout::Inline,
+        _ if ends_with_braces(core) || starts_with_multiline_text(core) => ValueLayout::Fluid,
+        "assignment_expression" | "lambda_expression" => ValueLayout::Fluid,
         "conditional_expression" => {
             let is_simple = core
                 .field("condition")
@@ -335,16 +204,8 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
         "invocation_expression"
         | "member_access_expression"
         | "object_creation_expression"
-        | "implicit_object_creation_expression"
-            if calls::is_poorly_breakable(f, core) =>
-        {
-            ValueLayout::Below
-        }
-        "invocation_expression"
-        | "member_access_expression"
-        | "object_creation_expression"
-        | "implicit_object_creation_expression"
-        | "conditional_access_expression"
+        | "implicit_object_creation_expression" => ValueLayout::PreferBelow(f.head(part(f, value))),
+        "conditional_access_expression"
         | "parenthesized_expression"
         | "tuple_expression"
         | "array_creation_expression" => ValueLayout::Fluid,
@@ -490,24 +351,16 @@ fn items<'a>(
     let mut item: Vec<Node> = Vec::new();
     let mut nodes = nodes.peekable();
     while let Some(node) = nodes.next() {
-        if node.kind() != "," {
-            if item.is_empty() && !docs.is_empty() {
-                if f.blank_lines_before(node) > 0 {
-                    docs.push(f.soft_line());
-                }
-                docs.push(f.line());
+        if node.kind() == "," {
+            if nodes.peek().is_some() || !f.adds_commas() {
+                docs.push(f.text(","));
             }
-            item.push(node);
+            continue;
         }
-        let is_end = nodes.peek().is_none_or(|next| next.kind() == ",");
-        if node.kind() != "," && is_end {
-            // The lines of the comments do not break the item.
-            docs.push(f.leading_comments(item[0]));
-            docs.push(f.group(item_doc(f, &item)));
+        item.push(node);
+        if nodes.peek().is_none_or(|next| next.kind() == ",") {
+            push_item(f, &mut docs, &item);
             item.clear();
-        }
-        if node.kind() == "," && (nodes.peek().is_some() || !f.adds_commas()) {
-            docs.push(f.text(","));
         }
     }
     if adds_comma && f.adds_commas() && !docs.is_empty() {
@@ -517,6 +370,18 @@ fn items<'a>(
         docs.extend([f.hard_line(), f.dangling_comments(list)]);
     }
     docs
+}
+
+fn push_item<'a>(f: &Formatter<'a>, docs: &mut Vec<Doc>, item: &[Node<'a>]) {
+    if !docs.is_empty() {
+        if f.blank_lines_before(item[0]) > 0 {
+            docs.push(f.soft_line());
+        }
+        docs.push(f.line());
+    }
+    // The lines of the comments do not break the item.
+    docs.push(f.leading_comments(item[0]));
+    docs.push(f.group(item_doc(f, item)));
 }
 
 /// One node, or `name = value` of an anonymous object.

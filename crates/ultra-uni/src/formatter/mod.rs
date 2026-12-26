@@ -1,4 +1,5 @@
 //! Formatters that lay code out by line width.
+// code-gauge-allow-file fileNcss -- the syntax and comment operations share the formatter's node and document caches
 //!
 //! # Writing a formatter
 //!
@@ -539,7 +540,7 @@ impl<'a> Formatter<'a> {
         }
         let content = self.node_without_leading_comments(node);
         if self.has_leading_comments(node) {
-            self.concat([self.leading_comments(node), content])
+            self.prepend(self.leading_comments(node), content)
         } else {
             content
         }
@@ -559,7 +560,7 @@ impl<'a> Formatter<'a> {
             }
         });
         let doc = if self.has_trailing_comments(node) {
-            self.concat([content, self.trailing_comments(node)])
+            self.concat_with_head([content, self.trailing_comments(node)], self.head(content))
         } else {
             content
         };
@@ -583,8 +584,12 @@ impl<'a> Formatter<'a> {
     /// The source text of `range` as written, including its comments, as for a region that a
     /// comment excludes from formatting.
     pub fn verbatim(&self, range: Range<usize>) -> Doc {
+        self.source_range(range, false)
+    }
+
+    fn source_range(&self, range: Range<usize>, keep_indent: bool) -> Doc {
         let breaks = self.tree.source[range.clone()].contains('\n');
-        self.docs.source(range, breaks)
+        self.docs.source_range(range, breaks, keep_indent)
     }
 
     /// Whether a comment asks to keep `node` as written.
@@ -625,9 +630,13 @@ impl<'a> Formatter<'a> {
         // The text has the other ones.
         let before = leading.partition_point(|&index| self.comments.starts[index] < first.start());
         let after = trailing.filter(|(comment, _)| comment.start() >= last.end());
+        let keep_indent = self
+            .regions
+            .iter()
+            .any(|region| region.contains_start(first));
         self.concat([
             self.comments_before(&leading[..before]),
-            self.verbatim(first.start()..last.end()),
+            self.source_range(first.start()..last.end(), keep_indent),
             self.comments_after(&after.collect::<Vec<_>>()),
         ])
     }
@@ -832,25 +841,21 @@ impl<'a> Formatter<'a> {
         let mut line_ended = false;
         for &(comment, doc) in comments {
             let text = comment.text();
+            if self.rules.keeps_place(text) {
+                parts.extend([self.fresh_line(), doc]);
+                line_ended = true;
+                continue;
+            }
             let breaks = self
                 .newlines_before(comment.start())
                 .max(usize::from(line_ended));
-            let separator = match breaks {
-                0 => self.text(self.rules.comment_gap()),
-                1 => self.hard_line(),
-                _ => self.concat([self.hard_line(), self.hard_line()]),
-            };
-            let separated = self.concat([separator, doc]);
+            let separated = self.concat([self.comment_separator(breaks), doc]);
             let index = self.comments.starts.binary_search(&comment.start());
             let line = index.ok().map(|index| &self.comments.lines[index]);
             let ends_line = breaks > 0
                 || line.is_some_and(|line| line.only_comments_follow)
                 || text.contains('\n');
             line_ended = !self.rules.is_block_comment(text);
-            if self.rules.keeps_place(text) {
-                parts.extend([self.fresh_line(), doc]);
-                continue;
-            }
             // Before a part that the layout can move to the next line, the comment ends its line only
             // if the layout breaks there, so it has to look the same either way.
             let waits = ends_line
@@ -872,6 +877,14 @@ impl<'a> Formatter<'a> {
             });
         }
         self.concat(parts)
+    }
+
+    fn comment_separator(&self, breaks: usize) -> Doc {
+        match breaks {
+            0 => self.text(self.rules.comment_gap()),
+            1 => self.hard_line(),
+            _ => self.concat([self.hard_line(), self.hard_line()]),
+        }
     }
 
     fn comment(&self, index: usize) -> Doc {

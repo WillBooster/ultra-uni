@@ -10,14 +10,11 @@ use crate::{
     syntax::Node,
 };
 
-/// A list of types that takes at most this many columns has no line breaks, because `Map<` at the
-/// end of a line is hard to read.
-const UNBROKEN_TYPES: usize = 60;
-
 /// How many columns the accessors with a statement each take at most to stay on one line each.
 const SHORT_ACCESSOR: usize = 60;
 
 /// `node`, if it is one of the declarations that need more than spaces between their parts.
+// code-gauge-allow functionNcss -- one arm per declaration kind
 pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
     Some(match node.kind() {
         "compilation_unit" => compilation_unit(f, node),
@@ -32,10 +29,10 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "arrow_expression_clause" => arrow(f, node),
         "base_list" => base_list(f, node),
         "type_parameter_constraints_clause" => constraints(f, node),
-        "parameter_list" => parameters(f, node, ["(", ")"]),
+        "parameter_list" | "attribute_argument_list" | "union_case_list" => {
+            parameters(f, node, ["(", ")"])
+        }
         "bracketed_parameter_list" => parameters(f, node, ["[", "]"]),
-        "attribute_argument_list" => parameters(f, node, ["(", ")"]),
-        "union_case_list" => parameters(f, node, ["(", ")"]),
         "type_parameter_list" | "type_argument_list" => type_list(f, node),
         "attribute_list" => attributes(f, node),
         "parameter" => parameter(f, node),
@@ -191,16 +188,11 @@ fn declaration<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 docs.push(f.group(expressions::assign(f, left, value)));
             }
             "type_parameter_constraints_clause" => {
-                let Some(clauses) = constraints.take() else {
-                    continue;
-                };
-                let has_many = clauses.len() > 1;
-                let clauses = f.indent(f.concat(clauses));
-                docs.push(if has_many {
-                    f.broken_group(clauses)
-                } else {
-                    f.group(clauses)
-                });
+                docs.extend(
+                    constraints
+                        .take()
+                        .map(|clauses| constraint_list(f, clauses)),
+                );
             }
             "constructor_initializer" => {
                 let below = f.indent(f.hard_line());
@@ -220,6 +212,16 @@ fn declaration<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         docs.push(f.text(";"));
     }
     f.concat(docs)
+}
+
+fn constraint_list(f: &Formatter, clauses: Vec<Doc>) -> Doc {
+    let has_many = clauses.len() > 1;
+    let clauses = f.indent(f.concat(clauses));
+    if has_many {
+        f.broken_group(clauses)
+    } else {
+        f.group(clauses)
+    }
 }
 
 /// ` : A, B`
@@ -411,7 +413,6 @@ fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>, brackets: [&'static str; 2]
         List {
             open,
             close,
-            edge: f.soft_line(),
             items,
             trailing_comma: false,
             is_broken: texts::separates(&node.code_children().collect::<Vec<_>>()),
@@ -436,27 +437,11 @@ fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     }
 }
 
-/// `<A, B>`
 fn type_list<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let items: Vec<Doc> = node.code_children().map(|part| f.node(part)).collect();
-    if items.is_empty() {
+    if node.code_children().next().is_none() {
         return f.text(node.text());
     }
-    let types = f.join(f.text(", "), items.iter().copied());
-    if f.is_within(types, UNBROKEN_TYPES) {
-        return f.concat([f.text("<"), types, f.text(">")]);
-    }
-    layouts::list(
-        f,
-        List {
-            open: "<",
-            close: ">",
-            edge: f.soft_line(),
-            items,
-            trailing_comma: false,
-            is_broken: false,
-        },
-    )
+    super::super::nodes::type_list(f, node, true)
 }
 
 /// `[A, B(1)]`

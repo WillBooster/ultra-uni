@@ -1,4 +1,5 @@
 //! The printer that fits a document into the line width.
+// code-gauge-allow-file fileNcss -- measuring and printing share the command stack and line state
 
 use unicode_width::UnicodeWidthStr;
 
@@ -38,8 +39,6 @@ enum Item {
 struct Command {
     indentation: Indentation,
     mode: Mode,
-    /// The line on which `mode` was chosen. On a later one, what is flat can be too long.
-    chosen_on: usize,
     item: Item,
 }
 
@@ -61,8 +60,8 @@ struct Printer<'d> {
     commands: Vec<Command>,
     suffixes: Vec<Command>,
     line_comment_end: Option<usize>,
-    /// How many lines have ended.
-    lines: usize,
+    /// Whether a hard line in a flat group ended the line that the group was measured on.
+    remeasures: bool,
     printed: Printed,
 }
 
@@ -95,12 +94,11 @@ pub(super) fn print(
         commands: vec![Command {
             indentation: Indentation::default(),
             mode: Mode::Break,
-            chosen_on: 0,
             item: Item::Doc(root),
         }],
         suffixes: Vec::new(),
         line_comment_end: None,
-        lines: 0,
+        remeasures: false,
         printed: Printed {
             text: String::with_capacity(source.len()),
             comments: Vec::new(),
@@ -139,25 +137,25 @@ impl Printer<'_> {
     // code-gauge-allow functionNcss -- one arm per kind of part, each a few lines
     fn part(&mut self, command: Command, doc: Doc) {
         let mut inner = command;
-        let parts = self.parts;
-        let part = &parts[doc.0 as usize];
-        let is_text = match part {
-            Part::Text(text) | Part::Literal(text) => !text.is_empty(),
-            part => matches!(part, Part::Source(..)),
-        };
-        if is_text {
+        let part = &self.parts[doc.0 as usize];
+        if self.line_comment_end.is_some() && starts_text(part) {
             self.end_line_comment(command.indentation);
         }
         let content = match part {
             Part::Text(text) => return self.text(text),
             Part::Literal(text) => return self.literal(text),
-            &Part::Source(start, end) => return self.source(start as usize, end as usize),
+            &Part::Source {
+                start,
+                end,
+                keep_indent,
+            } => return self.source(start as usize, end as usize, keep_indent),
             Part::Line => return self.line(command, " "),
             Part::SoftLine => return self.line(command, ""),
             Part::HardLine => {
+                self.remeasures |= command.mode == Mode::Flat;
                 return self.break_line(command);
             }
-            &Part::Concat(slice) => {
+            &Part::Concat(slice, _) => {
                 return self.commands.push(Command {
                     item: Item::Rest(slice),
                     ..command
@@ -169,18 +167,21 @@ impl Printer<'_> {
                 content,
                 wrapped,
                 otherwise,
-            } => {
-                if self.fits_flat(command, content) {
-                    self.choose(&mut inner, Mode::Flat);
-                    content
-                } else if self.fits_alone(content, command.indentation) {
-                    wrapped
-                } else {
-                    otherwise
-                }
+            } => self.wrap_if_fits(&mut inner, content, wrapped, otherwise),
+            &Part::MoveBelow {
+                head,
+                with_rest,
+                below,
+                ..
+            } if self.fits_below(head, command.indentation, with_rest)
+                && !self.fits_at(self.column + 1, head, command.indentation, with_rest) =>
+            {
+                below
             }
+            &Part::MoveBelow { otherwise, .. } => otherwise,
             &Part::Flat(content) => {
-                self.choose(&mut inner, Mode::Flat);
+                inner.mode = Mode::Flat;
+                self.remeasures = false;
                 content
             }
             &Part::LineSuffix(content) => {
@@ -190,11 +191,8 @@ impl Printer<'_> {
                 });
             }
             Part::FreshLine if self.suffixes.is_empty() && self.is_at_start() => return,
-            Part::FreshLine => {
-                return self.break_line(command);
-            }
             Part::LineSuffixBoundary if self.suffixes.is_empty() => return,
-            Part::LineSuffixBoundary => return self.break_line(command),
+            Part::FreshLine | Part::LineSuffixBoundary => return self.break_line(command),
             Part::BreakParent => return,
             Part::LineCommentEnd => {
                 return self.line_comment_end = Some(self.printed.text.len());
@@ -204,21 +202,10 @@ impl Printer<'_> {
                 id,
                 broken,
             } => {
-                let mode = self.start_group(command, content, id, broken);
-                self.choose(&mut inner, mode);
+                inner.mode = self.start_group(command, content, id, broken);
                 content
             }
-            Part::Comment(..) if !self.suffixes.is_empty() => {
-                // The comments that wait for the end of the line come first.
-                self.trim();
-                self.commands.push(command);
-                return self.break_line(command);
-            }
-            &Part::Comment(index, content) => {
-                self.printed.comments.push(index as usize);
-                self.end_line_comment(command.indentation);
-                content
-            }
+            &Part::Comment(index, content) => return self.comment(command, index, content),
             &Part::IfBreak {
                 group,
                 broken,
@@ -230,7 +217,7 @@ impl Printer<'_> {
             | Part::AlignHere(content)
             | Part::HangingIndent(content)
             | Part::DedentToRoot(content)) => {
-                self.indent(&mut inner.indentation, command.mode, &parts[doc.0 as usize]);
+                self.indent(&mut inner.indentation, command.mode, part);
                 content
             }
         };
@@ -238,8 +225,40 @@ impl Printer<'_> {
         self.commands.push(inner);
     }
 
+    fn wrap_if_fits(
+        &self,
+        command: &mut Command,
+        content: Doc,
+        wrapped: Doc,
+        otherwise: Doc,
+    ) -> Doc {
+        if self.fits_flat(*command, content) {
+            command.mode = Mode::Flat;
+            content
+        } else if self.fits_below(content, command.indentation, false) {
+            wrapped
+        } else {
+            otherwise
+        }
+    }
+
+    fn comment(&mut self, mut command: Command, index: u32, content: Doc) {
+        if self.suffixes.is_empty() {
+            self.printed.comments.push(index as usize);
+            self.end_line_comment(command.indentation);
+            command.item = Item::Doc(content);
+            self.commands.push(command);
+        } else {
+            // Queue the original command again so its index follows the waiting comments.
+            self.trim();
+            self.commands.push(command);
+            self.break_line(command);
+        }
+    }
+
     fn push_state(&mut self, command: Command, slice: Slice) {
         let chosen = self.choose_state(command, slice);
+        self.remeasures = false;
         self.commands.push(chosen);
     }
 
@@ -289,11 +308,20 @@ impl Printer<'_> {
         self.column += text_width(text);
     }
 
-    fn source(&mut self, start: usize, end: usize) {
+    fn source(&mut self, mut start: usize, end: usize, keep_indent: bool) {
         let first = self.comment_starts.partition_point(|&at| at < start);
         let last = self.comment_starts.partition_point(|&at| at < end);
         self.printed.comments.extend(first..last);
         let source = self.source;
+        if keep_indent {
+            let before = source[..start].trim_end_matches([' ', '\t']);
+            let printed = self.printed.text.trim_end_matches([' ', '\t']);
+            if before.ends_with('\n') && printed.ends_with('\n') {
+                self.trim();
+                self.column = 0;
+                start = before.len();
+            }
+        }
         self.literal(&source[start..end]);
     }
 
@@ -335,6 +363,7 @@ impl Printer<'_> {
     ) -> Mode {
         let fits = !broken && self.fits_flat(command, content);
         let mode = if fits { Mode::Flat } else { Mode::Break };
+        self.remeasures = false;
         if let Some(id) = id {
             self.group_modes[id.position()] = mode;
         }
@@ -363,7 +392,6 @@ impl Printer<'_> {
     fn newline(&mut self, indentation: Indentation) {
         self.trim();
         self.line = indentation;
-        self.lines += 1;
         let text = &mut self.printed.text;
         text.push('\n');
         let (unit, count) = match self.indent {
@@ -391,7 +419,6 @@ impl Printer<'_> {
         let states = &self.lists[slice.start as usize..slice.end as usize];
         let state = |doc: Doc, mode| Command {
             mode,
-            chosen_on: self.lines,
             item: Item::Doc(doc),
             ..command
         };
@@ -416,11 +443,10 @@ impl Printer<'_> {
         };
         let with = |doc: Doc, mode| Command {
             mode,
-            chosen_on: self.lines,
             item: Item::Doc(doc),
             ..command
         };
-        let is_flat = self.stays_flat(command);
+        let is_flat = command.mode == Mode::Flat && !self.remeasures;
         let fits = |next: &[Command], with_rest| is_flat || self.fits(next, with_rest, true);
         let content_mode = if fits(&[with(content, Mode::Flat)], docs.len() == 1) {
             Mode::Flat
@@ -458,37 +484,34 @@ impl Printer<'_> {
         self.fits_from(self.column, next, with_rest, must_be_flat)
     }
 
-    fn choose(&self, command: &mut Command, mode: Mode) {
-        command.mode = mode;
-        command.chosen_on = self.lines;
-    }
-
-    /// Whether what is around the content of `command` was measured on this line and fits.
-    fn stays_flat(&self, command: Command) -> bool {
-        command.mode == Mode::Flat && command.chosen_on == self.lines
-    }
-
     /// Whether `content` of `command` fits here without line breaks.
     fn fits_flat(&self, command: Command, content: Doc) -> bool {
         let flat = Command {
             mode: Mode::Flat,
-            chosen_on: self.lines,
             item: Item::Doc(content),
             ..command
         };
-        self.stays_flat(command) || self.fits(&[flat], true, false)
+        command.mode == Mode::Flat && !self.remeasures || self.fits(&[flat], true, false)
     }
 
-    /// Whether `content` fits on a line of its own, one level deeper than `indentation`.
-    fn fits_alone(&self, content: Doc, indentation: Indentation) -> bool {
+    fn fits_below(&self, content: Doc, indentation: Indentation, with_rest: bool) -> bool {
         let column = (indentation.levels + 1) * self.indent.width() + indentation.align;
+        self.fits_at(column, content, indentation, with_rest)
+    }
+
+    fn fits_at(
+        &self,
+        column: usize,
+        content: Doc,
+        indentation: Indentation,
+        with_rest: bool,
+    ) -> bool {
         let flat = Command {
             indentation,
             mode: Mode::Flat,
-            chosen_on: self.lines,
             item: Item::Doc(content),
         };
-        self.fits_from(column, &[flat], false, true)
+        self.fits_from(column, &[flat], with_rest, true)
     }
 
     // code-gauge-allow functionNcss -- one loop over a stack, whose state the arms share
@@ -541,7 +564,7 @@ impl Printer<'_> {
                     otherwise,
                 } = self.parts[doc.0 as usize]
             {
-                let wraps = self.fits_alone(content, indentation.unwrap_or_default());
+                let wraps = self.fits_below(content, indentation.unwrap_or_default(), false);
                 stack.push((mode, Item::Doc(if wraps { wrapped } else { otherwise })));
                 continue;
             }
@@ -571,7 +594,7 @@ impl Printer<'_> {
         match &self.parts[doc.0 as usize] {
             Part::Text(text) => Measured::Width(text_width(text)),
             Part::Literal(text) => measure_literal(text, must_be_flat),
-            &Part::Source(start, end) => {
+            &Part::Source { start, end, .. } => {
                 measure_literal(&self.source[start as usize..end as usize], must_be_flat)
             }
             Part::HardLine | Part::FreshLine if must_be_flat => Measured::Breaks,
@@ -584,7 +607,7 @@ impl Printer<'_> {
             | Part::LineSuffixBoundary
             | Part::LineCommentEnd => Measured::Width(0),
             Part::LineSuffix(_) => Measured::Suffix,
-            &Part::Concat(slice) | &Part::Fill(slice) => {
+            &Part::Concat(slice, _) | &Part::Fill(slice) => {
                 Measured::Contents(mode, Item::Rest(slice))
             }
             &Part::Group { broken: true, .. } if must_be_flat => Measured::Breaks,
@@ -606,6 +629,7 @@ impl Printer<'_> {
             &(Part::Group { content, .. }
             | Part::Comment(_, content)
             | Part::WrapIfFits { content, .. }
+            | Part::MoveBelow { below: content, .. }
             | Part::Indent(content)
             | Part::Align(_, content)
             | Part::AlignHere(content)
@@ -613,6 +637,13 @@ impl Printer<'_> {
             | Part::HangingIndent(content)
             | Part::IndentIfBreak(_, content)) => contents(content),
         }
+    }
+}
+
+fn starts_text(part: &Part) -> bool {
+    match part {
+        Part::Text(text) | Part::Literal(text) => !text.is_empty(),
+        part => matches!(part, Part::Source { .. }),
     }
 }
 

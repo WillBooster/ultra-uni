@@ -17,8 +17,6 @@ pub fn bracketed(f: &Formatter, open: Doc, content: Doc, close: Doc) -> Doc {
 pub struct List {
     pub open: &'static str,
     pub close: &'static str,
-    /// What is after the opening and before the closing bracket on one line.
-    pub edge: Doc,
     pub items: Vec<Doc>,
     /// Whether a comma follows the last item if the items have a line each.
     pub trailing_comma: bool,
@@ -31,7 +29,7 @@ pub fn list(f: &Formatter, list: List) -> Doc {
     enclosed(
         f,
         brackets,
-        list.edge,
+        f.soft_line(),
         items,
         list.trailing_comma,
         list.is_broken,
@@ -65,81 +63,59 @@ pub fn enclosed(
     }
 }
 
-/// One argument of a call.
-pub struct Argument {
-    pub doc: Doc,
-    /// The argument as it is printed next to the closing parenthesis, if it can be there while
-    /// the ones before it stay on the line of the call:
-    ///
-    /// ```java
-    /// items.forEach(item -> {
-    ///     use(item);
-    /// });
-    /// ```
-    pub hugged: Option<Doc>,
-}
-
-/// `is_broken` tells whether they get a line each even if they fit, unless one is hugged.
 pub fn arguments(
     f: &Formatter,
     [open, close]: [&'static str; 2],
-    arguments: Vec<Argument>,
-    is_broken: bool,
+    docs: Vec<Doc>,
+    hugged: Option<(usize, Doc)>,
 ) -> Doc {
-    let docs: Vec<Doc> = arguments.iter().map(|argument| argument.doc).collect();
-    let hugged = arguments
-        .iter()
-        .enumerate()
-        .find_map(|(index, argument)| Some((index, argument.hugged?)))
+    let hugging = hugged
         .filter(|(position, _)| {
             let mut others = docs.iter().enumerate();
             !others.any(|(index, &doc)| index != *position && f.forces_break(doc))
+        })
+        .map(|(position, alternative)| {
+            let items = docs.iter().enumerate().map(|(index, &doc)| {
+                if index == position {
+                    alternative
+                } else {
+                    f.flat(doc)
+                }
+            });
+            f.concat([f.text(open), f.join(f.text(", "), items), f.text(close)])
         });
-    let list = |is_broken| {
-        list(
-            f,
-            List {
-                open,
-                close,
-                edge: f.soft_line(),
-                items: docs.clone(),
-                trailing_comma: false,
-                is_broken,
-            },
-        )
+    let list = list(
+        f,
+        List {
+            open,
+            close,
+            items: docs,
+            trailing_comma: false,
+            is_broken: hugging.is_some(),
+        },
+    );
+    let Some(hugging) = hugging else {
+        return list;
     };
-    let Some((position, hugged)) = hugged else {
-        return list(is_broken);
-    };
-    let others = |docs: &[Doc]| docs.iter().map(|&doc| f.flat(doc)).collect::<Vec<_>>();
-    let mut items = others(&docs[..position]);
-    items.push(hugged);
-    items.extend(others(&docs[position + 1..]));
-    let parts = [f.text(open), f.join(f.text(", "), items), f.text(close)];
-    let hugging = f.concat(parts);
-    let chosen = f.conditional_group([hugging, hugging, list(true)]);
-    propagate_break(f, hugging, chosen)
-}
-
-/// `chosen`, a conditional group, which hides the forced breaks of `state` from the groups around
-/// it, with those breaks.
-fn propagate_break(f: &Formatter, state: Doc, chosen: Doc) -> Doc {
-    if f.forces_break(state) {
+    let chosen = f.conditional_group([hugging, hugging, list]);
+    if f.forces_break(hugging) {
         f.concat([f.break_parent(), chosen])
     } else {
         chosen
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ChainLayout {
+    Single,
+    Wrap,
+    Pipeline,
+}
+
 /// `.name`, `.name(...)`, or `[index]` after a value.
 pub struct Link {
-    /// What is before the arguments of a call, and all of any other link.
-    pub name: Doc,
-    pub arguments: Option<Doc>,
-    pub has_arguments: bool,
-    pub takes_function: bool,
-    /// Whether the last argument can stay next to the parenthesis.
-    pub hugs: bool,
+    pub doc: Doc,
+    pub is_call: bool,
     /// Whether it cannot start a line, as `[0]`.
     pub sticks: bool,
     /// The comments on lines before the link.
@@ -150,113 +126,52 @@ pub struct Link {
 
 pub struct Chain {
     pub head: Doc,
-    /// Whether the first call reads as one unit with the head, as in `Stream.of(a)` or `sb.append(a)`.
-    pub head_is_short: bool,
+    pub head_is_call: bool,
+    pub layout: ChainLayout,
     pub head_ends_line: bool,
-    /// Whether the head has parts that can be on lines of their own.
-    pub head_can_break: bool,
-    /// Whether it is a string that can be too long for a line.
-    pub head_is_long_string: bool,
     pub links: Vec<Link>,
 }
 
-/// A chain of members and calls: on one line, with a line for each call, or with only the last
-/// arguments on lines of their own.
-// code-gauge-allow functionNcss -- the layouts of a chain and the conditions that choose one
-// code-gauge-allow functionCognitiveComplexity -- the choice reads best in one place
 pub fn chain(f: &Formatter, chain: Chain) -> Doc {
-    let links = &chain.links[..];
+    let links = &chain.links;
+    let members = if chain.head_ends_line {
+        0
+    } else {
+        links
+            .iter()
+            .position(|link| link.is_call || link.comments.is_some())
+            .unwrap_or(links.len())
+    };
+    let receiver = f.concat([chain.head, link_docs(f, &links[..members])]);
+    if members == links.len() {
+        return receiver;
+    }
     let has_comments = chain.head_ends_line
         || links
             .iter()
             .any(|link| link.comments.is_some() || link.ends_line);
-    let one_line = f.concat([chain.head, link_docs(f, links)]);
-    let (last, before) = links.split_last().expect("a chain has a link");
-    let (members, start) = first_line(&chain, has_comments);
-    let groups = call_groups(&links[start..]);
-    let has_calls = links.iter().any(|link| link.arguments.is_some());
-    let is_simple = !has_calls || groups.is_empty() || groups.len() == 1 && !last.has_arguments;
-    if is_simple && !has_comments {
-        if !has_calls || !chain.head_is_long_string {
-            return one_line;
-        }
-        let below = f.indent(f.concat([f.hard_line(), link_docs(f, links)]));
-        return f.conditional_group([one_line, f.concat([chain.head, below])]);
+    let remaining = &links[members..];
+    if !has_comments && chain.layout == ChainLayout::Single {
+        return continue_line(f, receiver, f.soft_line(), link_docs(f, remaining));
     }
-    let first_member = f.concat([chain.head, link_docs(f, &links[..members])]);
-    let first_call = link_docs(f, &links[members..start]);
-    let lines = group_lines(f, &groups);
-    let mut expanded = f.concat([first_member, first_call, lines]);
-    if links[members..start].iter().any(|link| link.has_arguments) {
-        // If the arguments of the first call need lines, the call starts its own.
-        let merged = f.concat([first_member, f.flat(first_call), lines]);
-        let own_line = f.indent(f.concat([f.hard_line(), first_call]));
-        let separate = f.concat([first_member, own_line, lines]);
-        let chosen = f.conditional_group([merged, merged, separate]);
-        expanded = f.concat([f.break_parent(), chosen]);
+    let groups = call_groups(remaining);
+    let lines = groups.iter().map(|group| {
+        let comments = f.concat(group.iter().filter_map(|link| link.comments));
+        f.concat([f.soft_line(), comments, link_docs(f, group)])
+    });
+    let suffix = f.indent(f.concat(lines));
+    if has_comments || chain.layout == ChainLayout::Pipeline {
+        return f.concat([receiver, f.broken_group(suffix)]);
     }
-    let full_calls = links.iter().filter(|link| link.has_arguments).count();
-    let is_pipeline = full_calls > 2 && links.iter().any(|link| link.takes_function);
-    if has_comments || is_pipeline {
-        return expanded;
-    }
-    let breaks_early = f.forces_break(chain.head)
-        || before
-            .iter()
-            .any(|link| link.arguments.is_some_and(|it| f.forces_break(it)));
-    // After a closing bracket on a line of its own, a single call needs no line.
-    let keeps_beside = groups.len() == 1;
-    if breaks_early {
-        return if keeps_beside { one_line } else { expanded };
-    }
-    let chosen = if full_calls == 1 && last.has_arguments {
-        let before = f.concat([chain.head, link_docs(f, before), last.name]);
-        let broken = f.concat([f.flat(before), last.arguments.unwrap_or(f.empty())]);
-        if keeps_beside && chain.head_can_break {
-            let below = f.concat([f.flat(f.concat([first_member, first_call])), lines]);
-            let last_resort = if chain.head_is_long_string {
-                below
-            } else {
-                one_line
-            };
-            f.conditional_group([one_line, broken, below, last_resort])
-        } else if links.iter().filter(|link| link.arguments.is_some()).count() == 1 {
-            return one_line;
-        } else {
-            f.conditional_group([one_line, broken, expanded])
-        }
-    } else if last.hugs {
-        f.conditional_group([one_line, f.flat(one_line), expanded])
+    if chain.head_is_call {
+        f.group(f.concat([receiver, suffix]))
     } else {
-        f.conditional_group([one_line, expanded])
-    };
-    propagate_break(f, one_line, chosen)
+        f.concat([receiver, f.group(suffix)])
+    }
 }
 
 fn link_docs(f: &Formatter, links: &[Link]) -> Doc {
-    let docs = links
-        .iter()
-        .flat_map(|link| [Some(link.name), link.arguments])
-        .flatten();
-    f.concat(docs.collect::<Vec<_>>())
-}
-
-/// How many links after the head are members before the first call, and how many stay on the line
-/// of the head if the chain has a line for each call.
-fn first_line(chain: &Chain, has_comments: bool) -> (usize, usize) {
-    let links = &chain.links[..];
-    if chain.head_ends_line {
-        return (0, 0);
-    }
-    let commented = links.iter().position(|link| link.comments.is_some());
-    let members = end_of_group(links, end_of_members(links)).min(commented.unwrap_or(links.len()));
-    let end = end_of_call(links, members);
-    let first_call = &links[members..end];
-    // A call without arguments, such as `stream()` or `builder()`, says little on its own line.
-    let stays = !has_comments
-        && first_call.iter().any(|link| link.arguments.is_some())
-        && (chain.head_is_short || first_call.iter().all(|link| !link.has_arguments));
-    (members, if stays { end } else { members })
+    f.concat(links.iter().map(|link| link.doc))
 }
 
 /// The links of each call, with the members before it.
@@ -271,22 +186,6 @@ fn call_groups(links: &[Link]) -> Vec<&[Link]> {
     groups
 }
 
-/// A line for each of `groups`.
-fn group_lines(f: &Formatter, groups: &[&[Link]]) -> Doc {
-    let lines = groups.iter().map(|group| {
-        let comments = group.iter().filter_map(|link| link.comments);
-        let comments = f.concat(comments.collect::<Vec<_>>());
-        f.concat([f.hard_line(), comments, link_docs(f, group)])
-    });
-    f.indent(f.concat(lines.collect::<Vec<_>>()))
-}
-
-/// The number of links before the member that is called first.
-fn end_of_members(links: &[Link]) -> usize {
-    let called = links.iter().position(|link| link.arguments.is_some());
-    called.unwrap_or(links.len())
-}
-
 /// The position after `position` and the links that stay on its line.
 fn end_of_group(links: &[Link], position: usize) -> usize {
     let sticking = links[position.min(links.len())..]
@@ -297,9 +196,7 @@ fn end_of_group(links: &[Link], position: usize) -> usize {
 
 /// The position after the first call from `position` on.
 fn end_of_call(links: &[Link], position: usize) -> usize {
-    let called = links[position..]
-        .iter()
-        .position(|link| link.arguments.is_some());
+    let called = links[position..].iter().position(|link| link.is_call);
     called.map_or(links.len(), |call| end_of_group(links, position + call + 1))
 }
 
@@ -308,7 +205,6 @@ pub fn operands(f: &Formatter, first: Doc, rest: impl IntoIterator<Item = (Doc, 
     let rest = rest
         .into_iter()
         .map(|(operator, operand)| f.concat([f.line(), operator, f.space(), operand]));
-    let rest = rest.collect::<Vec<_>>();
     f.concat([first].into_iter().chain(rest))
 }
 
@@ -318,8 +214,6 @@ pub struct TextPart {
     pub operand: Doc,
     /// Whether a line of its own starts here, because a line of the text or a literal does.
     pub starts_line: bool,
-    /// Whether the operand before it has several lines even where the code around it has one.
-    pub follows_lines: bool,
 }
 
 /// A concatenation of strings, which fills the lines, so that it reads like its value.
@@ -327,9 +221,7 @@ pub fn text_operands(f: &Formatter, first: Doc, rest: impl IntoIterator<Item = T
     let mut lines = Vec::new();
     let mut line = vec![first];
     for part in rest {
-        if part.follows_lines {
-            line.push(f.conditional_group([f.hard_line()]));
-        } else if part.starts_line {
+        if part.starts_line {
             lines.extend([f.fill(std::mem::take(&mut line)), f.line()]);
         } else {
             line.push(f.line());
@@ -363,18 +255,19 @@ pub fn conditional(f: &Formatter, cases: Vec<(Doc, Doc)>, last: Doc, is_indented
         let case = f.group(f.concat([condition, result]));
         f.concat([f.line(), f.text(": "), case])
     });
-    let rest = rest.chain([marked(": ", last)]).collect::<Vec<_>>();
-    let rest = f.concat(rest);
+    let rest = f.concat(rest.chain([marked(": ", last)]));
     f.concat([first, if is_indented { rest } else { f.indent(rest) }])
 }
 
 /// How a value follows its operator.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ValueLayout {
-    /// On the same line, whatever its length.
-    Inline,
     /// On the next line if it does not fit on this one as a whole.
     Below,
+    /// Prefer the whole value below. In a chain, try the first call next.
+    PreferBelow(Option<Doc>),
+    /// Move the value down when the head would otherwise split across lines.
+    Head(Doc),
     /// On the next line only if even its first part does not fit on this one.
     Fluid,
     /// On the next line, because of a comment before it.
@@ -383,19 +276,30 @@ pub enum ValueLayout {
 
 /// `left`, which ends with an operator, and `value`.
 pub fn assign(f: &Formatter, left: Doc, value: Doc, layout: ValueLayout) -> Doc {
-    match layout {
-        ValueLayout::Inline => f.concat([left, f.space(), value]),
-        ValueLayout::Below => {
-            let below = f.indent(f.concat([f.line(), value]));
-            f.concat([left, f.group(below)])
+    let below = || f.indent(f.concat([f.line(), value]));
+    let fluid = || continue_line(f, f.empty(), f.line(), f.group(value));
+    let by_head = |head| f.move_below(head, false, below(), fluid());
+    let next = match layout {
+        ValueLayout::Below => f.group(below()),
+        ValueLayout::PreferBelow(first) => {
+            let wrapped = first.map_or_else(fluid, by_head);
+            if f.forces_break(value) {
+                wrapped
+            } else {
+                f.move_below(value, true, below(), wrapped)
+            }
         }
-        ValueLayout::Fluid => {
-            let id = f.group_id();
-            let line = f.group_with_id(id, f.indent(f.line()));
-            f.concat([left, line, f.indent_if_group_breaks(id, f.group(value))])
-        }
-        ValueLayout::Separate => f.concat([left, f.indent(f.concat([f.hard_line(), value]))]),
-    }
+        ValueLayout::Head(head) => by_head(head),
+        ValueLayout::Fluid => fluid(),
+        ValueLayout::Separate => f.indent(f.concat([f.hard_line(), value])),
+    };
+    f.concat([left, next])
+}
+
+pub fn continue_line(f: &Formatter, prefix: Doc, separator: Doc, rest: Doc) -> Doc {
+    let id = f.group_id();
+    let line = f.group_with_id(id, f.indent(separator));
+    f.concat([prefix, line, f.indent_if_group_breaks(id, rest)])
 }
 
 /// Numbers and other short values, which fill the lines, but keep rows of the same length.
@@ -414,7 +318,7 @@ pub fn cells(f: &Formatter, values: &[(Doc, bool)], width: usize) -> Doc {
             .all(|(row, &start)| start == row * length)
         && values.chunks(length).all(|row| {
             let row = row.iter().flat_map(|(value, _)| [*value, f.text(", ")]);
-            f.is_within(f.concat(row.collect::<Vec<_>>()), width)
+            f.is_within(f.concat(row), width)
         });
     let mut parts = Vec::new();
     for (index, &(value, _)) in values.iter().enumerate() {
@@ -443,17 +347,19 @@ pub fn block<'a>(
     close: Doc,
 ) -> Doc {
     let (beside, below) = f.bracket_comments(node);
-    let lines: Vec<Doc> = below.into_iter().chain(lines).collect();
-    let end = if lines.is_empty() && !f.has_dangling_comments(node) {
+    let end = if below.is_none() && lines.is_none() && !f.has_dangling_comments(node) {
         f.empty()
     } else {
         f.hard_line()
     };
-    let lines = lines
+    let lines = below
         .into_iter()
-        .map(|line| f.concat([f.hard_line(), line]))
-        .collect::<Vec<_>>();
-    f.concat([open, beside, f.indent(f.concat(lines)), end, close])
+        .chain(lines)
+        .map(|line| f.concat([f.hard_line(), line]));
+    f.concat_with_head(
+        [open, beside, f.indent(f.concat(lines)), end, close],
+        Some(open),
+    )
 }
 
 /// Statements or members on lines of their own. A blank line stays between them, and there is one

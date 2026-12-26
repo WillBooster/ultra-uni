@@ -4,17 +4,13 @@ use super::{declarations::braces, expressions, join_pieces, pieces, texts};
 use crate::{
     formatter::{
         Doc, Formatter,
-        layouts::{self, Argument, Chain, Link},
-        nodes::{empty_list, has_comments, is_field, part, parts, starts_with_comment_line},
+        layouts::{self, Link},
+        nodes::{
+            ChainRules, empty_list, has_comments, is_field, part, parts, starts_with_comment_line,
+        },
     },
     syntax::Node,
 };
-
-/// The width of parentheses at the start of a chain that need no lines of their own.
-const SHORT_HEAD: usize = 60;
-
-/// The width of a string after which a call never needs a line.
-const SHORT_STRING: usize = 60;
 
 /// The width of an only argument for which a call is not worth more lines.
 const SHORT_ARGUMENT: usize = 25;
@@ -26,41 +22,21 @@ const MOST_BESIDE_TEXT: usize = 2;
 /// can.
 const SHORT_LAMBDA: usize = 70;
 
-/// A name of this length is not longer than an indentation.
-const INDENT_WIDTH: usize = 4;
+const CHAIN: ChainRules = ChainRules {
+    call_kind: "invocation_expression",
+    object,
+    is_function: |argument| {
+        matches!(
+            value_of(argument).kind(),
+            "lambda_expression" | "anonymous_method_expression"
+        )
+    },
+};
 
-/// `a.B(c)[d]?.E()`, or a call without an object.
 pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let mut nodes = Vec::new();
-    let mut head = node;
-    while let Some(object) = object(head) {
-        nodes.push(head);
-        head = object;
-    }
-    if nodes.is_empty() {
-        return pieces(f, node);
-    }
-    nodes.reverse();
-    let links = nodes.iter().map(|&link_node| {
-        // `Formatter::node` adds the comments after the whole chain.
-        let trailing = if link_node.index() == node.index() {
-            f.empty()
-        } else {
-            f.trailing_comments(link_node)
-        };
-        link(f, link_node, trailing)
-    });
-    layouts::chain(
-        f,
-        Chain {
-            head: part(f, head),
-            head_is_short: is_short_head(head, &nodes),
-            head_ends_line: f.forces_break(f.trailing_comments(head)),
-            head_can_break: head.first_child().is_some(),
-            head_is_long_string: is_long_string(head),
-            links: links.collect(),
-        },
-    )
+    CHAIN
+        .print(f, node, link)
+        .unwrap_or_else(|| pieces(f, node))
 }
 
 /// What `node` is a member, an element, or a call of.
@@ -99,33 +75,6 @@ fn is_access(node: Node) -> bool {
     }
 }
 
-/// Whether the first call reads as one unit with what is before it, as in `Task.Run(a)`,
-/// `"a".PadLeft(b)`, or `sb.Append(a)`.
-fn is_short_head(head: Node, links: &[Node]) -> bool {
-    let is_type = |name: &str| name.starts_with(|c: char| c.is_uppercase());
-    let last_member = links
-        .iter()
-        .take_while(|link| link.kind() == "member_access_expression")
-        .last();
-    match last_member {
-        Some(access) => access
-            .field("name")
-            .is_some_and(|name| is_type(name.text())),
-        None => match head.kind() {
-            "identifier" | "generic_name" => {
-                is_type(head.text()) || head.text().len() <= INDENT_WIDTH
-            }
-            "this" | "base" | "predefined_type" => true,
-            "string_literal" => !is_long_string(head),
-            _ => false,
-        },
-    }
-}
-
-fn is_long_string(node: Node) -> bool {
-    node.kind() == "string_literal" && node.text().len() > SHORT_STRING
-}
-
 fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
     let object = object(node).map(Node::index);
     let mut own_parts: Vec<Node> = Vec::new();
@@ -138,7 +87,6 @@ fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
             own_parts.push(part);
         }
     }
-    let is_last = |part: Node| part.kind() == "argument_list";
     let sticks = !own_parts.first().is_some_and(|first| {
         matches!(first.kind(), "." | "->")
             || first.kind() == "?"
@@ -147,45 +95,32 @@ fn link<'a>(f: &Formatter<'a>, node: Node<'a>, trailing: Doc) -> Link {
                     .is_some_and(|next| next.kind() == "member_binding_expression")
     });
     let mut comments = None;
-    let mut name = Vec::new();
-    for &part in own_parts.iter().filter(|part| !is_last(**part)) {
-        if !part.is_named() {
-            name.push(f.text(part.text()));
-        } else if !sticks && f.has_comment_line_before(part) && comments.is_none() {
+    let mut docs = Vec::new();
+    for part in own_parts {
+        if part.kind() == "argument_list" {
+            docs.push(inner);
+            inner = f.empty();
+        }
+        if part.is_named()
+            && !sticks
+            && part.kind() != "argument_list"
+            && f.has_comment_line_before(part)
+            && comments.is_none()
+        {
             comments = Some(f.leading_comments(part));
-            name.push(f.node_without_leading_comments(part));
+            docs.push(f.node_without_leading_comments(part));
         } else {
-            name.push(f.node(part));
+            docs.push(super::super::nodes::part(f, part));
         }
     }
-    name.push(inner);
-    let arguments = own_parts.last().copied().filter(|part| is_last(*part));
-    if arguments.is_none() {
-        name.push(trailing);
-    }
-    let values: Vec<Node> = arguments
-        .into_iter()
-        .flat_map(Node::code_children)
-        .collect();
+    docs.extend([inner, trailing]);
     Link {
-        name: f.concat(name),
-        arguments: arguments.map(|arguments| f.concat([f.node(arguments), trailing])),
-        has_arguments: !values.is_empty(),
-        takes_function: values
-            .iter()
-            .any(|argument| is_function(value_of(*argument))),
-        hugs: hugs_last(f, &values) || hugged_text(f, &values).is_some(),
+        doc: f.concat(docs),
+        is_call: CHAIN.is_call(node),
         sticks,
         comments,
         ends_line: f.forces_break(trailing),
     }
-}
-
-fn is_function(node: Node) -> bool {
-    matches!(
-        node.kind(),
-        "lambda_expression" | "anonymous_method_expression"
-    )
 }
 
 /// The value of an argument, without its name and `ref`.
@@ -213,31 +148,24 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>, [open, close]: [&'static
             .enumerate()
             .any(|(index, value)| Some(index) != hugged && texts::has_multiline(*value));
     let hugged = hugged.filter(|_| !has_text);
-    let arguments = values
-        .iter()
-        .enumerate()
-        .map(|(index, &argument)| Argument {
-            doc: f.node(argument),
-            hugged: (Some(index) == hugged).then(|| {
-                let value = value_of(argument);
-                if value.kind() != "lambda_expression" {
-                    return f.node(argument);
-                }
-                let before = parts(argument).take_while(|part| part.index() != value.index());
-                let before = join_pieces(f, before);
-                let lambda = lambda(f, value, true);
-                if value.start() == argument.start() {
-                    lambda
-                } else {
-                    f.concat([before, f.space(), lambda])
-                }
-            }),
-        });
-    let has_text = has_text
-        || values
-            .iter()
-            .any(|value| texts::is_multiline(value_of(*value)));
-    layouts::arguments(f, [open, close], arguments.collect(), has_text)
+    let docs: Vec<_> = values.iter().map(|&argument| f.node(argument)).collect();
+    let alternative = hugged.map(|index| {
+        let argument = values[index];
+        let value = value_of(argument);
+        let doc = if value.kind() == "lambda_expression" {
+            let before = parts(argument).take_while(|part| part.index() != value.index());
+            let lambda = lambda(f, value, true);
+            if value.start() == argument.start() {
+                lambda
+            } else {
+                f.concat([join_pieces(f, before), f.space(), lambda])
+            }
+        } else {
+            docs[index]
+        };
+        (index, doc)
+    });
+    layouts::arguments(f, [open, close], docs, alternative)
 }
 
 /// Whether the last argument can stay next to the parentheses of the call.
@@ -348,33 +276,4 @@ fn calls_in(node: Node) -> usize {
     std::iter::successors(Some(node), |link| object(*link))
         .filter(|link| link.kind() == "invocation_expression")
         .count()
-}
-
-/// Whether the parentheses of the calls in `node` hold too little to break there.
-pub fn is_poorly_breakable<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    let mut current = Some(node);
-    let mut calls = 0;
-    while let Some(link) = current {
-        if let Some(arguments) = link.field("arguments") {
-            let mut values = arguments.code_children();
-            let is_plain = match (values.next(), values.next()) {
-                (None, _) => true,
-                (Some(value), None) => {
-                    !expressions::ends_with_braces(value_of(value))
-                        && f.is_within(f.node(value), SHORT_ARGUMENT)
-                }
-                _ => false,
-            };
-            calls += 1;
-            if !is_plain || has_comments(f, arguments) {
-                return false;
-            }
-        }
-        // Parentheses at the start are a good place for the line breaks of what they hold.
-        if link.kind() == "parenthesized_expression" && !f.is_within(f.node(link), SHORT_HEAD) {
-            return false;
-        }
-        current = object(link);
-    }
-    calls <= 2
 }

@@ -2,8 +2,7 @@
 //!
 //! Directives can be anywhere between two tokens, so each one becomes a comment that names it
 //! before the code is parsed. Each configuration of a covering set is laid out on its own, without
-//! the code of its inactive arms. The code between two directives comes from one configuration
-//! that has it active, and stays as written if there is none, or if none of those can be parsed.
+//! the code of its inactive arms. A segment needs the same layout wherever it is active.
 
 use std::ops::Range;
 
@@ -76,8 +75,6 @@ struct Layout {
     text: String,
     /// The indentation of the directive after it.
     indentation: String,
-    /// How many of its neighbors the configuration shows.
-    neighbors: usize,
 }
 
 /// Formats `source`, which has no carriage returns, or returns `None` if it has no directives.
@@ -154,21 +151,11 @@ impl File<'_> {
         };
         let mut layouts: Vec<Option<Layout>> = Vec::new();
         layouts.resize_with(self.directives.len() + 1, || None);
-        let mut has_multiline_literal = false;
-        let mut result = Err(Rejection::SyntaxError);
+        let mut keeps_crlf = conditionals.is_some();
         for hidden in &hidden {
-            match self.lay_out(hidden, conditionals.is_some(), &mut layouts) {
-                Ok(literal) => {
-                    has_multiline_literal |= literal;
-                    result = Ok(());
-                }
-                // Only the code that no other configuration has stays as written.
-                Err(Rejection::SyntaxError) => {}
-                Err(rejection) => return Err(rejection),
-            }
+            keeps_crlf |= self.lay_out(hidden, conditionals.is_some(), &mut layouts)?;
         }
-        result?;
-        Ok((self.join(&layouts), has_multiline_literal))
+        Ok((self.join(&layouts), keeps_crlf))
     }
 
     /// The code before the directive `index`, or after the last one.
@@ -183,32 +170,14 @@ impl File<'_> {
         start..end
     }
 
-    /// Lays out the configuration that hides the ranges `hidden`, and keeps each segment that
-    /// shows more of the code around it than what `layouts` has.
+    /// Lays out the configuration that hides the ranges `hidden`.
     fn lay_out(
         &self,
         hidden: &[Range<usize>],
         has_arms: bool,
         layouts: &mut [Option<Layout>],
     ) -> Result<bool, Rejection> {
-        let shown: Vec<bool> = (0..layouts.len())
-            .map(|index| {
-                let segment = self.segment(index);
-                let is_hidden = hidden
-                    .iter()
-                    .any(|range| range.start <= segment.start && segment.end <= range.end);
-                !is_hidden || self.source[segment].trim().is_empty()
-            })
-            .collect();
-        let mut view = String::with_capacity(self.source.len());
-        for (index, &is_shown) in shown.iter().enumerate() {
-            if is_shown {
-                view.push_str(&self.source[self.segment(index)]);
-            }
-            if let Some(directive) = self.directives.get(index) {
-                view.push_str(&directive.mark(index));
-            }
-        }
+        let (view, shown) = self.project(hidden);
         let rules = CSharp { has_arms };
         let (text, has_multiline_literal) =
             with_syntax("csharp", &view, |tree| format_tree(&rules, "csharp", tree))?;
@@ -221,23 +190,40 @@ impl File<'_> {
             if characters(written, has_arms) != characters(text, has_arms) {
                 return Err(Rejection::CodeChanged);
             }
-            let is_shown = |index: Option<usize>| {
-                index.is_some_and(|index| shown.get(index).copied().unwrap_or(false))
-            };
-            let neighbors = usize::from(is_shown(index.checked_sub(1)))
-                + usize::from(is_shown(Some(index + 1)));
-            let is_better = layouts[index]
-                .as_ref()
-                .is_none_or(|layout| layout.neighbors < neighbors);
-            if is_better {
+            if let Some(existing) = &layouts[index] {
+                if existing.text != text {
+                    return Err(Rejection::Unsound);
+                }
+            } else {
                 layouts[index] = Some(Layout {
                     text: text.to_owned(),
                     indentation: indentation.to_owned(),
-                    neighbors,
                 });
             }
         }
         Ok(has_multiline_literal)
+    }
+
+    fn project(&self, hidden: &[Range<usize>]) -> (String, Vec<bool>) {
+        let mut view = String::with_capacity(self.source.len());
+        let mut shown = Vec::with_capacity(self.directives.len() + 1);
+        for index in 0..=self.directives.len() {
+            let segment = self.segment(index);
+            let next = hidden.partition_point(|range| range.end < segment.end);
+            let is_hidden = hidden
+                .get(next)
+                .is_some_and(|range| range.start <= segment.start);
+            let text = &self.source[segment];
+            let visible = !is_hidden || text.trim().is_empty();
+            shown.push(visible);
+            if visible {
+                view.push_str(text);
+            }
+            if let Some(directive) = self.directives.get(index) {
+                view.push_str(&directive.mark(index));
+            }
+        }
+        (view, shown)
     }
 
     /// The text before each mark with the indentation of the mark, and the text after the last
@@ -269,22 +255,28 @@ impl File<'_> {
                 Some(layout) => text.push_str(&layout.text),
                 None => text.push_str(&self.source[self.segment(index)]),
             }
-            if let Some(directive) = self.directives.get(index) {
-                // A blank line does not stay after an opening bracket.
-                let is_separate = (directive.ends_arm()
-                    || !text.trim_end().ends_with(['{', '(', '[']))
-                    && self.has_blank_end(index);
-                if is_separate && layout.is_some() && !text.is_empty() && !text.ends_with("\n\n") {
-                    text.push('\n');
-                }
-                if directive.is_indented()
-                    && let Some(layout) = layout
-                {
-                    text.push_str(&layout.indentation);
-                }
-                text.push_str(directive.text);
+            let Some(directive) = self.directives.get(index) else {
+                break;
+            };
+            // A blank line does not stay after an opening bracket.
+            let is_separate = (directive.ends_arm() || !text.trim_end().ends_with(['{', '(', '[']))
+                && self.has_blank_end(index);
+            if is_separate && layout.is_some() && !text.is_empty() && !text.ends_with("\n\n") {
                 text.push('\n');
             }
+            if directive.is_indented()
+                && let Some(layout) = layout
+            {
+                text.push_str(&layout.indentation);
+            }
+            let line = match directive.words().next() {
+                Some("if" | "else" | "elif" | "endif") => {
+                    self.source[directive.line.clone()].trim_end_matches('\n')
+                }
+                _ => directive.text,
+            };
+            text.push_str(line);
+            text.push('\n');
         }
         text
     }

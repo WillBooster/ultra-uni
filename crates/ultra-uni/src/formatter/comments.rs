@@ -214,10 +214,11 @@ fn neighbors<'t>(
 ) -> HashMap<usize, Neighbors<'t>> {
     let mut neighbors = HashMap::with_capacity(comments.len());
     let mut visited = HashSet::new();
-    for parent in comments.iter().filter_map(|comment| comment.parent()) {
-        if !visited.insert(parent.index()) {
-            continue;
-        }
+    let parents = comments
+        .iter()
+        .filter_map(|comment| comment.parent())
+        .filter(|parent| visited.insert(parent.index()));
+    for parent in parents {
         let mut preceding = None;
         // Comments whose following node is not known yet. A token came after the first ones.
         let mut waiting: Vec<usize> = Vec::new();
@@ -229,10 +230,8 @@ fn neighbors<'t>(
                 waiting.push(child.index());
             } else if language.is_attachable(child) {
                 for (position, index) in waiting.drain(..).enumerate() {
-                    let precedes_token = position < before_token;
-                    if let Some(found) = neighbors.get_mut(&index) {
-                        (found.1, found.2) = (Some(child), precedes_token);
-                    }
+                    let found = neighbors.get_mut(&index).expect("a waiting comment");
+                    (found.1, found.2) = (Some(child), position < before_token);
                 }
                 after_token = false;
                 before_token = 0;
