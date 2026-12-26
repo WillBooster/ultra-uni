@@ -278,10 +278,7 @@ fn private_members<'a>(ast: &Ast<'a>, body: Id, template: bool) -> HashMap<&'a s
                 && ast.kind(name) == K::PropId
                 && is_ts_private(ast, member)
                 && ast.token(member, "declare").is_none()
-                && !ast.children(member).any(|id| ast.kind(id) == K::Decorator)
-                && !ast
-                    .previous(member)
-                    .is_some_and(|id| ast.kind(id) == K::Decorator))
+                && !ast.children(member).any(|id| ast.kind(id) == K::Decorator))
         {
             let entry = members.entry(ast.text(name)).or_insert(PrivateMember {
                 name,
