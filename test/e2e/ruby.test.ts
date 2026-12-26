@@ -247,11 +247,15 @@ test('formats a real program of a beginner', async () => {
 });
 
 test('keeps the Rack options marker on the config line', async () => {
-  expect(await formatFixture('microkube-config.ru')).toContain('#\\ -s Puma --host 0.0.0.0 -p 1337 -E production\n');
+  expect(await formatFixture('microkube-config.ru')).toContain(
+    '#\\ -s Puma --host 0.0.0.0 -p 1337 -E production\n\nrequire_relative "lib/microkube/webhook"'
+  );
 });
 
 test('keeps the RDoc modifier on the method definition line', async () => {
-  expect(await formatFixture('drb-ssl.rb')).toContain('def stream; @ssl; end # :nodoc:');
+  const output = await formatFixture('drb-ssl.rb');
+  expect(output).toContain('def stream; @ssl; end # :nodoc:');
+  expect(output).toContain('def accept # :nodoc:\n      begin\n        while true');
 });
 
 test('encloses parameters when RDoc protects the unparenthesized first line', async () => {
@@ -261,9 +265,9 @@ test('encloses parameters when RDoc protects the unparenthesized first line', as
 });
 
 test('keeps a constant under its first-line RDoc modifier and wraps values with a trailing modifier', async () => {
-  expect(await formatFixture('fileutils-fileutils.rb')).toContain(
-    'METHODS = singleton_methods() - [:private_module_function,'
-  );
+  const output = await formatFixture('fileutils-fileutils.rb');
+  expect(output).toContain('def _do_nothing(*); end');
+  expect(output).toContain('METHODS = singleton_methods() - [:private_module_function,                  # :nodoc:');
   expect(await formatFixture('rails-application.rb')).toContain('INITIAL_VARIABLES = [\n      :config,');
 });
 
