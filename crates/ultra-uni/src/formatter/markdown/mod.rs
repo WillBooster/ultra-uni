@@ -236,7 +236,13 @@ impl Layout {
 }
 
 fn example(language: &str, code: &str) -> Option<String> {
-    let (_, tree) = crate::parse::parse(language, code).ok()?;
+    let (spec, tree) = crate::parse::parse(language, code).ok()?;
+    if spec
+        .parser
+        .is_some_and(|parse| !parse(code).errors.is_empty())
+    {
+        return None;
+    }
     if let Some(tree) = &tree {
         let root = tree.root_node();
         // A property copied from a configuration object also parses as a label.

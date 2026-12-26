@@ -21,8 +21,25 @@ pub(crate) fn parser(source: &str) -> Parser<'_> {
 pub fn parse(source: &str) -> SyntaxTree<'_> {
     let mut builder = TreeBuilder::new(source);
     builder.open("document", 0);
-    let mut events = parser(source).into_offset_iter().peekable();
+    let markdown = parser(source);
+    // The event stream resolves links but does not emit their definitions.
+    let mut definitions: Vec<_> = markdown
+        .reference_definitions()
+        .iter()
+        .map(|(_, link)| link.span.clone())
+        .collect();
+    definitions.sort_unstable_by_key(|span| span.start);
+    let mut definitions = definitions.into_iter().peekable();
+    let mut events = markdown.into_offset_iter().peekable();
     while let Some((event, range)) = events.next() {
+        let boundary = if matches!(event, Event::End(_)) {
+            range.end
+        } else {
+            range.start
+        };
+        while let Some(span) = definitions.next_if(|span| span.end <= boundary) {
+            builder.leaf("link_definition", span);
+        }
         if matches!(event, Event::Start(Tag::HtmlBlock)) {
             builder.open("html_block", range.start);
             html(&mut builder, &source[range.clone()], range.start);
@@ -33,6 +50,9 @@ pub fn parse(source: &str) -> SyntaxTree<'_> {
         } else {
             append(&mut builder, event, range);
         }
+    }
+    for span in definitions {
+        builder.leaf("link_definition", span);
     }
     builder.close(source.len());
     builder.finish()

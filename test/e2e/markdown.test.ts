@@ -42,3 +42,16 @@ test('counts the complete multiline comment in the VS Code pull request template
   const source = readFileSync(file, 'utf8');
   expect(await call('measure', 'markdown', source)).toMatchObject({ body: { result: { lines: { comment: 7 } } } });
 });
+
+test('keeps the trailing comma in an invalid JSON example in Copilot instructions', async () => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'awesome-copilot-power-bi.instructions.md');
+  const source = readFileSync(file, 'utf8');
+  expect(await format('markdown', source)).toContain('"id": "fff1a505-xxxx-xxxx-xxxx-e69f81e5b974",');
+});
+
+test('exposes the survey report reference definition between the final paragraph and chart scripts', async () => {
+  const file = path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', 'rust-blog-annual-survey.md');
+  const source = readFileSync(file, 'utf8');
+  const { body } = await call('syntaxTree', 'markdown', source);
+  expect(body).toMatchObject({ result: expect.stringContaining('(link_definition) (html_block') });
+});
