@@ -71,19 +71,24 @@ pub fn separated<'a>(
         }
         parts.push(print(element));
     }
-    if elements.last().is_some_and(|&last| !is_unpacked(last)) {
+    if !elements.is_empty() && allows_last_comma(elements) {
         parts.push(f.if_break(f.text(","), f.empty()));
     }
     f.concat(parts)
 }
 
-/// Whether `node` is an argument or a parameter such as `*args`, after which Python before 3.6
-/// does not accept a comma.
-fn is_unpacked(node: Node) -> bool {
-    let is_splat = |node: Node| node.kind().contains("_splat");
-    node.parent()
-        .is_some_and(|parent| matches!(parent.kind(), "argument_list" | "parameters"))
-        && (is_splat(node) || node.first_child().is_some_and(is_splat))
+/// Whether Python 2 accepts a comma after `elements` if they are arguments or parameters: not after
+/// a last `*args` or `**kwargs`, and in a call not even after others that follow `*args`.
+fn allows_last_comma(elements: &[Node]) -> bool {
+    let is_splat = |node: &Node| node.kind().contains("_splat");
+    let is_unpacked =
+        |node: &Node| is_splat(node) || node.first_child().is_some_and(|child| is_splat(&child));
+    let list = elements.last().and_then(|last| last.parent());
+    match list.map_or("", Node::kind) {
+        "argument_list" => !elements.iter().any(is_splat),
+        "parameters" => !elements.last().is_some_and(is_unpacked),
+        _ => true,
+    }
 }
 
 /// `content` between brackets, on lines of its own if it does not fit.

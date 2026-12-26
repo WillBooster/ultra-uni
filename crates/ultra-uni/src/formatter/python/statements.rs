@@ -428,13 +428,11 @@ fn with_item<'a>(f: &Formatter<'a>, node: Node<'a>, in_parentheses: bool) -> Doc
     let Some(value) = node.field("value") else {
         return f.text(node.text());
     };
-    if in_parentheses || value.kind() != "as_pattern" {
-        let element = expressions::element(f, value);
-        return if in_parentheses {
-            element
-        } else {
-            parentheses::optional(f, value)
-        };
+    if in_parentheses {
+        return expressions::element(f, value);
+    }
+    if value.kind() != "as_pattern" {
+        return parentheses::optional(f, value);
     }
     let mut children = value.code_children();
     let [Some(value), Some(target)] = [children.next(), children.next()] else {
