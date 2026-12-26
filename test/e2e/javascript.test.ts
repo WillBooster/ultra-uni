@@ -453,12 +453,19 @@ test.each([
 });
 
 test.each([
-  ['webpack-WebpackOptions.ts', '| /** Enable/disable the built-in async WebAssembly support. */ boolean;'],
-  ['vscode-textModelResolverService.ts', '/* TS Fail */'],
-])('keeps the same layout for the commented union in %s', async (file, comment) => {
+  [
+    'webpack-WebpackOptions.ts',
+    /\n {4}\| \/\*\* Enable the built-in async WebAssembly .+ \*\/ "auto"\n {4}\| \/\*\* Enable\/disable the built-in async WebAssembly support\. \*\/ boolean;/,
+  ],
+  [
+    'vscode-textModelResolverService.ts',
+    /\n {4}\| \(\n {8}ResourceModelCollection &\n {10}ReferenceCollection<Promise<IResolvedTextEditorModel>> \/\* TS Fail \*\/\n {6}\)\n {4}\| undefined = undefined;/,
+  ],
+] as const)('keeps the same layout for the commented union in %s', async (file, layout) => {
   const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
   const output = String(await format('typescript', source));
-  expect(output).toContain(comment);
+  expect(source).not.toMatch(layout);
+  expect(output).toMatch(layout);
   expect(await format('typescript', output)).toBe(output);
 });
 
