@@ -366,18 +366,23 @@ fn private_parameters<'a>(ast: &'a Ast, constructor: Id) -> impl Iterator<Item =
 }
 
 fn is_brand(ast: &Ast, member: Id, name: Id) -> bool {
-    if ast.kind(member) != K::Field || !matches!(ast.text(name), "brand" | "_brand" | "__brand") {
+    if ast.kind(member) != K::Field {
         return false;
     }
+    let named_brand = matches!(ast.text(name), "brand" | "_brand" | "__brand");
     if let Some(value) = ast.field(member, F::Value) {
-        return ast.text(value) == "undefined";
+        return named_brand && ast.text(value) == "undefined";
     }
-    ast.field(member, F::Type)
+    let Some(ty) = ast
+        .field(member, F::Type)
         .and_then(|annotation| ast.first(annotation))
-        .is_some_and(|ty| {
-            matches!(ast.text(ty), "never" | "undefined" | "void")
-                || (ast.kind(ty) == K::FunctionType && ast.token(member, "!").is_some())
-        })
+    else {
+        return false;
+    };
+    ast.text(ty) == "never"
+        || (named_brand
+            && (matches!(ast.text(ty), "undefined" | "void")
+                || (ast.kind(ty) == K::FunctionType && ast.token(member, "!").is_some())))
 }
 
 /// Whether the class can read its members, unlike one in a declaration file.

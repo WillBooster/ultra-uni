@@ -2036,6 +2036,7 @@ test.each([
   ['javascript', 'core-js-replace-all.js', 'no-shadow-restricted-names'],
   ['javascript', 'core-js-to-fixed.js', 'oxc/number-arg-out-of-range at 74:'],
   ['javascript', 'd3-array-sum.js', 'no-cond-assign'],
+  ['typescript', 'angular-material-date-selection-model.ts', 'no-unused-private-class-members at 20:'],
   ['typescript', 'angular-source_file_utils.ts', 'no-unused-private-class-members at 445:'],
   ['typescript', 'vscode-editorWindowAgentFeedback.contribution.ts', 'no-unused-private-class-members at 63:'],
   ['typescript', 'jchat-image-viewer.component.ts', 'no-unused-private-class-members at 40:'],
