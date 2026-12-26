@@ -75,7 +75,13 @@ test('cancelled JSON does not keep pushing nested array frames', async () => {
 });
 
 const stressList = initializerList(200_000);
-const zeroComplexity = { cyclomaticComplexity: 0, cognitiveComplexity: 0 };
+const suffix = 'int inspect(int x) { if (x) return x; return 0; }\n';
+const complexity = { cyclomaticComplexity: 2, cognitiveComplexity: 1 };
+const listMetrics = {
+  ...complexity,
+  ncss: 5,
+  functions: [{ ...complexity, ncss: 4, start: { line: 2, column: 1 }, end: { line: 2, column: 50 } }],
+};
 
 test('the Worker budgets C++ token layout without requiring a full parse', { timeout: 30_000 }, async () => {
   expect(await call('format', 'cpp', initializerList(400_000))).toEqual(overBudget);
@@ -83,15 +89,15 @@ test('the Worker budgets C++ token layout without requiring a full parse', { tim
 });
 
 test('the Worker can measure a long initializer list after a larger request', { timeout: 60_000 }, async () => {
-  const larger = await call('measure', 'cpp', stressList);
+  const larger = await call('measure', 'cpp', stressList + suffix);
   if (larger.status === 200) {
-    expect(larger.body).toMatchObject({ result: zeroComplexity });
+    expect(larger.body).toMatchObject({ result: listMetrics });
   } else {
     expect(larger).toEqual(overBudget);
   }
-  expect(await call('measure', 'cpp', initializerList(100_000))).toMatchObject({
+  expect(await call('measure', 'cpp', initializerList(100_000) + suffix)).toMatchObject({
     status: 200,
-    body: { result: zeroComplexity },
+    body: { result: listMetrics },
   });
 });
 
@@ -101,7 +107,7 @@ function initializerList(count: number): string {
 
 test.each([
   { language: 'javascript', input: source, expected: { ncss: calls + 1 } },
-  { language: 'cpp', input: stressList, expected: zeroComplexity },
+  { language: 'cpp', input: stressList + suffix, expected: listMetrics },
 ])(
   'Node measures large $language files without the Worker budget',
   { timeout: 60_000 },
