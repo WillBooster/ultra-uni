@@ -33,6 +33,10 @@ impl LanguageFormatter for Java {
             && comments::has_lines(context.enclosing)
     }
 
+    fn moves_comments(&self) -> bool {
+        true
+    }
+
     fn has_lines(&self, node: Node) -> bool {
         comments::has_lines(node)
     }

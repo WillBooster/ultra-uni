@@ -178,6 +178,12 @@ pub trait LanguageFormatter: Sync {
         false
     }
 
+    /// Whether a comment can move to where another rule places it, so that the output has to be
+    /// formatted again until it stays the same.
+    fn moves_comments(&self) -> bool {
+        false
+    }
+
     /// Whether [`layouts::lines`] prints the parts of `node`.
     fn has_lines(&self, _node: Node) -> bool {
         false
@@ -345,7 +351,7 @@ fn format_part(
     if !tree.is_formattable() {
         return Err(Rejection::SyntaxError);
     }
-    // Checks an output and formats it again.
+    // Checks an output and formats it again if that can change it.
     let check = |text: &str| {
         let mut next = None;
         reparse(text, &mut |after| {
@@ -355,7 +361,9 @@ fn format_part(
             if !verify::same_comments(rules, tree, after) {
                 return Err(Rejection::CommentsChanged);
             }
-            next = print_tree(rules, after, levels).ok();
+            if rules.moves_comments() {
+                next = print_tree(rules, after, levels).ok();
+            }
             Ok(())
         })?;
         Ok(next)
