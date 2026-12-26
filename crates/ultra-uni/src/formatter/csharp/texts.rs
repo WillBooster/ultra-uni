@@ -15,10 +15,10 @@ pub fn literal<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         node.kind(),
         "raw_string_literal" | "interpolated_string_expression"
     ) {
-        return f.hugged_literal(text);
+        return f.concat([f.line_suffix_boundary(), f.hugged_literal(text)]);
     }
     let Some(lines) = raw_lines(text) else {
-        return f.hugged_literal(text);
+        return f.concat([f.line_suffix_boundary(), f.hugged_literal(text)]);
     };
     let mut lines = lines.into_iter();
     let first = f.text(lines.next().unwrap_or_default());
@@ -29,7 +29,12 @@ pub fn literal<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             f.concat([f.hard_line(), f.literal(line)])
         }
     });
-    let block = f.concat([first, f.indent(f.concat(rest.collect::<Vec<_>>()))]);
+    // A comment that waits for the end of the line would go into the text.
+    let block = f.concat([
+        f.line_suffix_boundary(),
+        first,
+        f.indent(f.concat(rest.collect::<Vec<_>>())),
+    ]);
     // Its line breaks do not make the code around it take more lines.
     f.conditional_group([block])
 }

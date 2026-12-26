@@ -139,10 +139,12 @@ fn sticks(left: Node, right: Node) -> bool {
         | "array_rank_specifier"
         | "positional_pattern_clause"
         | "union_case_list" => true,
-        "parameter_list" => !matches!(left.kind(), "delegate" | "modifier" | "attribute_list") && {
-            // `int (x) => x`
-            parent != "lambda_expression"
-        },
+        "parameter_list" => {
+            !matches!(left.kind(), "delegate" | "modifier" | "attribute_list") && {
+                // `int (x) => x`
+                parent != "lambda_expression"
+            }
+        }
         "[" => left.kind() != "stackalloc" || parent == "implicit_stackalloc_expression",
         "(" => matches!(
             left.kind(),

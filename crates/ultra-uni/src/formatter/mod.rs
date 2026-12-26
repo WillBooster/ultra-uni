@@ -385,11 +385,18 @@ fn format_part(
         let mut next = None;
         reparse(text, &mut |after| {
             if !verify::same_code(rules, tree, after) {
-                if std::env::var("DBG").is_ok() { eprintln!("CODE\n<<<<\n{}\n====\n{}\n>>>>", tree.source, after.source); } // TEMPDEBUG
+                if std::env::var("DBG").is_ok() {
+                    eprintln!("CODE\n<<<<\n{}\n====\n{}\n>>>>", tree.source, after.source);
+                } // TEMPDEBUG
                 return Err(Rejection::CodeChanged);
             }
             if !verify::same_comments(rules, tree, after) {
-                if std::env::var("DBG").is_ok() { eprintln!("COMMENTS\n<<<<\n{}\n====\n{}\n>>>>", tree.source, after.source); } // TEMPDEBUG
+                if std::env::var("DBG").is_ok() {
+                    eprintln!(
+                        "COMMENTS\n<<<<\n{}\n====\n{}\n>>>>",
+                        tree.source, after.source
+                    );
+                } // TEMPDEBUG
                 return Err(Rejection::CommentsChanged);
             }
             next = print_tree(rules, after, levels).ok();
@@ -399,7 +406,9 @@ fn format_part(
     };
     // The document is gone before the output is parsed, because large files take much memory.
     let mut printed = print_tree(rules, tree, levels)?;
-    if std::env::var("RAW").is_ok() { return Ok(printed); } // TEMPDEBUG
+    if std::env::var("RAW").is_ok() {
+        return Ok(printed);
+    } // TEMPDEBUG
     let mut next = check(&printed.text)?;
     for _ in 0..MAX_REPEATS {
         let Some(changed) = next.filter(|next| next.text != printed.text) else {
@@ -450,7 +459,9 @@ fn print_tree(
         rules.indent(),
     );
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
-        if std::env::var("DBG").is_ok() { eprintln!("ORDER\n<<<<\n{}\n====\n{}\n>>>>", tree.source, printed.text); } // TEMPDEBUG
+        if std::env::var("DBG").is_ok() {
+            eprintln!("ORDER\n<<<<\n{}\n====\n{}\n>>>>", tree.source, printed.text);
+        } // TEMPDEBUG
         return Err(Rejection::CommentsChanged);
     }
     if !printed.text.is_empty() && !printed.text.ends_with('\n') {
@@ -714,6 +725,9 @@ impl<'a> Formatter<'a> {
         let mut parts = Vec::new();
         for &index in leading {
             let comment = self.comments.nodes[index];
+            if self.rules.keeps_place(comment.text()) {
+                parts.push(self.fresh_line());
+            }
             parts.push(self.comment(index));
             if !self.comments.lines[index].ends {
                 parts.push(self.space());
@@ -755,7 +769,7 @@ impl<'a> Formatter<'a> {
                 || text.contains('\n');
             line_ended = !self.rules.is_block_comment(text);
             if self.rules.keeps_place(text) {
-                parts.extend([self.hard_line(), self.comment(index)]);
+                parts.extend([self.fresh_line(), self.comment(index)]);
                 continue;
             }
             // Before a part that the layout can move to the next line, the comment ends its line only

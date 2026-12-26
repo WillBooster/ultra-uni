@@ -85,11 +85,11 @@ pub fn format(source: &str, tree: &Tree) -> Option<Result<(String, bool), Reject
     if !source.contains('#') {
         return None;
     }
-    let conditionals =
-        match preprocessor::read(source, "csharp", tree.root_node(), Recovery::Fail) {
-            Ok(conditionals) => conditionals,
-            Err(error) => return Some(Err(Rejection::ParseFailed(error))),
-        };
+    let conditionals = match preprocessor::read(source, "csharp", tree.root_node(), Recovery::Fail)
+    {
+        Ok(conditionals) => conditionals,
+        Err(error) => return Some(Err(Rejection::ParseFailed(error))),
+    };
     let lines = match &conditionals {
         Some(conditionals) => conditionals.lines().collect(),
         None => directive_lines(source, tree),
@@ -210,10 +210,11 @@ impl File<'_> {
             }
         }
         let rules = CSharp { has_arms };
-        let (text, has_multiline_literal) = with_syntax("csharp", &view, |tree| {
-            format_tree(&rules, "csharp", tree)
-        })?;
-        if std::env::var("DBG").is_ok() && self.split(&text).is_none() { eprintln!("SPLIT\n<<<<\n{}\n====\n{}\n>>>>", view, text); } // TEMPDEBUG
+        let (text, has_multiline_literal) =
+            with_syntax("csharp", &view, |tree| format_tree(&rules, "csharp", tree))?;
+        if std::env::var("DBG").is_ok() && self.split(&text).is_none() {
+            eprintln!("SPLIT\n<<<<\n{}\n====\n{}\n>>>>", view, text);
+        } // TEMPDEBUG
         let segments = self.split(&text).ok_or(Rejection::CommentsChanged)?;
         for (index, (text, indentation)) in segments.into_iter().enumerate() {
             if !shown[index] {
@@ -221,7 +222,9 @@ impl File<'_> {
             }
             let written = &self.source[self.segment(index)];
             if characters(written, has_arms) != characters(text, has_arms) {
-                if std::env::var("DBG").is_ok() { eprintln!("CHARS\n<<<<\n{}\n====\n{}\n>>>>", written, text); } // TEMPDEBUG
+                if std::env::var("DBG").is_ok() {
+                    eprintln!("CHARS\n<<<<\n{}\n====\n{}\n>>>>", written, text);
+                } // TEMPDEBUG
                 return Err(Rejection::CodeChanged);
             }
             let is_shown = |index: Option<usize>| {

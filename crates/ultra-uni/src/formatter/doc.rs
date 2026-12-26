@@ -70,6 +70,7 @@ pub(super) enum Part<'a> {
     IndentIfBreak(GroupId, Doc),
     LineSuffix(Doc),
     LineSuffixBoundary,
+    FreshLine,
     BreakParent,
 }
 
@@ -175,7 +176,11 @@ impl<'a> Docs<'a> {
                     stack.push(content);
                     0
                 }
-                Part::SoftLine | Part::HardLine | Part::LineSuffixBoundary | Part::BreakParent => 0,
+                Part::SoftLine
+                | Part::HardLine
+                | Part::FreshLine
+                | Part::LineSuffixBoundary
+                | Part::BreakParent => 0,
             };
             let Some(rest) = left.checked_sub(used) else {
                 return false;
@@ -373,6 +378,11 @@ impl<'a> Docs<'a> {
     /// line needs. It takes no width.
     pub fn line_suffix(&self, content: Doc) -> Doc {
         self.add(Part::LineSuffix(content), self.forces_break(content))
+    }
+
+    /// Breaks the line here unless it is at its start, and the groups around it.
+    pub fn fresh_line(&self) -> Doc {
+        self.add(Part::FreshLine, true)
     }
 
     /// Breaks the line here if a line suffix is waiting.

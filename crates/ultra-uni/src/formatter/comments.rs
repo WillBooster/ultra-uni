@@ -26,6 +26,8 @@ pub struct CommentContext<'t> {
     pub following: Option<Node<'t>>,
     /// Whether a token such as a comma separates the comment from `following`.
     pub precedes_token: bool,
+    /// Whether a token separates it from `preceding`.
+    pub follows_token: bool,
     /// Whether only whitespace and other comments precede the comment on its line.
     pub starts_line: bool,
     /// Whether only whitespace follows the comment on its line.
@@ -158,7 +160,7 @@ fn contexts<'t>(
     comments
         .iter()
         .map(|&comment| {
-            let (preceding, following, precedes_token) =
+            let (preceding, following, precedes_token, follows_token) =
                 neighbors.get(&comment.index()).copied().unwrap_or_default();
             let before = tree.source[..comment.start()].trim_end_matches([' ', '\t']);
             let after = tree.source[comment.end()..].trim_start_matches([' ', '\t']);
@@ -171,6 +173,7 @@ fn contexts<'t>(
                 preceding,
                 following,
                 precedes_token,
+                follows_token,
                 starts_line,
                 ends_line: after.is_empty()
                     || after.starts_with(['\n', '\r'])
@@ -181,9 +184,9 @@ fn contexts<'t>(
         .collect()
 }
 
-/// The attachable nodes before and after a comment, and whether a token separates it from the
-/// latter.
-type Neighbors<'t> = (Option<Node<'t>>, Option<Node<'t>>, bool);
+/// The attachable nodes before and after a comment, and whether tokens separate it from the latter
+/// and from the former.
+type Neighbors<'t> = (Option<Node<'t>>, Option<Node<'t>>, bool, bool);
 
 fn neighbors<'t>(
     language: &dyn LanguageFormatter,
@@ -199,19 +202,24 @@ fn neighbors<'t>(
         // Comments whose following node is not known yet. A token came after the first ones.
         let mut waiting: Vec<usize> = Vec::new();
         let mut before_token = 0;
+        let mut after_token = false;
         for child in parent.children() {
             if language.is_comment(child) {
-                neighbors.insert(child.index(), (preceding, None, false));
+                neighbors.insert(child.index(), (preceding, None, false, after_token));
                 waiting.push(child.index());
             } else if language.is_attachable(child) {
                 for (position, index) in waiting.drain(..).enumerate() {
                     let precedes_token = position < before_token;
-                    neighbors.insert(index, (preceding, Some(child), precedes_token));
+                    if let Some(found) = neighbors.get_mut(&index) {
+                        (found.1, found.2) = (Some(child), precedes_token);
+                    }
                 }
+                after_token = false;
                 before_token = 0;
                 preceding = Some(child);
             } else {
                 before_token = waiting.len();
+                after_token = true;
             }
         }
     }

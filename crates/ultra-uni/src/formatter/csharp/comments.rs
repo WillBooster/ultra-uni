@@ -16,12 +16,14 @@ pub fn place<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         .or_else(|| place_in_kind(context))
 }
 
-/// A directive stays between the same parts of the code. One that ends something belongs to what
-/// is before it.
+/// A directive stays between the same tokens. One that ends something belongs to what is before
+/// it.
 fn place_directive<'a>(context: &CommentContext<'a>, mark: directives::Mark) -> Placement<'a> {
-    let trailing = context.preceding.map(Placement::Trailing);
-    let leading = context.following.map(Placement::Leading);
-    let preferred = if mark.ends_arm() && !context.precedes_token {
+    let trailing = context.preceding.filter(|_| !context.follows_token);
+    let trailing = trailing.map(Placement::Trailing);
+    let leading = context.following.filter(|_| !context.precedes_token);
+    let leading = leading.map(Placement::Leading);
+    let preferred = if mark.ends_arm() {
         trailing.or(leading)
     } else {
         leading.or(trailing)
@@ -205,7 +207,7 @@ fn place_in_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         return Some(Placement::Leading(next));
     }
     let last = section.code_children().last()?;
-    Some(if is_statement(last) {
+    Some(if is_statement(last) || !context.starts_line {
         Placement::Trailing(last)
     } else {
         Placement::Dangling(section)

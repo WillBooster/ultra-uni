@@ -137,9 +137,7 @@ impl Printer<'_> {
         let mut inner = command;
         let parts = self.parts;
         let part = &parts[doc.0 as usize];
-        if self.line_ended
-            && matches!(part, Part::Text(_) | Part::Literal(_) | Part::Source(..))
-        {
+        if self.line_ended && matches!(part, Part::Text(_) | Part::Literal(_) | Part::Source(..)) {
             self.newline(command.indentation);
         }
         let content = match part {
@@ -169,6 +167,11 @@ impl Printer<'_> {
                     item: Item::Doc(content),
                     ..command
                 });
+            }
+            Part::FreshLine if self.suffixes.is_empty() && self.is_at_start() => return,
+            Part::FreshLine => {
+                self.remeasures |= command.mode == Mode::Flat;
+                return self.break_line(command);
             }
             Part::LineSuffixBoundary if self.suffixes.is_empty() => return,
             Part::LineSuffixBoundary => return self.break_line(command),
@@ -232,6 +235,11 @@ impl Printer<'_> {
         };
         inner.item = Item::Doc(content);
         self.commands.push(inner);
+    }
+
+    fn is_at_start(&self) -> bool {
+        let text = self.printed.text.trim_end_matches([' ', '\t']);
+        text.is_empty() || text.ends_with('\n')
     }
 
     fn text(&mut self, text: &str) {
@@ -310,6 +318,7 @@ impl Printer<'_> {
     }
 
     fn newline(&mut self, indentation: Indentation) {
+        self.line_ended = false;
         self.trim();
         let text = &mut self.printed.text;
         text.push('\n');
@@ -464,8 +473,8 @@ impl Printer<'_> {
             &Part::Source(start, end) => {
                 measure_literal(&self.source[start as usize..end as usize], must_be_flat)
             }
-            Part::HardLine if must_be_flat => Measured::Breaks,
-            Part::HardLine => Measured::LineEnd(0),
+            Part::HardLine | Part::FreshLine if must_be_flat => Measured::Breaks,
+            Part::HardLine | Part::FreshLine => Measured::LineEnd(0),
             Part::Line | Part::SoftLine if mode == Mode::Break => Measured::LineEnd(0),
             Part::LineSuffixBoundary if has_suffix => Measured::LineEnd(0),
             Part::Line => Measured::Width(1),

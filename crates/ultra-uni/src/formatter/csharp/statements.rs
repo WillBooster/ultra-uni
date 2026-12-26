@@ -20,14 +20,8 @@ pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         "if_statement" => if_statement(f, node),
         "for_statement" => for_statement(f, node),
         "do_statement" => do_statement(f, node),
-        "foreach_statement"
-        | "while_statement"
-        | "lock_statement"
-        | "fixed_statement"
-        | "using_statement"
-        | "checked_statement"
-        | "unsafe_statement"
-        | "catch_clause"
+        "foreach_statement" | "while_statement" | "lock_statement" | "fixed_statement"
+        | "using_statement" | "checked_statement" | "unsafe_statement" | "catch_clause"
         | "finally_clause" => with_body(f, node),
         "try_statement" => try_statement(f, node),
         "labeled_statement" => labeled_statement(f, node),
@@ -175,12 +169,9 @@ fn try_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 fn labeled_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let all: Vec<Node> = parts(node).collect();
     match all[..] {
-        [name, _, statement] => f.concat([
-            part(f, name),
-            f.text(":"),
-            f.hard_line(),
-            f.node(statement),
-        ]),
+        [name, _, statement] => {
+            f.concat([part(f, name), f.text(":"), f.hard_line(), f.node(statement)])
+        }
         _ => pieces(f, node),
     }
 }

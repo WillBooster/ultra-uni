@@ -184,11 +184,7 @@ fn value_of(argument: Node) -> Node {
     argument.code_children().last().unwrap_or(argument)
 }
 
-pub fn arguments<'a>(
-    f: &Formatter<'a>,
-    node: Node<'a>,
-    [open, close]: [&'static str; 2],
-) -> Doc {
+pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>, [open, close]: [&'static str; 2]) -> Doc {
     let values: Vec<Node> = node.code_children().collect();
     if values.is_empty() {
         return empty_list(f, node, open, close);
@@ -198,24 +194,29 @@ pub fn arguments<'a>(
     } else {
         hugged_text(f, &values)
     };
-    let arguments = values.iter().enumerate().map(|(index, &argument)| Argument {
-        doc: f.node(argument),
-        hugged: (Some(index) == hugged).then(|| {
-            let value = value_of(argument);
-            if value.kind() != "lambda_expression" {
-                return f.node(argument);
-            }
-            let before = parts(argument).take_while(|part| part.index() != value.index());
-            let before = join_pieces(f, before);
-            let lambda = lambda(f, value, true);
-            if value.start() == argument.start() {
-                lambda
-            } else {
-                f.concat([before, f.space(), lambda])
-            }
-        }),
-    });
-    let has_text = values.iter().any(|value| texts::is_multiline(value_of(*value)));
+    let arguments = values
+        .iter()
+        .enumerate()
+        .map(|(index, &argument)| Argument {
+            doc: f.node(argument),
+            hugged: (Some(index) == hugged).then(|| {
+                let value = value_of(argument);
+                if value.kind() != "lambda_expression" {
+                    return f.node(argument);
+                }
+                let before = parts(argument).take_while(|part| part.index() != value.index());
+                let before = join_pieces(f, before);
+                let lambda = lambda(f, value, true);
+                if value.start() == argument.start() {
+                    lambda
+                } else {
+                    f.concat([before, f.space(), lambda])
+                }
+            }),
+        });
+    let has_text = values
+        .iter()
+        .any(|value| texts::is_multiline(value_of(*value)));
     layouts::arguments(f, [open, close], arguments.collect(), has_text)
 }
 

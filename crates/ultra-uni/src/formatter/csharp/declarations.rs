@@ -261,7 +261,9 @@ fn is_simple_list(list: Node) -> bool {
 fn is_simple<'a>(f: &Formatter<'a>, list: Node<'a>) -> bool {
     is_simple_list(list)
         && !has_comments(f, list)
-        && list.code_children().all(|accessor| !has_comments(f, accessor))
+        && list
+            .code_children()
+            .all(|accessor| !has_comments(f, accessor))
 }
 
 fn accessors<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

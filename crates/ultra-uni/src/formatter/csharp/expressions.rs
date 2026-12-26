@@ -73,8 +73,8 @@ fn unary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return pieces(f, node);
     };
     // `- -a` is not `--a`.
-    let is_doubled = matches!(operator.kind(), "+" | "-" | "&")
-        && operand.text().starts_with(operator.text());
+    let is_doubled =
+        matches!(operator.kind(), "+" | "-" | "&") && operand.text().starts_with(operator.text());
     let space = if is_doubled { f.space() } else { f.empty() };
     f.concat([part(f, operator), space, part(f, operand)])
 }
@@ -138,8 +138,9 @@ type Operations<'a> = (Option<Node<'a>>, Vec<(&'a str, Node<'a>)>);
 
 fn operations<'a>(f: &Formatter<'a>, node: Node<'a>) -> Operations<'a> {
     let level = precedence(node);
-    let continues =
-        |next: Node<'a>| next.kind() == node.kind() && precedence(next) == level && !has_comments(f, next);
+    let continues = |next: Node<'a>| {
+        next.kind() == node.kind() && precedence(next) == level && !has_comments(f, next)
+    };
     let mut operations = Vec::new();
     let mut current = node;
     if operator(node) == "??" {
@@ -155,7 +156,11 @@ fn operations<'a>(f: &Formatter<'a>, node: Node<'a>) -> Operations<'a> {
         return (first, operations);
     }
     loop {
-        operations.extend(current.field("right").map(|right| (operator(current), right)));
+        operations.extend(
+            current
+                .field("right")
+                .map(|right| (operator(current), right)),
+        );
         match current.field("left") {
             Some(left) if continues(left) => current = left,
             first => {
@@ -218,10 +223,12 @@ fn is_indented(node: Node) -> bool {
         | "catch_filter_clause"
         | "switch_expression_arm" => true,
         "switch_statement" => true,
-        "argument" => parent
-            .parent()
-            .is_some_and(|list| list.code_children().nth(1).is_none())
-            && parent.start() == node.start(),
+        "argument" => {
+            parent
+                .parent()
+                .is_some_and(|list| list.code_children().nth(1).is_none())
+                && parent.start() == node.start()
+        }
         _ => false,
     }
 }
@@ -348,7 +355,9 @@ pub fn ends_with_braces(node: Node) -> bool {
         | "switch_expression"
         | "collection_expression"
         | "anonymous_method_expression" => true,
-        "lambda_expression" => node.field("body").is_some_and(|body| body.kind() == "block"),
+        "lambda_expression" => node
+            .field("body")
+            .is_some_and(|body| body.kind() == "block"),
         "cast_expression" => node.field("value").is_some_and(ends_with_braces),
         _ => false,
     }
@@ -369,10 +378,7 @@ fn creation<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if f.has_leading_comments(initializer) {
         return f.concat([head, f.break_parent(), declarations::braces(f, initializer)]);
     }
-    f.concat([
-        head,
-        f.group(f.concat([f.line(), f.node(initializer)])),
-    ])
+    f.concat([head, f.group(f.concat([f.line(), f.node(initializer)]))])
 }
 
 /// Whether the values are the members of an object.
@@ -401,7 +407,10 @@ fn initializer<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         ]);
     }
     let rows = is_table && values.len() > 1;
-    let has_rows = rows && values.iter().all(|row| row.code_children().next().is_some());
+    let has_rows = rows
+        && values
+            .iter()
+            .all(|row| row.code_children().next().is_some());
     let list = braced_list(f, node, true, false);
     if has_rows {
         f.concat([f.break_parent(), list])
@@ -491,7 +500,11 @@ fn recursive_pattern<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut previous: Option<Node> = None;
     for next in parts(node) {
         if next.kind() == "property_pattern_clause" {
-            let line = if previous.is_some() { f.line() } else { f.empty() };
+            let line = if previous.is_some() {
+                f.line()
+            } else {
+                f.empty()
+            };
             docs.push(f.group(f.concat([line, f.node(next)])));
         } else {
             if previous.is_some_and(|previous| !sticks(previous, next)) {
@@ -505,11 +518,7 @@ fn recursive_pattern<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 /// Items between brackets, on one line or on a line each, without a comma after the last one.
-fn plain_list<'a>(
-    f: &Formatter<'a>,
-    node: Node<'a>,
-    [open, close]: [&'static str; 2],
-) -> Doc {
+fn plain_list<'a>(f: &Formatter<'a>, node: Node<'a>, [open, close]: [&'static str; 2]) -> Doc {
     let nodes = parts(node).skip(1).take_while(|part| part.kind() != close);
     let items = items(f, nodes, false);
     if items.is_empty() {
@@ -590,7 +599,9 @@ fn cells<'a>(f: &Formatter<'a>, node: Node<'a>, values: &[Node<'a>]) -> Doc {
         (f.group(f.node(*value)), starts_line)
     });
     let content = layouts::cells(f, &docs.collect::<Vec<_>>(), LINE_WIDTH / 5 * 4);
-    let has_comma = f.source()[line_end..node.end()].trim_start().starts_with(',');
+    let has_comma = f.source()[line_end..node.end()]
+        .trim_start()
+        .starts_with(',');
     let comma = if f.adds_commas() {
         f.if_break(f.text(","), f.empty())
     } else if has_comma {
