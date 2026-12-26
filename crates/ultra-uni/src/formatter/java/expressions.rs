@@ -230,12 +230,13 @@ pub fn value_layout<'a>(f: &Formatter<'a>, value: Node<'a>) -> ValueLayout {
                 ValueLayout::Below
             }
         }
-        "method_invocation" | "object_creation_expression"
+        "method_invocation" | "field_access" | "object_creation_expression"
             if calls::is_poorly_breakable(f, core) && !calls::ends_with_braces(core) =>
         {
             ValueLayout::Below
         }
         "method_invocation"
+        | "field_access"
         | "object_creation_expression"
         | "parenthesized_expression"
         | "array_creation_expression" => ValueLayout::Fluid,

@@ -60,6 +60,7 @@ pub(super) enum Part<'a> {
     Align(u32, Doc),
     AlignHere(Doc),
     DedentToRoot(Doc),
+    HangingIndent(Doc),
     IfBreak {
         group: Option<GroupId>,
         broken: Doc,
@@ -168,6 +169,7 @@ impl<'a> Docs<'a> {
                 | Part::Align(_, content)
                 | Part::AlignHere(content)
                 | Part::DedentToRoot(content)
+                | Part::HangingIndent(content)
                 | Part::Flat(content)
                 | Part::LineSuffix(content)
                 | Part::IndentIfBreak(_, content)
@@ -338,6 +340,11 @@ impl<'a> Docs<'a> {
 
     pub fn dedent_to_root(&self, content: Doc) -> Doc {
         self.add(Part::DedentToRoot(content), self.forces_break(content))
+    }
+
+    /// Indents `content` unless it starts a line, so that its later lines are deeper than that one.
+    pub fn hanging_indent(&self, content: Doc) -> Doc {
+        self.add(Part::HangingIndent(content), self.forces_break(content))
     }
 
     /// `broken` if the enclosing group breaks, `flat` otherwise. A hard line in either one
