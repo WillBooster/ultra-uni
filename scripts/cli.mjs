@@ -1,8 +1,9 @@
 #!/usr/bin/env node
+import { execFileSync } from 'node:child_process';
 import {
   accessSync,
-  chmodSync,
   constants,
+  copyFileSync,
   lstatSync,
   mkdtempSync,
   readdirSync,
@@ -162,11 +163,17 @@ function replaceFile(file, source, replacement) {
   const original = lstatSync(file);
   if (!original.isFile() || original.nlink !== 1) throw new Error('Expected a regular file with one link');
   accessSync(file, constants.W_OK);
-  const directory = mkdtempSync(path.join(path.dirname(file), '.ultra-uni-'));
+  const directory = mkdtempSync(path.resolve(path.dirname(file), '.ultra-uni-'));
   try {
     const staged = path.join(directory, 'source');
-    writeFileSync(staged, replacement, { flag: 'wx', flush: true });
-    chmodSync(staged, original.mode & 0o777);
+    if (process.platform === 'win32') copyFileSync(file, staged, constants.COPYFILE_EXCL);
+    // Node's copyFile omits file-specific ACLs on macOS.
+    else execFileSync('/bin/cp', ['-p', path.resolve(file), staged]);
+    writeFileSync(staged, replacement, { flush: true });
+    const copy = lstatSync(staged);
+    if (copy.uid !== original.uid || copy.gid !== original.gid || copy.mode !== original.mode) {
+      throw new Error('Cannot preserve file ownership and permissions');
+    }
     if (readSource(file) !== source) throw new Error('File changed during analysis');
     renameSync(staged, file);
   } finally {
