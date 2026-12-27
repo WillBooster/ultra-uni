@@ -162,7 +162,10 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if is_commented {
         return f.concat([head, lines]);
     }
-    let on_line = f.concat([head, f.concat(others.iter().map(|link| printed(f, link)))]);
+    let on_line = f.concat([
+        head,
+        f.concat_iter(others.iter().map(|link| printed(f, link))),
+    ]);
     let flat = f.concat([on_line, printed(f, last)]);
     if working < 2 {
         // The call opens its brackets or its block at the end of the line.
@@ -172,7 +175,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return f.concat([head, f.next_line_if_fits(f.empty(), printed(f, last))]);
     }
     // A value with several lines, such as a block, leaves room after its last one.
-    let after = f.concat(rest.iter().map(|link| printed(f, link)));
+    let after = f.concat_iter(rest.iter().map(|link| printed(f, link)));
     let lines = f.concat([head, f.conditional_group([after, lines])]);
     if last.block.is_none() || others.iter().any(|link| is_multiline(f, link)) {
         return f.conditional_group([flat, lines]);
@@ -182,7 +185,7 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 /// `links` on lines that start with a period.
 fn on_lines<'a>(f: &Formatter<'a>, links: &[Link<'a>]) -> Doc {
-    f.indent(f.concat(links.iter().map(|link| {
+    f.indent(f.concat_iter(links.iter().map(|link| {
         let line = if link.has_period() || follows_comment(f, link) {
             f.hard_line()
         } else {
@@ -305,7 +308,7 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             let others = others
                 .iter()
                 .map(|&other| f.concat([f.node(other), f.text(", ")]));
-            (f.flat(f.concat(others)), opened_argument(f, *last))
+            (f.flat(f.concat_iter(others)), opened_argument(f, *last))
         });
     if has_parentheses {
         let content = if elements.is_empty() {

@@ -55,7 +55,8 @@ pub(super) struct Comments<'t> {
     pub nodes: Vec<Node<'t>>,
     pub starts: Vec<usize>,
     pub lines: Vec<LineEnd>,
-    pub attached: HashMap<usize, Attached>,
+    attached: HashMap<usize, Attached>,
+    occupied: Vec<u64>,
 }
 
 impl<'t> Comments<'t> {
@@ -92,12 +93,28 @@ impl<'t> Comments<'t> {
         }
         let lines = line_ends(language, tree, &contexts);
         drop(contexts);
+        let attached = attach(placements);
+        let mut occupied = Vec::new();
+        if !attached.is_empty() {
+            occupied.resize(tree.len().div_ceil(64), 0);
+            for &index in attached.keys() {
+                occupied[index / 64] |= 1 << (index % 64);
+            }
+        }
         Self {
             starts: nodes.iter().map(|node| node.start()).collect(),
             lines,
             nodes,
-            attached: attach(placements),
+            attached,
+            occupied,
         }
+    }
+
+    pub fn attached(&self, index: usize) -> Option<&Attached> {
+        if self.occupied.get(index / 64)? & (1 << (index % 64)) == 0 {
+            return None;
+        }
+        self.attached.get(&index)
     }
 }
 

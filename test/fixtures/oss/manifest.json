@@ -2464,5 +2464,113 @@
     "repository": "https://github.com/danny-avila/LibreChat",
     "commit": "7e4744a7e44ca47492ee78a00e381cfd920ab1e7",
     "path": "packages/data-schemas/src/methods/message.ts"
+  },
+  {
+    "file": "hls-Hlint.hs",
+    "repository": "https://github.com/haskell/haskell-language-server",
+    "commit": "67019e45ecaad293388d05dc21a03939394ee7ce",
+    "path": "plugins/hls-hlint-plugin/src/Ide/Plugin/Hlint.hs"
+  },
+  {
+    "file": "arrayvec-array_string.rs",
+    "repository": "https://github.com/bluss/arrayvec",
+    "commit": "f1a57539648565150cace9873f86240a7186aa0e",
+    "path": "src/array_string.rs"
+  },
+  {
+    "file": "hawtio-index.ts",
+    "repository": "https://github.com/hawtio/hawtio",
+    "commit": "500f8dce763924ce6f4e66e8861711667e204fec",
+    "path": "console/src/index.ts"
+  },
+  {
+    "file": "http-multipart_file.dart",
+    "repository": "https://github.com/dart-lang/http",
+    "commit": "3dff6d3baae03f091b9ca615fc281d12fd4efbfd",
+    "path": "pkgs/http/lib/src/multipart_file.dart"
+  },
+  {
+    "file": "newtonsoft-json-StringUtils.cs",
+    "repository": "https://github.com/JamesNK/Newtonsoft.Json",
+    "commit": "52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa",
+    "path": "Src/Newtonsoft.Json/Utilities/StringUtils.cs"
+  },
+  {
+    "file": "dotnet-Point.cs",
+    "repository": "https://github.com/dotnet/runtime",
+    "commit": "83d6db9706cf44e29cf650e0c08e571d9fe7a773",
+    "path": "src/libraries/System.Drawing.Primitives/src/System/Drawing/Point.cs"
+  },
+  {
+    "file": "dart-async-value.dart",
+    "repository": "https://github.com/dart-lang/core",
+    "commit": "96987ee4fadbd66d714f41ee7d5498694de2e61f",
+    "path": "pkgs/async/lib/src/result/value.dart"
+  },
+  {
+    "file": "oxylus-Option.hpp",
+    "repository": "https://github.com/oxylusengine/Oxylus",
+    "commit": "b548f6fd2908ba87115d4c9a1d4ddf4b7042fe5b",
+    "path": "Oxylus/include/Core/Option.hpp"
+  },
+  {
+    "file": "constrained-monads-Constrained.hs",
+    "repository": "https://github.com/oisdk/constrained-monads",
+    "commit": "c69837ee5cc7037af7839f2a12397aab717e0039",
+    "path": "src/Control/Monad/Constrained.hs"
+  },
+  {
+    "file": "dart-async-stream_zip.dart",
+    "repository": "https://github.com/dart-lang/core",
+    "commit": "96987ee4fadbd66d714f41ee7d5498694de2e61f",
+    "path": "pkgs/async/lib/src/stream_zip.dart"
+  },
+  {
+    "file": "dart-collection-algorithms.dart",
+    "repository": "https://github.com/dart-lang/core",
+    "commit": "96987ee4fadbd66d714f41ee7d5498694de2e61f",
+    "path": "pkgs/collection/lib/src/algorithms.dart"
+  },
+  {
+    "file": "sheaf-lang-Lambda.hs",
+    "repository": "https://github.com/aspiwack/sheaf-lang-demo",
+    "commit": "13f39861508edfa9fd398202e23113fd05018009",
+    "path": "src/Lambda.hs"
+  },
+  {
+    "file": "kafka-LeaderAndEpoch.java",
+    "repository": "https://github.com/apache/kafka",
+    "commit": "5656a8fdeac8340d36a8e29ead9dfb24036389e1",
+    "path": "raft/src/main/java/org/apache/kafka/raft/LeaderAndEpoch.java"
+  },
+  {
+    "file": "newtonsoft-json-JArray.cs",
+    "repository": "https://github.com/JamesNK/Newtonsoft.Json",
+    "commit": "52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa",
+    "path": "Src/Newtonsoft.Json/Linq/JArray.cs"
+  },
+  {
+    "file": "symfony-starter-User.php",
+    "repository": "https://github.com/gregzter/starter-pack-symfony",
+    "commit": "1e4579a5630f8eb85cfff7720693cd3bba3d16af",
+    "path": "src/Entity/User.php"
+  },
+  {
+    "file": "ruby-subclass_compatible.rb",
+    "repository": "https://github.com/ruby/ruby",
+    "commit": "38701a4de83c72d855ce79f898526d5f079c96c5",
+    "path": "lib/set/subclass_compatible.rb"
+  },
+  {
+    "file": "netcord-TryParseDelegate.cs",
+    "repository": "https://github.com/NetCordDev/NetCord",
+    "commit": "9a35eea9245cdcde3fd6b62a10ff9ee8a100bf7f",
+    "path": "NetCord.Services/EnumTypeReaders/TryParseDelegate.cs"
+  },
+  {
+    "file": "gd-table_table.h",
+    "repository": "https://github.com/07Kevin/gd",
+    "commit": "adb5113e9d6321aecb2651bd876789ccfcc99532",
+    "path": "source/gd_table_table.h"
   }
 ]

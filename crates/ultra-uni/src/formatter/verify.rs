@@ -75,23 +75,21 @@ fn events<'t>(
     tree: &'t SyntaxTree<'t>,
 ) -> impl Iterator<Item = (Node<'t>, Event<'t>)> {
     // The nodes to compare next as ranges of positions with their depth, the first one on top.
-    let mut open: Vec<(usize, usize, u32)> = vec![(0, tree.len(), 0)];
+    let mut open = Vec::new();
+    push_range(&mut open, 0, tree.len(), 0);
     let mut literals = KindCache::new();
     std::iter::from_fn(move || {
         while let Some((index, end, depth)) = open.pop() {
-            if index >= end {
-                continue;
-            }
             let node = tree.node(index);
-            let children = (index + 1, node.subtree_end());
-            open.push((node.subtree_end(), end, depth));
+            let next = node.subtree_end();
+            push_range(&mut open, next, end, depth);
             if language.is_comment(node) {
                 continue;
             }
             let (depth_inside, kind, text) = match language.normalize(node) {
                 Normalized::Skip => continue,
                 Normalized::Unwrap => {
-                    open.push((children.0, children.1, depth));
+                    push_range(&mut open, index + 1, next, depth);
                     continue;
                 }
                 Normalized::Parts(kind, parts) => {
@@ -130,11 +128,17 @@ fn events<'t>(
                     (depth + 1, kind, text)
                 }
             };
-            open.push((children.0, children.1, depth_inside));
+            push_range(&mut open, index + 1, next, depth_inside);
             return Some((node, Event { depth, kind, text }));
         }
         None
     })
+}
+
+fn push_range(open: &mut Vec<(usize, usize, u32)>, start: usize, end: usize, depth: u32) {
+    if start < end {
+        open.push((start, end, depth));
+    }
 }
 
 /// The text that a grammar leaves outside every child of `node`, which is compared as a `kind`. Its

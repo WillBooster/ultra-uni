@@ -3,15 +3,29 @@ import {
   detectLanguage,
   fix,
   format,
+  formatWithDiagnostics,
   lint,
+  lintAndFix,
   measure,
+  measureDetailed,
   measureSummary,
   supportedLanguages,
   syntaxTree,
   typeCheck,
 } from '../../dist/workerd.js';
 
-const operations = { detectLanguage, fix, format, lint, measure, measureSummary, syntaxTree };
+const operations = {
+  detectLanguage,
+  fix,
+  format,
+  formatWithDiagnostics,
+  lint,
+  lintAndFix,
+  measure,
+  measureDetailed,
+  measureSummary,
+  syntaxTree,
+};
 
 export default {
   async fetch(request) {

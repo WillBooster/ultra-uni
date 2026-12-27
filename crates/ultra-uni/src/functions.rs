@@ -2,10 +2,29 @@
 
 use std::ops::Range;
 
+use serde::Serialize;
 use tree_sitter::Node;
 
 use crate::language::Profile;
+use crate::lint::Position;
+use crate::metrics::Nesting;
 use crate::tree::first_code_child;
+
+/// A function that a tree shows. `order` tells apart functions of one kind that end together,
+/// such as C#'s `x => y => x + y`, counting from the outermost.
+pub struct Function {
+    pub kind: u16,
+    pub order: u32,
+    pub name_start: usize,
+    pub details: Option<Box<FunctionDetails>>,
+    pub range: Range<usize>,
+    /// Whether the function counts as a statement where it is written.
+    pub is_statement: bool,
+    /// The place of the function's own code.
+    pub place: Nesting,
+    /// The function around it.
+    pub parent: Option<usize>,
+}
 
 /// Whether a node of a kind in `profile.functions` defines a function here.
 pub fn is_definition(node: Node, kind: &str, parent: Option<&str>, profile: &Profile) -> bool {
@@ -45,25 +64,18 @@ pub fn function_body(node: Node) -> Option<Node> {
         })
 }
 
-/// Where the function's name is written, or where an anonymous function starts. A type or modifier
-/// written before a conditional group can start functions with different names.
-pub fn name_start(function: Node) -> usize {
-    declared_name(function).map_or(function.start_byte(), |name| name.start)
-}
-
-/// Where the name a function declares is written.
-pub fn declared_name(function: Node) -> Option<Range<usize>> {
+pub fn declared_name(function: Node) -> Option<Node> {
     let mut node = function;
     loop {
         if let Some(name) = node.child_by_field_name("name") {
-            return Some(unwrapped(name).byte_range());
+            return Some(unwrapped(name));
         }
         // Haskell's `a <> b`.
         if let Some(operator) = node
             .child_by_field_name("head")
             .and_then(|head| head.child_by_field_name("operator"))
         {
-            return Some(unwrapped(operator).byte_range());
+            return Some(unwrapped(operator));
         }
         if matches!(
             node.kind(),
@@ -73,9 +85,278 @@ pub fn declared_name(function: Node) -> Option<Range<usize>> {
                 | "operator_name"
                 | "operator_cast"
         ) {
-            return Some(node.byte_range());
+            return Some(node);
         }
         node = declarator(node)?;
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FunctionDetails {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<Box<str>>,
+    node_type: Box<str>,
+    pub parameter_count: u32,
+    pub cognitive_contributions: Vec<Contribution>,
+}
+
+#[derive(Serialize)]
+pub struct Contribution {
+    pub start: Position,
+    pub points: u64,
+    pub kind: &'static str,
+}
+
+impl FunctionDetails {
+    pub fn read(function: Node, name: Option<Node>, source: &str) -> Self {
+        let signature = signature_node(function).unwrap_or(function);
+        let name = signature_name(signature, name, source);
+        let parameter_count = parameter_count(signature, name.as_deref(), source);
+        Self {
+            name,
+            node_type: function.kind().into(),
+            parameter_count,
+            cognitive_contributions: Vec::new(),
+        }
+    }
+}
+
+fn signature_node(function: Node) -> Option<Node> {
+    if function.kind() == "local_function_declaration" {
+        return function
+            .named_children(&mut function.walk())
+            .find(|part| part.kind() == "function_signature");
+    }
+    let signature = function.child_by_field_name("signature")?;
+    if signature.kind() == "method_signature" {
+        return first_code_child(signature);
+    }
+    Some(signature)
+}
+
+fn signature_name(signature: Node, name: Option<Node>, source: &str) -> Option<Box<str>> {
+    match signature.kind() {
+        "property_hook" => {
+            let hook = signature
+                .named_children(&mut signature.walk())
+                .find(|part| part.kind() == "name")?;
+            return display_name(hook, source);
+        }
+        "operator_declaration" | "operator_signature" => {
+            let operator = signature.child_by_field_name("operator")?;
+            return Some(format!("operator {}", &source[operator.byte_range()]).into());
+        }
+        "conversion_operator_declaration" => {
+            let conversion = signature
+                .children(&mut signature.walk())
+                .find(|part| matches!(part.kind(), "implicit" | "explicit"))?;
+            let target = signature.child_by_field_name("type")?;
+            return Some(
+                format!(
+                    "{} operator {}",
+                    conversion.kind(),
+                    &source[target.byte_range()]
+                )
+                .into(),
+            );
+        }
+        _ => {}
+    }
+    if matches!(
+        signature.kind(),
+        "constructor_signature" | "factory_constructor_signature"
+    ) {
+        let mut cursor = signature.walk();
+        let mut names = signature
+            .children_by_field_name("name", &mut cursor)
+            .filter(|part| part.is_named() && !part.is_extra() && !part.is_missing());
+        if let (Some(owner), Some(member)) = (names.next(), names.next()) {
+            return Some(
+                format!(
+                    "{}.{}",
+                    &source[owner.byte_range()],
+                    &source[member.byte_range()]
+                )
+                .into(),
+            );
+        }
+    }
+    display_name(
+        name.or_else(|| signature.child_by_field_name("name"))?,
+        source,
+    )
+}
+
+fn display_name(mut name: Node, source: &str) -> Option<Box<str>> {
+    while name.kind() == "qualified_identifier" {
+        name = name.child_by_field_name("name")?;
+    }
+    if name.is_missing() {
+        return None;
+    }
+    // A computed key can contain other methods. Copying an unbounded key at every
+    // nesting level would make the output quadratic.
+    if name.kind() == "computed_property_name" && name.byte_range().len() > 256 {
+        return None;
+    }
+    if name.kind() == "operator_cast" {
+        // The conversion type includes any pointer or reference before the
+        // parameter list. A ref-qualifier after it belongs to the function.
+        let mut inner = name.child_by_field_name("declarator")?;
+        while inner.kind() != "abstract_function_declarator" {
+            inner = if inner.kind() == "abstract_reference_declarator" {
+                first_code_child(inner)?
+            } else {
+                inner.child_by_field_name("declarator")?
+            };
+        }
+        return Some(
+            source[name.start_byte()..inner.start_byte()]
+                .trim_end()
+                .into(),
+        );
+    }
+    Some(source[name.byte_range()].into())
+}
+
+fn parameter_count(function: Node, name: Option<&str>, source: &str) -> u32 {
+    if function.kind() == "property_hook" {
+        return u32::from(name.is_some_and(|hook| hook.eq_ignore_ascii_case("set")));
+    }
+    if function.kind() == "lambda_expression" {
+        let implicit = function
+            .children_by_field_name("parameters", &mut function.walk())
+            .filter(|part| part.kind() == "implicit_parameter")
+            .count();
+        if implicit > 0 {
+            return implicit as u32;
+        }
+    }
+    if function.child_by_field_name("parameter").is_some()
+        || matches!(function.kind(), "setter" | "lambda_case")
+    {
+        return 1;
+    }
+    if function.kind() == "function" {
+        let operands = if function.child_by_field_name("head").is_some() {
+            2
+        } else {
+            0
+        };
+        let mut cursor = function.walk();
+        let patterns = function.children_by_field_name("patterns", &mut cursor);
+        return operands + patterns.map(|list| list_slots(list, source)).sum::<u32>();
+    }
+    let assigned_value = function.kind() == "accessor_declaration"
+        && matches!(name, Some("set" | "init" | "add" | "remove"));
+    parameter_list(function).map_or(0, |list| list_slots(list, source)) + u32::from(assigned_value)
+}
+
+fn list_slots(list: Node, source: &str) -> u32 {
+    if matches!(list.kind(), "identifier" | "underscore_pattern") {
+        return 1;
+    }
+    let mut cursor = list.walk();
+    let count: u32 = list
+        .children(&mut cursor)
+        .filter(|node| node.is_named() || list.kind() == "closure_parameters" && node.kind() == "_")
+        .filter(|node| !node.is_extra() && !node.is_missing())
+        .map(|node| slots(list, node, source))
+        .sum();
+    if list.kind() == "block_parameters" {
+        return count
+            .saturating_sub(list.children_by_field_name("locals", &mut cursor).count() as u32);
+    }
+    count
+}
+
+fn parameter_list(function: Node) -> Option<Node> {
+    if matches!(
+        function.kind(),
+        "compact_constructor_declaration" | "accessor_declaration"
+    ) {
+        let owner = function.parent()?.parent()?;
+        return owner.child_by_field_name("parameters");
+    }
+    if let Some(parameters) = function
+        .children_by_field_name("parameters", &mut function.walk())
+        .find(|part| part.kind() != "type_parameters")
+    {
+        return Some(parameters);
+    }
+    if function.kind() == "lambda_cases" {
+        return function
+            .child_by_field_name("alternatives")?
+            .child_by_field_name("alternative")?
+            .child_by_field_name("patterns");
+    }
+    // In a function returning a pointer to another function, the list closest to
+    // the name belongs to the definition. The outer list belongs to the return type.
+    let mut list = None;
+    let mut node = function;
+    while let Some(child) = declarator(node) {
+        node = child;
+        if let Some(inner) = node.child_by_field_name("parameters") {
+            list = Some(inner);
+        }
+    }
+    list.or_else(|| {
+        let mut cursor = function.walk();
+        function.named_children(&mut cursor).find(|child| {
+            matches!(
+                child.kind(),
+                "patterns" | "function_value_parameters" | "lambda_parameters"
+            )
+        })
+    })
+}
+
+fn slots(list: Node, parameter: Node, source: &str) -> u32 {
+    if list.kind() == "function_value_parameters" {
+        return u32::from(parameter.kind() == "parameter");
+    }
+    match parameter.kind() {
+        "positional_separator"
+        | "type_binder"
+        | "hash_splat_nil"
+        | "keyword_separator"
+        | "attribute_item"
+        | "explicit_object_parameter_declaration"
+        | "self_parameter"
+        | "receiver_parameter" => 0,
+        "parameter"
+            if parameter
+                .named_children(&mut parameter.walk())
+                .any(|child| {
+                    child.kind() == "modifier" && &source[child.byte_range()] == "this"
+                }) =>
+        {
+            0
+        }
+        "parameter" | "required_parameter"
+            if parameter
+                .child_by_field_name("pattern")
+                .is_some_and(|pattern| matches!(pattern.kind(), "this" | "self")) =>
+        {
+            0
+        }
+        "parameter_declaration" if source[parameter.byte_range()] == *"void" => 0,
+        "parameter_declaration" => {
+            let mut cursor = parameter.walk();
+            parameter
+                .children_by_field_name("name", &mut cursor)
+                .count()
+                .max(1) as u32
+        }
+        "optional_formal_parameters" => {
+            let mut cursor = parameter.walk();
+            parameter
+                .named_children(&mut cursor)
+                .filter(|child| child.kind() == "formal_parameter")
+                .count() as u32
+        }
+        _ => 1,
     }
 }
 
@@ -92,7 +373,7 @@ fn declarator(node: Node) -> Option<Node> {
     // C++ gives these no `declarator` field.
     if matches!(
         node.kind(),
-        "reference_declarator" | "parenthesized_declarator"
+        "reference_declarator" | "parenthesized_declarator" | "attributed_declarator"
     ) {
         return first_code_child(node);
     }

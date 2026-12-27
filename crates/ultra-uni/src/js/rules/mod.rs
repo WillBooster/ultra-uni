@@ -17,6 +17,7 @@ mod unused;
 
 use super::Ctx;
 use super::ast::{Id, K};
+pub(super) use objects::{property_key, static_key};
 pub use style::OPTIONAL_RULES;
 
 pub const RULES: &[&str] = &[

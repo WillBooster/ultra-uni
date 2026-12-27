@@ -37,7 +37,7 @@ pub fn literal<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             let mut strings = node.code_children().map(|string| f.node(string));
             let first = strings.next()?;
             let rest = strings.flat_map(|string| [separator, string]);
-            f.group(f.concat([first, f.indent(f.concat(rest))]))
+            f.group(f.concat([first, f.indent(f.concat_iter(rest))]))
         }
         "string_array" | "symbol_array" => words(f, node),
         _ => return None,
@@ -171,7 +171,7 @@ fn words<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let separator = (index + 1 < count).then(|| f.line());
         [Some(word), separator].into_iter().flatten()
     });
-    let content = f.fill(with_separators);
+    let content = f.fill(with_separators.collect::<Vec<_>>());
     f.group(f.concat([
         f.text(open),
         f.indent(f.concat([f.soft_line(), content])),

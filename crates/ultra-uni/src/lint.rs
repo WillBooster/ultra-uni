@@ -135,9 +135,13 @@ pub struct Position {
     pub column: u32,
 }
 
-/// Lints the parsed prefix `code` of the parser text for `source`. Positions refer to `source`, and
-/// `hidden` text is not linted.
-// code-gauge-allow functionCognitiveComplexity -- suppression and severity apply to each finding of one traversal
+struct View<'a> {
+    source: &'a str,
+    code: &'a str,
+    hidden: &'a [Range<usize>],
+    tree: Option<Tree>,
+}
+
 pub fn lint(
     language: &str,
     source: &str,
@@ -146,6 +150,27 @@ pub fn lint(
     tree: Option<Tree>,
     options: &Options,
 ) -> Vec<Diagnostic> {
+    let view = View {
+        source,
+        code,
+        hidden,
+        tree,
+    };
+    check(language, view, options, None)
+}
+
+fn check(
+    language: &str,
+    view: View,
+    options: &Options,
+    mut fixes: Option<&mut Vec<js::Fix>>,
+) -> Vec<Diagnostic> {
+    let View {
+        source,
+        code,
+        hidden,
+        tree,
+    } = view;
     let lines = OnceCell::new();
     // Masking replaces each hidden byte, so UTF-16 columns must be counted in the original.
     let position = |byte| lines.get_or_init(|| LineIndex::new(source)).position(byte);
@@ -185,21 +210,9 @@ pub fn lint(
             let findings = findings
                 .into_iter()
                 .filter(|finding| !is_suppressed(finding.rule, finding.range.start));
-            diagnostics.extend(findings.map(|finding| Diagnostic {
-                fix: finding.fix.map(|fix| {
-                    if fix.safe {
-                        Safety::Safe
-                    } else {
-                        Safety::Unsafe
-                    }
-                }),
-                ..Diagnostic::new(
-                    finding.rule,
-                    finding.message,
-                    position(finding.range.start),
-                    position(finding.range.end),
-                )
-            }));
+            diagnostics.extend(
+                findings.map(|finding| diagnostic(finding, &position, fixes.as_deref_mut())),
+            );
         } else {
             crate::rules::check(language, code, tree.root_node(), report);
         }
@@ -216,6 +229,30 @@ pub fn lint(
     }
     diagnostics.sort_by_key(|diagnostic| diagnostic.start);
     diagnostics
+}
+
+fn diagnostic(
+    finding: js::Finding,
+    position: &impl Fn(usize) -> Position,
+    fixes: Option<&mut Vec<js::Fix>>,
+) -> Diagnostic {
+    let mut diagnostic = Diagnostic::new(
+        finding.rule,
+        finding.message,
+        position(finding.range.start),
+        position(finding.range.end),
+    );
+    if let Some(fix) = finding.fix {
+        diagnostic.fix = Some(if fix.safe {
+            Safety::Safe
+        } else {
+            Safety::Unsafe
+        });
+        if let Some(fixes) = fixes {
+            fixes.push(fix);
+        }
+    }
+    diagnostic
 }
 
 pub fn custom_whitespace(
@@ -322,46 +359,72 @@ pub fn fix(
     options: &Options,
     parse: impl Fn(&str) -> Option<Tree>,
 ) -> String {
+    fix_rounds(source, language, options, parse, false).0
+}
+
+pub fn fix_rounds(
+    source: &str,
+    language: &str,
+    options: &Options,
+    parse: impl Fn(&str) -> Option<Tree>,
+    report: bool,
+) -> (String, Option<Vec<Diagnostic>>) {
     let mut text = source.to_owned();
     if !js::supports(language) {
-        return text;
+        return (text, None);
     }
     let checked = |text: &str| parse(text).filter(|tree| !has_syntax_errors(tree));
     let Some(mut tree) = checked(&text) else {
-        return text;
+        return (text, None);
     };
     for _ in 0..MAX_ROUNDS {
-        let is_suppressed = js::suppressions(&text, tree.root_node());
-        let fixes: Vec<js::Fix> = js::check(language, &text, tree, options, None)
-            .into_iter()
-            .filter(|finding| !is_suppressed(finding.rule, finding.range.start))
-            .filter_map(|finding| finding.fix)
-            .filter(|fix| fix.safe || options.allows_unsafe)
-            .collect();
-        if fixes.is_empty() {
-            break;
-        }
-        let validate = |fixed: String| checked(&fixed).map(|tree| (fixed, tree));
-        let fixed = js::apply(&text, &fixes).and_then(validate).or_else(|| {
-            if fixes.len() > MAX_PARSES {
-                return None;
-            }
-            // Leave out the fixes that break the code on their own.
-            let sound = fixes.iter().filter(|fix| {
-                js::apply(&text, [*fix]).is_some_and(|fixed| checked(&fixed).is_some())
-            });
-            js::apply(&text, sound).and_then(validate)
-        });
-        match fixed {
+        let mut fixes = Vec::new();
+        let diagnostics = if report {
+            let view = View {
+                source: &text,
+                code: &text,
+                hidden: &[],
+                tree: Some(tree),
+            };
+            Some(check(language, view, options, Some(&mut fixes)))
+        } else {
+            let is_suppressed = js::suppressions(&text, tree.root_node());
+            fixes.extend(
+                js::check(language, &text, tree, options, None)
+                    .into_iter()
+                    .filter(|finding| !is_suppressed(finding.rule, finding.range.start))
+                    .filter_map(|finding| finding.fix),
+            );
+            None
+        };
+        fixes.retain(|fix| fix.safe || options.allows_unsafe);
+        match apply_fixes(&text, &fixes, &checked) {
             Some((fixed, parsed)) if fixed != text => {
-                drop(is_suppressed);
                 text = fixed;
                 tree = parsed;
             }
-            _ => break,
+            _ => return (text, diagnostics),
         }
     }
-    text
+    (text, None)
+}
+
+fn apply_fixes(
+    text: &str,
+    fixes: &[js::Fix],
+    checked: &dyn Fn(&str) -> Option<Tree>,
+) -> Option<(String, Tree)> {
+    let validate = |fixed: String| checked(&fixed).map(|tree| (fixed, tree));
+    let combined = js::apply(text, fixes)?;
+    validate(combined).or_else(|| {
+        if fixes.len() > MAX_PARSES {
+            return None;
+        }
+        let sound = fixes
+            .iter()
+            .filter(|fix| js::apply(text, [*fix]).is_some_and(|fixed| checked(&fixed).is_some()));
+        js::apply(text, sound).and_then(validate)
+    })
 }
 
 /// `syntax-error` diagnostics for `errors`, each a range of `source` and its message. A range's

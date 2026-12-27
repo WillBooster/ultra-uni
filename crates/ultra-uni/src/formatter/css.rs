@@ -41,7 +41,7 @@ impl LanguageFormatter for Css {
             "parens" | "list" | "arguments" | "brackets" => self.brackets(f, node),
             "interpolation" => {
                 let contents = node.children().filter(|child| !child.is_extra());
-                f.concat(contents.map(|child| f.node(child)))
+                f.concat_iter(contents.map(|child| f.node(child)))
             }
             _ => f.literal(self.token(node)),
         }
@@ -372,7 +372,7 @@ impl Css {
                 return f.group(f.concat([open, comments, f.soft_line(), close]));
             }
             let separators = children.iter().map(|child| f.text(child.text()));
-            return f.concat(std::iter::once(open).chain(separators).chain([close]));
+            return f.concat_iter(std::iter::once(open).chain(separators).chain([close]));
         };
         let list = list(f, &children);
         let has_comma = self.scss
@@ -403,7 +403,7 @@ impl Css {
             && !f.has_leading_comments(item)
         {
             let children = children.iter().map(|child| f.node(*child));
-            return f.concat(std::iter::once(open).chain(children).chain([close]));
+            return f.concat_iter(std::iter::once(open).chain(children).chain([close]));
         }
         let hugs_last = is_bracketed(last)
             && children.last().is_some_and(|child| child.is_named())

@@ -12,5 +12,8 @@ publish = false
 lto = true
 codegen-units = 1
 strip = true
-# The wasm binary is shipped inside Cloudflare Workers bundles, whose size is capped.
+# Native release builds. The Wasm build overrides this level in scripts/buildWasm.mjs.
 opt-level = "s"
+
+[profile.release.package.willbooster-tree-sitter]
+opt-level = 2

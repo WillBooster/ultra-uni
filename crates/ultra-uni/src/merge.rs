@@ -7,8 +7,11 @@ use std::ops::Range;
 
 use serde::Serialize;
 
+use crate::functions::{Function, FunctionDetails};
 use crate::lint::{LineIndex, Position};
-use crate::metrics::{Detail, Function, Increment, Nesting, Origin, Scan, Score, SequencePart};
+use crate::metrics::{Detail, Increment, Nesting, Origin, Scan, Score, SequencePart};
+
+mod attribution;
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +35,8 @@ pub struct FunctionMetrics {
     pub cognitive_complexity: u64,
     pub ncss: u32,
     pub max_nesting_depth: u32,
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    details: Option<Box<FunctionDetails>>,
 }
 
 /// Conditional views share one increment per origin and keep the deepest reading.
@@ -51,10 +56,16 @@ pub struct Merged {
     sequences: Joined<SequencePart>,
     /// Where each operator stands.
     operators: Vec<Nesting>,
+    operator_starts: Option<Vec<usize>>,
+}
+
+pub struct Totals {
+    file: Total,
+    functions: Option<Vec<Total>>,
 }
 
 #[derive(Clone, Default)]
-pub struct Total {
+struct Total {
     cyclomatic: u32,
     /// The cognitive points, with the levels around the function counted in those that nest.
     cognitive: u64,
@@ -67,9 +78,9 @@ impl Merged {
     pub fn single(mut scan: Scan, source: &str, detail: Detail) -> Complexity {
         let mut merged = Self {
             increments: std::mem::take(&mut scan.increments),
-            ..Self::default()
+            ..Self::new(detail)
         };
-        let file = scan.running.take().unwrap_or_default();
+        let totals = scan.running.take().unwrap();
         merged.add(scan);
         let statements: HashSet<_> = merged
             .functions
@@ -86,7 +97,14 @@ impl Merged {
                 }
             }
         }
-        merged.finish(source, detail, file)
+        merged.finish(source, totals)
+    }
+
+    pub fn new(detail: Detail) -> Self {
+        Self {
+            operator_starts: (detail == Detail::Detailed).then(Vec::new),
+            ..Self::default()
+        }
     }
 
     /// Adds a scan and returns the levels it found.
@@ -113,6 +131,9 @@ impl Merged {
             });
         }
         for operator in scan.operators {
+            if let Some(starts) = &mut self.operator_starts {
+                starts.push(operator.parts[0].1);
+            }
             self.sequences.record(operator.parts);
             self.operators.push(rebase(operator.place));
         }
@@ -164,39 +185,29 @@ impl Merged {
     }
 
     pub fn complexity(self, source: &str, detail: Detail) -> Complexity {
-        self.finish(source, detail, Total::default())
+        let totals = Totals::new(detail, self.functions.len());
+        self.finish(source, totals)
     }
 
-    fn finish(mut self, source: &str, detail: Detail, mut file: Total) -> Complexity {
+    fn finish(mut self, source: &str, mut running: Totals) -> Complexity {
         let roots: Vec<_> = (0..self.functions.len())
             .map(|function| self.same_functions.root(function))
             .collect();
-        let mut totals = (detail == Detail::Full).then(|| vec![Total::default(); roots.len()]);
+        self.add_scores(&mut running);
+        let Totals {
+            mut file,
+            functions: mut totals,
+        } = running;
         let mut function_count = 0;
-        for operator in 0..self.operators.len() {
-            if self.sequences.root(operator) == operator {
-                self.increments.push(Increment {
-                    origin: Origin::TopLevel,
-                    place: self.operators[operator],
-                    score: Score {
-                        flat: 1,
-                        ..Score::default()
-                    },
-                });
-            }
-        }
-        for Increment { place, score, .. } in &self.increments {
-            file.add(place, score, 0, true);
-            if let (Some(function), Some(totals)) = (place.function, &mut totals) {
-                let outside = self.functions[roots[function]].place.control;
-                totals[roots[function]].add(place, score, outside, !place.in_class);
-            }
-        }
         // A function is found after the one around it, so this reaches the inner one first.
-        for index in (0..roots.len())
-            .rev()
-            .filter(|&index| roots[index] == index)
-        {
+        for (index, &root) in roots.iter().enumerate().rev() {
+            if index != root {
+                if let Some(totals) = &mut totals {
+                    let other = std::mem::take(&mut totals[index]);
+                    totals[root].combine(other);
+                }
+                continue;
+            }
             let own_statement =
                 u32::from(self.functions[index].is_statement && !self.is_declared_apart(index));
             function_count += 1;
@@ -229,35 +240,78 @@ impl Merged {
         }
     }
 
+    fn add_scores(&mut self, totals: &mut Totals) {
+        let sequence = Score {
+            flat: 1,
+            ..Score::default()
+        };
+        for (operator, place) in self.operators.iter().enumerate() {
+            if self.sequences.root(operator) == operator {
+                if let Some(starts) = &self.operator_starts {
+                    self.increments.push(Increment {
+                        origin: Origin::Logical(starts[operator]),
+                        place: *place,
+                        score: sequence,
+                    });
+                } else {
+                    totals.add(place, &sequence);
+                }
+            }
+        }
+        for Increment { place, score, .. } in &self.increments {
+            totals.add(place, score);
+        }
+    }
+
     fn function_metrics(
         mut self,
         source: &str,
         roots: &[usize],
         totals: Vec<Total>,
     ) -> Vec<FunctionMetrics> {
-        for (index, &root) in roots.iter().enumerate() {
-            let Range { start, end } = self.functions[index].range;
-            let range = &mut self.functions[root].range;
-            *range = range.start.min(start)..range.end.max(end);
-        }
+        self.merge_ranges(roots);
         let lines = LineIndex::new(source);
+        if self.operator_starts.is_some() {
+            self.attribute(&lines, roots, &totals);
+        }
         let mut functions: Vec<_> = (self.functions.into_iter().zip(totals).enumerate())
             .filter(|(index, _)| roots[*index] == *index)
-            .map(|(_, (function, total))| {
-                let outside = total.nested * u64::from(function.place.cognitive);
-                FunctionMetrics {
-                    start: lines.position(function.range.start),
-                    end: lines.position(function.range.end),
-                    cyclomatic_complexity: total.cyclomatic,
-                    cognitive_complexity: total.cognitive.saturating_sub(outside),
-                    ncss: total.ncss + 1,
-                    max_nesting_depth: total.max_nesting_depth,
-                }
+            .map(|(_, (function, total))| FunctionMetrics {
+                start: lines.position(function.range.start),
+                end: lines.position(function.range.end),
+                cyclomatic_complexity: total.cyclomatic,
+                cognitive_complexity: function.cognitive(total.cognitive, total.nested),
+                ncss: total.ncss + 1,
+                max_nesting_depth: total
+                    .max_nesting_depth
+                    .saturating_sub(function.place.control),
+                details: function.details,
             })
             .collect();
         // A configuration can show functions that start between those of an earlier one.
         functions.sort_by_key(|function| (function.start.line, function.start.column));
         functions
+    }
+
+    fn merge_ranges(&mut self, roots: &[usize]) {
+        for (index, &root) in roots.iter().enumerate() {
+            if root == index {
+                continue;
+            }
+            let Range { start, end } = self.functions[index].range;
+            let name_start = self.functions[index].name_start;
+            let details = self.functions[index].details.take();
+            let representative = &mut self.functions[root];
+            let range = &mut representative.range;
+            *range = range.start.min(start)..range.end.max(end);
+            if let (Some(current), Some(other)) = (&mut representative.details, details) {
+                current.parameter_count = current.parameter_count.max(other.parameter_count);
+                if name_start < representative.name_start {
+                    representative.name_start = name_start;
+                    current.name = other.name;
+                }
+            }
+        }
     }
 }
 
@@ -278,21 +332,59 @@ fn number_origins(increments: &mut [Increment]) {
     }
 }
 
+impl Totals {
+    pub fn new(detail: Detail, count: usize) -> Self {
+        Self {
+            file: Total::default(),
+            functions: (detail != Detail::Summary).then(|| vec![Total::default(); count]),
+        }
+    }
+
+    pub fn begin_function(&mut self) {
+        if let Some(functions) = &mut self.functions {
+            functions.push(Total::default());
+        }
+    }
+
+    pub fn add(&mut self, place: &Nesting, score: &Score) {
+        self.file.add(place, score, true);
+        if let (Some(function), Some(totals)) = (place.function, &mut self.functions) {
+            totals[function].add(place, score, !place.in_class);
+        }
+    }
+}
+
 impl Total {
-    /// `outside` is the depth of the control structures around the code that is totaled, and
-    /// `owns_paths` whether the paths of the increment are its own.
-    pub fn add(&mut self, place: &Nesting, score: &Score, outside: u32, owns_paths: bool) {
-        let nested = u64::from(score.nested);
-        self.cognitive += u64::from(score.flat) + nested * (1 + u64::from(place.cognitive));
-        self.nested += nested;
+    fn combine(&mut self, other: Self) {
+        self.cyclomatic += other.cyclomatic;
+        self.cognitive += other.cognitive;
+        self.nested += other.nested;
+        self.ncss += other.ncss;
+        self.max_nesting_depth = self.max_nesting_depth.max(other.max_nesting_depth);
+    }
+
+    fn add(&mut self, place: &Nesting, score: &Score, owns_paths: bool) {
+        self.cognitive += score.cognitive(place);
+        self.nested += u64::from(score.nested);
         self.ncss += score.ncss;
         if owns_paths {
             self.cyclomatic += score.cyclomatic;
-            if nested > 0 {
-                let depth = (place.control + 1).saturating_sub(outside);
-                self.max_nesting_depth = self.max_nesting_depth.max(depth);
+            if score.nested > 0 {
+                self.max_nesting_depth = self.max_nesting_depth.max(place.control + 1);
             }
         }
+    }
+}
+
+impl Score {
+    fn cognitive(&self, place: &Nesting) -> u64 {
+        u64::from(self.flat) + u64::from(self.nested) * (1 + u64::from(place.cognitive))
+    }
+}
+
+impl Function {
+    fn cognitive(&self, points: u64, nested: u64) -> u64 {
+        points.saturating_sub(nested * u64::from(self.place.cognitive))
     }
 }
 

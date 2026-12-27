@@ -27,7 +27,10 @@ impl Project<'_> {
         result: &mut Vec<Issue>,
     ) -> Option<Issue> {
         let ast = self.ast(site);
-        if !self.options.jsx && self.files[module.file].path.ends_with(".tsx") && module.id == 0 {
+        if !self.options.jsx
+            && module.id == 0
+            && crate::detect::detect(self.files[module.file].path) == Some("tsx")
+        {
             result.push(issue(
                 ast,
                 source,
@@ -42,10 +45,10 @@ impl Project<'_> {
         {
             return None;
         }
-        let (stem, extension) = specifier.rsplit_once('.')?;
-        if !matches!(extension, "ts" | "tsx" | "cts" | "mts") || stem.ends_with(".d") {
+        if !super::project::language(specifier)?.1 {
             return None;
         }
+        let (_, extension) = specifier.rsplit_once('.')?;
         Some(issue(
             ast,
             source,

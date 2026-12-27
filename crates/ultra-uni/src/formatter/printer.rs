@@ -1,6 +1,7 @@
 //! The printer that fits a document into the line width.
 // code-gauge-allow-file fileNcss -- measuring and printing share the command stack and line state
 
+use std::cell::Cell;
 use unicode_width::UnicodeWidthStr;
 
 use super::doc::{Doc, Docs, GroupId, Indent, Part, Slice};
@@ -65,6 +66,7 @@ struct Printer<'d> {
     /// The end of the last literal, before which whitespace is not trimmed.
     trim_limit: usize,
     commands: Vec<Command>,
+    scratch: Cell<Vec<(Mode, Item)>>,
     suffixes: Vec<Command>,
     /// What follows the current line.
     after_line: Vec<Command>,
@@ -105,6 +107,7 @@ pub(super) fn print(
             mode: Mode::Break,
             item: Item::Doc(root),
         }],
+        scratch: Cell::default(),
         suffixes: Vec::new(),
         after_line: Vec::new(),
         line_comment_end: None,
@@ -540,25 +543,43 @@ impl Printer<'_> {
         self.fits_from(column, &[flat], with_rest, true)
     }
 
-    // code-gauge-allow functionNcss -- one loop over a stack, whose state the arms share
-    // code-gauge-allow functionCognitiveComplexity -- one loop over a stack, whose state the arms share
     fn fits_from(
         &self,
         column: usize,
         next: &[Command],
         with_rest: bool,
+        must_be_flat: bool,
+    ) -> bool {
+        // Measuring a wrap can itself measure another layout. Each active probe owns its stack.
+        let mut stack = self.scratch.take();
+        stack.extend(next.iter().map(|command| (command.mode, command.item)));
+        let fits = self.probe(
+            column,
+            next.first().map(|c| c.indentation),
+            with_rest,
+            must_be_flat,
+            &mut stack,
+        );
+        stack.clear();
+        self.scratch.set(stack);
+        fits
+    }
+
+    // code-gauge-allow functionNcss -- one loop over a stack, whose state the arms share
+    // code-gauge-allow functionCognitiveComplexity -- one loop over a stack, whose state the arms share
+    fn probe(
+        &self,
+        column: usize,
+        mut indentation: Option<Indentation>,
+        with_rest: bool,
         mut must_be_flat: bool,
+        stack: &mut Vec<(Mode, Item)>,
     ) -> bool {
         let Some(mut remaining) = self.width.checked_sub(column) else {
             return false;
         };
         let mut has_suffix = !self.suffixes.is_empty();
         let mut rest = if with_rest { self.commands.len() } else { 0 };
-        let mut indentation = next.first().map(|command| command.indentation);
-        let mut stack: Vec<(Mode, Item)> = next
-            .iter()
-            .map(|command| (command.mode, command.item))
-            .collect();
         loop {
             let Some((mode, item)) = stack.pop() else {
                 if rest == 0 {

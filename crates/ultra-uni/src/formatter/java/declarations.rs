@@ -202,7 +202,7 @@ pub fn variables<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut declarators = declarators.map(|part| f.node(part));
     let first = declarators.next().unwrap_or(f.empty());
     let rest = declarators.map(|part| f.concat([f.text(","), f.line(), part]));
-    let rest = f.indent(f.concat(rest));
+    let rest = f.indent(f.concat_iter(rest));
     let variables = f.group(f.concat([first, rest]));
     let declaration = layouts::continue_line(f, head, f.line(), variables);
     f.concat([declaration, f.text(";")])

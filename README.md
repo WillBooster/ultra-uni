@@ -59,6 +59,11 @@ syntaxTree('typescript', 'const x = 1;');
 
 Every function throws on an unsupported language, and `syntaxTree` also throws for `text`, which has no grammar.
 
+For editors and services, two operations return an `EditResult` with `code` and `diagnostics`.
+
+- `lintAndFix(language, source, options)` accepts the options of `fix`. The code is the result of `fix`, and the diagnostics are what `lint` reports on that result. The last fix pass can supply both, even when there was nothing to fix.
+- `formatWithDiagnostics(language, source)` returns formatted code with an empty diagnostics array on success. When formatting fails and the linter can locate syntax errors, it returns the original code and those syntax errors. The formatter can accept code that the linter flags, including JSON5 syntax in JSON. Run `lint` for a separate validity check. Failures without syntax diagnostics and Worker budget errors still throw.
+
 Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `markdown`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, `vue`, `yaml`, and `zig`.
 
 `detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise. The extensions `.graphql`, `.graphqls` and `.gql` select `graphql`.
@@ -71,24 +76,35 @@ Install `ultra-uni` in the project and run the CLI with Node.js 20 or newer or B
 
 ```sh
 bunx ultra-uni lint --deny-warnings src/*.ts
+bunx ultra-uni lint --type-check --max-warnings 0 src package.json
 bunx ultra-uni lint --config rules.json --fix src/app.ts
-bunx ultra-uni format --check src/*.ts
+bunx ultra-uni format --check --language typescript --language tsx src
 bunx ultra-uni format --write src/app.ts
 bunx ultra-uni format --stdin-filepath src/app.ts < src/app.ts
 bunx ultra-uni measure src/app.ts src/util.ts
 ```
 
-Supply one or more supported regular files. The caller selects files, including expanding any shell wildcards. The CLI rejects directories and symbolic links as file arguments. It resolves parent directories and uses the physical file path to detect the language and remove duplicates. Input must be UTF-8 without NUL bytes.
+Supply files or directories. The shell expands wildcards. The CLI resolves parent directories and uses physical paths for language detection and deduplication. Input must be UTF-8 without NUL bytes. Explicit files must have a supported language and bypass automatic exclusions. A symbolic link as a path argument is an error.
+
+Directory searches skip symlinked inputs, nested Git repositories, unknown file types and common dependency, build, fixture, lock and minified files. They read `.gitignore` and `.ultra-uniignore`, plus `.eslintignore` for lint or `.prettierignore` for format. Each file applies to its directory and descendants. Searches include ancestor rules up to the repository root. These automatic ignore files must be regular files. A symlink in place of one stops the search before any edits, because skipping it could expose excluded files to writes.
+
+Use `--language <name>`, `--ignore-path <file>` and `--ignore-pattern <pattern>` to filter the selection, including explicit files. Each option can be repeated. Ignore patterns use Git syntax relative to the working directory, or the selected directory for paths outside it. User patterns are case-sensitive unless Git reports `core.ignoreCase=true` for the project. Use `--no-error-on-unmatched-pattern` to allow an empty selection. Missing paths still fail.
+
+The directory names `build`, `coverage`, `dist`, `target` and `vendor` are skipped during traversal with that exact capitalization, even when an ignore pattern re-includes them. For a source directory with one of these names, pass it explicitly. Ignore files still apply. An explicitly selected nested repository uses its own Git settings.
+
+Add `--cache` to `lint` or `format` to reuse clean single-file checks. The CLI matches each selected file's contents, language and tool build against the latest fingerprint for its path and options in `.cache/ultra-uni`. It always runs requested project checks because another file can change their results. Each new clean result appends about 136 bytes. Old entries stay on disk until you delete that directory to clear the cache.
 
 Use `--stdin-filepath` with any command to read standard input and infer the language from a virtual path. For example, when `.vscode` links to a shared directory, `lint .vscode/settings.json` uses the target directory's JSON dialect. Use `lint --stdin-filepath .vscode/settings.json < .vscode/settings.json` to request JSONC. Standard input mode never writes files.
 
 - `lint` runs single-file checks. Use `--json` for an array of diagnostics with a `file` field. The optional JSON configuration takes the same `rules` and `sourceType` as `lint`. For example, `{"rules":{"eqeqeq":"error","no-debugger":"off"}}` enables strict equality checks and disables debugger warnings. `--fix` edits files and reports the remaining findings. Only `--fix --unsafe` permits changes that can affect behavior.
+- `lint --type-aware` also runs the project lint rules on the selected files after fixes. `--type-check` includes these rules and TypeScript errors. Use `--project-config <file>` for a JSON object of `checkProject` options. Pass all relevant sources, declaration files and package manifests under the working directory. The CLI does not load additional dependencies or infer settings from `tsconfig.json`. Project checks require files on disk.
+- `lint --quiet` hides warnings. `--max-warnings N` counts them across all files even when hidden. `--deny-warnings` is equivalent to `--max-warnings 0`.
 - `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
 - `measure` prints JSON with the sums of the counts and complexity scores from `measureSummary`, the maximum nesting depth across files and a `directivesIgnored` array of file paths. An input failure suppresses the aggregate.
 
 The CLI stages changes in the file's directory, checks the staged file's owner, group and mode and renames it into place. This requires a writable directory. It uses `cp -p` on Unix to copy file permissions, including ACLs where the platform supports them. On Windows the replacement can inherit directory permissions. The CLI refuses to split hard links. An error on one file does not undo changes to other files.
 
-Exit status 1 means lint errors, warnings with `--deny-warnings`, or formatting differences in check mode. Invalid input, failed operations and an empty file selection return 2. Successful commands return 0.
+Exit status 1 means lint errors, warnings above the selected limit, or formatting differences in check mode. Invalid input, failed operations and an unexpected empty file selection return 2. Successful commands return 0.
 
 ### Preprocessor configurations
 
@@ -107,6 +123,12 @@ For C and C++, `format` tries the search when brackets do not balance in one of 
 ### Metrics
 
 Use `measure(language, source)` for line counts and per-function results. For a project total, `measureSummary(language, source)` skips those details and returns `functionCount`, `cyclomaticComplexity`, `cognitiveComplexity`, `ncss` and `maxNestingDepth`. It sets `directivesIgnored` under the same conditions as `measure`. Languages without complexity metrics contribute zero to every field.
+
+Use `measureDetailed(language, source)` for per-function limits and line attribution. It adds the UTF-8 length in `bytes` and the one-based `codeLineNumbers` in source order. Each function includes its grammar `nodeType`, its declared `name` when available and its `parameterCount`. Anonymous functions have no inferred name. A destructured argument counts once, grouped Go parameters count once per name, and an explicit Ruby block parameter counts once. Syntactic receivers such as TypeScript's `this` count zero. When conditional signatures share a body, the result uses the earliest name and largest parameter count among the analyzed views.
+
+Computed method names such as `[Symbol.iterator]` retain their written brackets. A computed key over 256 UTF-8 bytes is omitted because it can contain nested function bodies.
+
+Each detailed function also has `cognitiveContributions` in source order. Their `points` sum to that function's cognitive complexity. Each `start` locates a construct (`syntax`), an operator in a logical sequence (`logical`), a directive including its condition (`directive`), or a nested function with its cost at the enclosing depth (`nested-function`). Inspect the nested function's own entry for its breakdown. When different preprocessor views prevent a consistent breakdown, one `function` entry gives the total.
 
 - `lines`: a line is `blank` if it holds only whitespace, `comment` if all its tokens belong to comments, and `code` otherwise.
 - `functions`: one entry per function in source order: its half-open range and the metrics below. Functions, methods, constructors, property accessors, and lambdas count when they have a body, as do every Ruby block, every Haskell binding at the top level or in a class or instance (one written directly as a lambda, without parentheses or a type annotation, is only that lambda, with its range), and every Zig test. `cognitiveComplexity` and `ncss` include the functions nested inside, with their code one nesting level deeper, while `cyclomaticComplexity` and `maxNestingDepth` describe the function's own control flow.
@@ -195,7 +217,7 @@ This is a partial TypeScript checker. It checks assignments, return values, call
 
 ### Type-aware lint
 
-Use `checkProject` to get type errors and lint warnings from one project analysis. It accepts the files and options of `typeCheck`. The `types` map has the same results as `typeCheck`. The `lint` map contains only the two project rules below. Each map has an entry for every input path.
+Use `checkProject` to get type errors and lint warnings from one project analysis. It accepts the files and options of `typeCheck`. The `types` map has the same results as `typeCheck`. The `lint` map contains only the project rules below. Each map has an entry for every input path.
 
 ```ts
 import { checkProject } from 'ultra-uni';
@@ -211,8 +233,10 @@ const { types, lint } = checkProject(
 
 - `typescript/unbound-method` warns when a method reference can lose its receiver, including through destructuring. Bind the method, call it through its receiver or declare `this: void` when it needs no receiver. Arrow fields carry their own binding.
 - `typescript/no-redundant-type-constituents` checks unions and intersections for `any`, `never`, `unknown` and literals already covered by a primitive. It follows simple type aliases and skips unresolved references, since a missing dependency is insufficient evidence to remove a type.
+- `typescript/no-floating-promises` warns about discarded promises and arrays of promises, including results of mapping an async function over an array. Await the promise, handle its rejection, or use `void` to signal intentional discard.
+- `typescript/await-thenable` warns about awaiting known non-thenable values such as numbers or arrays. Use `Promise.all` to wait for the promises in an array. Incomplete types can leave the thenability of a value unknown.
 
-Both rules default to `warning`. Use `rules` to set either to `error`, `warning` or `off`. The lint rules respect ESLint and oxlint disable comments. They check TypeScript and TSX files, including supplied TypeScript declarations. JavaScript files supply types only. A syntax error skips the project lint rules for that file. Run `lint` separately for single-file checks and syntax errors.
+All four rules default to `warning`. Use `rules` to set each to `error`, `warning` or `off`. The lint rules respect ESLint and oxlint disable comments. They check TypeScript and TSX files, including supplied TypeScript declarations. JavaScript files supply types only. A syntax error skips the project lint rules for that file. Run `lint` separately for single-file checks and syntax errors.
 
 The checker may miss warnings involving complex generic types and incomplete declarations. It cannot determine whether a callback API will restore a method's receiver.
 
@@ -227,7 +251,7 @@ By default, `lint` and `fix` use `sourceType: 'auto'`. A script can share its to
 - `typescript`: `typescript/no-extra-non-null-assertion`, `typescript/no-misused-new`, `typescript/no-non-null-asserted-optional-chain`, `typescript/no-this-alias`, `typescript/no-unnecessary-parameter-property-assignment`, `typescript/no-wrapper-object-types`, `typescript/prefer-as-const`, `typescript/prefer-namespace-keyword`
 - `unicorn`: `unicorn/no-await-in-promise-methods`, `unicorn/no-empty-file`, `unicorn/no-invalid-fetch-options`, `unicorn/no-invalid-remove-event-listener`, `unicorn/no-single-promise-in-promise-methods`, `unicorn/no-unnecessary-await`, `unicorn/no-useless-fallback-in-spread`, `unicorn/no-useless-length-check`, `unicorn/no-useless-spread`, `unicorn/prefer-set-size`, `unicorn/prefer-string-starts-ends-with`
 
-These single-file rules do not use type information. They skip files with syntax errors because they could misread nearby code. The `syntax-error` rule and the rules for all languages above still report. See [Type-aware lint](#type-aware-lint) for project rules. The checker does not implement `typescript/no-floating-promises` or `typescript/await-thenable`.
+These single-file rules do not use type information. They skip files with syntax errors because they could misread nearby code. The `syntax-error` rule and the rules for all languages above still report. See [Type-aware lint](#type-aware-lint) for project rules.
 
 A finding should mean that the code needs a change, so some rules differ from their originals:
 
@@ -510,7 +534,7 @@ Rust follows the four-space indentation and 100-column target of rustfmt's 2024 
 
 #### Markdown
 
-Use `markdown` for `.md`, `.markdown`, `.mdown`, `.mkd` and `.mkdn`. Markdown accepts any text. Its syntax tree describes blocks and inline elements, without interpreting syntax in examples. Each `link_definition` node represents the first definition of a label, the one that resolves links. Formatting preserves repeated definitions in the source.
+Use `markdown` for `.md`, `.markdown`, `.mdown`, `.mdwn`, `.mkd`, `.mkdn`, `.mkdown` and `.ronn`. Markdown accepts any text. Its syntax tree describes blocks and inline elements, without interpreting syntax in examples. Each `link_definition` node represents the first definition of a label, the one that resolves links. Formatting preserves repeated definitions in the source.
 
 - One blank line separates blocks. Single-line headings use leading hashes so their level is visible on the same line. Prose keeps its line breaks for small diffs, including hard breaks made with a backslash or two spaces.
 - Bullets use a dash, alternating with a star where adjacent lists would merge. In tight lists, nested markers align with the parent item text. Loose lists keep their indentation so paragraphs stay with their items. Explicit numbers keep the author’s sequence. Underscores distinguish emphasis from bold where the delimiters are interchangeable.

@@ -7,6 +7,37 @@ import { checkProject, projectDiagnostics } from '../helpers/worker';
 
 const method = 'typescript/unbound-method';
 const redundant = 'typescript/no-redundant-type-constituents';
+const floating = 'typescript/no-floating-promises';
+const awaiting = 'typescript/await-thenable';
+
+test('checks promises across modules and respects per-rule levels and directives', async () => {
+  const files = {
+    'service.ts': 'export const load = async () => 42; export const read = () => 42;',
+    'main.ts': `import { load, read } from './service.js'
+export async function run() {
+  load()
+  await read()
+  await load()
+  // oxlint-disable-next-line typescript/no-floating-promises
+  load()
+  void load()
+}`,
+  };
+  const { body } = await projectDiagnostics(files, { rules: { [floating]: 'error' } });
+  expect(body).toMatchObject({
+    result: {
+      lint: {
+        'service.ts': [],
+        'main.ts': [
+          { rule: floating, severity: 'error', start: { line: 3, column: 3 }, end: { line: 3, column: 9 } },
+          { rule: awaiting, severity: 'warning', start: { line: 4, column: 9 }, end: { line: 4, column: 15 } },
+        ],
+      },
+    },
+  });
+  const disabled = await projectDiagnostics(files, { rules: { [floating]: 'off', [awaiting]: 'off' } });
+  expect(disabled.body).toMatchObject({ result: { lint: { 'main.ts': [] } } });
+});
 
 test('Cordis uses the method itself as a branded key', async () => {
   const source = readFileSync(new URL('../fixtures/oss/cordis-context.ts', import.meta.url), 'utf8');

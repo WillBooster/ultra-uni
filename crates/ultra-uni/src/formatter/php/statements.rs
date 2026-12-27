@@ -101,7 +101,7 @@ fn declarations<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         .map(|item| pieces(f, node, item.iter().copied()));
     let first = items.next()?;
     let rest = items.map(|item| f.concat([f.line(), item]));
-    Some(f.group(f.concat([first, f.indent(f.concat(rest))])))
+    Some(f.group(f.concat([first, f.indent(f.concat_iter(rest))])))
 }
 
 fn clause<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

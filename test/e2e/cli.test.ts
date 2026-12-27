@@ -1,5 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -10,6 +20,7 @@ let cwd: string;
 
 beforeEach(() => {
   cwd = mkdtempSync(path.join(root, '.tmp/cli-'));
+  mkdirSync(path.join(cwd, '.git'));
 });
 
 afterEach(() => {
@@ -21,11 +32,12 @@ function run(args: string[], input = '', runtime = 'node'): { status: number | n
   return { status, stdout, stderr };
 }
 
-test('checks only explicit regular files and refuses implicit edits', () => {
+test('requires an explicit selection and refuses symlink arguments', () => {
   const file = path.join(cwd, 'app.ts');
   writeFileSync(file, 'let x=1');
   symlinkSync(file, path.join(cwd, 'link.ts'));
-  for (const args of [[], ['.'], ['link.ts']]) {
+  symlinkSync(cwd, path.join(cwd, 'link'));
+  for (const args of [[], ['link.ts'], ['link/'], ['app.ts/'], ['app.ts//']]) {
     expect(run(['format', '--write', ...args]).status).toBe(2);
   }
   expect(run(['format', file, 'app.ts'])).toEqual({ status: 1, stdout: 'app.ts\n', stderr: '' });
@@ -34,12 +46,315 @@ test('checks only explicit regular files and refuses implicit edits', () => {
   expect(run(['format', '--check', file]).status).toBe(0);
 });
 
+test('resolves a parent link before traversing up to its sibling', () => {
+  mkdirSync(path.join(cwd, 'packages/app'), { recursive: true });
+  mkdirSync(path.join(cwd, 'packages/shared'));
+  writeFileSync(path.join(cwd, 'packages/shared/example.ts'), 'let x=1');
+  symlinkSync('packages/app', path.join(cwd, 'app'));
+  expect(run(['format', '--check', 'app/../shared/'])).toEqual({
+    status: 1,
+    stdout: 'packages/shared/example.ts\n',
+    stderr: '',
+  });
+});
+
+test('formats only supported source files and leaves ignored, generated and linked files untouched', () => {
+  const skipped = [
+    'node_modules/pkg/index.ts',
+    'dist/index.ts',
+    '.git/hooks/check.ts',
+    'submodule/index.ts',
+    'nested/index.ts',
+    'test/fixtures/index.ts',
+    'package-lock.json',
+    'app.generated.ts',
+    'library/vendor.ts',
+    'library/ignored.ts',
+    'library/manual.ts',
+    'notes.bin',
+  ];
+  for (const name of [...skipped, 'library/main.ts', 'library/keep.generated.ts', 'app.ts']) {
+    const file = path.join(cwd, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, 'let x=1');
+  }
+  writeFileSync(path.join(cwd, '.gitignore'), '*.generated.ts\n/library/vendor.ts\n');
+  writeFileSync(path.join(cwd, 'submodule/.git'), 'gitdir: ../.git/modules/submodule\n');
+  mkdirSync(path.join(cwd, 'nested/.git'));
+  writeFileSync(path.join(cwd, 'library/.gitignore'), '!keep.generated.ts\n/ignored.ts\n');
+  writeFileSync(path.join(cwd, 'library/.prettierignore'), 'manual.ts\n');
+  symlinkSync('dist', path.join(cwd, 'output'));
+  symlinkSync('library/vendor.ts', path.join(cwd, 'alias.ts'));
+  expect(run(['format', '--check', 'library'])).toEqual({
+    status: 1,
+    stdout: 'library/keep.generated.ts\nlibrary/main.ts\n',
+    stderr: '',
+  });
+  expect(run(['format', '--write', 'library', '.', './app.ts'])).toEqual({
+    status: 0,
+    stdout: 'app.ts\nlibrary/keep.generated.ts\nlibrary/main.ts\n',
+    stderr: '',
+  });
+  for (const name of skipped) expect(readFileSync(path.join(cwd, name), 'utf8')).toBe('let x=1');
+  expect(run(['format', '--check', '.']).status).toBe(0);
+});
+
+test('selects source directories sharing common build output names', () => {
+  for (const dir of ['build', 'target', 'Vendor', 'coverage', 'dist', 'lib/vendor']) {
+    mkdirSync(path.join(cwd, 'src', dir), { recursive: true });
+    writeFileSync(path.join(cwd, 'src', dir, 'file.ts'), 'let x=1');
+  }
+  writeFileSync(path.join(cwd, '.gitignore'), '*\n!*/\n!*.ts\n');
+  expect(run(['format', '.']).stdout).toBe('src/Vendor/file.ts\n');
+  expect(run(['format', '.', 'src/build', 'src/target']).stdout).toBe(
+    'src/Vendor/file.ts\nsrc/build/file.ts\nsrc/target/file.ts\n'
+  );
+  expect(run(['format', 'src/coverage']).stdout).toBe('src/coverage/file.ts\n');
+  writeFileSync(path.join(cwd, '.gitignore'), 'coverage/\n');
+  expect(run(['format', 'src/coverage']).status).toBe(2);
+});
+
+test('a nested exception opens one directory while outer rules still apply to its contents and siblings', () => {
+  const files = ['web/lib/a.ts', 'web/lib/deep/b.ts', 'web/lib/deep/c.gen.ts', 'web/lib/lib/d.ts', 'zoo/lib/e.ts'];
+  for (const name of files) {
+    const file = path.join(cwd, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, 'let x=1');
+  }
+  writeFileSync(path.join(cwd, '.gitignore'), 'lib/\n*.gen.ts\n');
+  writeFileSync(path.join(cwd, 'web/.gitignore'), '!/lib/\n');
+  expect(run(['format', '.'])).toEqual({ status: 1, stdout: 'web/lib/a.ts\nweb/lib/deep/b.ts\n', stderr: '' });
+  expect(run(['format', 'web/lib/deep'])).toEqual({ status: 1, stdout: 'web/lib/deep/b.ts\n', stderr: '' });
+});
+
+test('explicit nested projects use their own ignore settings and retain the command-line pattern base', () => {
+  const inner = path.join(cwd, 'inner');
+  mkdirSync(path.join(inner, 'src'), { recursive: true });
+  for (const directory of [cwd, inner]) {
+    expect(spawnSync('git', ['init', '--quiet'], { cwd: directory }).status).toBe(0);
+    const setting = directory === cwd ? 'true' : 'false';
+    expect(spawnSync('git', ['config', 'core.ignoreCase', setting], { cwd: directory }).status).toBe(0);
+  }
+  writeFileSync(path.join(cwd, 'outer.ts'), 'let x=1');
+  writeFileSync(path.join(cwd, '.gitignore'), 'inner/src/ok.py\n');
+  writeFileSync(path.join(inner, '.gitignore'), '*.ts\n!app.ts\n');
+  for (const file of ['App.ts', 'Index.js', 'manual.py', 'ok.py']) {
+    writeFileSync(path.join(inner, 'src', file), 'x=1');
+  }
+  const patterns = [
+    '--ignore-pattern',
+    '*.js',
+    '--ignore-pattern',
+    '!index.js',
+    '--ignore-pattern',
+    '/inner/src/manual.py',
+  ];
+  const result = run(['format', '--write', 'outer.ts', 'inner/src', 'inner/src/Index.js', ...patterns]);
+  expect(result).toEqual({ status: 0, stdout: 'inner/src/ok.py\nouter.ts\n', stderr: '' });
+  expect(readFileSync(path.join(inner, 'src/App.ts'), 'utf8')).toBe('x=1');
+  expect(run(['format', 'inner', ...patterns])).toEqual({ status: 0, stdout: '', stderr: '' });
+});
+
+test('a narrow ignore exception respects project case sensitivity on writes', () => {
+  const input = path.join(cwd, 'App.ts');
+  writeFileSync(input, 'let x=1');
+  writeFileSync(path.join(cwd, '.gitignore'), '*.ts\n!app.ts\n');
+  const args = ['format', '--write', '--no-error-on-unmatched-pattern'];
+  expect(spawnSync('git', ['init', '--quiet'], { cwd }).status).toBe(0);
+  for (const setting of ['false', 'true']) {
+    expect(spawnSync('git', ['config', 'core.ignoreCase', setting], { cwd }).status).toBe(0);
+    expect(run([...args, '.']).status).toBe(0);
+    expect(readFileSync(input, 'utf8')).toBe(setting === 'false' ? 'let x=1' : 'let x = 1;\n');
+  }
+});
+
+test('filters by language, additional ignores and command-specific ignore files in Bun', () => {
+  for (const name of ['a.js', 'b.ts', 'c.tsx', 'd.js', 'e.ts', 'f.ts', 'g.js', 'h.ts']) {
+    writeFileSync(path.join(cwd, name), 'debugger;\n');
+  }
+  writeFileSync(path.join(cwd, '.eslintignore'), 'd.js\n');
+  writeFileSync(path.join(cwd, '.ultra-uniignore'), 'e.ts\n');
+  writeFileSync(path.join(cwd, 'skip'), 'f.ts\n');
+  const filters = ['--language', 'typescript', '--language', 'javascript', '--ignore-path', 'skip'];
+  const patterns = ['--ignore-pattern', '/g.js', '--ignore-pattern', 'h.*'];
+  const result = run(['lint', '--json', '.', ...filters, ...patterns], '', 'bun');
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout)).toMatchObject([{ file: 'a.js' }, { file: 'b.ts' }]);
+  expect(run(['measure', '.', '--language', 'python']).status).toBe(2);
+  expect(run(['lint', '.', '--language', 'unknown', '--no-error-on-unmatched-pattern']).status).toBe(2);
+  expect(run(['lint', '--json', '--no-error-on-unmatched-pattern', ...patterns, 'g.js'])).toEqual({
+    status: 0,
+    stdout: '[]\n',
+    stderr: '',
+  });
+});
+
+test('uses repository ignores from a workspace and anchors command-line patterns at the workspace', () => {
+  const workspace = path.join(cwd, 'pkg');
+  mkdirSync(workspace);
+  writeFileSync(path.join(cwd, '.gitignore'), '/pkg/generated.js\n');
+  for (const name of ['generated.js', 'excluded.js', 'app.js']) writeFileSync(path.join(workspace, name), 'let a=0');
+  expect(
+    spawnSync('node', [cli, 'format', '.', '--ignore-pattern', '/excluded.js'], { cwd: workspace, encoding: 'utf8' })
+  ).toMatchObject({ status: 1, stdout: 'app.js\n', stderr: '' });
+});
+
+test('counts warnings across files even when quiet and keeps errors visible', () => {
+  writeFileSync(path.join(cwd, 'a.js'), 'debugger;\n');
+  writeFileSync(path.join(cwd, 'b.js'), 'debugger;\n');
+  const args = ['lint', '--quiet', '--json', '.', '--max-warnings'];
+  expect(run([...args, '2'])).toEqual({ status: 0, stdout: '[]\n', stderr: '' });
+  expect(run([...args, '1'])).toEqual({ status: 1, stdout: '[]\n', stderr: 'Warning limit exceeded (2 > 1)\n' });
+  expect(run([...args, '1.5']).status).toBe(2);
+  writeFileSync(path.join(cwd, 'err.json'), '{');
+  const result = run([...args, '2']);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject([{ file: 'err.json', severity: 'error' }]);
+});
+
+test('combines single-file and project lint in source order and optionally reports type errors', () => {
+  writeFileSync(path.join(cwd, 'clock.ts'), 'export class Clock { now() { return Date.now() } }\n');
+  writeFileSync(
+    path.join(cwd, 'app.ts'),
+    `import { Clock } from './clock.js';
+export const read = new Clock().now;
+export const n: number = 'hello';
+debugger;
+`
+  );
+  const method = { file: 'app.ts', rule: 'typescript/unbound-method', severity: 'warning' };
+  const single = { file: 'app.ts', rule: 'no-debugger' };
+  const typeError = { file: 'app.ts', code: 'TS2322', severity: 'error', start: { line: 3 } };
+  const args = ['lint', '.', '--json'];
+  const aware = run([...args, '--type-aware']);
+  expect(aware.status).toBe(0);
+  expect(JSON.parse(aware.stdout)).toMatchObject([method, single]);
+  expect(run([...args, '--type-aware', '--max-warnings', '1']).status).toBe(1);
+  const checked = run([...args, '--type-check'], '', 'bun');
+  expect(checked.status).toBe(1);
+  expect(JSON.parse(checked.stdout)).toMatchObject([method, typeError, single]);
+  const quiet = run(['lint', '.', '--type-aware', '--type-check', '--quiet']);
+  expect(quiet.stdout).toMatch(/^app\.ts:3:14 error TS2322 [^\n]+\n$/u);
+});
+
+test('uses the project configuration and reports locations after single-file fixes', () => {
+  writeFileSync(path.join(cwd, 'clock.js'), 'export class Clock { now() { return Date.now() } }\n');
+  const file = path.join(cwd, 'app.ts');
+  const source = `import { Clock } from './clock.js';
+const clock = new Clock();
+if (!!clock) setTimeout(clock.now, 1);
+`;
+  writeFileSync(file, source);
+  const config = path.join(cwd, 'options.json');
+  const args = ['lint', '.', '--json', '--fix', '--project-config', 'options.json'];
+  writeFileSync(config, JSON.stringify({ rules: { 'no-debugger': 'off' } }));
+  expect(run([...args, '--type-aware']).status).toBe(2);
+  expect(readFileSync(file, 'utf8')).toBe(source);
+  writeFileSync(config, JSON.stringify({ rules: { 'typescript/unbound-method': 'error' } }));
+  expect(run(args).status).toBe(2);
+  const result = run([...args, '--type-check']);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject([
+    { file: 'app.ts', rule: 'typescript/unbound-method', severity: 'error', start: { line: 3, column: 29 } },
+  ]);
+  expect(readFileSync(file, 'utf8')).toContain('if (clock) setTimeout(clock.now, 1);');
+});
+
+test('uses only selected project inputs and skips project diagnostics when input fails', () => {
+  writeFileSync(path.join(cwd, 'score.ts'), 'export const score = 1;\n');
+  writeFileSync(path.join(cwd, 'app.ts'), "import { score } from './score'; export const value = score;\n");
+  writeFileSync(path.join(cwd, 'package.json'), '{"type":"module"}\n');
+  const args = ['lint', '--type-check', '--json'];
+  expect(run([...args, 'score.ts', 'app.ts'])).toEqual({ status: 0, stdout: '[]\n', stderr: '' });
+  expect(JSON.parse(run([...args, '.']).stdout)).toMatchObject([{ file: 'app.ts', code: 'TS2835' }]);
+  writeFileSync(path.join(cwd, 'broken.ts'), Buffer.from([0xff]));
+  expect(run([...args, '.'])).toMatchObject({ status: 2, stdout: '[]\n' });
+  expect(run([...args, '--stdin-filepath', 'app.ts']).status).toBe(2);
+  expect(run([...args, cli]).status).toBe(2);
+});
+
+test('caches only clean checks for the same contents and options', () => {
+  const file = path.join(cwd, 'app.js');
+  const source = 'if (x == y) log();\n';
+  writeFileSync(file, source);
+  writeFileSync(path.join(cwd, 'other.js'), 'debugger;\n');
+  const format = ['format', '--cache', '.'];
+  expect(run(format, '', 'bun').status).toBe(0);
+  const cache = path.join(cwd, '.cache/ultra-uni/format.jsonl');
+  const saved = readFileSync(cache, 'utf8');
+  expect(saved).not.toContain(source);
+  expect(runWithCachedInputs(format)).toMatchObject({ status: 0, stderr: '' });
+  expect(readFileSync(cache, 'utf8')).toBe(saved);
+  writeFileSync(file, 'if (x == y) warn();\n');
+  expect(run(['format', '--cache', 'app.js']).status).toBe(0);
+  expect(runWithCachedInputs(format)).toMatchObject({ status: 0, stderr: '' });
+  writeFileSync(file, 'if (x==y)   log();\n');
+  expect(run(format).status).toBe(1);
+  expect(run(format).status).toBe(1);
+  writeFileSync(file, source);
+  const lint = ['lint', '--cache', '--deny-warnings', 'app.js'];
+  expect(run(lint).status).toBe(0);
+  writeFileSync(path.join(cwd, 'rules.json'), JSON.stringify({ rules: { eqeqeq: 'error' } }));
+  expect(run([...lint, '--config', 'rules.json']).status).toBe(1);
+});
+
+test('checks uppercase TypeScript extensions while preserving project keys', () => {
+  const source = readFileSync(path.join(root, 'test/fixtures/oss/blog-project-FutureSelfCard.tsx'));
+  writeFileSync(path.join(cwd, 'App.TSX'), source);
+  const result = run(['lint', '--type-check', '--quiet', '--json', 'App.TSX']);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toContainEqual(
+    expect.objectContaining({ file: 'App.TSX', code: 'TS2307', start: { line: 1, column: 19 } })
+  );
+});
+
+test('checks project dependencies even for cached single-file inputs', () => {
+  const service = path.join(cwd, 'service.ts');
+  writeFileSync(service, 'export const fetchData = () => 42;');
+  writeFileSync(path.join(cwd, 'main.ts'), "import { fetchData } from './service.js'; fetchData();");
+  const args = ['lint', '--type-aware', '--cache', '--deny-warnings', '.'];
+  expect(run(args).status).toBe(0);
+  expect(runWithCachedInputs(args)).toMatchObject({ status: 0, stderr: '' });
+  writeFileSync(service, 'export const fetchData = async () => 42;');
+  expect(run(args)).toMatchObject({ status: 1, stdout: expect.stringContaining('typescript/no-floating-promises') });
+  expect(run(['format', '--cache', '--stdin-filepath', 'app.ts'], 'let x=0').status).toBe(2);
+});
+
+function runWithCachedInputs(args: string[]): { status: number | null; stderr: string } {
+  const probe = `
+    import { registerHooks } from 'node:module';
+    import { pathToFileURL } from 'node:url';
+    registerHooks({
+      load(url, context, next) {
+        if (!url.endsWith('/dist/node.js')) return next(url, context);
+        return {
+          shortCircuit: true,
+          format: 'module',
+          source: "export * from './node.js?real'; export function format() { throw Error('cache miss') } export { format as lint }",
+        };
+      },
+    });
+    await import(pathToFileURL(process.argv[1]));
+  `;
+  return spawnSync('node', ['--input-type=module', '--eval', probe, cli, ...args], { cwd, encoding: 'utf8' });
+}
+
 test('keeps parent directories for language detection when reporting relative paths', () => {
   const directory = path.join(cwd, '.vscode');
   mkdirSync(directory);
   writeFileSync(path.join(directory, 'settings.json'), '{\n// editor\n}\n');
-  const result = spawnSync('node', [cli, 'lint', 'settings.json'], { cwd: directory, encoding: 'utf8' });
-  expect(result).toMatchObject({ status: 0, stdout: '', stderr: '' });
+  const args = [cli, 'lint', '--cache', 'settings.json'];
+  expect(spawnSync('node', args, { cwd: directory, encoding: 'utf8' })).toMatchObject({
+    status: 0,
+    stdout: '',
+    stderr: '',
+  });
+  const ordinary = path.join(cwd, 'ordinary');
+  renameSync(directory, ordinary);
+  expect(spawnSync('node', args, { cwd: ordinary, encoding: 'utf8' })).toMatchObject({
+    status: 1,
+    stdout: expect.stringContaining('syntax-error'),
+  });
   const rush = path.join(cwd, 'common/config');
   mkdirSync(rush, { recursive: true });
   symlinkSync(cwd, path.join(rush, 'rush'));

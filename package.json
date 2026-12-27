@@ -21,6 +21,7 @@
   },
   "files": [
     "dist/",
+    "scripts/cleanFiles.mjs",
     "scripts/cli.mjs",
     "NOTICE"
   ],
@@ -49,6 +50,9 @@
     "typecheck": "bun wb typecheck",
     "verify": "bun wb verify",
     "verify-full": "bun wb verify --full"
+  },
+  "dependencies": {
+    "ignore": "7.0.17"
   },
   "devDependencies": {
     "@tsconfig/bun": "1.0.12",

@@ -176,13 +176,12 @@ impl<'a> Docs<'a> {
         Doc(parts.len() as u32 - 1)
     }
 
-    fn list(&self, docs: impl IntoIterator<Item = Doc>) -> (Slice, bool) {
-        // Collected first because the iterator may itself build documents.
-        let docs: Vec<Doc> = docs.into_iter().collect();
-        let breaks = docs.iter().any(|&doc| self.forces_break(doc));
+    fn list(&self, docs: &[Doc]) -> (Slice, bool) {
+        let forced = self.breaks.borrow();
+        let breaks = docs.iter().any(|doc| forced[doc.0 as usize]);
         let mut lists = self.lists.borrow_mut();
         let start = lists.len() as u32;
-        for doc in docs {
+        for &doc in docs {
             lists.push(doc);
         }
         let end = lists.len() as u32;
@@ -344,7 +343,11 @@ impl<'a> Docs<'a> {
         self.add(Part::HardLine { literal: true }, true)
     }
 
-    pub fn concat(&self, docs: impl IntoIterator<Item = Doc>) -> Doc {
+    pub(super) fn concat_iter(&self, docs: impl Iterator<Item = Doc>) -> Doc {
+        self.concat(docs.collect::<Vec<_>>())
+    }
+
+    pub fn concat(&self, docs: impl AsRef<[Doc]>) -> Doc {
         self.concat_with_head(docs, None)
     }
 
@@ -356,8 +359,8 @@ impl<'a> Docs<'a> {
         }
     }
 
-    pub fn concat_with_head(&self, docs: impl IntoIterator<Item = Doc>, head: Option<Doc>) -> Doc {
-        let (slice, breaks) = self.list(docs);
+    pub fn concat_with_head(&self, docs: impl AsRef<[Doc]>, head: Option<Doc>) -> Doc {
+        let (slice, breaks) = self.list(docs.as_ref());
         self.add(Part::Concat(slice, head.unwrap_or(EMPTY)), breaks)
     }
 
@@ -380,8 +383,8 @@ impl<'a> Docs<'a> {
     /// Puts as many contents on each line as fit. `docs` alternates contents and separators, and
     /// each separator breaks only when the content after it does not fit. What follows the fill
     /// on the same line has to fit too.
-    pub fn fill(&self, docs: impl IntoIterator<Item = Doc>) -> Doc {
-        let (slice, breaks) = self.list(docs);
+    pub fn fill(&self, docs: impl AsRef<[Doc]>) -> Doc {
+        let (slice, breaks) = self.list(docs.as_ref());
         self.add(Part::Fill(slice), breaks)
     }
 
@@ -424,8 +427,8 @@ impl<'a> Docs<'a> {
     /// Prints the first of `states` that fits: the first one flat, the others with their own
     /// lines broken but the groups in them flat where possible, and the last one regardless. A
     /// forced break in a state does not break the groups around this one.
-    pub fn conditional_group(&self, states: impl IntoIterator<Item = Doc>) -> Doc {
-        let (slice, _) = self.list(states);
+    pub fn conditional_group(&self, states: impl AsRef<[Doc]>) -> Doc {
+        let (slice, _) = self.list(states.as_ref());
         assert!(slice.start < slice.end, "a conditional group has a state");
         self.add(Part::Conditional(slice), false)
     }

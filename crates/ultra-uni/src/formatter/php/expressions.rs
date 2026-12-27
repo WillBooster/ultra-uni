@@ -52,7 +52,7 @@ fn list<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         body.push(f.node(child));
         comma = child.kind() == ",";
     };
-    let suffix = f.concat(children.map(|token| f.node(token)));
+    let suffix = f.concat_iter(children.map(|token| f.node(token)));
     let content = layouts::bracketed(f, f.node(open), f.concat(body), f.node(close));
     let list = if comma {
         f.broken_group(content)

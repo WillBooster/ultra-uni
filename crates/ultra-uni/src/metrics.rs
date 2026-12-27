@@ -6,16 +6,22 @@ use std::ops::Range;
 use tree_sitter::{Node, Tree, TreeCursor};
 
 use crate::cases::Labels;
-use crate::functions;
+use crate::functions::{self, Function};
 use crate::language::{Category, Profile, TopLevel};
-use crate::merge::{Complexity, Merged, Total};
+use crate::merge::{Complexity, Merged, Totals};
 use crate::ncss;
 use crate::tree::{KindCache, first_code_child, walk_cursor};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Detail {
     Full,
+    Detailed,
     Summary,
+}
+
+pub enum ScanMode {
+    Single(Detail),
+    Configuration(Detail),
 }
 
 /// The written code that causes an increment, by its byte offsets, which every view of a file
@@ -29,8 +35,9 @@ pub enum Origin {
         kind: u16,
         ordinal: u32,
     },
-    /// A conditional directive, by the index of its header.
+    /// A conditional directive or a logical sequence, by the position of its header or operator.
     Directive(usize),
+    Logical(usize),
     /// An `#include` or `#define`, by where it starts.
     DirectiveLine(usize),
     /// The code that runs outside every declaration.
@@ -55,23 +62,9 @@ pub struct Score {
     pub ncss: u32,
 }
 
-/// A function that a tree shows. `order` tells apart functions of one kind that end together,
-/// such as C#'s `x => y => x + y`, counting from the outermost.
-pub struct Function {
-    pub kind: u16,
-    pub order: u32,
-    pub name_start: usize,
-    pub range: Range<usize>,
-    /// Whether the function counts as a statement where it is written.
-    pub is_statement: bool,
-    /// The place of the function's own code.
-    pub place: Nesting,
-    /// The function around it.
-    pub parent: Option<usize>,
-}
-
 /// An `&&` or `||` sequence that an operator belongs to, by the parts that the operator touches.
 pub struct Operator {
+    /// The operator token comes first so a merged sequence can identify where it scores.
     pub parts: Vec<SequencePart>,
     pub place: Nesting,
 }
@@ -85,7 +78,7 @@ pub type SequencePart = (&'static str, usize);
 pub struct Scan {
     /// A single view can total scores during traversal. Multiple views need
     /// individual origins to avoid counting shared code twice.
-    pub running: Option<Total>,
+    pub running: Option<Totals>,
     pub increments: Vec<Increment>,
     pub functions: Vec<Function>,
     pub operators: Vec<Operator>,
@@ -157,7 +150,14 @@ struct LogicalOperator<'t> {
 
 /// The complexity of `tree`, parsed from `source`.
 pub fn complexity(source: &str, tree: Tree, profile: &Profile, detail: Detail) -> Complexity {
-    let scan = scan(source, tree.root_node(), profile, &|_| 0, &[], detail);
+    let scan = scan(
+        source,
+        tree.root_node(),
+        profile,
+        &|_| 0,
+        &[],
+        ScanMode::Single(detail),
+    );
     drop(tree);
     Merged::single(scan, source, detail)
 }
@@ -172,12 +172,9 @@ pub fn scan(
     profile: &Profile,
     arm_depth: &dyn Fn(usize) -> u32,
     tokens: &[Range<usize>],
-    detail: Detail,
+    mode: ScanMode,
 ) -> Scan {
-    let mut scanner = Scanner::new(source, profile, arm_depth, tokens.len());
-    if detail == Detail::Summary {
-        scanner.found.running = Some(Total::default());
-    }
+    let mut scanner = Scanner::new(source, profile, arm_depth, tokens.len(), mode);
     let mut waiting: HashMap<usize, Vec<usize>> = HashMap::new();
     (0..tokens.len()).for_each(|i| waiting.entry(tokens[i].start).or_default().push(i));
     let mut path: Vec<Step> = Vec::new();
@@ -274,6 +271,7 @@ struct Scanner<'a> {
     profile: &'a Profile,
     arm_depth: &'a dyn Fn(usize) -> u32,
     recorded_top_level: bool,
+    detailed: bool,
     found: Scan,
     /// How many functions of a kind end at an offset.
     orders: HashMap<(usize, u16), u32>,
@@ -285,13 +283,20 @@ impl<'a> Scanner<'a> {
         profile: &'a Profile,
         arm_depth: &'a dyn Fn(usize) -> u32,
         tokens: usize,
+        mode: ScanMode,
     ) -> Self {
+        let (detail, running) = match mode {
+            ScanMode::Single(detail) => (detail, Some(Totals::new(detail, 0))),
+            ScanMode::Configuration(detail) => (detail, None),
+        };
         let mut scanner = Self {
             source,
             profile,
             arm_depth,
             recorded_top_level: false,
+            detailed: detail == Detail::Detailed,
             found: Scan {
+                running,
                 levels: vec![Nesting::default(); tokens],
                 ..Scan::default()
             },
@@ -337,7 +342,7 @@ impl<'a> Scanner<'a> {
         }
         current.inner.cognitive -= arms;
         current.inner.control -= arms;
-        self.record(current.node, place, score);
+        self.record(current.node, place, score, current.category.function);
     }
 
     /// Returns the score and where it counts, which is inside a function for the function itself.
@@ -457,12 +462,11 @@ impl<'a> Scanner<'a> {
         current.inner.in_class = false;
         // Haskell writes one function as several equations, which choose among themselves like the
         // cases of a switch.
-        let name = (current.kind == "function")
-            .then(|| functions::declared_name(node))
-            .flatten();
-        if let (Some(name), Some(holder)) = (&name, path.last_mut())
+        let name = functions::declared_name(node);
+        let equation = name.filter(|_| current.kind == "function");
+        if let (Some(name), Some(holder)) = (equation, path.last_mut())
             && let Some((previous, index, is_further)) = &mut holder.equation
-            && self.source[previous.clone()] == self.source[name.clone()]
+            && self.source[previous.clone()] == self.source[name.byte_range()]
         {
             let function = &mut self.found.functions[*index];
             score.cyclomatic += 1;
@@ -473,8 +477,11 @@ impl<'a> Scanner<'a> {
             return;
         }
         let index = self.found.functions.len();
-        if let (Some(name), Some(holder)) = (name, path.last_mut()) {
-            holder.equation = Some((name, index, false));
+        if let Some(running) = &mut self.found.running {
+            running.begin_function();
+        }
+        if let (Some(name), Some(holder)) = (equation, path.last_mut()) {
+            holder.equation = Some((name.byte_range(), index, false));
         }
         current.inner.function = Some(index);
         // A function whose ends lie in different arms is not inside either.
@@ -486,7 +493,10 @@ impl<'a> Scanner<'a> {
         self.found.functions.push(Function {
             kind: node.kind_id(),
             order: next_order(&mut self.orders, node),
-            name_start: functions::name_start(node),
+            name_start: name.unwrap_or(node).start_byte(),
+            details: self
+                .detailed
+                .then(|| Box::new(functions::FunctionDetails::read(node, name, self.source))),
             range: node.byte_range(),
             is_statement: score.ncss > 0,
             place,
@@ -496,15 +506,16 @@ impl<'a> Scanner<'a> {
         score.ncss = score.ncss.saturating_sub(1);
     }
 
-    fn record(&mut self, node: Node, place: Nesting, score: Score) {
+    fn record(&mut self, node: Node, place: Nesting, score: Score, function_kind: bool) {
         if score == Score::default() {
             return;
         }
         // The merge also checks for declarations of the same kind as a function.
-        if let Some(file) = &mut self.found.running
-            && !self.profile.functions.contains(&node.kind())
+        if let Some(running) = &mut self.found.running
+            && !function_kind
+            && !(self.detailed && (score.flat > 0 || score.nested > 0) && place.function.is_some())
         {
-            file.add(&place, &score, 0, true);
+            running.add(&place, &score);
             return;
         }
         // C#'s `=>` can be shared by conditional bodies, each of which is a statement.
@@ -583,7 +594,7 @@ impl<'a> Scanner<'a> {
             cyclomatic: 1,
             ..Score::default()
         };
-        self.record(token, place, path);
+        self.record(token, place, path, false);
         // An operator that supplies a missing value is shorthand that spares the reader an `if`.
         let Some(connective) = connective(operator.text) else {
             return;
@@ -816,3 +827,6 @@ fn else_owner<'a, 't>(path: &'a [Step<'t>]) -> Option<&'a Step<'t>> {
         .find(|(i, step)| *i > 0 || !matches!(step.kind, "else_clause" | "else"))
         .map(|(_, step)| step)
 }
+
+#[cfg(test)]
+mod tests;
