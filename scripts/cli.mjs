@@ -425,13 +425,15 @@ function ignoresCase(root) {
 }
 
 function collectPath(input, filters, files) {
-  const entry = lstatSync(input);
+  // A trailing separator makes lstat follow the final link. Resolving ".."
+  // lexically would instead inspect a different path after a linked parent.
+  const entry = lstatSync(path.format(path.parse(input)));
   const target = realpathSync.native(input);
   const base = selectionRoot(target, entry.isDirectory());
   if (entry.isFile()) {
     if (!filters(base, path.dirname(target)).extra.ignores(path.relative(base, target)))
       files.set(path.relative('.', target), languageOf(target));
-  } else if (entry.isDirectory() && !lstatSync(path.resolve(input)).isSymbolicLink()) {
+  } else if (entry.isDirectory()) {
     walk(target, { ...filters(base, target), start: target, files });
   } else {
     throw new Error(`${input}: Expected a regular file or directory`);

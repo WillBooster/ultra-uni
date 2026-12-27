@@ -36,6 +36,18 @@ test('requires an explicit selection and refuses symlink arguments', () => {
   expect(run(['format', '--check', file]).status).toBe(0);
 });
 
+test('resolves a parent link before traversing up to its sibling', () => {
+  mkdirSync(path.join(cwd, 'packages/app'), { recursive: true });
+  mkdirSync(path.join(cwd, 'packages/shared'));
+  writeFileSync(path.join(cwd, 'packages/shared/example.ts'), 'let x=1');
+  symlinkSync('packages/app', path.join(cwd, 'app'));
+  expect(run(['format', '--check', 'app/../shared/'])).toEqual({
+    status: 1,
+    stdout: 'packages/shared/example.ts\n',
+    stderr: '',
+  });
+});
+
 test('formats only supported source files and leaves ignored, generated and linked files untouched', () => {
   const skipped = [
     'node_modules/pkg/index.ts',
