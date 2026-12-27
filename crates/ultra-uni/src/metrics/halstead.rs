@@ -23,7 +23,13 @@ pub struct Halstead {
 pub struct Token {
     pub range: Range<usize>,
     pub owner: Option<usize>,
-    operator: bool,
+    symbol: Symbol,
+}
+
+enum Symbol {
+    Operand,
+    Operator,
+    ImplicitCall,
 }
 
 #[derive(Default)]
@@ -47,7 +53,11 @@ pub fn measure(
             Some(owner) => &mut scopes[roots[owner]],
             None => &mut file,
         };
-        scope.add(token.operator, &source[token.range]);
+        match token.symbol {
+            Symbol::Operand => scope.add(false, &source[token.range]),
+            Symbol::Operator => scope.add(true, &source[token.range]),
+            Symbol::ImplicitCall => scope.add(true, "("),
+        }
     }
     for (index, function) in functions.iter_mut().enumerate().rev() {
         if roots[index] != index {
@@ -122,6 +132,7 @@ pub(super) enum Role {
     LeafOperand,
     String,
     Operator,
+    Arguments,
 }
 
 impl Tokenizer {
@@ -133,28 +144,36 @@ impl Tokenizer {
         {
             return None;
         }
-        let operator = match role {
+        let symbol = match role {
             Role::Skip => {
                 self.covered_until = node.end_byte();
                 return None;
             }
-            Role::Operand => false,
-            Role::LeafOperand if node.child_count() == 0 => false,
-            Role::String if plain_string(node) => false,
+            Role::Operand => Symbol::Operand,
+            Role::LeafOperand if node.child_count() == 0 => Symbol::Operand,
+            Role::String if plain_string(node) => Symbol::Operand,
+            Role::Arguments
+                if path.last().is_some_and(|parent| parent.kind == "call")
+                    && node.child(0).is_some_and(|first| first.kind() != "(") =>
+            {
+                Symbol::ImplicitCall
+            }
             Role::Operator if node.child_count() == 0 => {
                 let parent = path.last().map_or("", |step| step.kind);
                 if !is_operation(current.kind, parent) {
                     return None;
                 }
-                true
+                Symbol::Operator
             }
             _ => return None,
         };
-        self.covered_until = node.end_byte();
+        if !matches!(symbol, Symbol::ImplicitCall) {
+            self.covered_until = node.end_byte();
+        }
         Some(Token {
             range: node.byte_range(),
             owner: current.inner.function,
-            operator,
+            symbol,
         })
     }
 }
@@ -162,6 +181,7 @@ impl Tokenizer {
 impl Role {
     pub fn of(kind: &str) -> Self {
         match kind {
+            "argument_list" => Self::Arguments,
             "haddock" | "preproc_include" | "preproc_def" | "preproc_function_def" => Self::Skip,
             _ if kind.contains("comment") => Self::Skip,
             "string"

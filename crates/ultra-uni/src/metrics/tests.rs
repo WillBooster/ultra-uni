@@ -256,6 +256,17 @@ fn attributes_directive_conditions_and_shared_statements_once() {
 }
 
 #[test]
+fn halstead_counts_ruby_calls_without_parentheses() {
+    let source = include_str!("../../../../test/fixtures/oss/fileutils-fileutils.rb");
+    let result = detailed("ruby", source);
+    let functions = result["functions"].as_array().unwrap();
+    for name in ["ln_sf", "rm_f"] {
+        let wrapper = functions.iter().find(|f| f["name"] == name).unwrap();
+        assert_eq!(wrapper["halstead"]["totalOperators"], 1);
+    }
+}
+
+#[test]
 fn halstead_counts_distinct_spellings_and_occurrences() {
     let result = detailed("javascript", "function f(x) { return x + x; }");
     let metrics = &result["halstead"];
