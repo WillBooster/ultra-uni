@@ -21,6 +21,7 @@
   },
   "files": [
     "dist/",
+    "scripts/cleanFiles.mjs",
     "scripts/cli.mjs",
     "NOTICE"
   ],

@@ -77,6 +77,20 @@ test('formats only supported source files and leaves ignored, generated and link
   expect(run(['format', '--check', '.']).status).toBe(0);
 });
 
+test('selects source directories sharing common build output names', () => {
+  for (const dir of ['build', 'target', 'Vendor', 'coverage']) {
+    mkdirSync(path.join(cwd, 'src', dir), { recursive: true });
+    writeFileSync(path.join(cwd, 'src', dir, 'file.ts'), 'let x=1');
+  }
+  writeFileSync(path.join(cwd, '.ultra-uniignore'), '!build/\n');
+  expect(run(['format', '.', '--ignore-pattern', '!target/']).stdout).toBe(
+    'src/Vendor/file.ts\nsrc/build/file.ts\nsrc/target/file.ts\n'
+  );
+  expect(run(['format', 'src/coverage']).stdout).toBe('src/coverage/file.ts\n');
+  writeFileSync(path.join(cwd, '.gitignore'), 'coverage/\n');
+  expect(run(['format', 'src/coverage']).status).toBe(2);
+});
+
 test('a nested exception opens one directory while outer rules still apply to its contents and siblings', () => {
   const files = ['web/lib/a.ts', 'web/lib/deep/b.ts', 'web/lib/deep/c.gen.ts', 'web/lib/lib/d.ts', 'zoo/lib/e.ts'];
   for (const name of files) {

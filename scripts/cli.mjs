@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import {
   accessSync,
   constants,
   copyFileSync,
   lstatSync,
-  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -29,6 +27,7 @@ import {
   measureSummary,
   supportedLanguages,
 } from '../dist/node.js';
+import { cleanFiles } from './cleanFiles.mjs';
 
 const usage = `Usage: ultra-uni <command> [options] <paths...>
   lint     [--cache] [--config file.json] [--fix [--unsafe]] [--deny-warnings | --max-warnings N] [--quiet] [--json]
@@ -52,11 +51,11 @@ Use --stdin-filepath <path> instead of paths to read standard input.
 With standard input, format prints the result unless --check is set.
 With files, format checks unless --write is set.`;
 
+const generated = new Set(['build', 'coverage', 'target', 'vendor', 'dist']);
 const excluded = ignore().add(`.git/
 .hg/
 .svn/
 node_modules/
-vendor/
 .yarn/
 .venv/
 venv/
@@ -64,10 +63,6 @@ venv/
 .gradle/
 .next/
 .tmp/
-dist/
-build/
-coverage/
-target/
 __generated__/
 __fixtures__/
 **/test/fixtures/
@@ -241,61 +236,6 @@ function lintFiles(flags, files) {
       return Math.max(status, output.finish());
     },
   };
-}
-
-function cleanFiles(command, options) {
-  const directory = path.resolve('.cache/ultra-uni');
-  for (const dir of [path.dirname(directory), directory]) {
-    mkdirSync(dir, { recursive: true });
-    if (!lstatSync(dir).isDirectory()) throw new Error(`${dir}: Expected a cache directory`);
-  }
-  const file = path.join(directory, `${command}.cache`);
-  const previous = readCleanFiles(file);
-  const current = new Set();
-  const build = createHash('sha256')
-    .update(readFileSync(new URL('../dist/ultra_uni_bg.wasm', import.meta.url)))
-    .update(readFileSync(new URL(import.meta.url)))
-    .update(JSON.stringify([command, options]))
-    .digest('hex');
-  const key = (language, source) =>
-    createHash('sha256').update(build).update(language).update('\0').update(source).digest('hex');
-  return {
-    hit(language, source) {
-      const id = key(language, source);
-      if (!previous.has(id) && !current.has(id)) return false;
-      current.add(id);
-      return true;
-    },
-    record(language, source) {
-      current.add(key(language, source));
-    },
-    save() {
-      if ([...current].every((id) => previous.has(id))) return;
-      for (const id of current) previous.delete(id);
-      const retained = [...previous].slice(-8192);
-      saveCleanFiles(directory, file, [...retained, ...current]);
-    },
-  };
-}
-
-function saveCleanFiles(directory, file, current) {
-  const staging = mkdtempSync(path.join(directory, '.staging-'));
-  const next = path.join(staging, 'clean');
-  try {
-    writeFileSync(next, JSON.stringify(current));
-    renameSync(next, file);
-  } finally {
-    rmSync(staging, { recursive: true, force: true });
-  }
-}
-
-function readCleanFiles(file) {
-  const entry = lstatSync(file, { throwIfNoEntry: false });
-  if (!entry) return new Set();
-  if (!entry.isFile()) throw new Error(`${file}: Expected a regular cache file`);
-  const keys = JSON.parse(readFileSync(file, 'utf8'));
-  if (!Array.isArray(keys)) throw new Error(`${file}: Invalid cache`);
-  return new Set(keys);
 }
 
 function readConfig(file) {
@@ -532,7 +472,7 @@ function ancestorRules(directory, options) {
     for (const segment of path.relative(parent, directory).split(path.sep)) {
       scopes = localRules(parent, options, scopes);
       parent = path.join(parent, segment);
-      if (isIgnored(parent, true, options, scopes)) return;
+      if (isIgnored(parent, true, options, scopes, true)) return;
     }
   }
   return scopes;
@@ -563,11 +503,12 @@ function descendantRules(directory, scope, ignoreCase) {
   return { ...scope, rules };
 }
 
-function isIgnored(target, directory, { root, base, extra }, scopes) {
+function isIgnored(target, directory, { root, base, extra }, scopes, selected = false) {
   const suffix = directory ? '/' : '';
   if (excluded.ignores(path.relative(root, target) + suffix)) return true;
   const relative = path.relative(base, target);
-  if (ignore.isPathValid(relative) && extra.ignores(relative + suffix)) return true;
+  const filter = ignore.isPathValid(relative) ? extra.test(relative + suffix) : undefined;
+  if (filter?.ignored) return true;
   const included = new Set();
   for (const scope of scopes) {
     if (included.has(scope.name)) continue;
@@ -575,7 +516,7 @@ function isIgnored(target, directory, { root, base, extra }, scopes) {
     if (result.ignored) return true;
     if (result.unignored) included.add(scope.name);
   }
-  return false;
+  return directory && !selected && !filter?.unignored && included.size === 0 && generated.has(path.basename(target));
 }
 
 function languageOf(file) {
