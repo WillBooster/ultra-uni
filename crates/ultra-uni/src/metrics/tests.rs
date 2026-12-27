@@ -1,6 +1,20 @@
 use super::Detail;
 
 #[test]
+fn symbol_keyed_methods_keep_their_written_names() {
+    let source = include_str!("../../../../test/fixtures/oss/rxjs-observable-polyfill.ts");
+    assert_eq!(
+        function_at("typescript", source, 147)["name"],
+        "[closeSubscriber]"
+    );
+    let source = include_str!("../../../../test/fixtures/oss/cordis-utils.ts");
+    assert_eq!(
+        function_at("typescript", source, 33)["name"],
+        "[Symbol.iterator]"
+    );
+}
+
+#[test]
 fn rejecting_ruby_keyword_arguments_adds_no_input() {
     let source = include_str!("../../../../test/fixtures/oss/ruby-subclass_compatible.rb");
     assert_eq!(function_at("ruby", source, 228)["parameterCount"], 1);

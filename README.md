@@ -126,6 +126,8 @@ Use `measure(language, source)` for line counts and per-function results. For a 
 
 Use `measureDetailed(language, source)` for per-function limits and line attribution. It adds the UTF-8 length in `bytes` and the one-based `codeLineNumbers` in source order. Each function includes its grammar `nodeType`, its declared `name` when available and its `parameterCount`. Anonymous functions have no inferred name. A destructured argument counts once, grouped Go parameters count once per name, and an explicit Ruby block parameter counts once. Syntactic receivers such as TypeScript's `this` count zero. When conditional signatures share a body, the result uses the earliest name and largest parameter count among the analyzed views.
 
+Computed method names such as `[Symbol.iterator]` retain their written brackets. A computed key over 256 UTF-8 bytes is omitted because it can contain nested function bodies.
+
 Each detailed function also has `cognitiveContributions` in source order. Their `points` sum to that function's cognitive complexity. Each `start` locates a construct (`syntax`), an operator in a logical sequence (`logical`), a directive including its condition (`directive`), or a nested function with its cost at the enclosing depth (`nested-function`). Inspect the nested function's own entry for its breakdown. When different preprocessor views prevent a consistent breakdown, one `function` entry gives the total.
 
 - `lines`: a line is `blank` if it holds only whitespace, `comment` if all its tokens belong to comments, and `code` otherwise.

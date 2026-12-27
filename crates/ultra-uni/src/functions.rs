@@ -192,7 +192,12 @@ fn display_name(mut name: Node, source: &str) -> Option<Box<str>> {
     while name.kind() == "qualified_identifier" {
         name = name.child_by_field_name("name")?;
     }
-    if name.is_missing() || name.kind() == "computed_property_name" {
+    if name.is_missing() {
+        return None;
+    }
+    // A computed key can contain other methods. Copying an unbounded key at every
+    // nesting level would make the output quadratic.
+    if name.kind() == "computed_property_name" && name.byte_range().len() > 256 {
         return None;
     }
     if name.kind() == "operator_cast" {
