@@ -101,7 +101,9 @@ impl Selection {
             return;
         }
         match name {
-            "sort" if self.sort => mutation(ctx, id, prop, SORT, "toSorted"),
+            "sort" if self.sort && accepts_comparator(ast, args) => {
+                mutation(ctx, id, prop, SORT, "toSorted")
+            }
             "reverse" if self.reverse => mutation(ctx, id, prop, REVERSE, "toReversed"),
             "slice" if self.end => slice_end(ctx, object, args),
             "flat" if self.flat => flat(ctx, prop, args),
@@ -405,6 +407,28 @@ fn member_of(ast: &Ast, member: Id, owner: &str, name: &str) -> bool {
             .is_some_and(|id| ast.is_ident(ast.peel_types(id), owner))
 }
 
+fn accepts_comparator(ast: &Ast, args: Id) -> bool {
+    let mut arguments = ast.children(args);
+    let Some(first) = arguments.next() else {
+        return true;
+    };
+    arguments.next().is_none()
+        && !ast.is(
+            ast.peel_types(first),
+            &[
+                K::Object,
+                K::Array,
+                K::Str,
+                K::Number,
+                K::Template,
+                K::True,
+                K::False,
+                K::Null,
+                K::Regex,
+            ],
+        )
+}
+
 fn mutation(ctx: &mut Ctx, call: Id, prop: Id, rule: &'static str, method: &str) {
     let ast = ctx.ast;
     if ast.parent_kind(ast.unpeel(call)) == K::ExpressionStatement {
@@ -473,6 +497,17 @@ fn slice(ctx: &mut Ctx, prop: Id, args: Id) {
 mod tests {
     use crate::{lint, parse};
     use serde_json::json;
+
+    #[test]
+    fn leaves_query_sort_specifications_alone() {
+        let source = include_str!("../../../../../test/fixtures/oss/librechat-message.ts");
+        let options = serde_json::from_value(json!({"rules": {(super::SORT):"error"}})).unwrap();
+        let tree = parse::parse("typescript", source).unwrap().1;
+        let diagnostics = lint::lint("typescript", source, source, &[], tree, &options);
+        assert!(!diagnostics.iter().any(|d| d.rule == "syntax-error"
+            || d.rule == super::SORT
+                && [2989, 3006, 5161, 5162, 5166, 5309, 5336, 5740].contains(&d.start.line)));
+    }
 
     #[test]
     fn recognizes_library_helpers_with_builtin_method_names() {

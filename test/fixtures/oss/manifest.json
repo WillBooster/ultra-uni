@@ -2458,5 +2458,11 @@
     "repository": "https://github.com/getsentry/craft",
     "commit": "4f9870d7d777427674761f6564173fdb32f90a04",
     "path": "src/targets/ghPages.ts"
+  },
+  {
+    "file": "librechat-message.ts",
+    "repository": "https://github.com/danny-avila/LibreChat",
+    "commit": "7e4744a7e44ca47492ee78a00e381cfd920ab1e7",
+    "path": "packages/data-schemas/src/methods/message.ts"
   }
 ]
