@@ -455,16 +455,17 @@ function fileFilters(command, flags) {
   const names = ['.gitignore', '.ultra-uniignore'];
   if (command === 'lint') names.push('.eslintignore');
   if (command === 'format') names.push('.prettierignore');
-  const byBase = new Map();
-  return (base) => {
-    if (!byBase.has(base)) {
-      const root = repositoryRoot(base);
+  const roots = new Map();
+  const byRoot = new Map();
+  return (base, directory) => {
+    const root = repositoryRoot(directory, roots) ?? base;
+    if (!byRoot.has(root)) {
       const ignoreCase = ignoresCase(root);
       const extra = ignore({ ignoreCase });
       for (const pattern of patterns) extra.add(pattern);
-      byBase.set(base, { base, root, extra, names, ignoreCase });
+      byRoot.set(root, { root, extra, names, ignoreCase });
     }
-    return byBase.get(base);
+    return { base, ...byRoot.get(root) };
   };
 }
 
@@ -482,10 +483,10 @@ function collectPath(input, filters, files) {
   const target = realpathSync.native(input);
   const base = selectionRoot(target, entry.isDirectory());
   if (entry.isFile()) {
-    if (!filters(base).extra.ignores(path.relative(base, target)))
+    if (!filters(base, path.dirname(target)).extra.ignores(path.relative(base, target)))
       files.set(path.relative('.', target), languageOf(target));
   } else if (entry.isDirectory() && !lstatSync(path.resolve(input)).isSymbolicLink()) {
-    walk(target, { ...filters(base), start: target, files });
+    walk(target, { ...filters(base, target), start: target, files });
   } else {
     throw new Error(`${input}: Expected a regular file or directory`);
   }
@@ -498,11 +499,13 @@ function selectionRoot(target, directory) {
   return directory ? target : path.dirname(target);
 }
 
-function repositoryRoot(base) {
-  for (let dir = base; ; dir = path.dirname(dir)) {
-    if (lstatSync(path.join(dir, '.git'), { throwIfNoEntry: false })) return dir;
-    if (dir === path.dirname(dir)) return base;
-  }
+function repositoryRoot(directory, roots) {
+  if (roots.has(directory)) return roots.get(directory);
+  const parent = path.dirname(directory);
+  const marker = lstatSync(path.join(directory, '.git'), { throwIfNoEntry: false });
+  const root = marker ? directory : parent === directory ? undefined : repositoryRoot(parent, roots);
+  roots.set(directory, root);
+  return root;
 }
 
 function walk(directory, options, parents = ancestorRules(directory, options)) {
@@ -544,7 +547,20 @@ function localRules(directory, { names, ignoreCase }, scopes) {
     if (!entry.isFile()) throw new Error(`${file}: Expected a regular ignore file`);
     local.push({ directory, name, rules: ignore({ ignoreCase }).add(readSource(file)) });
   }
-  return local.length > 0 ? [...local, ...scopes] : scopes;
+  for (const scope of scopes) local.push(descendantRules(directory, scope, ignoreCase));
+  return local;
+}
+
+function descendantRules(directory, scope, ignoreCase) {
+  const relative = path.relative(scope.directory, directory);
+  if (!scope.rules.test(`${relative}/`).ignored) return scope;
+  // ignore.test rechecks parents. A closer rule admitted this directory, so cancel
+  // its exclusion only in this branch, by depth to avoid interpolating glob characters.
+  const depth = relative.split(path.sep).length;
+  const rules = ignore({ ignoreCase })
+    .add(scope.rules)
+    .add(`!/${'*/'.repeat(depth)}`);
+  return { ...scope, rules };
 }
 
 function isIgnored(target, directory, { root, base, extra }, scopes) {

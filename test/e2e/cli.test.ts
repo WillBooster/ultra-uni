@@ -77,6 +77,47 @@ test('formats only supported source files and leaves ignored, generated and link
   expect(run(['format', '--check', '.']).status).toBe(0);
 });
 
+test('a nested exception opens one directory while outer rules still apply to its contents and siblings', () => {
+  const files = ['web/lib/a.ts', 'web/lib/deep/b.ts', 'web/lib/deep/c.gen.ts', 'web/lib/lib/d.ts', 'zoo/lib/e.ts'];
+  for (const name of files) {
+    const file = path.join(cwd, name);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, 'let x=1');
+  }
+  writeFileSync(path.join(cwd, '.gitignore'), 'lib/\n*.gen.ts\n');
+  writeFileSync(path.join(cwd, 'web/.gitignore'), '!/lib/\n');
+  expect(run(['format', '.'])).toEqual({ status: 1, stdout: 'web/lib/a.ts\nweb/lib/deep/b.ts\n', stderr: '' });
+  expect(run(['format', 'web/lib/deep'])).toEqual({ status: 1, stdout: 'web/lib/deep/b.ts\n', stderr: '' });
+});
+
+test('explicit nested projects use their own ignore settings and retain the command-line pattern base', () => {
+  const inner = path.join(cwd, 'inner');
+  mkdirSync(path.join(inner, 'src'), { recursive: true });
+  for (const directory of [cwd, inner]) {
+    expect(spawnSync('git', ['init', '--quiet'], { cwd: directory }).status).toBe(0);
+    const setting = directory === cwd ? 'true' : 'false';
+    expect(spawnSync('git', ['config', 'core.ignoreCase', setting], { cwd: directory }).status).toBe(0);
+  }
+  writeFileSync(path.join(cwd, 'outer.ts'), 'let x=1');
+  writeFileSync(path.join(cwd, '.gitignore'), 'inner/src/ok.py\n');
+  writeFileSync(path.join(inner, '.gitignore'), '*.ts\n!app.ts\n');
+  for (const file of ['App.ts', 'Index.js', 'manual.py', 'ok.py']) {
+    writeFileSync(path.join(inner, 'src', file), 'x=1');
+  }
+  const patterns = [
+    '--ignore-pattern',
+    '*.js',
+    '--ignore-pattern',
+    '!index.js',
+    '--ignore-pattern',
+    '/inner/src/manual.py',
+  ];
+  const result = run(['format', '--write', 'outer.ts', 'inner/src', 'inner/src/Index.js', ...patterns]);
+  expect(result).toEqual({ status: 0, stdout: 'inner/src/ok.py\nouter.ts\n', stderr: '' });
+  expect(readFileSync(path.join(inner, 'src/App.ts'), 'utf8')).toBe('x=1');
+  expect(run(['format', 'inner', ...patterns])).toEqual({ status: 0, stdout: '', stderr: '' });
+});
+
 test('a narrow ignore exception respects project case sensitivity on writes', () => {
   const input = path.join(cwd, 'App.ts');
   writeFileSync(input, 'let x=1');
