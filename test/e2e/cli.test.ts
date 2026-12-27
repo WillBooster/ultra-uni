@@ -1,5 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -258,11 +268,13 @@ test('caches only clean checks for the same contents, language and options', () 
   writeFileSync(path.join(cwd, 'other.js'), 'debugger;\n');
   const format = ['format', '--cache', '.'];
   expect(run(format, '', 'bun').status).toBe(0);
-  const cache = path.join(cwd, '.cache/ultra-uni/format.cache');
-  const entry = statSync(cache);
-  expect(readFileSync(cache, 'utf8')).not.toContain('log');
+  const directory = path.join(cwd, '.cache/ultra-uni');
+  const entries = readdirSync(directory).map((name) => path.join(directory, name));
+  expect(entries).toHaveLength(2);
+  const inodes = entries.map((file) => statSync(file).ino);
+  for (const entry of entries) expect(readFileSync(entry, 'utf8')).not.toContain('log');
   expect(runWithCachedInputs(format)).toMatchObject({ status: 0, stderr: '' });
-  expect(statSync(cache).ino).toBe(entry.ino);
+  expect(entries.map((file) => statSync(file).ino)).toEqual(inodes);
   writeFileSync(file, 'if (x == y) warn();\n');
   expect(run(['format', '--cache', 'app.js']).status).toBe(0);
   expect(runWithCachedInputs(format)).toMatchObject({ status: 0, stderr: '' });

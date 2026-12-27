@@ -205,7 +205,6 @@ function formatFiles(flags) {
       console.log(file);
       return 0;
     },
-    finish: cache?.save,
   };
 }
 
@@ -232,7 +231,6 @@ function lintFiles(flags, files) {
     },
     finish(status) {
       project?.report(output, status);
-      cache?.save();
       return Math.max(status, output.finish());
     },
   };
@@ -460,9 +458,8 @@ function walk(directory, options, parents = ancestorRules(directory, options)) {
   if (directory !== options.start && entries.some((entry) => entry.name === '.git')) return;
   const scopes = localRules(directory, options, parents);
   for (const entry of entries) {
-    if (!entry.isDirectory() && !entry.isFile()) continue;
+    if (!isSourceEntry(entry)) continue;
     const target = path.join(directory, entry.name);
-    if (entry.isDirectory() && generated.has(entry.name)) continue;
     if (isIgnored(target, entry.isDirectory(), options, scopes)) continue;
     if (entry.isDirectory()) walk(target, options, scopes);
     else {
@@ -470,6 +467,10 @@ function walk(directory, options, parents = ancestorRules(directory, options)) {
       if (language) options.files.set(path.relative('.', target), language);
     }
   }
+}
+
+function isSourceEntry(entry) {
+  return entry.isFile() || (entry.isDirectory() && !generated.has(entry.name));
 }
 
 function ancestorRules(directory, options) {
