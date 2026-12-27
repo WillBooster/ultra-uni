@@ -1,6 +1,12 @@
 use super::Detail;
 
 #[test]
+fn a_java_compact_constructor_takes_the_record_components() {
+    let source = include_str!("../../../../test/fixtures/oss/kafka-LeaderAndEpoch.java");
+    assert_eq!(function_at("java", source, 25)["parameterCount"], 2);
+}
+
+#[test]
 fn haskell_invisible_type_binders_do_not_occupy_value_slots() {
     let source = include_str!("../../../../test/fixtures/oss/sheaf-lang-Lambda.hs");
     assert_eq!(function_at("haskell", source, 190)["parameterCount"], 2);

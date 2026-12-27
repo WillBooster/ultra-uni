@@ -248,6 +248,10 @@ fn list_slots(list: Node, source: &str) -> u32 {
 }
 
 fn parameter_list(function: Node) -> Option<Node> {
+    if function.kind() == "compact_constructor_declaration" {
+        let record = function.parent()?.parent()?;
+        return record.child_by_field_name("parameters");
+    }
     if let Some(parameters) = function
         .children_by_field_name("parameters", &mut function.walk())
         .find(|part| part.kind() != "type_parameters")
