@@ -289,6 +289,8 @@ Enable any of these rules with `warning` or `error` in `rules`. They use syntax 
 - The array rules are `unicorn/no-array-for-each`, `unicorn/no-array-reverse`, `unicorn/no-array-sort`, `unicorn/no-unnecessary-array-flat-depth`, `unicorn/no-unnecessary-slice-end` and `unicorn/require-array-join-separator`.
 - The remaining rules are `unicorn/prefer-node-protocol`, `unicorn/prefer-number-properties`, `unicorn/prefer-string-slice`, `unicorn/prefer-string-trim-start-end`, `unicorn/require-number-to-fixed-digits-argument` and `unicorn/throw-new-error`.
 
+`unicorn/throw-new-error` skips `Data.TaggedError` and calls whose result is itself called, such as `Schema.TaggedError<T>()(...)`. These can be factories for an error class.
+
 #### Suppressions and fixes
 
 An `eslint-disable` comment turns off all or the listed rules for the code after it, and `eslint-enable` turns them on again. `eslint-disable-line` and `eslint-disable-next-line` turn them off for one line. The same comments with `oxlint-` work too. They do not affect `syntax-error`.

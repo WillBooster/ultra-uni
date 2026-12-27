@@ -389,10 +389,10 @@ fn error_constructor(ctx: &mut Ctx, call: Id, callee: Id) {
     if name.ends_with("Error")
         && name.starts_with(char::is_uppercase)
         && !member_of(ast, callee, "Data", "TaggedError")
+        && ast.field_of(ast.unpeel(call)) != F::Function
     {
         let at = ast.range(callee).start;
         let fix = (ast.field(call, F::OptionalChain).is_none()
-            && ast.field_of(call) != F::Function
             && ast.field(callee, F::OptionalChain).is_none())
         .then(|| ctx.replace(false, at..at, "new "))
         .flatten();
@@ -512,8 +512,14 @@ mod tests {
     #[test]
     fn recognizes_library_helpers_with_builtin_method_names() {
         let factory = include_str!("../../../../../test/fixtures/oss/docgen-Error.ts");
+        let curried =
+            include_str!("../../../../../test/fixtures/oss/t3code-ProviderCommitBatch.ts");
         let children = include_str!("../../../../../test/fixtures/oss/react-grid-layout-utils.ts");
-        for (source, rule) in [(factory, super::THROW), (children, super::FOR_EACH)] {
+        for (source, rule) in [
+            (factory, super::THROW),
+            (curried, super::THROW),
+            (children, super::FOR_EACH),
+        ] {
             let rules = json!({(rule):"error"});
             let options = serde_json::from_value(json!({"rules": rules})).unwrap();
             let tree = parse::parse("typescript", source).unwrap().1;
