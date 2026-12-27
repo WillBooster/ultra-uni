@@ -2476,5 +2476,11 @@
     "repository": "https://github.com/bluss/arrayvec",
     "commit": "f1a57539648565150cace9873f86240a7186aa0e",
     "path": "src/array_string.rs"
+  },
+  {
+    "file": "hawtio-index.ts",
+    "repository": "https://github.com/hawtio/hawtio",
+    "commit": "500f8dce763924ce6f4e66e8861711667e204fec",
+    "path": "console/src/index.ts"
   }
 ]

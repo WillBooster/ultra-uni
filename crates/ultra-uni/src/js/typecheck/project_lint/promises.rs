@@ -151,7 +151,8 @@ impl<'a> Project<'a> {
             if ast.kind(site.id) == K::New {
                 return self.builtin(function, "Promise");
             }
-            if self.async_function(function)
+            if ast.text(callee) == "import"
+                || self.async_function(function)
                 || self.options.browser && self.builtin(function, "fetch")
             {
                 return true;
@@ -221,6 +222,12 @@ fn non_thenable(ty: &Type) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::*;
+
+    #[test]
+    fn a_dynamic_import_returns_a_promise() {
+        let source = include_str!("../../../../../../test/fixtures/oss/hawtio-index.ts");
+        assert!(warnings(source, FLOATING).contains(&22));
+    }
 
     #[test]
     fn checks_the_guarded_hook_in_a_union_of_tuples() {
