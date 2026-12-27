@@ -532,7 +532,7 @@ Rust follows the four-space indentation and 100-column target of rustfmt's 2024 
 
 #### Markdown
 
-Use `markdown` for `.md`, `.markdown`, `.mdown`, `.mkd` and `.mkdn`. Markdown accepts any text. Its syntax tree describes blocks and inline elements, without interpreting syntax in examples. Each `link_definition` node represents the first definition of a label, the one that resolves links. Formatting preserves repeated definitions in the source.
+Use `markdown` for `.md`, `.markdown`, `.mdown`, `.mdwn`, `.mkd`, `.mkdn`, `.mkdown` and `.ronn`. Markdown accepts any text. Its syntax tree describes blocks and inline elements, without interpreting syntax in examples. Each `link_definition` node represents the first definition of a label, the one that resolves links. Formatting preserves repeated definitions in the source.
 
 - One blank line separates blocks. Single-line headings use leading hashes so their level is visible on the same line. Prose keeps its line breaks for small diffs, including hard breaks made with a backslash or two spaces.
 - Bullets use a dash, alternating with a star where adjacent lists would merge. In tight lists, nested markers align with the parent item text. Loose lists keep their indentation so paragraphs stay with their items. Explicit numbers keep the author’s sequence. Underscores distinguish emphasis from bold where the delimiters are interchangeable.
