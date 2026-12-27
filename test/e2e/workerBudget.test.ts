@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test } from 'vitest';
 
-import { call } from '../helpers/worker';
+import { call, withFreshWorker } from '../helpers/worker';
 
 const overBudget = { status: 400, body: { error: 'Worker memory budget exceeded' } };
 const calls = 180_000;
@@ -77,7 +77,10 @@ test('the Worker bounds the metrics stack on long concatenations', { timeout: 30
   } else {
     expect(large).toEqual(overBudget);
   }
-  expect(await call('measure', 'javascript', 'x;')).toMatchObject({ status: 200, body: { result: { ncss: 1 } } });
+  expect(await call('measure', 'javascript', 'x;')).toMatchObject({
+    status: 200,
+    body: { result: { ncss: 1 } },
+  });
 });
 
 test('the Worker recovers after a large dispatch table exhausts memory', { timeout: 30_000 }, async () => {
@@ -103,18 +106,24 @@ test('top-level PHP statements contribute one executable entry point', { timeout
   });
 });
 
-test('the Worker budgets an embedded stylesheet while the outer document is live', { timeout: 30_000 }, async () => {
-  const css = `.a{background:url(data:image/png;base64,${'A'.repeat(13_500_000)})}`;
-  expect(await call('format', 'html', `<style>${css}</style>`)).toEqual(overBudget);
-  expect(await call('format', 'markdown', `~~~css\n${css}\n~~~\n`)).toEqual(overBudget);
-  expect(await call('format', 'text', 'x')).toEqual({ status: 200, body: { result: 'x\n' } });
-});
+test.each(['html', 'markdown'])(
+  'the Worker budgets an embedded stylesheet while the outer %s document is live',
+  { timeout: 30_000 },
+  (language) =>
+    withFreshWorker(async (invoke) => {
+      const css = `.a{background:url(data:image/png;base64,${'A'.repeat(13_500_000)})}`;
+      const input = language === 'html' ? `<style>${css}</style>` : `~~~css\n${css}\n~~~\n`;
+      expect(await invoke('format', language, input)).toEqual(overBudget);
+      expect(await invoke('format', 'text', 'x')).toEqual({ status: 200, body: { result: 'x\n' } });
+    })
+);
 
-test('cancelled JSON does not keep pushing nested array frames', async () => {
-  const depth = 8_500_000;
-  expect(await call('measure', 'json', '['.repeat(depth) + '0' + ']'.repeat(depth))).toEqual(overBudget);
-  expect(await call('measure', 'json', '[0]')).toMatchObject({ status: 200 });
-});
+test('cancelled JSON does not keep pushing nested array frames', () =>
+  withFreshWorker(async (invoke) => {
+    const depth = 8_500_000;
+    expect(await invoke('measure', 'json', '['.repeat(depth) + '0' + ']'.repeat(depth))).toEqual(overBudget);
+    expect(await invoke('measure', 'json', '[0]')).toMatchObject({ status: 200 });
+  }));
 
 test('the Worker checks output growth from indentation', { timeout: 30_000 }, async () => {
   const row = `[${'0,'.repeat(500_000)}0]`;
@@ -131,7 +140,10 @@ test(
     expect(await call('format', 'jsonc', `[\n${comments}0]`)).toEqual(overBudget);
     const annotated = '0, // abc\n'.repeat(250_000);
     expect(await call('format', 'jsonc', `[\n${annotated}0]`)).toEqual(overBudget);
-    expect(await call('format', 'jsonc', '// keep\n0')).toEqual({ status: 200, body: { result: '// keep\n0\n' } });
+    expect(await call('format', 'jsonc', '// keep\n0')).toEqual({
+      status: 200,
+      body: { result: '// keep\n0\n' },
+    });
   }
 );
 
@@ -145,7 +157,10 @@ test('the Worker budgets YAML flow layout separately from parsing', { timeout: 3
   const sequence = `[${'1,'.repeat(2_200_000)}1]`;
   expect(await call('measure', 'yaml', sequence)).toMatchObject({ status: 200 });
   expect(await call('format', 'yaml', sequence)).toEqual(overBudget);
-  expect(await call('format', 'yaml', '[1,2]')).toEqual({ status: 200, body: { result: '[1, 2]\n' } });
+  expect(await call('format', 'yaml', '[1,2]')).toEqual({
+    status: 200,
+    body: { result: '[1, 2]\n' },
+  });
 });
 
 test('the Worker streams YAML literals when checking trailing whitespace', { timeout: 30_000 }, async () => {
