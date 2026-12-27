@@ -308,6 +308,7 @@ fn slots(list: Node, parameter: Node, source: &str) -> u32 {
     match parameter.kind() {
         "positional_separator"
         | "type_binder"
+        | "hash_splat_nil"
         | "keyword_separator"
         | "attribute_item"
         | "explicit_object_parameter_declaration"

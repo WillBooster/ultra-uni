@@ -1,6 +1,12 @@
 use super::Detail;
 
 #[test]
+fn rejecting_ruby_keyword_arguments_adds_no_input() {
+    let source = include_str!("../../../../test/fixtures/oss/ruby-subclass_compatible.rb");
+    assert_eq!(function_at("ruby", source, 228)["parameterCount"], 1);
+}
+
+#[test]
 fn a_php_set_hook_takes_the_assigned_value() {
     let source = include_str!("../../../../test/fixtures/oss/symfony-starter-User.php");
     let setter = function_at("php", source, 47);

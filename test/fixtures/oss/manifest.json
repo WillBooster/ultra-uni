@@ -2554,5 +2554,11 @@
     "repository": "https://github.com/gregzter/starter-pack-symfony",
     "commit": "1e4579a5630f8eb85cfff7720693cd3bba3d16af",
     "path": "src/Entity/User.php"
+  },
+  {
+    "file": "ruby-subclass_compatible.rb",
+    "repository": "https://github.com/ruby/ruby",
+    "commit": "38701a4de83c72d855ce79f898526d5f079c96c5",
+    "path": "lib/set/subclass_compatible.rb"
   }
 ]
