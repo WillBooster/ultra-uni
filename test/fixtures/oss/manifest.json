@@ -2530,5 +2530,11 @@
     "repository": "https://github.com/dart-lang/core",
     "commit": "96987ee4fadbd66d714f41ee7d5498694de2e61f",
     "path": "pkgs/collection/lib/src/algorithms.dart"
+  },
+  {
+    "file": "sheaf-lang-Lambda.hs",
+    "repository": "https://github.com/aspiwack/sheaf-lang-demo",
+    "commit": "13f39861508edfa9fd398202e23113fd05018009",
+    "path": "src/Lambda.hs"
   }
 ]

@@ -1,6 +1,12 @@
 use super::Detail;
 
 #[test]
+fn haskell_invisible_type_binders_do_not_occupy_value_slots() {
+    let source = include_str!("../../../../test/fixtures/oss/sheaf-lang-Lambda.hs");
+    assert_eq!(function_at("haskell", source, 190)["parameterCount"], 2);
+}
+
+#[test]
 fn dart_type_parameters_do_not_replace_the_input_list() {
     let source = include_str!("../../../../test/fixtures/oss/dart-collection-algorithms.dart");
     assert_eq!(function_at("dart", source, 78)["parameterCount"], 3);
