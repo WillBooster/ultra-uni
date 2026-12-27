@@ -6,11 +6,17 @@ use std::ops::Range;
 use tree_sitter::{Node, Tree, TreeCursor};
 
 use crate::cases::Labels;
-use crate::functions::{self, is_function};
-use crate::language::{Profile, TopLevel};
-use crate::merge::{Complexity, Merged};
+use crate::functions;
+use crate::language::{Category, Profile, TopLevel};
+use crate::merge::{Complexity, Merged, Total};
 use crate::ncss;
-use crate::tree::{first_code_child, walk_cursor};
+use crate::tree::{KindCache, first_code_child, walk_cursor};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Detail {
+    Full,
+    Summary,
+}
 
 /// The written code that causes an increment, by its byte offsets, which every view of a file
 /// shares with the file.
@@ -77,31 +83,15 @@ pub type SequencePart = (&'static str, usize);
 
 #[derive(Default)]
 pub struct Scan {
+    /// A single view can total scores during traversal. Multiple views need
+    /// individual origins to avoid counting shared code twice.
+    pub running: Option<Total>,
     pub increments: Vec<Increment>,
     pub functions: Vec<Function>,
     pub operators: Vec<Operator>,
     /// For each token that `scan` was given, the syntactic nesting of the code that starts
     /// there: what the level owner of the outermost node starting at the token gives its children.
     pub levels: Vec<Nesting>,
-}
-
-impl Scan {
-    /// Only merging multiple views needs to tell coincident nodes apart.
-    pub(super) fn number_origins(&mut self) {
-        let mut ordinals = HashMap::<_, u32>::new();
-        for increment in &mut self.increments {
-            if let Origin::Node {
-                start,
-                kind,
-                ordinal,
-            } = &mut increment.origin
-            {
-                let next = ordinals.entry((*start, *kind)).or_default();
-                *ordinal = *next;
-                *next += 1;
-            }
-        }
-    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -133,6 +123,7 @@ impl Nesting {
 pub struct Step<'t> {
     pub node: Node<'t>,
     pub kind: &'t str,
+    pub category: Category,
     /// The kind of the nearest node, from this one outward, that does not only group statements.
     pub holder: &'t str,
     /// The syntactic nesting the node gives its children.
@@ -165,10 +156,10 @@ struct LogicalOperator<'t> {
 }
 
 /// The complexity of `tree`, parsed from `source`.
-pub fn complexity(source: &str, tree: Tree, profile: &Profile) -> Complexity {
-    let scan = scan(source, tree.root_node(), profile, &|_| 0, &[]);
+pub fn complexity(source: &str, tree: Tree, profile: &Profile, detail: Detail) -> Complexity {
+    let scan = scan(source, tree.root_node(), profile, &|_| 0, &[], detail);
     drop(tree);
-    Merged::single(scan, source)
+    Merged::single(scan, source, detail)
 }
 
 /// Scans the code of `root` in `source`. `arm_depth` gives how many conditional arms
@@ -181,23 +172,32 @@ pub fn scan(
     profile: &Profile,
     arm_depth: &dyn Fn(usize) -> u32,
     tokens: &[Range<usize>],
+    detail: Detail,
 ) -> Scan {
     let mut scanner = Scanner::new(source, profile, arm_depth, tokens.len());
+    if detail == Detail::Summary {
+        scanner.found.running = Some(Total::default());
+    }
     let mut waiting: HashMap<usize, Vec<usize>> = HashMap::new();
     (0..tokens.len()).for_each(|i| waiting.entry(tokens[i].start).or_default().push(i));
     let mut path: Vec<Step> = Vec::new();
+    let mut categories = KindCache::new();
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
         if is_directive_condition(cursor, &path) {
             return false;
         }
         let node = cursor.node();
-        let kind = node.kind();
+        let (kind, category) = categories.get(node.kind_id(), || {
+            let kind = node.kind();
+            (kind, profile.classify(kind))
+        });
         let holder =
             (path.last().filter(|_| ncss::is_transparent(kind))).map_or(kind, |p| p.holder);
         let mut current = Step {
             node,
             kind,
+            category,
             holder,
             inner: Nesting::default(),
             continues_chain: false,
@@ -324,14 +324,14 @@ impl<'a> Scanner<'a> {
             if let Some(operator) = parent.pending.take() {
                 self.score_operator(operator, current.node, parent);
             }
-            parent.pending = self.logical_operator(cursor, parent, place);
+            parent.pending = self.logical_operator(current, cursor, parent, place);
         }
         if current.node.is_named() {
             (score, place) = self.visit_named(current, cursor, path, outer.is_member);
         } else if current.kind == "else" {
-            score = self.score_else(path);
+            score = score_else(path);
         }
-        if is_guard(current, cursor, path, self.profile) {
+        if is_guard(current, cursor, path) {
             score.cyclomatic += 1;
             score.flat += 1;
         }
@@ -359,7 +359,7 @@ impl<'a> Scanner<'a> {
         if is_at_top(path) && !node.is_extra() && profile.top_level.runs(node, path[0].node) {
             self.record_top_level();
         }
-        if is_function(node, kind, parent_kind, profile) {
+        if current.category.function && functions::is_definition(node, kind, parent_kind, profile) {
             self.visit_function(current, path, is_member, &mut score);
         } else if let Some(parent) = path.last_mut()
             && !node.is_extra()
@@ -398,38 +398,37 @@ impl<'a> Scanner<'a> {
         score: &mut Score,
     ) {
         let (kind, profile) = (current.kind, self.profile);
-        if profile.chained_branches.contains(&kind) {
+        if current.category.chained {
             score.cyclomatic += 1;
             score.flat += 1;
         } else if is_fallback(current.node, kind) {
             score.cyclomatic += 1;
-        } else if profile.branches.contains(&kind)
+        } else if current.category.branch
             || path
                 .last()
                 .is_some_and(|parent| ncss::is_dart_handler(cursor, parent))
         {
             score.cyclomatic += 1;
-            current.continues_chain = continues_chain(kind, path, profile);
+            current.continues_chain = continues_chain(kind, path);
             // `else if` is scored by its `else` and continues the chain at the same level.
             if !current.continues_chain {
                 enter_control(&mut current.inner, score);
             }
         } else if adds_else_scored_path(current.node, kind, profile) {
             score.cyclomatic += 1;
-        } else if profile.switches.contains(&kind) {
+        } else if current.category.switch {
             enter_control(&mut current.inner, score);
         }
     }
 
     fn visit_case(&self, current: &mut Step, path: &mut [Step], score: &mut Score) {
         let node = current.node;
-        let is_case = |kind| self.profile.cases.contains(&kind);
         let Some(parent) = path.last_mut().filter(|_| !node.is_extra()) else {
             return;
         };
-        if !is_case(current.kind) {
+        if !current.category.case {
             // A label is a child of its case, whose own labels it does not end.
-            if !is_case(parent.kind) {
+            if !parent.category.case {
                 parent.labels = Labels::default();
             }
             return;
@@ -497,19 +496,15 @@ impl<'a> Scanner<'a> {
         score.ncss = score.ncss.saturating_sub(1);
     }
 
-    fn score_else(&self, path: &[Step]) -> Score {
-        let is_branch = is_else_branch(path, self.profile);
-        // Ruby's `else` of a `case` is its default case.
-        let is_clause = is_branch || path.last().is_some_and(|parent| parent.kind == "else");
-        Score {
-            flat: u32::from(is_branch),
-            ncss: u32::from(is_clause),
-            ..Score::default()
-        }
-    }
-
     fn record(&mut self, node: Node, place: Nesting, score: Score) {
         if score == Score::default() {
+            return;
+        }
+        // The merge also checks for declarations of the same kind as a function.
+        if let Some(file) = &mut self.found.running
+            && !self.profile.functions.contains(&node.kind())
+        {
+            file.add(&place, &score, 0, true);
             return;
         }
         // C#'s `=>` can be shared by conditional bodies, each of which is a statement.
@@ -550,25 +545,25 @@ impl<'a> Scanner<'a> {
     /// Dart, which reads as one test like `1 | 2` in other languages.
     fn logical_operator<'t>(
         &self,
+        current: &Step<'t>,
         cursor: &TreeCursor<'t>,
         parent: &Step<'t>,
         place: Nesting,
     ) -> Option<LogicalOperator<'t>> {
-        let token = cursor.node();
-        let text = self.operator_of(token)?;
+        let token = current.node;
+        let text = self.operator_of(token, current.kind)?;
         let left = parent.previous?;
         // An operand can be an anonymous keyword such as Zig's `unreachable`, so the parent's
         // `operator` field decides where the grammar provides one.
         let is_marked = cursor.field_name() == Some("operator")
             && parent.node.child_by_field_name("left").is_some()
             && parent.node.child_by_field_name("right").is_some();
-        let profile = self.profile;
         // The tokens of a Rust macro call are not parsed, so nothing else in them scores either.
         let joins_no_conditions = parent.kind == "token_tree"
             || parent.kind.ends_with("pattern")
-            || profile.cases.contains(&parent.kind)
-            || profile.branches.contains(&parent.kind)
-            || profile.switches.contains(&parent.kind);
+            || parent.category.case
+            || parent.category.branch
+            || parent.category.switch;
         (is_marked || !joins_no_conditions && is_operand(left)).then_some(LogicalOperator {
             token,
             text,
@@ -607,8 +602,7 @@ impl<'a> Scanner<'a> {
         parent.joined = Some(own);
     }
 
-    fn operator_of(&self, node: Node) -> Option<&'static str> {
-        let kind = node.kind();
+    fn operator_of(&self, node: Node, kind: &str) -> Option<&'static str> {
         if node.is_named() {
             return self.profile.named_operators.iter().find_map(|&(name, op)| {
                 (kind == name && &self.source[node.byte_range()] == op).then_some(op)
@@ -644,7 +638,7 @@ impl<'a> Scanner<'a> {
                 children.reverse();
             }
             let part = |child: &Node| {
-                let connective = connective(self.operator_of(*child)?)?;
+                let connective = connective(self.operator_of(*child, child.kind())?)?;
                 Some((connective, child.start_byte()))
             };
             let found = (children.iter().enumerate().skip(1))
@@ -726,7 +720,7 @@ fn adds_else_scored_path(node: Node, kind: &str, profile: &Profile) -> bool {
 
 /// Whether the node is a further condition on a case, apart from the kinds in `chained_branches`:
 /// the guard of a Python or Kotlin case, of a Rust arm, and the `when` of a Dart case.
-fn is_guard(current: &Step, cursor: &TreeCursor, path: &[Step], profile: &Profile) -> bool {
+fn is_guard(current: &Step, cursor: &TreeCursor, path: &[Step]) -> bool {
     let Some(parent) = path.last() else {
         return false;
     };
@@ -736,9 +730,9 @@ fn is_guard(current: &Step, cursor: &TreeCursor, path: &[Step], profile: &Profil
     match parent.kind {
         "guards" => false,
         "match_pattern" => cursor.field_name() == Some("condition"),
-        kind => {
-            profile.cases.contains(&kind)
-                && !profile.chained_branches.contains(&current.kind)
+        _ => {
+            parent.category.case
+                && !current.category.chained
                 && cursor.field_name() == Some("guard")
         }
     }
@@ -747,12 +741,12 @@ fn is_guard(current: &Step, cursor: &TreeCursor, path: &[Step], profile: &Profil
 /// Whether the control flow leaves for a place that the reader has to look up. A labeled `break`
 /// with a value in Zig is how a block returns that value.
 fn is_jump(node: Node, kind: &str) -> bool {
-    let mut cursor = node.walk();
     match kind {
         "goto_statement" => true,
         "break_statement" | "continue_statement" => first_code_child(node).is_some(),
         "break_expression" | "continue_expression" => {
             // The value can be a keyword, such as `true`, which is no named node.
+            let mut cursor = node.walk();
             let last = (node.children(&mut cursor))
                 .filter(|child| !child.is_extra())
                 .last();
@@ -771,7 +765,7 @@ fn is_jump(node: Node, kind: &str) -> bool {
 /// Whether a branch of `kind` under `path` is the `if` of an `else if`: it follows an `else` token
 /// and has the kind of the conditional owning that `else`, so a loop used as an unbraced `else`
 /// body is not one. Neither is an `if` in Ruby's `else`, which has an `end` of its own.
-fn continues_chain(kind: &str, path: &[Step], profile: &Profile) -> bool {
+fn continues_chain(kind: &str, path: &[Step]) -> bool {
     let (holder, follows_else) = match path {
         // C++'s `else [[likely]] if`.
         [outer @ .., last] if last.kind == "attributed_statement" => (
@@ -785,17 +779,28 @@ fn continues_chain(kind: &str, path: &[Step], profile: &Profile) -> bool {
         ),
     };
     follows_else
-        && is_else_branch(holder, profile)
+        && is_else_branch(holder)
         && holder.last().is_some_and(|step| step.kind != "else")
         && else_owner(holder).is_some_and(|owner| owner.kind == kind)
 }
 
+fn score_else(path: &[Step]) -> Score {
+    let is_branch = is_else_branch(path);
+    // Ruby's `else` of a `case` is its default case.
+    let is_clause = is_branch || path.last().is_some_and(|parent| parent.kind == "else");
+    Score {
+        flat: u32::from(is_branch),
+        ncss: u32::from(is_clause),
+        ..Score::default()
+    }
+}
+
 /// Excludes `else` tokens that do not open a branch of their own: the fallback arm of a switch,
 /// the second operand of a conditional expression such as Python's `a if c else b`, and `#else`.
-fn is_else_branch(path: &[Step], profile: &Profile) -> bool {
+fn is_else_branch(path: &[Step]) -> bool {
     else_owner(path).is_none_or(|owner| {
-        !profile.cases.contains(&owner.kind)
-            && !profile.switches.contains(&owner.kind)
+        !owner.category.case
+            && !owner.category.switch
             && owner.kind != "conditional_expression"
             && !owner.kind.starts_with("preproc_")
     })

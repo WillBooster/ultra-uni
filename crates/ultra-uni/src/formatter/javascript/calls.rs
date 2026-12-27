@@ -320,6 +320,14 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             .any(|link| link.comments.is_some() || link.ends_line);
     if call_count == 0 && !has_comments {
         let docs = links.iter().map(|link| link.doc);
+        if head.kind() == "parenthesized_expression"
+            && links
+                .first()
+                .is_some_and(|link| link.kind == LinkKind::Member)
+        {
+            let members = f.concat(docs.collect::<Vec<_>>());
+            return f.group(f.concat([head_doc, f.indent(f.concat([f.soft_line(), members]))]));
+        }
         return f.concat([head_doc].into_iter().chain(docs).collect::<Vec<_>>());
     }
     let start = if ends_line(head) {

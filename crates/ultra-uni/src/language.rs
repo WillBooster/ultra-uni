@@ -76,6 +76,29 @@ pub struct Profile {
     pub uncounted: &'static [&'static str],
 }
 
+#[derive(Clone, Copy)]
+pub struct Category {
+    pub statement: bool,
+    pub branch: bool,
+    pub chained: bool,
+    pub switch: bool,
+    pub case: bool,
+    pub function: bool,
+}
+
+impl Profile {
+    pub fn classify(&self, kind: &str) -> Category {
+        Category {
+            statement: self.statements.contains(&kind),
+            branch: self.branches.contains(&kind),
+            chained: self.chained_branches.contains(&kind),
+            switch: self.switches.contains(&kind),
+            case: self.cases.contains(&kind),
+            function: self.functions.contains(&kind),
+        }
+    }
+}
+
 /// Whether a file has code that runs outside every declaration.
 pub enum TopLevel {
     /// In every file: even a declaration takes effect when the code runs.

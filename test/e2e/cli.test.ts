@@ -1,0 +1,93 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+
+import { afterEach, beforeEach, expect, test } from 'vitest';
+
+const root = path.resolve(import.meta.dirname, '../..');
+const cli = path.join(root, 'scripts/cli.mjs');
+let cwd: string;
+
+beforeEach(() => {
+  cwd = mkdtempSync(path.join(root, '.tmp/cli-'));
+});
+
+afterEach(() => {
+  rmSync(cwd, { recursive: true, force: true });
+});
+
+function run(args: string[], input = '', runtime = 'node'): { status: number | null; stdout: string; stderr: string } {
+  const { status, stdout, stderr } = spawnSync(runtime, [cli, ...args], { cwd, input, encoding: 'utf8' });
+  return { status, stdout, stderr };
+}
+
+test('checks and writes files once, honoring nested ignore patterns and skipping links', () => {
+  mkdirSync(path.join(cwd, 'src'));
+  mkdirSync(path.join(cwd, 'node_modules'));
+  writeFileSync(path.join(cwd, '.gitignore'), '*.ts\n');
+  writeFileSync(path.join(cwd, 'src/.gitignore'), '!keep.ts\n');
+  const source = 'const x=1';
+  for (const file of ['src/keep.ts', 'src/skip.ts', 'node_modules/dep.js', 'unknown.xyz']) {
+    writeFileSync(path.join(cwd, file), source);
+  }
+  symlinkSync('unknown.xyz', path.join(cwd, 'link.js'));
+  expect(run(['format', '.', 'src'])).toEqual({ status: 1, stdout: 'src/keep.ts\n', stderr: '' });
+  expect(readFileSync(path.join(cwd, 'src/keep.ts'), 'utf8')).toBe(source);
+  expect(run(['format', '--write'])).toEqual({ status: 0, stdout: 'src/keep.ts\n', stderr: '' });
+  expect(run(['format', '--check'])).toEqual({ status: 0, stdout: '', stderr: '' });
+  expect(readFileSync(path.join(cwd, 'src/keep.ts'), 'utf8')).toBe('const x = 1;\n');
+  for (const file of ['src/skip.ts', 'node_modules/dep.js', 'unknown.xyz']) {
+    expect(readFileSync(path.join(cwd, file), 'utf8')).toBe(source);
+  }
+});
+
+test('reports only remaining findings and never opts into unsafe edits through config', () => {
+  const file = path.join(cwd, 'app.ts');
+  writeFileSync(file, 'if (!!ready) debug();\nif (x == y) debug();\n');
+  writeFileSync(path.join(cwd, 'rules.json'), JSON.stringify({ rules: { eqeqeq: 'error' }, unsafe: true }));
+  const args = ['lint', '--config', 'rules.json', '--fix', '--json', 'app.ts'];
+  const result = run(args);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject([
+    { file: 'app.ts', rule: 'eqeqeq', severity: 'error', start: { line: 2 }, fix: 'unsafe' },
+  ]);
+  expect(readFileSync(file, 'utf8')).toBe('if (ready) debug();\nif (x == y) debug();\n');
+  expect(run([...args, '--unsafe'])).toEqual({ status: 0, stdout: '[]\n', stderr: '' });
+  expect(readFileSync(file, 'utf8')).toContain('x === y');
+});
+
+test.each(['node', 'bun'])('supports editor input and warning policy in %s', (runtime) => {
+  const stdin = ['--stdin-filepath', 'app.js'];
+  expect(run(['format', ...stdin], 'let x=1', runtime)).toEqual({ status: 0, stdout: 'let x = 1;\n', stderr: '' });
+  expect(run(['lint', ...stdin], 'debugger;', runtime).status).toBe(0);
+  expect(run(['lint', '--deny-warnings', ...stdin], 'debugger;', runtime)).toMatchObject({
+    status: 1,
+    stdout: expect.stringContaining('app.js:1:1 warning no-debugger'),
+  });
+});
+
+test('sums counts and takes the deepest nesting across files', () => {
+  writeFileSync(path.join(cwd, 'one.py'), 'def f(x):\n    if x: return 1\n');
+  writeFileSync(path.join(cwd, 'two.py'), 'def g(x):\n    if x: return 2\n');
+  const result = run(['measure', '.', 'two.py']);
+  expect(result.status).toBe(0);
+  expect(JSON.parse(result.stdout)).toEqual({
+    functionCount: 2,
+    cyclomaticComplexity: 6,
+    cognitiveComplexity: 2,
+    ncss: 6,
+    maxNestingDepth: 1,
+    directivesIgnored: [],
+  });
+});
+
+test('keeps invalid input and does not emit partial totals', () => {
+  const bytes = Buffer.from([0xff, 0xfe]);
+  const file = path.join(cwd, 'invalid.ts');
+  writeFileSync(file, bytes);
+  writeFileSync(path.join(cwd, 'valid.ts'), 'let a=0');
+  expect(run(['format', '--write'])).toMatchObject({ status: 2, stderr: expect.stringContaining('invalid.ts') });
+  expect(readFileSync(file)).toEqual(bytes);
+  expect(run(['measure'])).toMatchObject({ status: 2, stdout: '' });
+  expect(run(['format', '--write', '--stdin-filepath', 'valid.ts']).status).toBe(2);
+});

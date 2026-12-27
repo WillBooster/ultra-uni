@@ -1,0 +1,198 @@
+#!/usr/bin/env node
+import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+
+import ignore from 'ignore';
+
+import { detectLanguage, fix, format, lint, measureSummary } from '../dist/node.js';
+
+const usage = `Usage: ultra-uni <command> [options] [files or directories...]
+  lint     [--config file.json] [--fix [--unsafe]] [--deny-warnings] [--json]
+  format   [--check | --write]
+  measure  Print aggregate complexity metrics as JSON
+
+Paths default to the current directory. Use --stdin-filepath <path> instead
+of paths to read standard input. With standard input, format prints the result
+unless --check is set. With files, format checks unless --write is set.`;
+
+try {
+  process.exitCode = main(process.argv.slice(2));
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 2;
+}
+
+function main([command, ...args]) {
+  const flag = { type: 'boolean' };
+  const string = { type: 'string' };
+  const commands = new Map([
+    ['lint', { config: string, fix: flag, unsafe: flag, 'deny-warnings': flag, json: flag }],
+    ['format', { check: flag, write: flag }],
+    ['measure', {}],
+  ]);
+  if (!command || command === '--help' || command === '-h') {
+    console.log(usage);
+    return command ? 0 : 2;
+  }
+  if (!commands.has(command)) throw new Error(usage);
+  const { positionals, values } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { ...commands.get(command), 'stdin-filepath': string },
+  });
+  validateOptions(values, positionals);
+  const stdin = values['stdin-filepath'];
+  const files = stdin === undefined ? collect(positionals.length > 0 ? positionals : ['.']) : [stdin];
+  if (files.length === 0) throw new Error('No supported files found');
+  const action =
+    command === 'measure' ? measureFiles() : command === 'format' ? formatFiles(values) : lintFiles(values);
+  return run(action, files, stdin !== undefined);
+}
+
+function validateOptions(values, positionals) {
+  const stdin = values['stdin-filepath'];
+  if (stdin !== undefined && (positionals.length > 0 || values.write || values.fix)) {
+    throw new Error('--stdin-filepath cannot be combined with paths, --write or --fix');
+  }
+  if (values.write && values.check) throw new Error('Choose one of --check and --write');
+  if (values.unsafe && !values.fix) throw new Error('--unsafe requires --fix');
+}
+
+function run(action, files, stdin) {
+  let status = 0;
+  for (const file of files) {
+    try {
+      const language = detectLanguage(file);
+      if (!language) throw new Error('Unsupported file type');
+      const source = readSource(stdin ? 0 : file);
+      status = Math.max(status, action.process(file, language, source));
+    } catch (error) {
+      console.error(`${file}: ${error.message}`);
+      status = 2;
+    }
+  }
+  action.finish?.(status);
+  return status;
+}
+
+function measureFiles() {
+  const totals = { functionCount: 0, cyclomaticComplexity: 0, cognitiveComplexity: 0, ncss: 0, maxNestingDepth: 0 };
+  const directivesIgnored = [];
+  return {
+    process(file, language, source) {
+      const metrics = measureSummary(language, source);
+      for (const key of ['functionCount', 'cyclomaticComplexity', 'cognitiveComplexity', 'ncss']) {
+        totals[key] += metrics[key];
+      }
+      totals.maxNestingDepth = Math.max(totals.maxNestingDepth, metrics.maxNestingDepth);
+      if (metrics.directivesIgnored) directivesIgnored.push(file);
+      return 0;
+    },
+    finish(status) {
+      if (!status) console.log(JSON.stringify({ ...totals, directivesIgnored }));
+    },
+  };
+}
+
+function formatFiles(flags) {
+  return {
+    process(file, language, source) {
+      const formatted = format(language, source);
+      if (flags['stdin-filepath'] !== undefined && !flags.check) {
+        process.stdout.write(formatted);
+        return 0;
+      }
+      if (formatted === source) return 0;
+      if (!flags.write) {
+        console.log(file);
+        return 1;
+      }
+      writeFileSync(file, formatted);
+      console.log(file);
+      return 0;
+    },
+  };
+}
+
+function lintFiles(flags) {
+  const options = flags.config === undefined ? undefined : JSON.parse(readFileSync(flags.config, 'utf8'));
+  if (options !== undefined) lint('text', '', options);
+  const diagnostics = [];
+  return {
+    process(file, language, source) {
+      const code = flags.fix ? fix(language, source, { ...options, unsafe: Boolean(flags.unsafe) }) : source;
+      const findings = lint(language, code, options);
+      if (code !== source) writeFileSync(file, code);
+      report(file, findings, flags.json ? diagnostics : undefined);
+      return findings.some(({ severity }) => flags['deny-warnings'] || severity === 'error') ? 1 : 0;
+    },
+    finish() {
+      if (flags.json) console.log(JSON.stringify(diagnostics));
+    },
+  };
+}
+
+function report(file, findings, diagnostics) {
+  for (const finding of findings) {
+    if (diagnostics) diagnostics.push({ file, ...finding });
+    else {
+      const { line, column } = finding.start;
+      console.log(`${file}:${line}:${column} ${finding.severity} ${finding.rule} ${finding.message}`);
+    }
+  }
+}
+
+function readSource(file) {
+  const bytes = readFileSync(file);
+  if (bytes.includes(0)) throw new Error('Unexpected NUL byte');
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+}
+
+function collect(paths) {
+  const files = new Set();
+  for (const input of paths) {
+    const file = path.resolve(input);
+    const stats = lstatSync(file);
+    if (stats.isDirectory()) visit(file, ancestors(file), files);
+    else if (stats.isFile() && detectLanguage(file)) files.add(file);
+    else throw new Error(`${input}: Expected a supported regular file or directory`);
+  }
+  return [...files].map((file) => path.relative('.', file)).toSorted();
+}
+
+function ancestors(directory) {
+  const rules = [];
+  const relative = path.relative('.', directory);
+  if (!relative || path.isAbsolute(relative) || relative.split(path.sep)[0] === '..') return rules;
+  for (let depth = relative.split(path.sep).length; depth > 0; depth--) {
+    directory = path.dirname(directory);
+    rules.push(...ignoreRules(directory));
+  }
+  return rules;
+}
+
+function visit(directory, parents, files) {
+  const rules = [...ignoreRules(directory), ...parents];
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.name === '.git' || entry.name === 'node_modules') continue;
+    const file = path.join(directory, entry.name);
+    if (ignored(rules, file, entry.isDirectory())) continue;
+    if (entry.isDirectory()) visit(file, rules, files);
+    else if (entry.isFile() && detectLanguage(file)) files.add(file);
+  }
+}
+
+function ignored(rules, file, directory) {
+  for (const { base, matcher } of rules) {
+    const result = matcher.test(path.relative(base, file) + (directory ? '/' : ''));
+    if (result.ignored || result.unignored) return result.ignored;
+  }
+  return false;
+}
+
+function ignoreRules(base) {
+  const file = path.join(base, '.gitignore');
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return [];
+  return [{ base, matcher: ignore({ ignorecase: false }).add(readFileSync(file, 'utf8')) }];
+}

@@ -31,6 +31,7 @@ use tree_sitter::{SourceView, Tree};
 use wasm_bindgen::prelude::*;
 
 use crate::language::{LANGUAGE_IDS, LanguageSpec};
+use crate::metrics::Detail;
 use crate::preprocessor::Recovery;
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -40,19 +41,22 @@ export type Language =
   | 'json5' | 'jsonc' | 'jsp' | 'kotlin' | 'less' | 'markdown' | 'php' | 'python' | 'ruby' | 'rust' | 'scss' | 'text' | 'tsx'
   | 'typescript' | 'vue' | 'yaml' | 'zig';
 
-export interface Metrics {
-  lines: { total: number; code: number; comment: number; blank: number };
-  /** The metrics below are omitted for CSS, SCSS, LESS, GraphQL, HTML, JSON, JSP, Markdown, Vue, YAML, and text, in which no functions or control flow are read. */
-  functionCount?: number;
-  cyclomaticComplexity?: number;
-  cognitiveComplexity?: number;
+export interface MetricsSummary {
+  functionCount: number;
+  cyclomaticComplexity: number;
+  cognitiveComplexity: number;
   /** Non-commenting source statements. */
-  ncss?: number;
-  maxNestingDepth?: number;
-  /** In the order they start. Nested functions are listed too. */
-  functions?: FunctionMetrics[];
+  ncss: number;
+  maxNestingDepth: number;
   /** Present when the conditional directives of a C, C++, or C# file could not be analyzed, so that they count as no branches. */
   directivesIgnored?: true;
+}
+
+/** Only line counts are present in languages without complexity metrics. */
+export interface Metrics extends Partial<MetricsSummary> {
+  lines: { total: number; code: number; comment: number; blank: number };
+  /** In the order they start. Nested functions are listed too. */
+  functions?: FunctionMetrics[];
 }
 
 export interface FunctionMetrics {
@@ -121,7 +125,7 @@ export interface ProjectResults {
 export interface LintOptions {
   /** Check top-level JavaScript, TypeScript and TSX bindings as module-local even without imports or exports. Defaults to 'auto'. */
   sourceType?: 'auto' | 'module';
-  /** Turns rules off or sets their severity. Every rule is on by default. */
+  /** Set the severity of a rule, including opt-in style rules, or turn it off. */
   rules?: Partial<Record<Rule, Severity | 'off'>>;
 }
 
@@ -225,7 +229,23 @@ export type Rule =
   | 'unicorn/no-useless-length-check'
   | 'unicorn/no-useless-spread'
   | 'unicorn/prefer-set-size'
-  | 'unicorn/prefer-string-starts-ends-with';
+  | 'unicorn/prefer-string-starts-ends-with'
+  | 'eqeqeq'
+  | 'object-shorthand'
+  | 'typescript/consistent-type-definitions'
+  | 'typescript/no-explicit-any'
+  | 'unicorn/no-array-for-each'
+  | 'unicorn/no-array-reverse'
+  | 'unicorn/no-array-sort'
+  | 'unicorn/no-unnecessary-array-flat-depth'
+  | 'unicorn/no-unnecessary-slice-end'
+  | 'unicorn/prefer-node-protocol'
+  | 'unicorn/prefer-number-properties'
+  | 'unicorn/prefer-string-slice'
+  | 'unicorn/prefer-string-trim-start-end'
+  | 'unicorn/require-array-join-separator'
+  | 'unicorn/require-number-to-fixed-digits-argument'
+  | 'unicorn/throw-new-error';
 "#;
 
 #[wasm_bindgen(js_name = supportedLanguages, unchecked_return_type = "Language[]")]
@@ -260,34 +280,52 @@ pub fn measure(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<JsValue, JsError> {
-    to_js(&measure_source(language, source)?)
+    to_js(&measure_source(language, source, Detail::Full)?)
 }
 
-#[derive(Serialize)]
+/// File totals without line counts or per-function results. Languages without
+/// complexity metrics contribute zero to every total.
+#[wasm_bindgen(js_name = measureSummary, unchecked_return_type = "MetricsSummary")]
+pub fn measure_summary(
+    #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
+    source: &str,
+) -> Result<JsValue, JsError> {
+    to_js(&measure_source(language, source, Detail::Summary)?)
+}
+
+#[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Metrics {
-    lines: lines::LineMetrics,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lines: Option<lines::LineMetrics>,
     #[serde(flatten)]
     complexity: Option<merge::Complexity>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     directives_ignored: bool,
 }
 
-fn measure_source(language: &str, source: &str) -> Result<Metrics, JsError> {
-    if let Some(tree) = parse::custom_syntax(language, source) {
-        return Ok(Metrics {
-            lines: lines::measure_syntax_lines(&tree),
-            complexity: None,
-            directives_ignored: false,
-        });
+fn measure_source(language: &str, source: &str, detail: Detail) -> Result<Metrics, JsError> {
+    let mut metrics = Metrics::default();
+    match detail {
+        Detail::Summary
+            if language::resolve(language).is_some_and(|spec| spec.profile.is_none()) =>
+        {
+            metrics.complexity = Some(merge::Complexity::default());
+            return Ok(metrics);
+        }
+        Detail::Full => {
+            if let Some(tree) = parse::custom_syntax(language, source) {
+                metrics.lines = Some(lines::measure_syntax_lines(&tree));
+                return Ok(metrics);
+            }
+        }
+        Detail::Summary => {}
     }
     let (spec, tree) = parse(language, source)?;
-    let mut metrics = Metrics {
+    if detail == Detail::Full {
         // Line counts cover the whole written file, including directives and every arm.
-        lines: lines::measure_lines(source, tree.as_ref()),
-        complexity: None,
-        directives_ignored: false,
-    };
+        metrics.lines = Some(lines::measure_lines(source, tree.as_ref()));
+    }
     let (Some(tree), Some(profile)) = (tree, spec.profile) else {
         return Ok(metrics);
     };
@@ -296,13 +334,14 @@ fn measure_source(language: &str, source: &str) -> Result<Metrics, JsError> {
         preprocessor::read(source, language, root, Recovery::Repair).and_then(|directives| {
             directives
                 .map(|directives| {
-                    conditional::complexity(language, source, root, &directives, profile)
+                    conditional::complexity(language, source, root, &directives, profile, detail)
                 })
                 .transpose()
         });
     metrics.directives_ignored = configured.is_err();
     metrics.complexity = Some(
-        (configured.ok().flatten()).unwrap_or_else(|| metrics::complexity(source, tree, profile)),
+        (configured.ok().flatten())
+            .unwrap_or_else(|| metrics::complexity(source, tree, profile, detail)),
     );
     Ok(metrics)
 }
@@ -384,8 +423,7 @@ pub fn fix(
     #[wasm_bindgen(unchecked_optional_param_type = "FixOptions")] options: JsValue,
 ) -> Result<String, JsValue> {
     let options = lint_options(&options)?;
-    // Reports an unsupported language, so that the parser below cannot fail for that reason.
-    parse(language, "")?;
+    parse::spec(language).map_err(js_error)?;
     worker::output(lint::fix(source, language, &options, |text| {
         parse(language, text).ok()?.1
     }))

@@ -89,20 +89,21 @@ const COMMON_RULES: &[&str] = &[
 
 impl Options {
     pub fn validate(&self) -> Result<(), String> {
-        let known = |name: &str| {
-            js::RULES
-                .iter()
-                .chain(COMMON_RULES)
-                .any(|rule| *rule == name)
-        };
+        let known = |name: &str| known_rules().any(|rule| rule == name);
         match self.rules.keys().find(|name| !known(name)) {
             Some(name) => Err(format!("Unknown rule: {name}")),
             None => Ok(()),
         }
     }
 
-    fn is_enabled(&self, rule: &str) -> bool {
+    pub(crate) fn is_enabled(&self, rule: &str) -> bool {
         self.rules.get(rule) != Some(&Level::Off)
+    }
+
+    pub(crate) fn requested_rules(&self) -> impl Iterator<Item = &str> {
+        self.rules
+            .iter()
+            .filter_map(|(rule, level)| (*level != Level::Off).then_some(rule.as_str()))
     }
 
     /// Drops the diagnostics of disabled rules and sets the severity of the others.
@@ -117,6 +118,14 @@ impl Options {
             true
         });
     }
+}
+
+fn known_rules() -> impl Iterator<Item = &'static str> {
+    COMMON_RULES
+        .iter()
+        .chain(js::RULES)
+        .chain(js::OPTIONAL_RULES)
+        .copied()
 }
 
 /// 1-based line and column, with columns counted in UTF-16 code units like JavaScript strings.
@@ -152,18 +161,15 @@ pub fn lint(
             .is_some_and(|disables| disables(rule, start))
     };
     if let Some(tree) = tree {
-        collect_syntax_errors(&position, tree.root_node(), &mut diagnostics);
-        if language == "html" && diagnostics.is_empty() {
-            for (tag, close) in crate::parse::html::missing_end_tags(code, tree.root_node()) {
-                diagnostics.push(Diagnostic::new(
-                    "syntax-error",
-                    format!("Missing </{tag}> before {}", &code[close.byte_range()]),
-                    position(close.start_byte()),
-                    position(close.end_byte()),
-                ));
-            }
-        }
-        crate::rules::check(language, code, tree.root_node(), |node, rule, message| {
+        collect_syntax_errors(
+            language,
+            code,
+            &position,
+            tree.root_node(),
+            &mut diagnostics,
+        );
+        let valid_js = js::supports(language) && diagnostics.is_empty();
+        let mut report = |node: Node, rule: &'static str, message: &'static str| {
             if !options.is_enabled(rule) || is_suppressed(rule, node.start_byte()) {
                 return;
             }
@@ -173,12 +179,9 @@ pub fn lint(
                 position(node.start_byte()),
                 position(node.end_byte()),
             ));
-        });
-        // Rules would misread the parts around a syntax error.
-        if js::supports(language) && !diagnostics.iter().any(|d| d.rule == "syntax-error") {
-            let findings = js::check(language, code, tree, options.source_type, |rule| {
-                options.is_enabled(rule)
-            });
+        };
+        if valid_js {
+            let findings = js::check(language, code, tree, options, Some(&mut report));
             let findings = findings
                 .into_iter()
                 .filter(|finding| !is_suppressed(finding.rule, finding.range.start));
@@ -197,6 +200,8 @@ pub fn lint(
                     position(finding.range.end),
                 )
             }));
+        } else {
+            crate::rules::check(language, code, tree.root_node(), report);
         }
     }
     if let Some(ranges) = protected {
@@ -321,36 +326,39 @@ pub fn fix(
     if !js::supports(language) {
         return text;
     }
+    let checked = |text: &str| parse(text).filter(|tree| !has_syntax_errors(tree));
+    let Some(mut tree) = checked(&text) else {
+        return text;
+    };
     for _ in 0..MAX_ROUNDS {
-        let Some(tree) = parse(&text).filter(|tree| !has_syntax_errors(tree)) else {
-            return text;
-        };
         let is_suppressed = js::suppressions(&text, tree.root_node());
-        let fixes: Vec<js::Fix> = js::check(language, &text, tree, options.source_type, |rule| {
-            options.is_enabled(rule)
-        })
-        .into_iter()
-        .filter(|finding| !is_suppressed(finding.rule, finding.range.start))
-        .filter_map(|finding| finding.fix)
-        .filter(|fix| fix.safe || options.allows_unsafe)
-        .collect();
-        let parses = |fixed: &String| parse(fixed).is_some_and(|tree| !has_syntax_errors(&tree));
-        let fixed = js::apply(&text, &fixes).filter(parses).or_else(|| {
+        let fixes: Vec<js::Fix> = js::check(language, &text, tree, options, None)
+            .into_iter()
+            .filter(|finding| !is_suppressed(finding.rule, finding.range.start))
+            .filter_map(|finding| finding.fix)
+            .filter(|fix| fix.safe || options.allows_unsafe)
+            .collect();
+        if fixes.is_empty() {
+            break;
+        }
+        let validate = |fixed: String| checked(&fixed).map(|tree| (fixed, tree));
+        let fixed = js::apply(&text, &fixes).and_then(validate).or_else(|| {
             if fixes.len() > MAX_PARSES {
                 return None;
             }
             // Leave out the fixes that break the code on their own.
-            let sound = fixes
-                .iter()
-                .filter(|fix| js::apply(&text, [*fix]).is_some_and(|fixed| parses(&fixed)));
-            js::apply(&text, sound).filter(parses)
+            let sound = fixes.iter().filter(|fix| {
+                js::apply(&text, [*fix]).is_some_and(|fixed| checked(&fixed).is_some())
+            });
+            js::apply(&text, sound).and_then(validate)
         });
-        match fixed.filter(|fixed| *fixed != text) {
-            Some(fixed) => {
+        match fixed {
+            Some((fixed, parsed)) if fixed != text => {
                 drop(is_suppressed);
                 text = fixed;
+                tree = parsed;
             }
-            None => break,
+            _ => break,
         }
     }
     text
@@ -413,6 +421,8 @@ pub fn syntax_error_ranges(tree: &Tree) -> Vec<Range<usize>> {
 }
 
 fn collect_syntax_errors(
+    language: &str,
+    code: &str,
     position: &impl Fn(usize) -> Position,
     root: Node,
     diagnostics: &mut Vec<Diagnostic>,
@@ -430,6 +440,16 @@ fn collect_syntax_errors(
             position(node.end_byte()),
         ));
     });
+    if language == "html" && diagnostics.is_empty() {
+        for (tag, close) in crate::parse::html::missing_end_tags(code, root) {
+            diagnostics.push(Diagnostic::new(
+                "syntax-error",
+                format!("Missing </{tag}> before {}", &code[close.byte_range()]),
+                position(close.start_byte()),
+                position(close.end_byte()),
+            ));
+        }
+    }
 }
 
 fn walk_syntax_errors(root: Node, mut report: impl FnMut(Node)) {
@@ -505,6 +525,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn checks_the_next_round_on_the_tree_that_validated_the_fix() {
+        let parses = std::cell::Cell::new(0);
+        let output = fix(
+            "if (!!ready) start();",
+            "javascript",
+            &Options::default(),
+            |text| {
+                parses.set(parses.get() + 1);
+                crate::parse::parse("javascript", text).unwrap().1
+            },
+        );
+        assert_eq!(output, "if (ready) start();");
+        assert_eq!(parses.get(), 2);
+    }
+
+    #[test]
     fn declares_every_rule_in_the_type_definitions() {
         let declared: Vec<&str> = include_str!("lib.rs")
             .lines()
@@ -516,7 +552,7 @@ mod tests {
                     .strip_suffix('\'')
             })
             .collect();
-        let rules: Vec<&str> = COMMON_RULES.iter().chain(js::RULES).copied().collect();
+        let rules: Vec<&str> = known_rules().collect();
         assert_eq!(declared, rules);
     }
 }

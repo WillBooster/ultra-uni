@@ -8,6 +8,7 @@ use std::ops::Range;
 use tree_sitter::{Node as TsNode, TreeCursor};
 
 use crate::paged::Paged;
+use crate::rules;
 use crate::tree::KindCache;
 
 pub type Id = usize;
@@ -276,7 +277,7 @@ fn kind_of(node: TsNode, kinds: &mut KindCache<K>) -> K {
 
 impl<'a> Ast<'a> {
     // code-gauge-allow functionCognitiveComplexity -- the cursor walk and the stack of open ancestors advance together
-    pub fn new(src: &'a str, root: TsNode) -> Self {
+    pub fn new(src: &'a str, root: TsNode, mut report: Option<&mut rules::Report>) -> Self {
         let mut ast = Self {
             src,
             nodes: Paged::default(),
@@ -285,19 +286,26 @@ impl<'a> Ast<'a> {
             documented: HashSet::new(),
         };
         let mut kinds = KindCache::new();
+        let mut fields = KindCache::new();
         let mut cursor = root.walk();
         let mut open: Vec<Id> = Vec::new();
         let mut flattened: Vec<bool> = Vec::new();
         loop {
             let node = cursor.node();
             let kind = kind_of(node, &mut kinds);
+            check_common(kind, node, src, report.as_deref_mut());
             let comment = node.is_extra();
             // The JavaScript grammar wraps loop headers in nodes that the TypeScript one lacks.
             let flatten = matches!(kind, K::ForClause | K::ForInClause);
             if comment {
                 ast.push_comment(node.byte_range());
             } else if !flatten {
-                ast.push(&cursor, kind, open.last().copied());
+                ast.push(
+                    node,
+                    kind,
+                    cursor_field(&cursor, &mut fields),
+                    open.last().copied(),
+                );
             }
             if !comment && cursor.goto_first_child() {
                 flattened.push(flatten);
@@ -319,12 +327,11 @@ impl<'a> Ast<'a> {
         }
     }
 
-    fn push(&mut self, cursor: &TreeCursor, kind: K, parent: Option<Id>) {
-        let node = cursor.node();
+    fn push(&mut self, node: TsNode, kind: K, field: F, parent: Option<Id>) {
         let id = self.nodes.len() as u32;
         let mut new = Node {
             kind,
-            field: cursor.field_name().map_or(F::None, F::from_name),
+            field,
             named: node.is_named(),
             ambient: kind == K::Ambient,
             fields: 0,
@@ -670,4 +677,19 @@ impl<'a> Ast<'a> {
             .get(index)
             .is_some_and(|comment| comment.start < range.end)
     }
+}
+
+fn check_common(kind: K, node: TsNode, source: &str, report: Option<&mut rules::Report>) {
+    let Some(report) = report else { return };
+    match kind {
+        K::If => rules::check_conditional(node, source, report),
+        K::JsxOpening | K::JsxSelfClosing => rules::check_jsx_attributes(node, source, report),
+        _ => {}
+    }
+}
+
+fn cursor_field(cursor: &TreeCursor, fields: &mut KindCache<F>) -> F {
+    cursor.field_id().map_or(F::None, |id| {
+        fields.get(id.get(), || F::from_name(cursor.field_name().unwrap()))
+    })
 }

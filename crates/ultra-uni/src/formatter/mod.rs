@@ -676,19 +676,6 @@ struct Output {
     is_draft: bool,
 }
 
-impl Output {
-    fn new(rules: &dyn LanguageFormatter, tree: &SyntaxTree, root: Node, printed: Printed) -> Self {
-        Self {
-            is_draft: printed.text != tree.source
-                && tree
-                    .nodes()
-                    .any(|node| node.index() > root.index() && rules.is_left_out(node)),
-            text: printed.text,
-            has_multiline_literal: printed.has_multiline_literal,
-        }
-    }
-}
-
 fn format_syntax(
     rules: &dyn LanguageFormatter,
     language: &str,
@@ -744,6 +731,13 @@ fn format_part<'t>(
     if !rules.is_sound(tree, false) {
         return Err(Rejection::Unsound);
     }
+    let mut printed = print_node(rules, tree, root, levels, &[])?;
+    if root.index() == 0 && printed.text == tree.source {
+        return rules
+            .is_sound(tree, true)
+            .then(|| Output::new(rules, tree, root, printed))
+            .ok_or(Rejection::Unsound);
+    }
     let check = |text: &str| {
         let mut next = None;
         let mut moved = Vec::new();
@@ -757,8 +751,6 @@ fn format_part<'t>(
         })?;
         Ok((next, moved))
     };
-    // The document is gone before the output is parsed, because large files take much memory.
-    let mut printed = print_node(rules, tree, root, levels, &[])?;
     let (mut next, moved) = check(&printed.text)?;
     if !moved.is_empty() {
         printed = print_node(rules, tree, root, levels, &moved)?;
@@ -783,6 +775,19 @@ fn format_part<'t>(
         next = after_changed;
     }
     Ok(Output::new(rules, tree, root, printed))
+}
+
+impl Output {
+    fn new(rules: &dyn LanguageFormatter, tree: &SyntaxTree, root: Node, printed: Printed) -> Self {
+        Self {
+            is_draft: printed.text != tree.source
+                && tree
+                    .nodes()
+                    .any(|node| node.index() > root.index() && rules.is_left_out(node)),
+            text: printed.text,
+            has_multiline_literal: printed.has_multiline_literal,
+        }
+    }
 }
 
 fn print_node<'t>(
@@ -1392,6 +1397,41 @@ fn count_newlines(text: impl Iterator<Item = char>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reuses_the_tree_for_an_unchanged_layout() {
+        let expected = "const data = [1, 2];\n";
+        let rules = resolve("typescript").unwrap();
+        let printed = with_syntax("typescript", expected, |tree| {
+            format_part(rules, tree, tree.root(), 0, |_, _| {
+                panic!("unchanged code was parsed twice")
+            })
+        })
+        .unwrap();
+        assert_eq!(printed.text, expected);
+        assert!(!printed.is_draft);
+    }
+
+    #[test]
+    fn wraps_a_long_property_access_after_a_dynamic_import() {
+        let source = include_str!("../../../../test/fixtures/oss/babylon-flowGraphBlockFactory.ts");
+        let output = format("typescript", source, None).unwrap().unwrap();
+        assert!(
+            output.contains(
+                "flowGraphPlayAnimationBlock\"))\n          .FlowGraphPlayAnimationBlock;"
+            )
+        );
+    }
+
+    #[test]
+    fn formats_typescript_constructor_types_and_construct_signatures() {
+        let source =
+            include_str!("../../../../test/fixtures/oss/definitely-typed-react-index.d.ts");
+        let output = format("typescript", source, None).unwrap().unwrap();
+        assert!(output.contains("new (props: P, context: any) => Component<any, any>"));
+        assert!(output.contains("new (props: any, context: any): Component<any>"));
+        assert!(output.contains("abstract new (args: any) => any"));
+    }
 
     #[test]
     fn keeps_the_first_line_of_a_heredoc_after_a_ruby_line_comment() {

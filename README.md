@@ -65,6 +65,27 @@ Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart
 
 Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax diagnostics, and formatting requires a successful parse.
 
+### Command line
+
+Install `ultra-uni` in the project and run the CLI with Node.js 20 or newer or Bun.
+
+```sh
+bunx ultra-uni lint --deny-warnings src
+bunx ultra-uni lint --config rules.json --fix src/app.ts
+bunx ultra-uni format --check src
+bunx ultra-uni format --write src
+bunx ultra-uni format --stdin-filepath src/app.ts < src/app.ts
+bunx ultra-uni measure src
+```
+
+Pass files or directories. With no paths, the CLI scans the current directory. Directory scans use `detectLanguage`, skip symlinks, `.git` and `node_modules`, and apply `.gitignore` files from the working directory down. An explicitly named regular file bypasses ignores. Input must be UTF-8 without NUL bytes. Use `--stdin-filepath` with any command to read standard input and infer the language from a path. This mode never writes files.
+
+- `lint` runs single-file checks. Use `--json` for an array of diagnostics with a `file` field. The optional JSON configuration takes the same `rules` and `sourceType` as `lint`. For example, `{"rules":{"eqeqeq":"error","no-debugger":"off"}}` enables strict equality checks and disables debugger warnings. `--fix` edits files and reports the remaining findings. Only `--fix --unsafe` permits changes that can affect behavior.
+- `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
+- `measure` prints JSON with the sums of the counts and complexity scores from `measureSummary`, the maximum nesting depth across files and a `directivesIgnored` array of file paths. An input failure suppresses the aggregate.
+
+Exit status 1 means lint errors, warnings with `--deny-warnings`, or formatting differences in check mode. Invalid input, failed operations and an empty file selection return 2. Successful commands return 0.
+
 ### Preprocessor configurations
 
 C, C++, and C# files hold every build that their conditional directives (`#if`, `#ifdef`, `#ifndef`, `#elif`, `#elifdef`, `#elifndef`, `#else`, and `#endif`) can select, so `measure`, `lint`, and `format` analyze all of them instead of one configuration. A configuration is feasible when some definitions of the names its conditions read select it, after the file's own `#define` and `#undef` lines and without reaching an `#error`. When only `#error` leaves no configuration feasible, `#error` does not rule configurations out. The search treats every name that the file does not define, including `__has_include` and similar queries, as free. Included files are not read.
@@ -80,6 +101,8 @@ The search for configurations has a fixed limit on the total work of each call, 
 For C and C++, `format` tries the search when brackets do not balance in one of the initial combinations of arms. If the search fails, it can still format the balanced combinations and leave the remaining arms as written. When none balance or the code looks incomplete, the syntax check can still throw. In all three languages, `format` throws when conditional directives do not pair up, such as on a missing `#endif`.
 
 ### Metrics
+
+Use `measure(language, source)` for line counts and per-function results. For a project total, `measureSummary(language, source)` skips those details and returns `functionCount`, `cyclomaticComplexity`, `cognitiveComplexity`, `ncss` and `maxNestingDepth`. It sets `directivesIgnored` under the same conditions as `measure`. Languages without complexity metrics contribute zero to every field.
 
 - `lines`: a line is `blank` if it holds only whitespace, `comment` if all its tokens belong to comments, and `code` otherwise.
 - `functions`: one entry per function in source order: its half-open range and the metrics below. Functions, methods, constructors, property accessors, and lambdas count when they have a body, as do every Ruby block, every Haskell binding at the top level or in a class or instance (one written directly as a lambda, without parentheses or a type annotation, is only that lambda, with its range), and every Zig test. `cognitiveComplexity` and `ncss` include the functions nested inside, with their code one nesting level deeper, while `cyclomaticComplexity` and `maxNestingDepth` describe the function's own control flow.
@@ -121,7 +144,7 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 | `duplicate-attribute` | Repeated HTML attributes (case-insensitive) or JSX attributes (case-sensitive)                                    |
 | `bare-except`         | A Python exception handler with no exception type                                                                 |
 
-`syntax-error` has the severity `error`, and every other rule `warning`. The `rules` option of `lint` and `fix` changes the severity of a rule or turns it off:
+`syntax-error` defaults to `error`. The other rules in this table default to `warning`. The `rules` option of `lint` and `fix` sets the severity of a rule or turns it off.
 
 ```ts
 lint('javascript', source, { rules: { 'no-debugger': 'error', 'no-unused-vars': 'off' } });
@@ -191,7 +214,7 @@ The checker may miss warnings involving complex generic types and incomplete dec
 
 ### JavaScript and TypeScript rules
 
-JavaScript, TypeScript, and TSX also have the rules below, which are all on by default. They keep the names and the usual meaning they have in ESLint and its plugins.
+JavaScript, TypeScript, and TSX also have the following rules enabled as warnings by default. They keep the names and the usual meaning they have in ESLint and its plugins.
 
 By default, `lint` and `fix` use `sourceType: 'auto'`. A script can share its top-level names with other scripts on the page, so `no-unused-vars` and `no-unassigned-vars` skip those names. When the caller knows the file is a module, pass `{ sourceType: 'module' }` to check those bindings even without an `import` or `export`. Removing an unused variable still requires `unsafe: true`. Other languages ignore this option.
 
@@ -253,9 +276,20 @@ These default rules of oxlint are missing on purpose:
 - `unicorn/no-new-array`: `new Array(size)` is the usual way to allocate an array; `oxc/uninvoked-array-callback` reports the mistake that it causes.
 - `unicorn/no-thenable`: objects with a `then` method are thenables on purpose, such as a promise that never settles.
 
+#### Opt-in rules
+
+Enable any of these rules with `warning` or `error` in `rules`. They use syntax alone. For example, a method called `sort` can belong to a user-defined class, so review suggestions that assume a built-in method.
+
+- ESLint rules `eqeqeq` and `object-shorthand` check for strict comparisons and shorthand properties and methods.
+- `typescript/consistent-type-definitions` prefers interfaces for object types. `typescript/no-explicit-any` flags explicit uses of `any`.
+- The array rules are `unicorn/no-array-for-each`, `unicorn/no-array-reverse`, `unicorn/no-array-sort`, `unicorn/no-unnecessary-array-flat-depth`, `unicorn/no-unnecessary-slice-end` and `unicorn/require-array-join-separator`.
+- The remaining rules are `unicorn/prefer-node-protocol`, `unicorn/prefer-number-properties`, `unicorn/prefer-string-slice`, `unicorn/prefer-string-trim-start-end`, `unicorn/require-number-to-fixed-digits-argument` and `unicorn/throw-new-error`.
+
+#### Suppressions and fixes
+
 An `eslint-disable` comment turns off all or the listed rules for the code after it, and `eslint-enable` turns them on again. `eslint-disable-line` and `eslint-disable-next-line` turn them off for one line. The same comments with `oxlint-` work too. They do not affect `syntax-error`.
 
-`fix` applies the fixes of the diagnostics with `fix: 'safe'`, which keep the behavior of the program. `fix(language, source, { unsafe: true })` also applies the fixes with `fix: 'unsafe'`, such as removing an unused variable; review the result. Unsafe fixes can write syntax as new as ES2019, such as `catch {`; for older engines, start the name of an unused caught error with `_` instead. A fix never introduces a syntax error or drops a comment. Source with a syntax error and source in other languages is returned unchanged.
+`fix` applies the fixes marked `fix: 'safe'`, which keep the behavior of the program. `fix(language, source, { unsafe: true })` also applies the fixes marked `fix: 'unsafe'`, such as removing an unused variable. Review these edits for changes in behavior and runtime requirements. For example, replacing `sort()` with `toSorted()` requires an engine that supports copying array methods. A fix never introduces a syntax error or drops a comment. Source with a syntax error and source in other languages is returned unchanged.
 
 ### Formatting
 
@@ -289,7 +323,7 @@ HTML and Vue templates use two spaces per level and aim for 100 columns. Block e
 
 #### JavaScript, JSX, TypeScript, and TSX
 
-The layout aims for lines of at most 100 columns with two-space indentation. The formatter chooses line breaks independently of the source in most code. It keeps one blank line between statements and class members, and usually between entries in a multiline list. Comments, code protected by directives and line breaks beside JSX text can also affect the result. The formatter parses the output again to check that it is the same program with the same comments. If that check fails, the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
+The layout aims for lines of at most 100 columns with two-space indentation. The formatter chooses line breaks independently of the source in most code. It keeps one blank line between statements and class members, and usually between entries in a multiline list. Comments, code protected by directives and line breaks beside JSX text can also affect the result. A long property access such as `(await import("./module")).value` can break before the dot. The formatter reparses changed output to check that it is the same program with the same comments. If that check fails, the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
 
 These are the main choices and their reasons, not every rule. Code can get a different layout where the usual one would change the program or be hard to read.
 

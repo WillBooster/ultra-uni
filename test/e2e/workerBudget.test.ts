@@ -61,6 +61,10 @@ test('the Worker budgets the diagnostics that the caller will receive', { timeou
 
 test('the Worker budgets analysis after a dense program parses', { timeout: 30_000 }, async () => {
   const statements = 'debugger;'.repeat(300_000);
+  expect(await call('measureSummary', 'javascript', statements)).toMatchObject({
+    status: 200,
+    body: { result: { ncss: 300_000 } },
+  });
   expect(await call('measure', 'javascript', statements)).toEqual(overBudget);
   expect(await call('lint', 'javascript', statements)).toEqual(overBudget);
   expect(await call('lint', 'javascript', 'debugger;')).toMatchObject({

@@ -2,7 +2,9 @@ use std::collections::HashSet;
 
 use tree_sitter::Node;
 
-use crate::tree::{next_code_sibling, walk};
+use crate::tree::{KindCache, next_code_sibling, walk};
+
+pub type Report<'a> = dyn FnMut(Node, &'static str, &'static str) + 'a;
 
 pub fn check(
     language: &str,
@@ -10,11 +12,12 @@ pub fn check(
     root: Node,
     mut report: impl FnMut(Node, &'static str, &'static str),
 ) {
+    let mut kinds = KindCache::new();
     walk(root, |node, _| {
         if node.is_error() || node.is_missing() {
             return false;
         }
-        match node.kind() {
+        match kinds.get(node.kind_id(), || node.kind()) {
             "except_clause" if language == "python" => check_except(node, &mut report),
             "block" if matches!(language, "java" | "python") => {
                 check_reachability(node, &mut report)
@@ -71,11 +74,7 @@ fn static_key<'a>(key: Node, source: &'a str) -> Option<&'a str> {
     text.strip_prefix(quote)?.strip_suffix(quote)
 }
 
-fn check_jsx_attributes(
-    node: Node,
-    source: &str,
-    report: &mut impl FnMut(Node, &'static str, &'static str),
-) {
+pub fn check_jsx_attributes(node: Node, source: &str, report: &mut Report) {
     let mut names = HashSet::new();
     let mut cursor = node.walk();
     for attribute in node
@@ -224,11 +223,7 @@ fn local_annotation(assignment: Node) -> bool {
         .is_some_and(|scope| scope.kind() == "function_definition")
 }
 
-fn check_conditional(
-    node: Node,
-    source: &str,
-    report: &mut impl FnMut(Node, &'static str, &'static str),
-) {
+pub fn check_conditional(node: Node, source: &str, report: &mut Report) {
     if let Some(body) = node
         .child_by_field_name("consequence")
         .or_else(|| node.child_by_field_name("body"))

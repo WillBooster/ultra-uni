@@ -20,13 +20,13 @@ pub fn count(
     let kind = current.kind;
     // C#'s grammar makes every directive an extra.
     let is_extra = node.is_extra() && kind != "preproc_define";
-    if !node.is_named() || is_extra || is_for_header(cursor, path) || is_bare_block(node) {
+    if is_extra || is_for_header(cursor, path) || is_bare_block(node, kind) {
         return 0;
     }
-    let counts = (profile.statements.contains(&kind) && declares(node, kind, path, profile))
+    let counts = (current.category.statement && declares(node, kind, path, profile))
         || is_statement_by_position(current, cursor, path, profile)
         || is_statement_by_context(current, cursor, path)
-        || is_directive_statement(node, source, profile);
+        || is_directive_statement(node, kind, source, profile);
     u32::from(counts)
         // Rust keeps the `if` of an `else if` in the clause of the `else`.
         + u32::from(kind == "else_clause" && node.child_by_field_name("condition").is_some())
@@ -34,8 +34,8 @@ pub fn count(
 
 /// Whether the node is an `#include` or a `#define`. The C++ grammar gives those in the
 /// body of a class or an enumeration the kind of an unknown directive.
-pub fn is_directive_statement(node: Node, source: &str, profile: &Profile) -> bool {
-    match node.kind() {
+pub fn is_directive_statement(node: Node, kind: &str, source: &str, profile: &Profile) -> bool {
+    match kind {
         "preproc_call" => node.child_by_field_name("directive").is_some_and(|name| {
             let name = source[name.byte_range()].trim_start_matches('#').trim();
             matches!(name, "include" | "define")
@@ -45,8 +45,8 @@ pub fn is_directive_statement(node: Node, source: &str, profile: &Profile) -> bo
 }
 
 /// Whether the node is Rust's statement around a block that only limits a scope.
-fn is_bare_block(node: Node) -> bool {
-    let mut expression = (node.kind() == "expression_statement")
+fn is_bare_block(node: Node, kind: &str) -> bool {
+    let mut expression = (kind == "expression_statement")
         .then(|| node.child(0))
         .flatten();
     while let Some(attributed) = expression.filter(|it| it.kind() == "attributed_expression") {
