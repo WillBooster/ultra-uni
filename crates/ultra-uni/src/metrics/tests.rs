@@ -443,7 +443,7 @@ fn halstead_counts_named_operator_leaves_and_hidden_member_access() {
 }
 
 #[test]
-fn halstead_includes_control_flow_and_assignment_tokens() {
+fn halstead_includes_control_flow_and_operator_tokens() {
     for (name, words) in [
         (
             "oauth2-deviceauth.go",
@@ -466,6 +466,15 @@ fn halstead_includes_control_flow_and_assignment_tokens() {
         ),
         ("symfony-HttpKernel.php", &[(197, ".=")][..]),
         ("doctrine-UnitOfWork.php", &[(720, "elseif")][..]),
+        ("dart-collection-algorithms.dart", &[(638, "~/")][..]),
+        ("codeigniter-Migration.php", &[(314, "<>")][..]),
+        ("zig-SplitMix64.zig", &[(15, "+%="), (18, "*%")][..]),
+        ("zig-parse_float-common.zig", &[(69, "+%"), (70, "-%")][..]),
+        (
+            "zig-link-riscv.zig",
+            &[(7, "-|"), (21, "+|="), (22, "-|=")][..],
+        ),
+        ("zig-sbrk_allocator.zig", &[(50, "+|")][..]),
     ] {
         let language = crate::detect::detect(name).unwrap();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/oss");
