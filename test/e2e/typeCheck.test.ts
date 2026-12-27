@@ -654,8 +654,10 @@ test('keeps a native promise payload and excludes it from the other branch', asy
 async function use() {
  const result=html(['hello'] as unknown as TemplateStringsArray)
  if (result instanceof Promise) {
+   const valid: string = await result
    const invalid: number = await result
  } else {
+   const valid: string = result
    const invalid: number = result
  }
 }`,
@@ -670,8 +672,8 @@ async function use() {
         expect.objectContaining({ code: 'TS2345', start: expect.objectContaining({ line: 117 }) }),
       ]),
       'probe.ts': [
-        { code: 'TS2322', start: { line: 5 } },
-        { code: 'TS2322', start: { line: 7 } },
+        { code: 'TS2322', start: { line: 6 } },
+        { code: 'TS2322', start: { line: 9 } },
       ],
     },
   });
