@@ -485,6 +485,15 @@ fn halstead_includes_control_flow_and_operator_tokens() {
             &[(7, "-|"), (21, "+|="), (22, "-|=")][..],
         ),
         ("zig-sbrk_allocator.zig", &[(50, "+|")][..]),
+        (
+            "zig-json-static.zig",
+            &[
+                (103, "errdefer"),
+                (105, "errdefer"),
+                (159, "errdefer"),
+                (161, "errdefer"),
+            ][..],
+        ),
     ] {
         let language = crate::detect::detect(name).unwrap();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/oss");

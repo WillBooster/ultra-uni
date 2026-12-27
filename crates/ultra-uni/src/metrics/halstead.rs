@@ -472,6 +472,7 @@ const OPERATORS: &[&str] = &[
     "switch",
     "select",
     "defer",
+    "errdefer",
     "fallthrough",
     "case",
     "match",

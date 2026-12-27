@@ -2650,5 +2650,11 @@
     "repository": "https://github.com/ziglang/zig",
     "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
     "path": "lib/std/ascii.zig"
+  },
+  {
+    "file": "zig-json-static.zig",
+    "repository": "https://github.com/ziglang/zig",
+    "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
+    "path": "lib/std/json/static.zig"
   }
 ]
