@@ -248,7 +248,10 @@ fn list_slots(list: Node, source: &str) -> u32 {
 }
 
 fn parameter_list(function: Node) -> Option<Node> {
-    if let Some(parameters) = function.child_by_field_name("parameters") {
+    if let Some(parameters) = function
+        .children_by_field_name("parameters", &mut function.walk())
+        .find(|part| part.kind() != "type_parameters")
+    {
         return Some(parameters);
     }
     if function.kind() == "lambda_cases" {

@@ -1,6 +1,13 @@
 use super::Detail;
 
 #[test]
+fn dart_type_parameters_do_not_replace_the_input_list() {
+    let source = include_str!("../../../../test/fixtures/oss/dart-collection-algorithms.dart");
+    assert_eq!(function_at("dart", source, 78)["parameterCount"], 3);
+    assert_eq!(function_at("dart", source, 150)["parameterCount"], 3);
+}
+
+#[test]
 fn a_dart_local_function_has_its_own_signature() {
     let source = include_str!("../../../../test/fixtures/oss/dart-async-stream_zip.dart");
     let local = function_at("dart", source, 34);

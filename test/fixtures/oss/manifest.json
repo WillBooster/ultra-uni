@@ -2524,5 +2524,11 @@
     "repository": "https://github.com/dart-lang/core",
     "commit": "96987ee4fadbd66d714f41ee7d5498694de2e61f",
     "path": "pkgs/async/lib/src/stream_zip.dart"
+  },
+  {
+    "file": "dart-collection-algorithms.dart",
+    "repository": "https://github.com/dart-lang/core",
+    "commit": "96987ee4fadbd66d714f41ee7d5498694de2e61f",
+    "path": "pkgs/collection/lib/src/algorithms.dart"
   }
 ]
