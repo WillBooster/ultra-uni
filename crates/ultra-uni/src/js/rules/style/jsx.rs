@@ -154,7 +154,7 @@ fn component(ctx: &mut Ctx, mut name: Id) {
         };
         name = object;
     }
-    if ctx.scopes.is_unresolved(name) {
+    if ctx.scopes.is_unresolved(name) && !ast.is_ident(name, "this") {
         ctx.report(UNDEF, name, "Import or declare this JSX component");
     }
 }
@@ -432,6 +432,13 @@ impl<'a, 's> Tag<'a, 's> {
 mod tests {
     use crate::{lint, parse};
     use serde_json::json;
+
+    #[test]
+    fn allows_jsx_components_accessed_through_this() {
+        let source = include_str!("../../../../../../test/fixtures/oss/gpmdp-SettingsProvider.js");
+        let rules = json!({(super::UNDEF): "error"});
+        assert!(!findings("javascript", source, rules).contains(&(50, super::UNDEF)));
+    }
 
     #[test]
     fn checks_only_selected_rules_and_respects_directives() {
