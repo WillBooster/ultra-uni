@@ -2026,5 +2026,11 @@
     "repository": "https://github.com/microsoft/TypeScript",
     "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
     "path": "src/lib/es2015.promise.d.ts"
+  },
+  {
+    "file": "hono-jsx-components.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/jsx/components.ts"
   }
 ]

@@ -241,6 +241,14 @@ const projects: RegressionProject[] = [
   { file: 'payload-FormsManager.tsx', absent: { TS2304: [48, 366] } },
   { file: 'scira-page.tsx', absent: { TS2304: [697, 2546] } },
   { file: 'vscode-npmPackage.ts', absent: { TS2304: [118] } },
+  {
+    file: 'src/jsx/components.ts',
+    paths: {
+      'src/jsx/components.ts': 'hono-jsx-components.ts',
+      'lib.es2015.promise.d.ts': 'typescript-es2015-promise.d.ts',
+    },
+    absent: { TS2322: [16] },
+  },
   { file: 'hono-jsx-base.ts', absent: { TS2339: [175, 442, 420, 422] } },
   { file: 'hono-serve-static.ts', absent: { TS18047: [101] } },
   { file: 'hono-mount.ts', absent: { TS2322: [85] } },

@@ -158,6 +158,7 @@ impl<'a> Project<'a> {
         match ast.kind(id) {
             K::Ident if ast.field_of(id) == F::Parameter => Opaque,
             K::TypeParam => Parameter(site),
+            K::ObjectType if self.is_mapped_type(site) => Opaque,
             K::Object | K::ObjectType | K::Interface => Shape(site),
             K::Class | K::ClassDecl | K::AbstractClassDecl => Class(site),
             K::Namespace | K::Module => Module(site),
@@ -175,6 +176,16 @@ impl<'a> Project<'a> {
             | K::FunctionType => Function(site),
             _ => self.resolve_reference(site),
         }
+    }
+
+    fn is_mapped_type(&self, site: Site) -> bool {
+        let ast = self.ast(site);
+        ast.children(site.id).any(|id| {
+            ast.kind(id) == K::IndexSig
+                && ast
+                    .children(id)
+                    .any(|child| ast.kind(child) == K::MappedClause)
+        })
     }
 
     fn resolve_reference(&self, site: Site) -> Type<'a> {
