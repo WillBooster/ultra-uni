@@ -48,6 +48,7 @@ for (const notice of ['typescript-LICENSE.txt', 'typescript-ThirdPartyNoticeText
 }
 
 const operations = [
+  'checkProject',
   'detectLanguage',
   'fix',
   'format',
@@ -141,6 +142,9 @@ fs.writeFileSync(
   LintOptions,
   Metrics,
   Position,
+  ProjectOptions,
+  ProjectResults,
+  ProjectRule,
   Rule,
   Severity,
   TypeCheckOptions,
