@@ -224,6 +224,15 @@ fn parameter_count(function: Node, name: Option<&str>, source: &str) -> u32 {
     if function.kind() == "property_hook" {
         return u32::from(name.is_some_and(|hook| hook.eq_ignore_ascii_case("set")));
     }
+    if function.kind() == "lambda_expression" {
+        let implicit = function
+            .children_by_field_name("parameters", &mut function.walk())
+            .filter(|part| part.kind() == "implicit_parameter")
+            .count();
+        if implicit > 0 {
+            return implicit as u32;
+        }
+    }
     if function.child_by_field_name("parameter").is_some()
         || matches!(function.kind(), "setter" | "lambda_case")
     {
@@ -245,10 +254,7 @@ fn parameter_count(function: Node, name: Option<&str>, source: &str) -> u32 {
 }
 
 fn list_slots(list: Node, source: &str) -> u32 {
-    if matches!(
-        list.kind(),
-        "identifier" | "underscore_pattern" | "implicit_parameter"
-    ) {
+    if matches!(list.kind(), "identifier" | "underscore_pattern") {
         return 1;
     }
     let mut cursor = list.walk();

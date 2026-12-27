@@ -1,6 +1,12 @@
 use super::Detail;
 
 #[test]
+fn implicit_lambda_parameters_count_even_with_modifiers() {
+    let source = include_str!("../../../../test/fixtures/oss/netcord-TryParseDelegate.cs");
+    assert_eq!(function_at("csharp", source, 11)["parameterCount"], 2);
+}
+
+#[test]
 fn symbol_keyed_methods_keep_their_written_names() {
     let source = include_str!("../../../../test/fixtures/oss/rxjs-observable-polyfill.ts");
     assert_eq!(

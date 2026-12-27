@@ -2560,5 +2560,11 @@
     "repository": "https://github.com/ruby/ruby",
     "commit": "38701a4de83c72d855ce79f898526d5f079c96c5",
     "path": "lib/set/subclass_compatible.rb"
+  },
+  {
+    "file": "netcord-TryParseDelegate.cs",
+    "repository": "https://github.com/NetCordDev/NetCord",
+    "commit": "9a35eea9245cdcde3fd6b62a10ff9ee8a100bf7f",
+    "path": "NetCord.Services/EnumTypeReaders/TryParseDelegate.cs"
   }
 ]
