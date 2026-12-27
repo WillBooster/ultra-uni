@@ -187,14 +187,14 @@ function formatFiles(flags) {
   const cache = flags.cache ? cleanFiles('format') : undefined;
   return {
     process(file, language, source) {
-      if (cache?.hit(language, source)) return 0;
+      if (cache?.hit(file, language, source)) return 0;
       const formatted = format(language, source);
       if (flags['stdin-filepath'] !== undefined && !flags.check) {
         process.stdout.write(formatted);
         return 0;
       }
       if (formatted === source) {
-        cache?.record(language, source);
+        cache?.record(file, language, source);
         return 0;
       }
       if (!flags.write) {
@@ -217,7 +217,7 @@ function lintFiles(flags, files) {
   const cache = flags.cache ? cleanFiles('lint', options) : undefined;
   return {
     process(file, language, source) {
-      if (cache?.hit(language, source)) {
+      if (cache?.hit(file, language, source)) {
         project?.add(file, source, []);
         return 0;
       }
@@ -225,7 +225,7 @@ function lintFiles(flags, files) {
         ? lintAndFix(language, source, { ...options, unsafe: Boolean(flags.unsafe) })
         : { code: source, diagnostics: lint(language, source, options) };
       if (code !== source) replaceFile(file, source, code);
-      if (findings.length === 0) cache?.record(language, code);
+      if (findings.length === 0) cache?.record(file, language, code);
       if (project) project.add(file, code, findings);
       else output.add(file, findings);
       return 0;
