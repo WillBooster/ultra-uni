@@ -25,6 +25,10 @@ impl<'a> Project<'a> {
                 types.next().unwrap_or(Opaque),
                 types.next().unwrap_or(Opaque),
             ])),
+            "Record" => match types.next() {
+                Some(Atom("string")) => Dictionary(Rc::new(types.next().unwrap_or(Opaque))),
+                _ => Opaque,
+            },
             "Array" | "ReadonlyArray" => Array(Rc::new(types.next().unwrap_or(Opaque))),
             "Promise" => Promise(Rc::new(types.next().unwrap_or(Opaque))),
             "PromiseLike" => PromiseLike(Rc::new(types.next().unwrap_or(Opaque))),
@@ -53,8 +57,12 @@ impl<'a> Project<'a> {
             Intersection(parts) => Intersection(
                 parts
                     .iter()
-                    .cloned()
-                    .map(|part| self.specialize(part, args, depth + 1, budget))
+                    .map(|part| match part {
+                        Parameter(param) => self
+                            .alias_argument(*param, args)
+                            .unwrap_or_else(|| part.clone()),
+                        _ => self.specialize(part.clone(), args, depth + 1, budget),
+                    })
                     .collect(),
             ),
             Conditional(test) => self
@@ -62,6 +70,18 @@ impl<'a> Project<'a> {
                 .unwrap_or(Opaque),
             _ => ty,
         }
+    }
+
+    fn alias_argument(&self, param: Site, args: &[Type<'a>]) -> Option<Type<'a>> {
+        let ast = self.ast(param);
+        if !matches!(self.constraint(param)?, Shape(_) | Applied(_, _)) {
+            return None;
+        }
+        let alias = ast
+            .near_ancestors(param.id)
+            .find(|&id| ast.kind(id) == K::TypeAlias)?;
+        args.get(self.type_parameter_index(param.at(alias), param)?)
+            .cloned()
     }
 
     fn conditional(
@@ -165,6 +185,142 @@ impl<'a> Project<'a> {
         })
     }
 
+    pub(super) fn object_type(&self, owner: Site) -> Type<'a> {
+        let Some(clause) = self.mapped_clause(owner) else {
+            return Shape(owner);
+        };
+        match self.mapped_keys(clause) {
+            Some((source, None)) => source,
+            Some((_, Some(_))) => Shape(owner),
+            None => Opaque,
+        }
+    }
+
+    pub(super) fn mapped_clause(&self, owner: Site) -> Option<Site> {
+        let ast = self.ast(owner);
+        if ast.kind(owner.id) != K::ObjectType {
+            return None;
+        }
+        let signature = ast
+            .children(owner.id)
+            .find(|&id| ast.kind(id) == K::IndexSig)?;
+        ast.children(signature)
+            .find(|&id| ast.kind(id) == K::MappedClause)
+            .map(|id| owner.at(id))
+    }
+
+    pub(super) fn mapped_keys(&self, site: Site) -> Option<(Type<'a>, Option<&'a str>)> {
+        let ast = self.ast(site);
+        let clause = site.id;
+        let signature = ast.parent(clause)?;
+        let variable = ast.field(clause, F::Name)?;
+        let keys = ast.field(clause, F::Type)?;
+        ast.token(keys, "keyof")?;
+        let source = ast.first(keys)?;
+        let target = ast.field(signature, F::Type)?;
+        if ast.kind(target) != K::TypeAnnotation {
+            return None;
+        }
+        let projection = ast.first(target)?;
+        if ast.kind(projection) != K::LookupType
+            || !ast.same(ast.first(projection)?, source)
+            || ast.text(ast.children(projection).nth(1)?) != ast.text(variable)
+        {
+            return None;
+        }
+        let excluded = if let Some(alias) = ast.field(clause, F::Alias) {
+            if ast.kind(alias) != K::ConditionalType
+                || ast.text(ast.field(alias, F::Left)?) != ast.text(variable)
+                || ast.text(ast.field(alias, F::Consequence)?) != "never"
+                || ast.text(ast.field(alias, F::Alternative)?) != ast.text(variable)
+            {
+                return None;
+            }
+            Some(ast.plain_string(ast.first(ast.field(alias, F::Right)?)?)?)
+        } else {
+            None
+        };
+        Some((self.infer(site.at(source)), excluded))
+    }
+
+    pub(super) fn callback_argument(
+        &self,
+        callback: Site,
+        args: super::Id,
+        position: usize,
+    ) -> Option<Type<'a>> {
+        let ast = self.ast(callback);
+        let call = callback.at(ast.parent(args)?);
+        let callee = call.at(ast.callee(call.id)?);
+        if ast.children(args).nth(1) == Some(callback.id)
+            && let Some(element) = self.array_from_source(call)
+        {
+            return match position {
+                0 => Some(element),
+                1 => Some(Atom("number")),
+                _ => None,
+            };
+        }
+        if ast.first(args) == Some(callback.id)
+            && matches!(
+                ast.property_name(callee.id),
+                Some("forEach" | "map" | "filter" | "some" | "every" | "find" | "findIndex")
+            )
+            && let Some(source) = self.field(callee, F::Object)
+            && let Array(item) = self.infer(source)
+        {
+            return match position {
+                0 => Some((*item).clone()),
+                1 => Some(Atom("number")),
+                2 => Some(Array(item)),
+                _ => None,
+            };
+        }
+        let target = self.callable(&self.infer(callee))?;
+        let function = self.resolved_signature(call, target);
+        let index = ast.children(args).position(|arg| arg == callback.id)?;
+        let listener = *self.parameters(function).get(index)?;
+        let signature = self.callable(&self.infer(listener))?;
+        let value = *self.parameters(signature).get(position)?;
+        self.indexed_result(function, call, value)
+            .or_else(|| Some(self.infer(value)))
+    }
+
+    pub(super) fn indexed_result(
+        &self,
+        function: Site,
+        call: Site,
+        owner: Site,
+    ) -> Option<Type<'a>> {
+        let annotation = self.annotation(owner)?;
+        let lookup = self.first(annotation)?;
+        let ast = self.ast(lookup);
+        if ast.kind(lookup.id) != K::LookupType {
+            return None;
+        }
+        self.lookup_value(lookup, |id| self.type_argument(function, call, id))
+    }
+
+    pub(super) fn lookup_value(
+        &self,
+        lookup: Site,
+        argument: impl FnOnce(Site) -> Type<'a>,
+    ) -> Option<Type<'a>> {
+        let target = self.infer(self.first(lookup)?);
+        let key = lookup.at(self.ast(lookup).children(lookup.id).nth(1)?);
+        let key = match self.infer(key) {
+            Parameter(id) => argument(id),
+            other => other,
+        };
+        let Literal("string", name) = key else {
+            return None;
+        };
+        if matches!(target, Opaque | Atom("any")) {
+            return Some(Atom("any"));
+        }
+        self.property(&target, name)
+    }
+
     pub(super) fn type_argument(&self, function: Site, call: Site, key: Site) -> Type<'a> {
         let ast = self.ast(call);
         if let Some(args) = ast
@@ -178,29 +334,62 @@ impl<'a> Project<'a> {
         if let Some(bound) = self.receiver_type_argument(call, key) {
             return bound;
         }
-        for (parameter, arg) in self.parameters(function).into_iter().zip(ast.args(call.id)) {
-            let actual = self.infer(call.at(arg));
-            match (self.infer(parameter), actual) {
-                (Parameter(id), ty) if id == key => return ty,
-                (Array(item), ty) if matches!(item.as_ref(),Parameter(id) if *id==key) => {
-                    return match ty {
-                        Array(element) => (*element).clone(),
-                        Tuple(items) => Type::union(items.iter().cloned()),
-                        _ => Opaque,
-                    };
-                }
-                (Applied(a, params), Applied(b, values)) if a == b => {
-                    if let Some(index) = params
-                        .iter()
-                        .position(|item| matches!(item,Parameter(id) if *id==key))
-                    {
-                        return values.get(index).cloned().unwrap_or(Opaque);
-                    }
-                }
-                _ => {}
+        self.parameters(function)
+            .into_iter()
+            .zip(ast.args(call.id))
+            .find_map(|(parameter, arg)| {
+                self.inferred_argument(self.infer(parameter), self.infer(call.at(arg)), key)
+            })
+            .unwrap_or(Opaque)
+    }
+
+    fn inferred_argument(
+        &self,
+        parameter: Type<'a>,
+        value: Type<'a>,
+        key: Site,
+    ) -> Option<Type<'a>> {
+        let matches_key = |item: &Type<'a>| matches!(item,Parameter(id) if *id==key);
+        match (parameter, value) {
+            (Parameter(id), ty) if id == key => Some(ty),
+            (Array(item), ty) if matches_key(&item) => Some(match ty {
+                Array(element) => (*element).clone(),
+                Tuple(items) => Type::union(items.iter().cloned()),
+                _ => Opaque,
+            }),
+            (Applied(a, params), Applied(b, values)) if a == b => {
+                let index = params.iter().position(matches_key)?;
+                Some(values.get(index).cloned().unwrap_or(Opaque))
             }
+            (Shape(owner), value) => self.property_argument(owner, &value, key),
+            _ => None,
         }
-        Opaque
+    }
+
+    fn property_argument(&self, owner: Site, value: &Type<'a>, key: Site) -> Option<Type<'a>> {
+        let ast = self.ast(owner);
+        if !ast.is(owner.id, &[K::ObjectType, K::Interface]) {
+            return None;
+        }
+        let body = ast.field(owner.id, F::Body).unwrap_or(owner.id);
+        let mut found = None;
+        for (index, member) in ast.children(body).enumerate() {
+            if index >= 64 {
+                return None;
+            }
+            if ast.kind(member) != K::PropertySignature
+                || !matches!(self.infer(owner.at(member)), Parameter(id) if id==key)
+            {
+                continue;
+            }
+            let name = self.member_name(owner.at(member))?;
+            let next = self.property(value, name)?;
+            if found.is_some() {
+                return None;
+            }
+            found = Some(next);
+        }
+        found
     }
 
     pub(super) fn receiver_type_argument(&self, call: Site, key: Site) -> Option<Type<'a>> {
@@ -250,6 +439,7 @@ impl<'a> Type<'a> {
             Parameter(site) => argument(*site),
             Applied(site, args) => Applied(*site, args.iter().map(resolve).collect()),
             Array(item) => Array(Rc::new(resolve(item))),
+            Dictionary(item) => Dictionary(Rc::new(resolve(item))),
             Promise(item) => Promise(Rc::new(resolve(item))),
             PromiseLike(item) => PromiseLike(Rc::new(resolve(item))),
             Tuple(items) => Tuple(items.iter().map(resolve).collect()),

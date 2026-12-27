@@ -129,7 +129,7 @@ lint('javascript', source, { rules: { 'no-debugger': 'error', 'no-unused-vars': 
 
 ### Type checking an in-memory project
 
-`typeCheck` checks TypeScript and TSX across files, including `.mts` and `.cts`. Pass a map from paths relative to the project root to file contents. Include any JavaScript or declaration files the program uses. Those supply types and have empty diagnostic lists. The checker reads only the files you provide and its built-in definitions. It does not run the program.
+`typeCheck` checks TypeScript and TSX across files, including `.mts` and `.cts`. Pass a map from paths relative to the project root to file contents. Include any JavaScript or declaration files the program uses. They supply types without semantic checks of their own. The checker reads only the files you provide and its built-in definitions. It does not run the program or load options from `tsconfig.json`.
 
 ```ts
 import { typeCheck } from 'ultra-uni';
@@ -141,15 +141,28 @@ const errors = typeCheck({
 // errors['app.ts'][0].code === 'TS2345'
 ```
 
-Every input path has an entry. Both `@ts-ignore` and `@ts-expect-error` suppress diagnostics on the targeted line. A partial check can miss the error a directive suppresses, so the checker omits TS2578 for unused directives. A leading `// @ts-nocheck` skips diagnostics for that file while preserving its exports for other files. Each diagnostic has a TypeScript code, an error severity, a message, and a half-open range in the same one-based UTF-16 coordinates as `lint`. Call `lint` separately for syntax errors and lint rules. Rust callers can use `typecheck::check`.
+Every input path has an entry. Each diagnostic has a TypeScript code, an error severity, a message and a half-open range in the same one-based UTF-16 coordinates as `lint`. Rust callers can use `typecheck::check`.
+
+Both `@ts-ignore` and `@ts-expect-error` suppress semantic diagnostics on the targeted line. A leading `// @ts-nocheck` skips semantic checks while preserving exports for other files. For some missing expressions in JavaScript and TypeScript, TS1109 points to the next token or the end of the file. Call `lint` separately for other syntax errors and lint rules.
+
+The checker treats class fields as JavaScript fields that are defined when an instance is created. It can report an uninitialized field that overwrites an inherited field even with `strict: false`. A `declare` field supplies a type without overwriting the inherited value.
 
 The optional second argument accepts these settings.
 
-- `strict` defaults to `true`. It checks unannotated parameters in declarations and distinguishes null and undefined in assignments and property access.
-- `browser` defaults to `true`. It recognizes browser names from the TypeScript DOM declarations and supplies types for selected operations, including element lookups and storage. Names declared only as types do not create runtime globals.
-- `moduleResolution` defaults to `'nodenext'`. Relative ECMAScript imports require extensions in `.mts` files and in packages whose nearest supplied `package.json` sets `"type": "module"`. Use `'bundler'` to accept extensionless imports. Explicit TypeScript extensions resolve to the supplied sources. The checker does not read build options from `tsconfig.json` or predict whether a compiler will rewrite these imports. It omits TS5097 and the isolated-module re-export check TS1205.
+- `strict` defaults to `true`. It checks unannotated parameters, distinguishes null and undefined in assignments and property access and reports instance fields with no initializer or constructor assignment. It can miss assignments that occur on only some constructor paths.
+- `browser` defaults to `true`. It includes selected DOM interfaces, element and event maps, browser globals, style properties and canvas signatures. Names declared only as types do not create runtime globals.
+- `moduleResolution` defaults to `'nodenext'`. Relative ECMAScript imports require extensions in `.mts` files and in packages whose nearest supplied `package.json` sets `"type": "module"`. Use `'bundler'` to accept extensionless imports.
+- `allowImportingTsExtensions` defaults to `true`. Set it to `false` to report TS5097 for resolved relative value imports and exports that specify TypeScript source extensions. Resolution still supplies types for subsequent checks.
+- `isolatedModules` defaults to `false`. Set it to `true` to require type-only syntax when re-exporting types.
+- `jsx` defaults to `true`. Set it to `false` to report JSX syntax and imports that resolve to TSX source. Attribute checks use supplied `JSX.IntrinsicElements` declarations and parameter types of function components.
+- `reportUnusedExpectError` defaults to `false`. Set it to `true` to report TS2578 for redundant directives, including those above simple scalar declarations. A partial check can miss the error a directive suppresses, so complex target lines do not trigger an unused-directive diagnostic.
 
-The ECMAScript and browser name lists contain no signatures. To regenerate them, use the [pinned TypeScript library sources](https://github.com/microsoft/TypeScript/tree/050880ce59e30b356b686bd3144efe24f875ebc8/src/lib) and run `cargo run --release --locked -p ultra-uni --example index_globals -- path/to/TypeScript/src/lib crates/ultra-uni/src/js/typecheck`.
+To regenerate the global name lists and the browser declarations, use the [pinned TypeScript library sources](https://github.com/microsoft/TypeScript/tree/050880ce59e30b356b686bd3144efe24f875ebc8/src/lib).
+
+```sh
+cargo run --release --locked -p ultra-uni --example index_globals -- path/to/TypeScript/src/lib crates/ultra-uni/src/js/typecheck
+cargo run --release --locked -p ultra-uni --example index_browser -- path/to/TypeScript/src/lib crates/ultra-uni/src/js/typecheck
+```
 
 This is a partial TypeScript checker. It checks assignments, return values, calls, properties, imports and references. It understands common generic and structural types and narrows unions in guarded code. It can miss errors or report valid code in programs that rely on advanced type transformations, inherited members, complex control flow, package exports or platform declarations beyond its built-in set. It bounds inference on recursive or very large types. A clean result does not guarantee that the TypeScript compiler will accept the program.
 

@@ -25,14 +25,19 @@ impl<'a> Project<'a> {
         right: Type<'a>,
         declared: &Type<'a>,
     ) -> Type<'a> {
+        if self.options.strict && op == "||" && left.truth() == Some(true) {
+            return left;
+        }
         let kept = match op {
             "&&" | "&&=" => left.when(false),
             "||" | "||=" => left.when(true),
             _ => left.without_null(),
         };
         let target = declared.clone().without_null();
-        if matches!(target, Shape(_) | Applied(_, _))
-            && self.normalizes_to(&right, &target)
+        if matches!(
+            target,
+            Shape(_) | Applied(_, _) | Intersection(_) | Dictionary(_)
+        ) && self.normalizes_to(&right, &target)
             && !matches!(op, "&&" | "&&=")
         {
             return target;
@@ -40,17 +45,36 @@ impl<'a> Project<'a> {
         Type::alternatives([kept, right])
     }
 
-    fn normalizes_to(&self, actual: &Type<'a>, target: &Type<'a>) -> bool {
+    pub(super) fn normalizes_to(&self, actual: &Type<'a>, target: &Type<'a>) -> bool {
         let Shape(literal) = actual else { return false };
-        if let Union(options) = target {
-            return options
-                .iter()
-                .any(|option| self.normalizes_to(actual, option));
-        }
-        let ast = self.ast(*literal);
-        if ast.kind(literal.id) != K::Object {
+        self.ast(*literal).kind(literal.id) == K::Object
+            && self.accepts_literal(*literal, target, &mut 256)
+    }
+
+    fn accepts_literal(&self, literal: Site, target: &Type<'a>, budget: &mut usize) -> bool {
+        if *budget == 0 {
             return false;
         }
+        *budget -= 1;
+        let ast = self.ast(literal);
+        match target {
+            Union(options) => options
+                .iter()
+                .any(|option| self.accepts_literal(literal, option, budget)),
+            Intersection(parts) => {
+                ast.first(literal.id).is_none()
+                    && parts
+                        .iter()
+                        .all(|part| self.accepts_literal(literal, part, budget))
+            }
+            Dictionary(_) => ast.first(literal.id).is_none(),
+            Shape(owner) | Applied(owner, _) => self.matches_literal(literal, target, *owner),
+            _ => false,
+        }
+    }
+
+    fn matches_literal(&self, literal: Site, target: &Type<'a>, owner: Site) -> bool {
+        let ast = self.ast(literal);
         let mut keys = std::collections::HashSet::new();
         for field in ast.children(literal.id) {
             let Some(key) = self.member_name(literal.at(field)) else {
@@ -58,20 +82,15 @@ impl<'a> Project<'a> {
             };
             keys.insert(key);
         }
-        let (Shape(owner) | Applied(owner, _)) = target else {
-            return false;
-        };
-        if !self
-            .ast(*owner)
-            .is(owner.id, &[K::Interface, K::ObjectType])
-        {
+
+        if !self.ast(owner).is(owner.id, &[K::Interface, K::ObjectType]) {
             return false;
         }
-        let Some(members) = self.structural_members(*owner) else {
+        let Some(members) = self.structural_members(owner) else {
             return false;
         };
         for (key, optional) in members {
-            if let Some(value) = self.property(actual, key) {
+            if let Some(value) = self.property(&Shape(literal), key) {
                 if !self
                     .property(target, key)
                     .is_some_and(|expected| self.compatible(&value, &expected))

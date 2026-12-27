@@ -50,10 +50,13 @@ impl<'a> Project<'a> {
     }
 
     fn common_type(&self, item: &Type<'a>, target: &Type<'a>) -> Option<Type<'a>> {
+        if matches!(item, Atom("unknown")) {
+            return Some(target.clone());
+        }
         if target.unknown() || matches!(target, Atom("unknown")) {
             return Some(item.clone());
         }
-        if item.unknown() || matches!(item, Atom("unknown")) {
+        if item.unknown() {
             return Some(target.clone());
         }
         if matches!(item, Atom("null" | "undefined" | "void")) && !target.can_be_null() {

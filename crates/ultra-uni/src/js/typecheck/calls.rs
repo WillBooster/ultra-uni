@@ -13,6 +13,9 @@ impl<'a> Project<'a> {
         {
             return Iteration(yields);
         }
+        if let Some(result) = self.array_call(site, callee) {
+            return result;
+        }
         let value = self.infer(site.at(callee));
         if ast.kind(site.id) == K::New {
             return self.instance(value, Some(site)).unwrap_or(Opaque);
@@ -28,8 +31,36 @@ impl<'a> Project<'a> {
         }
     }
 
+    fn array_call(&self, site: Site, callee: usize) -> Option<Type<'a>> {
+        let ast = self.ast(site);
+        let name = ast.property_name(callee)?;
+        if name == "from" {
+            let element = self.array_from_source(site)?;
+            let item = match ast.args(site.id).get(1) {
+                Some(&callback) => self.returns(self.callable(&self.infer(site.at(callback)))?),
+                None => element,
+            };
+            return Some(Array(std::rc::Rc::new(item)));
+        }
+        if !matches!(name, "pop" | "shift" | "slice") {
+            return None;
+        }
+        let receiver = self.field(site.at(callee), F::Object)?;
+        let Array(item) = self.infer(receiver) else {
+            return None;
+        };
+        Some(match name {
+            "slice" => Array(item),
+            _ if self.options.strict => (*item).clone().optional(),
+            _ => (*item).clone(),
+        })
+    }
+
     fn function_result(&self, site: Site, function: Site) -> Type<'a> {
         let function = self.resolved_signature(site, function);
+        if let Some(indexed) = self.indexed_result(function, site, function) {
+            return indexed;
+        }
         let returns = self.returns(function);
         returns.substitute(|key| self.type_argument(function, site, key))
     }
@@ -125,9 +156,26 @@ impl<'a> Project<'a> {
                     .map(|id| self.infer(site.at(id)))
                     .collect(),
             )
+        } else if ast.args(site.id).is_empty()
+            && let Some(applied) = self.default_instance(decl)
+        {
+            applied
         } else {
             Shape(decl)
         }
+    }
+
+    fn default_instance(&self, decl: Site) -> Option<Type<'a>> {
+        let ast = self.ast(decl);
+        let parameters = ast
+            .children(decl.id)
+            .find(|&id| ast.kind(id) == K::TypeParams)?;
+        let mut arguments = Vec::new();
+        for parameter in ast.children(parameters) {
+            let value = ast.field(parameter, F::Value)?;
+            arguments.push(self.infer(decl.at(ast.first(value)?)));
+        }
+        Some(Applied(decl, arguments.into()))
     }
 
     pub(super) fn parameters(&self, function: Site) -> Vec<Site> {
@@ -150,6 +198,20 @@ impl<'a> Project<'a> {
         let callee = ast.callee(site.id)?;
         let function = match self.infer(site.at(callee)) {
             Function(function) => function,
+            Union(items)
+                if self.options.strict
+                    && ast.field(site.id, F::OptionalChain).is_none()
+                    && !self.short_circuits.borrow().contains(&site.at(callee))
+                    && items.iter().any(|ty| matches!(ty, Atom("undefined")))
+                    && items.iter().any(|ty| self.callable(ty).is_some()) =>
+            {
+                return Some(issue(
+                    ast,
+                    callee,
+                    2722,
+                    "Cannot invoke a function that may be undefined.".into(),
+                ));
+            }
             Shape(_) | Applied(_, _) | Class(_) if ast.kind(site.id) == K::New => {
                 self.infer(site);
                 return self.call_issue(site);
@@ -238,7 +300,7 @@ impl<'a> Project<'a> {
         self.signatures(decl, K::ConstructSig, None).next()
     }
 
-    fn resolved_signature(&self, site: Site, function: Site) -> Site {
+    pub(super) fn resolved_signature(&self, site: Site, function: Site) -> Site {
         if let Some(&(signature, _)) = self.call_signatures.borrow().get(&site) {
             return signature;
         }
@@ -260,14 +322,23 @@ impl<'a> Project<'a> {
             return (function, None);
         }
         let mut first = None;
+        let mut first_viable = None;
+        let mut viable = 0;
         let signatures = self.overloads(function);
         for &candidate in &signatures {
             let Some(problem) = self.check_arguments(site, candidate, &args) else {
                 return (candidate, None);
             };
-            first.get_or_insert(problem);
+            if problem.code == 2554 {
+                first.get_or_insert(problem);
+            } else {
+                viable += 1;
+                first_viable.get_or_insert(problem);
+            }
         }
+        let mut first = first_viable.or(first);
         if signatures.len() > 1
+            && viable != 1
             && let Some(problem) = &mut first
         {
             problem.code = 2769;

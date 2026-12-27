@@ -11,6 +11,13 @@ pub(super) enum Export<'a> {
 }
 
 impl<'a> Export<'a> {
+    pub(super) fn declaration(self) -> Option<Site> {
+        match self {
+            Self::Declaration(site) => Some(site),
+            Self::Member(_) => None,
+        }
+    }
+
     pub(super) fn infer(self, project: &Project<'a>) -> Type<'a> {
         match self {
             Self::Declaration(site) => project.infer(site),
@@ -122,7 +129,7 @@ impl<'a> Project<'a> {
         pending: &mut Vec<Site>,
     ) -> Option<Site> {
         if module.id != 0 {
-            return self.ambient_member(module, name);
+            return self.ambient_member(module, name, false);
         }
         let exports = &self.files[module.file].exports;
         if name != "default" {

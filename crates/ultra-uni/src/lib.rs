@@ -85,10 +85,18 @@ export interface Diagnostic {
 export interface TypeCheckOptions {
   /** Check implicit any and nullability. Defaults to true. */
   strict?: boolean;
+  /** Allow JSX syntax and imports resolved to TSX source. Defaults to true. */
+  jsx?: boolean;
   /** Provide browser globals, including window and document. Defaults to true. */
   browser?: boolean;
   /** Require extensions on ECMAScript relative imports in NodeNext mode (default). */
   moduleResolution?: 'nodenext' | 'bundler';
+  /** Allow explicit TypeScript source extensions. Defaults to true. */
+  allowImportingTsExtensions?: boolean;
+  /** Require type-only re-exports to use type-only syntax. Defaults to false. */
+  isolatedModules?: boolean;
+  /** Flag unused @ts-expect-error for simple scalar declarations and redundant directives. Defaults to false. */
+  reportUnusedExpectError?: boolean;
 }
 
 export interface TypeDiagnostic {

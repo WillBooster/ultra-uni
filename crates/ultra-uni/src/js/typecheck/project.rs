@@ -1,4 +1,20 @@
+mod namespaces;
+
+use std::sync::LazyLock;
+
 use super::*;
+
+#[derive(Clone)]
+struct Parsed<'a> {
+    ast: Arc<Ast<'a>>,
+    missing_expressions: Vec<Range<usize>>,
+    lintable: bool,
+}
+
+static COLLECTIONS: LazyLock<Result<Parsed<'static>, String>> =
+    LazyLock::new(|| parse_input(include_str!("collections.d.ts"), "typescript", false));
+static BROWSER: LazyLock<Result<Parsed<'static>, String>> =
+    LazyLock::new(|| parse_input(include_str!("browser.d.ts"), "typescript", false));
 
 impl<'a> Project<'a> {
     pub(super) fn load(
@@ -20,15 +36,9 @@ impl<'a> Project<'a> {
             short_circuits: RefCell::default(),
             call_signatures: RefCell::default(),
         };
-        project.add_file(
-            "",
-            include_str!("collections.d.ts"),
-            "typescript",
-            false,
-            false,
-        )?;
+        project.add_file("", COLLECTIONS.clone()?, false, false)?;
         if options.browser {
-            project.add_file("", include_str!("browser.d.ts"), "typescript", false, false)?;
+            project.add_file("", BROWSER.clone()?, false, false)?;
         }
         let mut paths = HashSet::new();
         let mut packages = HashMap::new();
@@ -48,7 +58,7 @@ impl<'a> Project<'a> {
                 let key = normalize(path)?;
                 let esm = options.module_resolution == ModuleResolution::NodeNext
                     && is_esm(&key, &packages);
-                project.add_file(path, source, language, checked, esm)?;
+                project.add_file(path, parse_input(source, language, checked)?, checked, esm)?;
             }
         }
         project.join_module_fragments();
@@ -59,6 +69,9 @@ impl<'a> Project<'a> {
         let mut pairs = Vec::new();
         for (file, input) in self.files.iter().enumerate() {
             let ast = &input.ast;
+            if !input.module {
+                self.namespace_fragments(input, &mut pairs);
+            }
             for (name, &interface) in &input.exports.types {
                 if ast.kind(interface.id) == K::Interface
                     && let Some(&class) = input.exports.values.get(name)
@@ -118,16 +131,15 @@ impl<'a> Project<'a> {
     fn add_file(
         &mut self,
         path: &'a str,
-        source: &'a str,
-        language: &str,
+        parsed: Parsed<'a>,
         checked: bool,
         esm: bool,
     ) -> Result<(), String> {
-        let (_, tree) = parse::parse(language, source)?;
-        let Some(tree) = tree else { return Ok(()) };
-        let lintable = language != "javascript" && !tree.root_node().has_error();
-        let ast = Ast::new(source, tree.root_node());
-        drop(tree);
+        let Parsed {
+            ast,
+            missing_expressions,
+            lintable,
+        } = parsed;
         let file = self.files.len();
         let scopes = checked.then(|| Scopes::new(&ast));
         let exit_tests = if checked {
@@ -139,6 +151,7 @@ impl<'a> Project<'a> {
             path,
             exit_tests,
             ast,
+            missing_expressions,
             scopes,
             checked,
             lintable,
@@ -310,7 +323,11 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         for owner in ast.near_ancestors(site.id) {
             if ast.is(owner, &[K::Namespace, K::Module])
-                && let Some(member) = self.ambient_member(site.at(owner), name)
+                && let Some(member) = self.ambient_member(
+                    site.at(owner),
+                    name,
+                    matches!(ast.parent_kind(site.id), K::NestedTypeId | K::NestedId),
+                )
             {
                 return Some(member);
             }
@@ -428,7 +445,18 @@ impl<'a> Project<'a> {
         let names = &self.files[site.file].names;
         let owner = self.text(self.field(site, F::Name)?);
         if names.values.get(owner) != Some(&site) {
-            return None;
+            let ast = self.ast(site);
+            let block = ast
+                .near_ancestors(site.id)
+                .find(|&id| ast.kind(id) == K::Block)?;
+            if !ast.is(ast.parent(block)?, &[K::Namespace, K::Module]) {
+                return None;
+            }
+            return ast
+                .children(block)
+                .flat_map(|id| declarations(ast, id))
+                .filter(|&(key, id)| key == owner && ast.kind(id) == K::Namespace)
+                .find_map(|(_, id)| self.ambient_member(site.at(id), name, false));
         }
         let module = *names.namespaces.get(owner)?;
         let ast = self.ast(module);
@@ -442,13 +470,24 @@ impl<'a> Project<'a> {
             })
     }
 
-    pub(super) fn ambient_member(&self, module: Site, name: &str) -> Option<Site> {
+    pub(super) fn ambient_member(&self, module: Site, name: &str, qualified: bool) -> Option<Site> {
         let file = &self.files[module.file];
         let body = file.ast.field(module.id, F::Body)?;
-        file.ast
+        let mut fallback = None;
+        for (candidate, id) in file
+            .ast
             .children(body)
             .flat_map(|id| declarations(&file.ast, id))
-            .find_map(|(candidate, id)| (candidate == name).then_some(module.at(id)))
+        {
+            if candidate != name {
+                continue;
+            }
+            if (file.ast.kind(id) == K::Namespace) == qualified {
+                return Some(module.at(id));
+            }
+            fallback = Some(module.at(id));
+        }
+        fallback
     }
 }
 
@@ -475,8 +514,11 @@ impl<'a> Exports<'a> {
     pub(super) fn add(&mut self, name: &'a str, site: Site, kind: K) -> Site {
         match kind {
             K::Namespace => {
-                self.namespaces.insert(name, site);
-                self.values.entry(name).or_insert(site);
+                let prior = self.namespaces.insert(name, site);
+                let value = self.values.entry(name).or_insert(site);
+                if Some(*value) == prior {
+                    *value = site;
+                }
             }
             K::Interface => return *self.types.entry(name).or_insert(site),
             K::TypeAlias => {
@@ -571,6 +613,21 @@ fn nearest_setting(path: &str, settings: &HashMap<String, bool>) -> bool {
         }
         dir = directory(dir);
     }
+}
+
+fn parse_input<'a>(source: &'a str, language: &str, checked: bool) -> Result<Parsed<'a>, String> {
+    let (_, tree) = parse::parse(language, source)?;
+    let tree = tree.ok_or_else(|| format!("Missing grammar for {language}"))?;
+    let missing_expressions = if checked || language == "javascript" {
+        super::syntax::missing_expressions(tree.root_node(), source)
+    } else {
+        Vec::new()
+    };
+    Ok(Parsed {
+        ast: Arc::new(Ast::new(source, tree.root_node())),
+        lintable: language != "javascript" && !tree.root_node().has_error(),
+        missing_expressions,
+    })
 }
 
 fn language(path: &str) -> Option<(&'static str, bool)> {
