@@ -92,7 +92,7 @@ Use `--language <name>`, `--ignore-path <file>` and `--ignore-pattern <pattern>`
 
 The directory names `build`, `coverage`, `dist`, `target` and `vendor` are skipped during traversal with that exact capitalization, even when an ignore pattern re-includes them. For a source directory with one of these names, pass it explicitly. Ignore files still apply. An explicitly selected nested repository uses its own Git settings.
 
-Add `--cache` to `lint` or `format` to reuse clean single-file checks on runtimes with `node:sqlite`. The CLI reads each selected file and matches its contents, language and tool build against a fingerprint in `.cache/ultra-uni`. It keeps one fingerprint per path and option set, including paths absent from the current selection. It always runs requested project checks because another file can change their results. Delete that directory to clear the cache.
+Add `--cache` to `lint` or `format` to reuse clean single-file checks. The CLI matches each selected file's contents, language and tool build against the latest fingerprint for its path and options in `.cache/ultra-uni`. It always runs requested project checks because another file can change their results. Each new clean result appends about 136 bytes. Old entries stay on disk until you delete that directory to clear the cache.
 
 Use `--stdin-filepath` with any command to read standard input and infer the language from a virtual path. For example, when `.vscode` links to a shared directory, `lint .vscode/settings.json` uses the target directory's JSON dialect. Use `lint --stdin-filepath .vscode/settings.json < .vscode/settings.json` to request JSONC. Standard input mode never writes files.
 

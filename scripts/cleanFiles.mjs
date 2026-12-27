@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
-import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
 export function cleanFiles(command, options) {
@@ -9,19 +8,9 @@ export function cleanFiles(command, options) {
     mkdirSync(dir, { recursive: true });
     if (!lstatSync(dir).isDirectory()) throw new Error(`${dir}: Expected a cache directory`);
   }
-  const file = path.join(directory, `${command}.sqlite`);
-  const entries =
-    withCache(
-      file,
-      (db) =>
-        new Map(
-          db
-            .prepare('SELECT id, fingerprint FROM checks')
-            .all()
-            .map(({ id, fingerprint }) => [id, fingerprint])
-        )
-    ) ?? new Map();
-  const changes = new Map();
+  const file = path.join(directory, `${command}.jsonl`);
+  const entries = readEntries(file);
+  const changes = [];
   const settings = digest(JSON.stringify([command, options]));
   const key = (name) => digest(settings + name);
   const build = crypto
@@ -38,40 +27,47 @@ export function cleanFiles(command, options) {
     },
     record(name, language, source) {
       const id = key(name);
-      changes.set(id, fingerprint(id, language, source));
+      changes.push(JSON.stringify([id, fingerprint(id, language, source)]));
     },
     save() {
-      if (changes.size > 0) saveCleanFiles(file, changes);
+      if (changes.length > 0) appendEntries(file, changes);
     },
   };
+}
+
+function readEntries(file) {
+  const entries = new Map();
+  const entry = lstatSync(file, { throwIfNoEntry: false });
+  if (!entry) return entries;
+  checkFile(entry, file);
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    if (!line) continue;
+    try {
+      const pair = JSON.parse(line);
+      if (Array.isArray(pair) && pair.length === 2) entries.set(pair[0], pair[1]);
+    } catch {
+      // An interrupted append can leave an incomplete record between batches.
+    }
+  }
+  return entries;
+}
+
+function checkFile(entry, file) {
+  if (!entry.isFile() || entry.nlink !== 1) throw new Error(`${file}: Expected a regular cache file with one link`);
 }
 
 function digest(value) {
   return crypto.hash?.('sha256', value) ?? crypto.createHash('sha256').update(value).digest('hex');
 }
 
-function withCache(file, run) {
-  const entry = lstatSync(file, { throwIfNoEntry: false });
-  if (entry && !entry.isFile()) throw new Error(`${file}: Expected a regular cache file`);
-  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
-  const db = new DatabaseSync(file);
+function appendEntries(file, changes) {
+  const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW;
+  const fd = openSync(file, flags, 0o600);
   try {
-    db.exec(
-      'PRAGMA trusted_schema=OFF; PRAGMA busy_timeout=2000; CREATE TABLE IF NOT EXISTS checks (id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL) WITHOUT ROWID'
-    );
-    return run(db);
-  } catch (error) {
-    if (error.errcode !== 5 && error.code !== 'SQLITE_BUSY') throw error;
+    checkFile(fstatSync(fd), file);
+    // Separate this batch from any partial record left by an interrupted writer.
+    appendFileSync(fd, '\n' + changes.join('\n') + '\n');
   } finally {
-    db.close();
+    closeSync(fd);
   }
-}
-
-function saveCleanFiles(file, changes) {
-  withCache(file, (db) => {
-    db.exec('BEGIN IMMEDIATE');
-    const write = db.prepare('INSERT OR REPLACE INTO checks VALUES (?, ?)');
-    for (const [id, value] of changes) write.run(id, value);
-    db.exec('COMMIT');
-  });
 }
