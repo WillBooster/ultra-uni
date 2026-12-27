@@ -462,6 +462,7 @@ function walk(directory, options, parents = ancestorRules(directory, options)) {
   for (const entry of entries) {
     if (!entry.isDirectory() && !entry.isFile()) continue;
     const target = path.join(directory, entry.name);
+    if (entry.isDirectory() && generated.has(entry.name)) continue;
     if (isIgnored(target, entry.isDirectory(), options, scopes)) continue;
     if (entry.isDirectory()) walk(target, options, scopes);
     else {
@@ -478,7 +479,7 @@ function ancestorRules(directory, options) {
     for (const segment of path.relative(parent, directory).split(path.sep)) {
       scopes = localRules(parent, options, scopes);
       parent = path.join(parent, segment);
-      if (isIgnored(parent, true, options, scopes, true)) return;
+      if (isIgnored(parent, true, options, scopes)) return;
     }
   }
   return scopes;
@@ -509,12 +510,11 @@ function descendantRules(directory, scope, ignoreCase) {
   return { ...scope, rules };
 }
 
-function isIgnored(target, directory, { root, base, extra }, scopes, selected = false) {
+function isIgnored(target, directory, { root, base, extra }, scopes) {
   const suffix = directory ? '/' : '';
   if (excluded.ignores(path.relative(root, target) + suffix)) return true;
   const relative = path.relative(base, target);
-  const filter = ignore.isPathValid(relative) ? extra.test(relative + suffix) : undefined;
-  if (filter?.ignored) return true;
+  if (ignore.isPathValid(relative) && extra.ignores(relative + suffix)) return true;
   const included = new Set();
   for (const scope of scopes) {
     if (included.has(scope.name)) continue;
@@ -522,7 +522,7 @@ function isIgnored(target, directory, { root, base, extra }, scopes, selected = 
     if (result.ignored) return true;
     if (result.unignored) included.add(scope.name);
   }
-  return directory && !selected && !filter?.unignored && included.size === 0 && generated.has(path.basename(target));
+  return false;
 }
 
 function languageOf(file) {

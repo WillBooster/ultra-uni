@@ -78,12 +78,13 @@ test('formats only supported source files and leaves ignored, generated and link
 });
 
 test('selects source directories sharing common build output names', () => {
-  for (const dir of ['build', 'target', 'Vendor', 'coverage']) {
+  for (const dir of ['build', 'target', 'Vendor', 'coverage', 'dist', 'lib/vendor']) {
     mkdirSync(path.join(cwd, 'src', dir), { recursive: true });
     writeFileSync(path.join(cwd, 'src', dir, 'file.ts'), 'let x=1');
   }
-  writeFileSync(path.join(cwd, '.ultra-uniignore'), '!build/\n');
-  expect(run(['format', '.', '--ignore-pattern', '!target/']).stdout).toBe(
+  writeFileSync(path.join(cwd, '.gitignore'), '*\n!*/\n!*.ts\n');
+  expect(run(['format', '.']).stdout).toBe('src/Vendor/file.ts\n');
+  expect(run(['format', '.', 'src/build', 'src/target']).stdout).toBe(
     'src/Vendor/file.ts\nsrc/build/file.ts\nsrc/target/file.ts\n'
   );
   expect(run(['format', 'src/coverage']).stdout).toBe('src/coverage/file.ts\n');

@@ -90,7 +90,7 @@ Directory searches skip symlinked inputs, nested Git repositories, unknown file 
 
 Use `--language <name>`, `--ignore-path <file>` and `--ignore-pattern <pattern>` to filter the selection, including explicit files. Each option can be repeated. Ignore patterns use Git syntax relative to the working directory, or the selected directory for paths outside it. User patterns are case-sensitive unless Git reports `core.ignoreCase=true` for the project. Use `--no-error-on-unmatched-pattern` to allow an empty selection. Missing paths still fail.
 
-The directory names `build`, `coverage`, `dist`, `target` and `vendor` are skipped by default with that exact capitalization. For a source directory with one of these names, pass it explicitly or add an exception such as `!build/` to `.ultra-uniignore`. Exclusions in other ignore files still apply. An explicitly selected nested repository uses its own Git settings.
+The directory names `build`, `coverage`, `dist`, `target` and `vendor` are skipped during traversal with that exact capitalization, even when an ignore pattern re-includes them. For a source directory with one of these names, pass it explicitly. Ignore files still apply. An explicitly selected nested repository uses its own Git settings.
 
 Add `--cache` to `lint` or `format` to reuse clean single-file checks. The CLI reads each selected file and matches its contents, language and tool build against a fingerprint in `.cache/ultra-uni`. It keeps one fingerprint per path and option set, including paths absent from the current selection. It always runs requested project checks because another file can change their results. Delete that directory to clear the cache.
 
