@@ -46,6 +46,7 @@ test('keeps parent directories for language detection when reporting relative pa
   writeFileSync(path.join(cwd, 'tool.json'), '{\n// shared\n}\n');
   const direct = run(['lint', 'tool.json']);
   expect(direct.status).toBe(1);
+  expect(run(['lint', 'common/config/rush/tool.json'])).toEqual(direct);
   expect(run(['lint', 'common/config/rush/tool.json', 'tool.json'])).toEqual(direct);
   expect(run(['lint', '--stdin-filepath', 'common/config/rush/tool.json'], '{\n// shared\n}\n').status).toBe(0);
 });
