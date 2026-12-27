@@ -2656,5 +2656,11 @@
     "repository": "https://github.com/ziglang/zig",
     "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
     "path": "lib/std/json/static.zig"
+  },
+  {
+    "file": "laravel-LuaScripts.php",
+    "repository": "https://github.com/laravel/framework",
+    "commit": "c01873ecd74dbc98b7cdff1fbbd6ffde9b792292",
+    "path": "src/Illuminate/Queue/LuaScripts.php"
   }
 ]

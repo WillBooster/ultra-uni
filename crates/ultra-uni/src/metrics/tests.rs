@@ -414,17 +414,47 @@ fn halstead_counts_haskell_expression_applications() {
 
 #[test]
 fn halstead_counts_literal_operands_across_grammars() {
+    let script = include_str!("../../../../test/fixtures/oss/laravel-LuaScripts.php");
     let controller = include_str!("../../../../test/fixtures/oss/aspnetcore-ValueController.cs");
     let unit = include_str!("../../../../test/fixtures/oss/doctrine-UnitOfWork.php");
     let utils = include_str!("../../../../test/fixtures/oss/hls-Class-Utils.hs");
     for (language, source, line, count) in [
         ("csharp", controller, 23, 7),
         ("php", unit, 1056, 17),
+        ("php", script, 80, 2),
         ("haskell", utils, 32, 16),
     ] {
         let f = function_at(language, source, line);
         assert_eq!(f["halstead"]["totalOperands"], count, "{language}");
     }
+}
+
+#[test]
+fn halstead_keeps_a_java_text_block_as_one_token() {
+    let source =
+        include_str!("../../../../test/fixtures/oss/langchain4j-ExpandingQueryTransformer.java");
+    let (spec, tree) = crate::parse::parse("java", source).unwrap();
+    let scan = super::scan(
+        source,
+        tree.unwrap().root_node(),
+        spec.profile.unwrap(),
+        &|_| 0,
+        &[],
+        super::ScanMode::Single(Detail::Detailed),
+    );
+    let lines = crate::lint::LineIndex::new(source);
+    let spans: Vec<_> = scan
+        .tokens
+        .iter()
+        .map(|token| {
+            (
+                lines.position(token.range.start).line,
+                lines.position(token.range.end).line,
+            )
+        })
+        .filter(|(start, _)| (43..=50).contains(start))
+        .collect();
+    assert_eq!(spans, [(43, 50)]);
 }
 
 #[test]
