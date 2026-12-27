@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 const distribution = z.object({
   lint: z.function({
-    input: [z.string(), z.string()],
+    input: [z.string(), z.string(), z.object({ rules: z.record(z.string(), z.string()) })],
     output: z.array(z.object({ rule: z.string(), start: z.object({ line: z.number() }) })),
   }),
 });
@@ -23,7 +23,6 @@ const oxlintReport = z.object({
   ),
 });
 
-// Code on which both linters should agree, by the kind of analysis that it exercises.
 const snippets = {
   'scopes.ts': `import def, { used, unused as renamed } from 'a';
 import type { T, U } from 'b';
@@ -135,30 +134,74 @@ export class Timer {
 `,
 };
 
+const styleRules = [
+  'eqeqeq',
+  'object-shorthand',
+  'typescript/consistent-type-definitions',
+  'typescript/no-explicit-any',
+  'unicorn/no-array-for-each',
+  'unicorn/no-array-reverse',
+  'unicorn/no-array-sort',
+  'unicorn/no-unnecessary-array-flat-depth',
+  'unicorn/no-unnecessary-slice-end',
+  'unicorn/prefer-node-protocol',
+  'unicorn/prefer-number-properties',
+  'unicorn/prefer-string-slice',
+  'unicorn/prefer-string-trim-start-end',
+  'unicorn/require-array-join-separator',
+  'unicorn/require-number-to-fixed-digits-argument',
+  'unicorn/throw-new-error',
+];
+
+const styles = {
+  'style.ts': `export { readFile } from 'fs/promises';
+export type Result<T> = { value: T };
+export type Copy<T> = { [P in keyof T]: T[P] };
+export function clean(items: any[], name: string) {
+  const settings = { name: name, update: function() {}, __proto__: __proto__ };
+  if (name == null || typeof name != 'string') throw TypeError('name');
+  items.forEach(log);
+  items.sort();
+  items.reverse();
+  const sorted = items.slice(1, items.length).sort();
+  const text = sorted.reverse().flat(1).join();
+  const total = parseFloat(text).toFixed();
+  return [settings, total, name.substring(1).trimLeft(), name.trimRight()];
+}
+`,
+};
+
 let directory: string;
 
 beforeAll(() => {
   // Outside the repository, whose lint configuration must not apply.
   directory = mkdtempSync(path.join(os.tmpdir(), 'ultra-uni-oxlint-'));
-  writeFileSync(path.join(directory, '.oxlintrc.json'), '{}');
-  for (const [name, source] of Object.entries(snippets)) writeFileSync(path.join(directory, name), source);
 });
 
 afterAll(() => {
   rmSync(directory, { force: true, recursive: true });
 });
 
-test('finds what the default rules of oxlint find', async () => {
+test.each([
+  { name: 'default', sources: { ...snippets, ...styles }, enabled: [] },
+  { name: 'opt-in', sources: styles, enabled: styleRules },
+])('finds what the $name rules of oxlint find', async ({ sources, enabled }) => {
+  const rules = Object.fromEntries(enabled.map((name) => [name, 'error']));
+  writeFileSync(path.join(directory, '.oxlintrc.json'), JSON.stringify({ rules }));
+  for (const [name, source] of Object.entries(sources)) writeFileSync(path.join(directory, name), source);
   // `dist` does not exist yet when the repository is type-checked.
   const { lint } = distribution.parse(await import(path.resolve(import.meta.dirname, '..', '..', 'dist', 'node.js')));
   const oxlint = path.resolve(import.meta.dirname, '..', '..', 'node_modules', '.bin', 'oxlint');
-  const { stdout } = spawnSync(oxlint, ['--format', 'json', '.'], { cwd: directory, encoding: 'utf8' });
+  const { stdout } = spawnSync(oxlint, ['--format', 'json', ...Object.keys(sources)], {
+    cwd: directory,
+    encoding: 'utf8',
+  });
   const expected = oxlintReport.parse(JSON.parse(stdout)).diagnostics.map(({ code, filename, labels }) => {
     const [plugin, rule] = code.replace(')', '').split('(');
     return `${filename}:${labels[0]?.span.line} ${plugin === 'eslint' ? '' : `${plugin}/`}${rule}`;
   });
-  const actual = Object.entries(snippets).flatMap(([name, source]) =>
-    lint(name.endsWith('.ts') ? 'typescript' : 'javascript', source).map(
+  const actual = Object.entries(sources).flatMap(([name, source]) =>
+    lint(name.endsWith('.ts') ? 'typescript' : 'javascript', source, { rules }).map(
       ({ rule, start }) => `${name}:${start.line} ${rule}`
     )
   );

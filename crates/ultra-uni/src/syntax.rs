@@ -14,6 +14,7 @@ use std::{cell::RefCell, collections::HashMap, ops::Range};
 use tree_sitter::Tree;
 
 use crate::paged::Paged;
+use crate::tree::KindCache;
 
 pub struct SyntaxTree<'t> {
     pub source: &'t str,
@@ -61,9 +62,15 @@ impl<'t> SyntaxTree<'t> {
     pub fn from_tree_sitter(source: &'t str, tree: &'t Tree) -> Self {
         let mut builder = TreeBuilder::new(source);
         let mut cursor = tree.walk();
+        let mut kinds = KindCache::new();
+        let mut fields = KindCache::new();
         loop {
             let node = cursor.node();
-            builder.open_grammar_node(node, cursor.field_name());
+            let kind = kinds.get(node.kind_id(), || builder.name(node.kind()));
+            let field = cursor.field_id().map_or(NO_FIELD, |id| {
+                fields.get(id.get(), || builder.name(cursor.field_name().unwrap()))
+            });
+            builder.open_grammar_node(node, kind, field);
             if cursor.goto_first_child() {
                 continue;
             }
@@ -311,14 +318,12 @@ impl<'t> TreeBuilder<'t> {
     }
 
     pub fn open(&mut self, kind: &'t str, start: usize) {
-        self.open_node(kind, start, true);
+        let kind = self.name(kind);
+        self.open_node(kind, NO_FIELD, start, true);
     }
 
-    fn open_grammar_node(&mut self, node: tree_sitter::Node<'t>, field: Option<&'t str>) {
-        self.open_node(node.kind(), node.start_byte(), node.is_named());
-        if let Some(field) = field {
-            self.set_field(field);
-        }
+    fn open_grammar_node(&mut self, node: tree_sitter::Node<'t>, kind: u16, field: u16) {
+        self.open_node(kind, field, node.start_byte(), node.is_named());
         if node.is_extra() {
             self.set_extra();
         }
@@ -331,12 +336,11 @@ impl<'t> TreeBuilder<'t> {
         }
     }
 
-    fn open_node(&mut self, kind: &'t str, start: usize, named: bool) {
+    fn open_node(&mut self, kind: u16, field: u16, start: usize, named: bool) {
         let index = self.tree.nodes.len() as u32;
-        let kind = self.name(kind);
         let node = NodeData {
             kind,
-            field: NO_FIELD,
+            field,
             start: start as u32,
             end: if named { FLAG } else { 0 },
             parent: self.open.last().copied().unwrap_or(NO_PARENT),
@@ -383,8 +387,8 @@ impl<'t> TreeBuilder<'t> {
 
     /// A token whose kind is its text, such as punctuation.
     pub fn token(&mut self, range: Range<usize>) {
-        let kind = &self.tree.source[range.clone()];
-        self.open_node(kind, range.start, false);
+        let kind = self.name(&self.tree.source[range.clone()]);
+        self.open_node(kind, NO_FIELD, range.start, false);
         self.close(range.end);
     }
 

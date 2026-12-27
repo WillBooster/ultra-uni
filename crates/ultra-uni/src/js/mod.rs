@@ -18,7 +18,7 @@ use serde::Deserialize;
 use tree_sitter::{Node, Tree};
 
 pub use fix::apply;
-pub use rules::RULES;
+pub use rules::{OPTIONAL_RULES, RULES};
 
 use ast::{Ast, Id, K};
 use flow::Flow;
@@ -62,15 +62,14 @@ pub fn supports(language: &str) -> bool {
     matches!(language, "javascript" | "typescript" | "tsx")
 }
 
-/// The findings of the rules that `enabled` accepts, in source order.
 pub fn check(
     language: &str,
     source: &str,
     tree: Tree,
-    source_type: SourceType,
-    enabled: impl Fn(&str) -> bool,
+    options: &crate::lint::Options,
+    report: Option<&mut crate::rules::Report>,
 ) -> Vec<Finding> {
-    let ast = Ast::new(source, tree.root_node());
+    let ast = Ast::new(source, tree.root_node(), report);
     drop(tree);
     let scopes = Scopes::new(&ast);
     let flow = Flow::new(&ast);
@@ -81,13 +80,13 @@ pub fn check(
         flow: &flow,
         guards: &guards,
         typescript: language != "javascript",
-        is_script: matches!(source_type, SourceType::Auto) && is_script(&ast, &scopes),
+        is_script: matches!(options.source_type, SourceType::Auto) && is_script(&ast, &scopes),
         quote: ast.quote(),
         findings: Vec::new(),
     };
-    rules::run(&mut ctx);
+    rules::run(&mut ctx, options);
     let mut findings = ctx.findings;
-    findings.retain(|finding| enabled(finding.rule));
+    findings.retain(|finding| options.is_enabled(finding.rule));
     findings.sort_by_key(|finding| (finding.range.start, finding.range.end));
     findings
 }
@@ -149,7 +148,10 @@ impl<'a> Ctx<'a, '_> {
         message: impl Into<String>,
         fix: Option<Fix>,
     ) {
-        debug_assert!(RULES.contains(&rule), "{rule} is not registered");
+        debug_assert!(
+            RULES.contains(&rule) || OPTIONAL_RULES.contains(&rule),
+            "{rule} is not registered"
+        );
         self.findings.push(Finding {
             rule,
             range,

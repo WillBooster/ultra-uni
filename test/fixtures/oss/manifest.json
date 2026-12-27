@@ -2440,5 +2440,29 @@
     "repository": "https://github.com/facebook/lexical",
     "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
     "path": "packages/lexical-playground/src/plugins/CodeActionMenuPlugin/components/CopyButton/index.tsx"
+  },
+  {
+    "file": "docgen-Error.ts",
+    "repository": "https://github.com/Effect-TS/docgen",
+    "commit": "bcc9c14f91c8466ee611bddb36f9e05ed7932166",
+    "path": "src/Error.ts"
+  },
+  {
+    "file": "react-grid-layout-utils.ts",
+    "repository": "https://github.com/react-grid-layout/react-grid-layout",
+    "commit": "07dad6f73975db780119e1c092ef609c0a1f302b",
+    "path": "src/react/utils.ts"
+  },
+  {
+    "file": "craft-ghPages.ts",
+    "repository": "https://github.com/getsentry/craft",
+    "commit": "4f9870d7d777427674761f6564173fdb32f90a04",
+    "path": "src/targets/ghPages.ts"
+  },
+  {
+    "file": "librechat-message.ts",
+    "repository": "https://github.com/danny-avila/LibreChat",
+    "commit": "7e4744a7e44ca47492ee78a00e381cfd920ab1e7",
+    "path": "packages/data-schemas/src/methods/message.ts"
   }
 ]

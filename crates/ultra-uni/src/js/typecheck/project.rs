@@ -603,7 +603,7 @@ fn parse_input<'a>(source: &'a str, language: &str, checked: bool) -> Result<Par
     } else {
         Vec::new()
     };
-    let ast = Arc::new(Ast::new(source, tree.root_node()));
+    let ast = Arc::new(Ast::new(source, tree.root_node(), None));
     let nested_bindings = ast
         .nodes
         .iter()

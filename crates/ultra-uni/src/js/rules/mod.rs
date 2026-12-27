@@ -11,13 +11,14 @@ mod patterns;
 mod reads;
 mod recursion;
 mod spread;
+mod style;
 mod typescript;
 mod unused;
 
 use super::Ctx;
-use super::ast::K;
+use super::ast::{Id, K};
+pub use style::OPTIONAL_RULES;
 
-/// Every rule, by the name that ESLint, typescript-eslint, eslint-plugin-unicorn, or oxlint gives it.
 pub const RULES: &[&str] = &[
     "constructor-super",
     "for-direction",
@@ -108,97 +109,114 @@ pub const RULES: &[&str] = &[
     "unicorn/prefer-string-starts-ends-with",
 ];
 
-pub fn run(ctx: &mut Ctx) {
+pub fn run(ctx: &mut Ctx, options: &crate::lint::Options) {
     bindings::check(ctx);
     unused::check(ctx);
     recursion::check(ctx);
     classes::unused_private_members(ctx);
     literals::check_whitespace(ctx);
+    let style = style::Selection::new(options);
     for id in 0..ctx.ast.nodes.len() {
+        if let Some(style) = &style {
+            style.check(ctx, id);
+        }
         match ctx.ast.kind(id) {
-            K::Binary => {
-                comparisons::binary(ctx, id);
-                conditions::binary(ctx, id);
-                expressions::negation(ctx, id);
-                calls::length_check(ctx, id);
-            }
-            K::Unary => {
-                conditions::boolean_cast(ctx, id);
-                expressions::unary(ctx, id);
-            }
-            K::Call => {
-                calls::call(ctx, id);
-                conditions::boolean_cast(ctx, id);
-                patterns::constructor(ctx, id);
-                expressions::optional_chain(ctx, id);
-            }
-            K::New => {
-                calls::new(ctx, id);
-                patterns::constructor(ctx, id);
-                expressions::optional_chain(ctx, id);
-            }
-            K::Member | K::Subscript => {
-                expressions::member(ctx, id);
-                expressions::optional_chain(ctx, id);
-            }
-            K::AugAssign => expressions::assignment(ctx, id),
-            K::Assign => {
-                expressions::assignment(ctx, id);
-                typescript::parameter_property(ctx, id);
-                expressions::optional_chain(ctx, id);
-            }
-            K::If => {
-                conditions::condition(ctx, id);
-                control::duplicate_condition(ctx, id);
-            }
-            K::For => {
-                conditions::condition(ctx, id);
-                control::direction(ctx, id);
-            }
-            K::Ternary | K::While | K::Do => conditions::condition(ctx, id),
-            K::Switch => control::switch(ctx, id),
+            K::Other | K::Ident | K::PropId => {}
+            K::Object => objects::object(ctx, id),
+            K::Array => objects::array(ctx, id),
+            K::Str | K::Template => literals::string(ctx, id),
+            K::Number => literals::number(ctx, id),
+            K::Regex => patterns::literal(ctx, id),
+            K::Await => calls::await_expression(ctx, id),
             K::Spread => {
                 expressions::optional_chain(ctx, id);
                 spread::check(ctx, id);
             }
-            K::ExpressionStatement => {
-                expressions::statement(ctx, id);
-                calls::missing_throw(ctx, id);
-            }
-            K::Program | K::Block | K::Case | K::Default => control::statements(ctx, id),
-            K::Try => control::try_statement(ctx, id),
-            K::Return | K::Throw | K::Break | K::Continue => control::jump(ctx, id),
-            K::Labeled => unused::label(ctx, id),
-            K::With | K::Debugger => control::discouraged(ctx, id),
-            K::Function
-            | K::Generator
-            | K::FunctionDecl
-            | K::GeneratorDecl
-            | K::Arrow
-            | K::Method => {
-                control::function(ctx, id);
-            }
-            K::Object => objects::object(ctx, id),
-            K::Array => objects::array(ctx, id),
-            K::ObjectPattern | K::ArrayPattern => objects::pattern(ctx, id),
-            K::PairPattern | K::ImportSpecifier | K::ExportSpecifier => {
-                objects::rename(ctx, id);
-            }
-            K::ClassBody => classes::body(ctx, id),
-            K::StaticBlock => classes::static_block(ctx, id),
-            K::Declarator | K::ForIn | K::ClassHeritage => {
-                expressions::optional_chain(ctx, id);
-            }
-            K::Await => calls::await_expression(ctx, id),
-            K::Str | K::Template => literals::string(ctx, id),
-            K::Number => literals::number(ctx, id),
-            K::Regex => patterns::literal(ctx, id),
-            K::NonNull => typescript::non_null(ctx, id),
-            K::Interface => typescript::interface(ctx, id),
-            K::TypeId => typescript::wrapper_type(ctx, id),
-            K::AsExpr | K::TypeAssertion => typescript::literal_assertion(ctx, id),
-            K::Module => typescript::namespace_keyword(ctx, id),
-            _ => {}
+            kind => check_expression(ctx, id, kind),
         }
+    }
+}
+
+fn check_expression(ctx: &mut Ctx, id: Id, kind: K) {
+    match kind {
+        K::Binary => {
+            comparisons::binary(ctx, id);
+            conditions::binary(ctx, id);
+            expressions::negation(ctx, id);
+            calls::length_check(ctx, id);
+        }
+        K::Unary => {
+            conditions::boolean_cast(ctx, id);
+            expressions::unary(ctx, id);
+        }
+        K::Call | K::New => {
+            if kind == K::Call {
+                calls::call(ctx, id);
+                conditions::boolean_cast(ctx, id);
+            } else {
+                calls::new(ctx, id);
+            }
+            patterns::constructor(ctx, id);
+            expressions::optional_chain(ctx, id);
+        }
+        K::Member | K::Subscript => {
+            expressions::member(ctx, id);
+            expressions::optional_chain(ctx, id);
+        }
+        K::AugAssign => expressions::assignment(ctx, id),
+        K::Assign => {
+            expressions::assignment(ctx, id);
+            typescript::parameter_property(ctx, id);
+            expressions::optional_chain(ctx, id);
+        }
+        _ => check_statement(ctx, id, kind),
+    }
+}
+
+fn check_statement(ctx: &mut Ctx, id: Id, kind: K) {
+    match kind {
+        K::If => {
+            conditions::condition(ctx, id);
+            control::duplicate_condition(ctx, id);
+        }
+        K::For => {
+            conditions::condition(ctx, id);
+            control::direction(ctx, id);
+        }
+        K::Ternary | K::While | K::Do => conditions::condition(ctx, id),
+        K::Switch => control::switch(ctx, id),
+        K::ExpressionStatement => {
+            expressions::statement(ctx, id);
+            calls::missing_throw(ctx, id);
+        }
+        K::Program | K::Block | K::Case | K::Default => control::statements(ctx, id),
+        K::Try => control::try_statement(ctx, id),
+        K::Return | K::Throw | K::Break | K::Continue => control::jump(ctx, id),
+        K::Labeled => unused::label(ctx, id),
+        K::With | K::Debugger => control::discouraged(ctx, id),
+        _ => check_declaration(ctx, id, kind),
+    }
+}
+
+fn check_declaration(ctx: &mut Ctx, id: Id, kind: K) {
+    match kind {
+        K::Function | K::Generator | K::FunctionDecl | K::GeneratorDecl | K::Arrow | K::Method => {
+            control::function(ctx, id);
+        }
+        K::ObjectPattern | K::ArrayPattern => objects::pattern(ctx, id),
+        K::PairPattern | K::ImportSpecifier | K::ExportSpecifier => {
+            objects::rename(ctx, id);
+        }
+        K::ClassBody => classes::body(ctx, id),
+        K::StaticBlock => classes::static_block(ctx, id),
+        K::Declarator | K::ForIn | K::ClassHeritage => {
+            expressions::optional_chain(ctx, id);
+        }
+        K::NonNull => typescript::non_null(ctx, id),
+        K::Interface => typescript::interface(ctx, id),
+        K::TypeId => typescript::wrapper_type(ctx, id),
+        K::AsExpr | K::TypeAssertion => typescript::literal_assertion(ctx, id),
+        K::Module => typescript::namespace_keyword(ctx, id),
+        _ => {}
     }
 }

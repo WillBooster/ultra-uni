@@ -57,7 +57,6 @@ pub fn method<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.concat(parts)
 }
 
-/// Type parameters, parameters, and the return type. The parameters break first.
 pub fn signature<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
     let parameters = child(node, "parameters").map_or(f.empty(), |parameters| {
         if is_flat && !has_comments(f, parameters) {
@@ -68,13 +67,18 @@ pub fn signature<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
     });
     let result = optional(f, child(node, "return_type"));
     let type_parameters = optional(f, child(node, "type_parameters"));
+    let arrow = if node.kind() == "function_type" {
+        f.text(" => ")
+    } else {
+        f.empty()
+    };
     f.concat([
         if is_flat {
             f.flat(type_parameters)
         } else {
             type_parameters
         },
-        before_result(f, parameters, f.empty(), result),
+        before_result(f, parameters, arrow, result),
     ])
 }
 
@@ -99,7 +103,7 @@ pub fn has_broken_parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
 
 /// `parameters`, `arrow`, and `result`, whose lines break only if those of the parameters do not
 /// suffice.
-pub fn before_result(f: &Formatter, parameters: Doc, arrow: Doc, result: Doc) -> Doc {
+fn before_result(f: &Formatter, parameters: Doc, arrow: Doc, result: Doc) -> Doc {
     let parameters = if f.forces_break(result) {
         f.group(parameters)
     } else {

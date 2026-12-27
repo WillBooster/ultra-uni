@@ -1,7 +1,7 @@
 //! TypeScript types.
 
 use super::{
-    Grouping, List, bare, child, has_comments, has_token, is_field, list, lists, optional,
+    Grouping, List, bare, child, functions, has_comments, has_token, is_field, list, lists,
 };
 use crate::{
     formatter::{Doc, Formatter},
@@ -320,29 +320,17 @@ fn angle_brackets<'a>(
     )
 }
 
-/// `(a: A) => B`, `new (a: A) => B`, and signatures in object types.
 pub fn function_type<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let mut parts = Vec::new();
-    if has_token(node, "abstract") {
-        parts.push(f.text("abstract "));
+    match node.kind() {
+        "constructor_type" => super::pieces(f, node),
+        "construct_signature" => {
+            let prefix = if has_token(node, "abstract") {
+                "abstract new "
+            } else {
+                "new "
+            };
+            f.concat([f.text(prefix), functions::signature(f, node, false)])
+        }
+        _ => functions::signature(f, node, false),
     }
-    if has_token(node, "new") {
-        parts.push(f.text("new "));
-    }
-    if node.kind() == "call_signature" {
-        return super::functions::signature(f, node, false);
-    }
-    parts.push(optional(f, child(node, "type_parameters")));
-    let parameters = optional(f, child(node, "parameters"));
-    let result = node
-        .code_children()
-        .find(|child| is_field(*child, "type") || is_field(*child, "return_type"));
-    let arrow = f.text(if has_token(node, "=>") { " => " } else { "" });
-    parts.push(super::functions::before_result(
-        f,
-        parameters,
-        arrow,
-        optional(f, result),
-    ));
-    f.concat(parts)
 }

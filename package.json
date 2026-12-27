@@ -16,8 +16,12 @@
     "type": "git",
     "url": "git+https://github.com/WillBooster/ultra-uni.git"
   },
+  "bin": {
+    "ultra-uni": "./scripts/cli.mjs"
+  },
   "files": [
     "dist/",
+    "scripts/cli.mjs",
     "NOTICE"
   ],
   "type": "module",

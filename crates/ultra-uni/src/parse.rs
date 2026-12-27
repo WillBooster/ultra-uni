@@ -13,10 +13,13 @@ thread_local! {
     static PARSER: RefCell<Parser> = RefCell::new(Parser::new());
 }
 
+pub fn spec(language: &str) -> Result<LanguageSpec, String> {
+    language::resolve(language).ok_or_else(|| format!("Unsupported language: {language}"))
+}
+
 /// The tree is `None` for a language without a grammar.
 pub fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>), String> {
-    let spec =
-        language::resolve(language).ok_or_else(|| format!("Unsupported language: {language}"))?;
+    let spec = spec(language)?;
     let Some(grammar) = &spec.grammar else {
         return Ok((spec, None));
     };

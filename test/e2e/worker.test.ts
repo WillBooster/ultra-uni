@@ -252,19 +252,20 @@ test.each(Object.entries(equivalentPrograms))(
     // Counts `elif`, while `else if` is an `else` and an `if`.
     const hasElif = ['php', 'ruby'].includes(language);
     const isScript = ['javascript', 'python', 'ruby', 'tsx', 'typescript'].includes(language);
+    const summary = {
+      functionCount: 1,
+      cyclomaticComplexity: isScript ? 6 : 5,
+      cognitiveComplexity: 6,
+      ncss: 9 + (isInClass ? 1 : 0) - (hasElif ? 1 : 0),
+      maxNestingDepth: 2,
+    };
+    expect(await call('measureSummary', language, source)).toEqual({ status: 200, body: { result: summary } });
     expect(await call('measure', language, source)).toMatchObject({
       status: 200,
       body: {
         result: {
           lines: { total: lineCount, code: lineCount - 1, comment: 1, blank: 0 },
-          functionCount: 1,
-          // A script adds the path of its top-level code.
-          cyclomaticComplexity: isScript ? 6 : 5,
-          // `if`, `&&`, the loop nested once, `else`, and `else`.
-          cognitiveComplexity: 6,
-          // The function, two `if`s, two `else`s, the loop, and three results; Python also has a `pass`.
-          ncss: 9 + (isInClass ? 1 : 0) - (hasElif ? 1 : 0),
-          maxNestingDepth: 2,
+          ...summary,
           functions: [
             {
               // The function, `if`, `&&`, the loop, and `else if`.
@@ -278,6 +279,15 @@ test.each(Object.entries(equivalentPrograms))(
     });
   }
 );
+
+test('a language without complexity contributes zero to a summary', async () => {
+  expect(await call('measureSummary', 'json', '{"ok":true}')).toEqual({
+    status: 200,
+    body: {
+      result: { functionCount: 0, cyclomaticComplexity: 0, cognitiveComplexity: 0, ncss: 0, maxNestingDepth: 0 },
+    },
+  });
+});
 
 test.each([
   {
@@ -444,10 +454,10 @@ describe.each(['c', 'cpp'])('every feasible configuration of a %s file', (langua
   return 0;
 }
 `;
-    expect(await call('measure', language, source)).toMatchObject({
-      status: 200,
-      body: { result: { functionCount: 1, cyclomaticComplexity: 7, cognitiveComplexity: 9, maxNestingDepth: 2 } },
-    });
+    const summary = { functionCount: 1, cyclomaticComplexity: 7, cognitiveComplexity: 9, maxNestingDepth: 2 };
+    for (const operation of ['measure', 'measureSummary']) {
+      expect(await call(operation, language, source)).toMatchObject({ status: 200, body: { result: summary } });
+    }
   });
 
   test('scores #elif and #else like a chained branch and an else, with the logical operators of their conditions', async () => {
@@ -940,10 +950,10 @@ test('keeps the same C++ conditional configurations when grouped definitions nee
 
 test('measures a file as written and flags it when its conditional directives cannot be analyzed', async () => {
   const source = '#if 1 / 0\nint f(int x) { if (x) return 1; return 0; }\n#endif\n';
-  expect(await call('measure', 'c', source)).toMatchObject({
-    status: 200,
-    body: { result: { functionCount: 1, cyclomaticComplexity: 2, cognitiveComplexity: 1, directivesIgnored: true } },
-  });
+  const summary = { functionCount: 1, cyclomaticComplexity: 2, cognitiveComplexity: 1, directivesIgnored: true };
+  for (const operation of ['measure', 'measureSummary']) {
+    expect(await call(operation, 'c', source)).toMatchObject({ status: 200, body: { result: summary } });
+  }
   expect(await call('lint', 'c', source)).toMatchObject({ status: 400 });
 });
 

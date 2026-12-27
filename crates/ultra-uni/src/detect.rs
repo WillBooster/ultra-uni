@@ -11,7 +11,9 @@ const LANGUAGES: &[Names] = &[
     // Only C++ can parse the headers of both languages.
     names(
         "cpp",
-        &["cc", "cpp", "cxx", "h", "hh", "hpp", "hxx", "inl", "ipp"],
+        &[
+            "c++", "cc", "cp", "cpp", "cxx", "h", "hh", "hpp", "hxx", "inl", "ipp", "tcc",
+        ],
         &[],
     ),
     names("csharp", &["cs", "csx"], &[]),

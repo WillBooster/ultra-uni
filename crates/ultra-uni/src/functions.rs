@@ -7,30 +7,27 @@ use tree_sitter::Node;
 use crate::language::Profile;
 use crate::tree::first_code_child;
 
-/// `parent` is the kind of the node's parent, which tells apart the kinds that are functions only
-/// in some places.
-pub fn is_function(node: Node, kind: &str, parent: Option<&str>, profile: &Profile) -> bool {
-    profile.functions.contains(&kind)
-        && match kind {
-            // The lambda that the block belongs to is the function.
-            "block" | "do_block" => parent != Some("lambda"),
-            // Haskell's grammar names function types `function` as well as function declarations.
-            "function" => node.child_by_field_name("result").is_none(),
-            // A Haskell binding without parameters can be a function written point-free or an
-            // action such as `main`; one inside another definition is a local variable, and one of
-            // a lambda is no function besides that lambda.
-            "bind" => {
-                matches!(
-                    parent,
-                    Some("declarations" | "class_declarations" | "instance_declarations")
-                ) && node
-                    .child_by_field_name("match")
-                    .and_then(|equation| equation.child_by_field_name("expression"))
-                    .is_none_or(|value| !profile.functions.contains(&value.kind()))
-            }
-            _ => true,
+/// Whether a node of a kind in `profile.functions` defines a function here.
+pub fn is_definition(node: Node, kind: &str, parent: Option<&str>, profile: &Profile) -> bool {
+    (match kind {
+        // The lambda that the block belongs to is the function.
+        "block" | "do_block" => parent != Some("lambda"),
+        // Haskell's grammar names function types `function` as well as function declarations.
+        "function" => node.child_by_field_name("result").is_none(),
+        // A Haskell binding without parameters can be a function written point-free or an
+        // action such as `main`; one inside another definition is a local variable, and one of
+        // a lambda is no function besides that lambda.
+        "bind" => {
+            matches!(
+                parent,
+                Some("declarations" | "class_declarations" | "instance_declarations")
+            ) && node
+                .child_by_field_name("match")
+                .and_then(|equation| equation.child_by_field_name("expression"))
+                .is_none_or(|value| !profile.functions.contains(&value.kind()))
         }
-        && (!profile.optional_body_functions.contains(&kind) || function_body(node).is_some())
+        _ => true,
+    }) && (!profile.optional_body_functions.contains(&kind) || function_body(node).is_some())
 }
 
 pub fn function_body(node: Node) -> Option<Node> {

@@ -7,10 +7,10 @@ use std::ops::Range;
 use tree_sitter::{Node, SourceView, Tree};
 
 use crate::format::merge;
-use crate::functions::{function_body, is_function};
+use crate::functions::{function_body, is_definition};
 use crate::language::Profile;
 use crate::merge::{Complexity, Merged};
-use crate::metrics::{self, Increment, Nesting, Origin, Score};
+use crate::metrics::{self, Detail, Increment, Nesting, Origin, Score};
 use crate::ncss;
 use crate::preprocessor::{ArmDirective, Conditional, Coverage, Directives, Selection, Space};
 use crate::tree::walk;
@@ -60,6 +60,7 @@ pub fn complexity(
     written: Node,
     directives: &Directives,
     profile: &Profile,
+    detail: Detail,
 ) -> Result<Complexity, String> {
     let searched = directives.arms_with_code();
     let Coverage {
@@ -93,6 +94,7 @@ pub fn complexity(
             profile,
             &arm_depth,
             &tokens,
+            Detail::Full,
         );
         for (group, level) in opened.into_iter().zip(merged.add(scan)) {
             let nesting = level.deeper(arm_depth(group.arms[0].directive.start));
@@ -104,7 +106,7 @@ pub fn complexity(
     }
     let dead = dead_arms(directives, &searched, &selections);
     record_directive_lines(&mut merged, source, directives, written, &dead, profile);
-    Ok(merged.complexity(source))
+    Ok(merged.complexity(source, detail))
 }
 
 /// Counts the `#include` and `#define` lines outside `dead` arms, which are statements of the file
@@ -132,7 +134,7 @@ fn record_directive_lines(
                     .take_while(|&definition| definition < node.end_byte())
                     .filter(|&definition| arm_around(dead, definition).is_none()),
             );
-        } else if ncss::is_directive_statement(node, source, profile) {
+        } else if ncss::is_directive_statement(node, node.kind(), source, profile) {
             starts.push(start);
         }
         true
@@ -230,7 +232,8 @@ impl<'a> View<'a> {
     fn function_bodies(&self, profile: &Profile) -> Vec<Range<usize>> {
         let mut bodies = Vec::new();
         walk(self.tree.root_node(), |node, _| {
-            if is_function(node, node.kind(), None, profile) {
+            let kind = node.kind();
+            if profile.functions.contains(&kind) && is_definition(node, kind, None, profile) {
                 bodies.extend(function_body(node).map(|body| body.byte_range()));
             }
             true
@@ -425,8 +428,15 @@ fn condition_complexity(language: &str, profile: &Profile, condition: &str) -> (
         return (0, 0);
     };
     let mut merged = Merged::default();
-    merged.add(metrics::scan(&snippet, condition, profile, &|_| 0, &[]));
-    let complexity = merged.complexity(&snippet);
+    merged.add(metrics::scan(
+        &snippet,
+        condition,
+        profile,
+        &|_| 0,
+        &[],
+        Detail::Full,
+    ));
+    let complexity = merged.complexity(&snippet, Detail::Summary);
     let cognitive = u32::try_from(complexity.cognitive_complexity).unwrap_or(u32::MAX);
     (complexity.cyclomatic_complexity, cognitive)
 }
