@@ -223,7 +223,14 @@ fn parameter_count(function: Node, source: &str) -> u32 {
         let patterns = function.children_by_field_name("patterns", &mut cursor);
         return operands + patterns.map(|list| list_slots(list, source)).sum::<u32>();
     }
-    parameter_list(function).map_or(0, |list| list_slots(list, source))
+    let assigned_value = function.kind() == "accessor_declaration"
+        && function.child_by_field_name("name").is_some_and(|name| {
+            matches!(
+                &source[name.byte_range()],
+                "set" | "init" | "add" | "remove"
+            )
+        });
+    parameter_list(function).map_or(0, |list| list_slots(list, source)) + u32::from(assigned_value)
 }
 
 fn list_slots(list: Node, source: &str) -> u32 {
@@ -248,9 +255,12 @@ fn list_slots(list: Node, source: &str) -> u32 {
 }
 
 fn parameter_list(function: Node) -> Option<Node> {
-    if function.kind() == "compact_constructor_declaration" {
-        let record = function.parent()?.parent()?;
-        return record.child_by_field_name("parameters");
+    if matches!(
+        function.kind(),
+        "compact_constructor_declaration" | "accessor_declaration"
+    ) {
+        let owner = function.parent()?.parent()?;
+        return owner.child_by_field_name("parameters");
     }
     if let Some(parameters) = function
         .children_by_field_name("parameters", &mut function.walk())

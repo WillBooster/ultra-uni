@@ -1,6 +1,13 @@
 use super::Detail;
 
 #[test]
+fn indexer_accessors_take_the_indices_and_the_assigned_value_on_write() {
+    let source = include_str!("../../../../test/fixtures/oss/newtonsoft-json-JArray.cs");
+    assert_eq!(function_at("csharp", source, 290)["parameterCount"], 1);
+    assert_eq!(function_at("csharp", source, 291)["parameterCount"], 2);
+}
+
+#[test]
 fn a_java_compact_constructor_takes_the_record_components() {
     let source = include_str!("../../../../test/fixtures/oss/kafka-LeaderAndEpoch.java");
     assert_eq!(function_at("java", source, 25)["parameterCount"], 2);

@@ -2542,5 +2542,11 @@
     "repository": "https://github.com/apache/kafka",
     "commit": "5656a8fdeac8340d36a8e29ead9dfb24036389e1",
     "path": "raft/src/main/java/org/apache/kafka/raft/LeaderAndEpoch.java"
+  },
+  {
+    "file": "newtonsoft-json-JArray.cs",
+    "repository": "https://github.com/JamesNK/Newtonsoft.Json",
+    "commit": "52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa",
+    "path": "Src/Newtonsoft.Json/Linq/JArray.cs"
   }
 ]
