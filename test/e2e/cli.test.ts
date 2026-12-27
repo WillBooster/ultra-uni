@@ -77,6 +77,19 @@ test('formats only supported source files and leaves ignored, generated and link
   expect(run(['format', '--check', '.']).status).toBe(0);
 });
 
+test('a narrow ignore exception respects project case sensitivity on writes', () => {
+  const input = path.join(cwd, 'App.ts');
+  writeFileSync(input, 'let x=1');
+  writeFileSync(path.join(cwd, '.gitignore'), '*.ts\n!app.ts\n');
+  const args = ['format', '--write', '--no-error-on-unmatched-pattern'];
+  expect(spawnSync('git', ['init', '--quiet'], { cwd }).status).toBe(0);
+  for (const setting of ['false', 'true']) {
+    expect(spawnSync('git', ['config', 'core.ignoreCase', setting], { cwd }).status).toBe(0);
+    expect(run([...args, '.']).status).toBe(0);
+    expect(readFileSync(input, 'utf8')).toBe(setting === 'false' ? 'let x=1' : 'let x = 1;\n');
+  }
+});
+
 test('filters by language, additional ignores and command-specific ignore files in Bun', () => {
   for (const name of ['a.js', 'b.ts', 'c.tsx', 'd.js', 'e.ts', 'f.ts', 'g.js', 'h.ts']) {
     writeFileSync(path.join(cwd, name), 'debugger;\n');
