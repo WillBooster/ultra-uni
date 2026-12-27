@@ -138,6 +138,7 @@ fn is_operation(kind: &str, parent: &str) -> bool {
         "!" => matches!(parent, "unary_expression" | "non_null_expression"),
         "void" => parent == "unary_expression",
         "satisfies" => parent == "satisfies_expression",
+        "default" => parent == "switch_default",
         "=>" => parent == "arrow_function",
         _ => true,
     }
@@ -214,6 +215,7 @@ const OPERATORS: &[&str] = &[
     "finally",
     "switch",
     "case",
+    "default",
     "return",
     "throw",
     "yield",
