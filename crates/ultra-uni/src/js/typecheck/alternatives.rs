@@ -136,6 +136,13 @@ impl<'a> Type<'a> {
         }
     }
 
+    pub(super) fn choices(&self) -> &[Self] {
+        match self {
+            Self::Union(items) => items,
+            other => std::slice::from_ref(other),
+        }
+    }
+
     pub(super) fn union(types: impl IntoIterator<Item = Self>) -> Self {
         let mut combined = Vec::new();
         for ty in types {

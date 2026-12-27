@@ -276,11 +276,12 @@ impl<'a> Project<'a> {
             self.property(part, key)
                 .map_or(Some(false), |value| (!value.unknown()).then_some(true))
         };
-        let choices = match &ty {
-            Union(items) => items.as_ref(),
-            other => std::slice::from_ref(other),
-        };
-        if truth && choices.iter().all(|part| declared(part) == Some(false)) {
+        if truth
+            && ty
+                .choices()
+                .iter()
+                .all(|part| declared(part) == Some(false))
+        {
             let mut parts = match ty {
                 Intersection(parts) if parts.len() >= 128 => return Opaque,
                 Intersection(parts) => parts.to_vec(),
@@ -447,12 +448,8 @@ fn excluded_labels<'a>(ast: &Ast<'a>, body: Id, default: Id) -> Vec<(&'static st
 }
 
 fn literal_matches(ty: &Type, values: &[(&str, &str)]) -> Option<bool> {
-    let choices = match ty {
-        Union(items) => items.as_ref(),
-        other => std::slice::from_ref(other),
-    };
     let mut result = None;
-    for choice in choices {
+    for choice in ty.choices() {
         let Literal(kind, text) = choice else {
             return None;
         };
@@ -492,15 +489,12 @@ fn null_guard<'a>(
 }
 
 fn filter<'a>(ty: Type<'a>, positive: bool, check: impl Fn(&Type<'a>) -> Option<bool>) -> Type<'a> {
-    if let Union(parts) = ty {
-        return Type::union(
-            parts
-                .iter()
-                .filter(|part| check(part).is_none_or(|value| value == positive))
-                .cloned(),
-        );
-    }
-    ty
+    Type::union(
+        ty.choices()
+            .iter()
+            .filter(|part| check(part).is_none_or(|value| value == positive))
+            .cloned(),
+    )
 }
 
 fn typeof_guard<'a>(ty: Type<'a>, kind: &str, positive: bool) -> Type<'a> {

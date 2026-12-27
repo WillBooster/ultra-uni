@@ -33,6 +33,9 @@ impl<'a> Project<'a> {
         if success {
             return target;
         }
+        if !self.standard_instance_test(constructor) {
+            return ty;
+        }
         filter(ty, false, |part| match (part, &target) {
             (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) => {
                 Some(self.primary_interface(*a) == self.primary_interface(*b))

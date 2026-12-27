@@ -13,12 +13,9 @@ impl<'a> Project<'a> {
             return input;
         };
         if truth {
-            let choices = match &input {
-                Union(parts) => parts.as_ref(),
-                other => std::slice::from_ref(other),
-            };
             return Type::alternatives(
-                choices
+                input
+                    .choices()
                     .iter()
                     .filter_map(|item| self.common_type(item, &target)),
             );

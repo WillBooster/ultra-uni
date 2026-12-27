@@ -262,6 +262,11 @@ const projects: RegressionProject[] = [
     },
     absent: { TS2345: [68] },
   },
+  {
+    file: 'src/utils/buffer.ts',
+    paths: { 'src/utils/buffer.ts': 'hono-buffer.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    absent: { TS2322: [70] },
+  },
   { file: 'hono-jsx-base.ts', absent: { TS2339: [175, 442, 420, 422] } },
   { file: 'hono-serve-static.ts', absent: { TS18047: [101] } },
   { file: 'hono-mount.ts', absent: { TS2322: [85] } },
