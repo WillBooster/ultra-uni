@@ -199,6 +199,7 @@ test('caches only clean checks for the same contents, language and options', () 
   const file = path.join(cwd, 'app.js');
   const source = 'if (x == y) log();\n';
   writeFileSync(file, source);
+  writeFileSync(path.join(cwd, 'other.js'), 'debugger;\n');
   const format = ['format', '--cache', '.'];
   expect(run(format, '', 'bun').status).toBe(0);
   const cache = path.join(cwd, '.cache/ultra-uni/format.cache');
@@ -206,6 +207,9 @@ test('caches only clean checks for the same contents, language and options', () 
   expect(readFileSync(cache, 'utf8')).not.toContain('log');
   expect(runWithCachedInputs(format)).toMatchObject({ status: 0, stderr: '' });
   expect(statSync(cache).ino).toBe(entry.ino);
+  writeFileSync(file, 'if (x == y) warn();\n');
+  expect(run(['format', '--cache', 'app.js']).status).toBe(0);
+  expect(runWithCachedInputs(format)).toMatchObject({ status: 0, stderr: '' });
   writeFileSync(file, 'if (x==y)   log();\n');
   expect(run(format).status).toBe(1);
   expect(run(format).status).toBe(1);

@@ -270,8 +270,10 @@ function cleanFiles(command, options) {
       current.add(key(language, source));
     },
     save() {
-      if (current.size === previous.size && [...current].every((id) => previous.has(id))) return;
-      saveCleanFiles(directory, file, current);
+      if ([...current].every((id) => previous.has(id))) return;
+      for (const id of current) previous.delete(id);
+      const retained = [...previous].slice(-8192);
+      saveCleanFiles(directory, file, [...retained, ...current]);
     },
   };
 }
@@ -280,7 +282,7 @@ function saveCleanFiles(directory, file, current) {
   const staging = mkdtempSync(path.join(directory, '.staging-'));
   const next = path.join(staging, 'clean');
   try {
-    writeFileSync(next, JSON.stringify([...current]));
+    writeFileSync(next, JSON.stringify(current));
     renameSync(next, file);
   } finally {
     rmSync(staging, { recursive: true, force: true });
