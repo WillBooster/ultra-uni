@@ -353,45 +353,55 @@ impl<'a> Project<'a> {
                 return Some((module, ""));
             }
         }
-        let from = normalize(self.files[site.file].path).ok()?;
-        let joined = if relative(specifier) {
-            let dir = directory(&from);
-            if dir.is_empty() {
-                specifier.to_owned()
-            } else {
-                format!("{dir}/{specifier}")
-            }
-        } else {
-            format!("node_modules/{specifier}")
-        };
-        let path = normalize_path(&joined).ok()?;
         let directory_only = matches!(specifier.rsplit('/').next(), Some("" | "." | ".."));
-        self.file_candidate(&path, directory_only)
+        if !relative(specifier) {
+            return self.package_candidate(specifier, directory_only);
+        }
+        let from = normalize(self.files[site.file].path).ok()?;
+        let dir = directory(&from);
+        let joined = if dir.is_empty() {
+            specifier.to_owned()
+        } else {
+            format!("{dir}/{specifier}")
+        };
+        self.file_candidate(&normalize_path(&joined).ok()?, directory_only, false)
     }
 
-    fn file_candidate(&self, path: &str, directory_only: bool) -> Option<(Site, &'static str)> {
+    fn package_candidate(
+        &self,
+        specifier: &str,
+        directory_only: bool,
+    ) -> Option<(Site, &'static str)> {
+        let direct = normalize_path(&format!("node_modules/{specifier}")).ok()?;
+        if let Some(found) = self.file_candidate(&direct, directory_only, true) {
+            return Some(found);
+        }
+        let package = if let Some((scope, path)) = specifier
+            .strip_prefix('@')
+            .and_then(|name| name.split_once('/'))
+        {
+            format!("{scope}__{path}")
+        } else {
+            specifier.to_owned()
+        };
+        let declarations = normalize_path(&format!("node_modules/@types/{package}")).ok()?;
+        self.file_candidate(&declarations, directory_only, true)
+            .or_else(|| self.file_candidate(&direct, directory_only, false))
+    }
+
+    fn file_candidate(
+        &self,
+        path: &str,
+        directory_only: bool,
+        typed: bool,
+    ) -> Option<(Site, &'static str)> {
         let stem = [".js", ".jsx", ".mjs", ".cjs"]
             .iter()
             .find_map(|suffix| path.strip_suffix(suffix))
             .unwrap_or(path);
-        let extensions = match path.rsplit_once('.').map(|(_, ext)| ext) {
-            Some("mjs") => &[".mts", ".d.mts", ".mjs"][..],
-            Some("cjs") => &[".cts", ".d.cts", ".cjs"],
-            _ => &[
-                ".ts",
-                ".tsx",
-                ".d.ts",
-                ".js",
-                ".jsx",
-                "/index.ts",
-                "/index.tsx",
-                "/index.d.ts",
-                "/index.js",
-            ],
-        };
-        for &suffix in extensions {
+        for &suffix in candidate_extensions(path) {
             let index = suffix.starts_with('/');
-            if directory_only && !index {
+            if (directory_only && !index) || (typed && javascript_path(suffix)) {
                 continue;
             }
             let candidate = if index && path.is_empty() {
@@ -404,6 +414,9 @@ impl<'a> Project<'a> {
             if let Some(&file) = self.paths.get(&candidate) {
                 return Some((Site { file, id: 0 }, suffix));
             }
+        }
+        if typed && javascript_path(path) {
+            return None;
         }
         let file = *self.paths.get(path)?;
         Some((Site { file, id: 0 }, ""))
@@ -505,6 +518,28 @@ fn normalize_path(path: &str) -> Result<String, String> {
         }
     }
     Ok(parts.join("/"))
+}
+
+fn candidate_extensions(path: &str) -> &'static [&'static str] {
+    match path.rsplit_once('.').map(|(_, ext)| ext) {
+        Some("mjs") => &[".mts", ".d.mts", ".mjs"],
+        Some("cjs") => &[".cts", ".d.cts", ".cjs"],
+        _ => &[
+            ".ts",
+            ".tsx",
+            ".d.ts",
+            ".js",
+            ".jsx",
+            "/index.ts",
+            "/index.tsx",
+            "/index.d.ts",
+            "/index.js",
+        ],
+    }
+}
+
+fn javascript_path(path: &str) -> bool {
+    matches!(path.rsplit('.').next(), Some("js" | "jsx" | "mjs" | "cjs"))
 }
 
 fn relative(specifier: &str) -> bool {

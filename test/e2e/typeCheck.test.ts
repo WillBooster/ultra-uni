@@ -500,33 +500,37 @@ root.parent.noMember;`,
   }
 });
 
-test('a callable export assignment carries the merged namespace for named imports', async () => {
-  const files = {
-    'consumer.ts': `import create, { type Express } from 'express';
+test.each(['nodenext', 'bundler'])(
+  'resolves the merged Express declaration from @types under %s',
+  async (moduleResolution) => {
+    const files = {
+      'consumer.ts': `import create, { type Express } from 'express';
 const app: Express = create();
 app.listen('bad');
 const n: number = create();`,
-    'application.ts': readFileSync(
-      path.resolve(import.meta.dirname, '../fixtures/oss/nest-application.interface.ts'),
-      'utf8'
-    ),
-    'node_modules/express/index.d.ts': `declare function create(): create.Express
+      'application.ts': readFileSync(
+        path.resolve(import.meta.dirname, '../fixtures/oss/nest-application.interface.ts'),
+        'utf8'
+      ),
+      'node_modules/express/index.js': 'module.exports = () => ({})',
+      'node_modules/@types/express/index.d.ts': `declare function create(): create.Express
 declare namespace create { interface Express { listen(port: number): void } }
 export = create`,
-  };
-  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
-  expect(body).toMatchObject({
-    result: {
-      'consumer.ts': [
-        { code: 'TS2345', start: { line: 3 } },
-        { code: 'TS2322', start: { line: 4 } },
-      ],
-      'application.ts': expect.not.arrayContaining([
-        expect.objectContaining({ code: 'TS2305', start: expect.objectContaining({ line: 6 }) }),
-      ]),
-    },
-  });
-});
+    };
+    const { body } = await checkProject(files, { moduleResolution });
+    expect(body).toMatchObject({
+      result: {
+        'consumer.ts': [
+          { code: 'TS2345', start: { line: 3 } },
+          { code: 'TS2322', start: { line: 4 } },
+        ],
+        'application.ts': expect.not.arrayContaining([
+          expect.objectContaining({ start: expect.objectContaining({ line: 6 }) }),
+        ]),
+      },
+    });
+  }
+);
 
 test('follows an import-require alias to the namespace and keeps its module type', async () => {
   const files = {
