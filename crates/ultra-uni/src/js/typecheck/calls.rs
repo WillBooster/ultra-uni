@@ -37,7 +37,15 @@ impl<'a> Project<'a> {
     pub(super) fn this_type(&self, site: Site) -> Type<'a> {
         let ast = self.ast(site);
         let mut class_value = false;
-        for id in ast.ancestors(site.id) {
+        for id in ast.near_ancestors(site.id) {
+            if ast.is(
+                id,
+                &[K::Function, K::Generator, K::FunctionDecl, K::GeneratorDecl],
+            ) {
+                return self
+                    .explicit_receiver(site.at(id))
+                    .map_or(Opaque, |parameter| self.infer(parameter));
+            }
             if ast.is(id, &[K::ClassDecl, K::Class, K::AbstractClassDecl]) {
                 return if class_value {
                     Class(site.at(id))
@@ -50,6 +58,13 @@ impl<'a> Project<'a> {
             }
         }
         Opaque
+    }
+
+    pub(super) fn explicit_receiver(&self, function: Site) -> Option<Site> {
+        let ast = self.ast(function);
+        let params = ast.field(function.id, F::Parameters)?;
+        let param = ast.first(params)?;
+        (ast.kind(ast.field(param, F::Pattern)?) == K::This).then_some(function.at(param))
     }
 
     pub(super) fn instance(&self, value: Type<'a>, call: Option<Site>) -> Option<Type<'a>> {

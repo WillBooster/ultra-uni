@@ -1996,5 +1996,11 @@
     "repository": "https://github.com/honojs/hono",
     "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
     "path": "src/helper/html/index.ts"
+  },
+  {
+    "file": "cordis-events.ts",
+    "repository": "https://github.com/deepseek-ai/deepseek-harness",
+    "commit": "0d1f50007f9bca3f52b06e1c3074fa14d5fb0720",
+    "path": "vendor/cordis/src/events.ts"
   }
 ]

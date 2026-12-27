@@ -242,12 +242,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
-ECMAScript and browser global names
+ECMAScript and browser declarations
 
 The lists under crates/ultra-uni/src/js/typecheck/{ecmascript,dom} contain
 top-level names extracted from TypeScript declarations. Extraction discards
 implementations, comments, signatures and member names and partitions the
 remaining identifiers according to runtime availability.
+
+The EventTarget signatures in browser.d.ts in the same checker directory
+come from TypeScript's dom.generated.d.ts with documentation omitted.
 
 TypeScript, Copyright (c) Microsoft Corporation, Apache License 2.0
 https://github.com/microsoft/TypeScript/tree/050880ce59e30b356b686bd3144efe24f875ebc8/src/lib

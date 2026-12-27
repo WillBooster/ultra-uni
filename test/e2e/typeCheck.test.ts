@@ -234,7 +234,7 @@ const projects: RegressionProject[] = [
   { file: 'vinext-hybrid-client-route-owner-direct.ts', absent: { TS18047: [143] } },
   { file: 'opencode-region.tsx', absent: { TS18047: [123, 129] } },
   { file: 'babel-asyncIterator.ts', absent: { TS2322: [68], TS2304: [83] } },
-  { file: 'rxjs-observable-polyfill.ts', absent: { TS2554: [974], TS2339: [873, 885, 906, 916] } },
+  { file: 'rxjs-observable-polyfill.ts', absent: { TS2554: [974], TS2339: [873, 885, 906, 916, 1248] } },
   { file: 'tauri-dialog.ts', absent: { TS2339: [483, 513, 550] } },
   { file: 'xstate-devTools.ts', absent: { TS2304: [22, 23] } },
   { file: 'immer-immerClass.ts', absent: { TS2454: [156] } },
@@ -584,6 +584,16 @@ const count: number = patch.fileName;`,
 
 test('relative module declarations augment only the module they resolve to', async () => {
   const files = {
+    'src/events.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cordis-events.ts'), 'utf8'),
+    'src/callback.ts': `import type {Context} from './context.ts'
+class Controller {
+  build() {
+    return function(this:Context) {
+      const read=()=>this.baseUrl
+      const invalid: number=read()
+    }
+  }
+}`,
     'src/fiber.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cordis-fiber.ts'), 'utf8'),
     'src/context.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cordis-context.ts'), 'utf8'),
     'src/reflect.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cordis-reflect.ts'), 'utf8'),
@@ -610,6 +620,10 @@ ctx.accessor`,
   }
   expect(body).toMatchObject({
     result: {
+      'src/events.ts': expect.not.arrayContaining([
+        expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line: 142 }) }),
+      ]),
+      'src/callback.ts': [{ code: 'TS2322', start: { line: 6 } }],
       'src/client.ts': [
         { code: 'TS2322', start: { line: 3 } },
         { code: 'TS2345', start: { line: 4 } },

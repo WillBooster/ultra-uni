@@ -23,6 +23,12 @@ interface Window {
   sessionStorage: Storage;
 }
 
+interface EventTarget {
+  addEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: AddEventListenerOptions | boolean): void;
+  dispatchEvent(event: Event): boolean;
+  removeEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: EventListenerOptions | boolean): void;
+}
+
 interface Document {
   title: string;
   body: HTMLElement;
