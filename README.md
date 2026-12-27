@@ -166,7 +166,7 @@ Rust callers can depend on the `ultra-uni` crate in this repository and use `mea
 ```rust
 use ultra_uni::{Detail, measure_source};
 
-let metrics = measure_source("python", "def f(x): return x + 1", Detail::Detailed)?;
+let metrics = measure_source("python", "def f(x): return x + 1", Detail::Detailed).unwrap();
 let complexity = metrics.complexity.unwrap();
 assert_eq!(complexity.function_count, 1);
 ```
