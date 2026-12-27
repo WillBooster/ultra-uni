@@ -40,6 +40,12 @@ test('keeps parent directories for language detection when reporting relative pa
   writeFileSync(path.join(directory, 'settings.json'), '{\n// editor\n}\n');
   const result = spawnSync('node', [cli, 'lint', 'settings.json'], { cwd: directory, encoding: 'utf8' });
   expect(result).toMatchObject({ status: 0, stdout: '', stderr: '' });
+  const rush = path.join(cwd, 'common/config');
+  mkdirSync(rush, { recursive: true });
+  symlinkSync(cwd, path.join(rush, 'rush'));
+  writeFileSync(path.join(cwd, 'tool.json'), '{\n// shared\n}\n');
+  expect(run(['lint', 'common/config/rush/tool.json']).status).toBe(0);
+  expect(run(['lint', 'common/config/rush/tool.json', 'tool.json']).status).toBe(2);
 });
 
 test('reports only remaining findings and never opts into unsafe edits through config', () => {

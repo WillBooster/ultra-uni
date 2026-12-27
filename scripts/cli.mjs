@@ -51,8 +51,8 @@ function main([command, ...args]) {
   if (values.help) return help();
   validateOptions(values, positionals);
   const stdin = values['stdin-filepath'];
-  const files = stdin === undefined ? collect(positionals) : [stdin];
-  if (files.length === 0) throw new Error('Pass files or --stdin-filepath');
+  const files = stdin === undefined ? collect(positionals) : new Map([[stdin, languageOf(stdin)]]);
+  if (files.size === 0) throw new Error('Pass files or --stdin-filepath');
   const action =
     command === 'measure' ? measureFiles() : command === 'format' ? formatFiles(values) : lintFiles(values);
   return run(action, files, stdin !== undefined);
@@ -74,10 +74,8 @@ function validateOptions(values, positionals) {
 
 function run(action, files, stdin) {
   let status = 0;
-  for (const file of files) {
+  for (const [file, language] of files) {
     try {
-      const language = detectLanguage(stdin ? file : path.resolve(file));
-      if (!language) throw new Error('Unsupported file type');
       const source = readSource(stdin ? 0 : file);
       status = Math.max(status, action.process(file, language, source));
     } catch (error) {
@@ -198,12 +196,19 @@ function readSource(file) {
 }
 
 function collect(paths) {
-  const files = new Set();
-  for (const input of paths) {
+  const files = new Map();
+  for (const input of paths.toSorted()) {
     if (!lstatSync(input).isFile()) throw new Error(`${input}: Expected a regular file`);
-    const file = realpathSync.native(input);
-    if (!detectLanguage(file)) throw new Error(`${input}: Unsupported file type`);
-    files.add(file);
+    const file = path.relative('.', realpathSync.native(input));
+    const language = languageOf(path.resolve(input));
+    if (files.has(file) && files.get(file) !== language) throw new Error(`${input}: Conflicting languages for ${file}`);
+    files.set(file, language);
   }
-  return [...files].map((file) => path.relative('.', file)).toSorted();
+  return files;
+}
+
+function languageOf(file) {
+  const language = detectLanguage(file);
+  if (!language) throw new Error(`${file}: Unsupported file type`);
+  return language;
 }
