@@ -84,6 +84,8 @@ Pass files or directories. With no paths, the CLI scans the current directory. D
 - `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
 - `measure` prints JSON with the sums of the counts and complexity scores from `measureSummary`, the maximum nesting depth across files and a `directivesIgnored` array of file paths. An input failure suppresses the aggregate.
 
+The CLI writes each changed file to a temporary location in its directory, copies the permission bits and renames it into place. This requires a writable directory. The CLI refuses to split hard links. An error on one file does not undo changes to other files.
+
 Exit status 1 means lint errors, warnings with `--deny-warnings`, or formatting differences in check mode. Invalid input, failed operations and an empty file selection return 2. Successful commands return 0.
 
 ### Preprocessor configurations

@@ -1,5 +1,16 @@
 #!/usr/bin/env node
-import { lstatSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
@@ -108,7 +119,7 @@ function formatFiles(flags) {
         console.log(file);
         return 1;
       }
-      writeFileSync(file, formatted);
+      replaceFile(file, source, formatted);
       console.log(file);
       return 0;
     },
@@ -123,7 +134,7 @@ function lintFiles(flags) {
     process(file, language, source) {
       const code = flags.fix ? fix(language, source, { ...options, unsafe: Boolean(flags.unsafe) }) : source;
       const findings = lint(language, code, options);
-      if (code !== source) writeFileSync(file, code);
+      if (code !== source) replaceFile(file, source, code);
       report(file, findings, flags.json ? diagnostics : undefined);
       return findings.some(({ severity }) => flags['deny-warnings'] || severity === 'error') ? 1 : 0;
     },
@@ -140,6 +151,22 @@ function report(file, findings, diagnostics) {
       const { line, column } = finding.start;
       console.log(`${file}:${line}:${column} ${finding.severity} ${finding.rule} ${finding.message}`);
     }
+  }
+}
+
+function replaceFile(file, source, replacement) {
+  const original = lstatSync(file);
+  if (!original.isFile() || original.nlink !== 1) throw new Error('Expected a regular file with one link');
+  accessSync(file, constants.W_OK);
+  const directory = mkdtempSync(path.join(path.dirname(file), '.ultra-uni-'));
+  try {
+    const staged = path.join(directory, 'source');
+    writeFileSync(staged, replacement, { flag: 'wx', flush: true });
+    chmodSync(staged, original.mode & 0o777);
+    if (readSource(file) !== source) throw new Error('File changed during analysis');
+    renameSync(staged, file);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
   }
 }
 

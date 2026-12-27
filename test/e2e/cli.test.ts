@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -99,6 +99,18 @@ test('sums counts and takes the deepest nesting across files', () => {
     maxNestingDepth: 1,
     directivesIgnored: [],
   });
+});
+
+test('writes preserve executable permissions and refuse to split hard links', () => {
+  const file = path.join(cwd, 'app.js');
+  writeFileSync(file, 'if (!!x) f();', { mode: 0o755 });
+  expect(run(['format', '--write', file]).status).toBe(0);
+  expect(statSync(file).mode & 0o100).toBe(0o100);
+  const formatted = readFileSync(file, 'utf8');
+  linkSync(file, path.join(cwd, 'other.js'));
+  expect(run(['lint', '--fix', file]).status).toBe(2);
+  expect(readFileSync(file, 'utf8')).toBe(formatted);
+  expect(statSync(file).nlink).toBe(2);
 });
 
 test('keeps invalid input and does not emit partial totals', () => {
