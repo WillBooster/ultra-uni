@@ -206,7 +206,7 @@ function collect(paths) {
     const file = path.resolve(input);
     const stats = lstatSync(file);
     if (stats.isDirectory()) visitRoot(projectPath(file), files);
-    else if (stats.isFile() && detectLanguage(file)) files.add(realpathSync(file));
+    else if (stats.isFile() && detectLanguage(file)) files.add(realpathSync.native(file));
     else throw new Error(`${input}: Expected a supported regular file or directory`);
   }
   return [...files].map((file) => path.relative('.', file)).toSorted();
@@ -220,9 +220,9 @@ function projectPath(directory) {
   let parent = path.parse(directory).root;
   for (const part of path.relative(parent, directory).split(path.sep)) {
     parent = path.join(parent, part);
-    if (realpathSync(parent) === cwd) return path.resolve(cwd, path.relative(parent, directory));
+    if (realpathSync.native(parent) === cwd) return path.resolve(cwd, path.relative(parent, directory));
   }
-  return realpathSync(directory);
+  return realpathSync.native(directory);
 }
 
 function visitRoot(directory, files) {
@@ -237,7 +237,7 @@ function visitRoot(directory, files) {
       if (ignored(rules, parent, true) || lstatSync(parent).isSymbolicLink()) return;
     }
   }
-  visit(directory, rules, files);
+  visit(realpathSync.native(directory), rules, files);
 }
 
 function visit(directory, parents, files) {
