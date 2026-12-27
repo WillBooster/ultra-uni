@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { call, checkProject } from '../helpers/worker';
+import { call, withFreshWorker } from '../helpers/worker';
 
 const overBudget = { status: 400, body: { error: 'Worker memory budget exceeded' } };
 
@@ -28,12 +28,23 @@ test('the Worker reserves UTF-16 inputs alongside the pages it retains', { timeo
   expect(await call('format', 'text', 'next')).toEqual({ status: 200, body: { result: 'next\n' } });
 });
 
-test('the Worker budgets project paths and contents and can check the next project', { timeout: 30_000 }, async () => {
-  const name = 'x'.repeat(8_000_000) + '.ts';
-  const source = ' '.repeat(36_500_000);
-  expect(await checkProject({ [name]: source })).toEqual(overBudget);
-  expect(await checkProject({ 'app.ts': 'const s: string = 1' })).toMatchObject({
-    status: 200,
-    body: { result: { 'app.ts': [{ code: 'TS2322' }] } },
-  });
-});
+test('the Worker reserves project paths and contents before reading options', { timeout: 30_000 }, () =>
+  withFreshWorker(async (_, check) => {
+    const options = { strict: 7 };
+    expect(await check({ 'app.ts': '' }, options)).toMatchObject({
+      status: 400,
+      body: { error: expect.stringContaining('invalid type') },
+    });
+    const files = Object.fromEntries(
+      Array.from({ length: 126 }, (_, index) => [index + 'x'.repeat(490_000) + '.ts', ' '.repeat(10_000)])
+    );
+    expect(await check(files, options)).toEqual(overBudget);
+    const name = 'x'.repeat(8_000_000) + '.ts';
+    const source = ' '.repeat(36_500_000);
+    expect(await check({ [name]: source })).toEqual(overBudget);
+    expect(await check({ 'app.ts': 'const s: string = 1' })).toMatchObject({
+      status: 200,
+      body: { result: { 'app.ts': [{ code: 'TS2322' }] } },
+    });
+  })
+);

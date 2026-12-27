@@ -10,11 +10,14 @@ afterAll(async () => {
 });
 
 export const call = callIn.bind(undefined, miniflare);
+export const checkProject = checkProjectIn.bind(undefined, miniflare);
 
-export async function withFreshWorker(run: (invoke: typeof call) => Promise<void>): Promise<void> {
+export async function withFreshWorker(
+  run: (invoke: typeof call, check: typeof checkProject) => Promise<void>
+): Promise<void> {
   const worker = createWorker();
   try {
-    await run(callIn.bind(undefined, worker));
+    await run(callIn.bind(undefined, worker), checkProjectIn.bind(undefined, worker));
   } finally {
     await worker.dispose();
   }
@@ -42,11 +45,12 @@ async function callIn(
   return request(worker, { language, operation, options, source });
 }
 
-export function checkProject(
+function checkProjectIn(
+  worker: Miniflare,
   files: Record<string, string>,
   options?: object
 ): Promise<{ status: number; body: unknown }> {
-  return request(miniflare, { files, operation: 'typeCheck', options });
+  return request(worker, { files, operation: 'typeCheck', options });
 }
 
 async function request(worker: Miniflare, payload: object): Promise<{ status: number; body: unknown }> {
