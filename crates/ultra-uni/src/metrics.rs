@@ -123,6 +123,7 @@ pub struct Step<'t> {
     pub category: Category,
     pub extra: bool,
     named: bool,
+    pattern: bool,
     /// The kind of the nearest node, from this one outward, that does not only group statements.
     pub holder: &'t str,
     /// The syntactic nesting the node gives its children.
@@ -185,6 +186,7 @@ pub fn scan(
     let mut path: Vec<Step> = Vec::new();
     let mut categories = KindCache::new();
     let mut tokenizer = halstead::Tokenizer::default();
+    let haskell = scanner.detailed && root.kind() == "haskell";
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
         if is_directive_condition(cursor, &path) {
@@ -204,6 +206,7 @@ pub fn scan(
             category,
             extra: node.is_extra(),
             named: node.is_named(),
+            pattern: haskell && halstead::in_pattern(cursor, kind, &path),
             holder,
             inner: Nesting::default(),
             continues_chain: false,

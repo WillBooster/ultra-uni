@@ -376,6 +376,18 @@ fn halstead_has_finite_zeroes_for_an_empty_vocabulary_or_no_operands() {
 }
 
 #[test]
+fn halstead_counts_haskell_expression_applications() {
+    let source = include_str!("../../../../test/fixtures/oss/constrained-monads-Constrained.hs");
+    for line in [545, 588] {
+        let f = function_at("haskell", source, line);
+        assert_eq!(f["halstead"]["totalOperators"], 2);
+    }
+    let utils = include_str!("../../../../test/fixtures/oss/hls-Class-Utils.hs");
+    let f = function_at("haskell", utils, 32);
+    assert_eq!(f["halstead"]["totalOperators"], 13);
+}
+
+#[test]
 fn halstead_counts_literal_operands_across_grammars() {
     let controller = include_str!("../../../../test/fixtures/oss/aspnetcore-ValueController.cs");
     let unit = include_str!("../../../../test/fixtures/oss/doctrine-UnitOfWork.php");
