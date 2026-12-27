@@ -205,7 +205,9 @@ function formatFiles(flags) {
       console.log(file);
       return 0;
     },
-    finish: cache?.save,
+    finish() {
+      cache?.save();
+    },
   };
 }
 

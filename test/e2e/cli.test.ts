@@ -1,5 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -263,7 +273,7 @@ test('uses only selected project inputs and skips project diagnostics when input
   expect(run([...args, cli]).status).toBe(2);
 });
 
-test('caches only clean checks for the same contents, language and options', () => {
+test('caches only clean checks for the same contents and options', () => {
   const file = path.join(cwd, 'app.js');
   const source = 'if (x == y) log();\n';
   writeFileSync(file, source);
@@ -286,8 +296,6 @@ test('caches only clean checks for the same contents, language and options', () 
   expect(run(lint).status).toBe(0);
   writeFileSync(path.join(cwd, 'rules.json'), JSON.stringify({ rules: { eqeqeq: 'error' } }));
   expect(run([...lint, '--config', 'rules.json']).status).toBe(1);
-  writeFileSync(path.join(cwd, 'app.json'), source);
-  expect(run(['lint', '--cache', 'app.js', 'app.json']).status).toBe(1);
 });
 
 test('checks uppercase TypeScript extensions while preserving project keys', () => {
@@ -335,8 +343,18 @@ test('keeps parent directories for language detection when reporting relative pa
   const directory = path.join(cwd, '.vscode');
   mkdirSync(directory);
   writeFileSync(path.join(directory, 'settings.json'), '{\n// editor\n}\n');
-  const result = spawnSync('node', [cli, 'lint', 'settings.json'], { cwd: directory, encoding: 'utf8' });
-  expect(result).toMatchObject({ status: 0, stdout: '', stderr: '' });
+  const args = [cli, 'lint', '--cache', 'settings.json'];
+  expect(spawnSync('node', args, { cwd: directory, encoding: 'utf8' })).toMatchObject({
+    status: 0,
+    stdout: '',
+    stderr: '',
+  });
+  const ordinary = path.join(cwd, 'ordinary');
+  renameSync(directory, ordinary);
+  expect(spawnSync('node', args, { cwd: ordinary, encoding: 'utf8' })).toMatchObject({
+    status: 1,
+    stdout: expect.stringContaining('syntax-error'),
+  });
   const rush = path.join(cwd, 'common/config');
   mkdirSync(rush, { recursive: true });
   symlinkSync(cwd, path.join(rush, 'rush'));
