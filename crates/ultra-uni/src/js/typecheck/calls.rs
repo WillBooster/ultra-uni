@@ -458,7 +458,11 @@ impl<'a> Project<'a> {
     ) -> Option<Type<'a>> {
         let ast = self.ast(site);
         let position = i.min(params.len().checked_sub(1)?);
-        let mut expected = self.infer(params[position]);
+        let param = params[position];
+        let mut expected = self.infer(param);
+        if self.field(param, F::Value).is_some() {
+            expected = expected.optional();
+        }
         if rest && position + 1 == params.len() {
             expected = if let Array(item) = expected {
                 (*item).clone()

@@ -2032,5 +2032,29 @@
     "repository": "https://github.com/honojs/hono",
     "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
     "path": "src/jsx/components.ts"
+  },
+  {
+    "file": "hono-context.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/context.ts"
+  },
+  {
+    "file": "hono-request.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/request.ts"
+  },
+  {
+    "file": "hono-dom-server.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/jsx/dom/server.ts"
+  },
+  {
+    "file": "hono-jsx-streaming.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/jsx/streaming.ts"
   }
 ]

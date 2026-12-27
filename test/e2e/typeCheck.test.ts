@@ -249,6 +249,19 @@ const projects: RegressionProject[] = [
     },
     absent: { TS2322: [16] },
   },
+  {
+    file: 'src/context.ts',
+    paths: { 'src/context.ts': 'hono-context.ts', 'src/request.ts': 'hono-request.ts' },
+    absent: { TS2345: [420] },
+  },
+  {
+    file: 'src/jsx/dom/server.ts',
+    paths: {
+      'src/jsx/dom/server.ts': 'hono-dom-server.ts',
+      'src/jsx/streaming.ts': 'hono-jsx-streaming.ts',
+    },
+    absent: { TS2345: [68] },
+  },
   { file: 'hono-jsx-base.ts', absent: { TS2339: [175, 442, 420, 422] } },
   { file: 'hono-serve-static.ts', absent: { TS18047: [101] } },
   { file: 'hono-mount.ts', absent: { TS2322: [85] } },
