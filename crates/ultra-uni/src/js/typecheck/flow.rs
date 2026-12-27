@@ -87,7 +87,7 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn assigned_element(&self, site: Site, loop_id: Id) -> Option<Type<'a>> {
+    pub(super) fn assigned_element(&self, site: Site, loop_id: Id) -> Option<Type<'a>> {
         let ast = self.ast(site);
         let left = ast.field(loop_id, F::Left)?;
         if ast.kind(site.id) != K::Ident || !same_value(ast, left, site.id) {
@@ -95,7 +95,12 @@ impl<'a> Project<'a> {
         }
         let scopes = self.files[site.file].scopes.as_ref()?;
         let symbol = scopes.resolve(site.id)?;
-        if scopes.resolve(left) != Some(symbol) {
+        if scopes.resolve(left) != Some(symbol)
+            && !scopes.symbols[symbol]
+                .decls
+                .iter()
+                .any(|decl| decl.name == left)
+        {
             return None;
         }
         let body = ast.field(loop_id, F::Body)?;
@@ -106,11 +111,7 @@ impl<'a> Project<'a> {
         }) {
             return None;
         }
-        match self.infer(site.at(ast.field(loop_id, F::Right)?)) {
-            Array(item) => Some((*item).clone()),
-            Tuple(items) => Some(Type::union(items.iter().cloned())),
-            _ => None,
-        }
+        self.element_type(&self.infer(site.at(ast.field(loop_id, F::Right)?)))
     }
 
     fn case_type(&self, site: Site, case: Id, ty: Type<'a>) -> Type<'a> {

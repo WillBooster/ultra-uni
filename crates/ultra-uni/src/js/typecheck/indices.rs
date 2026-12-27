@@ -41,6 +41,51 @@ impl<'a> Project<'a> {
         }
     }
 
+    pub(super) fn array_from_source(&self, call: Site) -> Option<Type<'a>> {
+        let ast = self.ast(call);
+        let callee = ast.callee(call.id)?;
+        if ast.property_name(callee)? != "from" {
+            return None;
+        }
+        let receiver = ast.field(callee, F::Object)?;
+        if !ast.is_ident(receiver, "Array")
+            || self
+                .declaration(call.at(receiver))
+                .is_some_and(|site| self.files[site.file].checked)
+        {
+            return None;
+        }
+        let source = ast.first(ast.field(call.id, F::Arguments)?)?;
+        self.element_type(&self.infer(call.at(source)))
+    }
+
+    pub(super) fn element_type(&self, input: &Type<'a>) -> Option<Type<'a>> {
+        let owner = match input {
+            Array(item) => return Some((**item).clone()),
+            Tuple(items) if !items.is_empty() => return Some(Type::union(items.iter().cloned())),
+            Shape(owner) | Applied(owner, _) => *owner,
+            _ => return None,
+        };
+        let ast = self.ast(owner);
+        let body = ast.field(owner.id, F::Body).unwrap_or(owner.id);
+        let member = ast.children(body).find(|&id| {
+            ast.kind(id) == K::IndexSig
+                && ast
+                    .children(id)
+                    .any(|key| ast.kind(key) == K::Primitive && ast.text(key) == "number")
+        })?;
+        let element = self.infer(owner.at(ast.field(member, F::Type)?));
+        let Applied(_, args) = input else {
+            return Some(element);
+        };
+        Some(element.substitute(|param| {
+            self.type_parameter_index(owner, param)
+                .and_then(|index| args.get(index))
+                .cloned()
+                .unwrap_or(Parameter(param))
+        }))
+    }
+
     pub(super) fn index_value(&self, site: Site, ty: Type<'a>) -> Type<'a> {
         if self.options.strict && self.invalid_index(site, &ty).is_some() {
             return Opaque;

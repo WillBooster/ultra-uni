@@ -261,8 +261,11 @@ impl<'a> Project<'a> {
                     .export(module, name, true)
                     .map_or(Opaque, |target| target.infer(self));
             }
-            let ty = self.infer(decl);
             let ast = self.ast(decl);
+            if ast.kind(decl.id) == K::ForIn && ast.token(decl.id, "of").is_some() {
+                return self.assigned_element(site, decl.id).unwrap_or(Opaque);
+            }
+            let ty = self.infer(decl);
             if ast.is(
                 decl.id,
                 &[K::Declarator, K::OptionalParam, K::RequiredParam],

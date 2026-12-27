@@ -311,6 +311,7 @@ const projects: RegressionProject[] = [
     },
     absent: { TS2339: [623, 630] },
   },
+  { file: 'vscode-markdownRenderer.ts', absent: { TS18047: [453] } },
   { file: 'hono-dom-render.ts', absent: { TS2322: [168, 275] } },
   { file: 'hono-jsx-base.ts', absent: { TS2339: [175, 442, 420, 422] } },
   { file: 'hono-serve-static.ts', absent: { TS18047: [101] } },

@@ -236,6 +236,15 @@ impl<'a> Project<'a> {
         let ast = self.ast(callback);
         let call = callback.at(ast.parent(args)?);
         let callee = call.at(ast.callee(call.id)?);
+        if ast.children(args).nth(1) == Some(callback.id)
+            && let Some(element) = self.array_from_source(call)
+        {
+            return match position {
+                0 => Some(element),
+                1 => Some(Atom("number")),
+                _ => None,
+            };
+        }
         if ast.first(args) == Some(callback.id)
             && matches!(
                 ast.property_name(callee.id),

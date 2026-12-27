@@ -3076,6 +3076,21 @@ declare var Node: {
     readonly DOCUMENT_POSITION_CONTAINED_BY: 0x10;
     readonly DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 0x20;
 };
+interface NodeList {
+    readonly length: number;
+    item(index: number): Node | null;
+    forEach(callbackfn: (value: Node, key: number, parent: NodeList) => void, thisArg?: any): void;
+    [index: number]: Node;
+}
+declare var NodeList: {
+    prototype: NodeList;
+    new(): NodeList;
+};
+interface NodeListOf<TNode extends Node> extends NodeList {
+    item(index: number): TNode;
+    forEach(callbackfn: (value: TNode, key: number, parent: NodeListOf<TNode>) => void, thisArg?: any): void;
+    [index: number]: TNode;
+}
 interface NonDocumentTypeChildNode {
     readonly nextElementSibling: Element | null;
     readonly previousElementSibling: Element | null;
@@ -3839,6 +3854,18 @@ interface HTMLSelectElement {
 }
 interface MessageEvent<T = any> {
     initMessageEvent(type: string, bubbles?: boolean, cancelable?: boolean, data?: any, origin?: string, lastEventId?: string, source?: MessageEventSource | null, ports?: Iterable<MessagePort>): void;
+}
+interface NodeList {
+    [Symbol.iterator](): ArrayIterator<Node>;
+    entries(): ArrayIterator<[number, Node]>;
+    keys(): ArrayIterator<number>;
+    values(): ArrayIterator<Node>;
+}
+interface NodeListOf<TNode extends Node> {
+    [Symbol.iterator](): ArrayIterator<TNode>;
+    entries(): ArrayIterator<[number, TNode]>;
+    keys(): ArrayIterator<number>;
+    values(): ArrayIterator<TNode>;
 }
 interface TouchList {
     [Symbol.iterator](): ArrayIterator<Touch>;

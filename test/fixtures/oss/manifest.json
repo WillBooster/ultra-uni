@@ -2392,5 +2392,11 @@
     "repository": "https://github.com/facebook/lexical",
     "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
     "path": "packages/lexical-playground/src/nodes/ImageComponent.tsx"
+  },
+  {
+    "file": "vscode-markdownRenderer.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "src/vs/base/browser/markdownRenderer.ts"
   }
 ]

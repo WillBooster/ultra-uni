@@ -144,6 +144,8 @@ Location
 MessageEvent
 MouseEvent
 Node
+NodeList
+NodeListOf
 NonDocumentTypeChildNode
 NonElementParentNode
 OffscreenCanvas

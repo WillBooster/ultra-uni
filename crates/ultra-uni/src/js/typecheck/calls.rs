@@ -34,6 +34,14 @@ impl<'a> Project<'a> {
     fn array_call(&self, site: Site, callee: usize) -> Option<Type<'a>> {
         let ast = self.ast(site);
         let name = ast.property_name(callee)?;
+        if name == "from" {
+            let element = self.array_from_source(site)?;
+            let item = match ast.args(site.id).get(1) {
+                Some(&callback) => self.returns(self.callable(&self.infer(site.at(callback)))?),
+                None => element,
+            };
+            return Some(Array(std::rc::Rc::new(item)));
+        }
         if !matches!(name, "pop" | "shift" | "slice") {
             return None;
         }
