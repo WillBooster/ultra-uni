@@ -456,6 +456,8 @@ fn halstead_keeps_a_java_text_block_as_one_token() {
 
 #[test]
 fn halstead_counts_named_operator_leaves_and_hidden_member_access() {
+    let batch = include_str!("../../../../test/fixtures/oss/laravel-SkipIfBatchCancelled.php");
+    let events = include_str!("../../../../test/fixtures/oss/dart-watcher-event_tree.dart");
     let point = include_str!("../../../../test/fixtures/oss/dotnet-Point.cs");
     let algorithms = include_str!("../../../../test/fixtures/oss/dart-collection-algorithms.dart");
     let zip = include_str!("../../../../test/fixtures/oss/dart-async-stream_zip.dart");
@@ -464,6 +466,8 @@ fn halstead_counts_named_operator_leaves_and_hidden_member_access() {
     );
     for (language, source, line, count) in [
         ("csharp", point, 151, 2),
+        ("php", batch, 14, 9),
+        ("dart", events, 50, 3),
         ("dart", algorithms, 78, 3),
         ("dart", zip, 61, 10),
         ("dart", zip, 68, 10),
@@ -504,6 +508,7 @@ fn halstead_includes_control_flow_and_operator_tokens() {
         ("symfony-HttpKernel.php", &[(197, ".=")][..]),
         ("doctrine-UnitOfWork.php", &[(720, "elseif")][..]),
         ("dart-collection-algorithms.dart", &[(638, "~/")][..]),
+        ("dart-async-stream_zip.dart", &[(93, "rethrow")][..]),
         ("codeigniter-Migration.php", &[(314, "<>")][..]),
         ("zig-SplitMix64.zig", &[(15, "+%="), (18, "*%")][..]),
         ("zig-parse_float-common.zig", &[(69, "+%"), (70, "-%")][..]),

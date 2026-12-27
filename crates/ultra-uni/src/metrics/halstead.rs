@@ -302,6 +302,7 @@ fn is_operation(kind: &str, parent: &str) -> bool {
                 | "subscript_expression"
                 | "subscript_argument_list"
                 | "index_expression"
+                | "null_aware_index_expression"
                 | "slice_expression"
                 | "array_access"
                 | "element_reference"
@@ -425,6 +426,7 @@ const OPERATORS: &[&str] = &[
     "<-",
     "=>",
     "->",
+    "?->",
     "=~",
     "!~",
     "..",
@@ -483,6 +485,7 @@ const OPERATORS: &[&str] = &[
     "when",
     "return",
     "throw",
+    "rethrow",
     "raise",
     "yield",
     "await",

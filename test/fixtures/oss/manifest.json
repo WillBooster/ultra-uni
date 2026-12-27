@@ -2668,5 +2668,17 @@
     "repository": "https://github.com/DelSkayn/rquickjs",
     "commit": "65683b3eb73a1818287357ddf2c3fddd23d281d4",
     "path": "core/src/loader/module_loader.rs"
+  },
+  {
+    "file": "laravel-SkipIfBatchCancelled.php",
+    "repository": "https://github.com/laravel/framework",
+    "commit": "c01873ecd74dbc98b7cdff1fbbd6ffde9b792292",
+    "path": "src/Illuminate/Queue/Middleware/SkipIfBatchCancelled.php"
+  },
+  {
+    "file": "dart-watcher-event_tree.dart",
+    "repository": "https://github.com/dart-lang/tools",
+    "commit": "23cb6c3dc0c6ab6199b12f989ed804cd4341e96d",
+    "path": "pkgs/watcher/lib/src/directory_watcher/recursive/event_tree.dart"
   }
 ]
