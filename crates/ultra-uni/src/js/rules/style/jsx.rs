@@ -122,7 +122,11 @@ impl Selection {
             "iframe" if self.title && !tag.text(ctx, "title") => {
                 ctx.report(TITLE, name, "Give the frame a descriptive title");
             }
-            "a" if self.anchor && !tag.text(ctx, "title") && !tag.label(ctx) => {
+            "a" if self.anchor
+                && !tag.is_prop_value()
+                && !tag.text(ctx, "title")
+                && !tag.label(ctx) =>
+            {
                 content(ctx, tag, ANCHOR);
             }
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if self.heading => {
@@ -348,6 +352,13 @@ impl<'a, 's> Tag<'a, 's> {
         }
     }
 
+    fn is_prop_value(self) -> bool {
+        let ast = self.ast;
+        ast.parent(ast.unpeel(self.element())).is_some_and(|id| {
+            ast.kind(id) == K::JsxExpression && ast.parent_kind(id) == K::JsxAttribute
+        })
+    }
+
     fn children(self) -> impl Iterator<Item = Id> + 'a {
         self.ast.children(self.element()).filter(move |&id| {
             self.ast.kind(self.id) == K::JsxOpening
@@ -432,6 +443,13 @@ impl<'a, 's> Tag<'a, 's> {
 mod tests {
     use crate::{lint, parse};
     use serde_json::json;
+
+    #[test]
+    fn lets_a_host_component_supply_its_anchors_content() {
+        let source = include_str!("../../../../../../test/fixtures/oss/nono-not-found.tsx");
+        let rules = json!({(super::ANCHOR): "error"});
+        assert!(!findings("tsx", source, rules).contains(&(12, super::ANCHOR)));
+    }
 
     #[test]
     fn allows_jsx_components_accessed_through_this() {
