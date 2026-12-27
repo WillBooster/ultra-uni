@@ -56,12 +56,39 @@ test('a nested negation cannot reopen an ignored directory for a scoped write', 
   expect(readFileSync(file, 'utf8')).toBe('let x = 1;\n');
 });
 
+test('a re-included directory still applies ancestor file exclusions below it', () => {
+  mkdirSync(path.join(cwd, 'src/lib/deep'), { recursive: true });
+  writeFileSync(path.join(cwd, '.gitignore'), 'lib/\n*.js\n');
+  writeFileSync(path.join(cwd, 'src/.gitignore'), '!lib/\n');
+  for (const name of ['app.ts', 'deep/app.ts', 'deep/ignored.js']) {
+    writeFileSync(path.join(cwd, 'src/lib', name), 'let a=1');
+  }
+  for (const dir of ['.', 'src/lib']) {
+    expect(run(['format', dir])).toEqual({ status: 1, stdout: 'src/lib/app.ts\nsrc/lib/deep/app.ts\n', stderr: '' });
+  }
+});
+
 test('keeps parent directories for language detection when reporting relative paths', () => {
   const directory = path.join(cwd, '.vscode');
   mkdirSync(directory);
   writeFileSync(path.join(directory, 'settings.json'), '{\n// editor\n}\n');
   const result = spawnSync('node', [cli, 'lint', 'settings.json'], { cwd: directory, encoding: 'utf8' });
   expect(result).toMatchObject({ status: 0, stdout: '', stderr: '' });
+});
+
+test('workspace aliases preserve exclusions and file identity in overlapping selections', () => {
+  const project = path.join(cwd, 'project');
+  const alias = path.join(cwd, 'alias');
+  mkdirSync(path.join(project, 'src'), { recursive: true });
+  mkdirSync(path.join(project, 'node_modules'));
+  symlinkSync(project, alias);
+  symlinkSync(project, path.join(project, 'node_modules/self'));
+  writeFileSync(path.join(project, 'src/app.js'), 'function f(){}');
+  const skip = [cli, 'format', '--write', path.join(alias, 'node_modules/self/src')];
+  expect(spawnSync('node', skip, { cwd: project }).status).toBe(2);
+  const args = [cli, 'measure', path.join(alias, 'src'), path.join(alias, 'src/app.js')];
+  const result = spawnSync('node', args, { cwd: project, encoding: 'utf8' });
+  expect(JSON.parse(result.stdout)).toMatchObject({ functionCount: 1, ncss: 1 });
 });
 
 test('reports only remaining findings and never opts into unsafe edits through config', () => {

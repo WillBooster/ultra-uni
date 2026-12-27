@@ -193,7 +193,7 @@ function collect(paths) {
     const file = path.resolve(input);
     const stats = lstatSync(file);
     if (stats.isDirectory()) visitRoot(projectPath(file), files);
-    else if (stats.isFile() && detectLanguage(file)) files.add(file);
+    else if (stats.isFile() && detectLanguage(file)) files.add(realpathSync(file));
     else throw new Error(`${input}: Expected a supported regular file or directory`);
   }
   return [...files].map((file) => path.relative('.', file)).toSorted();
@@ -204,20 +204,22 @@ function projectPath(directory) {
   const relative = path.relative(cwd, directory);
   if (!path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..') return directory;
   // Resolve aliases of the workspace, leaving links below it for the directory walk to prune.
-  for (let parent = directory; parent !== path.dirname(parent); parent = path.dirname(parent)) {
+  let parent = path.parse(directory).root;
+  for (const part of path.relative(parent, directory).split(path.sep)) {
+    parent = path.join(parent, part);
     if (realpathSync(parent) === cwd) return path.resolve(cwd, path.relative(parent, directory));
   }
   return realpathSync(directory);
 }
 
 function visitRoot(directory, files) {
-  const rules = [];
+  let rules = [];
   const relative = path.relative('.', directory);
   const parts = relative.split(path.sep);
   if (relative && !path.isAbsolute(relative) && parts[0] !== '..') {
     let parent = process.cwd();
     for (const part of parts) {
-      rules.unshift(...ignoreRules(parent));
+      rules = childRules(parent, rules);
       parent = path.join(parent, part);
       if (ignored(rules, parent, true) || lstatSync(parent).isSymbolicLink()) return;
     }
@@ -226,7 +228,7 @@ function visitRoot(directory, files) {
 }
 
 function visit(directory, parents, files) {
-  const rules = [...ignoreRules(directory), ...parents];
+  const rules = childRules(directory, parents);
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
     if (ignored(rules, file, entry.isDirectory())) continue;
@@ -244,8 +246,21 @@ function ignored(rules, file, directory) {
   return false;
 }
 
-function ignoreRules(base) {
+function childRules(base, parents) {
+  const rules = parents.map((rule) => {
+    const relative = path.relative(rule.base, base);
+    if (!rule.matcher.ignores(relative + '/')) return rule;
+    // A nearer .gitignore admitted this directory. The matcher rechecks parents
+    // on every lookup, so exempt this depth only in the current subtree.
+    const depth = relative.split(path.sep).length;
+    const matcher = ignore({ ignorecase: false })
+      .add(rule.matcher)
+      .add('!/' + '*/'.repeat(depth));
+    return { base: rule.base, matcher };
+  });
   const file = path.join(base, '.gitignore');
-  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return [];
-  return [{ base, matcher: ignore({ ignorecase: false }).add(readFileSync(file, 'utf8')) }];
+  if (lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
+    rules.unshift({ base, matcher: ignore({ ignorecase: false }).add(readFileSync(file, 'utf8')) });
+  }
+  return rules;
 }
