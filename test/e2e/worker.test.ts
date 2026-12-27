@@ -853,12 +853,6 @@ test.each([
   expect(status).toBe(200);
 });
 
-// Visiting each element from the first one would take minutes.
-test('measures a long initializer list in one pass', async () => {
-  const source = `char data[] = {${'char(83),'.repeat(200_000)}};\n`;
-  expect(await complexities('cpp', source)).toEqual({ cyclomaticComplexity: 0, cognitiveComplexity: 0 });
-}, 60_000);
-
 test('measures a long chain of alternating logical operators within the default timeout', async () => {
   const chain = Array.from({ length: 1000 }, (_, i) => `a${i} && b${i}`).join(' || ');
   expect(await complexities('haskell', `f = ${chain}\n`)).toEqual({

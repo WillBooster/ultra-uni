@@ -119,10 +119,12 @@ pub fn php_halt_start(root: Node) -> Option<usize> {
 
 /// Byte ranges of whitespace before each line break or the end of `source`, excluding whitespace
 /// inside `values` where it is part of the value.
-pub fn trailing_whitespace(source: &str, values: &[Range<usize>]) -> Vec<Range<usize>> {
-    let mut ranges = Vec::new();
+pub fn trailing_whitespace(
+    source: &str,
+    values: &[Range<usize>],
+) -> impl Iterator<Item = Range<usize>> {
     let mut line_start = 0;
-    for line in source.split_inclusive('\n') {
+    source.split_inclusive('\n').filter_map(move |line| {
         let content = line.strip_suffix('\n').unwrap_or(line);
         let end = line_start + content.len();
         let mut start = line_start + content.trim_end_matches([' ', '\t', '\r']).len();
@@ -130,12 +132,9 @@ pub fn trailing_whitespace(source: &str, values: &[Range<usize>]) -> Vec<Range<u
         if let Some(value) = values.get(index).filter(|value| value.start <= start) {
             start = value.end;
         }
-        if start < end {
-            ranges.push(start..end);
-        }
         line_start += line.len();
-    }
-    ranges
+        (start < end).then_some(start..end)
+    })
 }
 
 /// Collects the outermost value nodes, because a grammar can leave value bytes outside every

@@ -20,6 +20,7 @@ mod rules;
 pub mod syntax;
 mod tree;
 mod whitespace;
+mod worker;
 
 use std::{cell::OnceCell, collections::BTreeMap, ops::Range};
 
@@ -228,11 +229,11 @@ pub fn syntax_tree(
     source: &str,
 ) -> Result<String, JsError> {
     if let Some(tree) = parse::custom_syntax(language, source) {
-        return Ok(tree.to_sexp());
+        return worker::output(tree.to_sexp());
     }
     let (_, tree) = parse(language, source)?;
     let tree = tree.ok_or_else(|| JsError::new(&format!("{language} has no syntax tree")))?;
-    Ok(tree.root_node().to_sexp())
+    worker::output(tree.root_node().to_sexp())
 }
 
 #[wasm_bindgen(unchecked_return_type = "Metrics")]
@@ -294,14 +295,38 @@ pub fn type_check(
     #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "TypeCheckOptions")] options: JsValue,
 ) -> Result<JsValue, JsError> {
-    let json = stringify_json(&files).ok_or_else(|| JsError::new("Expected project files"))?;
-    let files: BTreeMap<String, String> = serde_json::from_str(&json)?;
-    drop(json);
+    let files = project_files(&files)?;
     let options = match stringify_json(&options) {
         Some(json) => serde_json::from_str(&json)?,
         None => typecheck::Options::default(),
     };
     to_js(&typecheck::check(&files, options).map_err(js_error)?)
+}
+
+fn project_files(files: &JsValue) -> Result<BTreeMap<String, String>, JsError> {
+    if !files.is_object() || is_array(files) {
+        return Err(JsError::new("Expected a map of project files"));
+    }
+    let mut bytes = 0usize;
+    let mut inputs = Vec::new();
+    // Reserve the caller's strings before copying any of them into Wasm.
+    // A getter can return a different value if read a second time.
+    for key in object_keys(files) {
+        let source = get_property(files, &key);
+        for value in [&key, &source] {
+            if !value.is_string() {
+                return Err(JsError::new("Expected a string for each project file"));
+            }
+            let units = value.unchecked_ref::<ProjectString>().length();
+            bytes = bytes.saturating_add(units.saturating_mul(2));
+        }
+        inputs.push((key, source));
+    }
+    worker::project_input(bytes)?;
+    Ok(inputs
+        .into_iter()
+        .map(|(key, value)| (key.as_string().unwrap(), value.as_string().unwrap()))
+        .collect())
 }
 
 #[wasm_bindgen(unchecked_return_type = "Diagnostic[]")]
@@ -311,7 +336,7 @@ pub fn lint(
     #[wasm_bindgen(unchecked_optional_param_type = "LintOptions")] options: JsValue,
 ) -> Result<JsValue, JsError> {
     let options = read_options(&options)?;
-    let mut diagnostics = diagnose(language, source, options.source_type)?;
+    let mut diagnostics = diagnose(language, source, &options)?;
     options.apply(&mut diagnostics);
     to_js(&diagnostics)
 }
@@ -327,7 +352,7 @@ pub fn fix(
     let options = read_options(&options)?;
     // Reports an unsupported language, so that the parser below cannot fail for that reason.
     parse(language, "")?;
-    Ok(lint::fix(source, language, &options, |text| {
+    worker::output(lint::fix(source, language, &options, |text| {
         parse(language, text).ok()?.1
     }))
 }
@@ -344,41 +369,24 @@ fn read_options(options: &JsValue) -> Result<lint::Options, JsError> {
 fn diagnose(
     language: &str,
     source: &str,
-    source_type: js::SourceType,
+    options: &lint::Options,
 ) -> Result<Vec<lint::Diagnostic>, JsError> {
     if let Some(tree) = parse::custom_syntax(language, source) {
-        let hidden: Vec<_> = if language == "graphql" {
-            tree.nodes()
-                .filter(|node| node.kind() == "string")
-                .map(|node| node.range())
-                .collect()
-        } else if language == "markdown" {
-            syntax::markdown::protected(&tree)
-        } else if language == "yaml" {
-            syntax::yaml::literal_ranges(&tree)
-        } else {
-            Vec::new()
-        };
+        let mut diagnostics = lint::custom_whitespace(language, &tree, options);
         let errors = tree.errors.into_iter();
-        let mut diagnostics =
-            lint::syntax_errors(source, errors.map(|error| (error.range, error.message)));
-        diagnostics.extend(lint::lint(
-            language,
+        diagnostics.extend(lint::syntax_errors(
             source,
-            source,
-            &hidden,
-            None,
-            source_type,
+            errors.map(|error| (error.range, error.message)),
         ));
         return Ok(lint::sorted(diagnostics));
     }
     let (_, written) = parse(language, source)?;
     let Some(directives) = directives(language, source, written.as_ref(), Recovery::Repair)? else {
         let (code, tree) = parse_code(language, source, written)?;
-        return Ok(lint::lint(language, source, code, &[], tree, source_type));
+        return Ok(lint::lint(language, source, code, &[], tree, options));
     };
     let nodes = written.map_or(0, |tree| tree.root_node().descendant_count());
-    directives.diagnose(nodes).map_err(js_error)
+    directives.diagnose(nodes, options).map_err(js_error)
 }
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
@@ -394,6 +402,10 @@ pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
+    worker::output(format_source(language, source)?)
+}
+
+fn format_source(language: &str, source: &str) -> Result<String, JsError> {
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),
@@ -422,11 +434,8 @@ pub fn format(
         Ok(parse(language, text)?.1.map(|tree| (tree, Vec::new())))
     };
     let formatted = format_code(language, original, tree, None, reparse)?;
-    Ok(format!(
-        "{}{}",
-        keep_crlf(language == "csharp", source, formatted),
-        &source[code.len()..]
-    ))
+    let formatted = keep_crlf(language == "csharp", source, formatted);
+    Ok(formatted + &source[code.len()..])
 }
 
 const SYNTAX_ERROR: &str = "Cannot format code with syntax errors";
@@ -620,9 +629,23 @@ fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>), J
     parse::parse(language, source).map_err(js_error)
 }
 
-// Binds `JSON` directly instead of via js-sys to keep the dependency tree small.
+// Bind JavaScript built-ins directly to keep the dependency tree small.
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(js_name = String)]
+    type ProjectString;
+    #[wasm_bindgen(method, getter, structural)]
+    fn length(value: &ProjectString) -> usize;
+
+    #[wasm_bindgen(js_namespace = Array, js_name = isArray)]
+    fn is_array(value: &JsValue) -> bool;
+
+    #[wasm_bindgen(js_namespace = Object, js_name = keys)]
+    fn object_keys(value: &JsValue) -> Vec<JsValue>;
+
+    #[wasm_bindgen(js_namespace = Reflect, js_name = get)]
+    fn get_property(value: &JsValue, key: &JsValue) -> JsValue;
+
     #[wasm_bindgen(js_namespace = JSON, js_name = parse)]
     fn parse_json(json: &str) -> JsValue;
 
@@ -631,5 +654,8 @@ extern "C" {
 }
 
 fn to_js(value: &impl Serialize) -> Result<JsValue, JsError> {
-    Ok(parse_json(&serde_json::to_string(value)?))
+    let json = serde_json::to_string(value)?;
+    // The decoded JSON and the JS objects built from it coexist during parsing.
+    worker::response(json.len().saturating_mul(3))?;
+    Ok(parse_json(&json))
 }

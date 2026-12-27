@@ -13,7 +13,11 @@ use tree_sitter::Node;
 const MIN_NODES_PER_HEADER: usize = 8;
 
 impl Directives<'_> {
-    pub fn diagnose(&self, nodes: usize) -> Result<Vec<Diagnostic>, String> {
+    pub fn diagnose(
+        &self,
+        nodes: usize,
+        options: &lint::Options,
+    ) -> Result<Vec<Diagnostic>, String> {
         let source = self.source.code;
         let problems = self.problems.iter();
         let mut diagnostics = lint::syntax_errors(
@@ -28,16 +32,16 @@ impl Directives<'_> {
             source,
             &outside,
             None,
-            Default::default(),
+            options,
         ));
         let mut verified = HashMap::new();
-        let selections = self.lint_selections(nodes, &mut verified)?;
+        let selections = self.lint_selections(nodes, &mut verified, options)?;
         for selection in selections {
             if let Some(checked) = verified.remove(&selection) {
                 diagnostics.extend(checked);
             } else {
                 diagnostics.extend(
-                    self.check_view(&selection, &[])?
+                    self.check_view(&selection, &[], options)?
                         .expect("an individual view needs no validation"),
                 );
             }
@@ -49,6 +53,7 @@ impl Directives<'_> {
         &self,
         nodes: usize,
         verified: &mut HashMap<Selection, Vec<Diagnostic>>,
+        options: &lint::Options,
     ) -> Result<Vec<Selection>, String> {
         // C binds macro names for later declarations. The C++ grammar binds
         // enclosing class names only.
@@ -67,7 +72,7 @@ impl Directives<'_> {
         let together = self.grouped_definitions(&searched);
         self.remove_redundant(&mut coverage.selections, &searched);
         for selection in &coverage.selections {
-            let Some(checked) = self.check_view(selection, &together)? else {
+            let Some(checked) = self.check_view(selection, &together, options)? else {
                 // Pack all arms in source order. Appending separate selections
                 // changes which independent arms appear in the same parse.
                 searched.fill(true);
@@ -133,6 +138,7 @@ impl Directives<'_> {
         &self,
         selection: &Selection,
         together: &[(usize, Range<usize>)],
+        options: &lint::Options,
     ) -> Result<Option<Vec<Diagnostic>>, String> {
         let source = self.source.code;
         let mut union;
@@ -161,7 +167,7 @@ impl Directives<'_> {
             input.code(),
             &hidden,
             tree,
-            Default::default(),
+            options,
         )))
     }
 

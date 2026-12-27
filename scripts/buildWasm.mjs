@@ -23,7 +23,7 @@ execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'u
   env: {
     ...process.env,
     // Formatters recurse up to `MAX_DEPTH`, which the default stack of 1 MiB does not hold.
-    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: '-C link-arg=-zstack-size=4194304',
+    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS: '-C link-arg=-zstack-size=4194304 -C link-arg=--import-memory',
     AR_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigar'),
     CC_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigcc'),
     // The wasm libc headers expect `<stdint.h>` to define `size_t`, which clang's freestanding
@@ -35,33 +35,82 @@ execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'u
 });
 
 fs.rmSync(distDir, { force: true, recursive: true });
-execFileSync(
-  'wasm-bindgen',
-  [
-    '--target',
-    'web',
-    '--out-dir',
-    distDir,
-    '--out-name',
-    'ultra_uni',
-    path.join(metadata.target_directory, target, 'release', 'ultra_uni.wasm'),
-  ],
-  { stdio: 'inherit' }
-);
-
+const compiled = path.join(metadata.target_directory, target, 'release', 'ultra_uni.wasm');
+bind('web', distDir);
+const binary = path.join(distDir, 'ultra_uni_bg.wasm');
+const bindings = workerBindings();
+execFileSync('cargo', ['run', '--locked', '--release', '--package', 'worker-memory', '--', binary], {
+  cwd: rootDir,
+  stdio: 'inherit',
+});
 for (const notice of ['typescript-LICENSE.txt', 'typescript-ThirdPartyNoticeText.txt']) {
   fs.copyFileSync(path.join(rootDir, 'test/fixtures/oss/LICENSES', notice), path.join(distDir, notice));
 }
 
-// Each entry point loads the one wasm binary the way its runtime allows, and `package.json`
-// selects the entry point with export conditions.
-const exports = `export { detectLanguage, fix, format, lint, measure, supportedLanguages, syntaxTree, typeCheck } from './ultra_uni.js';\n`;
+const operations = [
+  'detectLanguage',
+  'fix',
+  'format',
+  'lint',
+  'measure',
+  'supportedLanguages',
+  'syntaxTree',
+  'typeCheck',
+];
+const exports = `export { ${operations.join(', ')} } from './ultra_uni.js';\n`;
 const entryPoints = {
   // Wrangler turns a `.wasm` import into a compiled WebAssembly.Module.
   'workerd.js': `import wasmModule from './ultra_uni_bg.wasm';
-import { initSync } from './ultra_uni.js';
+const marker = Symbol();
+let memory;
+let initial;
+let active = false;
+let returnedError;
+let api = start();
+${operations.map((name) => `export const ${name} = checked('${name}');`).join('\n')}
 
-initSync({ module: wasmModule });
+function start() {
+    // In the generated bindings Rust's JsError constructs Error here.
+    // Remember only this call's object: a callback can throw the same
+    // message or even a previous call's error while Rust is still live.
+    function Error(message) {
+        returnedError = new globalThis.Error(message);
+        return returnedError;
+    }
+${bindings}
+    const data = wasm_bindgen.initSync({ module: wasmModule, memory });
+    memory = data.memory;
+    initial ??= memory.buffer.byteLength;
+    wasm_bindgen.enable_worker_budget(initial, marker);
+    return wasm_bindgen;
+}
+
+function checked(operation) {
+    return (...args) => {
+        if (active) throw new Error('Nested Worker analysis');
+        let bytes = 0;
+        // Even an ASCII slice may still be backed by a UTF-16 string.
+        for (const value of args) if (typeof value === 'string') bytes += 2 * value.length;
+        api ??= start();
+        if (!api.reserve_worker_input(bytes)) throw new Error('Worker memory budget exceeded');
+        active = true;
+        try {
+            return api[operation](...args);
+        } catch (error) {
+            if (returnedError !== undefined && error === returnedError) throw error;
+            // An exception crossing Wasm can leave an allocator or binding
+            // halfway through an update. Never use that instance again.
+            api = undefined;
+            new Uint8Array(memory.buffer).fill(0);
+            if (error !== marker) throw error;
+            throw new Error('Worker memory budget exceeded');
+        } finally {
+            returnedError = undefined;
+            active = false;
+        }
+    };
+}
+
 `,
   // Reads the binary synchronously so that `require('ultra-uni')` works. The path avoids
   // `new URL(<literal>, import.meta.url)`, which bundlers such as Next.js replace with an asset
@@ -82,7 +131,7 @@ await init({ module_or_path: new URL('./ultra_uni_bg.wasm', import.meta.url) });
 `,
 };
 for (const [fileName, setup] of Object.entries(entryPoints)) {
-  fs.writeFileSync(path.join(distDir, fileName), `${setup}\n${exports}`);
+  fs.writeFileSync(path.join(distDir, fileName), fileName === 'workerd.js' ? setup : `${setup}\n${exports}`);
 }
 fs.writeFileSync(
   path.join(distDir, 'index.d.ts'),
@@ -101,3 +150,26 @@ fs.writeFileSync(
 } from './ultra_uni.js';
 `
 );
+
+// The module target caches one instance and views into its memory. The
+// no-modules target lets each replacement start with fresh binding state.
+function workerBindings() {
+  const scratch = path.join(rootDir, '.tmp');
+  fs.mkdirSync(scratch, { recursive: true });
+  const directory = fs.mkdtempSync(path.join(scratch, 'worker-bindings-'));
+  try {
+    bind('no-modules', directory);
+    if (!fs.readFileSync(binary).equals(fs.readFileSync(path.join(directory, 'ultra_uni_bg.wasm')))) {
+      throw new Error('The binding targets require different Wasm modules');
+    }
+    return fs.readFileSync(path.join(directory, 'ultra_uni.js'), 'utf8');
+  } finally {
+    fs.rmSync(directory, { recursive: true });
+  }
+}
+
+function bind(mode, directory) {
+  execFileSync('wasm-bindgen', ['--target', mode, '--out-dir', directory, '--out-name', 'ultra_uni', compiled], {
+    stdio: 'inherit',
+  });
+}

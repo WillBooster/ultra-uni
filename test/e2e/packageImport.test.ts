@@ -37,3 +37,41 @@ test.each(['node', 'bun'])('a plain import of the packed package works in %s', (
     diagnostics: { 'app.ts': [{ code: 'TS2322' }] },
   });
 });
+
+test('only interrupted Worker operations discard the instance', () => {
+  const script = `
+    import assert from 'node:assert/strict';
+    import { registerHooks } from 'node:module';
+
+    registerHooks({
+      load(url, context, next) {
+        if (!url.endsWith('.wasm')) return next(url, context);
+        return {
+          shortCircuit: true,
+          format: 'module',
+          source: "import { readFileSync } from 'node:fs'; export default new WebAssembly.Module(readFileSync(new URL(import.meta.url)))",
+        };
+      },
+    });
+    const instances = [];
+    WebAssembly.Instance = class extends WebAssembly.Instance {
+      constructor(...args) {
+        super(...args);
+        instances.push(this);
+      }
+    };
+    const { format, lint } = await import('ultra-uni');
+    let prior;
+    assert.throws(() => format('json', '['), error => {
+      prior = error;
+      return error.message.includes('syntax errors');
+    });
+    assert.equal(format('text', 'x'), 'x\\n');
+    assert.equal(instances.length, 1);
+    assert.throws(() => lint('javascript', 'x;', { toJSON() { throw prior; } }), error => error === prior);
+    assert.equal(format('text', 'y'), 'y\\n');
+    assert.equal(instances.length, 2);
+    assert.equal(instances[0].exports.memory, instances[1].exports.memory);
+  `;
+  execFileSync('node', ['--conditions=workerd', '--input-type=module', '--eval', script], { cwd: consumerDir });
+});

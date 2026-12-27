@@ -6,6 +6,7 @@ use tree_sitter::{Node, Tree};
 
 use crate::format::{protected_ranges, trailing_whitespace};
 use crate::js;
+use crate::syntax;
 use crate::tree::walk;
 
 #[derive(Serialize, PartialEq, Eq)]
@@ -128,20 +129,19 @@ pub struct Position {
 /// Lints the parsed prefix `code` of the parser text for `source`. Positions refer to `source`, and
 /// `hidden` text is not linted.
 // code-gauge-allow functionCognitiveComplexity -- suppression and severity apply to each finding of one traversal
-// code-gauge-allow functionNcss -- suppression and severity apply to each finding of one traversal
 pub fn lint(
     language: &str,
     source: &str,
     code: &str,
     hidden: &[Range<usize>],
     tree: Option<Tree>,
-    source_type: js::SourceType,
+    options: &Options,
 ) -> Vec<Diagnostic> {
     let lines = OnceCell::new();
     // Masking replaces each hidden byte, so UTF-16 columns must be counted in the original.
     let position = |byte| lines.get_or_init(|| LineIndex::new(source)).position(byte);
     let mut diagnostics = Vec::new();
-    let whitespace = lintable_whitespace(language, code, tree.as_ref(), hidden);
+    let protected = whitespace_protection(language, code, tree.as_ref(), hidden, options);
     let suppressions = tree
         .as_ref()
         .filter(|_| js::supports(language))
@@ -164,7 +164,7 @@ pub fn lint(
             }
         }
         crate::rules::check(language, code, tree.root_node(), |node, rule, message| {
-            if is_suppressed(rule, node.start_byte()) {
+            if !options.is_enabled(rule) || is_suppressed(rule, node.start_byte()) {
                 return;
             }
             diagnostics.push(Diagnostic::new(
@@ -176,7 +176,9 @@ pub fn lint(
         });
         // Rules would misread the parts around a syntax error.
         if js::supports(language) && !diagnostics.iter().any(|d| d.rule == "syntax-error") {
-            let findings = js::check(language, code, tree, source_type, |_| true);
+            let findings = js::check(language, code, tree, options.source_type, |rule| {
+                options.is_enabled(rule)
+            });
             let findings = findings
                 .into_iter()
                 .filter(|finding| !is_suppressed(finding.rule, finding.range.start));
@@ -197,8 +199,75 @@ pub fn lint(
             }));
         }
     }
-    for mut range in whitespace {
-        if range.end == code.len() && range.end < source.len() {
+    if let Some(ranges) = protected {
+        append_whitespace(
+            &mut diagnostics,
+            source.len(),
+            code,
+            trailing_whitespace(code, &ranges),
+            position,
+            is_suppressed,
+        );
+    }
+    diagnostics.sort_by_key(|diagnostic| diagnostic.start);
+    diagnostics
+}
+
+pub fn custom_whitespace(
+    language: &str,
+    tree: &syntax::SyntaxTree,
+    options: &Options,
+) -> Vec<Diagnostic> {
+    if !options.is_enabled("trailing-whitespace") {
+        return Vec::new();
+    }
+    let mut literals = tree
+        .nodes()
+        .filter(|node| match language {
+            "graphql" => node.kind() == "string",
+            "markdown" => syntax::markdown::is_protected(node.kind()),
+            "yaml" => syntax::yaml::is_literal(node.kind()),
+            _ => false,
+        })
+        .peekable();
+    let ranges = trailing_whitespace(tree.source, &[]).filter_map(|mut range| {
+        while let Some(node) = literals.peek().filter(|node| node.start() <= range.start) {
+            if node.end() >= range.end {
+                return None;
+            }
+            range.start = range.start.max(node.end());
+            literals.next();
+        }
+        Some(range)
+    });
+    let lines = OnceCell::new();
+    let position = |byte| {
+        lines
+            .get_or_init(|| LineIndex::new(tree.source))
+            .position(byte)
+    };
+    let mut diagnostics = Vec::new();
+    append_whitespace(
+        &mut diagnostics,
+        tree.source.len(),
+        tree.source,
+        ranges,
+        position,
+        |_, _| false,
+    );
+    diagnostics
+}
+
+fn append_whitespace(
+    diagnostics: &mut Vec<Diagnostic>,
+    source_len: usize,
+    code: &str,
+    ranges: impl Iterator<Item = Range<usize>>,
+    position: impl Fn(usize) -> Position,
+    is_suppressed: impl Fn(&str, usize) -> bool,
+) {
+    for mut range in ranges {
+        if range.end == code.len() && range.end < source_len {
             continue;
         }
         // `format` converts CRLF, but a CRLF line ending alone is not trailing whitespace.
@@ -215,23 +284,24 @@ pub fn lint(
             position(range.end),
         ));
     }
-    diagnostics.sort_by_key(|diagnostic| (diagnostic.start.line, diagnostic.start.column));
-    diagnostics
 }
 
-fn lintable_whitespace(
+fn whitespace_protection(
     language: &str,
     code: &str,
     tree: Option<&Tree>,
     hidden: &[Range<usize>],
-) -> Vec<Range<usize>> {
+    options: &Options,
+) -> Option<Vec<Range<usize>>> {
+    if !options.is_enabled("trailing-whitespace") {
+        return None;
+    }
     // Masking introduces padding on many lines. If none remains outside the mask,
     // there is no need to walk the entire tree for literals in each configuration.
-    if !hidden.is_empty() && tree.is_some() && trailing_whitespace(code, hidden).is_empty() {
-        return Vec::new();
+    if !hidden.is_empty() && tree.is_some() && trailing_whitespace(code, hidden).next().is_none() {
+        return None;
     }
-    let protected = protected_ranges(language, code, tree, hidden);
-    trailing_whitespace(code, &protected)
+    Some(protected_ranges(language, code, tree, hidden))
 }
 
 /// Rounds of fixes, since one fix can overlap or enable another.
@@ -293,10 +363,11 @@ pub fn syntax_errors(
     source: &str,
     errors: impl IntoIterator<Item = (Range<usize>, String)>,
 ) -> Vec<Diagnostic> {
-    let lines = LineIndex::new(source);
+    let lines = OnceCell::new();
     errors
         .into_iter()
         .map(|(range, message)| {
+            let lines = lines.get_or_init(|| LineIndex::new(source));
             let content = source[range.clone()].trim_end_matches(['\n', '\r']).len();
             Diagnostic::new(
                 "syntax-error",
@@ -382,24 +453,21 @@ fn walk_syntax_errors(root: Node, mut report: impl FnMut(Node)) {
 
 pub struct LineIndex<'a> {
     source: &'a str,
-    checkpoints: Vec<(usize, u32, u32)>,
+    checkpoints: Vec<(usize, Position)>,
 }
 
 impl<'a> LineIndex<'a> {
     pub fn new(source: &'a str) -> Self {
-        let mut checkpoints = vec![(0, 1, 1)];
-        let (mut line, mut column) = (1, 1);
+        const STRIDE: usize = 256;
+        let mut checkpoints = Vec::with_capacity(source.len() / STRIDE + 1);
+        let mut position = Position { line: 1, column: 1 };
+        checkpoints.push((0, position));
         let mut checkpoint = 0;
         for (start, ch) in source.char_indices() {
             let end = start + ch.len_utf8();
-            if ch == '\n' {
-                line += 1;
-                column = 1;
-            } else {
-                column += ch.len_utf16() as u32;
-            }
-            if ch == '\n' || end - checkpoint >= 256 {
-                checkpoints.push((end, line, column));
+            position.advance(ch);
+            if end - checkpoint >= STRIDE {
+                checkpoints.push((end, position));
                 checkpoint = end;
             }
         }
@@ -412,12 +480,23 @@ impl<'a> LineIndex<'a> {
     pub fn position(&self, byte: usize) -> Position {
         let index = self
             .checkpoints
-            .partition_point(|&(start, _, _)| start <= byte)
+            .partition_point(|&(start, _)| start <= byte)
             - 1;
-        let (start, line, column) = self.checkpoints[index];
-        Position {
-            line,
-            column: column + self.source[start..byte].encode_utf16().count() as u32,
+        let (start, mut position) = self.checkpoints[index];
+        for ch in self.source[start..byte].chars() {
+            position.advance(ch);
+        }
+        position
+    }
+}
+
+impl Position {
+    fn advance(&mut self, ch: char) {
+        if ch == '\n' {
+            self.line += 1;
+            self.column = 1;
+        } else {
+            self.column += ch.len_utf16() as u32;
         }
     }
 }

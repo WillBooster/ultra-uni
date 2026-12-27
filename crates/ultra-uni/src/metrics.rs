@@ -165,25 +165,15 @@ pub fn scan(
     arm_depth: &dyn Fn(usize) -> u32,
     tokens: &[Range<usize>],
 ) -> Scan {
-    let mut scanner = Scanner {
-        source,
-        profile,
-        arm_depth,
-        found: Scan {
-            levels: vec![Nesting::default(); tokens.len()],
-            ..Scan::default()
-        },
-        ordinals: HashMap::new(),
-        orders: HashMap::new(),
-    };
+    let mut scanner = Scanner::new(source, profile, arm_depth, tokens.len());
     let mut waiting: HashMap<usize, Vec<usize>> = HashMap::new();
     (0..tokens.len()).for_each(|i| waiting.entry(tokens[i].start).or_default().push(i));
     let mut path: Vec<Step> = Vec::new();
-    if matches!(profile.top_level, TopLevel::Runs) {
-        scanner.record_top_level();
-    }
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
+        if is_directive_condition(cursor, &path) {
+            return false;
+        }
         let node = cursor.node();
         let kind = node.kind();
         let holder =
@@ -201,17 +191,9 @@ pub fn scan(
             labels: Labels::default(),
             equation: None,
         };
-        if is_directive_condition(cursor, &path) {
-            return false;
-        }
         scanner.visit(&mut current, cursor, &mut path);
         if let Some(parent) = path.last_mut() {
-            if node.is_error() {
-                parent.follows_error = true;
-            } else if !node.is_extra() {
-                parent.previous = Some(node);
-                parent.follows_error = false;
-            }
+            parent.observe_child(node);
         }
         path.push(current);
         if let Some(indices) = waiting.get_mut(&node.start_byte()) {
@@ -227,6 +209,17 @@ pub fn scan(
         true
     });
     scanner.found
+}
+
+impl<'t> Step<'t> {
+    fn observe_child(&mut self, child: Node<'t>) {
+        if child.is_error() {
+            self.follows_error = true;
+        } else if !child.is_extra() {
+            self.previous = Some(child);
+            self.follows_error = false;
+        }
+    }
 }
 
 /// A directive's condition is scored with its conditional group, or not at all where the groups of
@@ -263,6 +256,7 @@ struct Scanner<'a> {
     source: &'a str,
     profile: &'a Profile,
     arm_depth: &'a dyn Fn(usize) -> u32,
+    recorded_top_level: bool,
     found: Scan,
     /// How many scoring nodes of a kind start at an offset.
     ordinals: HashMap<(usize, u16), u32>,
@@ -270,7 +264,31 @@ struct Scanner<'a> {
     orders: HashMap<(usize, u16), u32>,
 }
 
-impl Scanner<'_> {
+impl<'a> Scanner<'a> {
+    fn new(
+        source: &'a str,
+        profile: &'a Profile,
+        arm_depth: &'a dyn Fn(usize) -> u32,
+        tokens: usize,
+    ) -> Self {
+        let mut scanner = Self {
+            source,
+            profile,
+            arm_depth,
+            recorded_top_level: false,
+            found: Scan {
+                levels: vec![Nesting::default(); tokens],
+                ..Scan::default()
+            },
+            ordinals: HashMap::new(),
+            orders: HashMap::new(),
+        };
+        if matches!(profile.top_level, TopLevel::Runs) {
+            scanner.record_top_level();
+        }
+        scanner
+    }
+
     /// Scores the node of `current` and sets the nesting it gives its children.
     fn visit<'t>(
         &mut self,
@@ -500,6 +518,10 @@ impl Scanner<'_> {
     }
 
     fn record_top_level(&mut self) {
+        if self.recorded_top_level {
+            return;
+        }
+        self.recorded_top_level = true;
         self.found.increments.push(Increment {
             origin: Origin::TopLevel,
             place: Nesting::default(),
