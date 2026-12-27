@@ -1,7 +1,7 @@
 //! Adds up what scans of a file find. A file with conditional directives has a scan per
 //! configuration, and code that several of them show counts once.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::ops::Range;
 
@@ -61,8 +61,35 @@ struct Total {
 }
 
 impl Merged {
+    /// Without conditional views every increment counts once. Only declaration
+    /// lookups need an origin, and those always ask for the first matching node.
+    pub fn single(mut scan: Scan, source: &str) -> Complexity {
+        let mut merged = Self {
+            increments: std::mem::take(&mut scan.increments),
+            ..Self::default()
+        };
+        merged.add(scan);
+        let statements: HashSet<_> = merged
+            .functions
+            .iter()
+            .filter(|f| f.is_statement)
+            .map(|f| f.kind)
+            .collect();
+        if !statements.is_empty() {
+            for (index, increment) in merged.increments.iter().enumerate() {
+                if let Origin::Node { kind, .. } = increment.origin
+                    && statements.contains(&kind)
+                {
+                    merged.origins.entry(increment.origin).or_insert(index);
+                }
+            }
+        }
+        merged.complexity(source)
+    }
+
     /// Adds a scan and returns the levels it found.
-    pub fn add(&mut self, scan: Scan) -> Vec<Nesting> {
+    pub fn add(&mut self, mut scan: Scan) -> Vec<Nesting> {
+        scan.number_origins();
         let known = self.functions.len();
         let rebase = |mut place: Nesting| {
             place.function = place.function.map(|function| function + known);

@@ -203,6 +203,10 @@ impl<'t> Node<'t> {
         self.tree.names[usize::from(self.data().kind)]
     }
 
+    pub(crate) fn kind_id(self) -> u16 {
+        self.data().kind
+    }
+
     pub fn is_named(self) -> bool {
         self.data().end & FLAG != 0
     }

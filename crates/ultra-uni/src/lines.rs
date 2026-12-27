@@ -2,7 +2,7 @@ use serde::Serialize;
 use tree_sitter::{Node, Tree};
 
 use crate::syntax::SyntaxTree;
-use crate::tree::walk;
+use crate::tree::{KindCache, walk};
 
 #[derive(Serialize)]
 pub struct LineMetrics {
@@ -106,13 +106,27 @@ pub fn measure_syntax_lines(tree: &SyntaxTree) -> LineMetrics {
     lines
 }
 
+#[derive(Clone, Copy)]
+enum TokenKind {
+    Inactive,
+    Comment,
+    Directive,
+    Other,
+}
+
 fn mark_lines(source: &str, root: Node, kinds: &mut [LineKind], expand_inactive: bool) {
+    let mut tokens = KindCache::new();
     walk(root, |node, _| {
-        if expand_inactive && node.kind() == "preproc_inactive" {
+        let row = node.start_position().row;
+        if kinds.get(row) == Some(&LineKind::Code) && node.end_position().row == row {
+            return false;
+        }
+        let token = tokens.get(node.kind_id(), || TokenKind::of(node.kind()));
+        if expand_inactive && matches!(token, TokenKind::Inactive) {
             mark_inactive_lines(source, node, kinds);
             return false;
         }
-        let is_comment = is_comment_node(source, node);
+        let is_comment = node.is_named() && token.is_comment(source, node);
         if !is_comment && node.child_count() > 0 {
             return true;
         }
@@ -121,25 +135,39 @@ fn mark_lines(source: &str, root: Node, kinds: &mut [LineKind], expand_inactive:
         } else {
             LineKind::Code
         };
-        // Tokens such as template text span lines they contribute only whitespace to.
-        let segments = source[node.byte_range()].split('\n');
-        for (row, segment) in (node.start_position().row..).zip(segments) {
-            if !segment.trim().is_empty() && kinds[row] != LineKind::Code {
-                kinds[row] = kind;
-            }
-        }
+        mark_token(&source[node.byte_range()], &mut kinds[row..], kind);
         false
     });
 }
 
-fn is_comment_node(source: &str, node: Node) -> bool {
-    node.is_named()
-        && match node.kind() {
-            "haddock" => true,
-            // The embedded-template grammar used for JSP parses `<%-- --%>` as a directive.
-            "directive" | "output_directive" => source[node.start_byte()..].starts_with("<%--"),
-            kind => kind.contains("comment"),
+fn mark_token(text: &str, lines: &mut [LineKind], kind: LineKind) {
+    // Template text can span lines to which it contributes only whitespace.
+    for (line, segment) in lines.iter_mut().zip(text.split('\n')) {
+        if *line != LineKind::Code && !segment.trim().is_empty() {
+            *line = kind;
         }
+    }
+}
+
+impl TokenKind {
+    fn of(kind: &str) -> Self {
+        match kind {
+            "preproc_inactive" => Self::Inactive,
+            "directive" | "output_directive" => Self::Directive,
+            "haddock" => Self::Comment,
+            _ if kind.contains("comment") => Self::Comment,
+            _ => Self::Other,
+        }
+    }
+
+    fn is_comment(self, source: &str, node: Node) -> bool {
+        match self {
+            Self::Comment => true,
+            // The JSP grammar parses <%-- --%> as a directive.
+            Self::Directive => source[node.start_byte()..].starts_with("<%--"),
+            _ => false,
+        }
+    }
 }
 
 fn mark_inactive_lines(source: &str, node: Node, kinds: &mut [LineKind]) {

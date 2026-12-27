@@ -43,6 +43,12 @@ struct Command {
     item: Item,
 }
 
+impl Command {
+    fn with(self, item: Item) -> Self {
+        Self { item, ..self }
+    }
+}
+
 struct Printer<'d> {
     source: &'d str,
     /// The start of each comment, in document order.
@@ -133,15 +139,9 @@ impl Printer<'_> {
                         continue;
                     };
                     if rest.start != rest.end {
-                        self.commands.push(Command {
-                            item: Item::Rest(rest),
-                            ..command
-                        });
+                        self.commands.push(command.with(Item::Rest(rest)));
                     }
-                    self.commands.push(Command {
-                        item: Item::Doc(first),
-                        ..command
-                    });
+                    self.commands.push(command.with(Item::Doc(first)));
                 }
                 Item::Fill(slice) => self.fill(command, slice),
                 Item::Newline if self.after_line.is_empty() => self.newline(command.indentation),
@@ -170,25 +170,20 @@ impl Printer<'_> {
             } => return self.source(start as usize, end as usize, keep_indent),
             Part::Line => return self.line(command, " "),
             Part::SoftLine => return self.line(command, ""),
-            &Part::HardLine { literal } => {
-                self.printed.has_multiline_literal |= literal;
-                self.remeasures |= command.mode == Mode::Flat;
-                return self.break_line(command);
-            }
-            &Part::Concat(slice, _) => {
-                return self.commands.push(Command {
-                    item: Item::Rest(slice),
-                    ..command
-                });
-            }
+            &Part::HardLine { literal } => return self.hard_line(command, literal),
+            &Part::Concat(slice, _) => return self.commands.push(command.with(Item::Rest(slice))),
             &Part::Fill(slice) => return self.fill(command, slice),
             &Part::Conditional(slice) => return self.push_state(command, slice),
             &Part::WrapIfFits {
                 content,
                 wrapped,
                 otherwise,
+            } => self.wrap_if_fits(&mut inner, [content, wrapped, otherwise], None),
+            &Part::NextLineIfFits {
+                content,
+                wrapped,
                 next_line,
-            } => self.wrap_if_fits(&mut inner, [content, wrapped, otherwise], next_line),
+            } => self.wrap_if_fits(&mut inner, [content, wrapped, content], Some(next_line)),
             &Part::MoveBelow {
                 head,
                 with_rest,
@@ -206,14 +201,9 @@ impl Printer<'_> {
                 content
             }
             &Part::LineSuffix(content) => {
-                return self.suffixes.push(Command {
-                    item: Item::Doc(content),
-                    ..command
-                });
+                return self.suffixes.push(command.with(Item::Doc(content)));
             }
-            Part::FreshLine if self.suffixes.is_empty() && self.is_at_start() => return,
-            Part::LineSuffixBoundary if self.suffixes.is_empty() => return,
-            Part::FreshLine | Part::LineSuffixBoundary => return self.break_line(command),
+            Part::FreshLine | Part::LineSuffixBoundary => return self.boundary(command, part),
             &Part::AfterLine(content) => return self.hold_until_line_end(content),
             Part::Margin => return self.margin(),
             Part::BreakParent => return,
@@ -244,8 +234,19 @@ impl Printer<'_> {
                 content
             }
         };
-        inner.item = Item::Doc(content);
-        self.commands.push(inner);
+        self.commands.push(inner.with(Item::Doc(content)));
+    }
+
+    fn hard_line(&mut self, command: Command, literal: bool) {
+        self.printed.has_multiline_literal |= literal;
+        self.remeasures |= command.mode == Mode::Flat;
+        self.break_line(command);
+    }
+
+    fn boundary(&mut self, command: Command, part: &Part) {
+        if !self.suffixes.is_empty() || matches!(part, Part::FreshLine) && !self.is_at_start() {
+            self.break_line(command);
+        }
     }
 
     fn wrap_if_fits(
@@ -272,12 +273,11 @@ impl Printer<'_> {
         });
     }
 
-    fn comment(&mut self, mut command: Command, index: u32, content: Doc) {
+    fn comment(&mut self, command: Command, index: u32, content: Doc) {
         if self.suffixes.is_empty() {
             self.printed.comments.push(index as usize);
             self.end_line_comment(command.indentation);
-            command.item = Item::Doc(content);
-            self.commands.push(command);
+            self.commands.push(command.with(Item::Doc(content)));
         } else {
             // Queue the original command again so its index follows the waiting comments.
             self.trim();
@@ -373,10 +373,7 @@ impl Printer<'_> {
 
     /// Ends the line after the suffixes that wait for its end.
     fn break_line(&mut self, command: Command) {
-        self.commands.push(Command {
-            item: Item::Newline,
-            ..command
-        });
+        self.commands.push(command.with(Item::Newline));
         self.release_suffixes();
     }
 
@@ -497,13 +494,10 @@ impl Printer<'_> {
                 }
                 None => content_mode,
             };
-            self.commands.push(Command {
-                item: Item::Fill(Slice {
-                    start: (slice.start + 2).min(slice.end),
-                    ..slice
-                }),
-                ..command
-            });
+            self.commands.push(command.with(Item::Fill(Slice {
+                start: (slice.start + 2).min(slice.end),
+                ..slice
+            })));
             self.commands.push(with(separator, separator_mode));
         }
         self.commands.push(with(content, content_mode));
@@ -587,21 +581,25 @@ impl Printer<'_> {
                 }
                 Item::Newline => return true,
             };
-            if mode == Mode::Break
-                && let Part::WrapIfFits {
-                    content,
-                    wrapped,
-                    otherwise,
-                    next_line,
-                } = self.parts[doc.0 as usize]
-            {
-                let wraps = self.fits_below(
-                    next_line.unwrap_or(content),
-                    indentation.unwrap_or_default(),
-                    false,
-                );
-                stack.push((mode, Item::Doc(if wraps { wrapped } else { otherwise })));
-                continue;
+            if mode == Mode::Break {
+                let options = match self.parts[doc.0 as usize] {
+                    Part::WrapIfFits {
+                        content,
+                        wrapped,
+                        otherwise,
+                    } => Some((content, wrapped, otherwise)),
+                    Part::NextLineIfFits {
+                        content,
+                        wrapped,
+                        next_line,
+                    } => Some((next_line, wrapped, content)),
+                    _ => None,
+                };
+                if let Some((below, wrapped, otherwise)) = options {
+                    let wraps = self.fits_below(below, indentation.unwrap_or_default(), false);
+                    stack.push((mode, Item::Doc(if wraps { wrapped } else { otherwise })));
+                    continue;
+                }
             }
             let used = match self.measure(doc, mode, has_suffix, must_be_flat) {
                 Measured::Width(width) => width,
@@ -666,6 +664,7 @@ impl Printer<'_> {
             &(Part::Group { content, .. }
             | Part::Comment(_, content)
             | Part::WrapIfFits { content, .. }
+            | Part::NextLineIfFits { content, .. }
             | Part::MoveBelow { below: content, .. }
             | Part::Indent(content)
             | Part::Align(_, content)

@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use tree_sitter::{Node, Tree};
 
-use crate::tree::walk;
+use crate::tree::{KindCache, walk};
 
 /// Removes trailing whitespace (including the `\r` of CRLF) and trailing blank lines outside
 /// value regions and `hidden` text, and ends non-empty code with a single newline unless it ends
@@ -71,15 +71,16 @@ fn value_ranges(language: &str, source: &str, tree: Option<&Tree>) -> Vec<Range<
 }
 
 pub fn merge(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
-    ranges.sort_by_key(|range| range.start);
-    let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
-    for range in ranges {
-        match merged.last_mut() {
-            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
-            _ => merged.push(range),
+    ranges.sort_unstable_by_key(|range| range.start);
+    ranges.dedup_by(|next, previous| {
+        if next.start <= previous.end {
+            previous.end = previous.end.max(next.end);
+            true
+        } else {
+            false
         }
-    }
-    merged
+    });
+    ranges
 }
 
 /// Everything outside `<?php ... ?>` is template text that PHP prints, including whitespace the
@@ -124,15 +125,21 @@ pub fn trailing_whitespace(
     values: &[Range<usize>],
 ) -> impl Iterator<Item = Range<usize>> {
     let mut line_start = 0;
+    let mut values = values;
     source.split_inclusive('\n').filter_map(move |line| {
         let content = line.strip_suffix('\n').unwrap_or(line);
         let end = line_start + content.len();
         let mut start = line_start + content.trim_end_matches([' ', '\t', '\r']).len();
-        let index = values.partition_point(|value| value.end <= start);
-        if let Some(value) = values.get(index).filter(|value| value.start <= start) {
+        line_start += line.len();
+        if start == end {
+            return None;
+        }
+        while values.first().is_some_and(|value| value.end <= start) {
+            values = &values[1..];
+        }
+        if let Some(value) = values.first().filter(|value| value.start <= start) {
             start = value.end;
         }
-        line_start += line.len();
         (start < end).then_some(start..end)
     })
 }
@@ -141,26 +148,30 @@ pub fn trailing_whitespace(
 /// child node, such as the leading whitespace of a Rust raw string or a whitespace-only PHP heredoc
 /// body.
 fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut Vec<Range<usize>>) {
+    let mut kinds = KindCache::new();
     walk(root, |node, _| {
-        let kind = node.kind();
-        if language == "dart" && kind == "string_literal" {
-            collect_dart_strings(node, ranges);
-            return false;
-        }
-        if kind == "jsx_element" {
-            collect_jsx_gaps(node, ranges);
-        }
-        // Anonymous tokens are keywords and punctuation, such as TypeScript's `string` type.
-        if !is_value_node(language, source, node) {
-            return true;
+        let kind = kinds.get(node.kind_id(), || value_kind(language, node.kind()));
+        match kind {
+            ValueKind::Dart => {
+                collect_dart_strings(node, ranges);
+                return false;
+            }
+            ValueKind::Jsx => {
+                collect_jsx_gaps(node, ranges);
+                return true;
+            }
+            ValueKind::Element if !is_preformatted_element(source, node) => return true,
+            // Anonymous tokens include keywords such as TypeScript's `string` type.
+            ValueKind::Literal if !node.is_named() => return true,
+            ValueKind::Other => return true,
+            _ => {}
         }
         let mut range = node.byte_range();
         // The grammar ends an element without an end tag at its last child, before the whitespace
         // that is still its content.
-        let mut cursor = node.walk();
-        if kind == "element"
+        if matches!(kind, ValueKind::Element)
             && !node
-                .children(&mut cursor)
+                .children(&mut node.walk())
                 .any(|child| matches!(child.kind(), "end_tag" | "self_closing_tag"))
         {
             range.end += leading_whitespace(&source[range.end..]);
@@ -170,14 +181,27 @@ fn collect_value_ranges(language: &str, source: &str, root: Node, ranges: &mut V
     });
 }
 
-fn is_value_node(language: &str, source: &str, node: Node) -> bool {
-    let kind = node.kind();
-    node.is_named()
-            && is_literal_kind(language, kind)
-            && !matches!(kind, "concatenated_string" | "chained_string" | "string_array")
-            // An escaped space is a value byte even where no value node encloses it.
-            || kind.contains("escape_sequence")
-            || is_preformatted_element(source, node)
+#[derive(Clone, Copy)]
+enum ValueKind {
+    Dart,
+    Jsx,
+    Element,
+    Escape,
+    Literal,
+    Other,
+}
+
+fn value_kind(language: &str, kind: &str) -> ValueKind {
+    match kind {
+        "string_literal" if language == "dart" => ValueKind::Dart,
+        "jsx_element" => ValueKind::Jsx,
+        "element" => ValueKind::Element,
+        "concatenated_string" | "chained_string" | "string_array" => ValueKind::Other,
+        // An escaped space is a value byte even outside a literal.
+        _ if kind.contains("escape_sequence") => ValueKind::Escape,
+        _ if is_literal_kind(language, kind) => ValueKind::Literal,
+        _ => ValueKind::Other,
+    }
 }
 
 fn collect_dart_strings(node: Node, ranges: &mut Vec<Range<usize>>) {
@@ -211,15 +235,13 @@ fn leading_whitespace(text: &str) -> usize {
 /// An HTML `<pre>` or `<textarea>` element, whose text keeps its whitespace; the grammar's `text`
 /// nodes exclude the whitespace at their edges.
 fn is_preformatted_element(source: &str, node: Node) -> bool {
-    node.kind() == "element"
-        && node
-            .child(0)
-            .and_then(|start_tag| start_tag.named_child(0))
-            .filter(|name| name.kind() == "tag_name")
-            .is_some_and(|name| {
-                let name = &source[name.byte_range()];
-                name.eq_ignore_ascii_case("pre") || name.eq_ignore_ascii_case("textarea")
-            })
+    node.child(0)
+        .and_then(|start_tag| start_tag.named_child(0))
+        .filter(|name| name.kind() == "tag_name")
+        .is_some_and(|name| {
+            let name = &source[name.byte_range()];
+            name.eq_ignore_ascii_case("pre") || name.eq_ignore_ascii_case("textarea")
+        })
 }
 
 pub fn is_literal_kind(language: &str, kind: &str) -> bool {

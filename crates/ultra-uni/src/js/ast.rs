@@ -8,6 +8,7 @@ use std::ops::Range;
 use tree_sitter::{Node as TsNode, TreeCursor};
 
 use crate::paged::Paged;
+use crate::tree::KindCache;
 
 pub type Id = usize;
 
@@ -262,16 +263,12 @@ const NONE: u32 = u32::MAX;
 const MAX_WRAPPERS: usize = 100;
 
 /// The kind of a node. `kinds` keeps the kind of each grammar symbol seen so far.
-fn kind_of(node: TsNode, kinds: &mut Vec<Option<K>>) -> K {
+fn kind_of(node: TsNode, kinds: &mut KindCache<K>) -> K {
     if !node.is_named() {
         return K::Other;
     }
-    let symbol = usize::from(node.kind_id());
-    if kinds.len() <= symbol {
-        kinds.resize(symbol + 1, None);
-    }
     // `undefined` is an ordinary name, and the two grammars disagree on its kind.
-    match *kinds[symbol].get_or_insert_with(|| K::from_name(node.kind())) {
+    match kinds.get(node.kind_id(), || K::from_name(node.kind())) {
         K::Undefined => K::Ident,
         kind => kind,
     }
@@ -287,7 +284,7 @@ impl<'a> Ast<'a> {
             typed: HashSet::new(),
             documented: HashSet::new(),
         };
-        let mut kinds: Vec<Option<K>> = Vec::new();
+        let mut kinds = KindCache::new();
         let mut cursor = root.walk();
         let mut open: Vec<Id> = Vec::new();
         let mut flattened: Vec<bool> = Vec::new();

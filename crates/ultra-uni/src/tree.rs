@@ -1,5 +1,26 @@
 use tree_sitter::{Node, Tree, TreeCursor};
 
+/// A grammar symbol or an interned name has one spelling within a single tree.
+pub(crate) struct KindCache<T>(Vec<Option<T>>);
+
+impl<T: Copy> KindCache<T> {
+    pub fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    pub fn get(&mut self, id: u16, classify: impl FnOnce() -> T) -> T {
+        // Tree-sitter reserves the largest symbol ID for ERROR.
+        if id == u16::MAX {
+            return classify();
+        }
+        let index = usize::from(id);
+        if self.0.len() <= index {
+            self.0.resize(index + 1, None);
+        }
+        *self.0[index].get_or_insert_with(classify)
+    }
+}
+
 /// Visits `root` and its descendants as `walk_cursor` does.
 pub fn walk<'tree>(root: Node<'tree>, mut visit: impl FnMut(Node<'tree>, usize) -> bool) {
     walk_cursor(root, |cursor, depth| visit(cursor.node(), depth));

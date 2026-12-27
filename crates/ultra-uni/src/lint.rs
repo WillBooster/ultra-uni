@@ -296,9 +296,8 @@ fn whitespace_protection(
     if !options.is_enabled("trailing-whitespace") {
         return None;
     }
-    // Masking introduces padding on many lines. If none remains outside the mask,
-    // there is no need to walk the entire tree for literals in each configuration.
-    if !hidden.is_empty() && tree.is_some() && trailing_whitespace(code, hidden).next().is_none() {
+    // Literal protection can only remove or shorten a range outside the mask.
+    if tree.is_some() && trailing_whitespace(code, hidden).next().is_none() {
         return None;
     }
     Some(protected_ranges(language, code, tree, hidden))

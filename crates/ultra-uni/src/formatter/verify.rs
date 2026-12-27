@@ -6,6 +6,7 @@ use super::{LanguageFormatter, Normalized, Rejection};
 use crate::{
     format::is_literal_kind,
     syntax::{Node, SyntaxTree},
+    tree::KindCache,
 };
 
 pub(super) fn check(
@@ -75,6 +76,7 @@ fn events<'t>(
 ) -> impl Iterator<Item = (Node<'t>, Event<'t>)> {
     // The nodes to compare next as ranges of positions with their depth, the first one on top.
     let mut open: Vec<(usize, usize, u32)> = vec![(0, tree.len(), 0)];
+    let mut literals = KindCache::new();
     std::iter::from_fn(move || {
         while let Some((index, end, depth)) = open.pop() {
             if index >= end {
@@ -115,10 +117,17 @@ fn events<'t>(
                     ));
                 }
                 Normalized::KeepWith(text) => (depth + 1, node.kind(), text),
-                Normalized::As(kind) => (depth + 1, kind, text_outside_children(node, kind)),
+                Normalized::As(kind) => (
+                    depth + 1,
+                    kind,
+                    text_outside_children(node, || is_literal_kind("", kind)),
+                ),
                 Normalized::Keep => {
                     let kind = node.kind();
-                    (depth + 1, kind, text_outside_children(node, kind))
+                    let text = text_outside_children(node, || {
+                        literals.get(node.kind_id(), || is_literal_kind("", kind))
+                    });
+                    (depth + 1, kind, text)
                 }
             };
             open.push((children.0, children.1, depth_inside));
@@ -130,12 +139,12 @@ fn events<'t>(
 
 /// The text that a grammar leaves outside every child of `node`, which is compared as a `kind`. Its
 /// whitespace matters only in literals.
-fn text_outside_children<'t>(node: Node<'t>, kind: &str) -> Cow<'t, str> {
+fn text_outside_children<'t>(node: Node<'t>, is_literal: impl FnOnce() -> bool) -> Cow<'t, str> {
     let source = node.text();
     if node.first_child().is_none() {
         return Cow::Borrowed(source);
     }
-    let literal = node.is_named() && is_literal_kind("", kind);
+    let literal = node.is_named() && is_literal();
     let mut text = String::new();
     let mut add = |gap: &str| {
         if literal {
