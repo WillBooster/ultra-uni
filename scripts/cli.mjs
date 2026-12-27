@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -184,11 +185,22 @@ function collect(paths) {
   for (const input of paths) {
     const file = path.resolve(input);
     const stats = lstatSync(file);
-    if (stats.isDirectory()) visitRoot(file, files);
+    if (stats.isDirectory()) visitRoot(projectPath(file), files);
     else if (stats.isFile() && detectLanguage(file)) files.add(file);
     else throw new Error(`${input}: Expected a supported regular file or directory`);
   }
   return [...files].map((file) => path.relative('.', file)).toSorted();
+}
+
+function projectPath(directory) {
+  const cwd = process.cwd();
+  const relative = path.relative(cwd, directory);
+  if (!path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..') return directory;
+  // Resolve aliases of the workspace, leaving links below it for the directory walk to prune.
+  for (let parent = directory; parent !== path.dirname(parent); parent = path.dirname(parent)) {
+    if (realpathSync(parent) === cwd) return path.resolve(cwd, path.relative(parent, directory));
+  }
+  return realpathSync(directory);
 }
 
 function visitRoot(directory, files) {

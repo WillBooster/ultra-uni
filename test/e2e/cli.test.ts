@@ -42,12 +42,15 @@ test('checks and writes files once, honoring nested ignore patterns and skipping
 });
 
 test('a nested negation cannot reopen an ignored directory for a scoped write', () => {
-  mkdirSync(path.join(cwd, 'build/sub'), { recursive: true });
-  writeFileSync(path.join(cwd, '.gitignore'), 'build/\n');
-  writeFileSync(path.join(cwd, 'build/sub/.gitignore'), '!keep.ts\n');
-  const file = path.join(cwd, 'build/sub/keep.ts');
+  const project = path.join(cwd, 'project');
+  mkdirSync(path.join(project, 'build/sub'), { recursive: true });
+  writeFileSync(path.join(project, '.gitignore'), 'build/\n');
+  writeFileSync(path.join(project, 'build/sub/.gitignore'), '!keep.ts\n');
+  const file = path.join(project, 'build/sub/keep.ts');
   writeFileSync(file, 'let x=1');
-  expect(run(['format', '--write', 'build', 'build/sub']).status).toBe(2);
+  symlinkSync(project, path.join(cwd, 'alias'));
+  const args = [cli, 'format', '--write', 'build', 'build/sub', path.join(cwd, 'alias/build/sub')];
+  expect(spawnSync('node', args, { cwd: project }).status).toBe(2);
   expect(readFileSync(file, 'utf8')).toBe('let x=1');
   expect(run(['format', '--write', file]).status).toBe(0);
   expect(readFileSync(file, 'utf8')).toBe('let x = 1;\n');
