@@ -390,14 +390,21 @@ fn halstead_excludes_generic_and_parameter_delimiters() {
     let array = include_str!("../../../../test/fixtures/oss/newtonsoft-json-JArray.cs");
     let string = include_str!("../../../../test/fixtures/oss/arrayvec-array_string.rs");
     let enumerable = include_str!("../../../../test/fixtures/oss/rails-enumerable.rb");
-    for (language, source, line) in [
-        ("csharp", array, 53),
-        ("rust", string, 519),
-        ("ruby", enumerable, 150),
+    let loader = include_str!("../../../../test/fixtures/oss/rquickjs-module_loader.rs");
+    for (language, source, line, count) in [
+        ("csharp", array, 53, 1),
+        ("rust", string, 519, 1),
+        ("rust", string, 640, 12),
+        ("rust", loader, 50, 2),
+        ("ruby", enumerable, 150, 1),
     ] {
         let f = function_at(language, source, line);
-        assert_eq!(f["halstead"]["totalOperators"], 1, "{language}");
+        assert_eq!(f["halstead"]["totalOperators"], count, "{language}:{line}");
     }
+    let lines = crate::lint::LineIndex::new(loader);
+    assert!(!halstead_tokens("rust", loader).iter().any(|t| {
+        lines.position(t.range.start).line == 11 && matches!(&loader[t.range.clone()], "<" | ">")
+    }));
 }
 
 #[test]
@@ -433,18 +440,8 @@ fn halstead_counts_literal_operands_across_grammars() {
 fn halstead_keeps_a_java_text_block_as_one_token() {
     let source =
         include_str!("../../../../test/fixtures/oss/langchain4j-ExpandingQueryTransformer.java");
-    let (spec, tree) = crate::parse::parse("java", source).unwrap();
-    let scan = super::scan(
-        source,
-        tree.unwrap().root_node(),
-        spec.profile.unwrap(),
-        &|_| 0,
-        &[],
-        super::ScanMode::Single(Detail::Detailed),
-    );
     let lines = crate::lint::LineIndex::new(source);
-    let spans: Vec<_> = scan
-        .tokens
+    let spans: Vec<_> = halstead_tokens("java", source)
         .iter()
         .map(|token| {
             (
@@ -528,22 +525,27 @@ fn halstead_includes_control_flow_and_operator_tokens() {
         let language = crate::detect::detect(name).unwrap();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/oss");
         let source = std::fs::read_to_string(dir.join(name)).unwrap();
-        let (spec, tree) = crate::parse::parse(language, &source).unwrap();
-        let scan = super::scan(
-            &source,
-            tree.unwrap().root_node(),
-            spec.profile.unwrap(),
-            &|_| 0,
-            &[],
-            super::ScanMode::Single(Detail::Detailed),
-        );
+        let tokens = halstead_tokens(language, &source);
         let lines = crate::lint::LineIndex::new(&source);
         for &(line, word) in words {
             assert!(
-                scan.tokens.iter().any(|t| &source[t.range.clone()] == word
+                tokens.iter().any(|t| &source[t.range.clone()] == word
                     && lines.position(t.range.start).line == line),
                 "{name}:{line}: {word}"
             );
         }
     }
+}
+
+fn halstead_tokens(language: &str, source: &str) -> Vec<super::halstead::Token> {
+    let (spec, tree) = crate::parse::parse(language, source).unwrap();
+    super::scan(
+        source,
+        tree.unwrap().root_node(),
+        spec.profile.unwrap(),
+        &|_| 0,
+        &[],
+        super::ScanMode::Single(Detail::Detailed),
+    )
+    .tokens
 }

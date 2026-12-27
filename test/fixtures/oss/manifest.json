@@ -2662,5 +2662,11 @@
     "repository": "https://github.com/laravel/framework",
     "commit": "c01873ecd74dbc98b7cdff1fbbd6ffde9b792292",
     "path": "src/Illuminate/Queue/LuaScripts.php"
+  },
+  {
+    "file": "rquickjs-module_loader.rs",
+    "repository": "https://github.com/DelSkayn/rquickjs",
+    "commit": "65683b3eb73a1818287357ddf2c3fddd23d281d4",
+    "path": "core/src/loader/module_loader.rs"
   }
 ]
