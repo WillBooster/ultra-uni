@@ -428,6 +428,9 @@ function collectPath(input, filters, files) {
   // A trailing separator makes lstat follow the final link. Resolving ".."
   // lexically would instead inspect a different path after a linked parent.
   const entry = lstatSync(path.format(path.parse(input)));
+  if (!entry.isDirectory() && (input.endsWith('/') || input.endsWith(path.sep))) {
+    throw new Error(`${input}: Expected a directory`);
+  }
   const target = realpathSync.native(input);
   const base = selectionRoot(target, entry.isDirectory());
   if (entry.isFile()) {

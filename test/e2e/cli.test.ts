@@ -27,7 +27,7 @@ test('requires an explicit selection and refuses symlink arguments', () => {
   writeFileSync(file, 'let x=1');
   symlinkSync(file, path.join(cwd, 'link.ts'));
   symlinkSync(cwd, path.join(cwd, 'link'));
-  for (const args of [[], ['link.ts'], ['link/']]) {
+  for (const args of [[], ['link.ts'], ['link/'], ['app.ts/'], ['app.ts//']]) {
     expect(run(['format', '--write', ...args]).status).toBe(2);
   }
   expect(run(['format', file, 'app.ts'])).toEqual({ status: 1, stdout: 'app.ts\n', stderr: '' });
