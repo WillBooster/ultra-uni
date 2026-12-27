@@ -138,7 +138,6 @@ fn is_operation(kind: &str, parent: &str) -> bool {
         "!" => matches!(parent, "unary_expression" | "non_null_expression"),
         "void" => parent == "unary_expression",
         "satisfies" => parent == "satisfies_expression",
-        "of" => parent == "for_in_statement",
         "=>" => parent == "arrow_function",
         _ => true,
     }

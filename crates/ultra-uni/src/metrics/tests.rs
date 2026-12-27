@@ -274,8 +274,15 @@ fn halstead_recognizes_unary_and_type_operators_and_excludes_generator_markers()
 #[test]
 fn halstead_counts_for_of_iteration() {
     let source = include_str!("../../../../test/fixtures/oss/vue-core-resolveType.ts");
-    for (line, count) in [(435, 43), (515, 33)] {
-        let f = function_at("typescript", source, line);
+    let messages = include_str!("../../../../test/fixtures/oss/svelte-process-messages.js");
+    let util = include_str!("../../../../test/fixtures/oss/node10-util.js");
+    for (language, source, line, count) in [
+        ("typescript", source, 435, 43),
+        ("typescript", source, 515, 33),
+        ("javascript", messages, 12, 162),
+        ("javascript", util, 466, 5),
+    ] {
+        let f = function_at(language, source, line);
         assert_eq!(f["halstead"]["totalOperators"], count);
     }
 }
