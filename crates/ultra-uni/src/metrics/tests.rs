@@ -310,6 +310,9 @@ fn halstead_keeps_literals_whole_and_measures_interpolations() {
 
 #[test]
 fn halstead_distinguishes_call_and_access_from_grouping_and_literals() {
+    let lit = include_str!("../../../../test/fixtures/oss/lit-LitVirtualizer.ts");
+    let render = function_at("typescript", lit, 41);
+    assert_eq!(render["halstead"]["totalOperators"], 4);
     let result = detailed("typescript", "function f(x) { return [g((x[0])), g(x)]; }");
     let metrics = &result["halstead"];
     assert_eq!(metrics["totalOperators"], 4);

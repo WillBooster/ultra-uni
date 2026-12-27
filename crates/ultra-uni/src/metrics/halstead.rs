@@ -50,7 +50,18 @@ impl<'a> Collector<'a> {
         }
         let operator = match role {
             Role::Operand => false,
-            Role::Template if plain_template(node) => false,
+            Role::Template => {
+                if path.last().is_some_and(|parent| {
+                    parent.kind == "call_expression"
+                        && parent.node.child_by_field_name("arguments") == Some(node)
+                }) {
+                    self.scope(current.inner.function).add(true, "(");
+                }
+                if !plain_template(node) {
+                    return;
+                }
+                false
+            }
             Role::Operator if is_operation(current.kind, path.last().map_or("", |p| p.kind)) => {
                 true
             }

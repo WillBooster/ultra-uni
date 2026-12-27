@@ -2584,5 +2584,11 @@
     "repository": "https://github.com/p-j-jx/Nono",
     "commit": "7a5c68fc4bf56ae3c52c876a456258cb62ded04b",
     "path": "src/app/not-found.tsx"
+  },
+  {
+    "file": "lit-LitVirtualizer.ts",
+    "repository": "https://github.com/lit/lit",
+    "commit": "42d7d267dfecb5aeb5c72207a162b42027f9961a",
+    "path": "packages/labs/virtualizer/src/LitVirtualizer.ts"
   }
 ]
