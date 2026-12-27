@@ -94,7 +94,7 @@ impl Selection {
             return;
         };
         let name = ast.text(prop);
-        if self.for_each && name == "forEach" {
+        if self.for_each && name == "forEach" && !iteration_helper(ast, object) {
             ctx.report(FOR_EACH, prop, "Prefer a `for…of` loop to `forEach`");
         }
         if ast.field(id, F::OptionalChain).is_some() {
@@ -370,6 +370,13 @@ fn number(ctx: &mut Ctx, id: Id, name: &str) {
     );
 }
 
+fn iteration_helper(ast: &Ast, object: Id) -> bool {
+    let object = ast.peel_types(object);
+    ast.is_ident(object, "Children")
+        || ast.is_ident(object, "pIteration")
+        || member_of(ast, object, "React", "Children")
+}
+
 fn error_constructor(ctx: &mut Ctx, call: Id, callee: Id) {
     let ast = ctx.ast;
     let name = match ast.kind(callee) {
@@ -377,7 +384,10 @@ fn error_constructor(ctx: &mut Ctx, call: Id, callee: Id) {
         K::Member => ast.property_name(callee).unwrap_or(""),
         _ => return,
     };
-    if name.ends_with("Error") && name.starts_with(char::is_uppercase) {
+    if name.ends_with("Error")
+        && name.starts_with(char::is_uppercase)
+        && !member_of(ast, callee, "Data", "TaggedError")
+    {
         let at = ast.range(callee).start;
         let fix = (ast.field(call, F::OptionalChain).is_none()
             && ast.field_of(call) != F::Function
@@ -386,6 +396,13 @@ fn error_constructor(ctx: &mut Ctx, call: Id, callee: Id) {
         .flatten();
         ctx.report_fix(THROW, callee, "Use `new` when constructing an error", fix);
     }
+}
+
+fn member_of(ast: &Ast, member: Id, owner: &str, name: &str) -> bool {
+    ast.property_name(member) == Some(name)
+        && ast
+            .field(member, F::Object)
+            .is_some_and(|id| ast.is_ident(ast.peel_types(id), owner))
 }
 
 fn mutation(ctx: &mut Ctx, call: Id, prop: Id, rule: &'static str, method: &str) {
@@ -456,6 +473,27 @@ fn slice(ctx: &mut Ctx, prop: Id, args: Id) {
 mod tests {
     use crate::{lint, parse};
     use serde_json::json;
+
+    #[test]
+    fn recognizes_library_helpers_with_builtin_method_names() {
+        let factory = include_str!("../../../../../test/fixtures/oss/docgen-Error.ts");
+        let children = include_str!("../../../../../test/fixtures/oss/react-grid-layout-utils.ts");
+        for (source, rule) in [(factory, super::THROW), (children, super::FOR_EACH)] {
+            let rules = json!({(rule):"error"});
+            let options = serde_json::from_value(json!({"rules": rules})).unwrap();
+            let tree = parse::parse("typescript", source).unwrap().1;
+            let diagnostics = lint::lint("typescript", source, source, &[], tree, &options);
+            assert!(
+                !diagnostics
+                    .iter()
+                    .any(|d| d.rule == rule || d.rule == "syntax-error")
+            );
+        }
+        assert_eq!(
+            fix(factory, &json!({(super::THROW):"error"}), true),
+            factory
+        );
+    }
 
     #[test]
     fn safe_edits_keep_coercion_and_constructor_behavior() {
