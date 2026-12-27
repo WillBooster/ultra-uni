@@ -272,7 +272,7 @@ test('caches only clean checks for the same contents, language and options', () 
   const entries = readdirSync(directory).map((name) => path.join(directory, name));
   expect(entries).toHaveLength(1);
   const inodes = entries.map((file) => statSync(file).ino);
-  for (const entry of entries) expect(readFileSync(entry, 'utf8')).not.toContain('log');
+  for (const entry of entries) expect(readFileSync(entry, 'utf8')).not.toContain(source);
   expect(runWithCachedInputs(format)).toMatchObject({ status: 0, stderr: '' });
   expect(entries.map((file) => statSync(file).ino)).toEqual(inodes);
   writeFileSync(file, 'if (x == y) warn();\n');
