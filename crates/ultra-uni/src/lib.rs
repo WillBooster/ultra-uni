@@ -473,7 +473,7 @@ pub fn type_check(
     #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "TypeCheckOptions")] options: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let files = project_files(&files)?;
+    let files = project_files(&files, false)?;
     let options = read_options(&options)?;
     to_js(&typecheck::check(&files, options).map_err(js_error)?).map_err(Into::into)
 }
@@ -484,24 +484,27 @@ pub fn check_project(
     #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "ProjectOptions")] options: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let files = project_files(&files)?;
+    let files = project_files(&files, false)?;
     let options = read_options(&options)?;
     to_js(&typecheck::check_project(&files, options).map_err(js_error)?).map_err(Into::into)
 }
 
 /// Lint files by path, optionally formatting and fixing them before reporting diagnostics.
-/// Paths with no detected language pass through unchanged.
+/// Paths and contents must be well-formed UTF-16. Unknown file types pass through unchanged.
 #[wasm_bindgen(js_name = verifyFiles, unchecked_return_type = "VerifyResults")]
 pub fn verify_files(
     #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "VerifyOptions")] options: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let files = project_files(&files)?;
+    let files = project_files(&files, true)?;
     let options = read_options(&options)?;
     to_js(&verify::run(files, options)?).map_err(Into::into)
 }
 
-fn project_files(files: &JsValue) -> Result<BTreeMap<String, String>, JsValue> {
+fn project_files(
+    files: &JsValue,
+    returns_source: bool,
+) -> Result<BTreeMap<String, String>, JsValue> {
     if !files.is_object() || is_array(files).map_err(worker::caught)? {
         return Err(JsError::new("Expected a map of project files").into());
     }
@@ -529,7 +532,16 @@ fn project_files(files: &JsValue) -> Result<BTreeMap<String, String>, JsValue> {
             if key != path.as_str() {
                 return Err(JsError::new("Expected a well-formed UTF-16 project path").into());
             }
-            Ok((path, value.as_string().unwrap()))
+            let text = value.as_string().unwrap();
+            if returns_source
+                && text.contains(char::REPLACEMENT_CHARACTER)
+                && value != text.as_str()
+            {
+                return Err(
+                    JsError::new(&format!("{path}: Expected well-formed UTF-16 source")).into(),
+                );
+            }
+            Ok((path, text))
         })
         .collect()
 }

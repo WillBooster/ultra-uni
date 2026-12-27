@@ -64,7 +64,7 @@ For editors and services, two operations return an `EditResult` with `code` and 
 - `lintAndFix(language, source, options)` accepts the options of `fix`. The code is the result of `fix`, and the diagnostics are what `lint` reports on that result. The last fix pass can supply both, even when there was nothing to fix.
 - `formatWithDiagnostics(language, source)` returns formatted code with an empty diagnostics array on success. When formatting fails and the linter can locate syntax errors, it returns the original code and those syntax errors. The formatter can accept code that the linter flags, including JSON5 syntax in JSON. Run `lint` for a separate validity check. Failures without syntax diagnostics and Worker budget errors still throw.
 
-Use `verifyFiles` to process an in-memory map of paths to source strings. It always runs single-file lint. Formatting, fixes and project checks are opt-in.
+Use `verifyFiles` to process an in-memory map of paths to source strings. Paths and contents must be well-formed UTF-16. The call rejects unpaired surrogates because a round trip through UTF-8 would change the returned text. It always runs single-file lint. Formatting, fixes and project checks are opt-in.
 
 ```ts
 import { verifyFiles } from 'ultra-uni';

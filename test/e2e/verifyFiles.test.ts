@@ -5,6 +5,15 @@ import { projectDiagnostics, verifyFiles } from '../helpers/worker';
 const service = 'export const get = async () => 1;\n';
 const floating = 'typescript/no-floating-promises';
 
+test('rejects lossy source conversion even without edits and preserves literal replacement characters', async () => {
+  for (const file of ['raw.unknown', 'app.js']) {
+    const invalid = await verifyFiles({ [file]: '//\uD800' });
+    expect(invalid).toMatchObject({ status: 400, body: { error: expect.stringContaining('UTF-16') } });
+    const files = { [file]: '//\uFFFD' };
+    expect(await verifyFiles(files)).toMatchObject({ status: 200, body: { result: { files } } });
+  }
+});
+
 test('formats, fixes and checks the resulting project at the returned locations', async () => {
   const files = {
     'lib.ts': service,
