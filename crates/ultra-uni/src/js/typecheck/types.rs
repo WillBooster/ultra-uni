@@ -399,8 +399,7 @@ impl<'a> Project<'a> {
                 K::ExtendsType => ast.children(clause).for_each(add),
                 K::ClassHeritage => {
                     if let Some(value) = ast
-                        .children(clause)
-                        .find(|&id| ast.kind(id) == K::ExtendsClause)
+                        .extends_clause(clause)
                         .and_then(|id| ast.field(id, F::Value))
                     {
                         add(value)

@@ -58,7 +58,7 @@ impl<'a> Project<'a> {
         let ast = self.ast(class);
         if ast
             .children(class.id)
-            .any(|id| ast.kind(id) == K::ClassHeritage)
+            .any(|id| ast.extends_clause(id).is_some())
         {
             return false;
         }

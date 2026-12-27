@@ -267,6 +267,16 @@ const projects: RegressionProject[] = [
     paths: { 'src/utils/buffer.ts': 'hono-buffer.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
     absent: { TS2322: [70] },
   },
+  {
+    file: 'src/vs/workbench/contrib/chat/common/promptSyntax/languageProviders/promptFileAttributes.ts',
+    paths: {
+      'src/vs/base/common/uri.ts': 'vscode-uri.ts',
+      'src/vs/workbench/contrib/chat/common/promptSyntax/promptFileParser.ts': 'vscode-promptFileParser.ts',
+      'src/vs/workbench/contrib/chat/common/promptSyntax/languageProviders/promptFileAttributes.ts':
+        'vscode-promptFileAttributes.ts',
+    },
+    absent: { TS2339: [623, 630] },
+  },
   { file: 'hono-jsx-base.ts', absent: { TS2339: [175, 442, 420, 422] } },
   { file: 'hono-serve-static.ts', absent: { TS18047: [101] } },
   { file: 'hono-mount.ts', absent: { TS2322: [85] } },

@@ -478,6 +478,14 @@ impl<'a> Ast<'a> {
             .find(|&child| self.nodes[child].field == field)
     }
 
+    pub fn extends_clause(&self, heritage: Id) -> Option<Id> {
+        if self.kind(heritage) != K::ClassHeritage {
+            return None;
+        }
+        self.children(heritage)
+            .find(|&id| self.kind(id) == K::ExtendsClause)
+    }
+
     pub fn token(&self, id: Id, text: &str) -> Option<Id> {
         self.tokens(id)
             .find(|&child| !self.nodes[child].named && self.text(child) == text)

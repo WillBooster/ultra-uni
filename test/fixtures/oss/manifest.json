@@ -2062,5 +2062,23 @@
     "repository": "https://github.com/honojs/hono",
     "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
     "path": "src/utils/buffer.ts"
+  },
+  {
+    "file": "vscode-uri.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "src/vs/base/common/uri.ts"
+  },
+  {
+    "file": "vscode-promptFileParser.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "src/vs/workbench/contrib/chat/common/promptSyntax/promptFileParser.ts"
+  },
+  {
+    "file": "vscode-promptFileAttributes.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "src/vs/workbench/contrib/chat/common/promptSyntax/languageProviders/promptFileAttributes.ts"
   }
 ]
