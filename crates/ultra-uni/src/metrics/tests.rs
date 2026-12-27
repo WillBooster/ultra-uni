@@ -264,10 +264,19 @@ fn halstead_recognizes_unary_and_type_operators_and_excludes_generator_markers()
     for (language, source, line, count) in [
         ("tsx", switcher, 10, 59),
         ("typescript", iterator, 59, 107),
-        ("typescript", reflect, 366, 44),
+        ("typescript", reflect, 366, 45),
     ] {
         let f = function_at(language, source, line);
         assert_eq!(f["halstead"]["totalOperators"], count, "{language}:{line}");
+    }
+}
+
+#[test]
+fn halstead_counts_for_of_iteration() {
+    let source = include_str!("../../../../test/fixtures/oss/vue-core-resolveType.ts");
+    for (line, count) in [(435, 43), (515, 33)] {
+        let f = function_at("typescript", source, line);
+        assert_eq!(f["halstead"]["totalOperators"], count);
     }
 }
 
