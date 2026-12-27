@@ -374,3 +374,62 @@ fn halstead_has_finite_zeroes_for_an_empty_vocabulary_or_no_operands() {
     }
     assert!(detailed("json", "{}").get("halstead").is_none());
 }
+
+#[test]
+fn halstead_counts_named_operator_leaves_and_hidden_member_access() {
+    let point = include_str!("../../../../test/fixtures/oss/dotnet-Point.cs");
+    let algorithms = include_str!("../../../../test/fixtures/oss/dart-collection-algorithms.dart");
+    let zip = include_str!("../../../../test/fixtures/oss/dart-async-stream_zip.dart");
+    let stream = include_str!(
+        "../../../../test/fixtures/oss/dart-async-stream_subscription_transformer.dart"
+    );
+    for (language, source, line, count) in [
+        ("csharp", point, 151, 2),
+        ("dart", algorithms, 78, 3),
+        ("dart", zip, 61, 10),
+        ("dart", zip, 68, 10),
+        ("dart", zip, 107, 8),
+        ("dart", stream, 66, 3),
+        ("dart", stream, 76, 2),
+    ] {
+        let f = function_at(language, source, line);
+        assert_eq!(
+            f["halstead"]["totalOperators"], count,
+            "{language} line {line}"
+        );
+    }
+}
+
+#[test]
+fn halstead_includes_control_flow_and_assignment_tokens() {
+    for (name, words) in [
+        ("oauth2-deviceauth.go", &["select", "fallthrough"][..]),
+        ("time-macros-string.rs", &["loop"][..]),
+        ("fileutils-fileutils.rb", &["rescue", "retry", "next"][..]),
+        ("ruby-subclass_compatible.rb", &["ensure"][..]),
+        ("puppet-tree_iterators.rb", &["redo"][..]),
+        ("symfony-HttpKernel.php", &[".="][..]),
+        ("doctrine-UnitOfWork.php", &["elseif"][..]),
+    ] {
+        let language = crate::detect::detect(name).unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/oss");
+        let source = std::fs::read_to_string(dir.join(name)).unwrap();
+        let (spec, tree) = crate::parse::parse(language, &source).unwrap();
+        let scan = super::scan(
+            &source,
+            tree.unwrap().root_node(),
+            spec.profile.unwrap(),
+            &|_| 0,
+            &[],
+            super::ScanMode::Single(Detail::Detailed),
+        );
+        for word in words {
+            assert!(
+                scan.tokens
+                    .iter()
+                    .any(|t| &source[t.range.clone()] == *word),
+                "{name}: {word}"
+            );
+        }
+    }
+}

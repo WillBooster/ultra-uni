@@ -30,6 +30,7 @@ enum Symbol {
     Operand,
     Operator,
     ImplicitCall,
+    NullAwareAccess,
 }
 
 #[derive(Default)]
@@ -57,6 +58,7 @@ pub fn measure(
             Symbol::Operand => scope.add(false, &source[token.range]),
             Symbol::Operator => scope.add(true, &source[token.range]),
             Symbol::ImplicitCall => scope.add(true, "("),
+            Symbol::NullAwareAccess => scope.add(true, "?."),
         }
     }
     for (index, function) in functions.iter_mut().enumerate().rev() {
@@ -133,6 +135,7 @@ pub(super) enum Role {
     String,
     Operator,
     Arguments,
+    NullAwareAccess,
 }
 
 impl Tokenizer {
@@ -152,6 +155,7 @@ impl Tokenizer {
             Role::Operand => Symbol::Operand,
             Role::LeafOperand if node.child_count() == 0 => Symbol::Operand,
             Role::String if plain_string(node) => Symbol::Operand,
+            Role::NullAwareAccess => Symbol::NullAwareAccess,
             Role::Arguments
                 if path.last().is_some_and(|parent| parent.kind == "call")
                     && node.child(0).is_some_and(|first| first.kind() != "(") =>
@@ -167,7 +171,7 @@ impl Tokenizer {
             }
             _ => return None,
         };
-        if !matches!(symbol, Symbol::ImplicitCall) {
+        if matches!(symbol, Symbol::Operand | Symbol::Operator) {
             self.covered_until = node.end_byte();
         }
         Some(Token {
@@ -182,6 +186,8 @@ impl Role {
     pub fn of(kind: &str) -> Self {
         match kind {
             "argument_list" => Self::Arguments,
+            // Dart's external scanner hides the ?. token from the tree.
+            "null_aware_member_expression" => Self::NullAwareAccess,
             "haddock" | "preproc_include" | "preproc_def" | "preproc_function_def" => Self::Skip,
             _ if kind.contains("comment") => Self::Skip,
             "string"
@@ -236,7 +242,7 @@ impl Role {
             | "escape_sequence" => Self::Operand,
             "implicit_parameter" => Self::LeafOperand,
             _ if kind.ends_with("_identifier") || kind.ends_with("_literal") => Self::LeafOperand,
-            _ if OPERATORS.contains(&kind) => Self::Operator,
+            _ if kind.ends_with("_operator") || OPERATORS.contains(&kind) => Self::Operator,
             _ => Self::Ignore,
         }
     }
@@ -318,6 +324,7 @@ const OPERATORS: &[&str] = &[
     "//",
     "=",
     "+=",
+    ".=",
     "-=",
     "*=",
     "/=",
@@ -398,18 +405,24 @@ const OPERATORS: &[&str] = &[
     "if",
     "else",
     "elif",
+    "elseif",
     "elsif",
     "unless",
     "for",
     "foreach",
     "while",
+    "loop",
     "until",
     "do",
     "try",
     "catch",
     "except",
+    "rescue",
+    "ensure",
     "finally",
     "switch",
+    "select",
+    "fallthrough",
     "case",
     "match",
     "when",
@@ -423,6 +436,9 @@ const OPERATORS: &[&str] = &[
     "co_return",
     "break",
     "continue",
+    "next",
+    "redo",
+    "retry",
     "goto",
     "orelse",
 ];
