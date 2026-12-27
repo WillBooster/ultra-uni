@@ -2020,5 +2020,11 @@
     "repository": "https://github.com/colinhacks/zod",
     "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
     "path": "packages/zod/src/v4/locales/en.ts"
+  },
+  {
+    "file": "typescript-es2015-promise.d.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
+    "path": "src/lib/es2015.promise.d.ts"
   }
 ]

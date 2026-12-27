@@ -643,8 +643,20 @@ ctx.accessor`,
   });
 });
 
-test('keeps a native promise payload and excludes it from the other branch', async () => {
+test.each([false, true])('keeps the narrowed Promise payload with supplied library=%s', async (library) => {
   const files = {
+    ...(library
+      ? {
+          'lib.es5.d.ts': readFileSync(
+            path.resolve(import.meta.dirname, '../fixtures/oss/typescript-es5.d.ts'),
+            'utf8'
+          ),
+          'lib.es2015.promise.d.ts': readFileSync(
+            path.resolve(import.meta.dirname, '../fixtures/oss/typescript-es2015-promise.d.ts'),
+            'utf8'
+          ),
+        }
+      : {}),
     'src/jsx/jsx-runtime.ts': readFileSync(
       path.resolve(import.meta.dirname, '../fixtures/oss/hono-jsx-runtime.ts'),
       'utf8'

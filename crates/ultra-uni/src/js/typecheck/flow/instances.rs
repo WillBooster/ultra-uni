@@ -84,17 +84,39 @@ impl<'a> Project<'a> {
         let Shape(shape) = self.infer(constructor) else {
             return false;
         };
-        let ast = self.ast(shape);
-        ast.kind(shape.id) == K::ObjectType
-            && ast
-                .children(shape.id)
-                .any(|id| ast.kind(id) == K::ConstructSig)
-            && !ast.children(shape.id).any(|id| {
-                ast.kind(id) == K::IndexSig
-                    || ast
-                        .field(id, F::Name)
-                        .is_some_and(|key| ast.kind(key) == K::Computed)
-            })
+        let mut constructible = false;
+        for fragment in self.fragments(shape) {
+            let ast = self.ast(fragment);
+            let body = match ast.kind(fragment.id) {
+                K::Interface => ast.field(fragment.id, F::Body),
+                K::ObjectType => Some(fragment.id),
+                _ => None,
+            };
+            let Some(body) = body else { return false };
+            for id in ast.children(body) {
+                if ast.kind(id) == K::IndexSig || self.custom_instance_member(fragment.at(id)) {
+                    return false;
+                }
+                constructible |= ast.kind(id) == K::ConstructSig;
+            }
+        }
+        constructible
+    }
+
+    fn custom_instance_member(&self, member: Site) -> bool {
+        let ast = self.ast(member);
+        let Some(name) = ast
+            .field(member.id, F::Name)
+            .filter(|&id| ast.kind(id) == K::Computed)
+        else {
+            return false;
+        };
+        !ast.first(name).is_some_and(|key| {
+            ast.property_name(key) == Some("species")
+                && ast
+                    .field(key, F::Object)
+                    .is_some_and(|owner| ast.is_ident(owner, "Symbol"))
+        })
     }
 }
 
