@@ -274,6 +274,7 @@ fn slots(list: Node, parameter: Node, source: &str) -> u32 {
         "positional_separator"
         | "keyword_separator"
         | "attribute_item"
+        | "explicit_object_parameter_declaration"
         | "self_parameter"
         | "receiver_parameter" => 0,
         "parameter"

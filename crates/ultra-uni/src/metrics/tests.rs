@@ -1,6 +1,13 @@
 use super::Detail;
 
 #[test]
+fn cpp_explicit_object_parameters_are_receivers() {
+    let source = include_str!("../../../../test/fixtures/oss/oxylus-Option.hpp");
+    assert_eq!(function_at("cpp", source, 102)["parameterCount"], 0);
+    assert_eq!(function_at("cpp", source, 116)["parameterCount"], 1);
+}
+
+#[test]
 fn names_operator_declarations_by_their_operator_or_conversion_target() {
     let point = include_str!("../../../../test/fixtures/oss/dotnet-Point.cs");
     assert_eq!(

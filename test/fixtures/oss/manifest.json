@@ -2506,5 +2506,11 @@
     "repository": "https://github.com/dart-lang/core",
     "commit": "96987ee4fadbd66d714f41ee7d5498694de2e61f",
     "path": "pkgs/async/lib/src/result/value.dart"
+  },
+  {
+    "file": "oxylus-Option.hpp",
+    "repository": "https://github.com/oxylusengine/Oxylus",
+    "commit": "b548f6fd2908ba87115d4c9a1d4ddf4b7042fe5b",
+    "path": "Oxylus/include/Core/Option.hpp"
   }
 ]
