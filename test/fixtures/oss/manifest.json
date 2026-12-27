@@ -2398,5 +2398,29 @@
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
     "path": "src/vs/base/browser/markdownRenderer.ts"
+  },
+  {
+    "file": "lexical-LexicalErrorBoundary.tsx",
+    "repository": "https://github.com/facebook/lexical",
+    "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
+    "path": "packages/lexical-react/src/LexicalErrorBoundary.tsx"
+  },
+  {
+    "file": "definitely-typed-react-index.d.ts",
+    "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "commit": "b54335560481e47a3f966391037e3d3a7d1edfa9",
+    "path": "types/react/index.d.ts"
+  },
+  {
+    "file": "definitely-typed-react-jsx-runtime.d.ts",
+    "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "commit": "b54335560481e47a3f966391037e3d3a7d1edfa9",
+    "path": "types/react/jsx-runtime.d.ts"
+  },
+  {
+    "file": "definitely-typed-react-global.d.ts",
+    "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
+    "commit": "b54335560481e47a3f966391037e3d3a7d1edfa9",
+    "path": "types/react/global.d.ts"
   }
 ]

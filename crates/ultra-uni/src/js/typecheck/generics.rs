@@ -57,8 +57,12 @@ impl<'a> Project<'a> {
             Intersection(parts) => Intersection(
                 parts
                     .iter()
-                    .cloned()
-                    .map(|part| self.specialize(part, args, depth + 1, budget))
+                    .map(|part| match part {
+                        Parameter(param) => self
+                            .alias_argument(*param, args)
+                            .unwrap_or_else(|| part.clone()),
+                        _ => self.specialize(part.clone(), args, depth + 1, budget),
+                    })
                     .collect(),
             ),
             Conditional(test) => self
@@ -66,6 +70,18 @@ impl<'a> Project<'a> {
                 .unwrap_or(Opaque),
             _ => ty,
         }
+    }
+
+    fn alias_argument(&self, param: Site, args: &[Type<'a>]) -> Option<Type<'a>> {
+        let ast = self.ast(param);
+        if !matches!(self.constraint(param)?, Shape(_) | Applied(_, _)) {
+            return None;
+        }
+        let alias = ast
+            .near_ancestors(param.id)
+            .find(|&id| ast.kind(id) == K::TypeAlias)?;
+        args.get(self.type_parameter_index(param.at(alias), param)?)
+            .cloned()
     }
 
     fn conditional(

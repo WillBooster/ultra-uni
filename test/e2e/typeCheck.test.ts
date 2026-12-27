@@ -1305,3 +1305,20 @@ test.each([true, false])(
     expect(body).toMatchObject({ result: { 'ImageNode.tsx': expect.arrayContaining([missing]) } });
   }
 );
+
+test('uses supplied React JSX declarations for intrinsic elements', async () => {
+  const files = {
+    'LexicalErrorBoundary.tsx': fixture('lexical-LexicalErrorBoundary.tsx'),
+    'node_modules/@types/react/index.d.ts': fixture('definitely-typed-react-index.d.ts'),
+    'node_modules/@types/react/jsx-runtime.d.ts': fixture('definitely-typed-react-jsx-runtime.d.ts'),
+    'node_modules/@types/react/global.d.ts': fixture('definitely-typed-react-global.d.ts'),
+    'ui.tsx': 'const valid = <div id="menu" />; const invalid = <div id={5} />;',
+  };
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  expect(body).toMatchObject({
+    result: {
+      'LexicalErrorBoundary.tsx': expect.not.arrayContaining([expect.objectContaining({ code: 'TS7026' })]),
+      'ui.tsx': [{ code: 'TS2322' }],
+    },
+  });
+});

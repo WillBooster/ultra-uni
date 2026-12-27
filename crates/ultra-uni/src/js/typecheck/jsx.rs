@@ -17,7 +17,7 @@ impl<'a> Project<'a> {
         };
         let text = self.text(name);
         let props = if text.starts_with(|c: char| c.is_ascii_lowercase()) || text.contains('-') {
-            let Some(intrinsics) = self.jsx_intrinsics() else {
+            let Some(intrinsics) = self.jsx_intrinsics(tag) else {
                 if self.options.strict {
                     issues.push(issue(
                         ast,
@@ -45,9 +45,28 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn jsx_intrinsics(&self) -> Option<Type<'a>> {
-        let namespace = self.globals.namespaces.get("JSX")?;
-        Some(self.exported(*namespace, "IntrinsicElements")?.infer(self))
+    fn jsx_intrinsics(&self, tag: Site) -> Option<Type<'a>> {
+        let names = &self.files[tag.file].names;
+        let imported = names
+            .lookup("JSX", true)
+            .and_then(|site| self.imported(site));
+        let runtime = self.module(tag, "react/jsx-runtime");
+        let declarations = |module, name| {
+            let namespace = self.exported(module, name)?.declaration()?;
+            self.export(namespace, "IntrinsicElements", true)
+        };
+        imported
+            .and_then(|(module, name)| declarations(module, name))
+            .or_else(|| declarations(runtime?, "JSX"))
+            .or_else(|| {
+                let namespace = names
+                    .namespaces
+                    .get("JSX")
+                    .or_else(|| self.globals.namespaces.get("JSX"))?;
+                self.export(*namespace, "IntrinsicElements", true)
+            })
+            .map(|target| target.infer(self))
+            .or_else(|| (imported.is_some() || runtime.is_some()).then_some(Type::Opaque))
     }
 
     fn jsx_attribute(&self, attr: Site, props: &Type<'a>) -> Option<Issue> {
