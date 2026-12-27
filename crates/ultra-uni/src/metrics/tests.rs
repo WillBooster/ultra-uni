@@ -1,6 +1,14 @@
 use super::Detail;
 
 #[test]
+fn a_php_set_hook_takes_the_assigned_value() {
+    let source = include_str!("../../../../test/fixtures/oss/symfony-starter-User.php");
+    let setter = function_at("php", source, 47);
+    assert_eq!(setter["name"], "set");
+    assert_eq!(setter["parameterCount"], 1);
+}
+
+#[test]
 fn indexer_accessors_take_the_indices_and_the_assigned_value_on_write() {
     let source = include_str!("../../../../test/fixtures/oss/newtonsoft-json-JArray.cs");
     assert_eq!(function_at("csharp", source, 290)["parameterCount"], 1);

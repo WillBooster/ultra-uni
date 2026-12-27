@@ -111,10 +111,12 @@ pub struct Contribution {
 impl FunctionDetails {
     pub fn read(function: Node, name: Option<Node>, source: &str) -> Self {
         let signature = signature_node(function).unwrap_or(function);
+        let name = signature_name(signature, name, source);
+        let parameter_count = parameter_count(signature, name.as_deref(), source);
         Self {
-            name: signature_name(signature, name, source),
+            name,
             node_type: function.kind().into(),
-            parameter_count: parameter_count(signature, source),
+            parameter_count,
             cognitive_contributions: Vec::new(),
         }
     }
@@ -135,6 +137,12 @@ fn signature_node(function: Node) -> Option<Node> {
 
 fn signature_name(signature: Node, name: Option<Node>, source: &str) -> Option<Box<str>> {
     match signature.kind() {
+        "property_hook" => {
+            let hook = signature
+                .named_children(&mut signature.walk())
+                .find(|part| part.kind() == "name")?;
+            return display_name(hook, source);
+        }
         "operator_declaration" | "operator_signature" => {
             let operator = signature.child_by_field_name("operator")?;
             return Some(format!("operator {}", &source[operator.byte_range()]).into());
@@ -207,7 +215,10 @@ fn display_name(mut name: Node, source: &str) -> Option<Box<str>> {
     Some(source[name.byte_range()].into())
 }
 
-fn parameter_count(function: Node, source: &str) -> u32 {
+fn parameter_count(function: Node, name: Option<&str>, source: &str) -> u32 {
+    if function.kind() == "property_hook" {
+        return u32::from(name.is_some_and(|hook| hook.eq_ignore_ascii_case("set")));
+    }
     if function.child_by_field_name("parameter").is_some()
         || matches!(function.kind(), "setter" | "lambda_case")
     {
@@ -224,12 +235,7 @@ fn parameter_count(function: Node, source: &str) -> u32 {
         return operands + patterns.map(|list| list_slots(list, source)).sum::<u32>();
     }
     let assigned_value = function.kind() == "accessor_declaration"
-        && function.child_by_field_name("name").is_some_and(|name| {
-            matches!(
-                &source[name.byte_range()],
-                "set" | "init" | "add" | "remove"
-            )
-        });
+        && matches!(name, Some("set" | "init" | "add" | "remove"));
     parameter_list(function).map_or(0, |list| list_slots(list, source)) + u32::from(assigned_value)
 }
 
