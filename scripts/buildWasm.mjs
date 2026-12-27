@@ -22,9 +22,10 @@ execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'u
   cwd: rootDir,
   env: {
     ...process.env,
+    CARGO_PROFILE_RELEASE_OPT_LEVEL: 'z',
     // Formatters recurse up to `MAX_DEPTH`, which the default stack of 1 MiB does not hold.
     CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
-      '-C link-arg=-zstack-size=4194304 -C link-arg=--import-memory -C llvm-args=-inline-threshold=25',
+      '-C link-arg=-zstack-size=4194304 -C link-arg=--import-memory -C llvm-args=-inline-threshold=100',
     AR_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigar'),
     CC_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigcc'),
     // The wasm libc headers expect `<stdint.h>` to define `size_t`, which clang's freestanding
@@ -53,8 +54,11 @@ const operations = [
   'detectLanguage',
   'fix',
   'format',
+  'formatWithDiagnostics',
   'lint',
+  'lintAndFix',
   'measure',
+  'measureDetailed',
   'measureSummary',
   'supportedLanguages',
   'syntaxTree',
@@ -137,7 +141,11 @@ for (const [fileName, setup] of Object.entries(entryPoints)) {
 fs.writeFileSync(
   path.join(distDir, 'index.d.ts'),
   `${exports}export type {
+  CognitiveContribution,
+  DetailedFunctionMetrics,
+  DetailedMetrics,
   Diagnostic,
+  EditResult,
   FixOptions,
   FunctionMetrics,
   Language,

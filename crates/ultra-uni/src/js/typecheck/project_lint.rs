@@ -1,3 +1,5 @@
+mod promises;
+
 use super::{
     Ast, BTreeMap, Diagnostic, F, Id, K, LineIndex, Options, Project, Severity, Site, Type, project,
 };
@@ -10,6 +12,8 @@ use std::{cell::OnceCell, collections::HashSet, rc::Rc};
 
 const METHOD: &str = "typescript/unbound-method";
 const TYPES: &str = "typescript/no-redundant-type-constituents";
+const FLOATING: &str = "typescript/no-floating-promises";
+const AWAIT: &str = "typescript/await-thenable";
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -27,6 +31,10 @@ struct Rules {
     method: Option<Level>,
     #[serde(rename = "typescript/no-redundant-type-constituents")]
     types: Option<Level>,
+    #[serde(rename = "typescript/no-floating-promises")]
+    floating: Option<Level>,
+    #[serde(rename = "typescript/await-thenable")]
+    awaiting: Option<Level>,
 }
 
 #[derive(Serialize)]
@@ -59,7 +67,7 @@ impl<'a> Project<'a> {
         let disabled = OnceCell::new();
         let lines = OnceCell::new();
         let mut findings = Vec::new();
-        let mut emit = |id, rule, level, message: &'static str| {
+        self.visit_rules(file, rules, |id, rule, level, message| {
             let range = ast.range(id);
             if disabled
                 .get_or_init(|| directives::from_comments(ast.src, &ast.comments))
@@ -80,10 +88,38 @@ impl<'a> Project<'a> {
                 end: index.position(range.end),
                 fix: None,
             });
-        };
+        });
+        findings.sort_by_key(|d| (d.start, d.end));
+        findings
+    }
+
+    fn visit_rules(
+        &self,
+        file: usize,
+        rules: &Rules,
+        mut emit: impl FnMut(Id, &'static str, Option<Level>, &'static str),
+    ) {
+        let ast = &self.files[file].ast;
         for id in 0..ast.nodes.len() {
             let site = Site { file, id };
             match ast.kind(id) {
+                K::ExpressionStatement
+                    if rules.floating != Some(Level::Off)
+                        && let Some((value, message)) = self.floating_promise(site) =>
+                {
+                    emit(value, FLOATING, rules.floating, message);
+                }
+                K::Await
+                    if rules.awaiting != Some(Level::Off)
+                        && let Some(value) = self.non_thenable_operand(site) =>
+                {
+                    emit(
+                        value,
+                        AWAIT,
+                        rules.awaiting,
+                        "This value is not thenable. Check the expression you intended to await.",
+                    );
+                }
                 K::Member | K::Subscript
                     if rules.method != Some(Level::Off)
                         && detached(ast, id)
@@ -115,8 +151,6 @@ impl<'a> Project<'a> {
                 _ => {}
             }
         }
-        findings.sort_by_key(|d| (d.start, d.end));
-        findings
     }
 
     fn unbound_member(&self, site: Site) -> bool {

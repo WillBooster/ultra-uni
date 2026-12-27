@@ -10,7 +10,7 @@ use crate::format::merge;
 use crate::functions::{function_body, is_definition};
 use crate::language::Profile;
 use crate::merge::{Complexity, Merged};
-use crate::metrics::{self, Detail, Increment, Nesting, Origin, Score};
+use crate::metrics::{self, Detail, Increment, Nesting, Origin, ScanMode, Score};
 use crate::ncss;
 use crate::preprocessor::{ArmDirective, Conditional, Coverage, Directives, Selection, Space};
 use crate::tree::walk;
@@ -79,7 +79,7 @@ pub fn complexity(
     let groups = branching_groups(groups, &selections, &mut space, language, profile)?;
     let arms = ArmDepth::new(&groups);
     let arm_depth = |offset: usize| arms.at(offset);
-    let mut merged = Merged::default();
+    let mut merged = Merged::new(detail);
     for selection in &selections {
         let view = parse(selection)?;
         let opened: Vec<_> = (groups.iter())
@@ -94,7 +94,7 @@ pub fn complexity(
             profile,
             &arm_depth,
             &tokens,
-            Detail::Full,
+            ScanMode::Configuration(detail),
         );
         for (group, level) in opened.into_iter().zip(merged.add(scan)) {
             let nesting = level.deeper(arm_depth(group.arms[0].directive.start));
@@ -404,7 +404,7 @@ impl Arm {
             Role::Else => (0, 1, 0),
         };
         Increment {
-            origin: Origin::Directive(self.header),
+            origin: Origin::Directive(self.directive.start),
             place,
             score: Score {
                 cyclomatic: cyclomatic + self.condition.0,
@@ -434,7 +434,7 @@ fn condition_complexity(language: &str, profile: &Profile, condition: &str) -> (
         profile,
         &|_| 0,
         &[],
-        Detail::Full,
+        ScanMode::Configuration(Detail::Summary),
     ));
     let complexity = merged.complexity(&snippet, Detail::Summary);
     let cognitive = u32::try_from(complexity.cognitive_complexity).unwrap_or(u32::MAX);

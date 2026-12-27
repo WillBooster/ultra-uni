@@ -24,7 +24,24 @@ const LANGUAGES: &[Names] = &[
     names("haskell", &["hs"], &[]),
     names("html", &["htm", "html", "xht", "xhtml"], &[]),
     names("java", &["java"], &[]),
-    names("javascript", &["cjs", "js", "jsx", "mjs"], &["jakefile"]),
+    names(
+        "javascript",
+        &[
+            "cjs",
+            "es6",
+            "jake",
+            "javascript",
+            "js",
+            "jscad",
+            "jsfl",
+            "jslib",
+            "jsm",
+            "jsx",
+            "mjs",
+            "ssjs",
+        ],
+        &["jakefile"],
+    ),
     names(
         "json",
         &[
@@ -70,6 +87,7 @@ const LANGUAGES: &[Names] = &[
             "sublime-settings",
             "sublime-theme",
             "sublime-workspace",
+            "sublime_metrics",
         ],
         &[
             ".babelrc",
@@ -107,7 +125,13 @@ const LANGUAGES: &[Names] = &[
     names("jsp", &["jsp", "jspf", "tag"], &[]),
     names("kotlin", &["kt", "kts"], &[]),
     names("less", &["less"], &[]),
-    names("markdown", &["markdown", "md", "mdown", "mkd", "mkdn"], &[]),
+    names(
+        "markdown",
+        &[
+            "markdown", "md", "mdown", "mdwn", "mkd", "mkdn", "mkdown", "ronn",
+        ],
+        &[],
+    ),
     names("php", &["php", "phtml"], &[".php_cs", ".php_cs.dist"]),
     names(
         "python",
@@ -135,7 +159,17 @@ const LANGUAGES: &[Names] = &[
     names("tsx", &["tsx"], &[]),
     names("typescript", &["cts", "mts", "ts"], &[]),
     names("vue", &["vue"], &[]),
-    names("yaml", &["yaml", "yml"], &[]),
+    names(
+        "yaml",
+        &["sublime-syntax", "yaml", "yaml-tmlanguage", "yml"],
+        &[
+            ".clang-format",
+            ".clang-tidy",
+            ".clangd",
+            ".gemrc",
+            "citation.cff",
+        ],
+    ),
     names("zig", &["zig", "zon"], &[]),
 ];
 
@@ -157,9 +191,18 @@ pub fn detect(path: &str) -> Option<&'static str> {
     if path.ends_with(".C") {
         return Some("cpp");
     }
-    let path = path.to_lowercase().replace('\\', "/");
-    let mut segments = path.rsplit('/');
-    let file_name = segments.next()?;
+    let mut segments = path.rsplit(['/', '\\']);
+    let name = segments.next()?;
+    let lower;
+    let file_name = if name
+        .bytes()
+        .all(|b| b.is_ascii() && !b.is_ascii_uppercase())
+    {
+        name
+    } else {
+        lower = name.to_lowercase();
+        &lower
+    };
     let named = LANGUAGES
         .iter()
         .find(|names| names.file_names.contains(&file_name));
@@ -167,7 +210,7 @@ pub fn detect(path: &str) -> Option<&'static str> {
         return Some(names.language);
     }
     let (_, extension) = file_name.rsplit_once('.')?;
-    if extension == "json" && allows_comments(&path, file_name, segments.next()) {
+    if extension == "json" && allows_comments(path, file_name, segments.next()) {
         return Some("jsonc");
     }
     LANGUAGES
@@ -178,11 +221,13 @@ pub fn detect(path: &str) -> Option<&'static str> {
 
 /// Whether the tool that reads a `.json` file accepts comments in it.
 fn allows_comments(path: &str, file_name: &str, directory: Option<&str>) -> bool {
-    path.contains("common/config/rush/")
-        || path.contains("common/config/subspaces/")
-        || directory == Some(".vscode")
+    directory.is_some_and(|name| name.eq_ignore_ascii_case(".vscode"))
         || file_name.starts_with("appsettings.")
         || file_name.starts_with("tsconfig")
         || file_name.starts_with("jsconfig")
         || file_name.ends_with(".tsconfig.json")
+        || {
+            let path = path.to_ascii_lowercase().replace('\\', "/");
+            path.contains("common/config/rush/") || path.contains("common/config/subspaces/")
+        }
 }

@@ -96,14 +96,26 @@ impl<'a> Project<'a> {
         {
             return member;
         }
+        let index = || self.text(self.field(site, F::Index)?).parse::<usize>().ok();
         match ty {
             Array(item) | Dictionary(item) => (*item).clone(),
             Tuple(items) if items.is_empty() => Opaque,
-            Tuple(items) => self
-                .field(site, F::Index)
-                .and_then(|index| self.text(index).parse::<usize>().ok())
+            Tuple(items) => index()
                 .and_then(|index| items.get(index).cloned())
                 .unwrap_or_else(|| Type::union(items.iter().cloned())),
+            Union(parts) => {
+                let Some(index) = index() else { return Opaque };
+                if !parts
+                    .iter()
+                    .any(|part| matches!(part, Tuple(tuple) if index < tuple.len()))
+                {
+                    return Opaque;
+                }
+                Type::alternatives(parts.iter().map(|part| match part {
+                    Tuple(tuple) => tuple.get(index).cloned().unwrap_or(Atom("undefined")),
+                    _ => Opaque,
+                }))
+            }
             _ => Opaque,
         }
     }

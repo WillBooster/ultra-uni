@@ -12,6 +12,9 @@ pub fn canonical_string(node: Node<'_>) -> Cow<'_, str> {
         return Cow::Borrowed(text);
     }
     let inner = &text[1..text.len() - 1];
+    if text.starts_with('"') && !inner.contains(['"', '\'']) {
+        return Cow::Borrowed(text);
+    }
     // Neither an attribute nor a directive has escapes for quotes.
     let has_no_escapes = node
         .parent()
@@ -70,6 +73,9 @@ pub fn canonical_key(node: Node<'_>) -> Cow<'_, str> {
 
 /// A number in lower case with a digit on each side of its point, or without the point.
 pub fn canonical_number(text: &str) -> Cow<'_, str> {
+    if text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Cow::Borrowed(text);
+    }
     let lower = text.to_ascii_lowercase();
     let formatted = if lower.starts_with("0x") || lower.starts_with("0b") || lower.starts_with("0o")
     {

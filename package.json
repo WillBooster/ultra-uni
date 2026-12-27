@@ -50,6 +50,9 @@
     "verify": "bun wb verify",
     "verify-full": "bun wb verify --full"
   },
+  "dependencies": {
+    "ignore": "7.0.17"
+  },
   "devDependencies": {
     "@tsconfig/bun": "1.0.12",
     "@types/bun": "1.5.0",

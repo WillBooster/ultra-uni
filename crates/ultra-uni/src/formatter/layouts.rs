@@ -156,10 +156,10 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
     }
     let groups = call_groups(remaining);
     let lines = groups.iter().map(|group| {
-        let comments = f.concat(group.iter().filter_map(|link| link.comments));
+        let comments = f.concat_iter(group.iter().filter_map(|link| link.comments));
         f.concat([f.soft_line(), comments, link_docs(f, group)])
     });
-    let suffix = f.indent(f.concat(lines));
+    let suffix = f.indent(f.concat_iter(lines));
     if has_comments || chain.layout == ChainLayout::Pipeline {
         return f.concat([receiver, f.broken_group(suffix)]);
     }
@@ -171,7 +171,7 @@ pub fn chain(f: &Formatter, chain: Chain) -> Doc {
 }
 
 fn link_docs(f: &Formatter, links: &[Link]) -> Doc {
-    f.concat(links.iter().map(|link| link.doc))
+    f.concat_iter(links.iter().map(|link| link.doc))
 }
 
 /// The links of each call, with the members before it.
@@ -205,7 +205,7 @@ pub fn operands(f: &Formatter, first: Doc, rest: impl IntoIterator<Item = (Doc, 
     let rest = rest
         .into_iter()
         .map(|(operator, operand)| f.concat([f.line(), operator, f.space(), operand]));
-    f.concat([first].into_iter().chain(rest))
+    f.concat_iter([first].into_iter().chain(rest))
 }
 
 /// An operand of a concatenation of strings.
@@ -255,7 +255,7 @@ pub fn conditional(f: &Formatter, cases: Vec<(Doc, Doc)>, last: Doc, is_indented
         let case = f.group(f.concat([condition, result]));
         f.concat([f.line(), f.text(": "), case])
     });
-    let rest = f.concat(rest.chain([marked(": ", last)]));
+    let rest = f.concat_iter(rest.chain([marked(": ", last)]));
     f.concat([first, if is_indented { rest } else { f.indent(rest) }])
 }
 
@@ -318,7 +318,7 @@ pub fn cells(f: &Formatter, values: &[(Doc, bool)], width: usize) -> Doc {
             .all(|(row, &start)| start == row * length)
         && values.chunks(length).all(|row| {
             let row = row.iter().flat_map(|(value, _)| [*value, f.text(", ")]);
-            f.is_within(f.concat(row), width)
+            f.is_within(f.concat_iter(row), width)
         });
     let mut parts = Vec::new();
     for (index, &(value, _)) in values.iter().enumerate() {
@@ -357,7 +357,7 @@ pub fn block<'a>(
         .chain(lines)
         .map(|line| f.concat([f.hard_line(), line]));
     f.concat_with_head(
-        [open, beside, f.indent(f.concat(lines)), end, close],
+        [open, beside, f.indent(f.concat_iter(lines)), end, close],
         Some(open),
     )
 }

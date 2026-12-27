@@ -1,0 +1,97 @@
+use super::Detail;
+
+#[test]
+fn counts_explicit_input_slots_in_declarations() {
+    for (language, source) in [
+        ("c", "int (*f(int x, int y))(int) { return 0; }"),
+        ("cpp", "int T::f(int a, int b) { return a+b; }"),
+        ("csharp", "class T { int f(int a, params int[] b) => a; }"),
+        ("dart", "class T { int f(int x, {int y = 2}) => x; }"),
+        ("go", "package p\nfunc (p T) f(a, b int) {}\n"),
+        ("haskell", "f x y = x + y\n"),
+        ("java", "class T { void f(T this, int a, int... b) {} }"),
+        ("javascript", "function f({a, b}, ...xs) {}"),
+        ("kotlin", "fun f(x: Int = 1, y: Int) = x + y"),
+        ("php", "<?php function f($x, ...$rest) {}"),
+        ("python", "def f(a, /, *, b=1): pass\n"),
+        ("ruby", "def f(x, &blk)\nend\n"),
+        ("rust", "fn f(&self, #[cfg(test)] a: u8, b: u8) {}"),
+        (
+            "typescript",
+            "function f(this: T, a: number, b?: string) {}",
+        ),
+        ("zig", "fn f(a: i32, b: i32) i32 { return a+b; }"),
+    ] {
+        let result = detailed(language, source);
+        let function = &result["functions"][0];
+        assert_eq!(function["name"], "f", "{language}: {result}");
+        assert_eq!(function["parameterCount"], 2, "{language}: {result}");
+    }
+}
+
+#[test]
+fn reports_the_largest_observed_signature_for_a_shared_body() {
+    let source = "#if X\nint f(void)\n#else\nint g(int a, int b)\n#endif\n{ return 0; }\n";
+    let result = detailed("c", source);
+    assert_eq!(result["functionCount"], 1);
+    assert_eq!(result["functions"][0]["name"], "f");
+    assert_eq!(result["functions"][0]["parameterCount"], 2);
+}
+
+#[test]
+fn code_line_numbers_follow_each_line_classifier() {
+    for (language, source) in [
+        ("text", "α\n\nβ\n"),
+        ("jsonc", "{\r\n// comment\r\n}"),
+        ("typescript", "let x = 1; /*\n * comment\n */ x++;"),
+    ] {
+        let result = detailed(language, source);
+        assert_eq!(result["codeLineNumbers"], serde_json::json!([1, 3]));
+        assert_eq!(result["bytes"], source.len());
+    }
+}
+
+fn detailed(language: &str, source: &str) -> serde_json::Value {
+    let measured = crate::measure_source(language, source, Detail::Detailed).unwrap();
+    serde_json::to_value(measured).unwrap()
+}
+
+#[test]
+fn charges_the_nested_function_at_its_enclosing_depth() {
+    let source = "function f(x) {\n  if (x) {\n    return y => y && x && z ? 1 : 0;\n  }\n}";
+    let result = detailed("javascript", source);
+    let functions = &result["functions"];
+    assert_eq!(functions[0]["cognitiveComplexity"], 5);
+    assert_eq!(
+        functions[0]["cognitiveContributions"],
+        serde_json::json!([
+            {"start": {"line": 2, "column": 3}, "kind": "syntax", "points": 1},
+            {"start": {"line": 3, "column": 12}, "kind": "nested-function", "points": 4}
+        ])
+    );
+    assert_eq!(functions[1]["cognitiveComplexity"], 2);
+    assert_eq!(
+        functions[1]["cognitiveContributions"],
+        serde_json::json!([
+            {"start": {"line": 3, "column": 17}, "kind": "syntax", "points": 1},
+            {"start": {"line": 3, "column": 19}, "kind": "logical", "points": 1}
+        ])
+    );
+}
+
+#[test]
+fn attributes_directive_conditions_and_shared_statements_once() {
+    let source = "int f(int x) {\n#if A && B\n if (x) return 1;\n#else\n x++;\n#endif\n return x ? 2 : 3;\n}";
+    let result = detailed("c", source);
+    let function = &result["functions"][0];
+    assert_eq!(function["cognitiveComplexity"], 6);
+    assert_eq!(
+        function["cognitiveContributions"],
+        serde_json::json!([
+            {"start": {"line": 2, "column": 1}, "kind": "directive", "points": 2},
+            {"start": {"line": 3, "column": 2}, "kind": "syntax", "points": 2},
+            {"start": {"line": 4, "column": 1}, "kind": "directive", "points": 1},
+            {"start": {"line": 7, "column": 9}, "kind": "syntax", "points": 1}
+        ])
+    );
+}

@@ -4,7 +4,7 @@ use tree_sitter::{Node, Tree};
 use crate::syntax::SyntaxTree;
 use crate::tree::{KindCache, walk};
 
-#[derive(Serialize)]
+#[derive(Default, Serialize)]
 pub struct LineMetrics {
     pub total: u32,
     pub code: u32,
@@ -22,58 +22,29 @@ enum LineKind {
 
 /// A line is blank when it holds only whitespace, a comment line when every token on it is part of
 /// a comment, and a code line otherwise.
-pub fn measure_lines(source: &str, tree: Option<&Tree>) -> LineMetrics {
+pub fn measure_lines(
+    source: &str,
+    tree: Option<&Tree>,
+    numbers: &mut Option<Vec<u32>>,
+) -> LineMetrics {
+    let mut metrics = LineMetrics::default();
     let Some(tree) = tree else {
-        let mut total = 0;
-        let mut blank = 0;
         for line in source.lines() {
-            total += 1;
-            if line.trim().is_empty() {
-                blank += 1;
-            }
+            metrics.record(LineKind::initial(line), numbers);
         }
-        return LineMetrics {
-            total,
-            code: total - blank,
-            comment: 0,
-            blank,
-        };
+        return metrics;
     };
-    let mut kinds: Vec<LineKind> = source
-        .lines()
-        .map(|line| {
-            if line.trim().is_empty() {
-                LineKind::Blank
-            } else {
-                LineKind::Unmarked
-            }
-        })
-        .collect();
+    let mut kinds: Vec<_> = source.lines().map(LineKind::initial).collect();
     mark_lines(source, tree.root_node(), &mut kinds, true);
-    let mut metrics = LineMetrics {
-        total: kinds.len() as u32,
-        code: 0,
-        comment: 0,
-        blank: 0,
-    };
     for kind in kinds {
-        match kind {
-            LineKind::Blank => metrics.blank += 1,
-            LineKind::Comment => metrics.comment += 1,
-            LineKind::Code | LineKind::Unmarked => metrics.code += 1,
-        }
+        metrics.record(kind, numbers);
     }
     metrics
 }
 
 /// Line counts for a file parsed directly into the shared syntax tree.
-pub fn measure_syntax_lines(tree: &SyntaxTree) -> LineMetrics {
-    let mut lines = LineMetrics {
-        total: 0,
-        code: 0,
-        comment: 0,
-        blank: 0,
-    };
+pub fn measure_syntax_lines(tree: &SyntaxTree, numbers: &mut Option<Vec<u32>>) -> LineMetrics {
+    let mut lines = LineMetrics::default();
     let mut leaves = tree
         .nodes()
         .filter(|node| node.first_child().is_none())
@@ -93,17 +64,40 @@ pub fn measure_syntax_lines(tree: &SyntaxTree) -> LineMetrics {
             }
             leaves.next();
         }
-        lines.total += 1;
-        if line.trim().is_empty() {
-            lines.blank += 1;
-        } else if has_comment && !has_code {
-            lines.comment += 1;
-        } else {
-            lines.code += 1;
+        let mut kind = LineKind::initial(line);
+        if kind == LineKind::Unmarked && has_comment && !has_code {
+            kind = LineKind::Comment;
         }
+        lines.record(kind, numbers);
         start = end;
     }
     lines
+}
+
+impl LineKind {
+    fn initial(line: &str) -> Self {
+        if line.trim().is_empty() {
+            Self::Blank
+        } else {
+            Self::Unmarked
+        }
+    }
+}
+
+impl LineMetrics {
+    fn record(&mut self, kind: LineKind, numbers: &mut Option<Vec<u32>>) {
+        self.total += 1;
+        match kind {
+            LineKind::Blank => self.blank += 1,
+            LineKind::Comment => self.comment += 1,
+            LineKind::Code | LineKind::Unmarked => {
+                self.code += 1;
+                if let Some(numbers) = numbers {
+                    numbers.push(self.total);
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone, Copy)]

@@ -140,9 +140,10 @@ fn push_word<'a>(
     words.push(Word {
         first,
         last,
-        doc: f.concat(parts.drain(..)),
+        doc: f.concat(parts.as_slice()),
         ends_line: is_line_comment(last),
     });
+    parts.clear();
 }
 
 fn is_line_comment(node: Node) -> bool {

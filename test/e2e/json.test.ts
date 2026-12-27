@@ -130,6 +130,12 @@ test('handles JSON of any depth', async () => {
 
 test.each([
   { path: 'src/App.TSX', language: 'tsx' },
+  { path: 'src/component.es6', language: 'javascript' },
+  { path: 'manual/tool.ronn', language: 'markdown' },
+  { path: 'src/.clang-format', language: 'yaml' },
+  { path: 'CITATION.cff', language: 'yaml' },
+  { path: 'Rust.sublime-syntax', language: 'yaml' },
+  { path: String.raw`C:\repo\.VSCode\tasks.JSON`, language: 'jsonc' },
   { path: String.raw`C:\repo\Gemfile`, language: 'ruby' },
   { path: 'cmd/main.go', language: 'go' },
   { path: 'src/main.c++', language: 'cpp' },

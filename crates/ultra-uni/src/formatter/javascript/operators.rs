@@ -40,7 +40,7 @@ pub fn sequence<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let rest = rest
         .into_iter()
         .map(|expression| f.concat([f.text(","), f.line(), expression]));
-    expressions.push(f.indent(f.concat(rest)));
+    expressions.push(f.indent(f.concat_iter(rest)));
     f.group(f.concat(expressions))
 }
 

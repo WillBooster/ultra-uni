@@ -152,5 +152,5 @@ pub fn bodies_after<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .filter_map(body)
         .filter(|body| body.start() >= node.end())
         .map(|body| f.after_line(f.docs.source(body.range(), false)));
-    f.concat(bodies)
+    f.concat_iter(bodies)
 }

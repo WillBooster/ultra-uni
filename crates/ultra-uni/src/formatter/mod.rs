@@ -888,7 +888,7 @@ impl<'a> Formatter<'a> {
         if self.is_ignored(node) {
             return self.as_written(node, node);
         }
-        let content = self.node_without_leading_comments(node);
+        let content = self.content(node, false);
         if self.has_leading_comments(node) {
             self.prepend(self.leading_comments(node), content)
         } else {
@@ -898,12 +898,16 @@ impl<'a> Formatter<'a> {
 
     /// For callers that print [`Formatter::leading_comments`] elsewhere, such as outside a fill.
     pub fn node_without_leading_comments(&self, node: Node<'a>) -> Doc {
+        self.content(node, self.is_ignored(node))
+    }
+
+    fn content(&self, node: Node<'a>, ignored: bool) -> Doc {
         let printed = self.printed.borrow()[node.index()];
         if printed != UNPRINTED {
             return printed;
         }
         let content = self.nested(|| {
-            if self.is_ignored(node) {
+            if ignored {
                 self.verbatim(node.range())
             } else if let Ok(index) = self
                 .keep
@@ -1237,8 +1241,7 @@ impl<'a> Formatter<'a> {
 
     fn attached(&self, node: Node<'a>, select: impl FnOnce(&Attached) -> &Vec<usize>) -> &[usize] {
         self.comments
-            .attached
-            .get(&node.index())
+            .attached(node.index())
             .map_or(&[], |attached| select(attached))
     }
 

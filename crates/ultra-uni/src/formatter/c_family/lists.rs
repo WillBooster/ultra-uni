@@ -197,7 +197,9 @@ impl<'a> Parser<'_, 'a> {
         }
         self.printed(tokens.clone(), |parser| {
             let items = parser.items_of_list(tokens.start, tokens.end, |_| Mode::Expression);
-            parser.d.concat(items.into_iter().map(|(_, item)| item))
+            parser
+                .d
+                .concat_iter(items.into_iter().map(|(_, item)| item))
         })
     }
 
