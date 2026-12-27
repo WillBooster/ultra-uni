@@ -125,6 +125,7 @@ impl<'a> Project<'a> {
     ) -> Result<(), String> {
         let (_, tree) = parse::parse(language, source)?;
         let Some(tree) = tree else { return Ok(()) };
+        let lintable = language != "javascript" && !tree.root_node().has_error();
         let ast = Ast::new(source, tree.root_node());
         drop(tree);
         let file = self.files.len();
@@ -140,6 +141,7 @@ impl<'a> Project<'a> {
             ast,
             scopes,
             checked,
+            lintable,
             esm,
             module: false,
             exports: Exports::default(),

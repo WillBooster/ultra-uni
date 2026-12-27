@@ -10,6 +10,7 @@ mod generics;
 mod infer;
 mod initializers;
 mod project;
+mod project_lint;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -31,6 +32,8 @@ use crate::{
     parse,
 };
 use types::Type;
+
+pub(crate) use project_lint::check_project;
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -94,6 +97,7 @@ struct File<'a> {
     names: Exports<'a>,
     module: bool,
     checked: bool,
+    lintable: bool,
     exit_tests: HashMap<Id, Vec<Id>>,
     esm: bool,
 }
@@ -131,32 +135,40 @@ pub fn check(
     files: &BTreeMap<String, String>,
     options: Options,
 ) -> Result<BTreeMap<String, Vec<Diagnostic>>, String> {
-    let project = Project::load(files, options)?;
-    let mut results = BTreeMap::new();
-    for (path, source) in files {
-        let mut diagnostics = Vec::new();
-        if let Some(&file) = project.paths.get(&project::normalize(path)?)
-            && project.files[file].checked
-            && check_enabled(&project.files[file].ast)
-        {
-            let mut issues = project.diagnose(file);
-            let lines = LineIndex::new(source);
-            apply_directives(&project.files[file].ast, &lines, &mut issues);
-            issues.sort_by_key(|issue| (issue.range.start, issue.range.end, issue.code));
-            issues.dedup_by_key(|issue| (issue.range.start, issue.code));
-            for issue in issues {
-                diagnostics.push(Diagnostic {
-                    code: format!("TS{}", issue.code),
-                    severity: Severity::Error,
-                    message: issue.message,
-                    start: lines.position(issue.range.start),
-                    end: lines.position(issue.range.end),
-                });
+    Project::load(files, options)?.diagnostics(files)
+}
+
+impl Project<'_> {
+    fn diagnostics(
+        &self,
+        files: &BTreeMap<String, String>,
+    ) -> Result<BTreeMap<String, Vec<Diagnostic>>, String> {
+        let mut results = BTreeMap::new();
+        for (path, source) in files {
+            let mut diagnostics = Vec::new();
+            if let Some(&file) = self.paths.get(&project::normalize(path)?)
+                && self.files[file].checked
+                && check_enabled(&self.files[file].ast)
+            {
+                let mut issues = self.diagnose(file);
+                let lines = LineIndex::new(source);
+                apply_directives(&self.files[file].ast, &lines, &mut issues);
+                issues.sort_by_key(|issue| (issue.range.start, issue.range.end, issue.code));
+                issues.dedup_by_key(|issue| (issue.range.start, issue.code));
+                for issue in issues {
+                    diagnostics.push(Diagnostic {
+                        code: format!("TS{}", issue.code),
+                        severity: Severity::Error,
+                        message: issue.message,
+                        start: lines.position(issue.range.start),
+                        end: lines.position(issue.range.end),
+                    });
+                }
             }
+            results.insert(path.clone(), diagnostics);
         }
-        results.insert(path.clone(), diagnostics);
+        Ok(results)
     }
-    Ok(results)
 }
 
 fn check_enabled(ast: &Ast) -> bool {
