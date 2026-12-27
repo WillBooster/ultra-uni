@@ -688,6 +688,40 @@ async function use() {
   });
 });
 
+test('distributes a direct type parameter and checks a wrapped union as a whole', async () => {
+  const files = {
+    'lib.es5.d.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/typescript-es5.d.ts'), 'utf8'),
+    'core/errors.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/zod-errors.ts'), 'utf8'),
+    'core/util.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/zod-util.ts'), 'utf8'),
+    'core/checks.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/zod-checks.ts'), 'utf8'),
+    'locales/en.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/zod-en.ts'), 'utf8'),
+    'consumer.ts': `type Formats = 'short' | 'long'
+const good: Exclude<Formats,'long'> = 'short'
+const bad: Exclude<Formats,'long'> = 'long'
+type Whole<T,U> = [T] extends [U] ? 1 : 2
+const valid: Whole<Formats,'short'> = 2
+const invalid: Whole<Formats,'short'> = 1`,
+  };
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  for (const line of [102, 104, 105]) {
+    expect(body).toMatchObject({
+      result: {
+        'locales/en.ts': expect.not.arrayContaining([
+          expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) }),
+        ]),
+      },
+    });
+  }
+  expect(body).toMatchObject({
+    result: {
+      'consumer.ts': [
+        { code: 'TS2322', start: { line: 3 } },
+        { code: 'TS2322', start: { line: 6 } },
+      ],
+    },
+  });
+});
+
 test('a bare arrow parameter shadows a global declaration when checking its body', async () => {
   const files = {
     'npmPackage.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-npmPackage.ts'), 'utf8'),

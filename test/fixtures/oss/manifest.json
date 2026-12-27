@@ -2008,5 +2008,17 @@
     "repository": "https://github.com/deepseek-ai/deepseek-harness",
     "commit": "0d1f50007f9bca3f52b06e1c3074fa14d5fb0720",
     "path": "vendor/cordis/src/utils.ts"
+  },
+  {
+    "file": "zod-checks.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/checks.ts"
+  },
+  {
+    "file": "zod-en.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/locales/en.ts"
   }
 ]

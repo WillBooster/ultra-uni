@@ -71,54 +71,85 @@ impl<'a> Project<'a> {
         depth: usize,
         budget: &mut usize,
     ) -> Option<Type<'a>> {
-        let left = self.infer(self.field(test, F::Left)?);
-        let right = self.infer(self.field(test, F::Right)?);
-        if right.unknown() {
+        if args.len() > 128 {
             return None;
         }
-        let checked = self.tested_type(test, left, args)?;
-        let mut branch = |field| {
-            self.field(test, field)
-                .map(|site| self.specialize(self.infer(site), args, depth, budget))
+        let (alias, checked, parameter) = self.conditional_subject(test, args)?;
+        let right = self.infer(self.field(test, F::Right)?);
+        let mut bindings = args.to_vec();
+        let mut results = Vec::new();
+        let choices = match &checked {
+            Union(parts) if parameter.is_some() => parts.as_ref(),
+            other => std::slice::from_ref(other),
         };
-        let choices = if let Union(items) = &checked {
-            items.as_ref()
-        } else {
-            std::slice::from_ref(&checked)
-        };
-        let yes = choices.iter().any(|value| self.compatible(value, &right));
-        let no = choices.iter().any(|value| !self.compatible(value, &right));
-        match (yes, no) {
-            (true, true) => Some(Type::union([
-                branch(F::Consequence)?,
-                branch(F::Alternative)?,
-            ])),
-            (true, false) => branch(F::Consequence),
-            _ => branch(F::Alternative),
+        for item in choices {
+            if *budget == 0 || item.unknown() {
+                return None;
+            }
+            if let Some(index) = parameter {
+                *bindings.get_mut(index)? = item.clone();
+            }
+            let target = self.conditional_operand(alias, &right, &bindings)?;
+            let branch = if self.compatible(item, &target) {
+                F::Consequence
+            } else {
+                F::Alternative
+            };
+            let value = self.infer(self.field(test, branch)?);
+            let selected = self.bind_alias(alias, &value, &bindings);
+            results.push(self.specialize(selected, &bindings, depth, budget));
         }
+        Some(Type::alternatives(results))
     }
 
-    fn tested_type(&self, test: Site, left: Type<'a>, args: &[Type<'a>]) -> Option<Type<'a>> {
+    fn conditional_subject(
+        &self,
+        test: Site,
+        args: &[Type<'a>],
+    ) -> Option<(Site, Type<'a>, Option<usize>)> {
         let ast = self.ast(test);
-        let checked = if let Parameter(key) = left {
-            let alias = ast
-                .near_ancestors(test.id)
-                .find(|&id| ast.kind(id) == K::TypeAlias)?;
-            let index = self.type_parameter_index(test.at(alias), key)?;
-            args.get(index)?.clone()
-        } else {
-            left
+        let alias = test.at(ast
+            .near_ancestors(test.id)
+            .find(|&id| ast.kind(id) == K::TypeAlias)?);
+        let subject = self.field(test, F::Left)?;
+        let left = self.infer(subject);
+        let checked = self.conditional_operand(alias, &left, args)?;
+        let parameter = match left {
+            Parameter(key) if ast.kind(subject.id) == K::TypeId => {
+                self.type_parameter_index(alias, key)
+            }
+            _ => None,
         };
-        let checked = if let Parameter(key) = checked {
+        Some((alias, checked, parameter))
+    }
+
+    fn conditional_operand(
+        &self,
+        alias: Site,
+        ty: &Type<'a>,
+        args: &[Type<'a>],
+    ) -> Option<Type<'a>> {
+        let resolved = self.bind_alias(alias, ty, args);
+        let value = if let Parameter(key) = resolved {
             self.constraint(key)?
         } else {
-            checked
+            resolved
         };
-        if checked.unknown() {
+        if value.unknown()
+            || matches!(&value,Union(items)|Tuple(items) if items.iter().any(Type::unknown))
+        {
             return None;
         }
+        Some(value)
+    }
 
-        Some(checked)
+    fn bind_alias(&self, alias: Site, ty: &Type<'a>, args: &[Type<'a>]) -> Type<'a> {
+        ty.substitute(|key| {
+            self.type_parameter_index(alias, key)
+                .and_then(|i| args.get(i))
+                .cloned()
+                .unwrap_or(Parameter(key))
+        })
     }
 
     fn constraint(&self, parameter: Site) -> Option<Type<'a>> {
