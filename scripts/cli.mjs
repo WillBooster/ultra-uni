@@ -307,10 +307,15 @@ function lintOutput(flags) {
     },
     finish() {
       if (diagnostics) console.log(JSON.stringify(diagnostics));
-      if (flags.quiet && warnings > limit) console.error(`Warning limit exceeded (${warnings} > ${limit})`);
-      return hasErrors || warnings > limit ? 1 : 0;
+      return lintStatus(hasErrors, warnings, limit, flags.quiet);
     },
   };
+}
+
+function lintStatus(hasErrors, warnings, limit, quiet) {
+  if (warnings <= limit) return hasErrors ? 1 : 0;
+  if (quiet) console.error(`Warning limit exceeded (${warnings} > ${limit})`);
+  return 1;
 }
 
 function warningLimit(flags) {
