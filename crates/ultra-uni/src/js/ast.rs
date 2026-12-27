@@ -32,6 +32,7 @@ names! {
         ExportSpecifier "export_specifier",
         NamespaceExport "namespace_export",
         ImportStatement "import_statement",
+        ImportType "import_type",
         ImportClause "import_clause",
         ImportSpecifier "import_specifier",
         NamespaceImport "namespace_import",
@@ -127,6 +128,7 @@ names! {
         AbstractClassDecl "abstract_class_declaration",
         ClassHeritage "class_heritage",
         ExtendsClause "extends_clause",
+        ExtendsType "extends_type_clause",
         ImplementsClause "implements_clause",
         ClassBody "class_body",
         Field "field_definition",
@@ -156,7 +158,20 @@ names! {
         NestedTypeId "nested_type_identifier",
         NestedId "nested_identifier",
         TypeAnnotation "type_annotation",
+        TypePredicate "type_predicate",
+        PredicateAnnotation "type_predicate_annotation",
+        Primitive "predefined_type",
+        ParenthesizedType "parenthesized_type",
+        GenericType "generic_type",
+        ArrayType "array_type",
+        UnionType "union_type",
+        IntersectionType "intersection_type",
+        ObjectType "object_type",
+        InterfaceBody "interface_body",
+        PropertySignature "property_signature",
+        TypeParams "type_parameters",
         TypeParam "type_parameter",
+        Constraint "constraint",
         TypeArgs "type_arguments",
         LiteralType "literal_type",
         TupleType "tuple_type",
@@ -461,6 +476,14 @@ impl<'a> Ast<'a> {
         }
         self.tokens(id)
             .find(|&child| self.nodes[child].field == field)
+    }
+
+    pub fn extends_clause(&self, heritage: Id) -> Option<Id> {
+        if self.kind(heritage) != K::ClassHeritage {
+            return None;
+        }
+        self.children(heritage)
+            .find(|&id| self.kind(id) == K::ExtendsClause)
     }
 
     pub fn token(&self, id: Id, text: &str) -> Option<Id> {

@@ -18,9 +18,10 @@ beforeAll(() => {
   execFileSync('tar', ['-xzf', tarball, '-C', packageDir, '--strip-components=1']);
   writeFileSync(
     path.join(consumerDir, 'main.mjs'),
-    `import { measure } from 'ultra-uni';
+    `import { measure, typeCheck } from 'ultra-uni';
 
-console.log(JSON.stringify(measure('python', 'def f(x):\\n    return 1 if x else 2\\n')));
+const diagnostics = typeCheck({"app.ts":"const n: number = false"});
+console.log(JSON.stringify({ diagnostics, metrics: measure('python', 'def f(x):\\n    return 1 if x else 2\\n') }));
 `
   );
 });
@@ -31,8 +32,21 @@ afterAll(() => {
 
 test.each(['node', 'bun'])('a plain import of the packed package works in %s', (runtime) => {
   const output = execFileSync(runtime, ['main.mjs'], { cwd: consumerDir, encoding: 'utf8' });
-  expect(JSON.parse(output)).toMatchObject({ functionCount: 1 });
+  expect(JSON.parse(output)).toMatchObject({
+    metrics: { functionCount: 1 },
+    diagnostics: { 'app.ts': [{ code: 'TS2322' }] },
+  });
 });
+
+const trackInstances = `
+    const instances = [];
+    WebAssembly.Instance = class extends WebAssembly.Instance {
+      constructor(...args) {
+        super(...args);
+        instances.push(this);
+      }
+    };
+`;
 
 test('only interrupted Worker operations discard the instance', () => {
   const script = `
@@ -49,14 +63,8 @@ test('only interrupted Worker operations discard the instance', () => {
         };
       },
     });
-    const instances = [];
-    WebAssembly.Instance = class extends WebAssembly.Instance {
-      constructor(...args) {
-        super(...args);
-        instances.push(this);
-      }
-    };
-    const { format, lint } = await import('ultra-uni');
+    ${trackInstances}
+    const { format, lint, typeCheck } = await import('ultra-uni');
     let prior;
     assert.throws(() => format('json', '['), error => {
       prior = error;
@@ -66,8 +74,39 @@ test('only interrupted Worker operations discard the instance', () => {
     assert.equal(instances.length, 1);
     assert.throws(() => lint('javascript', 'x;', { toJSON() { throw prior; } }), error => error === prior);
     assert.equal(format('text', 'y'), 'y\\n');
+    const getter = { get 'app.ts'() { throw prior; } };
+    assert.throws(() => typeCheck(getter), error => error === prior);
+    assert.throws(() => typeCheck({}, { toJSON() { throw NaN; } }), Number.isNaN);
+    assert.equal(format('text', 'z'), 'z\\n');
+    assert.equal(instances.length, 1);
+
+    assert.throws(() => typeCheck({ 'large.ts': 'n();'.repeat(180_000) }), /Worker memory budget exceeded/);
+    assert.equal(format('text', 'z'), 'z\\n');
     assert.equal(instances.length, 2);
     assert.equal(instances[0].exports.memory, instances[1].exports.memory);
   `;
   execFileSync('node', ['--conditions=workerd', '--input-type=module', '--eval', script], { cwd: consumerDir });
+});
+
+test('a throwing input callback releases the copied project and propagates the exception', () => {
+  const script = `
+    import assert from 'node:assert/strict';
+    ${trackInstances}
+    const { typeCheck } = await import('ultra-uni');
+    const files = { 'app.ts': ' '.repeat(4_000_000) };
+    const error = new Error('options unavailable');
+    const fail = () => { throw error; };
+    const invoke = () => typeCheck(files, { toJSON: fail });
+    const check = () => assert.throws(invoke, cause => cause === error);
+    check();
+    const { memory } = instances[0].exports;
+    const size = memory.buffer.byteLength;
+    for (let i = 0; i < 10; ++i) check();
+    assert.equal(memory.buffer.byteLength, size);
+    const getters = Object.defineProperty({ ...files }, 'other.ts', { enumerable: true, get: fail });
+    assert.throws(() => typeCheck(getters), cause => cause === error);
+    assert.throws(() => typeCheck(new Proxy(files, { ownKeys: fail })), cause => cause === error);
+    assert.equal(typeCheck({ 'app.ts': 'const x: string = 1' })['app.ts'][0].code, 'TS2322');
+  `;
+  execFileSync('node', ['--input-type=module', '--eval', script], { cwd: consumerDir });
 });

@@ -18,11 +18,11 @@ All-in-one metrics, linter, and formatter for multiple languages, built for WebA
 
 Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and Next.js or vinext apps, both in server code and in client components. It loads its WebAssembly binary on import, so the functions need no setup call.
 
-In Cloudflare Workers the `workerd` entry point checks the memory needed to parse, analyze and format a file. When a check fails, the call throws an error with the message `Worker memory budget exceeded`. This also applies to `fix`. Treat it as a resource error and keep the original file. A later call on a smaller input can use the same Worker. Node.js, Bun and browser imports leave these checks disabled.
+In Cloudflare Workers the `workerd` entry point checks the memory needed to parse, analyze and format a file. When a check fails, the call throws an error with the message `Worker memory budget exceeded`. This also applies to `fix` and `typeCheck`. Treat it as a resource error and keep the original file. A later call on a smaller input can use the same Worker. Node.js, Bun and browser imports leave these checks disabled.
 
 The Worker limits Wasm memory to 110 MiB. Every growth request checks that limit. An operation that would exceed it stops before allocating more pages. The Worker discards the interrupted instance and clears the memory for a new instance of the same compiled module. Calls are synchronous. A nested call from a callback such as an option's `toJSON` is rejected.
 
-Wasm retains pages after a call. The Worker also estimates space for string arguments and JavaScript results alongside those pages, allowing up to 127 MiB combined in a 128 MiB isolate. It reserves two bytes per UTF-16 code unit of input, even for ASCII text. Returning a large syntax tree can exceed the allowance even when measuring the file succeeds. The estimates can be conservative and cannot account for all JavaScript objects, concurrent requests or other memory used by the application.
+Wasm retains pages after a call. The Worker also estimates space for string arguments and JavaScript results alongside those pages, allowing up to 127 MiB combined in a 128 MiB isolate. It reserves two bytes per UTF-16 code unit of input, even for ASCII text, including project paths and contents. Returning a large syntax tree can exceed the allowance even when measuring the file succeeds. The estimates can be conservative and cannot account for all JavaScript objects, concurrent requests or other memory used by the application.
 
 On Node.js, the package reads its WebAssembly binary from beside its own module, so a framework server build must keep the package external:
 
@@ -126,6 +126,32 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 ```ts
 lint('javascript', source, { rules: { 'no-debugger': 'error', 'no-unused-vars': 'off' } });
 ```
+
+### Type checking an in-memory project
+
+`typeCheck` checks TypeScript and TSX across files, including `.mts` and `.cts`. Pass a map from paths relative to the project root to file contents. Include any JavaScript or declaration files the program uses. Those supply types and have empty diagnostic lists. The checker reads only the files you provide and its built-in definitions. It does not run the program.
+
+```ts
+import { typeCheck } from 'ultra-uni';
+
+const errors = typeCheck({
+  'score.ts': 'export function score(n: number): number { return n * 2 }',
+  'app.ts': "import { score } from './score.js'; score('five')",
+});
+// errors['app.ts'][0].code === 'TS2345'
+```
+
+Every input path has an entry. Both `@ts-ignore` and `@ts-expect-error` suppress diagnostics on the targeted line. A partial check can miss the error a directive suppresses, so the checker omits TS2578 for unused directives. A leading `// @ts-nocheck` skips diagnostics for that file while preserving its exports for other files. Each diagnostic has a TypeScript code, an error severity, a message, and a half-open range in the same one-based UTF-16 coordinates as `lint`. Call `lint` separately for syntax errors and lint rules. Rust callers can use `typecheck::check`.
+
+The optional second argument accepts these settings.
+
+- `strict` defaults to `true`. It checks unannotated parameters in declarations and distinguishes null and undefined in assignments and property access.
+- `browser` defaults to `true`. It recognizes browser names from the TypeScript DOM declarations and supplies types for selected operations, including element lookups and storage. Names declared only as types do not create runtime globals.
+- `moduleResolution` defaults to `'nodenext'`. Relative ECMAScript imports require extensions in `.mts` files and in packages whose nearest supplied `package.json` sets `"type": "module"`. Use `'bundler'` to accept extensionless imports. Explicit TypeScript extensions resolve to the supplied sources. The checker does not read build options from `tsconfig.json` or predict whether a compiler will rewrite these imports. It omits TS5097 and the isolated-module re-export check TS1205.
+
+The ECMAScript and browser name lists contain no signatures. To regenerate them, use the [pinned TypeScript library sources](https://github.com/microsoft/TypeScript/tree/050880ce59e30b356b686bd3144efe24f875ebc8/src/lib) and run `cargo run --release --locked -p ultra-uni --example index_globals -- path/to/TypeScript/src/lib crates/ultra-uni/src/js/typecheck`.
+
+This is a partial TypeScript checker. It checks assignments, return values, calls, properties, imports and references. It understands common generic and structural types and narrows unions in guarded code. It can miss errors or report valid code in programs that rely on advanced type transformations, inherited members, complex control flow, package exports or platform declarations beyond its built-in set. It bounds inference on recursive or very large types. A clean result does not guarantee that the TypeScript compiler will accept the program.
 
 ### JavaScript and TypeScript rules
 

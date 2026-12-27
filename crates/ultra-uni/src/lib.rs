@@ -22,7 +22,9 @@ mod tree;
 mod whitespace;
 mod worker;
 
-use std::{cell::OnceCell, ops::Range};
+use std::{cell::OnceCell, collections::BTreeMap, ops::Range};
+
+pub use js::typecheck;
 
 use serde::Serialize;
 use tree_sitter::{SourceView, Tree};
@@ -78,6 +80,23 @@ export interface Diagnostic {
   end: Position;
   /** Set when `fix` can correct the problem. An `unsafe` fix may change what the program does. */
   fix?: 'safe' | 'unsafe';
+}
+
+export interface TypeCheckOptions {
+  /** Check implicit any and nullability. Defaults to true. */
+  strict?: boolean;
+  /** Provide browser globals, including window and document. Defaults to true. */
+  browser?: boolean;
+  /** Require extensions on ECMAScript relative imports in NodeNext mode (default). */
+  moduleResolution?: 'nodenext' | 'bundler';
+}
+
+export interface TypeDiagnostic {
+  code: `TS${number}`;
+  severity: 'error';
+  message: string;
+  start: Position;
+  end: Position;
 }
 
 export interface LintOptions {
@@ -269,16 +288,61 @@ fn measure_source(language: &str, source: &str) -> Result<Metrics, JsError> {
     Ok(metrics)
 }
 
+/// Check an in-memory TypeScript project. Keys are paths relative to the project root.
+/// The result includes every supplied path, with one-based UTF-16 positions and exclusive ends.
+#[wasm_bindgen(js_name = typeCheck, unchecked_return_type = "Record<string, TypeDiagnostic[]>")]
+pub fn type_check(
+    #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "TypeCheckOptions")] options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let files = project_files(&files)?;
+    let options = read_options(&options)?;
+    to_js(&typecheck::check(&files, options).map_err(js_error)?).map_err(Into::into)
+}
+
+fn project_files(files: &JsValue) -> Result<BTreeMap<String, String>, JsValue> {
+    if !files.is_object() || is_array(files).map_err(worker::caught)? {
+        return Err(JsError::new("Expected a map of project files").into());
+    }
+    let mut bytes = 0usize;
+    let mut inputs = Vec::new();
+    // Reserve the caller's strings before copying any of them into Wasm.
+    // A getter can return a different value if read a second time.
+    for key in object_keys(files).map_err(worker::caught)? {
+        let source = get_property(files, &key).map_err(worker::caught)?;
+        for value in [&key, &source] {
+            if !value.is_string() {
+                return Err(JsError::new("Expected a string for each project file").into());
+            }
+            let units = value.unchecked_ref::<ProjectString>().length();
+            bytes = bytes.saturating_add(units.saturating_mul(2));
+        }
+        inputs.push((key, source));
+    }
+    worker::project_input(bytes)?;
+    inputs
+        .into_iter()
+        .map(|(key, value)| {
+            let path = key.as_string().unwrap();
+            // Wasm string conversion replaces unpaired surrogates, which can merge distinct keys.
+            if key != path.as_str() {
+                return Err(JsError::new("Expected a well-formed UTF-16 project path").into());
+            }
+            Ok((path, value.as_string().unwrap()))
+        })
+        .collect()
+}
+
 #[wasm_bindgen(unchecked_return_type = "Diagnostic[]")]
 pub fn lint(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
     #[wasm_bindgen(unchecked_optional_param_type = "LintOptions")] options: JsValue,
-) -> Result<JsValue, JsError> {
-    let options = read_options(&options)?;
+) -> Result<JsValue, JsValue> {
+    let options = lint_options(&options)?;
     let mut diagnostics = diagnose(language, source, &options)?;
     options.apply(&mut diagnostics);
-    to_js(&diagnostics)
+    to_js(&diagnostics).map_err(Into::into)
 }
 
 /// Applies the fixes that `lint` marks as safe, and with `unsafe: true` the others too. Returns
@@ -288,22 +352,27 @@ pub fn fix(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
     #[wasm_bindgen(unchecked_optional_param_type = "FixOptions")] options: JsValue,
-) -> Result<String, JsError> {
-    let options = read_options(&options)?;
+) -> Result<String, JsValue> {
+    let options = lint_options(&options)?;
     // Reports an unsupported language, so that the parser below cannot fail for that reason.
     parse(language, "")?;
     worker::output(lint::fix(source, language, &options, |text| {
         parse(language, text).ok()?.1
     }))
+    .map_err(Into::into)
 }
 
-fn read_options(options: &JsValue) -> Result<lint::Options, JsError> {
-    let options: lint::Options = match stringify_json(options) {
-        Some(json) => serde_json::from_str(&json)?,
-        None => lint::Options::default(),
-    };
+fn lint_options(value: &JsValue) -> Result<lint::Options, JsValue> {
+    let options: lint::Options = read_options(value)?;
     options.validate().map_err(js_error)?;
     Ok(options)
+}
+
+fn read_options<T: Default + serde::de::DeserializeOwned>(value: &JsValue) -> Result<T, JsValue> {
+    Ok(match stringify_json(value).map_err(worker::caught)? {
+        Some(json) => serde_json::from_str(&json).map_err(JsError::from)?,
+        None => T::default(),
+    })
 }
 
 fn diagnose(
@@ -569,14 +638,28 @@ fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>), J
     parse::parse(language, source).map_err(js_error)
 }
 
-// Binds `JSON` directly instead of via js-sys to keep the dependency tree small.
+// Bind JavaScript built-ins directly to keep the dependency tree small.
 #[wasm_bindgen]
 extern "C" {
+    #[wasm_bindgen(js_name = String)]
+    type ProjectString;
+    #[wasm_bindgen(method, getter, structural)]
+    fn length(value: &ProjectString) -> usize;
+
+    #[wasm_bindgen(catch, js_namespace = Array, js_name = isArray)]
+    fn is_array(value: &JsValue) -> Result<bool, JsValue>;
+
+    #[wasm_bindgen(catch, js_namespace = Object, js_name = keys)]
+    fn object_keys(value: &JsValue) -> Result<Vec<JsValue>, JsValue>;
+
+    #[wasm_bindgen(catch, js_namespace = Reflect, js_name = get)]
+    fn get_property(value: &JsValue, key: &JsValue) -> Result<JsValue, JsValue>;
+
     #[wasm_bindgen(js_namespace = JSON, js_name = parse)]
     fn parse_json(json: &str) -> JsValue;
 
-    #[wasm_bindgen(js_namespace = JSON, js_name = stringify)]
-    fn stringify_json(value: &JsValue) -> Option<String>;
+    #[wasm_bindgen(catch, js_namespace = JSON, js_name = stringify)]
+    fn stringify_json(value: &JsValue) -> Result<Option<String>, JsValue>;
 }
 
 fn to_js(value: &impl Serialize) -> Result<JsValue, JsError> {

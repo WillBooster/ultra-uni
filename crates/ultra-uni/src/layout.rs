@@ -144,7 +144,10 @@ fn directive_lines(language: &str, root: Node, source: &str) -> DirectiveLines {
         false
     });
     if !ts_directives.is_empty() {
-        lines.typescript = ts_target_lines(source, &ts_directives);
+        lines.typescript = ts_directive_lines(source, ts_directives.iter())
+            .filter(|line| line.contains_directive || line.target)
+            .map(|line| line.bytes)
+            .collect();
     }
     lines
 }
@@ -182,32 +185,43 @@ pub(crate) fn php_directive_following_rows(comment: &str) -> Option<usize> {
         .max()
 }
 
-fn ts_target_lines(source: &str, directives: &[Range<usize>]) -> Vec<Range<usize>> {
-    let mut lines = Vec::new();
-    let mut directives = directives.iter().peekable();
+pub(crate) struct TsDirectiveLine {
+    pub bytes: Range<usize>,
+    pub contains_directive: bool,
+    pub target: bool,
+}
+
+pub(crate) fn ts_directive_lines<'a>(
+    source: &'a str,
+    directives: impl Iterator<Item = &'a Range<usize>> + 'a,
+) -> impl Iterator<Item = TsDirectiveLine> + 'a {
+    let mut directives = directives.peekable();
     let mut start = 0;
     let mut pending = false;
-    for line in source.split_inclusive(['\n', '\r', '\u{2028}', '\u{2029}']) {
-        let end = start + line.len();
-        let text = line.trim_matches(js_whitespace);
-        let target = pending && !text.is_empty() && !text.starts_with("//");
-        if target
-            || directives
+    source
+        .split_inclusive(['\n', '\r', '\u{2028}', '\u{2029}'])
+        .map(move |line| {
+            let end = start + line.len();
+            let text = line.trim_matches(js_whitespace);
+            let target = pending && !text.is_empty() && !text.starts_with("//");
+            pending &= !target;
+            let contains_directive = directives
                 .peek()
-                .is_some_and(|directive| directive.start < end)
-        {
-            lines.push(start..end);
-        }
-        pending &= !target;
-        while directives
-            .next_if(|directive| directive.end <= end)
-            .is_some()
-        {
-            pending = true;
-        }
-        start = end;
-    }
-    lines
+                .is_some_and(|directive| directive.start < end);
+            while directives
+                .next_if(|directive| directive.end <= end)
+                .is_some()
+            {
+                pending = true;
+            }
+            let bytes = start..end;
+            start = end;
+            TsDirectiveLine {
+                bytes,
+                contains_directive,
+                target,
+            }
+        })
 }
 
 /// Whether a JavaScript comment is about the code on the next line only.
@@ -224,7 +238,7 @@ pub(crate) fn is_about_same_line(comment: &str) -> bool {
     text.starts_with("eslint-disable-line") || text.starts_with("oxlint-disable-line")
 }
 
-fn ts_directive(comment: &str) -> bool {
+pub(crate) fn ts_directive(comment: &str) -> bool {
     let line = if let Some(text) = comment.strip_prefix("//") {
         text.strip_prefix('/').unwrap_or(text)
     } else {

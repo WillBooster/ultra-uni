@@ -1,0 +1,186 @@
+use super::{Exports, F, File, HashSet, K, Project, Site, Type, project::declarations};
+
+pub(super) struct Assignment {
+    value: Site,
+    namespace: Option<Site>,
+}
+
+pub(super) enum Export<'a> {
+    Declaration(Site),
+    Member(Type<'a>),
+}
+
+impl<'a> Export<'a> {
+    pub(super) fn infer(self, project: &Project<'a>) -> Type<'a> {
+        match self {
+            Self::Declaration(site) => project.infer(site),
+            Self::Member(value) => value,
+        }
+    }
+}
+
+impl<'a> Project<'a> {
+    pub(super) fn index_assignments(&mut self, file: usize, input: &File<'a>) {
+        let ast = &input.ast;
+        for (statement, node) in ast.nodes.iter().enumerate() {
+            if node.kind != K::ExportStatement || ast.token(statement, "=").is_none() {
+                continue;
+            }
+            let (Some(body), Some(id)) = (ast.parent(statement), ast.first(statement)) else {
+                continue;
+            };
+            let owner = if body == 0 {
+                0
+            } else if ast.parent_kind(body) == K::Module {
+                ast.parent(body).unwrap()
+            } else {
+                continue;
+            };
+            let local;
+            let names = if body == 0 {
+                &input.names
+            } else {
+                local = ambient_names(input, file, body);
+                &local
+            };
+            let expression = Site { file, id };
+            let assignment = if ast.kind(id) == K::Ident {
+                let name = ast.text(id);
+                Assignment {
+                    value: names.values.get(name).copied().unwrap_or(expression),
+                    namespace: names.namespaces.get(name).copied(),
+                }
+            } else {
+                Assignment {
+                    value: expression,
+                    namespace: None,
+                }
+            };
+            self.assignments
+                .insert(Site { file, id: owner }, assignment);
+        }
+    }
+
+    pub(super) fn exported(&self, module: Site, name: &str) -> Option<Export<'a>> {
+        self.export(module, name, false)
+    }
+
+    pub(super) fn export(&self, module: Site, name: &str, type_name: bool) -> Option<Export<'a>> {
+        self.resolve_export(module, name, type_name, |ty| self.property(ty, name))
+    }
+
+    pub(super) fn resolve_export(
+        &self,
+        module: Site,
+        name: &str,
+        type_name: bool,
+        mut project: impl FnMut(&Type<'a>) -> Option<Type<'a>>,
+    ) -> Option<Export<'a>> {
+        let mut pending = vec![module];
+        let mut visited = HashSet::new();
+        let mut values = Vec::new();
+        while let Some(item) = pending.pop() {
+            if !visited.insert(item) {
+                continue;
+            }
+            if let Some(assignment) = self.assignments.get(&item) {
+                let value = self.assigned_value(assignment.value);
+                if name == "default" {
+                    return Some(Export::Declaration(value));
+                }
+                pending.extend(assignment.namespace);
+                match self.ast(value).kind(value.id) {
+                    K::Namespace | K::Module | K::NamespaceImport | K::ImportRequire => {
+                        pending.extend(self.module_binding(value))
+                    }
+                    _ if !type_name => values.push(value),
+                    _ => {}
+                }
+            }
+            if let Some(declaration) = self.direct_export(item, name, type_name, &mut pending) {
+                return Some(Export::Declaration(declaration));
+            }
+        }
+        values
+            .into_iter()
+            .find_map(|value| project(&self.infer(value)).map(Export::Member))
+    }
+
+    fn assigned_value(&self, value: Site) -> Site {
+        if self.ast(value).kind(value.id) == K::Ident {
+            self.declaration(value).unwrap_or(value)
+        } else {
+            value
+        }
+    }
+
+    fn direct_export(
+        &self,
+        module: Site,
+        name: &str,
+        type_name: bool,
+        pending: &mut Vec<Site>,
+    ) -> Option<Site> {
+        if module.id != 0 {
+            return self.ambient_member(module, name);
+        }
+        let exports = &self.files[module.file].exports;
+        if name != "default" {
+            pending.extend(
+                exports
+                    .stars
+                    .iter()
+                    .rev()
+                    .filter_map(|spec| self.module(module, spec)),
+            );
+        }
+        exports.lookup(name, type_name)
+    }
+
+    pub(super) fn forwarded(&self, site: Site) -> Option<Export<'a>> {
+        let ast = self.ast(site);
+        let key = ast.field(site.id, F::Name)?;
+        let statement = ast.ancestors(site.id).nth(1)?;
+        if let Some(specifier) = ast.field(statement, F::Source) {
+            let module = self.module(site, ast.plain_string(specifier)?)?;
+            self.exported(module, ast.text(key))
+        } else {
+            self.declaration(site.at(key)).map(Export::Declaration)
+        }
+    }
+
+    pub(super) fn module_binding(&self, site: Site) -> Option<Site> {
+        let ast = self.ast(site);
+        let statement = match ast.kind(site.id) {
+            K::Namespace | K::Module => return Some(site),
+            K::ImportType | K::ImportRequire => site.id,
+            K::NamespaceExport => ast.parent(site.id)?,
+            K::NamespaceImport | K::ImportSpecifier | K::ImportClause => ast
+                .ancestors(site.id)
+                .find(|&id| ast.kind(id) == K::ImportStatement)?,
+            _ => return None,
+        };
+        let source = ast.field(statement, F::Source)?;
+        self.module(site, ast.plain_string(source)?)
+    }
+
+    pub(super) fn imported(&self, site: Site) -> Option<(Site, &'a str)> {
+        let ast = self.ast(site);
+        let module = self.module_binding(site)?;
+        let name = match ast.kind(site.id) {
+            K::ImportSpecifier => ast.text(ast.field(site.id, F::Name)?),
+            K::NamespaceImport => "*",
+            _ => "default",
+        };
+        Some((module, name))
+    }
+}
+
+fn ambient_names<'a>(input: &File<'a>, file: usize, body: usize) -> Exports<'a> {
+    let ast = &input.ast;
+    let mut names = Exports::default();
+    for (name, id) in ast.children(body).flat_map(|item| declarations(ast, item)) {
+        names.add(name, Site { file, id }, ast.kind(id));
+    }
+    names
+}

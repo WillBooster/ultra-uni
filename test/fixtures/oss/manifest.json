@@ -1654,5 +1654,431 @@
     "repository": "https://github.com/mikel/mail",
     "commit": "d645d7b5b7d03218b0bc8971ef041c991a63f5f7",
     "path": "lib/mail/parsers/address_lists_parser.rb"
+  },
+  {
+    "file": "yaml-anchors.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/doc/anchors.ts"
+  },
+  {
+    "file": "yaml-Alias.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/nodes/Alias.ts"
+  },
+  {
+    "file": "yaml-tags.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/schema/tags.ts"
+  },
+  {
+    "file": "yaml-lexer.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/parse/lexer.ts"
+  },
+  {
+    "file": "yaml-cst-stringify.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/parse/cst-stringify.ts"
+  },
+  {
+    "file": "yaml-cst.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/parse/cst.ts"
+  },
+  {
+    "file": "yaml-rawjson.d.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/rawjson.d.ts"
+  },
+  {
+    "file": "yaml-Document.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/doc/Document.ts"
+  },
+  {
+    "file": "yaml-resolve-props.ts",
+    "repository": "https://github.com/eemeli/yaml",
+    "commit": "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c",
+    "path": "src/compose/resolve-props.ts"
+  },
+  {
+    "file": "cordis-fiber.ts",
+    "repository": "https://github.com/deepseek-ai/deepseek-harness",
+    "commit": "0d1f50007f9bca3f52b06e1c3074fa14d5fb0720",
+    "path": "vendor/cordis/src/fiber.ts"
+  },
+  {
+    "file": "typescript-es5.d.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
+    "path": "src/lib/es5.d.ts"
+  },
+  {
+    "file": "better-auth-api-key-package.json",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "packages/api-key/package.json"
+  },
+  {
+    "file": "better-auth-api-key-index.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "packages/api-key/src/routes/index.ts"
+  },
+  {
+    "file": "better-auth-api-key-list-api-keys.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "0bdfceb0fffa6ca8aff3dfcdadda02a4b6a5540a",
+    "path": "packages/api-key/src/routes/list-api-keys.ts"
+  },
+  {
+    "file": "pi-client.ts",
+    "repository": "https://github.com/earendil-works/pi",
+    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
+    "path": "packages/client/src/client.ts"
+  },
+  {
+    "file": "pi-errors.ts",
+    "repository": "https://github.com/earendil-works/pi",
+    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
+    "path": "packages/client/src/errors.ts"
+  },
+  {
+    "file": "pi-unix.ts",
+    "repository": "https://github.com/earendil-works/pi",
+    "commit": "8a7b0c03dfb702663acafb6dc29f8acaa4ffe391",
+    "path": "packages/client/src/unix.ts"
+  },
+  {
+    "file": "vinext-app-ssr-entry.ts",
+    "repository": "https://github.com/cloudflare/vinext",
+    "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
+    "path": "packages/vinext/src/server/app-ssr-entry.ts"
+  },
+  {
+    "file": "vinext-hybrid-client-route-owner-direct.ts",
+    "repository": "https://github.com/cloudflare/vinext",
+    "commit": "db25840435a63a55191d7349a3985ba2d4f9370f",
+    "path": "packages/vinext/src/shims/internal/hybrid-client-route-owner-direct.ts"
+  },
+  {
+    "file": "rxjs-buffer-time.ts",
+    "repository": "https://github.com/ReactiveX/rxjs",
+    "commit": "aa809af2ec0a51475253c9be17aeb42e1206215e",
+    "path": "packages/rxjs/src/buffer-time.ts"
+  },
+  {
+    "file": "rxjs-observable-polyfill.ts",
+    "repository": "https://github.com/ReactiveX/rxjs",
+    "commit": "aa809af2ec0a51475253c9be17aeb42e1206215e",
+    "path": "packages/observable-polyfill/src/index.ts"
+  },
+  {
+    "file": "excalidraw-ChatMessage.tsx",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "c2afe49b0c37eef1983e65fc6a4a15d873a1fd0c",
+    "path": "packages/excalidraw/components/TTDDialog/Chat/ChatMessage.tsx"
+  },
+  {
+    "file": "tauri-dialog.ts",
+    "repository": "https://github.com/tauri-apps/plugins-workspace",
+    "commit": "014cb2ce80d121d8517f71aec1ad446ee1aaa088",
+    "path": "plugins/dialog/guest-js/index.ts"
+  },
+  {
+    "file": "xstate-index.ts",
+    "repository": "https://github.com/statelyai/xstate",
+    "commit": "5dd9e258c93dfd5a9e2898ea97c9d8137552d1c2",
+    "path": "packages/core/src/index.ts"
+  },
+  {
+    "file": "xstate-devTools.ts",
+    "repository": "https://github.com/statelyai/xstate",
+    "commit": "5dd9e258c93dfd5a9e2898ea97c9d8137552d1c2",
+    "path": "packages/core/src/devTools.ts"
+  },
+  {
+    "file": "immer-immerClass.ts",
+    "repository": "https://github.com/immerjs/immer",
+    "commit": "06364d1444eb72619418154391762dc589c65890",
+    "path": "src/core/immerClass.ts"
+  },
+  {
+    "file": "immer-internal.ts",
+    "repository": "https://github.com/immerjs/immer",
+    "commit": "06364d1444eb72619418154391762dc589c65890",
+    "path": "src/internal.ts"
+  },
+  {
+    "file": "immer-common.ts",
+    "repository": "https://github.com/immerjs/immer",
+    "commit": "06364d1444eb72619418154391762dc589c65890",
+    "path": "src/utils/common.ts"
+  },
+  {
+    "file": "typescript-es2015.core.d.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
+    "path": "src/lib/es2015.core.d.ts"
+  },
+  {
+    "file": "datefns-constructFrom.ts",
+    "repository": "https://github.com/date-fns/date-fns",
+    "commit": "ddb34e0833f55020d90a1e6ccb682df3265337d6",
+    "path": "src/constructFrom/index.ts"
+  },
+  {
+    "file": "vscode-npmPackage.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "build/lib/npmPackage.ts"
+  },
+  {
+    "file": "hono-jsx-base.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/jsx/base.ts"
+  },
+  {
+    "file": "hono-serve-static.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/middleware/serve-static/index.ts"
+  },
+  {
+    "file": "hono-mount.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/middleware/mount/index.ts"
+  },
+  {
+    "file": "hono-etag-digest.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/middleware/etag/digest.ts"
+  },
+  {
+    "file": "zod-util.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/util.ts"
+  },
+  {
+    "file": "zod-schemas.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/schemas.ts"
+  },
+  {
+    "file": "zod-from-json-schema.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/classic/from-json-schema.ts"
+  },
+  {
+    "file": "zod-compile.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/compile.ts"
+  },
+  {
+    "file": "zod-classic-schemas.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/classic/schemas.ts"
+  },
+  {
+    "file": "zod-core-index.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/index.ts"
+  },
+  {
+    "file": "zod-registries.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/registries.ts"
+  },
+  {
+    "file": "zod-errors.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/errors.ts"
+  },
+  {
+    "file": "zod-core.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/core.ts"
+  },
+  {
+    "file": "tsquery-ast.ts",
+    "repository": "https://github.com/phenomnomnominal/tsquery",
+    "commit": "e606433fed78afe44342d83b6c1bacb47e7762f3",
+    "path": "src/ast.ts"
+  },
+  {
+    "file": "tsquery-index.ts",
+    "repository": "https://github.com/phenomnomnominal/tsquery",
+    "commit": "e606433fed78afe44342d83b6c1bacb47e7762f3",
+    "path": "src/index.ts"
+  },
+  {
+    "file": "nest-application.interface.ts",
+    "repository": "https://github.com/nestjs/nest",
+    "commit": "35c3ded6dbf3f23f917ae88d0ed966932788cae6",
+    "path": "packages/platform-express/interfaces/nest-express-application.interface.ts"
+  },
+  {
+    "file": "workflow-hover.ts",
+    "repository": "https://github.com/vercel/workflow",
+    "commit": "ae9b02952959278fa7a11fd0e5983bf066b80df7",
+    "path": "packages/typescript-plugin/src/hover.ts"
+  },
+  {
+    "file": "workflow-code-fixes.ts",
+    "repository": "https://github.com/vercel/workflow",
+    "commit": "ae9b02952959278fa7a11fd0e5983bf066b80df7",
+    "path": "packages/typescript-plugin/src/code-fixes.ts"
+  },
+  {
+    "file": "angular-style-normalizer.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/animations/browser/src/dsl/style_normalization/animation_style_normalizer.ts"
+  },
+  {
+    "file": "neutrium-bigint.ts",
+    "repository": "https://github.com/neutrium/math",
+    "commit": "8958550297ed1120b84f8f4e6839f962248da34b",
+    "path": "src/adapters/BigIntAdapter.ts"
+  },
+  {
+    "file": "cordis-context.ts",
+    "repository": "https://github.com/deepseek-ai/deepseek-harness",
+    "commit": "0d1f50007f9bca3f52b06e1c3074fa14d5fb0720",
+    "path": "vendor/cordis/src/context.ts"
+  },
+  {
+    "file": "cordis-reflect.ts",
+    "repository": "https://github.com/deepseek-ai/deepseek-harness",
+    "commit": "0d1f50007f9bca3f52b06e1c3074fa14d5fb0720",
+    "path": "vendor/cordis/src/reflect.ts"
+  },
+  {
+    "file": "hono-jsx-runtime.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/jsx/jsx-runtime.ts"
+  },
+  {
+    "file": "hono-intrinsic-components.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/jsx/intrinsic-element/components.ts"
+  },
+  {
+    "file": "hono-html.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/utils/html.ts"
+  },
+  {
+    "file": "hono-helper-html.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/helper/html/index.ts"
+  },
+  {
+    "file": "cordis-events.ts",
+    "repository": "https://github.com/deepseek-ai/deepseek-harness",
+    "commit": "0d1f50007f9bca3f52b06e1c3074fa14d5fb0720",
+    "path": "vendor/cordis/src/events.ts"
+  },
+  {
+    "file": "cordis-utils.ts",
+    "repository": "https://github.com/deepseek-ai/deepseek-harness",
+    "commit": "0d1f50007f9bca3f52b06e1c3074fa14d5fb0720",
+    "path": "vendor/cordis/src/utils.ts"
+  },
+  {
+    "file": "zod-checks.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/core/checks.ts"
+  },
+  {
+    "file": "zod-en.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "b500a2ee95134f81d74da7911d7378dd2853d042",
+    "path": "packages/zod/src/v4/locales/en.ts"
+  },
+  {
+    "file": "typescript-es2015-promise.d.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "c63de15a992d37f0d6cec03ac7631872838602cb",
+    "path": "src/lib/es2015.promise.d.ts"
+  },
+  {
+    "file": "hono-jsx-components.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/jsx/components.ts"
+  },
+  {
+    "file": "hono-context.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/context.ts"
+  },
+  {
+    "file": "hono-request.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/request.ts"
+  },
+  {
+    "file": "hono-dom-server.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/jsx/dom/server.ts"
+  },
+  {
+    "file": "hono-jsx-streaming.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/jsx/streaming.ts"
+  },
+  {
+    "file": "hono-buffer.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "e5918fd32b515eae9fdc6660b2213e301ff51aaf",
+    "path": "src/utils/buffer.ts"
+  },
+  {
+    "file": "vscode-uri.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "src/vs/base/common/uri.ts"
+  },
+  {
+    "file": "vscode-promptFileParser.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "src/vs/workbench/contrib/chat/common/promptSyntax/promptFileParser.ts"
+  },
+  {
+    "file": "vscode-promptFileAttributes.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "src/vs/workbench/contrib/chat/common/promptSyntax/languageProviders/promptFileAttributes.ts"
   }
 ]
