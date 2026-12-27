@@ -6,7 +6,6 @@ import {
   copyFileSync,
   lstatSync,
   mkdtempSync,
-  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -16,16 +15,14 @@ import {
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-import ignore from 'ignore';
-
 import { detectLanguage, fix, format, lint, measureSummary } from '../dist/node.js';
 
-const usage = `Usage: ultra-uni <command> [options] [files or directories...]
+const usage = `Usage: ultra-uni <command> [options] <files...>
   lint     [--config file.json] [--fix [--unsafe]] [--deny-warnings] [--json]
   format   [--check | --write]
   measure  Print aggregate complexity metrics as JSON
 
-Paths default to the current directory. Use --stdin-filepath <path> instead
+Pass regular files. Use --stdin-filepath <path> instead
 of paths to read standard input. With standard input, format prints the result
 unless --check is set. With files, format checks unless --write is set.`;
 
@@ -54,8 +51,8 @@ function main([command, ...args]) {
   if (values.help) return help();
   validateOptions(values, positionals);
   const stdin = values['stdin-filepath'];
-  const files = stdin === undefined ? collect(positionals.length > 0 ? positionals : ['.']) : [stdin];
-  if (files.length === 0) throw new Error('No supported files found');
+  const files = stdin === undefined ? collect(positionals) : [stdin];
+  if (files.length === 0) throw new Error('Pass files or --stdin-filepath');
   const action =
     command === 'measure' ? measureFiles() : command === 'format' ? formatFiles(values) : lintFiles(values);
   return run(action, files, stdin !== undefined);
@@ -203,79 +200,10 @@ function readSource(file) {
 function collect(paths) {
   const files = new Set();
   for (const input of paths) {
-    const file = path.resolve(input);
-    const stats = lstatSync(file);
-    if (stats.isDirectory()) visitRoot(projectPath(file), files);
-    else if (stats.isFile() && detectLanguage(file)) files.add(realpathSync.native(file));
-    else throw new Error(`${input}: Expected a supported regular file or directory`);
+    if (!lstatSync(input).isFile()) throw new Error(`${input}: Expected a regular file`);
+    const file = realpathSync.native(input);
+    if (!detectLanguage(file)) throw new Error(`${input}: Unsupported file type`);
+    files.add(file);
   }
   return [...files].map((file) => path.relative('.', file)).toSorted();
-}
-
-function projectPath(directory) {
-  const cwd = process.cwd();
-  const relative = path.relative(cwd, directory);
-  if (!path.isAbsolute(relative) && relative.split(path.sep)[0] !== '..') return directory;
-  // Resolve aliases of the workspace, leaving links below it for the directory walk to prune.
-  let parent = path.parse(directory).root;
-  for (const part of path.relative(parent, directory).split(path.sep)) {
-    parent = path.join(parent, part);
-    if (realpathSync.native(parent) === cwd) return path.resolve(cwd, path.relative(parent, directory));
-  }
-  return realpathSync.native(directory);
-}
-
-function visitRoot(directory, files) {
-  let rules = [];
-  const relative = path.relative('.', directory);
-  const parts = relative.split(path.sep);
-  if (relative && !path.isAbsolute(relative) && parts[0] !== '..') {
-    directory = process.cwd();
-    for (const part of parts) {
-      const next = path.join(directory, part);
-      if (lstatSync(next).isSymbolicLink()) return;
-      rules = childRules(directory, rules);
-      directory = realpathSync.native(next);
-      if (ignored(rules, directory, true)) return;
-    }
-  }
-  visit(directory, rules, files);
-}
-
-function visit(directory, parents, files) {
-  const rules = childRules(directory, parents);
-  for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    const file = path.join(directory, entry.name);
-    if (ignored(rules, file, entry.isDirectory())) continue;
-    if (entry.isDirectory()) visit(file, rules, files);
-    else if (entry.isFile() && detectLanguage(file)) files.add(file);
-  }
-}
-
-function ignored(rules, file, directory) {
-  if (path.basename(file) === '.git' || path.basename(file) === 'node_modules') return true;
-  for (const { base, matcher } of rules) {
-    const result = matcher.test(path.relative(base, file) + (directory ? '/' : ''));
-    if (result.ignored || result.unignored) return result.ignored;
-  }
-  return false;
-}
-
-function childRules(base, parents) {
-  const rules = parents.map((rule) => {
-    const relative = path.relative(rule.base, base);
-    if (!rule.matcher.ignores(relative + '/')) return rule;
-    // A nearer .gitignore admitted this directory. The matcher rechecks parents
-    // on every lookup, so exempt this depth only in the current subtree.
-    const depth = relative.split(path.sep).length;
-    const matcher = ignore({ ignorecase: false })
-      .add(rule.matcher)
-      .add('!/' + '*/'.repeat(depth));
-    return { base: rule.base, matcher };
-  });
-  const file = path.join(base, '.gitignore');
-  if (lstatSync(file, { throwIfNoEntry: false })?.isFile()) {
-    rules.unshift({ base, matcher: ignore({ ignorecase: false }).add(readFileSync(file, 'utf8')) });
-  }
-  return rules;
 }

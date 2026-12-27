@@ -70,15 +70,15 @@ Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax di
 Install `ultra-uni` in the project and run the CLI with Node.js 20 or newer or Bun.
 
 ```sh
-bunx ultra-uni lint --deny-warnings src
+bunx ultra-uni lint --deny-warnings src/*.ts
 bunx ultra-uni lint --config rules.json --fix src/app.ts
-bunx ultra-uni format --check src
-bunx ultra-uni format --write src
+bunx ultra-uni format --check src/*.ts
+bunx ultra-uni format --write src/app.ts
 bunx ultra-uni format --stdin-filepath src/app.ts < src/app.ts
-bunx ultra-uni measure src
+bunx ultra-uni measure src/app.ts src/util.ts
 ```
 
-Pass files or directories. With no paths, the CLI scans the current directory. Directory scans use `detectLanguage`, skip symlinks, `.git` and `node_modules`, and apply `.gitignore` files from the working directory down. An explicitly named regular file bypasses ignores. Input must be UTF-8 without NUL bytes. Use `--stdin-filepath` with any command to read standard input and infer the language from a path. This mode never writes files.
+Supply one or more supported regular files. The caller selects files, including expanding any shell wildcards. The CLI rejects directories and symbolic links. Input must be UTF-8 without NUL bytes. Use `--stdin-filepath` with any command to read standard input and infer the language from a path. This mode never writes files.
 
 - `lint` runs single-file checks. Use `--json` for an array of diagnostics with a `file` field. The optional JSON configuration takes the same `rules` and `sourceType` as `lint`. For example, `{"rules":{"eqeqeq":"error","no-debugger":"off"}}` enables strict equality checks and disables debugger warnings. `--fix` edits files and reports the remaining findings. Only `--fix --unsafe` permits changes that can affect behavior.
 - `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
