@@ -1259,7 +1259,7 @@ export interface MessageMethods {
 
 const DATE_SORT_FIELDS = new Set(['createdAt', 'updatedAt']);
 /** Cursor marker for a null or missing sort value, which MongoDB orders before every string, '' included. */
-const NULL_SORT_VALUE = '^@';
+const NULL_SORT_VALUE = '\u0000';
 const OBJECT_ID_PATTERN = /^[0-9a-f]{24}$/i;
 
 /** Encodes the last row of a page as `<sortValue>|<_id>`; dates use ISO strings so milliseconds survive. */
