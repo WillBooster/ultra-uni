@@ -377,6 +377,9 @@ fn halstead_has_finite_zeroes_for_an_empty_vocabulary_or_no_operands() {
 
 #[test]
 fn halstead_excludes_generic_and_parameter_delimiters() {
+    let ascii = include_str!("../../../../test/fixtures/oss/zig-ascii.zig");
+    let lower = function_at("zig", ascii, 273);
+    assert_eq!(lower["halstead"]["totalOperators"], 15);
     let array = include_str!("../../../../test/fixtures/oss/newtonsoft-json-JArray.cs");
     let string = include_str!("../../../../test/fixtures/oss/arrayvec-array_string.rs");
     let enumerable = include_str!("../../../../test/fixtures/oss/rails-enumerable.rb");

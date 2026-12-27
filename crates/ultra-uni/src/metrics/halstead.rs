@@ -312,7 +312,10 @@ fn is_operation(kind: &str, parent: &str) -> bool {
                 | "conditional_access_expression"
         ),
         "@" => parent == "binary_operator",
-        "|" => !matches!(parent, "closure_parameters" | "block_parameters"),
+        "|" => !matches!(
+            parent,
+            "closure_parameters" | "block_parameters" | "payload"
+        ),
         "->" => !matches!(
             parent,
             "function_item"
