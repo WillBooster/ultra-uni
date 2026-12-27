@@ -154,28 +154,31 @@ function collect(paths) {
   for (const input of paths) {
     const file = path.resolve(input);
     const stats = lstatSync(file);
-    if (stats.isDirectory()) visit(file, ancestors(file), files);
+    if (stats.isDirectory()) visitRoot(file, files);
     else if (stats.isFile() && detectLanguage(file)) files.add(file);
     else throw new Error(`${input}: Expected a supported regular file or directory`);
   }
   return [...files].map((file) => path.relative('.', file)).toSorted();
 }
 
-function ancestors(directory) {
+function visitRoot(directory, files) {
   const rules = [];
   const relative = path.relative('.', directory);
-  if (!relative || path.isAbsolute(relative) || relative.split(path.sep)[0] === '..') return rules;
-  for (let depth = relative.split(path.sep).length; depth > 0; depth--) {
-    directory = path.dirname(directory);
-    rules.push(...ignoreRules(directory));
+  const parts = relative.split(path.sep);
+  if (relative && !path.isAbsolute(relative) && parts[0] !== '..') {
+    let parent = process.cwd();
+    for (const part of parts) {
+      rules.unshift(...ignoreRules(parent));
+      parent = path.join(parent, part);
+      if (ignored(rules, parent, true) || lstatSync(parent).isSymbolicLink()) return;
+    }
   }
-  return rules;
+  visit(directory, rules, files);
 }
 
 function visit(directory, parents, files) {
   const rules = [...ignoreRules(directory), ...parents];
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
-    if (entry.name === '.git' || entry.name === 'node_modules') continue;
     const file = path.join(directory, entry.name);
     if (ignored(rules, file, entry.isDirectory())) continue;
     if (entry.isDirectory()) visit(file, rules, files);
@@ -184,6 +187,7 @@ function visit(directory, parents, files) {
 }
 
 function ignored(rules, file, directory) {
+  if (path.basename(file) === '.git' || path.basename(file) === 'node_modules') return true;
   for (const { base, matcher } of rules) {
     const result = matcher.test(path.relative(base, file) + (directory ? '/' : ''));
     if (result.ignored || result.unignored) return result.ignored;
