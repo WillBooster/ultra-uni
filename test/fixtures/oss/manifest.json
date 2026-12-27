@@ -2422,5 +2422,11 @@
     "repository": "https://github.com/DefinitelyTyped/DefinitelyTyped",
     "commit": "b54335560481e47a3f966391037e3d3a7d1edfa9",
     "path": "types/react/global.d.ts"
+  },
+  {
+    "file": "fresh-reviver.ts",
+    "repository": "https://github.com/denoland/fresh",
+    "commit": "86d6cdeb331a719cf8b1c85bf5e43c8ffa889b3b",
+    "path": "packages/fresh/src/runtime/client/reviver.ts"
   }
 ]

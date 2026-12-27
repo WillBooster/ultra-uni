@@ -15,6 +15,8 @@ const TYPES: &[&str] = &[
     "Document",
     "DocumentEventMap",
     "NodeListOf",
+    "Comment",
+    "Text",
     "HTMLElementEventMap",
     "HTMLElementTagNameMap",
     "HTMLElementDeprecatedTagNameMap",

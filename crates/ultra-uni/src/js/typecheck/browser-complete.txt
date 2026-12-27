@@ -28,8 +28,10 @@ CanvasText
 CanvasTextDrawingStyles
 CanvasTransform
 CanvasUserInterface
+CharacterData
 ChildNode
 ClipboardEvent
+Comment
 CompositionEvent
 Console
 DOMRect
@@ -170,6 +172,7 @@ Slottable
 Storage
 StorageEvent
 SubmitEvent
+Text
 TextMetrics
 ToggleEvent
 Touch

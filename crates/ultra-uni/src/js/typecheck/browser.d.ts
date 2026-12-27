@@ -785,6 +785,22 @@ interface CanvasUserInterface {
     drawFocusIfNeeded(element: Element): void;
     drawFocusIfNeeded(path: Path2D, element: Element): void;
 }
+interface CharacterData extends Node, ChildNode, NonDocumentTypeChildNode {
+    data: string;
+    readonly length: number;
+    readonly ownerDocument: Document;
+    appendData(data: string): void;
+    deleteData(offset: number, count: number): void;
+    insertData(offset: number, data: string): void;
+    replaceData(offset: number, count: number, data: string): void;
+    substringData(offset: number, count: number): string;
+    get textContent(): string;
+    set textContent(value: string | null);
+}
+declare var CharacterData: {
+    prototype: CharacterData;
+    new(): CharacterData;
+};
 interface ChildNode extends Node {
     after(...nodes: (Node | string)[]): void;
     before(...nodes: (Node | string)[]): void;
@@ -797,6 +813,12 @@ interface ClipboardEvent extends Event {
 declare var ClipboardEvent: {
     prototype: ClipboardEvent;
     new(type: string, eventInitDict?: ClipboardEventInit): ClipboardEvent;
+};
+interface Comment extends CharacterData {
+}
+declare var Comment: {
+    prototype: Comment;
+    new(data?: string): Comment;
 };
 interface CompositionEvent extends UIEvent {
     readonly data: string;
@@ -3341,6 +3363,14 @@ interface SubmitEvent extends Event {
 declare var SubmitEvent: {
     prototype: SubmitEvent;
     new(type: string, eventInitDict?: SubmitEventInit): SubmitEvent;
+};
+interface Text extends CharacterData, Slottable {
+    readonly wholeText: string;
+    splitText(offset: number): Text;
+}
+declare var Text: {
+    prototype: Text;
+    new(data?: string): Text;
 };
 interface TextMetrics {
     readonly actualBoundingBoxAscent: number;
