@@ -2574,36 +2574,6 @@
     "path": "source/gd_table_table.h"
   },
   {
-    "file": "time-macros-string.rs",
-    "repository": "https://github.com/time-rs/time",
-    "commit": "3ce1048391093bfd058b06140357856a9a9e06e1",
-    "path": "time-macros/src/helpers/string.rs"
-  },
-  {
-    "file": "oauth2-deviceauth.go",
-    "repository": "https://github.com/golang/oauth2",
-    "commit": "0042180b24f3cfe500f4cad3cabbc33c0a341f78",
-    "path": "deviceauth.go"
-  },
-  {
-    "file": "puppet-tree_iterators.rb",
-    "repository": "https://github.com/puppetlabs/puppet",
-    "commit": "e227c27540975c25aa22d533a52424a9d2fc886a",
-    "path": "lib/puppet/pops/types/tree_iterators.rb"
-  },
-  {
-    "file": "dart-async-stream_subscription_transformer.dart",
-    "repository": "https://github.com/dart-lang/core",
-    "commit": "96987ee4fadbd66d714f41ee7d5498694de2e61f",
-    "path": "pkgs/async/lib/src/stream_subscription_transformer.dart"
-  },
-  {
-    "file": "hls-Class-Utils.hs",
-    "repository": "https://github.com/haskell/haskell-language-server",
-    "commit": "67019e45ecaad293388d05dc21a03939394ee7ce",
-    "path": "plugins/hls-class-plugin/src/Ide/Plugin/Class/Utils.hs"
-  },
-  {
     "file": "gpmdp-SettingsProvider.js",
     "repository": "https://github.com/MarshallOfSound/Google-Play-Music-Desktop-Player-UNOFFICIAL-",
     "commit": "b5c6bd893b76fce4a20494b46934f15977d3b777",
@@ -2614,83 +2584,5 @@
     "repository": "https://github.com/p-j-jx/Nono",
     "commit": "7a5c68fc4bf56ae3c52c876a456258cb62ded04b",
     "path": "src/app/not-found.tsx"
-  },
-  {
-    "file": "codeigniter-Migration.php",
-    "repository": "https://github.com/bcit-ci/CodeIgniter",
-    "commit": "3658d731eaabe6117298a105ffb5b9dd59e190ce",
-    "path": "system/libraries/Migration.php"
-  },
-  {
-    "file": "zig-SplitMix64.zig",
-    "repository": "https://github.com/ziglang/zig",
-    "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
-    "path": "lib/std/Random/SplitMix64.zig"
-  },
-  {
-    "file": "zig-parse_float-common.zig",
-    "repository": "https://github.com/ziglang/zig",
-    "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
-    "path": "lib/std/fmt/parse_float/common.zig"
-  },
-  {
-    "file": "zig-link-riscv.zig",
-    "repository": "https://github.com/ziglang/zig",
-    "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
-    "path": "src/link/riscv.zig"
-  },
-  {
-    "file": "zig-sbrk_allocator.zig",
-    "repository": "https://github.com/ziglang/zig",
-    "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
-    "path": "lib/std/heap/sbrk_allocator.zig"
-  },
-  {
-    "file": "zig-ascii.zig",
-    "repository": "https://github.com/ziglang/zig",
-    "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
-    "path": "lib/std/ascii.zig"
-  },
-  {
-    "file": "zig-json-static.zig",
-    "repository": "https://github.com/ziglang/zig",
-    "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
-    "path": "lib/std/json/static.zig"
-  },
-  {
-    "file": "laravel-LuaScripts.php",
-    "repository": "https://github.com/laravel/framework",
-    "commit": "c01873ecd74dbc98b7cdff1fbbd6ffde9b792292",
-    "path": "src/Illuminate/Queue/LuaScripts.php"
-  },
-  {
-    "file": "rquickjs-module_loader.rs",
-    "repository": "https://github.com/DelSkayn/rquickjs",
-    "commit": "65683b3eb73a1818287357ddf2c3fddd23d281d4",
-    "path": "core/src/loader/module_loader.rs"
-  },
-  {
-    "file": "laravel-SkipIfBatchCancelled.php",
-    "repository": "https://github.com/laravel/framework",
-    "commit": "c01873ecd74dbc98b7cdff1fbbd6ffde9b792292",
-    "path": "src/Illuminate/Queue/Middleware/SkipIfBatchCancelled.php"
-  },
-  {
-    "file": "dart-watcher-event_tree.dart",
-    "repository": "https://github.com/dart-lang/tools",
-    "commit": "23cb6c3dc0c6ab6199b12f989ed804cd4341e96d",
-    "path": "pkgs/watcher/lib/src/directory_watcher/recursive/event_tree.dart"
-  },
-  {
-    "file": "okio-Okio.kt",
-    "repository": "https://github.com/square/okio",
-    "commit": "0ad572ba4029cafea4c29c9749337ee68e8c5ed6",
-    "path": "okio/src/commonMain/kotlin/okio/Okio.kt"
-  },
-  {
-    "file": "symfony-Translator.php",
-    "repository": "https://github.com/symfony/symfony",
-    "commit": "6f841c00f41e5c037d40e1d739e2dc602c8f289d",
-    "path": "src/Symfony/Component/Translation/Translator.php"
   }
 ]

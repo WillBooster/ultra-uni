@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::ops::Range;
 
 use serde::Serialize;
 use tree_sitter::Node;
@@ -20,19 +19,6 @@ pub struct Halstead {
     pub effort: f64,
 }
 
-pub struct Token {
-    pub range: Range<usize>,
-    pub owner: Option<usize>,
-    symbol: Symbol,
-}
-
-enum Symbol {
-    Operand,
-    Operator,
-    ImplicitCall,
-    NullAwareAccess,
-}
-
 #[derive(Default)]
 struct Vocabulary<'a> {
     words: HashSet<(bool, &'a str)>,
@@ -41,39 +27,184 @@ struct Vocabulary<'a> {
     operands: usize,
 }
 
-pub fn measure(
-    source: &str,
-    tokens: Vec<Token>,
-    functions: &mut [Function],
-    roots: &[usize],
-) -> Halstead {
-    let mut file = Vocabulary::default();
-    let mut scopes: Vec<_> = functions.iter().map(|_| Vocabulary::default()).collect();
-    for token in tokens {
-        let scope = match token.owner {
-            Some(owner) => &mut scopes[roots[owner]],
-            None => &mut file,
-        };
-        match token.symbol {
-            Symbol::Operand => scope.add(false, &source[token.range]),
-            Symbol::Operator => scope.add(true, &source[token.range]),
-            Symbol::ImplicitCall => scope.add(true, "("),
-            Symbol::NullAwareAccess => scope.add(true, "?."),
-        }
-    }
-    for (index, function) in functions.iter_mut().enumerate().rev() {
-        if roots[index] != index {
-            continue;
-        }
-        let scope = std::mem::take(&mut scopes[index]);
-        function.details.as_mut().unwrap().halstead = scope.metrics();
-        match function.parent {
-            Some(parent) => scopes[roots[parent]].include(scope),
-            None => file.include(scope),
-        }
-    }
-    file.metrics()
+#[derive(Default)]
+pub(super) struct Collector<'a> {
+    file: Vocabulary<'a>,
+    functions: Vec<Vocabulary<'a>>,
+    covered_until: usize,
 }
+
+#[derive(Clone, Copy)]
+pub(super) enum Role {
+    Ignore,
+    Operand,
+    Operator,
+    Template,
+}
+
+impl<'a> Collector<'a> {
+    pub fn observe(&mut self, source: &'a str, role: Role, current: &Step, path: &[Step]) {
+        let node = current.node;
+        if matches!(role, Role::Ignore) || node.start_byte() < self.covered_until {
+            return;
+        }
+        let operator = match role {
+            Role::Operand => false,
+            Role::Template if plain_template(node) => false,
+            Role::Operator if is_operation(current.kind, path.last().map_or("", |p| p.kind)) => {
+                true
+            }
+            _ => return,
+        };
+        let range = node.byte_range();
+        if !range.is_empty() {
+            self.covered_until = range.end;
+            self.scope(current.inner.function)
+                .add(operator, &source[range]);
+        }
+    }
+
+    pub fn finish(mut self, functions: &mut [Function]) -> Halstead {
+        self.functions
+            .resize_with(functions.len(), Vocabulary::default);
+        for function in functions.iter_mut().rev() {
+            let scope = self.functions.pop().unwrap();
+            function.details.as_mut().unwrap().halstead = Some(scope.metrics());
+            self.scope(function.parent).include(scope);
+        }
+        self.file.metrics()
+    }
+
+    fn scope(&mut self, id: Option<usize>) -> &mut Vocabulary<'a> {
+        let Some(id) = id else { return &mut self.file };
+        if id >= self.functions.len() {
+            self.functions.resize_with(id + 1, Vocabulary::default);
+        }
+        &mut self.functions[id]
+    }
+}
+
+impl Role {
+    pub fn of(kind: &str) -> Self {
+        match kind {
+            "identifier"
+            | "type_identifier"
+            | "property_identifier"
+            | "private_property_identifier"
+            | "shorthand_property_identifier"
+            | "shorthand_property_identifier_pattern"
+            | "statement_identifier"
+            | "this"
+            | "super"
+            | "predefined_type"
+            | "number"
+            | "true"
+            | "false"
+            | "null"
+            | "undefined"
+            | "string"
+            | "regex"
+            | "string_fragment"
+            | "escape_sequence" => Self::Operand,
+            "template_string" => Self::Template,
+            _ if OPERATORS.contains(&kind) => Self::Operator,
+            _ => Self::Ignore,
+        }
+    }
+}
+
+fn plain_template(node: Node) -> bool {
+    node.named_children(&mut node.walk())
+        .all(|child| child.kind() != "template_substitution")
+}
+
+fn is_operation(kind: &str, parent: &str) -> bool {
+    match kind {
+        "(" => parent == "arguments",
+        "[" => parent == "subscript_expression",
+        "?" => matches!(parent, "ternary_expression" | "conditional_type"),
+        "<" | ">" | "*" => parent == "binary_expression",
+        "!" => matches!(parent, "unary_expression" | "non_null_expression"),
+        "=>" => parent == "arrow_function",
+        _ => true,
+    }
+}
+
+const OPERATORS: &[&str] = &[
+    "(",
+    "[",
+    "+",
+    "-",
+    "*",
+    "/",
+    "%",
+    "**",
+    "=",
+    "+=",
+    "-=",
+    "*=",
+    "/=",
+    "%=",
+    "**=",
+    "==",
+    "!=",
+    "===",
+    "!==",
+    "<",
+    "<=",
+    ">",
+    ">=",
+    "!",
+    "~",
+    "&",
+    "|",
+    "^",
+    "++",
+    "--",
+    "<<",
+    ">>",
+    ">>>",
+    "<<=",
+    ">>=",
+    ">>>=",
+    "&=",
+    "|=",
+    "^=",
+    "&&",
+    "||",
+    "&&=",
+    "||=",
+    "??",
+    "??=",
+    "?",
+    "optional_chain",
+    "?.",
+    "=>",
+    "...",
+    ".",
+    "in",
+    "instanceof",
+    "typeof",
+    "new",
+    "delete",
+    "as",
+    "if",
+    "else",
+    "for",
+    "while",
+    "do",
+    "try",
+    "catch",
+    "finally",
+    "switch",
+    "case",
+    "return",
+    "throw",
+    "yield",
+    "await",
+    "break",
+    "continue",
+];
 
 impl<'a> Vocabulary<'a> {
     fn add(&mut self, operator: bool, word: &'a str) {
@@ -120,410 +251,3 @@ impl<'a> Vocabulary<'a> {
         }
     }
 }
-
-#[derive(Default)]
-pub(super) struct Tokenizer {
-    covered_until: usize,
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum Role {
-    Ignore,
-    Skip,
-    Operand,
-    LeafOperand,
-    Literal,
-    String,
-    Operator,
-    Call,
-    NullAwareAccess,
-}
-
-impl Tokenizer {
-    pub fn read(&mut self, role: Role, current: &Step, path: &[Step]) -> Option<Token> {
-        let node = current.node;
-        if matches!(role, Role::Ignore)
-            || node.start_byte() < self.covered_until
-            || node.start_byte() == node.end_byte()
-        {
-            return None;
-        }
-        let symbol = match role {
-            Role::Skip => {
-                self.covered_until = node.end_byte();
-                return None;
-            }
-            Role::Operand => Symbol::Operand,
-            Role::LeafOperand if node.child_count() == 0 => Symbol::Operand,
-            Role::Literal if node.named_child_count() == 0 => Symbol::Operand,
-            Role::String if plain_string(node) => Symbol::Operand,
-            Role::NullAwareAccess => Symbol::NullAwareAccess,
-            Role::Call if implicit_call(current, path) => Symbol::ImplicitCall,
-            Role::Operator
-                if node.child_count() == 0
-                    && is_operation(current.kind, path.last().map_or("", |step| step.kind)) =>
-            {
-                Symbol::Operator
-            }
-            _ => return None,
-        };
-        if matches!(symbol, Symbol::Operand | Symbol::Operator) {
-            self.covered_until = node.end_byte();
-        }
-        Some(Token {
-            range: node.byte_range(),
-            owner: current.inner.function,
-            symbol,
-        })
-    }
-}
-
-impl Role {
-    pub fn of(kind: &str) -> Self {
-        match kind {
-            "call" | "apply" | "annotated_lambda" => Self::Call,
-            // Dart's external scanner hides the ?. token from the tree.
-            "null_aware_member_expression" => Self::NullAwareAccess,
-            "haddock" | "preproc_include" | "preproc_def" | "preproc_function_def" => Self::Skip,
-            _ if kind.contains("comment") => Self::Skip,
-            "string"
-            | "heredoc"
-            | "string_literal"
-            | "template_string"
-            | "encapsed_string"
-            | "regex"
-            | "multiline_string_literal"
-            | "interpolated_string_expression" => Self::String,
-            "identifier"
-            | "identifier_dollar_escaped"
-            | "implicit_variable"
-            | "variable"
-            | "name"
-            | "type_variable"
-            | "constructor"
-            | "constant"
-            | "instance_variable"
-            | "class_variable"
-            | "global_variable"
-            | "simple_symbol"
-            | "self"
-            | "this"
-            | "super"
-            | "base"
-            | "primitive_type"
-            | "predefined_type"
-            | "boolean_type"
-            | "void_type"
-            | "integral_type"
-            | "floating_point_type"
-            | "integer"
-            | "float"
-            | "number"
-            | "true"
-            | "false"
-            | "null"
-            | "undefined"
-            | "nil"
-            | "none"
-            | "character"
-            | "char_literal"
-            | "character_literal"
-            | "boolean_literal"
-            | "integer_literal"
-            | "float_literal"
-            | "raw_string_literal"
-            | "nowdoc"
-            | "interpreted_string_literal"
-            | "shorthand_property_identifier_pattern"
-            | "string_fragment"
-            | "string_content"
-            | "escape_sequence" => Self::Operand,
-            "boolean" | "char" => Self::Literal,
-            "implicit_parameter" => Self::LeafOperand,
-            _ if kind.ends_with("_identifier") || kind.ends_with("_literal") => Self::LeafOperand,
-            _ if kind.ends_with("_operator") || OPERATORS.contains(&kind) => Self::Operator,
-            _ => Self::Ignore,
-        }
-    }
-}
-
-pub(super) fn in_pattern(cursor: &tree_sitter::TreeCursor, kind: &str, path: &[Step]) -> bool {
-    match cursor.field_name() {
-        Some("expression") => false,
-        Some("pattern" | "patterns" | "synonym") => true,
-        _ => {
-            matches!(kind, "patterns" | "quoted_pattern") || path.last().is_some_and(|p| p.pattern)
-        }
-    }
-}
-
-fn implicit_call(current: &Step, path: &[Step]) -> bool {
-    let node = current.node;
-    match current.kind {
-        "apply" => !current.pattern && applies_value(node),
-        "annotated_lambda" => sole_argument(path),
-        _ => {
-            node.child_by_field_name("method").is_some()
-                && node
-                    .child_by_field_name("arguments")
-                    .and_then(|args| args.child(0))
-                    .is_none_or(|first| first.kind() != "(")
-        }
-    }
-}
-
-fn sole_argument(path: &[Step]) -> bool {
-    path.last().is_some_and(|parent| {
-        parent.kind == "call_expression"
-            && parent
-                .previous
-                .is_some_and(|previous| previous.kind() != "value_arguments")
-    })
-}
-
-fn applies_value(node: Node) -> bool {
-    node.child_by_field_name("function").is_some()
-        && node
-            .child_by_field_name("argument")
-            .is_some_and(|arg| !matches!(arg.kind(), "type_application" | "explicit_type"))
-}
-
-fn plain_string(node: Node) -> bool {
-    let node = if node.kind() == "heredoc" {
-        let Some(body) = node.child_by_field_name("value") else {
-            return true;
-        };
-        body
-    } else {
-        node
-    };
-    node.named_children(&mut node.walk()).all(|child| {
-        matches!(
-            child.kind(),
-            "string_start"
-                | "string_end"
-                | "string_literal_content"
-                | "string_fragment"
-                | "multiline_string_fragment"
-                | "string_content"
-                | "escape_sequence"
-                | "interpolation_start"
-                | "interpolation_quote"
-                | "regex_flags"
-                | "regex_pattern"
-        )
-    })
-}
-
-fn is_operation(kind: &str, parent: &str) -> bool {
-    match kind {
-        "for" => !matches!(
-            parent,
-            "for_lifetimes" | "impl_item" | "higher_ranked_trait_bound"
-        ),
-        "(" => matches!(parent, "arguments" | "argument_list" | "value_arguments"),
-        "[" => matches!(
-            parent,
-            "subscript"
-                | "subscript_expression"
-                | "subscript_argument_list"
-                | "index_expression"
-                | "null_aware_index_expression"
-                | "slice_expression"
-                | "array_access"
-                | "element_reference"
-                | "bracketed_argument_list"
-        ),
-        "?" => matches!(
-            parent,
-            "conditional"
-                | "ternary_expression"
-                | "conditional_expression"
-                | "conditional_type"
-                | "try_expression"
-                | "conditional_access_expression"
-        ),
-        "@" => parent == "binary_operator",
-        "|" | "||" => !matches!(
-            parent,
-            "closure_parameters" | "block_parameters" | "payload"
-        ),
-        "->" => !matches!(
-            parent,
-            "function_item"
-                | "function_signature_item"
-                | "function_type"
-                | "closure_expression"
-                | "function_definition"
-                | "trailing_return_type"
-        ),
-        "<" | ">" => !matches!(
-            parent,
-            "type_arguments"
-                | "type_parameters"
-                | "type_argument_list"
-                | "type_parameter_list"
-                | "bracketed_type"
-                | "for_lifetimes"
-                | "template_argument_list"
-                | "template_parameter_list"
-                | "jsx_opening_element"
-                | "jsx_closing_element"
-                | "jsx_self_closing_element"
-        ),
-        _ => true,
-    }
-}
-
-const OPERATORS: &[&str] = &[
-    "(",
-    "[",
-    "+",
-    "-",
-    "*",
-    "/",
-    "%",
-    "**",
-    "//",
-    "~/",
-    "+%",
-    "-%",
-    "*%",
-    "+|",
-    "-|",
-    "*|",
-    "<<|",
-    "=",
-    "+=",
-    ".=",
-    "-=",
-    "*=",
-    "/=",
-    "%=",
-    "**=",
-    "//=",
-    "~/=",
-    "+%=",
-    "-%=",
-    "*%=",
-    "+|=",
-    "-|=",
-    "*|=",
-    "<<|=",
-    "==",
-    "!=",
-    "<>",
-    "===",
-    "!==",
-    "<",
-    "<=",
-    ">",
-    ">=",
-    "<=>",
-    "!",
-    "~",
-    "&",
-    "|",
-    "^",
-    "++",
-    "--",
-    "<<",
-    ">>",
-    ">>>",
-    "<<=",
-    ">>=",
-    ">>>=",
-    "&=",
-    "|=",
-    "^=",
-    "&&",
-    "||",
-    "&&=",
-    "||=",
-    "??",
-    "??=",
-    "?",
-    "?.",
-    "?:",
-    "!!",
-    "@",
-    "@=",
-    ":=",
-    "<-",
-    "=>",
-    "->",
-    "?->",
-    "=~",
-    "!~",
-    "..",
-    "...",
-    "..=",
-    "&^",
-    "&^=",
-    "&.",
-    ".",
-    "::",
-    "->*",
-    ".*",
-    ".?",
-    "operator",
-    "optional_chain",
-    "and",
-    "or",
-    "not",
-    "xor",
-    "in",
-    "is",
-    "!in",
-    "!is",
-    "instanceof",
-    "typeof",
-    "sizeof",
-    "alignof",
-    "new",
-    "delete",
-    "as",
-    "as?",
-    "if",
-    "else",
-    "elif",
-    "elseif",
-    "elsif",
-    "unless",
-    "for",
-    "foreach",
-    "while",
-    "loop",
-    "until",
-    "do",
-    "try",
-    "catch",
-    "except",
-    "rescue",
-    "ensure",
-    "finally",
-    "switch",
-    "select",
-    "defer",
-    "errdefer",
-    "fallthrough",
-    "case",
-    "match",
-    "when",
-    "return",
-    "throw",
-    "rethrow",
-    "raise",
-    "yield",
-    "await",
-    "co_await",
-    "co_yield",
-    "co_return",
-    "break",
-    "continue",
-    "next",
-    "redo",
-    "retry",
-    "goto",
-    "orelse",
-];

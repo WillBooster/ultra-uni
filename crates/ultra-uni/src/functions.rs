@@ -99,7 +99,8 @@ pub struct FunctionDetails {
     pub name: Option<Box<str>>,
     pub node_type: Box<str>,
     pub parameter_count: u32,
-    pub halstead: Halstead,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub halstead: Option<Halstead>,
     pub cognitive_contributions: Vec<Contribution>,
 }
 
@@ -119,7 +120,7 @@ impl FunctionDetails {
             name,
             node_type: function.kind().into(),
             parameter_count,
-            halstead: Halstead::default(),
+            halstead: None,
             cognitive_contributions: Vec::new(),
         }
     }

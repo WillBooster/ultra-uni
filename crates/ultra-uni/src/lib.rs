@@ -78,7 +78,7 @@ export interface DetailedMetrics extends Metrics {
   bytes: number;
   /** One-based line numbers counted in lines.code, in source order. */
   codeLineNumbers: number[];
-  /** Present for languages with complexity metrics. */
+  /** Present for JavaScript, TypeScript and TSX. */
   halstead?: HalsteadMetrics;
   functions?: DetailedFunctionMetrics[];
 }
@@ -101,8 +101,8 @@ export interface DetailedFunctionMetrics extends FunctionMetrics {
   nodeType: string;
   /** Explicit input slots, excluding syntactic receivers. */
   parameterCount: number;
-  /** Includes the declaration and any nested functions. */
-  halstead: HalsteadMetrics;
+  /** Present for JavaScript, TypeScript and TSX. Includes the declaration and nested functions. */
+  halstead?: HalsteadMetrics;
   /** In source order. The points sum to this function's cognitive complexity. */
   cognitiveContributions: CognitiveContribution[];
 }

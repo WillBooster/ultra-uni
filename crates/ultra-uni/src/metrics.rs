@@ -85,7 +85,7 @@ pub struct Scan {
     pub increments: Vec<Increment>,
     pub functions: Vec<Function>,
     pub operators: Vec<Operator>,
-    pub tokens: Vec<halstead::Token>,
+    pub halstead: Option<halstead::Halstead>,
     /// For each token that `scan` was given, the syntactic nesting of the code that starts
     /// there: what the level owner of the outermost node starting at the token gives its children.
     pub levels: Vec<Nesting>,
@@ -123,7 +123,6 @@ pub struct Step<'t> {
     pub category: Category,
     pub extra: bool,
     named: bool,
-    pattern: bool,
     /// The kind of the nearest node, from this one outward, that does not only group statements.
     pub holder: &'t str,
     /// The syntactic nesting the node gives its children.
@@ -185,8 +184,7 @@ pub fn scan(
     let mut levels = levels::TokenLevels::new(tokens);
     let mut path: Vec<Step> = Vec::new();
     let mut categories = KindCache::new();
-    let mut tokenizer = halstead::Tokenizer::default();
-    let haskell = scanner.detailed && root.kind() == "haskell";
+    let mut halstead = (scanner.detailed && profile.js_halstead).then(halstead::Collector::default);
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
         if is_directive_condition(cursor, &path) {
@@ -195,7 +193,7 @@ pub fn scan(
         let node = cursor.node();
         let (kind, category, role) = categories.get(node.kind_id(), || {
             let kind = node.kind();
-            let role = scanner.detailed.then(|| halstead::Role::of(kind));
+            let role = halstead.as_ref().map(|_| halstead::Role::of(kind));
             (kind, profile.classify(kind), role)
         });
         let holder =
@@ -206,7 +204,6 @@ pub fn scan(
             category,
             extra: node.is_extra(),
             named: node.is_named(),
-            pattern: haskell && halstead::in_pattern(cursor, kind, &path),
             holder,
             inner: Nesting::default(),
             continues_chain: false,
@@ -218,10 +215,8 @@ pub fn scan(
             equation: None,
         };
         scanner.visit(&mut current, cursor, &mut path);
-        if let Some(role) = role
-            && let Some(token) = tokenizer.read(role, &current, &path)
-        {
-            scanner.found.tokens.push(token);
+        if let (Some(collector), Some(role)) = (&mut halstead, role) {
+            collector.observe(source, role, &current, &path);
         }
         if let Some(parent) = path.last_mut() {
             parent.observe_child(&current);
@@ -233,6 +228,8 @@ pub fn scan(
         true
     });
     scanner.found.levels = levels.found;
+    scanner.found.halstead =
+        halstead.map(|collector| collector.finish(&mut scanner.found.functions));
     scanner.found
 }
 

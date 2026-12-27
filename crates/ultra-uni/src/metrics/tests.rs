@@ -256,24 +256,6 @@ fn attributes_directive_conditions_and_shared_statements_once() {
 }
 
 #[test]
-fn halstead_counts_ruby_calls_without_parentheses() {
-    let iterators = include_str!("../../../../test/fixtures/oss/puppet-tree_iterators.rb");
-    for (line, count) in [(184, 6), (241, 8)] {
-        assert_eq!(
-            function_at("ruby", iterators, line)["halstead"]["totalOperators"],
-            count
-        );
-    }
-    let source = include_str!("../../../../test/fixtures/oss/fileutils-fileutils.rb");
-    let result = detailed("ruby", source);
-    let functions = result["functions"].as_array().unwrap();
-    for name in ["ln_sf", "rm_f"] {
-        let wrapper = functions.iter().find(|f| f["name"] == name).unwrap();
-        assert_eq!(wrapper["halstead"]["totalOperators"], 1);
-    }
-}
-
-#[test]
 fn halstead_counts_distinct_spellings_and_occurrences() {
     let result = detailed("javascript", "function f(x) { return x + x; }");
     let metrics = &result["halstead"];
@@ -286,32 +268,6 @@ fn halstead_counts_distinct_spellings_and_occurrences() {
             "vocabulary": 4, "length": 6, "volume": 12.0, "difficulty": 2.0, "effort": 24.0
         })
     );
-}
-
-#[test]
-fn halstead_counts_the_same_typed_addition_across_grammars() {
-    for (language, source) in [
-        ("c", "int f(int x) { return x + x; }"),
-        ("cpp", "int f(int x) { return x + x; }"),
-        ("csharp", "class X { int F(int x) { return x + x; } }"),
-        ("dart", "int f(int x) { return x + x; }"),
-        ("go", "package p\nfunc f(x int) int { return x + x }"),
-        ("java", "class X { int f(int x) { return x + x; } }"),
-        ("kotlin", "fun f(x: Int): Int { return x + x }"),
-        ("python", "def f(x: int) -> int:\n    return x + x\n"),
-        ("rust", "fn f(x: i32) -> i32 { return x + x; }"),
-        (
-            "typescript",
-            "function f(x: number): number { return x + x; }",
-        ),
-        ("zig", "fn f(x: i32) i32 { return x + x; }"),
-    ] {
-        let result = detailed(language, source);
-        let metrics = &result["functions"][0]["halstead"];
-        assert_eq!(metrics["totalOperators"], 2, "{language}: {metrics}");
-        assert_eq!(metrics["distinctOperands"], 3, "{language}: {metrics}");
-        assert_eq!(metrics["totalOperands"], 6, "{language}: {metrics}");
-    }
 }
 
 #[test]
@@ -340,16 +296,6 @@ fn halstead_includes_a_nested_function_in_its_parent_once() {
     assert_eq!(functions[0]["halstead"]["distinctOperands"], 3);
     assert_eq!(functions[1]["halstead"]["length"], 5);
     assert_eq!(functions[1]["halstead"]["distinctOperands"], 2);
-}
-
-#[test]
-fn halstead_unites_shared_headers_and_live_arms() {
-    let source = "#if X\nint f(int a)\n#else\nint g(int a)\n#endif\n{\n#if Y\na++;\n#else\na--;\n#endif\n#if 0\na += 1;\n#endif\nreturn a;\n}";
-    let result = detailed("c", source);
-    assert_eq!(result["halstead"], result["functions"][0]["halstead"]);
-    assert_eq!(result["halstead"]["totalOperators"], 3);
-    assert_eq!(result["halstead"]["totalOperands"], 11);
-    assert_eq!(result["halstead"]["distinctOperands"], 4);
 }
 
 #[test]
@@ -383,195 +329,21 @@ fn halstead_has_finite_zeroes_for_an_empty_vocabulary_or_no_operands() {
 }
 
 #[test]
-fn halstead_excludes_generic_and_parameter_delimiters() {
-    let ascii = include_str!("../../../../test/fixtures/oss/zig-ascii.zig");
-    let lower = function_at("zig", ascii, 273);
-    assert_eq!(lower["halstead"]["totalOperators"], 15);
-    let array = include_str!("../../../../test/fixtures/oss/newtonsoft-json-JArray.cs");
-    let string = include_str!("../../../../test/fixtures/oss/arrayvec-array_string.rs");
-    let enumerable = include_str!("../../../../test/fixtures/oss/rails-enumerable.rb");
-    let loader = include_str!("../../../../test/fixtures/oss/rquickjs-module_loader.rs");
-    for (language, source, line, count) in [
-        ("csharp", array, 53, 1),
-        ("rust", string, 519, 1),
-        ("rust", string, 640, 12),
-        ("rust", loader, 50, 2),
-        ("ruby", enumerable, 150, 1),
+fn detailed_halstead_is_specific_to_javascript_and_typescript() {
+    for language in ["javascript", "typescript", "tsx"] {
+        let result = detailed(language, "function f(x) { return x + x; }");
+        assert_eq!(result["halstead"]["totalOperators"], 2);
+        assert_eq!(result["functions"][0]["halstead"], result["halstead"]);
+    }
+    for (language, source) in [
+        ("ruby", "def f(x)\n x + x\nend"),
+        ("rust", "fn f(x: i32) -> i32 { x + x }"),
+        ("c", "#if A\nint f(int x) { return x + x; }\n#endif\n"),
     ] {
-        let f = function_at(language, source, line);
-        assert_eq!(f["halstead"]["totalOperators"], count, "{language}:{line}");
+        let result = detailed(language, source);
+        assert!(result.get("halstead").is_none());
+        let f = &result["functions"][0];
+        assert_eq!(f["name"], "f");
+        assert!(f.get("halstead").is_none());
     }
-    let lines = crate::lint::LineIndex::new(loader);
-    assert!(!halstead_tokens("rust", loader).iter().any(|t| {
-        matches!(lines.position(t.range.start).line, 11 | 40)
-            && matches!(&loader[t.range.clone()], "<" | ">" | "for")
-    }));
-}
-
-#[test]
-fn halstead_counts_kotlin_calls_with_only_a_trailing_lambda() {
-    let source = include_str!("../../../../test/fixtures/oss/okio-Okio.kt");
-    assert_eq!(
-        function_at("kotlin", source, 54)["halstead"]["totalOperators"],
-        27
-    );
-}
-
-#[test]
-fn halstead_counts_haskell_expression_applications() {
-    let source = include_str!("../../../../test/fixtures/oss/constrained-monads-Constrained.hs");
-    for line in [545, 588] {
-        let f = function_at("haskell", source, line);
-        assert_eq!(f["halstead"]["totalOperators"], 2);
-    }
-    let utils = include_str!("../../../../test/fixtures/oss/hls-Class-Utils.hs");
-    let f = function_at("haskell", utils, 32);
-    assert_eq!(f["halstead"]["totalOperators"], 13);
-}
-
-#[test]
-fn halstead_counts_literal_operands_across_grammars() {
-    let script = include_str!("../../../../test/fixtures/oss/laravel-LuaScripts.php");
-    let controller = include_str!("../../../../test/fixtures/oss/aspnetcore-ValueController.cs");
-    let unit = include_str!("../../../../test/fixtures/oss/doctrine-UnitOfWork.php");
-    let utils = include_str!("../../../../test/fixtures/oss/hls-Class-Utils.hs");
-    for (language, source, line, count) in [
-        ("csharp", controller, 23, 7),
-        ("php", unit, 1056, 17),
-        ("php", script, 80, 2),
-        ("haskell", utils, 32, 16),
-    ] {
-        let f = function_at(language, source, line);
-        assert_eq!(f["halstead"]["totalOperands"], count, "{language}");
-    }
-}
-
-#[test]
-fn halstead_keeps_multiline_literals_as_one_token() {
-    let translator = include_str!("../../../../test/fixtures/oss/symfony-Translator.php");
-    let lines = crate::lint::LineIndex::new(translator);
-    let tokens = halstead_tokens("php", translator);
-    let covering: Vec<_> = tokens
-        .iter()
-        .filter(|t| (310..=319).contains(&lines.position(t.range.end).line))
-        .map(|t| lines.position(t.range.start).line)
-        .collect();
-    assert_eq!(covering, [309]);
-    let source =
-        include_str!("../../../../test/fixtures/oss/langchain4j-ExpandingQueryTransformer.java");
-    let lines = crate::lint::LineIndex::new(source);
-    let spans: Vec<_> = halstead_tokens("java", source)
-        .iter()
-        .map(|token| {
-            (
-                lines.position(token.range.start).line,
-                lines.position(token.range.end).line,
-            )
-        })
-        .filter(|(start, _)| (43..=50).contains(start))
-        .collect();
-    assert_eq!(spans, [(43, 50)]);
-}
-
-#[test]
-fn halstead_counts_named_operator_leaves_and_hidden_member_access() {
-    let batch = include_str!("../../../../test/fixtures/oss/laravel-SkipIfBatchCancelled.php");
-    let events = include_str!("../../../../test/fixtures/oss/dart-watcher-event_tree.dart");
-    let point = include_str!("../../../../test/fixtures/oss/dotnet-Point.cs");
-    let algorithms = include_str!("../../../../test/fixtures/oss/dart-collection-algorithms.dart");
-    let zip = include_str!("../../../../test/fixtures/oss/dart-async-stream_zip.dart");
-    let stream = include_str!(
-        "../../../../test/fixtures/oss/dart-async-stream_subscription_transformer.dart"
-    );
-    for (language, source, line, count) in [
-        ("csharp", point, 151, 2),
-        ("php", batch, 14, 9),
-        ("dart", events, 50, 3),
-        ("dart", algorithms, 78, 3),
-        ("dart", zip, 61, 10),
-        ("dart", zip, 68, 10),
-        ("dart", zip, 107, 8),
-        ("dart", stream, 66, 3),
-        ("dart", stream, 76, 2),
-    ] {
-        let f = function_at(language, source, line);
-        assert_eq!(
-            f["halstead"]["totalOperators"], count,
-            "{language} line {line}"
-        );
-    }
-}
-
-#[test]
-fn halstead_includes_control_flow_and_operator_tokens() {
-    for (name, words) in [
-        (
-            "oauth2-deviceauth.go",
-            &[
-                (144, "defer"),
-                (168, "defer"),
-                (170, "select"),
-                (192, "fallthrough"),
-            ][..],
-        ),
-        ("time-macros-string.rs", &[(40, "loop"), (64, "loop")][..]),
-        (
-            "fileutils-fileutils.rb",
-            &[(790, "next"), (2038, "retry"), (2214, "rescue")][..],
-        ),
-        ("ruby-subclass_compatible.rb", &[(324, "ensure")][..]),
-        (
-            "puppet-tree_iterators.rb",
-            &[(165, "redo"), (167, "redo")][..],
-        ),
-        ("symfony-HttpKernel.php", &[(197, ".=")][..]),
-        ("doctrine-UnitOfWork.php", &[(720, "elseif")][..]),
-        ("dart-collection-algorithms.dart", &[(638, "~/")][..]),
-        ("dart-async-stream_zip.dart", &[(93, "rethrow")][..]),
-        ("codeigniter-Migration.php", &[(314, "<>")][..]),
-        ("zig-SplitMix64.zig", &[(15, "+%="), (18, "*%")][..]),
-        ("zig-parse_float-common.zig", &[(69, "+%"), (70, "-%")][..]),
-        (
-            "zig-link-riscv.zig",
-            &[(7, "-|"), (21, "+|="), (22, "-|=")][..],
-        ),
-        ("zig-sbrk_allocator.zig", &[(50, "+|")][..]),
-        (
-            "zig-json-static.zig",
-            &[
-                (103, "errdefer"),
-                (105, "errdefer"),
-                (159, "errdefer"),
-                (161, "errdefer"),
-                (304, ".?"),
-                (488, ".?"),
-            ][..],
-        ),
-    ] {
-        let language = crate::detect::detect(name).unwrap();
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/oss");
-        let source = std::fs::read_to_string(dir.join(name)).unwrap();
-        let tokens = halstead_tokens(language, &source);
-        let lines = crate::lint::LineIndex::new(&source);
-        for &(line, word) in words {
-            assert!(
-                tokens.iter().any(|t| &source[t.range.clone()] == word
-                    && lines.position(t.range.start).line == line),
-                "{name}:{line}: {word}"
-            );
-        }
-    }
-}
-
-fn halstead_tokens(language: &str, source: &str) -> Vec<super::halstead::Token> {
-    let (spec, tree) = crate::parse::parse(language, source).unwrap();
-    super::scan(
-        source,
-        tree.unwrap().root_node(),
-        spec.profile.unwrap(),
-        &|_| 0,
-        &[],
-        super::ScanMode::Single(Detail::Detailed),
-    )
-    .tokens
 }

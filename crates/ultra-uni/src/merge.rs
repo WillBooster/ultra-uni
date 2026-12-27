@@ -59,8 +59,6 @@ pub struct Merged {
     /// Where each operator stands.
     operators: Vec<Nesting>,
     operator_starts: Option<Vec<usize>>,
-    tokens: Vec<halstead::Token>,
-    token_starts: HashSet<usize>,
 }
 
 pub struct Totals {
@@ -84,7 +82,6 @@ impl Merged {
         let mut merged = Self {
             increments: scan.increments,
             functions: scan.functions,
-            tokens: scan.tokens,
             ..Self::new(detail)
         };
         for operator in scan.operators {
@@ -106,7 +103,9 @@ impl Merged {
             }
         }
         let roots = (0..merged.functions.len()).collect();
-        merged.finish(source, scan.running.unwrap(), roots)
+        let mut result = merged.finish(source, scan.running.unwrap(), roots);
+        result.halstead = scan.halstead;
+        result
     }
 
     pub fn new(detail: Detail) -> Self {
@@ -141,12 +140,6 @@ impl Merged {
         }
         for operator in scan.operators {
             self.add_operator(operator.parts, rebase(operator.place));
-        }
-        for mut token in scan.tokens {
-            if self.token_starts.insert(token.range.start) {
-                token.owner = token.owner.map(|owner| owner + known);
-                self.tokens.push(token);
-            }
         }
         scan.levels.into_iter().map(rebase).collect()
     }
@@ -249,21 +242,13 @@ impl Merged {
                 parent.ncss += ncss + own_statement;
             }
         }
-        let halstead = self.operator_starts.is_some().then(|| {
-            halstead::measure(
-                source,
-                std::mem::take(&mut self.tokens),
-                &mut self.functions,
-                &roots,
-            )
-        });
         Complexity {
             function_count,
             cyclomatic_complexity: file.cyclomatic,
             cognitive_complexity: file.cognitive,
             ncss: file.ncss,
             max_nesting_depth: file.max_nesting_depth,
-            halstead,
+            halstead: None,
             functions: totals.map(|totals| self.function_metrics(source, &roots, totals)),
         }
     }

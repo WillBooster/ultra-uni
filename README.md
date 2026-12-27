@@ -155,7 +155,7 @@ Computed method names such as `[Symbol.iterator]` retain their written brackets.
 
 Each detailed function also has `cognitiveContributions` in source order. Their `points` sum to that function's cognitive complexity. Each `start` locates a construct (`syntax`), an operator in a logical sequence (`logical`), a directive including its condition (`directive`), or a nested function with its cost at the enclosing depth (`nested-function`). Inspect the nested function's own entry for its breakdown. When different preprocessor views prevent a consistent breakdown, one `function` entry gives the total.
 
-For languages with complexity metrics, `measureDetailed` includes `halstead` for the file and each function. The function includes its declaration and nested functions. Count distinct tokens by spelling and role. Names, primitive types and literals are operands. Operators include arithmetic, assignments, control flow keywords, calls and indexing. Grouping parentheses and parameter delimiters carry no cost. Shared source locations count once across conditional views.
+For JavaScript (including JSX), TypeScript and TSX, `measureDetailed` includes `halstead` for the file and each function. Other languages omit both fields. The function includes its declaration and nested functions. Count distinct tokens by spelling and role. Names, primitive types and literals are operands. Operators include arithmetic, assignments, control flow keywords, calls with argument lists and indexing. Grouping parentheses and parameter delimiters carry no cost.
 
 - `length` adds `totalOperators` and `totalOperands`. `vocabulary` adds `distinctOperators` and `distinctOperands`.
 - `volume` is length times the base-two logarithm of vocabulary, or zero for an empty vocabulary.
