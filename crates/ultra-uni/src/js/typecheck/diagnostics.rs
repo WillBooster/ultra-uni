@@ -30,7 +30,7 @@ impl<'a> Project<'a> {
                 K::ImportSpecifier => self.check_import(site),
                 K::ExportSpecifier => self.check_reexport(site),
                 K::Call => self
-                    .check_dynamic_import(site)
+                    .check_dynamic_import(site, &mut result)
                     .or_else(|| self.empty_resolution(site))
                     .or_else(|| self.check_call(site)),
                 K::Declarator | K::Field => self.check_declaration(site),
@@ -203,16 +203,7 @@ impl<'a> Project<'a> {
             ));
         }
         if let Some((module, _)) = module {
-            if !self.options.jsx && self.files[module.file].path.ends_with(".tsx") && module.id == 0
-            {
-                result.push(issue(
-                    ast,
-                    source,
-                    6142,
-                    format!("Module '{specifier}' resolves to TSX but JSX support is disabled."),
-                ));
-            }
-            return self.check_extension(site, source, specifier);
+            return self.resolved_policy(site, source, specifier, module, result);
         }
         Some(issue(
             ast,

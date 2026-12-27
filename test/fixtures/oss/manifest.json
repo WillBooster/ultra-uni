@@ -2356,5 +2356,41 @@
     "repository": "https://github.com/pmndrs/valtio",
     "commit": "1ba9a31cf99a4f1677e53ccbbe55927d31838297",
     "path": "src/vanilla/utils/applyChanges.ts"
+  },
+  {
+    "file": "fresh-mod.ts",
+    "repository": "https://github.com/denoland/fresh",
+    "commit": "86d6cdeb331a719cf8b1c85bf5e43c8ffa889b3b",
+    "path": "packages/fresh/src/runtime/client/mod.ts"
+  },
+  {
+    "file": "fresh-polyfills.ts",
+    "repository": "https://github.com/denoland/fresh",
+    "commit": "86d6cdeb331a719cf8b1c85bf5e43c8ffa889b3b",
+    "path": "packages/fresh/src/runtime/client/polyfills.ts"
+  },
+  {
+    "file": "fresh-partials.ts",
+    "repository": "https://github.com/denoland/fresh",
+    "commit": "86d6cdeb331a719cf8b1c85bf5e43c8ffa889b3b",
+    "path": "packages/fresh/src/runtime/client/partials.ts"
+  },
+  {
+    "file": "fresh-preact_hooks_client.ts",
+    "repository": "https://github.com/denoland/fresh",
+    "commit": "86d6cdeb331a719cf8b1c85bf5e43c8ffa889b3b",
+    "path": "packages/fresh/src/runtime/client/preact_hooks_client.ts"
+  },
+  {
+    "file": "lexical-ImageNode.tsx",
+    "repository": "https://github.com/facebook/lexical",
+    "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
+    "path": "packages/lexical-playground/src/nodes/ImageNode.tsx"
+  },
+  {
+    "file": "lexical-ImageComponent.tsx",
+    "repository": "https://github.com/facebook/lexical",
+    "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
+    "path": "packages/lexical-playground/src/nodes/ImageComponent.tsx"
   }
 ]

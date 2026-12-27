@@ -3,33 +3,42 @@ use std::collections::HashSet;
 use super::{F, Issue, K, Project, Site, diagnostics::issue};
 
 impl Project<'_> {
-    pub(super) fn check_dynamic_import(&self, site: Site) -> Option<Issue> {
+    pub(super) fn check_dynamic_import(
+        &self,
+        site: Site,
+        result: &mut Vec<Issue>,
+    ) -> Option<Issue> {
         let ast = self.ast(site);
-        if self.options.allow_importing_ts_extensions || ast.text(ast.callee(site.id)?) != "import"
-        {
+        if ast.text(ast.callee(site.id)?) != "import" {
             return None;
         }
         let source = ast.first(ast.field(site.id, F::Arguments)?)?;
         let specifier = ast.plain_string(source)?;
-        self.module(site, specifier)?;
-        self.check_extension(site, source, specifier)
+        let module = self.module(site, specifier)?;
+        self.resolved_policy(site, source, specifier, module, result)
     }
 
-    pub(super) fn check_extension(
+    pub(super) fn resolved_policy(
         &self,
         site: Site,
         source: super::Id,
         specifier: &str,
+        module: Site,
+        result: &mut Vec<Issue>,
     ) -> Option<Issue> {
         let ast = self.ast(site);
+        if !self.options.jsx && self.files[module.file].path.ends_with(".tsx") && module.id == 0 {
+            result.push(issue(
+                ast,
+                source,
+                6142,
+                format!("Module '{specifier}' resolves to TSX but JSX support is disabled."),
+            ));
+        }
         if self.options.allow_importing_ts_extensions
             || !specifier.starts_with('.')
             || ast.kind(site.id) == K::ImportType
             || ast.token(site.id, "type").is_some()
-            || (ast.kind(site.id) == K::ImportStatement
-                && !ast
-                    .children(site.id)
-                    .any(|id| ast.kind(id) == K::ImportClause))
         {
             return None;
         }

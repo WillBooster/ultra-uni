@@ -1274,3 +1274,33 @@ function lines(code: string, ...numbers: number[]): unknown[] {
 function fixture(name: string): string {
   return readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', name), 'utf8');
 }
+
+test('checks resolved side-effect imports under an explicit extension policy', async () => {
+  const files = {
+    'mod.ts': fixture('fresh-mod.ts'),
+    'polyfills.ts': fixture('fresh-polyfills.ts'),
+    'preact_hooks_client.ts': fixture('fresh-preact_hooks_client.ts'),
+    'partials.ts': fixture('fresh-partials.ts'),
+  };
+  const { body } = await checkProject(files, { allowImportingTsExtensions: false, moduleResolution: 'bundler' });
+  for (const line of [1, 2, 3]) {
+    const banned = expect.objectContaining({ code: 'TS5097', start: expect.objectContaining({ line, column: 8 }) });
+    expect(body).toMatchObject({ result: { 'mod.ts': expect.arrayContaining([banned]) } });
+  }
+});
+
+test.each([true, false])(
+  'checks JSX on lazy imports with allowImportingTsExtensions=%s',
+  async (allowImportingTsExtensions) => {
+    const files = {
+      'ImageNode.tsx': fixture('lexical-ImageNode.tsx'),
+      'ImageComponent.tsx': fixture('lexical-ImageComponent.tsx'),
+    };
+    const { body } = await checkProject(files, { allowImportingTsExtensions, jsx: false, moduleResolution: 'bundler' });
+    const missing = expect.objectContaining({
+      code: 'TS6142',
+      start: expect.objectContaining({ line: 60, column: 48 }),
+    });
+    expect(body).toMatchObject({ result: { 'ImageNode.tsx': expect.arrayContaining([missing]) } });
+  }
+);
