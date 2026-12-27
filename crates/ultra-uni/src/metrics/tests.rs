@@ -533,6 +533,8 @@ fn halstead_includes_control_flow_and_operator_tokens() {
                 (105, "errdefer"),
                 (159, "errdefer"),
                 (161, "errdefer"),
+                (304, ".?"),
+                (488, ".?"),
             ][..],
         ),
     ] {

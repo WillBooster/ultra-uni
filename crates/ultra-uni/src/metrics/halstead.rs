@@ -452,6 +452,7 @@ const OPERATORS: &[&str] = &[
     "::",
     "->*",
     ".*",
+    ".?",
     "operator",
     "optional_chain",
     "and",
