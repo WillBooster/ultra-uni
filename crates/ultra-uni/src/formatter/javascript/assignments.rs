@@ -2,7 +2,7 @@
 
 use super::{bare, child, has_comments, is_field, operators, pieces};
 use crate::{
-    formatter::{Doc, Formatter, LINE_WIDTH},
+    formatter::{Doc, Formatter},
     syntax::Node,
 };
 
@@ -137,8 +137,8 @@ pub fn assign<'a>(
 fn layout<'a>(f: &Formatter<'a>, right: Node<'a>, has_short_left: bool) -> Layout {
     let value = bare(f, right);
     // A text that is as long as a line does not fit on the next one either.
-    if matches!(value.kind(), "string" | "template_string")
-        && !f.is_within(f.node(value), LINE_WIDTH - 4)
+    if (value.kind() == "template_string" || value.kind() == "string" && !f.oxfmt())
+        && !f.is_within(f.node(value), f.rules.line_width() - 4)
     {
         return Layout::Inline;
     }
@@ -148,7 +148,7 @@ fn layout<'a>(f: &Formatter<'a>, right: Node<'a>, has_short_left: bool) -> Layou
         "conditional_type" => return Layout::Below,
         "ternary_expression"
             if operators::has_breakable_condition(f, value)
-                || operators::is_conditional_chain(f, value) =>
+                || operators::uses_conditional_table(f, value) =>
         {
             return Layout::Below;
         }

@@ -8,6 +8,7 @@ use tree_sitter::Node;
 use crate::language::Profile;
 use crate::lint::Position;
 use crate::metrics::Nesting;
+use crate::metrics::halstead::Halstead;
 use crate::tree::first_code_child;
 
 /// A function that a tree shows. `order` tells apart functions of one kind that end together,
@@ -96,8 +97,9 @@ pub fn declared_name(function: Node) -> Option<Node> {
 pub struct FunctionDetails {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<Box<str>>,
-    node_type: Box<str>,
+    pub node_type: Box<str>,
     pub parameter_count: u32,
+    pub halstead: Halstead,
     pub cognitive_contributions: Vec<Contribution>,
 }
 
@@ -109,7 +111,7 @@ pub struct Contribution {
 }
 
 impl FunctionDetails {
-    pub fn read(function: Node, name: Option<Node>, source: &str) -> Self {
+    pub(crate) fn read(function: Node, name: Option<Node>, source: &str) -> Self {
         let signature = signature_node(function).unwrap_or(function);
         let name = signature_name(signature, name, source);
         let parameter_count = parameter_count(signature, name.as_deref(), source);
@@ -117,6 +119,7 @@ impl FunctionDetails {
             name,
             node_type: function.kind().into(),
             parameter_count,
+            halstead: Halstead::default(),
             cognitive_contributions: Vec::new(),
         }
     }

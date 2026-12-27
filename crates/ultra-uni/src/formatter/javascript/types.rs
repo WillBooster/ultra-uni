@@ -262,6 +262,41 @@ fn wrap(f: &Formatter, doc: Doc, break_around: bool) -> Doc {
     }
 }
 
+/// TypeScript ends `f<A | B>` at a line break, where the grammar goes on with comparisons.
+pub fn misread_type_arguments(node: Node) -> bool {
+    let is_part = |node: Node| {
+        node.kind() == "sequence_expression"
+            || node.kind() == "binary_expression"
+                && !matches!(super::parentheses::operator(node), "&&" | "||" | "??")
+    };
+    if !is_part(node) || node.parent().is_some_and(is_part) {
+        return false;
+    }
+    let mut open_count = 0;
+    let mut end_of_greater = None;
+    let mut stack = vec![node];
+    while let Some(part) = stack.pop() {
+        if part.is_extra() {
+            continue;
+        }
+        if let Some(end) = end_of_greater.take()
+            && node.text()[end - node.start()..part.start() - node.start()].contains('\n')
+        {
+            return true;
+        }
+        if is_part(part) {
+            let first = stack.len();
+            stack.extend(part.children());
+            stack[first..].reverse();
+        } else if part.kind() == "<" {
+            open_count += 1;
+        } else if matches!(part.kind(), ">" | ">>" | ">>>") && part.text().len() <= open_count {
+            end_of_greater = Some(part.end());
+        }
+    }
+    false
+}
+
 /// TypeScript rejects a comma after the last argument.
 pub fn type_arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let arguments: Vec<Node> = node.code_children().collect();

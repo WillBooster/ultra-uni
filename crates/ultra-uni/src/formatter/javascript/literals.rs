@@ -3,34 +3,45 @@
 use std::borrow::Cow;
 
 use super::{is_field, is_string_statement};
-use crate::{formatter::normalize_quotes, syntax::Node};
+use crate::{
+    formatter::{Doc, Formatter, quotes::preferred_quotes, requote},
+    syntax::Node,
+};
 
-/// A string in double quotes, or in the quotes that need fewer escapes.
-pub fn canonical_string(node: Node<'_>) -> Cow<'_, str> {
+pub fn string<'a>(f: &Formatter<'a>, node: Node<'a>, in_attribute: bool) -> Doc {
+    let preferred = if f.oxfmt() { '\'' } else { '"' };
+    if is_key(node) {
+        let key = canonical_key(node, preferred);
+        if !in_attribute || !key.ends_with(['"', '\'']) {
+            return f.text(key);
+        }
+    }
+    if in_attribute {
+        f.literal(requote(node.text(), '\''))
+    } else {
+        f.literal(canonical_string(node, preferred))
+    }
+}
+
+pub fn canonical_string(node: Node<'_>, preferred: char) -> Cow<'_, str> {
     let text = node.text();
     if text.len() < 2 {
         return Cow::Borrowed(text);
     }
     let inner = &text[1..text.len() - 1];
-    if text.starts_with('"') && !inner.contains(['"', '\'']) {
+    let attribute = node.parent().is_some_and(|p| p.kind() == "jsx_attribute");
+    let preferred = if attribute { '"' } else { preferred };
+    if text.starts_with(preferred) && !inner.contains(['"', '\'']) {
         return Cow::Borrowed(text);
     }
     // Neither an attribute nor a directive has escapes for quotes.
-    let has_no_escapes = node
-        .parent()
-        .is_some_and(|parent| parent.kind() == "jsx_attribute" || is_string_statement(parent));
-    if !has_no_escapes {
-        return Cow::Owned(normalize_quotes(text));
+    if !attribute && !node.parent().is_some_and(is_string_statement) {
+        return Cow::Owned(preferred_quotes(text, preferred));
     }
-    if inner.contains(['"', '\'']) && !(is_attribute(node) && !inner.contains('"')) {
+    if inner.contains(['"', '\'']) && !(attribute && !inner.contains('"')) {
         return Cow::Borrowed(text);
     }
-    Cow::Owned(format!("\"{inner}\""))
-}
-
-fn is_attribute(node: Node) -> bool {
-    node.parent()
-        .is_some_and(|parent| parent.kind() == "jsx_attribute")
+    Cow::Owned(format!("{preferred}{inner}{preferred}"))
 }
 
 /// Whether `node` is a property name whose quotes have no meaning.
@@ -54,7 +65,7 @@ pub fn is_key(node: Node) -> bool {
 }
 
 /// A property name without the quotes that it does not need.
-pub fn canonical_key(node: Node<'_>) -> Cow<'_, str> {
+pub fn canonical_key(node: Node<'_>, preferred: char) -> Cow<'_, str> {
     let text = node.text();
     if node.kind() != "string" || text.len() < 2 {
         return Cow::Borrowed(text);
@@ -68,7 +79,7 @@ pub fn canonical_key(node: Node<'_>) -> Cow<'_, str> {
     {
         return Cow::Borrowed(name);
     }
-    Cow::Owned(normalize_quotes(text))
+    canonical_string(node, preferred)
 }
 
 /// A number in lower case with a digit on each side of its point, or without the point.

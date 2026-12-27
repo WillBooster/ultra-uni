@@ -19,7 +19,7 @@ pub fn count(
     let node = current.node;
     let kind = current.kind;
     // C#'s grammar makes every directive an extra.
-    let is_extra = node.is_extra() && kind != "preproc_define";
+    let is_extra = current.extra && kind != "preproc_define";
     if is_extra || is_for_header(cursor, path) || is_bare_block(node, kind) {
         return 0;
     }

@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::functions::{Function, FunctionDetails};
 use crate::lint::{LineIndex, Position};
-use crate::metrics::{Detail, Increment, Nesting, Origin, Scan, Score, SequencePart};
+use crate::metrics::{Detail, Increment, Nesting, Origin, Scan, Score, SequencePart, halstead};
 
 mod attribution;
 
@@ -22,6 +22,8 @@ pub struct Complexity {
     pub cognitive_complexity: u64,
     pub ncss: u32,
     pub max_nesting_depth: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub halstead: Option<halstead::Halstead>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub functions: Option<Vec<FunctionMetrics>>,
 }
@@ -36,7 +38,7 @@ pub struct FunctionMetrics {
     pub ncss: u32,
     pub max_nesting_depth: u32,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
-    details: Option<Box<FunctionDetails>>,
+    pub details: Option<Box<FunctionDetails>>,
 }
 
 /// Conditional views share one increment per origin and keep the deepest reading.
@@ -57,10 +59,13 @@ pub struct Merged {
     /// Where each operator stands.
     operators: Vec<Nesting>,
     operator_starts: Option<Vec<usize>>,
+    tokens: Vec<halstead::Token>,
+    token_starts: HashSet<usize>,
 }
 
 pub struct Totals {
     file: Total,
+    function_count: u32,
     functions: Option<Vec<Total>>,
 }
 
@@ -75,13 +80,16 @@ struct Total {
 }
 
 impl Merged {
-    pub fn single(mut scan: Scan, source: &str, detail: Detail) -> Complexity {
+    pub fn single(scan: Scan, source: &str, detail: Detail) -> Complexity {
         let mut merged = Self {
-            increments: std::mem::take(&mut scan.increments),
+            increments: scan.increments,
+            functions: scan.functions,
+            tokens: scan.tokens,
             ..Self::new(detail)
         };
-        let totals = scan.running.take().unwrap();
-        merged.add(scan);
+        for operator in scan.operators {
+            merged.add_operator(operator.parts, operator.place);
+        }
         let statements: HashSet<_> = merged
             .functions
             .iter()
@@ -97,7 +105,8 @@ impl Merged {
                 }
             }
         }
-        merged.finish(source, totals)
+        let roots = (0..merged.functions.len()).collect();
+        merged.finish(source, scan.running.unwrap(), roots)
     }
 
     pub fn new(detail: Detail) -> Self {
@@ -131,13 +140,23 @@ impl Merged {
             });
         }
         for operator in scan.operators {
-            if let Some(starts) = &mut self.operator_starts {
-                starts.push(operator.parts[0].1);
+            self.add_operator(operator.parts, rebase(operator.place));
+        }
+        for mut token in scan.tokens {
+            if self.token_starts.insert(token.range.start) {
+                token.owner = token.owner.map(|owner| owner + known);
+                self.tokens.push(token);
             }
-            self.sequences.record(operator.parts);
-            self.operators.push(rebase(operator.place));
         }
         scan.levels.into_iter().map(rebase).collect()
+    }
+
+    fn add_operator(&mut self, parts: Vec<SequencePart>, place: Nesting) {
+        if let Some(starts) = &mut self.operator_starts {
+            starts.push(parts[0].1);
+        }
+        self.sequences.record(parts);
+        self.operators.push(place);
     }
 
     pub fn record(&mut self, increment: Increment) {
@@ -184,21 +203,21 @@ impl Merged {
         (self.origins.get(&declaration)).is_some_and(|&index| self.increments[index].score.ncss > 0)
     }
 
-    pub fn complexity(self, source: &str, detail: Detail) -> Complexity {
+    pub fn complexity(mut self, source: &str, detail: Detail) -> Complexity {
         let totals = Totals::new(detail, self.functions.len());
-        self.finish(source, totals)
-    }
-
-    fn finish(mut self, source: &str, mut running: Totals) -> Complexity {
         let roots: Vec<_> = (0..self.functions.len())
             .map(|function| self.same_functions.root(function))
             .collect();
+        self.finish(source, totals, roots)
+    }
+
+    fn finish(mut self, source: &str, mut running: Totals, roots: Vec<usize>) -> Complexity {
         self.add_scores(&mut running);
         let Totals {
             mut file,
+            mut function_count,
             functions: mut totals,
         } = running;
-        let mut function_count = 0;
         // A function is found after the one around it, so this reaches the inner one first.
         for (index, &root) in roots.iter().enumerate().rev() {
             if index != root {
@@ -230,12 +249,21 @@ impl Merged {
                 parent.ncss += ncss + own_statement;
             }
         }
+        let halstead = self.operator_starts.is_some().then(|| {
+            halstead::measure(
+                source,
+                std::mem::take(&mut self.tokens),
+                &mut self.functions,
+                &roots,
+            )
+        });
         Complexity {
             function_count,
             cyclomatic_complexity: file.cyclomatic,
             cognitive_complexity: file.cognitive,
             ncss: file.ncss,
             max_nesting_depth: file.max_nesting_depth,
+            halstead,
             functions: totals.map(|totals| self.function_metrics(source, &roots, totals)),
         }
     }
@@ -336,14 +364,21 @@ impl Totals {
     pub fn new(detail: Detail, count: usize) -> Self {
         Self {
             file: Total::default(),
+            function_count: 0,
             functions: (detail != Detail::Summary).then(|| vec![Total::default(); count]),
         }
     }
 
-    pub fn begin_function(&mut self) {
+    pub fn begin_function(&mut self, is_statement: bool) -> Option<usize> {
         if let Some(functions) = &mut self.functions {
             functions.push(Total::default());
+            return None;
         }
+        let index = self.function_count;
+        self.function_count += 1;
+        self.file.cyclomatic += 1;
+        self.file.ncss += u32::from(is_statement);
+        Some(index as usize)
     }
 
     pub fn add(&mut self, place: &Nesting, score: &Score) {

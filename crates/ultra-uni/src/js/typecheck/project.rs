@@ -13,14 +13,22 @@ struct Parsed<'a> {
 }
 
 static COLLECTIONS: LazyLock<Result<Parsed<'static>, String>> =
-    LazyLock::new(|| parse_input(include_str!("collections.d.ts"), "typescript", false));
+    LazyLock::new(|| library(include_str!("collections.d.ts")));
 static BROWSER: LazyLock<Result<Parsed<'static>, String>> =
-    LazyLock::new(|| parse_input(include_str!("browser.d.ts"), "typescript", false));
+    LazyLock::new(|| library(include_str!("browser.d.ts")));
 
 impl<'a> Project<'a> {
     pub(super) fn load(
         files: &'a BTreeMap<String, String>,
         options: Options,
+    ) -> Result<Self, String> {
+        Self::load_with_lint(files, options, None)
+    }
+
+    pub(super) fn load_with_lint(
+        files: &'a BTreeMap<String, String>,
+        options: Options,
+        mut lint: Option<project_lint::SingleFile<'_>>,
     ) -> Result<Self, String> {
         let mut project = Self {
             paths: HashMap::new(),
@@ -37,9 +45,9 @@ impl<'a> Project<'a> {
             short_circuits: RefCell::default(),
             call_signatures: RefCell::default(),
         };
-        project.add_file("", COLLECTIONS.clone()?, false, false);
+        project.add_file("", COLLECTIONS.clone()?, false, false, None);
         if options.browser {
-            project.add_file("", BROWSER.clone()?, false, false);
+            project.add_file("", BROWSER.clone()?, false, false, None);
         }
         let mut paths = HashSet::with_capacity(files.len());
         let mut sources = Vec::new();
@@ -65,7 +73,8 @@ impl<'a> Project<'a> {
             let esm =
                 options.module_resolution == ModuleResolution::NodeNext && is_esm(&key, &packages);
             project.paths.insert(key, project.files.len());
-            project.add_file(path, parse_input(source, language, checked)?, checked, esm);
+            let (parsed, scopes) = parse_input(path, source, language, checked, lint.as_mut())?;
+            project.add_file(path, parsed, checked, esm, scopes);
         }
         project.join_module_fragments();
         Ok(project)
@@ -134,7 +143,14 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn add_file(&mut self, path: &'a str, parsed: Parsed<'a>, checked: bool, esm: bool) {
+    fn add_file(
+        &mut self,
+        path: &'a str,
+        parsed: Parsed<'a>,
+        checked: bool,
+        esm: bool,
+        scopes: Option<Scopes<'a>>,
+    ) {
         let Parsed {
             ast,
             missing_expressions,
@@ -142,7 +158,7 @@ impl<'a> Project<'a> {
             lintable,
         } = parsed;
         let file = self.files.len();
-        let scopes = checked.then(|| Scopes::new(&ast));
+        let scopes = checked.then(|| scopes.unwrap_or_else(|| Scopes::new(&ast)));
         let exit_tests = if checked {
             super::flow::exit_tests(&ast)
         } else {
@@ -599,25 +615,47 @@ fn nearest_setting(path: &str, settings: &HashMap<String, bool>) -> bool {
     }
 }
 
-fn parse_input<'a>(source: &'a str, language: &str, checked: bool) -> Result<Parsed<'a>, String> {
+fn library(source: &'static str) -> Result<Parsed<'static>, String> {
+    Ok(parse_input("", source, "typescript", false, None)?.0)
+}
+
+fn parse_input<'a>(
+    path: &str,
+    source: &'a str,
+    language: &str,
+    checked: bool,
+    lint: Option<&mut project_lint::SingleFile<'_>>,
+) -> Result<(Parsed<'a>, Option<Scopes<'a>>), String> {
     let (_, tree) = parse::parse(language, source)?;
     let tree = tree.ok_or_else(|| format!("Missing grammar for {language}"))?;
+    let valid = !tree.root_node().has_error();
     let missing_expressions = if checked || language == "javascript" {
         super::syntax::missing_expressions(tree.root_node(), source)
     } else {
         Vec::new()
     };
-    let ast = Arc::new(Ast::new(source, tree.root_node(), None));
+    let (ast, scopes) = if let Some(lint) = lint {
+        let fallback = (!valid).then(|| tree.clone());
+        let (findings, bindings) = crate::lint::project_file(language, source, tree, lint.options);
+        lint.results.insert(path.to_owned(), findings);
+        match bindings {
+            Some(bindings) => (bindings.ast, Some(bindings.scopes)),
+            None => (Ast::new(source, fallback.unwrap().root_node(), None), None),
+        }
+    } else {
+        (Ast::new(source, tree.root_node(), None), None)
+    };
     let nested_bindings = ast
         .nodes
         .iter()
         .any(|node| matches!(node.kind, K::Namespace | K::Module | K::ExportStatement));
-    Ok(Parsed {
-        ast,
+    let parsed = Parsed {
+        ast: Arc::new(ast),
         nested_bindings,
-        lintable: language != "javascript" && !tree.root_node().has_error(),
+        lintable: language != "javascript" && valid,
         missing_expressions,
-    })
+    };
+    Ok((parsed, scopes))
 }
 
 pub(super) fn language(path: &str) -> Option<(&'static str, bool)> {

@@ -12,6 +12,9 @@ use crate::merge::{Complexity, Merged, Totals};
 use crate::ncss;
 use crate::tree::{KindCache, first_code_child, walk_cursor};
 
+pub mod halstead;
+mod levels;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Detail {
     Full,
@@ -82,6 +85,7 @@ pub struct Scan {
     pub increments: Vec<Increment>,
     pub functions: Vec<Function>,
     pub operators: Vec<Operator>,
+    pub tokens: Vec<halstead::Token>,
     /// For each token that `scan` was given, the syntactic nesting of the code that starts
     /// there: what the level owner of the outermost node starting at the token gives its children.
     pub levels: Vec<Nesting>,
@@ -117,6 +121,8 @@ pub struct Step<'t> {
     pub node: Node<'t>,
     pub kind: &'t str,
     pub category: Category,
+    pub extra: bool,
+    named: bool,
     /// The kind of the nearest node, from this one outward, that does not only group statements.
     pub holder: &'t str,
     /// The syntactic nesting the node gives its children.
@@ -174,20 +180,21 @@ pub fn scan(
     tokens: &[Range<usize>],
     mode: ScanMode,
 ) -> Scan {
-    let mut scanner = Scanner::new(source, profile, arm_depth, tokens.len(), mode);
-    let mut waiting: HashMap<usize, Vec<usize>> = HashMap::new();
-    (0..tokens.len()).for_each(|i| waiting.entry(tokens[i].start).or_default().push(i));
+    let mut scanner = Scanner::new(source, profile, arm_depth, mode);
+    let mut levels = levels::TokenLevels::new(tokens);
     let mut path: Vec<Step> = Vec::new();
     let mut categories = KindCache::new();
+    let mut tokenizer = halstead::Tokenizer::default();
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
         if is_directive_condition(cursor, &path) {
             return false;
         }
         let node = cursor.node();
-        let (kind, category) = categories.get(node.kind_id(), || {
+        let (kind, category, role) = categories.get(node.kind_id(), || {
             let kind = node.kind();
-            (kind, profile.classify(kind))
+            let role = scanner.detailed.then(|| halstead::Role::of(kind));
+            (kind, profile.classify(kind), role)
         });
         let holder =
             (path.last().filter(|_| ncss::is_transparent(kind))).map_or(kind, |p| p.holder);
@@ -195,6 +202,8 @@ pub fn scan(
             node,
             kind,
             category,
+            extra: node.is_extra(),
+            named: node.is_named(),
             holder,
             inner: Nesting::default(),
             continues_chain: false,
@@ -206,31 +215,30 @@ pub fn scan(
             equation: None,
         };
         scanner.visit(&mut current, cursor, &mut path);
+        if let Some(role) = role
+            && let Some(token) = tokenizer.read(role, &current, &path)
+        {
+            scanner.found.tokens.push(token);
+        }
         if let Some(parent) = path.last_mut() {
-            parent.observe_child(node);
+            parent.observe_child(&current);
         }
         path.push(current);
-        if let Some(indices) = waiting.get_mut(&node.start_byte()) {
-            // The first node visited that starts at a token and covers it is the outermost.
-            indices.retain(|&i| {
-                if node.end_byte() < tokens[i].end {
-                    return true;
-                }
-                scanner.found.levels[i] = path[level_owner(&path)].inner;
-                false
-            });
+        if !tokens.is_empty() {
+            levels.observe(node, &path);
         }
         true
     });
+    scanner.found.levels = levels.found;
     scanner.found
 }
 
 impl<'t> Step<'t> {
-    fn observe_child(&mut self, child: Node<'t>) {
-        if child.is_error() {
+    fn observe_child(&mut self, child: &Step<'t>) {
+        if child.node.is_error() {
             self.follows_error = true;
-        } else if !child.is_extra() {
-            self.previous = Some(child);
+        } else if !child.extra {
+            self.previous = Some(child.node);
             self.follows_error = false;
         }
     }
@@ -244,28 +252,6 @@ fn is_directive_condition(cursor: &TreeCursor, path: &[Step]) -> bool {
         && cursor.field_name() == Some("condition")
 }
 
-/// The index in `path`, a node's ancestors from the root to the node, of the node whose children
-/// nest like it: its parent, except that an `else` and the branch after one continue their chain,
-/// at the level of the chain's first branch.
-fn level_owner(path: &[Step]) -> usize {
-    let node = path.len() - 1;
-    let mut first = if matches!(path[node].kind, "else" | "else_clause") {
-        node.saturating_sub(1)
-    } else if path[node].continues_chain {
-        node
-    } else {
-        return node.saturating_sub(1);
-    };
-    while path[first].continues_chain {
-        let kind = path[first].kind;
-        let Some(owner) = path[..first].iter().rposition(|step| step.kind == kind) else {
-            break;
-        };
-        first = owner;
-    }
-    first.saturating_sub(1)
-}
-
 struct Scanner<'a> {
     source: &'a str,
     profile: &'a Profile,
@@ -274,7 +260,7 @@ struct Scanner<'a> {
     detailed: bool,
     found: Scan,
     /// How many functions of a kind end at an offset.
-    orders: HashMap<(usize, u16), u32>,
+    orders: Option<HashMap<(usize, u16), u32>>,
 }
 
 impl<'a> Scanner<'a> {
@@ -282,7 +268,6 @@ impl<'a> Scanner<'a> {
         source: &'a str,
         profile: &'a Profile,
         arm_depth: &'a dyn Fn(usize) -> u32,
-        tokens: usize,
         mode: ScanMode,
     ) -> Self {
         let (detail, running) = match mode {
@@ -295,12 +280,11 @@ impl<'a> Scanner<'a> {
             arm_depth,
             recorded_top_level: false,
             detailed: detail == Detail::Detailed,
+            orders: running.is_none().then(HashMap::new),
             found: Scan {
                 running,
-                levels: vec![Nesting::default(); tokens],
                 ..Scan::default()
             },
-            orders: HashMap::new(),
         };
         if matches!(profile.top_level, TopLevel::Runs) {
             scanner.record_top_level();
@@ -324,14 +308,14 @@ impl<'a> Scanner<'a> {
         current.inner.is_member = false;
         let mut score = Score::default();
         if let Some(parent) = path.last_mut()
-            && !current.node.is_extra()
+            && !current.extra
         {
             if let Some(operator) = parent.pending.take() {
                 self.score_operator(operator, current.node, parent);
             }
             parent.pending = self.logical_operator(current, cursor, parent, place);
         }
-        if current.node.is_named() {
+        if current.named {
             (score, place) = self.visit_named(current, cursor, path, outer.is_member);
         } else if current.kind == "else" {
             score = score_else(path);
@@ -361,13 +345,13 @@ impl<'a> Scanner<'a> {
             ..Score::default()
         };
         let parent_kind = path.last().map(|parent| parent.kind);
-        if is_at_top(path) && !node.is_extra() && profile.top_level.runs(node, path[0].node) {
+        if is_at_top(path) && !current.extra && profile.top_level.runs(node, path[0].node) {
             self.record_top_level();
         }
         if current.category.function && functions::is_definition(node, kind, parent_kind, profile) {
             self.visit_function(current, path, is_member, &mut score);
         } else if let Some(parent) = path.last_mut()
-            && !node.is_extra()
+            && !current.extra
         {
             parent.equation = None;
         }
@@ -428,7 +412,7 @@ impl<'a> Scanner<'a> {
 
     fn visit_case(&self, current: &mut Step, path: &mut [Step], score: &mut Score) {
         let node = current.node;
-        let Some(parent) = path.last_mut().filter(|_| !node.is_extra()) else {
+        let Some(parent) = path.last_mut().filter(|_| !current.extra) else {
             return;
         };
         if !current.category.case {
@@ -462,48 +446,60 @@ impl<'a> Scanner<'a> {
         current.inner.in_class = false;
         // Haskell writes one function as several equations, which choose among themselves like the
         // cases of a switch.
-        let name = functions::declared_name(node);
+        let name = (self.detailed || self.orders.is_some() || current.kind == "function")
+            .then(|| functions::declared_name(node))
+            .flatten();
+        let order = self.next_order(node);
         let equation = name.filter(|_| current.kind == "function");
         if let (Some(name), Some(holder)) = (equation, path.last_mut())
             && let Some((previous, index, is_further)) = &mut holder.equation
             && self.source[previous.clone()] == self.source[name.byte_range()]
         {
-            let function = &mut self.found.functions[*index];
             score.cyclomatic += 1;
             score.flat += u32::from(!std::mem::replace(is_further, true));
-            function.range.end = node.end_byte();
-            function.order = next_order(&mut self.orders, node);
+            if let Some(function) = self.found.functions.get_mut(*index) {
+                function.range.end = node.end_byte();
+                function.order = order;
+            }
             current.inner.function = Some(*index);
             return;
         }
-        let index = self.found.functions.len();
-        if let Some(running) = &mut self.found.running {
-            running.begin_function();
-        }
+        let is_statement = score.ncss > 0;
+        score.ncss = score.ncss.saturating_sub(1);
+        let summarized = self
+            .found
+            .running
+            .as_mut()
+            .and_then(|running| running.begin_function(is_statement));
+        let index = summarized.unwrap_or(self.found.functions.len());
         if let (Some(name), Some(holder)) = (equation, path.last_mut()) {
             holder.equation = Some((name.byte_range(), index, false));
         }
         current.inner.function = Some(index);
-        // A function whose ends lie in different arms is not inside either.
-        let arms = (self.arm_depth)(node.start_byte());
-        let around = arms.min((self.arm_depth)(node.end_byte().saturating_sub(1)));
-        let mut place = current.inner;
-        place.cognitive -= arms - around;
-        place.control -= arms - around;
+        if summarized.is_some() {
+            return;
+        }
         self.found.functions.push(Function {
             kind: node.kind_id(),
-            order: next_order(&mut self.orders, node),
+            order,
             name_start: name.unwrap_or(node).start_byte(),
             details: self
                 .detailed
                 .then(|| Box::new(functions::FunctionDetails::read(node, name, self.source))),
             range: node.byte_range(),
-            is_statement: score.ncss > 0,
-            place,
+            is_statement,
+            place: levels::function_place(current, self.arm_depth),
             parent,
         });
-        // The function brings its own statement, so that it counts as often as the function does.
-        score.ncss = score.ncss.saturating_sub(1);
+    }
+
+    fn next_order(&mut self, node: Node) -> u32 {
+        let Some(orders) = &mut self.orders else {
+            return 0;
+        };
+        let next = orders.entry((node.end_byte(), node.kind_id())).or_default();
+        *next += 1;
+        *next - 1
     }
 
     fn record(&mut self, node: Node, place: Nesting, score: Score, function_kind: bool) {
@@ -562,7 +558,7 @@ impl<'a> Scanner<'a> {
         place: Nesting,
     ) -> Option<LogicalOperator<'t>> {
         let token = current.node;
-        let text = self.operator_of(token, current.kind)?;
+        let text = self.operator_of(token, current.kind, current.named)?;
         let left = parent.previous?;
         // An operand can be an anonymous keyword such as Zig's `unreachable`, so the parent's
         // `operator` field decides where the grammar provides one.
@@ -613,8 +609,8 @@ impl<'a> Scanner<'a> {
         parent.joined = Some(own);
     }
 
-    fn operator_of(&self, node: Node, kind: &str) -> Option<&'static str> {
-        if node.is_named() {
+    fn operator_of(&self, node: Node, kind: &str, named: bool) -> Option<&'static str> {
+        if named {
             return self.profile.named_operators.iter().find_map(|&(name, op)| {
                 (kind == name && &self.source[node.byte_range()] == op).then_some(op)
             });
@@ -649,7 +645,8 @@ impl<'a> Scanner<'a> {
                 children.reverse();
             }
             let part = |child: &Node| {
-                let connective = connective(self.operator_of(*child, child.kind())?)?;
+                let connective =
+                    connective(self.operator_of(*child, child.kind(), child.is_named())?)?;
                 Some((connective, child.start_byte()))
             };
             let found = (children.iter().enumerate().skip(1))
@@ -714,13 +711,6 @@ fn is_initializer(kind: &str, parent: Option<&str>, profile: &Profile) -> bool {
         && (kind != "block" || matches!(parent, Some("class_body" | "enum_body_declarations")))
 }
 
-/// The next `order` of a function that ends with `node`.
-fn next_order(orders: &mut HashMap<(usize, u16), u32>, node: Node) -> u32 {
-    let next = orders.entry((node.end_byte(), node.kind_id())).or_default();
-    *next += 1;
-    *next - 1
-}
-
 /// Constructs whose `else` token already scores their cognitive point: Rust's `else if`
 /// (`else_clause` with a `condition`) and `alternative_branches` such as Rust's `let ... else`.
 fn adds_else_scored_path(node: Node, kind: &str, profile: &Profile) -> bool {
@@ -735,7 +725,7 @@ fn is_guard(current: &Step, cursor: &TreeCursor, path: &[Step]) -> bool {
     let Some(parent) = path.last() else {
         return false;
     };
-    if !current.node.is_named() {
+    if !current.named {
         return current.kind == "when" && parent.previous.is_some();
     }
     match parent.kind {

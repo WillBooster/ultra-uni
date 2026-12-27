@@ -19,19 +19,24 @@ mod preprocessor;
 mod rules;
 pub mod syntax;
 mod tree;
+mod verify;
 mod whitespace;
 mod worker;
 
 use std::{cell::OnceCell, collections::BTreeMap, ops::Range};
 
+pub use functions::{Contribution, FunctionDetails};
 pub use js::typecheck;
+pub use lines::LineMetrics;
+pub use lint::Position;
+pub use merge::{Complexity, FunctionMetrics};
+pub use metrics::{Detail, halstead::Halstead};
 
 use serde::Serialize;
 use tree_sitter::{SourceView, Tree};
 use wasm_bindgen::prelude::*;
 
 use crate::language::{LANGUAGE_IDS, LanguageSpec};
-use crate::metrics::Detail;
 use crate::preprocessor::Recovery;
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -73,7 +78,21 @@ export interface DetailedMetrics extends Metrics {
   bytes: number;
   /** One-based line numbers counted in lines.code, in source order. */
   codeLineNumbers: number[];
+  /** Present for languages with complexity metrics. */
+  halstead?: HalsteadMetrics;
   functions?: DetailedFunctionMetrics[];
+}
+
+export interface HalsteadMetrics {
+  distinctOperators: number;
+  distinctOperands: number;
+  totalOperators: number;
+  totalOperands: number;
+  vocabulary: number;
+  length: number;
+  volume: number;
+  difficulty: number;
+  effort: number;
 }
 
 export interface DetailedFunctionMetrics extends FunctionMetrics {
@@ -82,6 +101,8 @@ export interface DetailedFunctionMetrics extends FunctionMetrics {
   nodeType: string;
   /** Explicit input slots, excluding syntactic receivers. */
   parameterCount: number;
+  /** Includes the declaration and any nested functions. */
+  halstead: HalsteadMetrics;
   /** In source order. The points sum to this function's cognitive complexity. */
   cognitiveContributions: CognitiveContribution[];
 }
@@ -142,12 +163,30 @@ export type ProjectRule =
   | 'typescript/unbound-method';
 
 export interface ProjectOptions extends TypeCheckOptions {
+  /** Set to false to run project lint without type diagnostics. */
+  typeCheck?: boolean;
   rules?: Partial<Record<ProjectRule, Severity | 'off'>>;
 }
 
 export interface ProjectResults {
   types: Record<string, TypeDiagnostic[]>;
   lint: Record<string, (Omit<Diagnostic, 'rule' | 'fix'> & { rule: ProjectRule })[]>;
+}
+
+export interface VerifyOptions {
+  /** Format before linting. Omit to leave formatting alone. */
+  format?: FormatOptions;
+  lint?: LintOptions;
+  /** Apply safe fixes, or include potentially behavior-changing edits. */
+  fix?: 'safe' | 'unsafe';
+  /** Run project checks on the resulting files. */
+  project?: ProjectOptions;
+}
+
+export interface VerifyResults {
+  files: Record<string, string>;
+  lint: Record<string, (Diagnostic | ProjectResults['lint'][string][number])[]>;
+  types: ProjectResults['types'];
 }
 
 export interface LintOptions {
@@ -160,6 +199,11 @@ export interface LintOptions {
 export interface FixOptions extends LintOptions {
   /** Also applies the fixes that may change what the program does. */
   unsafe?: boolean;
+}
+
+export interface FormatOptions {
+  /** For standalone JS, JSX, TS and TSX, 'oxfmt' targets 120 columns, single quotes and ES5 trailing commas. */
+  profile?: 'default' | 'oxfmt';
 }
 
 export interface EditResult {
@@ -265,6 +309,25 @@ export type Rule =
   | 'unicorn/prefer-string-starts-ends-with'
   | 'eqeqeq'
   | 'object-shorthand'
+  | 'jsx-a11y/alt-text'
+  | 'jsx-a11y/anchor-has-content'
+  | 'jsx-a11y/heading-has-content'
+  | 'jsx-a11y/html-has-lang'
+  | 'jsx-a11y/iframe-has-title'
+  | 'jsx-a11y/img-redundant-alt'
+  | 'jsx-a11y/media-has-caption'
+  | 'jsx-a11y/mouse-events-have-key-events'
+  | 'jsx-a11y/no-access-key'
+  | 'jsx-a11y/no-autofocus'
+  | 'jsx-a11y/no-distracting-elements'
+  | 'jsx-a11y/scope'
+  | 'jsx-a11y/tabindex-no-positive'
+  | 'react/jsx-key'
+  | 'react/jsx-no-comment-textnodes'
+  | 'react/jsx-no-undef'
+  | 'react/no-children-prop'
+  | 'react/no-danger-with-children'
+  | 'react/no-string-refs'
   | 'typescript/consistent-type-definitions'
   | 'typescript/no-explicit-any'
   | 'unicorn/no-array-for-each'
@@ -313,7 +376,7 @@ pub fn measure(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<JsValue, JsError> {
-    to_js(&measure_source(language, source, Detail::Full)?)
+    to_js(&measure_source(language, source, Detail::Full).map_err(js_error)?)
 }
 
 /// Measure with code line numbers and function signatures in the same parse.
@@ -322,7 +385,7 @@ pub fn measure_detailed(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<JsValue, JsError> {
-    to_js(&measure_source(language, source, Detail::Detailed)?)
+    to_js(&measure_source(language, source, Detail::Detailed).map_err(js_error)?)
 }
 
 /// File totals without line counts or per-function results. Languages without
@@ -332,31 +395,31 @@ pub fn measure_summary(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<JsValue, JsError> {
-    to_js(&measure_source(language, source, Detail::Summary)?)
+    to_js(&measure_source(language, source, Detail::Summary).map_err(js_error)?)
 }
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Metrics {
+pub struct Metrics {
     #[serde(skip_serializing_if = "Option::is_none")]
-    bytes: Option<usize>,
+    pub bytes: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    code_line_numbers: Option<Vec<u32>>,
+    pub code_line_numbers: Option<Vec<u32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    lines: Option<lines::LineMetrics>,
+    pub lines: Option<LineMetrics>,
     #[serde(flatten)]
-    complexity: Option<merge::Complexity>,
+    pub complexity: Option<Complexity>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    directives_ignored: bool,
+    pub directives_ignored: bool,
 }
 
-fn measure_source(language: &str, source: &str, detail: Detail) -> Result<Metrics, JsError> {
+pub fn measure_source(language: &str, source: &str, detail: Detail) -> Result<Metrics, String> {
     let mut metrics = Metrics::default();
     match detail {
         Detail::Summary
             if language::resolve(language).is_some_and(|spec| spec.profile.is_none()) =>
         {
-            metrics.complexity = Some(merge::Complexity::default());
+            metrics.complexity = Some(Complexity::default());
             return Ok(metrics);
         }
         Detail::Full | Detail::Detailed => {
@@ -374,7 +437,7 @@ fn measure_source(language: &str, source: &str, detail: Detail) -> Result<Metric
         }
         Detail::Summary => {}
     }
-    let (spec, tree) = parse(language, source)?;
+    let (spec, tree) = parse::parse(language, source)?;
     if detail != Detail::Summary {
         // Line counts cover the whole written file, including directives and every arm.
         metrics.lines = Some(lines::measure_lines(
@@ -424,6 +487,18 @@ pub fn check_project(
     let files = project_files(&files)?;
     let options = read_options(&options)?;
     to_js(&typecheck::check_project(&files, options).map_err(js_error)?).map_err(Into::into)
+}
+
+/// Lint files by path, optionally formatting and fixing them before reporting diagnostics.
+/// Paths with no detected language pass through unchanged.
+#[wasm_bindgen(js_name = verifyFiles, unchecked_return_type = "VerifyResults")]
+pub fn verify_files(
+    #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "VerifyOptions")] options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let files = project_files(&files)?;
+    let options = read_options(&options)?;
+    to_js(&verify::run(files, options)?).map_err(Into::into)
 }
 
 fn project_files(files: &JsValue) -> Result<BTreeMap<String, String>, JsValue> {
@@ -501,19 +576,23 @@ pub fn lint_and_fix(
     #[wasm_bindgen(unchecked_optional_param_type = "FixOptions")] options: JsValue,
 ) -> Result<JsValue, JsValue> {
     let options = lint_options(&options)?;
+    to_js(&edit(language, source, &options)?).map_err(Into::into)
+}
+
+fn edit(language: &str, source: &str, options: &lint::Options) -> Result<EditResult, JsError> {
     let (code, diagnostics) = lint::fix_rounds(
         source,
         language,
-        &options,
+        options,
         |text| parse(language, text).ok()?.1,
         true,
     );
     let mut diagnostics = match diagnostics {
         Some(diagnostics) => diagnostics,
-        None => diagnose(language, &code, &options)?,
+        None => diagnose(language, &code, options)?,
     };
     options.apply(&mut diagnostics);
-    to_js(&EditResult { code, diagnostics }).map_err(Into::into)
+    Ok(EditResult { code, diagnostics })
 }
 
 fn lint_options(value: &JsValue) -> Result<lint::Options, JsValue> {
@@ -523,6 +602,9 @@ fn lint_options(value: &JsValue) -> Result<lint::Options, JsValue> {
 }
 
 fn read_options<T: Default + serde::de::DeserializeOwned>(value: &JsValue) -> Result<T, JsValue> {
+    if value.is_undefined() {
+        return Ok(T::default());
+    }
     Ok(match stringify_json(value).map_err(worker::caught)? {
         Some(json) => serde_json::from_str(&json).map_err(JsError::from)?,
         None => T::default(),
@@ -552,6 +634,12 @@ fn diagnose(
     directives.diagnose(nodes, options).map_err(js_error)
 }
 
+#[derive(Clone, Copy, Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct FormatOptions {
+    profile: formatter::Profile,
+}
+
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
 /// and `jsonc`, even where `lint` reports them. Syntax-aware layout edits must preserve the parse
 /// tree. HTML and Vue compare normalized markup, so indentation can add or remove whitespace-only
@@ -564,8 +652,9 @@ fn diagnose(
 pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
-) -> Result<String, JsError> {
-    worker::output(format_source(language, source)?)
+    #[wasm_bindgen(unchecked_optional_param_type = "FormatOptions")] options: JsValue,
+) -> Result<String, JsValue> {
+    worker::output(format_source(language, source, read_options(&options)?)?).map_err(Into::into)
 }
 
 /// Formats a file or returns its original text with the syntax errors that prevented formatting.
@@ -574,8 +663,17 @@ pub fn format(
 pub fn format_with_diagnostics(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
-) -> Result<JsValue, JsError> {
-    let result = match format_source(language, source) {
+    #[wasm_bindgen(unchecked_optional_param_type = "FormatOptions")] options: JsValue,
+) -> Result<JsValue, JsValue> {
+    to_js(&format_edit(language, source, read_options(&options)?)?).map_err(Into::into)
+}
+
+fn format_edit(
+    language: &str,
+    source: &str,
+    options: FormatOptions,
+) -> Result<EditResult, JsError> {
+    Ok(match format_source(language, source, options) {
         Ok(code) => EditResult {
             code,
             diagnostics: Vec::new(),
@@ -591,11 +689,10 @@ pub fn format_with_diagnostics(
                 diagnostics,
             }
         }
-    };
-    to_js(&result)
+    })
 }
 
-fn format_source(language: &str, source: &str) -> Result<String, JsError> {
+fn format_source(language: &str, source: &str, options: FormatOptions) -> Result<String, JsError> {
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),
@@ -609,7 +706,13 @@ fn format_source(language: &str, source: &str) -> Result<String, JsError> {
     // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
     let directives = directives(language, original, tree.as_ref(), Recovery::Fail)?;
-    match formatter::format_prepared(language, original, tree.as_ref(), directives.as_ref()) {
+    match formatter::format_prepared(
+        language,
+        original,
+        tree.as_ref(),
+        directives.as_ref(),
+        options.profile,
+    ) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
         Some(Err(_)) if matches!(language, "graphql" | "html" | "markdown" | "vue") => {

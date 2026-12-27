@@ -5,7 +5,7 @@ use super::{
     jsx, lists, optional,
 };
 use crate::{
-    formatter::{Doc, Formatter, LINE_WIDTH},
+    formatter::{Doc, Formatter},
     syntax::Node,
 };
 
@@ -253,13 +253,14 @@ fn is_titled_block<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> bool {
     let is_function = matches!(block.kind(), "arrow_function" | "function_expression")
         && child(*block, "body").is_some_and(|body| body.kind() == "statement_block")
         && child(*block, "return_type").is_none();
+    let max_width = f.rules.line_width() / 4;
     let has_short_parameters = child(*block, "parameters").map_or_else(
         // In the parentheses that it gets.
-        || child(*block, "parameter").is_some_and(|it| f.is_within(f.node(it), LINE_WIDTH / 4 - 2)),
+        || child(*block, "parameter").is_some_and(|it| f.is_within(f.node(it), max_width - 2)),
         |parameters| {
             !has_comments(f, parameters)
                 && parameters.code_children().count() <= 1
-                && f.is_within(f.node(parameters), LINE_WIDTH / 4)
+                && f.is_within(f.node(parameters), max_width)
         },
     );
     (title.kind() == "string" || is_template(*title))
@@ -696,5 +697,5 @@ pub fn is_poorly_breakable<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
 }
 
 fn is_short<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    expressions::is_atom(node) && f.is_within(f.node(node), LINE_WIDTH / 4)
+    expressions::is_atom(node) && f.is_within(f.node(node), f.rules.line_width() / 4)
 }

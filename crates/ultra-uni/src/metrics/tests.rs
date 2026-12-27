@@ -254,3 +254,112 @@ fn attributes_directive_conditions_and_shared_statements_once() {
         ])
     );
 }
+
+#[test]
+fn halstead_counts_distinct_spellings_and_occurrences() {
+    let result = detailed("javascript", "function f(x) { return x + x; }");
+    let metrics = &result["halstead"];
+    assert_eq!(metrics, &result["functions"][0]["halstead"]);
+    assert_eq!(
+        metrics,
+        &serde_json::json!({
+            "distinctOperators": 2, "totalOperators": 2,
+            "distinctOperands": 2, "totalOperands": 4,
+            "vocabulary": 4, "length": 6, "volume": 12.0, "difficulty": 2.0, "effort": 24.0
+        })
+    );
+}
+
+#[test]
+fn halstead_counts_the_same_typed_addition_across_grammars() {
+    for (language, source) in [
+        ("c", "int f(int x) { return x + x; }"),
+        ("cpp", "int f(int x) { return x + x; }"),
+        ("csharp", "class X { int F(int x) { return x + x; } }"),
+        ("dart", "int f(int x) { return x + x; }"),
+        ("go", "package p\nfunc f(x int) int { return x + x }"),
+        ("java", "class X { int f(int x) { return x + x; } }"),
+        ("kotlin", "fun f(x: Int): Int { return x + x }"),
+        ("python", "def f(x: int) -> int:\n    return x + x\n"),
+        ("rust", "fn f(x: i32) -> i32 { return x + x; }"),
+        (
+            "typescript",
+            "function f(x: number): number { return x + x; }",
+        ),
+        ("zig", "fn f(x: i32) i32 { return x + x; }"),
+    ] {
+        let result = detailed(language, source);
+        let metrics = &result["functions"][0]["halstead"];
+        assert_eq!(metrics["totalOperators"], 2, "{language}: {metrics}");
+        assert_eq!(metrics["distinctOperands"], 3, "{language}: {metrics}");
+        assert_eq!(metrics["totalOperands"], 6, "{language}: {metrics}");
+    }
+}
+
+#[test]
+fn summaries_count_nested_functions_and_group_equations_without_retaining_bodies() {
+    for (language, source) in [
+        ("javascript", "const f = x => y => x && y;"),
+        ("haskell", "f 0 = 1\nf n = n * f (n - 1)\ng x = f x\n"),
+    ] {
+        let full = detailed(language, source);
+        let summary = crate::measure_source(language, source, Detail::Summary).unwrap();
+        let summary = serde_json::to_value(summary).unwrap();
+        assert_eq!(summary["functionCount"], 2);
+        for (key, value) in summary.as_object().unwrap() {
+            assert_eq!(value, &full[key], "{language}: {key}");
+        }
+    }
+}
+
+#[test]
+fn halstead_includes_a_nested_function_in_its_parent_once() {
+    let source = "const x = 1; function f(x) { return y => x + y; }";
+    let result = detailed("javascript", source);
+    let functions = &result["functions"];
+    assert_eq!(result["halstead"]["length"], 11);
+    assert_eq!(functions[0]["halstead"]["length"], 8);
+    assert_eq!(functions[0]["halstead"]["distinctOperands"], 3);
+    assert_eq!(functions[1]["halstead"]["length"], 5);
+    assert_eq!(functions[1]["halstead"]["distinctOperands"], 2);
+}
+
+#[test]
+fn halstead_unites_shared_headers_and_live_arms() {
+    let source = "#if X\nint f(int a)\n#else\nint g(int a)\n#endif\n{\n#if Y\na++;\n#else\na--;\n#endif\n#if 0\na += 1;\n#endif\nreturn a;\n}";
+    let result = detailed("c", source);
+    assert_eq!(result["halstead"], result["functions"][0]["halstead"]);
+    assert_eq!(result["halstead"]["totalOperators"], 3);
+    assert_eq!(result["halstead"]["totalOperands"], 11);
+    assert_eq!(result["halstead"]["distinctOperands"], 4);
+}
+
+#[test]
+fn halstead_keeps_literals_whole_and_measures_interpolations() {
+    let source = r#"function f(x?: string) { return ["", "a\nb", `hello ${x ?? ""}`]; }"#;
+    let result = detailed("typescript", source);
+    let metrics = &result["halstead"];
+    assert_eq!(metrics["totalOperators"], 2);
+    assert_eq!(metrics["distinctOperands"], 6);
+    assert_eq!(metrics["totalOperands"], 8);
+}
+
+#[test]
+fn halstead_distinguishes_call_and_access_from_grouping_and_literals() {
+    let result = detailed("typescript", "function f(x) { return [g((x[0])), g(x)]; }");
+    let metrics = &result["halstead"];
+    assert_eq!(metrics["totalOperators"], 4);
+    assert_eq!(metrics["distinctOperators"], 3);
+}
+
+#[test]
+fn halstead_has_finite_zeroes_for_an_empty_vocabulary_or_no_operands() {
+    for source in ["// comment", "return;"] {
+        let result = detailed("javascript", source);
+        let metrics = &result["halstead"];
+        assert_eq!(metrics["volume"], 0.0);
+        assert_eq!(metrics["difficulty"], 0.0);
+        assert_eq!(metrics["effort"], 0.0);
+    }
+    assert!(detailed("json", "{}").get("halstead").is_none());
+}

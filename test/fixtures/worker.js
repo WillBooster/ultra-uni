@@ -12,6 +12,7 @@ import {
   supportedLanguages,
   syntaxTree,
   typeCheck,
+  verifyFiles,
 } from '../../dist/workerd.js';
 
 const operations = {
@@ -35,6 +36,7 @@ export default {
     try {
       if (operation === 'typeCheck') return Response.json({ result: typeCheck(files, options) });
       if (operation === 'checkProject') return Response.json({ result: checkProject(files, options) });
+      if (operation === 'verifyFiles') return Response.json({ result: verifyFiles(files, options) });
       return Response.json({ result: operations[operation](language, source, options) });
     } catch (error) {
       return Response.json({ error: error.message }, { status: 400 });

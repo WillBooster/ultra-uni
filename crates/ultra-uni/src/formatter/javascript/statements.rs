@@ -315,7 +315,7 @@ pub fn return_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             f.text(")"),
         ])
     } else if operators::is_breakable_binary(f, content)
-        || operators::is_conditional_chain(f, content)
+        || operators::uses_conditional_table(f, content)
     {
         f.group(lists::parenthesized_if_broken(f, doc))
     } else if operators::has_breakable_condition(f, content) {
