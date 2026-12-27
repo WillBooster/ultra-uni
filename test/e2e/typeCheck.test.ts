@@ -620,6 +620,49 @@ ctx.accessor`,
   });
 });
 
+test('keeps a native promise payload and excludes it from the other branch', async () => {
+  const files = {
+    'src/jsx/jsx-runtime.ts': readFileSync(
+      path.resolve(import.meta.dirname, '../fixtures/oss/hono-jsx-runtime.ts'),
+      'utf8'
+    ),
+    'src/jsx/intrinsic-element/components.ts': readFileSync(
+      path.resolve(import.meta.dirname, '../fixtures/oss/hono-intrinsic-components.ts'),
+      'utf8'
+    ),
+    'src/jsx/base.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/hono-jsx-base.ts'), 'utf8'),
+    'src/utils/html.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/hono-html.ts'), 'utf8'),
+    'src/helper/html/index.ts': readFileSync(
+      path.resolve(import.meta.dirname, '../fixtures/oss/hono-helper-html.ts'),
+      'utf8'
+    ),
+    'probe.ts': `import {html} from './src/helper/html'
+async function use() {
+ const result=html(['hello'] as unknown as TemplateStringsArray)
+ if (result instanceof Promise) {
+   const invalid: number = await result
+ } else {
+   const invalid: number = result
+ }
+}`,
+  };
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  expect(body).toMatchObject({
+    result: {
+      'src/jsx/jsx-runtime.ts': expect.not.arrayContaining([
+        expect.objectContaining({ start: expect.objectContaining({ line: 19 }) }),
+      ]),
+      'src/jsx/intrinsic-element/components.ts': expect.not.arrayContaining([
+        expect.objectContaining({ code: 'TS2345', start: expect.objectContaining({ line: 117 }) }),
+      ]),
+      'probe.ts': [
+        { code: 'TS2322', start: { line: 5 } },
+        { code: 'TS2322', start: { line: 7 } },
+      ],
+    },
+  });
+});
+
 test('a bare arrow parameter shadows a global declaration when checking its body', async () => {
   const files = {
     'npmPackage.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-npmPackage.ts'), 'utf8'),

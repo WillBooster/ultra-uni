@@ -20,16 +20,12 @@ impl<'a> Project<'a> {
             return ty;
         }
         let constructor = site.at(right);
+        if ast.is_ident(right, "Promise") && self.standard_builtin_constructor(constructor) {
+            return filter(ty, success, native_promise);
+        }
         let Some(target) = self.instance(self.infer(constructor), None) else {
             return if success && self.standard_instance_test(constructor) {
-                filter(ty, false, |part| match part {
-                    Literal(..)
-                    | Atom(
-                        "number" | "string" | "bigint" | "boolean" | "symbol" | "null"
-                        | "undefined" | "void",
-                    ) => Some(true),
-                    _ => None,
-                })
+                filter(ty, true, |part| primitive_value(part).then_some(false))
             } else {
                 ty
             };
@@ -100,4 +96,33 @@ impl<'a> Project<'a> {
                         .is_some_and(|key| ast.kind(key) == K::Computed)
             })
     }
+}
+
+fn native_promise(part: &Type) -> Option<bool> {
+    let parts = match part {
+        Intersection(items) => items.as_ref(),
+        other => std::slice::from_ref(other),
+    };
+    parts.iter().find_map(|ty| match ty {
+        Promise(_) => Some(true),
+        _ if primitive_value(ty) => Some(false),
+        _ => None,
+    })
+}
+
+fn primitive_value(part: &Type) -> bool {
+    matches!(
+        part,
+        Literal(..)
+            | Atom(
+                "number"
+                    | "string"
+                    | "bigint"
+                    | "boolean"
+                    | "symbol"
+                    | "null"
+                    | "undefined"
+                    | "void"
+            )
+    )
 }

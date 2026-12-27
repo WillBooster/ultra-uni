@@ -22,6 +22,7 @@ pub(super) enum Type<'a> {
     UnknownProperty(&'a str),
     Conditional(Site),
     Promise(Rc<Self>),
+    PromiseLike(Rc<Self>),
     Generator(Rc<[Self; 2]>),
     Iteration(Rc<[Self; 2]>),
     Window,
@@ -38,9 +39,9 @@ impl<'a> Type<'a> {
 
     pub(super) fn awaited(self) -> Self {
         match self {
-            Self::Promise(item) => (*item).clone(),
+            Self::Promise(item) | Self::PromiseLike(item) => (*item).clone(),
             Self::Union(items) => Type::union(items.iter().map(|item| {
-                if let Self::Promise(inner) = item {
+                if let Self::Promise(inner) | Self::PromiseLike(inner) = item {
                     (**inner).clone()
                 } else {
                     item.clone()
@@ -80,6 +81,7 @@ impl<'a> Type<'a> {
             Self::Iteration(_) => "IteratorResult".into(),
             Self::Window => "Window".into(),
             Self::Promise(_) => "Promise".into(),
+            Self::PromiseLike(_) => "PromiseLike".into(),
             Self::Module(_) => "module".into(),
             Self::Union(items) => items
                 .iter()
@@ -138,7 +140,9 @@ impl<'a> Project<'a> {
             (Intersection(types), _) => types.iter().any(|a| compare(a, expected)),
             (Atom(a) | Literal(a, _), Atom(b)) => a == b,
             (Literal(a, x), Literal(b, y)) => a == b && same_literal(a, x, y),
-            (Array(a), Array(b)) | (Promise(a), Promise(b)) => compare(a, b),
+            (Array(a), Array(b)) | (Promise(a) | PromiseLike(a), Promise(b) | PromiseLike(b)) => {
+                compare(a, b)
+            }
             (Tuple(a), Array(b)) => a.iter().all(|item| compare(item, b)),
             (Tuple(a), Tuple(b)) => {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| compare(x, y))

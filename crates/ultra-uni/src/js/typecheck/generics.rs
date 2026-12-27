@@ -26,7 +26,8 @@ impl<'a> Project<'a> {
                 types.next().unwrap_or(Opaque),
             ])),
             "Array" | "ReadonlyArray" => Array(Rc::new(types.next().unwrap_or(Opaque))),
-            "Promise" | "PromiseLike" => Promise(Rc::new(types.next().unwrap_or(Opaque))),
+            "Promise" => Promise(Rc::new(types.next().unwrap_or(Opaque))),
+            "PromiseLike" => PromiseLike(Rc::new(types.next().unwrap_or(Opaque))),
             _ => self.specialize(
                 self.infer(site.at(name)),
                 &types.collect::<Vec<_>>(),
@@ -219,6 +220,7 @@ impl<'a> Type<'a> {
             Applied(site, args) => Applied(*site, args.iter().map(resolve).collect()),
             Array(item) => Array(Rc::new(resolve(item))),
             Promise(item) => Promise(Rc::new(resolve(item))),
+            PromiseLike(item) => PromiseLike(Rc::new(resolve(item))),
             Tuple(items) => Tuple(items.iter().map(resolve).collect()),
             Union(items) => Self::union(items.iter().map(resolve)),
             Iteration(args) => Iteration(Rc::new([resolve(&args[0]), resolve(&args[1])])),

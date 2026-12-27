@@ -539,9 +539,13 @@ fn typeof_guard<'a>(ty: Type<'a>, kind: &str, positive: bool) -> Type<'a> {
         return narrowed;
     }
     filter(ty, positive, |part| match part {
-        Atom("null") | Shape(_) | Applied(_, _) | Array(_) | Tuple(_) | Promise(_) => {
-            Some(kind == "object")
-        }
+        Atom("null")
+        | Shape(_)
+        | Applied(_, _)
+        | Array(_)
+        | Tuple(_)
+        | Promise(_)
+        | PromiseLike(_) => Some(kind == "object"),
         Function(_) => Some(kind == "function"),
         Atom(name) | Literal(name, _) if !part.unknown() => Some(*name == kind),
         _ => None,
