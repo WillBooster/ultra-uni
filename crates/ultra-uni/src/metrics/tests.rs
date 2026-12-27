@@ -408,6 +408,15 @@ fn halstead_excludes_generic_and_parameter_delimiters() {
 }
 
 #[test]
+fn halstead_counts_kotlin_calls_with_only_a_trailing_lambda() {
+    let source = include_str!("../../../../test/fixtures/oss/okio-Okio.kt");
+    assert_eq!(
+        function_at("kotlin", source, 54)["halstead"]["totalOperators"],
+        27
+    );
+}
+
+#[test]
 fn halstead_counts_haskell_expression_applications() {
     let source = include_str!("../../../../test/fixtures/oss/constrained-monads-Constrained.hs");
     for line in [545, 588] {

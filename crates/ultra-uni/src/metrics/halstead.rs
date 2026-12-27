@@ -136,7 +136,6 @@ pub(super) enum Role {
     String,
     Operator,
     Call,
-    Application,
     NullAwareAccess,
 }
 
@@ -159,8 +158,7 @@ impl Tokenizer {
             Role::Literal if node.named_child_count() == 0 => Symbol::Operand,
             Role::String if plain_string(node) => Symbol::Operand,
             Role::NullAwareAccess => Symbol::NullAwareAccess,
-            Role::Application if !current.pattern && applies_value(node) => Symbol::ImplicitCall,
-            Role::Call if implicit_call(node) => Symbol::ImplicitCall,
+            Role::Call if implicit_call(current, path) => Symbol::ImplicitCall,
             Role::Operator
                 if node.child_count() == 0
                     && is_operation(current.kind, path.last().map_or("", |step| step.kind)) =>
@@ -183,8 +181,7 @@ impl Tokenizer {
 impl Role {
     pub fn of(kind: &str) -> Self {
         match kind {
-            "call" => Self::Call,
-            "apply" => Self::Application,
+            "call" | "apply" | "annotated_lambda" => Self::Call,
             // Dart's external scanner hides the ?. token from the tree.
             "null_aware_member_expression" => Self::NullAwareAccess,
             "haddock" | "preproc_include" | "preproc_def" | "preproc_function_def" => Self::Skip,
@@ -259,12 +256,28 @@ pub(super) fn in_pattern(cursor: &tree_sitter::TreeCursor, kind: &str, path: &[S
     }
 }
 
-fn implicit_call(node: Node) -> bool {
-    node.child_by_field_name("method").is_some()
-        && !node
-            .child_by_field_name("arguments")
-            .and_then(|args| args.child(0))
-            .is_some_and(|first| first.kind() == "(")
+fn implicit_call(current: &Step, path: &[Step]) -> bool {
+    let node = current.node;
+    match current.kind {
+        "apply" => !current.pattern && applies_value(node),
+        "annotated_lambda" => sole_argument(path),
+        _ => {
+            node.child_by_field_name("method").is_some()
+                && node
+                    .child_by_field_name("arguments")
+                    .and_then(|args| args.child(0))
+                    .is_none_or(|first| first.kind() != "(")
+        }
+    }
+}
+
+fn sole_argument(path: &[Step]) -> bool {
+    path.last().is_some_and(|parent| {
+        parent.kind == "call_expression"
+            && parent
+                .previous
+                .is_some_and(|previous| previous.kind() != "value_arguments")
+    })
 }
 
 fn applies_value(node: Node) -> bool {

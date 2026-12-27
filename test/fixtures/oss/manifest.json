@@ -2680,5 +2680,11 @@
     "repository": "https://github.com/dart-lang/tools",
     "commit": "23cb6c3dc0c6ab6199b12f989ed804cd4341e96d",
     "path": "pkgs/watcher/lib/src/directory_watcher/recursive/event_tree.dart"
+  },
+  {
+    "file": "okio-Okio.kt",
+    "repository": "https://github.com/square/okio",
+    "commit": "0ad572ba4029cafea4c29c9749337ee68e8c5ed6",
+    "path": "okio/src/commonMain/kotlin/okio/Okio.kt"
   }
 ]
