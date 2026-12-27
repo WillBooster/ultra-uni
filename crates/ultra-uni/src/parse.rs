@@ -36,7 +36,9 @@ fn read(grammar: &Language, source: &str) -> Result<Tree, String> {
                 .set_language(grammar)
                 .map_err(|error| error.to_string())?;
         }
-        crate::worker::parse(parser, source)
+        parser
+            .parse(source)
+            .ok_or_else(|| "Parsing was cancelled".to_owned())
     })
 }
 

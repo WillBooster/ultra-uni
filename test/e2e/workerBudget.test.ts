@@ -80,7 +80,7 @@ test('the Worker bounds the metrics stack on long concatenations', { timeout: 30
   expect(await call('measure', 'javascript', 'x;')).toMatchObject({ status: 200, body: { result: { ncss: 1 } } });
 });
 
-test('the Worker checks the function index before merging a large dispatch table', { timeout: 30_000 }, async () => {
+test('the Worker recovers after a large dispatch table exhausts memory', { timeout: 30_000 }, async () => {
   const table = `const handlers=[${'()=>0,'.repeat(200_000)}];`;
   expect(await call('measure', 'javascript', table)).toEqual(overBudget);
   expect(await call('measure', 'javascript', 'const handlers=[()=>0,()=>1];')).toMatchObject({
@@ -103,7 +103,7 @@ test('top-level PHP statements contribute one executable entry point', { timeout
   });
 });
 
-test('the Worker checks GraphQL token density before allocating the full tree', async () => {
+test('the Worker distinguishes dense GraphQL from a long comment of the same length', async () => {
   const fields = `{${'field\n'.repeat(2_000_000)}}`;
   expect(await call('measure', 'graphql', fields)).toEqual(overBudget);
   expect(await call('measure', 'graphql', `{field} #${'x'.repeat(fields.length)}`)).toMatchObject({
@@ -124,7 +124,7 @@ test('the Worker skips disabled whitespace diagnostics on long exports', async (
 test('the Worker can reject a large text rewrite and keep serving', { timeout: 30_000 }, async () => {
   const rows = '1234567890\n'.repeat(4_000_000);
   expect(await call('format', 'text', rows)).toEqual(overBudget);
-  expect(await call('format', 'text', '\uFEFF' + rows)).toEqual(overBudget);
+  expect(await call('format', 'text', '\uFEFF' + 'x'.repeat(33_000_000))).toEqual(overBudget);
   expect(await call('format', 'text', 'next')).toEqual({ status: 200, body: { result: 'next\n' } });
 });
 
@@ -154,15 +154,19 @@ test('the Worker checks output growth from indentation', { timeout: 30_000 }, as
   expect(await call('format', 'json', row)).toMatchObject({ status: 200 });
 });
 
-test('the Worker budgets comment attachment independently of ordinary tokens', { timeout: 30_000 }, async () => {
-  const comments = '// 12345,\n'.repeat(800_000);
-  expect(await call('format', 'jsonc', `[\n${comments}0]`)).toEqual(overBudget);
-  const annotated = '0, // abc\n'.repeat(250_000);
-  expect(await call('format', 'jsonc', `[\n${annotated}0]`)).toEqual(overBudget);
-  expect(await call('format', 'jsonc', '// keep\n0')).toEqual({ status: 200, body: { result: '// keep\n0\n' } });
-});
+test(
+  'the Worker recovers after grouped or separately attached comments exhaust memory',
+  { timeout: 30_000 },
+  async () => {
+    const comments = '// 12345,\n'.repeat(800_000);
+    expect(await call('format', 'jsonc', `[\n${comments}0]`)).toEqual(overBudget);
+    const annotated = '0, // abc\n'.repeat(250_000);
+    expect(await call('format', 'jsonc', `[\n${annotated}0]`)).toEqual(overBudget);
+    expect(await call('format', 'jsonc', '// keep\n0')).toEqual({ status: 200, body: { result: '// keep\n0\n' } });
+  }
+);
 
-test('the Worker budgets JSON diagnostics independently of the parsed values', async () => {
+test('the same values can fit as JSON5 while JSON diagnostics exceed the budget', async () => {
   const bytes = `[${'0xff,'.repeat(1_100_000)}0]`;
   expect(await call('measure', 'json', bytes)).toEqual(overBudget);
   expect(await call('measure', 'json5', bytes)).toMatchObject({ status: 200 });
@@ -183,7 +187,7 @@ test('the Worker streams YAML literals when checking trailing whitespace', { tim
   });
 });
 
-test('the Worker checks Markdown density before the first event', async () => {
+test('the Worker handles long prose after oversized Markdown lists and paragraphs', async () => {
   const list = '- item\n'.repeat(1_000_000);
   expect(await call('format', 'markdown', list)).toEqual(overBudget);
   expect(await call('measure', 'markdown', 'x\n\n'.repeat(1_000_000))).toEqual(overBudget);

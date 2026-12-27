@@ -171,7 +171,7 @@ pub fn scan(
     let mut path: Vec<Step> = Vec::new();
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
-        if is_directive_condition(cursor, &path) || !crate::worker::can_collect(&path) {
+        if is_directive_condition(cursor, &path) {
             return false;
         }
         let node = cursor.node();
@@ -460,9 +460,6 @@ impl<'a> Scanner<'a> {
             return;
         }
         let index = self.found.functions.len();
-        if index.is_multiple_of(2048) && !crate::worker::function_space(index) {
-            return;
-        }
         if let (Some(name), Some(holder)) = (name, path.last_mut()) {
             holder.equation = Some((name, index, false));
         }
@@ -498,7 +495,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn record(&mut self, node: Node, place: Nesting, score: Score) {
-        if score == Score::default() || !crate::worker::can_collect(&self.found.increments) {
+        if score == Score::default() {
             return;
         }
         // C#'s `=>` can be shared by conditional bodies, each of which is a statement.
@@ -521,7 +518,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn record_top_level(&mut self) {
-        if self.recorded_top_level || !crate::worker::can_collect(&self.found.increments) {
+        if self.recorded_top_level {
             return;
         }
         self.recorded_top_level = true;

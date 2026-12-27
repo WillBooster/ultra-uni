@@ -65,7 +65,6 @@ struct Printer<'d> {
     line_comment_end: Option<usize>,
     /// Whether a hard line in a flat group ended the line that the group was measured on.
     remeasures: bool,
-    cancelled: bool,
     printed: Printed,
 }
 
@@ -77,10 +76,7 @@ pub(super) fn print(
     comment_starts: &[usize],
     width: usize,
     indent: Indent,
-) -> Option<Printed> {
-    if !crate::worker::has_room(source.len()) {
-        return None;
-    }
+) -> Printed {
     let (parts, lists, breaks) = (
         docs.parts.borrow(),
         docs.lists.borrow(),
@@ -107,7 +103,6 @@ pub(super) fn print(
         after_line: Vec::new(),
         line_comment_end: None,
         remeasures: false,
-        cancelled: false,
         printed: Printed {
             text: String::with_capacity(source.len()),
             comments: Vec::new(),
@@ -115,12 +110,12 @@ pub(super) fn print(
         },
     };
     printer.run();
-    (!printer.cancelled).then_some(printer.printed)
+    printer.printed
 }
 
 impl Printer<'_> {
     fn run(&mut self) {
-        while !self.cancelled {
+        loop {
             let Some(command) = self.commands.pop() else {
                 if !self.suffixes.is_empty() {
                     self.release_suffixes();
@@ -339,29 +334,8 @@ impl Printer<'_> {
     }
 
     fn text(&mut self, text: &str) {
-        if !self.reserve(text.len()) {
-            return;
-        }
         self.printed.text.push_str(text);
         self.column += text_width(text);
-    }
-
-    fn reserve(&mut self, extra: usize) -> bool {
-        let text = &mut self.printed.text;
-        if extra > text.capacity() - text.len() && crate::worker::enabled() {
-            // Both buffers can be live when capacity doubles. Reserve an
-            // entire line break plus its indentation in one allocation.
-            let size = text
-                .len()
-                .saturating_add(extra)
-                .max(text.capacity().saturating_mul(2));
-            if !crate::worker::has_room(size) {
-                self.cancelled = true;
-                return false;
-            }
-            text.reserve(extra);
-        }
-        true
     }
 
     fn source(&mut self, mut start: usize, end: usize, keep_indent: bool) {
@@ -385,10 +359,8 @@ impl Printer<'_> {
         if command.mode == Mode::Break {
             return self.break_line(command);
         }
-        if self.reserve(flat.len()) {
-            self.printed.text.push_str(flat);
-            self.column += flat.len();
-        }
+        self.printed.text.push_str(flat);
+        self.column += flat.len();
     }
 
     /// Starts a line for code or a comment if a comment reaches the end of this line.
@@ -429,9 +401,6 @@ impl Printer<'_> {
     }
 
     fn literal(&mut self, text: &str) {
-        if !self.reserve(text.len()) {
-            return;
-        }
         self.printed.text.push_str(text);
         self.trim_limit = self.printed.text.len();
         match text.rsplit_once('\n') {
@@ -458,15 +427,12 @@ impl Printer<'_> {
     fn newline(&mut self, indentation: Indentation) {
         self.trim();
         self.line = indentation;
+        let text = &mut self.printed.text;
+        text.push('\n');
         let (unit, count) = match self.indent {
             Indent::Spaces(width) => (' ', indentation.levels * width),
             Indent::Tabs(_) => ('\t', indentation.levels),
         };
-        if !self.reserve(1 + count + indentation.align) {
-            return;
-        }
-        let text = &mut self.printed.text;
-        text.push('\n');
         text.extend(std::iter::repeat_n(unit, count));
         text.extend(std::iter::repeat_n(' ', indentation.align));
         self.column = indentation.levels * self.indent.width() + indentation.align;
@@ -756,7 +722,7 @@ mod tests {
     fn printed(indent: Indent, build: impl FnOnce(&Docs<'static>) -> Doc) -> String {
         let docs = Docs::new();
         let root = build(&docs);
-        print(&docs, root, "", &[], 10, indent).unwrap().text
+        print(&docs, root, "", &[], 10, indent).text
     }
 
     #[test]

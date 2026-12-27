@@ -40,9 +40,7 @@ pub(super) fn format(source: &str) -> Result<String, Rejection> {
 
 fn print(source: &str) -> Result<Layout, Rejection> {
     let mut layout = Layout::default();
-    let mut tokens = parser(source)
-        .ok_or(Rejection::TooLarge)?
-        .into_offset_iter();
+    let mut tokens = parser(source).into_offset_iter();
     let mut end = 0;
     while let Some((event, range)) = tokens.next() {
         let Some(gap) = source.get(end..range.start) else {
@@ -220,13 +218,7 @@ impl Layout {
 
     fn valid(&self, source: &str) -> bool {
         let mut changes = self.code.iter().peekable();
-        let Some(original) = parser(source) else {
-            return false;
-        };
-        let Some(formatted) = parser(&self.output) else {
-            return false;
-        };
-        let original = original.into_offset_iter().map(|(event, range)| {
+        let original = parser(source).into_offset_iter().map(|(event, range)| {
             if matches!(event, Event::Text(_))
                 && changes.peek().is_some_and(|(body, _)| *body == range)
             {
@@ -237,7 +229,9 @@ impl Layout {
             }
         });
         let visible = |event: &Event| !matches!(event, Event::Text(s) if s.is_empty());
-        original.filter(visible).eq(formatted.filter(visible))
+        original
+            .filter(visible)
+            .eq(parser(&self.output).filter(visible))
     }
 }
 

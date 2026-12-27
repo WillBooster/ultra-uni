@@ -382,9 +382,6 @@ pub fn format_tree(
     source: &str,
     tree: Option<&Tree>,
 ) -> Option<Result<String, Rejection>> {
-    if crate::worker::rewrite(source, Some(language)).is_err() {
-        return Some(Err(Rejection::TooLarge));
-    }
     let directives = if let Some(tree) = tree.filter(|_| language == "csharp") {
         match preprocessor::read(source, language, tree.root_node(), Recovery::Fail) {
             Ok(directives) => directives,
@@ -565,9 +562,6 @@ pub fn format_embedded(
     levels: usize,
 ) -> Option<Result<String, Rejection>> {
     let rules = resolve(language)?;
-    if crate::worker::rewrite(source, Some(language)).is_err() {
-        return Some(Err(Rejection::TooLarge));
-    }
     let normalized = source.replace("\r\n", "\n");
     Some(format_twice(&normalized, |source| {
         with_syntax(language, source, |tree| {
@@ -586,7 +580,6 @@ pub fn format_declarations(
     levels: usize,
     on_one_line: bool,
 ) -> Result<String, Rejection> {
-    crate::worker::rewrite(source, Some("css")).map_err(|_| Rejection::TooLarge)?;
     let rules = css::Css {
         in_attribute: true,
         on_one_line,
@@ -623,7 +616,6 @@ pub fn format_fragment(
     source: &str,
     fragment: Fragment,
 ) -> Result<String, Rejection> {
-    crate::worker::rewrite(source, Some(language)).map_err(|_| Rejection::TooLarge)?;
     let rules = javascript::JavaScript {
         tsx: language == "tsx",
         in_attribute: fragment.in_attribute,
@@ -798,18 +790,13 @@ fn print_node<'t>(
     levels: usize,
     keep: &[Preserved],
 ) -> Result<Printed, Rejection> {
-    // A wide CSS or JSON tree can require another 32–36 bytes per node
-    // for its document, caches and output before verification.
-    let layout_bytes = tree.len().saturating_mul(36);
-    if layout_too_large(rules.wasm_node_limit(), tree.len())
-        || !crate::worker::has_room(layout_bytes)
-    {
+    if layout_too_large(rules.wasm_node_limit(), tree.len()) {
         return Err(Rejection::TooLarge);
     }
     if tree.nodes().any(|node| rules.is_misread(node)) {
         return Err(Rejection::Misread);
     }
-    let comments = Comments::new(rules, tree, layout_bytes).ok_or(Rejection::TooLarge)?;
+    let comments = Comments::new(rules, tree);
     let formatter = Formatter {
         docs: Docs::new(),
         regions: regions::regions(rules, &comments.nodes),
@@ -839,11 +826,7 @@ fn print_node<'t>(
         &comments.starts,
         rules.line_width(),
         rules.indent(),
-    )
-    .ok_or(Rejection::TooLarge)?;
-    if !crate::worker::has_room(printed.text.len().saturating_mul(2)) {
-        return Err(Rejection::TooLarge);
-    }
+    );
     if !printed.comments.iter().copied().eq(0..comments.nodes.len()) {
         return Err(Rejection::CommentsChanged);
     }
@@ -895,9 +878,6 @@ impl<'a> Formatter<'a> {
 
     /// `node` with its leading and trailing comments.
     pub fn node(&self, node: Node<'a>) -> Doc {
-        if !crate::worker::has_room(0) {
-            return self.empty();
-        }
         if self.is_ignored(node) {
             return self.as_written(node, node);
         }

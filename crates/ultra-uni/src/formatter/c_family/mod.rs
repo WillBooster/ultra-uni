@@ -56,11 +56,6 @@ pub fn format(
     };
     let normalized = text.replace("\r\n", "\n");
     let tokens = read(&normalized, cpp)?;
-    // Large initializer lists need about 48 additional bytes per token
-    // for layout passes, their output and the verification lexer.
-    if !crate::worker::has_room(tokens.len().saturating_mul(48)) {
-        return Err(Rejection::TooLarge);
-    }
     let formatted = layout(&normalized, &tokens, cpp, configurations, errors_of)?;
     if !same_code(&normalized, &tokens, &formatted, cpp)? {
         return Err(Rejection::CodeChanged);
@@ -147,22 +142,22 @@ fn layout(
             .filter(|&index| visible[index as usize])
             .collect();
         let Some(view) = View::new(source, tokens, &names, cpp, seen) else {
-            return Ok(false);
+            return false;
         };
         errors::operands(&view, &mut suspicions);
-        lay_out_view(&view, &mut gaps, &mut suspicions).ok_or(Rejection::TooLarge)?;
-        Ok(true)
+        lay_out_view(&view, &mut gaps, &mut suspicions);
+        true
     };
     let mut is_laid_out = false;
     let mut is_complete = true;
     for pass in 0..passes {
-        let matches = lay_out(conditionals::visible(&groups, tokens, pass))?;
+        let matches = lay_out(conditionals::visible(&groups, tokens, pass));
         is_laid_out |= matches;
         is_complete &= matches;
     }
     if !is_complete {
         for hidden in configurations(source).unwrap_or_default() {
-            is_laid_out |= lay_out(conditionals::outside(tokens, &hidden))?;
+            is_laid_out |= lay_out(conditionals::outside(tokens, &hidden));
         }
     }
     if !is_laid_out {
@@ -192,11 +187,7 @@ fn restore_kept_comments<'a>(tokens: &'a [Token], gaps: &mut [Gap]) -> Cow<'a, [
 
 /// Lays out the statements of a view one by one, which keeps the documents small. Those of a
 /// namespace are apart too, so that one that cannot be laid out does not affect the others.
-fn lay_out_view(
-    view: &View,
-    gaps: &mut [Gap],
-    suspicions: &mut Vec<errors::Suspicion>,
-) -> Option<()> {
+fn lay_out_view(view: &View, gaps: &mut [Gap], suspicions: &mut Vec<errors::Suspicion>) {
     let (mut index, mut state) = (0, None);
     // The braces that close of the namespaces around the statement.
     let mut closers = Vec::new();
@@ -215,16 +206,11 @@ fn lay_out_view(
         } else {
             view.trailing_end(top.next)
         };
-        if parser.failed
-            || view.has_deep(index..top.next)
-            || !record(
-                view,
-                start..end,
-                &printer::print(&docs, top.doc, "", &[], WIDTH, INDENT)?.text,
-                &parser.notes,
-                gaps,
-            )
-        {
+        let is_done = !parser.failed && !view.has_deep(index..top.next) && {
+            let text = printer::print(&docs, top.doc, "", &[], WIDTH, INDENT).text;
+            record(view, start..end, &text, &parser.notes, gaps)
+        };
+        if !is_done {
             output::keep(view, start..end, gaps);
         }
         if is_last {
@@ -238,7 +224,6 @@ fn lay_out_view(
             closers.pop();
         }
     }
-    Some(())
 }
 
 /// The lines of code that is a part of a directive, or `None` if it cannot be laid out.
@@ -270,7 +255,7 @@ fn fragment(source: &str, names: &Names, cpp: bool, is_condition: bool) -> Optio
         return None;
     }
     // Leaves room for the indentation, a space, and a backslash.
-    let text = printer::print(&docs, doc, "", &[], WIDTH - 4, INDENT)?.text;
+    let text = printer::print(&docs, doc, "", &[], WIDTH - 4, INDENT).text;
     let mut gaps = vec![Gap::default(); tokens.len()];
     if !record(&view, 0..tokens.len(), &text, &parser.notes, &mut gaps) {
         return None;

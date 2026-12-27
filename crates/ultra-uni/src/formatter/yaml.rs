@@ -14,9 +14,6 @@ pub(super) fn format(source: &str) -> Result<String, Rejection> {
         return Err(Rejection::SyntaxError);
     }
     let Some(output) = render(&tree) else {
-        if !crate::worker::has_room(0) {
-            return Err(Rejection::TooLarge);
-        }
         return Ok(source.to_owned());
     };
     drop(tree);
@@ -33,9 +30,6 @@ pub(super) fn format(source: &str) -> Result<String, Rejection> {
 }
 
 fn render(tree: &SyntaxTree) -> Option<String> {
-    if !crate::worker::has_room(tree.len().saturating_mul(std::mem::size_of::<usize>())) {
-        return None;
-    }
     let mut writer = Writer::new(tree);
     let widths = flow_widths(tree);
     for node in tree.nodes() {
@@ -111,9 +105,6 @@ impl<'t> Writer<'t> {
     }
 
     fn token(&mut self, node: Node<'t>, width: usize) -> Option<()> {
-        if crate::worker::enabled() && !self.can_append(node.text()) {
-            return None;
-        }
         let kind = node.kind();
         let closing = matches!(kind, "]" | "}");
         let closing_break = closing && self.flow.pop()?;
@@ -137,22 +128,6 @@ impl<'t> Writer<'t> {
             self.previous_code = kind;
         }
         Some(())
-    }
-
-    fn can_append(&self, text: &str) -> bool {
-        let extra_indent = text
-            .matches('\n')
-            .count()
-            .saturating_mul(self.blocks.len() * STEP);
-        let required = self
-            .out
-            .len()
-            .saturating_add(text.len())
-            .saturating_add(extra_indent)
-            .saturating_add(MAX_INDENT + 3);
-        let capacity = self.out.capacity();
-        // The current allocation can remain live while a longer string grows.
-        required <= capacity || crate::worker::has_room(required.max(capacity.saturating_mul(2)))
     }
 
     fn separate(&mut self, node: Node, indent: usize, closing_break: bool) -> Option<()> {

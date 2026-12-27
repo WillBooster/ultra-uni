@@ -209,17 +209,12 @@ pub fn syntax_tree(
     #[wasm_bindgen(unchecked_param_type = "Language | (string & {})")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
-    worker::text(|| {
-        if let Some(tree) = parse::custom_syntax(language, source) {
-            if !worker::has_room(tree.len().saturating_mul(36)) {
-                return Err(JsError::new(worker::ERROR));
-            }
-            return Ok(tree.to_sexp());
-        }
-        let (_, tree) = parse(language, source)?;
-        let tree = tree.ok_or_else(|| JsError::new(&format!("{language} has no syntax tree")))?;
-        worker::grammar_sexp(tree.root_node())
-    })
+    if let Some(tree) = parse::custom_syntax(language, source) {
+        return worker::output(tree.to_sexp());
+    }
+    let (_, tree) = parse(language, source)?;
+    let tree = tree.ok_or_else(|| JsError::new(&format!("{language} has no syntax tree")))?;
+    worker::output(tree.root_node().to_sexp())
 }
 
 #[wasm_bindgen(unchecked_return_type = "Metrics")]
@@ -227,13 +222,7 @@ pub fn measure(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<JsValue, JsError> {
-    worker::run(|| {
-        let metrics = measure_source(language, source)?;
-        if let Some(complexity) = &metrics.complexity {
-            worker::report(complexity.functions.len())?;
-        }
-        to_js(&metrics)
-    })
+    to_js(&measure_source(language, source)?)
 }
 
 #[derive(Serialize)]
@@ -286,13 +275,10 @@ pub fn lint(
     source: &str,
     #[wasm_bindgen(unchecked_optional_param_type = "LintOptions")] options: JsValue,
 ) -> Result<JsValue, JsError> {
-    worker::run(|| {
-        let options = read_options(&options)?;
-        let mut diagnostics = diagnose(language, source, &options)?;
-        options.apply(&mut diagnostics);
-        worker::report(diagnostics.len())?;
-        to_js(&diagnostics)
-    })
+    let options = read_options(&options)?;
+    let mut diagnostics = diagnose(language, source, &options)?;
+    options.apply(&mut diagnostics);
+    to_js(&diagnostics)
 }
 
 /// Applies the fixes that `lint` marks as safe, and with `unsafe: true` the others too. Returns
@@ -303,15 +289,12 @@ pub fn fix(
     source: &str,
     #[wasm_bindgen(unchecked_optional_param_type = "FixOptions")] options: JsValue,
 ) -> Result<String, JsError> {
-    worker::text(|| {
-        let options = read_options(&options)?;
-        // Reports an unsupported language, so that the parser below cannot fail for that reason.
-        parse(language, "")?;
-        worker::rewrite(source, None)?;
-        Ok(lint::fix(source, language, &options, |text| {
-            parse(language, text).ok()?.1
-        }))
-    })
+    let options = read_options(&options)?;
+    // Reports an unsupported language, so that the parser below cannot fail for that reason.
+    parse(language, "")?;
+    worker::output(lint::fix(source, language, &options, |text| {
+        parse(language, text).ok()?.1
+    }))
 }
 
 fn read_options(options: &JsValue) -> Result<lint::Options, JsError> {
@@ -329,7 +312,6 @@ fn diagnose(
     options: &lint::Options,
 ) -> Result<Vec<lint::Diagnostic>, JsError> {
     if let Some(tree) = parse::custom_syntax(language, source) {
-        worker::report(tree.errors.len())?;
         let mut diagnostics = lint::custom_whitespace(language, &tree, options);
         let errors = tree.errors.into_iter();
         diagnostics.extend(lint::syntax_errors(
@@ -360,11 +342,10 @@ pub fn format(
     #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
-    worker::text(|| format_source(language, source))
+    worker::output(format_source(language, source)?)
 }
 
 fn format_source(language: &str, source: &str) -> Result<String, JsError> {
-    worker::rewrite(source, Some(language))?;
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),
@@ -379,8 +360,7 @@ fn format_source(language: &str, source: &str) -> Result<String, JsError> {
     let original = &source[..code.len()];
     let directives = directives(language, original, tree.as_ref(), Recovery::Fail)?;
     match formatter::format_prepared(language, original, tree.as_ref(), directives.as_ref()) {
-        Some(Err(_)) if !worker::has_room(0) => return Err(JsError::new(worker::ERROR)),
-        Some(Ok(formatted)) => return append_data(formatted, &source[code.len()..]),
+        Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
         Some(Err(_)) if matches!(language, "graphql" | "html" | "markdown" | "vue") => {
             return Ok(source.to_owned());
@@ -395,19 +375,7 @@ fn format_source(language: &str, source: &str) -> Result<String, JsError> {
     };
     let formatted = format_code(language, original, tree, None, reparse)?;
     let formatted = keep_crlf(language == "csharp", source, formatted);
-    append_data(formatted, &source[code.len()..])
-}
-
-fn append_data(mut formatted: String, data: &str) -> Result<String, JsError> {
-    let size = formatted.len().saturating_add(data.len());
-    if size > formatted.capacity() {
-        if !worker::has_room(size) {
-            return Err(JsError::new(worker::ERROR));
-        }
-        formatted.reserve_exact(data.len());
-    }
-    formatted.push_str(data);
-    Ok(formatted)
+    Ok(formatted + &source[code.len()..])
 }
 
 const SYNTAX_ERROR: &str = "Cannot format code with syntax errors";

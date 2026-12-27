@@ -69,10 +69,6 @@ pub fn check(
     source_type: SourceType,
     enabled: impl Fn(&str) -> bool,
 ) -> Vec<Finding> {
-    let nodes = tree.root_node().descendant_count();
-    if !crate::worker::has_room(nodes.saturating_mul(std::mem::size_of::<ast::Node>())) {
-        return Vec::new();
-    }
     let ast = Ast::new(source, tree.root_node());
     drop(tree);
     let scopes = Scopes::new(&ast);
@@ -89,9 +85,6 @@ pub fn check(
         findings: Vec::new(),
     };
     rules::run(&mut ctx);
-    if !crate::worker::has_room(0) {
-        return Vec::new();
-    }
     let mut findings = ctx.findings;
     findings.retain(|finding| enabled(finding.rule));
     findings.sort_by_key(|finding| (finding.range.start, finding.range.end));
@@ -156,9 +149,6 @@ impl<'a> Ctx<'a, '_> {
         fix: Option<Fix>,
     ) {
         debug_assert!(RULES.contains(&rule), "{rule} is not registered");
-        if !crate::worker::can_collect(&self.findings) {
-            return;
-        }
         self.findings.push(Finding {
             rule,
             range,

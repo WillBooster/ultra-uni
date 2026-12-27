@@ -199,7 +199,6 @@ pub fn lint(
             }));
         }
     }
-    let before_whitespace = diagnostics.len();
     if let Some(ranges) = protected {
         append_whitespace(
             &mut diagnostics,
@@ -210,11 +209,7 @@ pub fn lint(
             is_suppressed,
         );
     }
-    if before_whitespace != 0
-        && crate::worker::has_room(std::mem::size_of_val(diagnostics.as_slice()))
-    {
-        diagnostics.sort_by_key(|diagnostic| (diagnostic.start.line, diagnostic.start.column));
-    }
+    diagnostics.sort_by_key(|diagnostic| diagnostic.start);
     diagnostics
 }
 
@@ -271,7 +266,6 @@ fn append_whitespace(
     position: impl Fn(usize) -> Position,
     is_suppressed: impl Fn(&str, usize) -> bool,
 ) {
-    let before_whitespace = diagnostics.len();
     for mut range in ranges {
         if range.end == code.len() && range.end < source_len {
             continue;
@@ -282,10 +276,6 @@ fn append_whitespace(
         }
         if range.is_empty() || is_suppressed("trailing-whitespace", range.start) {
             continue;
-        }
-        let accepted = diagnostics.len() - before_whitespace;
-        if accepted.is_multiple_of(2048) && crate::worker::report(accepted).is_err() {
-            return;
         }
         diagnostics.push(Diagnostic::new(
             "trailing-whitespace",

@@ -20,9 +20,9 @@ Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), an
 
 In Cloudflare Workers the `workerd` entry point checks the memory needed to parse, analyze and format a file. When a check fails, the call throws an error with the message `Worker memory budget exceeded`. This also applies to `fix`. Treat it as a resource error and keep the original file. A later call on a smaller input can use the same Worker. Node.js, Bun and browser imports leave these checks disabled.
 
-The Worker checks live Wasm heap allocations against 104 MiB. It estimates additional space from input length before rewriting, from token or node counts before parsing and layout, and from the number of diagnostics or function records before serialization. A large embedded asset can require several copies during formatting even when the syntax tree is small. Measuring the same file may still succeed.
+The Worker limits Wasm memory to 110 MiB. Every growth request checks that limit. An operation that would exceed it stops before allocating more pages. The Worker discards the interrupted instance and clears the memory for a new instance of the same compiled module. Calls are synchronous. A nested call from a callback such as an option's `toJSON` is rejected.
 
-The budget leaves room in a 128 MiB isolate for the module, stack, JavaScript and output buffers. WebAssembly retains allocated pages for reuse, so the Worker also checks how much memory remains outside those pages for the JavaScript result. These estimates can be conservative. Checks run at intervals and cannot guarantee that the entire application fits, particularly with concurrent requests, large individual allocations or a large response.
+Wasm retains pages after a call. The Worker also estimates space for string arguments and JavaScript results alongside those pages, allowing up to 127 MiB combined in a 128 MiB isolate. Returning a large syntax tree can exceed that allowance even when measuring the file succeeds. The estimates can be conservative and cannot account for all JavaScript objects, concurrent requests or other memory used by the application.
 
 On Node.js, the package reads its WebAssembly binary from beside its own module, so a framework server build must keep the package external:
 
