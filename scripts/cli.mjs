@@ -205,6 +205,7 @@ function formatFiles(flags) {
       console.log(file);
       return 0;
     },
+    finish: cache?.save,
   };
 }
 
@@ -231,6 +232,7 @@ function lintFiles(flags, files) {
     },
     finish(status) {
       project?.report(output, status);
+      cache?.save();
       return Math.max(status, output.finish());
     },
   };

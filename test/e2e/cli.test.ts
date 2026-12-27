@@ -270,7 +270,7 @@ test('caches only clean checks for the same contents, language and options', () 
   expect(run(format, '', 'bun').status).toBe(0);
   const directory = path.join(cwd, '.cache/ultra-uni');
   const entries = readdirSync(directory).map((name) => path.join(directory, name));
-  expect(entries).toHaveLength(2);
+  expect(entries).toHaveLength(1);
   const inodes = entries.map((file) => statSync(file).ino);
   for (const entry of entries) expect(readFileSync(entry, 'utf8')).not.toContain('log');
   expect(runWithCachedInputs(format)).toMatchObject({ status: 0, stderr: '' });
