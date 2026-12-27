@@ -56,7 +56,7 @@ pub enum Safety {
 
 #[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
-enum Level {
+pub(crate) enum Level {
     Off,
     Warning,
     Error,

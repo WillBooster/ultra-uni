@@ -107,6 +107,17 @@ export interface TypeDiagnostic {
   end: Position;
 }
 
+export type ProjectRule = 'typescript/unbound-method' | 'typescript/no-redundant-type-constituents';
+
+export interface ProjectOptions extends TypeCheckOptions {
+  rules?: Partial<Record<ProjectRule, Severity | 'off'>>;
+}
+
+export interface ProjectResults {
+  types: Record<string, TypeDiagnostic[]>;
+  lint: Record<string, (Omit<Diagnostic, 'rule' | 'fix'> & { rule: ProjectRule })[]>;
+}
+
 export interface LintOptions {
   /** Check top-level JavaScript, TypeScript and TSX bindings as module-local even without imports or exports. Defaults to 'auto'. */
   sourceType?: 'auto' | 'module';
@@ -306,6 +317,17 @@ pub fn type_check(
     let files = project_files(&files)?;
     let options = read_options(&options)?;
     to_js(&typecheck::check(&files, options).map_err(js_error)?).map_err(Into::into)
+}
+
+/// Check types and type-aware lint rules against the same in-memory project.
+#[wasm_bindgen(js_name = checkProject, unchecked_return_type = "ProjectResults")]
+pub fn check_project(
+    #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "ProjectOptions")] options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let files = project_files(&files)?;
+    let options = read_options(&options)?;
+    to_js(&typecheck::check_project(&files, options).map_err(js_error)?).map_err(Into::into)
 }
 
 fn project_files(files: &JsValue) -> Result<BTreeMap<String, String>, JsValue> {

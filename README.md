@@ -166,6 +166,29 @@ cargo run --release --locked -p ultra-uni --example index_browser -- path/to/Typ
 
 This is a partial TypeScript checker. It checks assignments, return values, calls, properties, imports and references. It understands common generic and structural types and narrows unions in guarded code. It can miss errors or report valid code in programs that rely on advanced type transformations, inherited members, complex control flow, package exports or platform declarations beyond its built-in set. It bounds inference on recursive or very large types. A clean result does not guarantee that the TypeScript compiler will accept the program.
 
+### Type-aware lint
+
+Use `checkProject` to get type errors and lint warnings from one project analysis. It accepts the files and options of `typeCheck`. The `types` map has the same results as `typeCheck`. The `lint` map contains only the two project rules below. Each map has an entry for every input path.
+
+```ts
+import { checkProject } from 'ultra-uni';
+
+const { types, lint } = checkProject(
+  {
+    'clock.ts': 'export class Clock { now() { return Date.now() } }',
+    'app.ts': "import { Clock } from './clock.js'; const read = new Clock().now",
+  },
+  { rules: { 'typescript/unbound-method': 'error' } }
+);
+```
+
+- `typescript/unbound-method` warns when a method reference can lose its receiver, including through destructuring. Bind the method, call it through its receiver or declare `this: void` when it needs no receiver. Arrow fields carry their own binding.
+- `typescript/no-redundant-type-constituents` checks unions and intersections for `any`, `never`, `unknown` and literals already covered by a primitive. It follows simple type aliases and skips unresolved references, since a missing dependency is insufficient evidence to remove a type.
+
+Both rules default to `warning`. Use `rules` to set either to `error`, `warning` or `off`. The lint rules respect ESLint and oxlint disable comments. They check TypeScript and TSX files, including supplied TypeScript declarations. JavaScript files supply types only. A syntax error skips the project lint rules for that file. Run `lint` separately for single-file checks and syntax errors.
+
+The checker may miss warnings involving complex generic types and incomplete declarations. It cannot determine whether a callback API will restore a method's receiver.
+
 ### JavaScript and TypeScript rules
 
 JavaScript, TypeScript, and TSX also have the rules below, which are all on by default. They keep the names and the usual meaning they have in ESLint and its plugins.
@@ -177,7 +200,7 @@ By default, `lint` and `fix` use `sourceType: 'auto'`. A script can share its to
 - `typescript`: `typescript/no-extra-non-null-assertion`, `typescript/no-misused-new`, `typescript/no-non-null-asserted-optional-chain`, `typescript/no-this-alias`, `typescript/no-unnecessary-parameter-property-assignment`, `typescript/no-wrapper-object-types`, `typescript/prefer-as-const`, `typescript/prefer-namespace-keyword`
 - `unicorn`: `unicorn/no-await-in-promise-methods`, `unicorn/no-empty-file`, `unicorn/no-invalid-fetch-options`, `unicorn/no-invalid-remove-event-listener`, `unicorn/no-single-promise-in-promise-methods`, `unicorn/no-unnecessary-await`, `unicorn/no-useless-fallback-in-spread`, `unicorn/no-useless-length-check`, `unicorn/no-useless-spread`, `unicorn/prefer-set-size`, `unicorn/prefer-string-starts-ends-with`
 
-The rules see one file and no types. Rules that need type information, such as `typescript/no-floating-promises`, `typescript/await-thenable`, and `typescript/unbound-method`, do not exist here; use typescript-eslint or tsgolint for them. They do not run on code with a syntax error, because they would misread the code around it; `syntax-error` and the rules for all languages above still report.
+These single-file rules do not use type information. They skip files with syntax errors because they could misread nearby code. The `syntax-error` rule and the rules for all languages above still report. See [Type-aware lint](#type-aware-lint) for project rules. The checker does not implement `typescript/no-floating-promises` or `typescript/await-thenable`.
 
 A finding should mean that the code needs a change, so some rules differ from their originals:
 

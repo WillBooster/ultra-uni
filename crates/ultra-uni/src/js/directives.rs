@@ -24,6 +24,10 @@ pub fn regions<'a>(source: &'a str, root: Node) -> Regions<'a> {
         }
         true
     });
+    from_comments(source, &comments)
+}
+
+pub(super) fn from_comments<'a>(source: &'a str, comments: &[Range<usize>]) -> Regions<'a> {
     let mut switches = Switches::new();
     let mut lines: HashMap<Option<&str>, Vec<Range<usize>>> = HashMap::new();
     let line_of = line_finder(source);

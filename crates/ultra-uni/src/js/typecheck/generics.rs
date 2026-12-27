@@ -156,7 +156,7 @@ impl<'a> Project<'a> {
         })
     }
 
-    fn constraint(&self, parameter: Site) -> Option<Type<'a>> {
+    pub(super) fn constraint(&self, parameter: Site) -> Option<Type<'a>> {
         let ast = self.ast(parameter);
         let bound = ast
             .children(parameter.id)

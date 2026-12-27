@@ -16,6 +16,7 @@ mod initializers;
 mod jsx;
 mod module_policy;
 mod project;
+mod project_lint;
 mod syntax;
 #[cfg(test)]
 mod tests;
@@ -39,6 +40,8 @@ use crate::{
     parse,
 };
 use types::Type;
+
+pub(crate) use project_lint::check_project;
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -111,6 +114,7 @@ struct File<'a> {
     names: Exports<'a>,
     module: bool,
     checked: bool,
+    lintable: bool,
     exit_tests: HashMap<Id, Vec<Id>>,
     esm: bool,
 }
@@ -148,40 +152,48 @@ pub fn check(
     files: &BTreeMap<String, String>,
     options: Options,
 ) -> Result<BTreeMap<String, Vec<Diagnostic>>, String> {
-    let project = Project::load(files, options)?;
-    let mut results = BTreeMap::new();
-    for (path, source) in files {
-        let mut diagnostics = Vec::new();
-        if let Some(&file) = project.paths.get(&project::normalize(path)?)
-            && (project.files[file].checked || !project.files[file].missing_expressions.is_empty())
-        {
-            let input = &project.files[file];
-            let mut issues = Vec::new();
-            if input.checked && check_enabled(&input.ast) {
-                issues = project.diagnose(file);
-                project.apply_directives(file, &mut issues);
+    Project::load(files, options)?.diagnostics(files)
+}
+
+impl Project<'_> {
+    fn diagnostics(
+        &self,
+        files: &BTreeMap<String, String>,
+    ) -> Result<BTreeMap<String, Vec<Diagnostic>>, String> {
+        let mut results = BTreeMap::new();
+        for (path, source) in files {
+            let mut diagnostics = Vec::new();
+            if let Some(&file) = self.paths.get(&project::normalize(path)?)
+                && (self.files[file].checked || !self.files[file].missing_expressions.is_empty())
+            {
+                let input = &self.files[file];
+                let mut issues = Vec::new();
+                if input.checked && check_enabled(&input.ast) {
+                    issues = self.diagnose(file);
+                    self.apply_directives(file, &mut issues);
+                }
+                issues.extend(input.missing_expressions.iter().map(|range| Issue {
+                    code: 1109,
+                    range: range.clone(),
+                    message: "Expression expected.".into(),
+                }));
+                let lines = LineIndex::new(source);
+                issues.sort_by_key(|issue| (issue.range.start, issue.range.end, issue.code));
+                issues.dedup_by_key(|issue| (issue.range.start, issue.code));
+                for issue in issues {
+                    diagnostics.push(Diagnostic {
+                        code: format!("TS{}", issue.code),
+                        severity: Severity::Error,
+                        message: issue.message,
+                        start: lines.position(issue.range.start),
+                        end: lines.position(issue.range.end),
+                    });
+                }
             }
-            issues.extend(input.missing_expressions.iter().map(|range| Issue {
-                code: 1109,
-                range: range.clone(),
-                message: "Expression expected.".into(),
-            }));
-            let lines = LineIndex::new(source);
-            issues.sort_by_key(|issue| (issue.range.start, issue.range.end, issue.code));
-            issues.dedup_by_key(|issue| (issue.range.start, issue.code));
-            for issue in issues {
-                diagnostics.push(Diagnostic {
-                    code: format!("TS{}", issue.code),
-                    severity: Severity::Error,
-                    message: issue.message,
-                    start: lines.position(issue.range.start),
-                    end: lines.position(issue.range.end),
-                });
-            }
+            results.insert(path.clone(), diagnostics);
         }
-        results.insert(path.clone(), diagnostics);
+        Ok(results)
     }
-    Ok(results)
 }
 
 fn check_enabled(ast: &Ast) -> bool {

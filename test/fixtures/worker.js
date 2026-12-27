@@ -1,4 +1,4 @@
-import { detectLanguage, fix, format, lint, measure, supportedLanguages, syntaxTree, typeCheck } from '../../dist/workerd.js';
+import { checkProject, detectLanguage, fix, format, lint, measure, supportedLanguages, syntaxTree, typeCheck } from '../../dist/workerd.js';
 
 const operations = { detectLanguage, fix, format, lint, measure, syntaxTree };
 
@@ -9,6 +9,7 @@ export default {
     const { files, language, operation = 'syntaxTree', options, source } = await request.json();
     try {
       if (operation === 'typeCheck') return Response.json({ result: typeCheck(files, options) });
+      if (operation === 'checkProject') return Response.json({ result: checkProject(files, options) });
       return Response.json({ result: operations[operation](language, source, options) });
     } catch (error) {
       return Response.json({ error: error.message }, { status: 400 });

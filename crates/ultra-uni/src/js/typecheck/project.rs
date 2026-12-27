@@ -8,6 +8,7 @@ use super::*;
 struct Parsed<'a> {
     ast: Arc<Ast<'a>>,
     missing_expressions: Vec<Range<usize>>,
+    lintable: bool,
 }
 
 static COLLECTIONS: LazyLock<Result<Parsed<'static>, String>> =
@@ -137,6 +138,7 @@ impl<'a> Project<'a> {
         let Parsed {
             ast,
             missing_expressions,
+            lintable,
         } = parsed;
         let file = self.files.len();
         let scopes = checked.then(|| Scopes::new(&ast));
@@ -152,6 +154,7 @@ impl<'a> Project<'a> {
             missing_expressions,
             scopes,
             checked,
+            lintable,
             esm,
             module: false,
             exports: Exports::default(),
@@ -622,6 +625,7 @@ fn parse_input<'a>(source: &'a str, language: &str, checked: bool) -> Result<Par
     };
     Ok(Parsed {
         ast: Arc::new(Ast::new(source, tree.root_node())),
+        lintable: language != "javascript" && !tree.root_node().has_error(),
         missing_expressions,
     })
 }
