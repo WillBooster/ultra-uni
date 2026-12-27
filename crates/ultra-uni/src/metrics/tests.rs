@@ -1,6 +1,14 @@
 use super::Detail;
 
 #[test]
+fn a_dart_local_function_has_its_own_signature() {
+    let source = include_str!("../../../../test/fixtures/oss/dart-async-stream_zip.dart");
+    let local = function_at("dart", source, 34);
+    assert_eq!(local["name"], "handleData");
+    assert_eq!(local["parameterCount"], 2);
+}
+
+#[test]
 fn haskell_infix_operands_and_trailing_patterns_all_count() {
     let source = include_str!("../../../../test/fixtures/oss/constrained-monads-Constrained.hs");
     assert_eq!(function_at("haskell", source, 510)["parameterCount"], 3);

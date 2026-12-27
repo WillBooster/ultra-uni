@@ -110,16 +110,7 @@ pub struct Contribution {
 
 impl FunctionDetails {
     pub fn read(function: Node, name: Option<Node>, source: &str) -> Self {
-        let signature = function
-            .child_by_field_name("signature")
-            .map(|signature| {
-                if signature.kind() == "method_signature" {
-                    first_code_child(signature).unwrap_or(signature)
-                } else {
-                    signature
-                }
-            })
-            .unwrap_or(function);
+        let signature = signature_node(function).unwrap_or(function);
         Self {
             name: signature_name(signature, name, source),
             node_type: function.kind().into(),
@@ -127,6 +118,19 @@ impl FunctionDetails {
             cognitive_contributions: Vec::new(),
         }
     }
+}
+
+fn signature_node(function: Node) -> Option<Node> {
+    if function.kind() == "local_function_declaration" {
+        return function
+            .named_children(&mut function.walk())
+            .find(|part| part.kind() == "function_signature");
+    }
+    let signature = function.child_by_field_name("signature")?;
+    if signature.kind() == "method_signature" {
+        return first_code_child(signature);
+    }
+    Some(signature)
 }
 
 fn signature_name(signature: Node, name: Option<Node>, source: &str) -> Option<Box<str>> {

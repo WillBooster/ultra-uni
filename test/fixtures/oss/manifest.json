@@ -2518,5 +2518,11 @@
     "repository": "https://github.com/oisdk/constrained-monads",
     "commit": "c69837ee5cc7037af7839f2a12397aab717e0039",
     "path": "src/Control/Monad/Constrained.hs"
+  },
+  {
+    "file": "dart-async-stream_zip.dart",
+    "repository": "https://github.com/dart-lang/core",
+    "commit": "96987ee4fadbd66d714f41ee7d5498694de2e61f",
+    "path": "pkgs/async/lib/src/stream_zip.dart"
   }
 ]
