@@ -4,7 +4,11 @@
 // the directive scanning that the configuration search needs is kept. Named universal characters
 // (`\N{...}`) stay unresolved, which saves the Unicode name tables.
 
-use regex::Regex;
+use regex_automata::{
+    Anchored, Input,
+    dfa::{Automaton, dense, regex, sparse},
+    util::wire::AlignAs,
+};
 use std::{borrow::Cow, cell::OnceCell, ops::Range, sync::LazyLock};
 use tree_sitter::Node;
 
@@ -22,13 +26,55 @@ pub struct DirectiveLine {
 
 const CSHARP_LINE_TERMINATORS: [char; 5] = ['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'];
 
-const UNIVERSAL: &str =
-    r"\\(?:u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|u\{[0-9a-fA-F]+\}|N\{[A-Za-z0-9\x20-]+\})";
+type Dfa = sparse::DFA<&'static [u8]>;
+type Search = regex::Regex<Dfa>;
+
+struct Prefix {
+    ascii: dense::DFA<&'static [u32]>,
+    unicode: Dfa,
+}
+
+macro_rules! prefix {
+    ($name:literal) => {{
+        static ASCII: &AlignAs<[u8], u32> = &AlignAs {
+            _align: [],
+            bytes: *include_bytes!(concat!(env!("OUT_DIR"), "/", $name, "-ascii")),
+        };
+        LazyLock::new(|| Prefix {
+            ascii: dense::DFA::from_bytes(&ASCII.bytes).unwrap().0,
+            unicode: sparse(include_bytes!(concat!(env!("OUT_DIR"), "/", $name))),
+        })
+    }};
+}
+
+macro_rules! search {
+    ($name:literal) => {{
+        LazyLock::new(|| {
+            let forward = sparse(include_bytes!(concat!(env!("OUT_DIR"), "/", $name)));
+            let reverse = sparse(include_bytes!(concat!(env!("OUT_DIR"), "/", $name, "-rev")));
+            regex::Builder::new().build_from_dfas(forward, reverse)
+        })
+    }};
+}
+
+fn sparse(bytes: &'static [u8]) -> Dfa {
+    Dfa::from_bytes(bytes).unwrap().0
+}
 
 pub fn identifier(token: &str) -> bool {
-    static IDENTIFIER: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\A[_\p{XID_Start}]\p{XID_Continue}*\z").unwrap());
-    IDENTIFIER.is_match(token)
+    static IDENTIFIER: LazyLock<Prefix> = prefix!("identifier");
+    IDENTIFIER.find(token).is_some()
+}
+
+impl Prefix {
+    fn find(&self, text: &str) -> Option<usize> {
+        let input = Input::new(text).anchored(Anchored::Yes);
+        self.ascii
+            .try_search_fwd(&input)
+            .or_else(|_| self.unicode.try_search_fwd(&input))
+            .unwrap()
+            .map(|m| m.offset())
+    }
 }
 
 /// The identifier that universal character names spell, or `token` itself.
@@ -36,11 +82,11 @@ pub fn identifier_value(token: &str) -> Cow<'_, str> {
     if !token.contains('\\') || token.contains(['"', '\'']) || token.starts_with('/') {
         return Cow::Borrowed(token);
     }
-    static ESCAPE: LazyLock<Regex> = LazyLock::new(|| Regex::new(UNIVERSAL).unwrap());
+    static ESCAPE: LazyLock<Search> = search!("escape");
     let mut text = String::new();
     let mut end = 0;
     for m in ESCAPE.find_iter(token) {
-        let escape = m.as_str();
+        let escape = &token[m.range()];
         let digits = escape[2..].trim_start_matches('{').trim_end_matches('}');
         let value = u32::from_str_radix(digits, 16)
             .ok()
@@ -75,8 +121,7 @@ struct Splice {
 
 impl SplicedText {
     fn new(code: &str, root: Node) -> Option<Self> {
-        static LINE_SPLICE: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"\\(?:\r\n?|\n\r?)").unwrap());
+        static LINE_SPLICE: LazyLock<Search> = search!("splice");
         let mut matches = LINE_SPLICE.find_iter(code).peekable();
         matches.peek()?;
         let mut protected = raw_string_ranges(code, root).into_iter().peekable();
@@ -373,16 +418,12 @@ impl<'a> Iterator for Tokens<'a> {
     type Item = (usize, &'a str);
 
     fn next(&mut self) -> Option<Self::Item> {
-        static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(
-            &r#"(?xs)\A(?: //[^\n]* | /\* .*? (?: \*/ | \z ) | "(?: \\. | [^"\\\n] )* "? | (?:u8|u|U|L)? '(?: \\. | [^'\\\n] )* '? | :: | && | \|\| | == | != | >= | <= | << | >> | %:%: | %: | \#\# | [0-9][\p{XID_Continue}'.]* | (?:[_\p{XID_Start}]|@ucn)(?:\p{XID_Continue}|@ucn)* | [\x20\t\r\x0B\x0C]+ | . )"#.replace("@ucn", UNIVERSAL)
-        ).unwrap()
-        });
+        static TOKEN: LazyLock<Prefix> = prefix!("token");
         let text = self.source.get(self.offset..)?;
         if text.is_empty() {
             return None;
         }
-        let len = raw_length(text).unwrap_or_else(|| TOKEN.find(text).unwrap().end());
+        let len = raw_length(text).unwrap_or_else(|| TOKEN.find(text).unwrap());
         let start = self.offset;
         self.offset += len;
         Some((start, &text[..len]))
