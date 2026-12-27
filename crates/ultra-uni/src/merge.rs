@@ -9,7 +9,7 @@ use serde::Serialize;
 
 use crate::functions::{Function, FunctionDetails};
 use crate::lint::{LineIndex, Position};
-use crate::metrics::{Detail, Increment, Nesting, Origin, Scan, Score, SequencePart, halstead};
+use crate::metrics::{Detail, Increment, Nesting, Origin, Scan, Score, SequencePart};
 
 mod attribution;
 
@@ -22,8 +22,6 @@ pub struct Complexity {
     pub cognitive_complexity: u64,
     pub ncss: u32,
     pub max_nesting_depth: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub halstead: Option<halstead::Halstead>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub functions: Option<Vec<FunctionMetrics>>,
 }
@@ -103,9 +101,7 @@ impl Merged {
             }
         }
         let roots = (0..merged.functions.len()).collect();
-        let mut result = merged.finish(source, scan.running.unwrap(), roots);
-        result.halstead = scan.halstead;
-        result
+        merged.finish(source, scan.running.unwrap(), roots)
     }
 
     pub fn new(detail: Detail) -> Self {
@@ -248,7 +244,6 @@ impl Merged {
             cognitive_complexity: file.cognitive,
             ncss: file.ncss,
             max_nesting_depth: file.max_nesting_depth,
-            halstead: None,
             functions: totals.map(|totals| self.function_metrics(source, &roots, totals)),
         }
     }

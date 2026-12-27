@@ -37,7 +37,6 @@ pub const LANGUAGE_IDS: &[&str] = &[
 
 /// Node kinds that drive the metrics; each list names kinds of the language's grammar.
 pub struct Profile {
-    pub js_halstead: bool,
     pub functions: &'static [&'static str],
     /// Function kinds that only declare a signature when they lack a body (a `body` field, a
     /// `function_body` or `block` child, or C#'s expression body), such as abstract methods,
@@ -125,7 +124,6 @@ impl TopLevel {
 
 /// What the profiles below leave out.
 const BASE: Profile = Profile {
-    js_halstead: false,
     functions: &[],
     optional_body_functions: &[],
     initializers: &[],
@@ -644,7 +642,6 @@ const JAVA: Profile = Profile {
 
 /// Shared by JavaScript, TypeScript, and TSX, whose grammars use the same node kinds.
 const JAVASCRIPT: Profile = Profile {
-    js_halstead: true,
     functions: &[
         "function_declaration",
         "function_expression",

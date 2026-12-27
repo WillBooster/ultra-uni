@@ -150,7 +150,6 @@ fs.writeFileSync(
   FixOptions,
   FormatOptions,
   FunctionMetrics,
-  HalsteadMetrics,
   Language,
   LintOptions,
   Metrics,

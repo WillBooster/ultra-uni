@@ -256,54 +256,6 @@ fn attributes_directive_conditions_and_shared_statements_once() {
 }
 
 #[test]
-fn halstead_recognizes_unary_and_type_operators_and_excludes_generator_markers() {
-    let switcher =
-        include_str!("../../../../test/fixtures/oss/solidified-source-LanguageSwitcher.tsx");
-    let iterator = include_str!("../../../../test/fixtures/oss/babel-asyncIterator.ts");
-    let reflect = include_str!("../../../../test/fixtures/oss/cordis-reflect.ts");
-    for (language, source, line, count) in [
-        ("tsx", switcher, 10, 59),
-        ("typescript", iterator, 59, 107),
-        ("typescript", reflect, 366, 45),
-    ] {
-        let f = function_at(language, source, line);
-        assert_eq!(f["halstead"]["totalOperators"], count, "{language}:{line}");
-    }
-}
-
-#[test]
-fn halstead_counts_iteration_and_switch_fallbacks() {
-    let source = include_str!("../../../../test/fixtures/oss/vue-core-resolveType.ts");
-    let messages = include_str!("../../../../test/fixtures/oss/svelte-process-messages.js");
-    let util = include_str!("../../../../test/fixtures/oss/node10-util.js");
-    for (language, source, line, count) in [
-        ("typescript", source, 435, 43),
-        ("typescript", source, 515, 33),
-        ("typescript", source, 625, 103),
-        ("javascript", messages, 12, 162),
-        ("javascript", util, 466, 5),
-    ] {
-        let f = function_at(language, source, line);
-        assert_eq!(f["halstead"]["totalOperators"], count);
-    }
-}
-
-#[test]
-fn halstead_counts_distinct_spellings_and_occurrences() {
-    let result = detailed("javascript", "function f(x) { return x + x; }");
-    let metrics = &result["halstead"];
-    assert_eq!(metrics, &result["functions"][0]["halstead"]);
-    assert_eq!(
-        metrics,
-        &serde_json::json!({
-            "distinctOperators": 2, "totalOperators": 2,
-            "distinctOperands": 2, "totalOperands": 4,
-            "vocabulary": 4, "length": 6, "volume": 12.0, "difficulty": 2.0, "effort": 24.0
-        })
-    );
-}
-
-#[test]
 fn summaries_count_nested_functions_and_group_equations_without_retaining_bodies() {
     for (language, source) in [
         ("javascript", "const f = x => y => x && y;"),
@@ -316,70 +268,5 @@ fn summaries_count_nested_functions_and_group_equations_without_retaining_bodies
         for (key, value) in summary.as_object().unwrap() {
             assert_eq!(value, &full[key], "{language}: {key}");
         }
-    }
-}
-
-#[test]
-fn halstead_includes_a_nested_function_in_its_parent_once() {
-    let source = "const x = 1; function f(x) { return y => x + y; }";
-    let result = detailed("javascript", source);
-    let functions = &result["functions"];
-    assert_eq!(result["halstead"]["length"], 11);
-    assert_eq!(functions[0]["halstead"]["length"], 8);
-    assert_eq!(functions[0]["halstead"]["distinctOperands"], 3);
-    assert_eq!(functions[1]["halstead"]["length"], 5);
-    assert_eq!(functions[1]["halstead"]["distinctOperands"], 2);
-}
-
-#[test]
-fn halstead_keeps_literals_whole_and_measures_interpolations() {
-    let source = r#"function f(x?: string) { return ["", "a\nb", `hello ${x ?? ""}`]; }"#;
-    let result = detailed("typescript", source);
-    let metrics = &result["halstead"];
-    assert_eq!(metrics["totalOperators"], 2);
-    assert_eq!(metrics["distinctOperands"], 6);
-    assert_eq!(metrics["totalOperands"], 8);
-}
-
-#[test]
-fn halstead_distinguishes_call_and_access_from_grouping_and_literals() {
-    let lit = include_str!("../../../../test/fixtures/oss/lit-LitVirtualizer.ts");
-    let render = function_at("typescript", lit, 41);
-    assert_eq!(render["halstead"]["totalOperators"], 4);
-    let result = detailed("typescript", "function f(x) { return [g((x[0])), g(x)]; }");
-    let metrics = &result["halstead"];
-    assert_eq!(metrics["totalOperators"], 4);
-    assert_eq!(metrics["distinctOperators"], 3);
-}
-
-#[test]
-fn halstead_has_finite_zeroes_for_an_empty_vocabulary_or_no_operands() {
-    for source in ["// comment", "return;"] {
-        let result = detailed("javascript", source);
-        let metrics = &result["halstead"];
-        assert_eq!(metrics["volume"], 0.0);
-        assert_eq!(metrics["difficulty"], 0.0);
-        assert_eq!(metrics["effort"], 0.0);
-    }
-    assert!(detailed("json", "{}").get("halstead").is_none());
-}
-
-#[test]
-fn detailed_halstead_is_specific_to_javascript_and_typescript() {
-    for language in ["javascript", "typescript", "tsx"] {
-        let result = detailed(language, "function f(x) { return x + x; }");
-        assert_eq!(result["halstead"]["totalOperators"], 2);
-        assert_eq!(result["functions"][0]["halstead"], result["halstead"]);
-    }
-    for (language, source) in [
-        ("ruby", "def f(x)\n x + x\nend"),
-        ("rust", "fn f(x: i32) -> i32 { x + x }"),
-        ("c", "#if A\nint f(int x) { return x + x; }\n#endif\n"),
-    ] {
-        let result = detailed(language, source);
-        assert!(result.get("halstead").is_none());
-        let f = &result["functions"][0];
-        assert_eq!(f["name"], "f");
-        assert!(f.get("halstead").is_none());
     }
 }

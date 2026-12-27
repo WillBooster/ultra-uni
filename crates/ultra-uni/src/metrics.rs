@@ -12,7 +12,6 @@ use crate::merge::{Complexity, Merged, Totals};
 use crate::ncss;
 use crate::tree::{KindCache, first_code_child, walk_cursor};
 
-pub mod halstead;
 mod levels;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -85,7 +84,6 @@ pub struct Scan {
     pub increments: Vec<Increment>,
     pub functions: Vec<Function>,
     pub operators: Vec<Operator>,
-    pub halstead: Option<halstead::Halstead>,
     /// For each token that `scan` was given, the syntactic nesting of the code that starts
     /// there: what the level owner of the outermost node starting at the token gives its children.
     pub levels: Vec<Nesting>,
@@ -184,17 +182,15 @@ pub fn scan(
     let mut levels = levels::TokenLevels::new(tokens);
     let mut path: Vec<Step> = Vec::new();
     let mut categories = KindCache::new();
-    let mut halstead = (scanner.detailed && profile.js_halstead).then(halstead::Collector::default);
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
         if is_directive_condition(cursor, &path) {
             return false;
         }
         let node = cursor.node();
-        let (kind, category, role) = categories.get(node.kind_id(), || {
+        let (kind, category) = categories.get(node.kind_id(), || {
             let kind = node.kind();
-            let role = halstead.as_ref().map(|_| halstead::Role::of(kind));
-            (kind, profile.classify(kind), role)
+            (kind, profile.classify(kind))
         });
         let holder =
             (path.last().filter(|_| ncss::is_transparent(kind))).map_or(kind, |p| p.holder);
@@ -215,9 +211,6 @@ pub fn scan(
             equation: None,
         };
         scanner.visit(&mut current, cursor, &mut path);
-        if let (Some(collector), Some(role)) = (&mut halstead, role) {
-            collector.observe(source, role, &current, &path);
-        }
         if let Some(parent) = path.last_mut() {
             parent.observe_child(&current);
         }
@@ -228,8 +221,6 @@ pub fn scan(
         true
     });
     scanner.found.levels = levels.found;
-    scanner.found.halstead =
-        halstead.map(|collector| collector.finish(&mut scanner.found.functions));
     scanner.found
 }
 

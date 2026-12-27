@@ -155,12 +155,6 @@ Computed method names such as `[Symbol.iterator]` retain their written brackets.
 
 Each detailed function also has `cognitiveContributions` in source order. Their `points` sum to that function's cognitive complexity. Each `start` locates a construct (`syntax`), an operator in a logical sequence (`logical`), a directive including its condition (`directive`), or a nested function with its cost at the enclosing depth (`nested-function`). Inspect the nested function's own entry for its breakdown. When different preprocessor views prevent a consistent breakdown, one `function` entry gives the total.
 
-For JavaScript (including JSX), TypeScript and TSX, `measureDetailed` includes `halstead` for the file and each function. Other languages omit both fields. The function includes its declaration and nested functions. Count distinct tokens by spelling and role. Names, primitive types and literals are operands. Operators include arithmetic, assignments, control flow keywords, calls and indexing. Tagged templates use the same call operator as parenthesized calls. Grouping parentheses and parameter delimiters carry no cost.
-
-- `length` adds `totalOperators` and `totalOperands`. `vocabulary` adds `distinctOperators` and `distinctOperands`.
-- `volume` is length times the base-two logarithm of vocabulary, or zero for an empty vocabulary.
-- `difficulty` is half the distinct operator count times the ratio of total to distinct operands, or zero without operands. `effort` is volume times difficulty.
-
 Rust callers can depend on the `ultra-uni` crate in this repository and use `measure_source` directly. `Detail::Summary`, `Detail::Full` and `Detail::Detailed` correspond to the three JavaScript measurement functions. The result exposes typed fields and implements `serde::Serialize` with the same JSON keys as the JavaScript API.
 
 ```rust

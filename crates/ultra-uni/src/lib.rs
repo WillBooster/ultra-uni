@@ -30,7 +30,7 @@ pub use js::typecheck;
 pub use lines::LineMetrics;
 pub use lint::Position;
 pub use merge::{Complexity, FunctionMetrics};
-pub use metrics::{Detail, halstead::Halstead};
+pub use metrics::Detail;
 
 use serde::Serialize;
 use tree_sitter::{SourceView, Tree};
@@ -78,21 +78,7 @@ export interface DetailedMetrics extends Metrics {
   bytes: number;
   /** One-based line numbers counted in lines.code, in source order. */
   codeLineNumbers: number[];
-  /** Present for JavaScript, TypeScript and TSX. */
-  halstead?: HalsteadMetrics;
   functions?: DetailedFunctionMetrics[];
-}
-
-export interface HalsteadMetrics {
-  distinctOperators: number;
-  distinctOperands: number;
-  totalOperators: number;
-  totalOperands: number;
-  vocabulary: number;
-  length: number;
-  volume: number;
-  difficulty: number;
-  effort: number;
 }
 
 export interface DetailedFunctionMetrics extends FunctionMetrics {
@@ -101,8 +87,6 @@ export interface DetailedFunctionMetrics extends FunctionMetrics {
   nodeType: string;
   /** Explicit input slots, excluding syntactic receivers. */
   parameterCount: number;
-  /** Present for JavaScript, TypeScript and TSX. Includes the declaration and nested functions. */
-  halstead?: HalsteadMetrics;
   /** In source order. The points sum to this function's cognitive complexity. */
   cognitiveContributions: CognitiveContribution[];
 }

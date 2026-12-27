@@ -24,9 +24,6 @@ fn reads_native_metrics_at_each_detail_level() {
     assert_eq!(details.node_type.as_ref(), "function_declaration");
     assert_eq!(details.name.as_deref(), Some("double"));
     assert_eq!(details.parameter_count, 1);
-    let function = details.halstead.as_ref().unwrap();
-    assert!(function.effort > 0.0);
-    assert!(metrics.halstead.unwrap().length >= function.length);
 }
 
 #[test]
