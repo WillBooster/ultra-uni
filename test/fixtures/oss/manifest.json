@@ -2428,5 +2428,17 @@
     "repository": "https://github.com/denoland/fresh",
     "commit": "86d6cdeb331a719cf8b1c85bf5e43c8ffa889b3b",
     "path": "packages/fresh/src/runtime/client/reviver.ts"
+  },
+  {
+    "file": "lexical-ExampleErrorBoundary.tsx",
+    "repository": "https://github.com/facebook/lexical",
+    "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
+    "path": "packages/lexical-website/src/components/ExampleErrorBoundary.tsx"
+  },
+  {
+    "file": "lexical-CopyButton.tsx",
+    "repository": "https://github.com/facebook/lexical",
+    "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
+    "path": "packages/lexical-playground/src/plugins/CodeActionMenuPlugin/components/CopyButton/index.tsx"
   }
 ]

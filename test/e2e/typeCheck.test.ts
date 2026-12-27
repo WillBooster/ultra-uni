@@ -1327,3 +1327,21 @@ test('uses supplied React JSX declarations for intrinsic elements', async () => 
     },
   });
 });
+
+test('finds intrinsic declarations through classic React factory bindings', async () => {
+  const files = {
+    'ExampleErrorBoundary.tsx': fixture('lexical-ExampleErrorBoundary.tsx'),
+    'CopyButton.tsx': fixture('lexical-CopyButton.tsx'),
+    'node_modules/@lexical/react/LexicalErrorBoundary.tsx': fixture('lexical-LexicalErrorBoundary.tsx'),
+    'node_modules/@types/react/index.d.ts': fixture('definitely-typed-react-index.d.ts'),
+    'node_modules/@types/react/global.d.ts': fixture('definitely-typed-react-global.d.ts'),
+  };
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  const missing = expect.objectContaining({ code: 'TS7026' });
+  expect(body).toMatchObject({
+    result: {
+      'ExampleErrorBoundary.tsx': expect.not.arrayContaining([missing]),
+      'CopyButton.tsx': expect.not.arrayContaining([missing]),
+    },
+  });
+});

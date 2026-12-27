@@ -59,6 +59,15 @@ impl<'a> Project<'a> {
             .and_then(|(module, name)| declarations(module, name))
             .or_else(|| declarations(runtime?, "JSX"))
             .or_else(|| {
+                let factory = *names.values.get("React")?;
+                let (module, name) = self.imported(factory)?;
+                if matches!(name, "default" | "*") {
+                    declarations(module, "JSX")
+                } else {
+                    None
+                }
+            })
+            .or_else(|| {
                 let namespace = names
                     .namespaces
                     .get("JSX")
