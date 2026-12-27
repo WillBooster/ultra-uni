@@ -136,6 +136,8 @@ fn is_operation(kind: &str, parent: &str) -> bool {
         "?" => matches!(parent, "ternary_expression" | "conditional_type"),
         "<" | ">" | "*" => parent == "binary_expression",
         "!" => matches!(parent, "unary_expression" | "non_null_expression"),
+        "void" => parent == "unary_expression",
+        "satisfies" => parent == "satisfies_expression",
         "=>" => parent == "arrow_function",
         _ => true,
     }
@@ -196,6 +198,8 @@ const OPERATORS: &[&str] = &[
     "in",
     "instanceof",
     "typeof",
+    "void",
+    "satisfies",
     "new",
     "delete",
     "as",

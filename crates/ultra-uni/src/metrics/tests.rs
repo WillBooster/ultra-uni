@@ -256,6 +256,22 @@ fn attributes_directive_conditions_and_shared_statements_once() {
 }
 
 #[test]
+fn halstead_recognizes_unary_and_type_operators_and_excludes_generator_markers() {
+    let switcher =
+        include_str!("../../../../test/fixtures/oss/solidified-source-LanguageSwitcher.tsx");
+    let iterator = include_str!("../../../../test/fixtures/oss/babel-asyncIterator.ts");
+    let reflect = include_str!("../../../../test/fixtures/oss/cordis-reflect.ts");
+    for (language, source, line, count) in [
+        ("tsx", switcher, 10, 59),
+        ("typescript", iterator, 59, 107),
+        ("typescript", reflect, 366, 44),
+    ] {
+        let f = function_at(language, source, line);
+        assert_eq!(f["halstead"]["totalOperators"], count, "{language}:{line}");
+    }
+}
+
+#[test]
 fn halstead_counts_distinct_spellings_and_occurrences() {
     let result = detailed("javascript", "function f(x) { return x + x; }");
     let metrics = &result["halstead"];
