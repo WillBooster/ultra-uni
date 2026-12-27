@@ -2470,5 +2470,11 @@
     "repository": "https://github.com/haskell/haskell-language-server",
     "commit": "67019e45ecaad293388d05dc21a03939394ee7ce",
     "path": "plugins/hls-hlint-plugin/src/Ide/Plugin/Hlint.hs"
+  },
+  {
+    "file": "arrayvec-array_string.rs",
+    "repository": "https://github.com/bluss/arrayvec",
+    "commit": "f1a57539648565150cace9873f86240a7186aa0e",
+    "path": "src/array_string.rs"
   }
 ]

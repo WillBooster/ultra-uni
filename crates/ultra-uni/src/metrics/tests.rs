@@ -1,6 +1,12 @@
 use super::Detail;
 
 #[test]
+fn a_discarded_rust_closure_argument_occupies_a_slot() {
+    let source = include_str!("../../../../test/fixtures/oss/arrayvec-array_string.rs");
+    assert_eq!(function_at("rust", source, 519)["parameterCount"], 1);
+}
+
+#[test]
 fn haskell_lambda_case_takes_one_input() {
     let source = include_str!("../../../../test/fixtures/oss/hls-Hlint.hs");
     assert_eq!(function_at("haskell", source, 137)["parameterCount"], 1);

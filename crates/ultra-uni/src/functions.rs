@@ -152,7 +152,8 @@ fn parameter_count(function: Node, source: &str) -> u32 {
     }
     let mut cursor = list.walk();
     let count: u32 = list
-        .named_children(&mut cursor)
+        .children(&mut cursor)
+        .filter(|node| node.is_named() || list.kind() == "closure_parameters" && node.kind() == "_")
         .filter(|node| !node.is_extra() && !node.is_missing())
         .map(|node| slots(list, node, source))
         .sum();
