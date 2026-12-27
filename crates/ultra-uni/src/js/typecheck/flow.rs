@@ -6,6 +6,7 @@ mod predicates;
 use super::{Access, Ast, F, Id, K, Project, Site, Type, infer::primitive};
 use Type::*;
 use conditions::{accesses, conditions, same_value};
+pub(super) use conditions::{exit_tests, exits};
 
 enum Guard<'a> {
     Check(Id, bool),
@@ -70,12 +71,15 @@ impl<'a> Project<'a> {
             "==" | "===" | "!=" | "!==" | "instanceof" | "in" => self.refine(site, ty, test, truth),
             _ if ast.kind(test) == K::Case => self.case_type(site, test, ty),
             _ if ast.kind(test) == K::Call => self.call_guard(site, test, ty, truth),
-            _ if ast.is(test, &[K::Assign, K::AugAssign]) => {
+            _ if conditions::writes_binding(ast, test, site.id) => {
                 self.after_write(site, test, ty.clone(), &ty)
             }
             _ if same_value(ast, test, site.id) => ty.when(truth),
             _ if let Some(key) = self.guard_key(site, test) => {
                 let value = if truth { ty.without_null() } else { ty };
+                if !truth && !self.options.strict {
+                    return value;
+                }
                 filter(value, truth, |part| self.property(part, key)?.truth())
             }
             _ if truth && accesses(ast, test, site.id) => ty.without_null(),
@@ -216,11 +220,7 @@ impl<'a> Project<'a> {
                 ast.is_ident(id, "Array") && self.declaration(site.at(id)).is_none()
             })
         {
-            return filter(ty, truth, |item| match item {
-                Array(_) | Tuple(_) => Some(true),
-                _ if item.unknown() => None,
-                _ => Some(false),
-            });
+            return array_guard(ty, truth);
         }
         self.predicate_guard(site.at(callee), index, ty, truth)
     }
@@ -236,6 +236,20 @@ impl<'a> Project<'a> {
             return self.logical_result(op, ty, rhs, declared);
         }
         if ast.kind(test) == K::Assign && self.compatible(&rhs, declared) {
+            let target = declared.clone().without_null();
+            if ast.kind(ast.peel(right)) == K::Object {
+                if matches!(target, Shape(_) | Applied(_, _) | Intersection(_)) {
+                    return target;
+                }
+                if let Union(parts) = &target {
+                    let mut matching = parts.iter().filter(|part| self.normalizes_to(&rhs, part));
+                    if let Some(first) = matching.next()
+                        && matching.next().is_none()
+                    {
+                        return first.clone();
+                    }
+                }
+            }
             return rhs;
         }
         declared.clone()
@@ -497,6 +511,17 @@ fn filter<'a>(ty: Type<'a>, positive: bool, check: impl Fn(&Type<'a>) -> Option<
     )
 }
 
+fn array_guard(ty: Type, truth: bool) -> Type {
+    if truth && matches!(ty, Atom("unknown")) {
+        return Array(std::rc::Rc::new(Atom("any")));
+    }
+    filter(ty, truth, |item| match item {
+        Array(_) | Tuple(_) => Some(true),
+        _ if item.unknown() => None,
+        _ => Some(false),
+    })
+}
+
 fn typeof_guard<'a>(ty: Type<'a>, kind: &str, positive: bool) -> Type<'a> {
     let narrowed = primitive(kind);
     if positive && !matches!(narrowed, Opaque | Atom("object")) {
@@ -544,36 +569,4 @@ fn expand_boolean<'a>(
     }
     terms.push(Check(left, truth));
     true
-}
-
-pub(super) fn exit_tests(ast: &Ast) -> std::collections::HashMap<Id, Vec<Id>> {
-    let mut tests = std::collections::HashMap::new();
-    for (id, node) in ast.nodes.iter().enumerate() {
-        if node.kind == K::If
-            && let Some(block) = ast.parent(id)
-            && conditions::statement_list(ast.kind(block))
-            && exits(ast, id)
-            && let Some(condition) = ast.field(id, F::Condition)
-        {
-            tests.entry(block).or_insert_with(Vec::new).push(condition);
-        }
-    }
-    tests
-}
-
-pub(super) fn exits(ast: &Ast, statement: Id) -> bool {
-    let field = if ast.kind(statement) == K::Catch {
-        F::Body
-    } else {
-        F::Consequence
-    };
-    let Some(mut then) = ast.field(statement, field) else {
-        return false;
-    };
-    if ast.kind(then) == K::Block
-        && let Some(last) = ast.children(then).last()
-    {
-        then = last;
-    }
-    ast.is(then, &[K::Return, K::Throw, K::Break, K::Continue])
 }

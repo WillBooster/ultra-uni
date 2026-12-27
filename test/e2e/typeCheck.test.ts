@@ -216,6 +216,31 @@ interface RegressionProject {
 }
 
 const projects: RegressionProject[] = [
+  { file: 'zod-core.ts', absent: { TS7010: [10] } },
+  { file: 'valtio-applyChanges.ts', absent: { TS2345: [120, 128] } },
+  { file: 'valtio-vanilla.ts', absent: { TS2345: [268] } },
+  { file: 'konva-Stage.ts', absent: { TS2339: [515, 526, 578, 841] } },
+  { file: 'konva-Node.ts', absent: { TS2339: [566, 567, 568, 569, 2185, 2186] } },
+  {
+    file: 'src/shapes/Text.ts',
+    paths: { 'src/shapes/Text.ts': 'konva-Text.ts', 'src/Shape.ts': 'konva-Shape.ts', 'src/Node.ts': 'konva-Node.ts' },
+    absent: { TS2339: [201, 202, 203, 204] },
+  },
+  { file: 'reselect-createSelectorCreator.ts', absent: { TS2304: [58, 89, 320] } },
+  { file: 'reselect-utils.ts', absent: { TS2345: [90] } },
+  { file: 'reselect-weakMapMemoize.ts', absent: { TS18047: [284, 287, 297, 300, 313, 321] } },
+  { file: 'ufo-utils.ts', absent: { TS2339: [78] } },
+  { file: 'hono-base.ts', absent: { TS18048: [424] } },
+  { file: 'algorithmsTS-swap_sort.ts', absent: { TS2538: [23, 24] } },
+  {
+    file: 'src/core/finalize.ts',
+    paths: {
+      'src/core/finalize.ts': 'immer-finalize.ts',
+      'src/internal.ts': 'immer-internal.ts',
+      'src/utils/common.ts': 'immer-common.ts',
+    },
+    absent: { TS7006: [272, 538] },
+  },
   { file: 'neutrium-bigint.ts', absent: { TS2322: [184, 190] } },
   { file: 'angular-style-normalizer.ts', absent: { TS2322: [30] } },
   { file: 'mermaid-pre-push.ts', absent: { TS2322: [456, 459, 468, 132] } },
@@ -841,3 +866,406 @@ test('unrelated conditional exits retain the constructor used in a later guard',
     },
   });
 });
+
+test.each(['nodenext', 'bundler'])('applies explicit import and export policy under %s', async (moduleResolution) => {
+  const files = {
+    'api.ts': 'export interface Config { id: string }\nexport const ready = true',
+    'barrel.ts': "export { Config as Options } from './api.js'",
+    'entry.ts': `import { ready } from './api.ts'
+import type { Config } from './api.ts'
+export type { Config as Safe } from './api.ts'
+export { Config as Alias } from './api.js'
+export { Options } from './barrel.js'
+const later = import('./api.ts')
+const valid: Config = { id: 'ok' }
+const wrong: string = ready`,
+  };
+  const { body } = await checkProject(files, {
+    moduleResolution,
+    isolatedModules: true,
+    allowImportingTsExtensions: false,
+  });
+  expect(body).toMatchObject({
+    result: {
+      'api.ts': [],
+      'barrel.ts': [{ code: 'TS1205', start: { line: 1, column: 10 } }],
+      'entry.ts': [
+        { code: 'TS5097', start: { line: 1, column: 23 }, end: { line: 1, column: 33 } },
+        { code: 'TS1205', start: { line: 4, column: 10 }, end: { line: 4, column: 25 } },
+        { code: 'TS1205', start: { line: 5, column: 10 } },
+        { code: 'TS5097', start: { line: 6, column: 22 } },
+        { code: 'TS2322', start: { line: 8, column: 7 } },
+      ],
+    },
+  });
+  const defaults = await checkProject(files, { moduleResolution });
+  expect(defaults.body).toMatchObject({
+    result: { 'barrel.ts': [], 'entry.ts': [{ code: 'TS2322' }] },
+  });
+});
+
+test.each([true, false])(
+  'tracks suppressed diagnostics and unused scalar expectations with strict=%s',
+  async (strict) => {
+    const files = {
+      'score.ts': 'export const score = 4',
+      'app.ts': `// @ts-expect-error
+import { score } from './score.ts'
+// @ts-expect-error
+const bad: string = score
+// @ts-expect-error
+// verified against the import above
+const stale: number = score
+// @ts-ignore @ts-expect-error
+const ignored: number = score
+const check: string = score`,
+    };
+    const { body } = await checkProject(files, {
+      strict,
+      moduleResolution: strict ? 'nodenext' : 'bundler',
+      allowImportingTsExtensions: false,
+      reportUnusedExpectError: true,
+    });
+    expect(body).toMatchObject({
+      result: {
+        'app.ts': [
+          { code: 'TS2578', start: { line: 5, column: 1 }, end: { line: 5, column: 20 } },
+          { code: 'TS2322', start: { line: 10, column: 7 } },
+        ],
+      },
+    });
+  }
+);
+
+test.each(['quill-clipboard.ts', 'babel-setPrototypeOf.ts', 'rxjs-observable-polyfill.ts'])(
+  'does not report an unused expectation without enough evidence in %s',
+  async (file) => {
+    const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', file), 'utf8');
+    const { body } = await checkProject({ [file]: source }, { reportUnusedExpectError: true });
+    expect(body).toMatchObject({
+      result: { [file]: expect.not.arrayContaining([expect.objectContaining({ code: 'TS2578' })]) },
+    });
+  }
+);
+
+test('checks structural generic inputs and explicit browser declarations', async () => {
+  const files = {
+    'globals.d.ts': `declare module 'catalog' { export function unwrap<T>(input: { item: T }): T; }
+interface Window { items: number }`,
+    'main.ts': `import { unwrap } from 'catalog'
+export const valid: number = unwrap({ item: 7 })
+export const wrong: string = unwrap({ item: 7 })
+export const quantity: string = window.items
+export const missing = window.unlisted
+window.fetch('/items')`,
+  };
+  const { body } = await checkProject(files);
+  expect(body).toMatchObject({
+    result: {
+      'globals.d.ts': [],
+      'main.ts': [
+        { code: 'TS2322', start: { line: 3 } },
+        { code: 'TS2322', start: { line: 4 } },
+        { code: 'TS2339', start: { line: 5, column: 31 } },
+      ],
+    },
+  });
+});
+
+test.each(['js', 'ts'])('points a missing expression at the following token in %s', async (extension) => {
+  const file = 'syntax.' + extension;
+  const { body } = await checkProject({ [file]: 'const item = /* placeholder */\n  ;' });
+  expect(body).toMatchObject({
+    result: { [file]: [{ code: 'TS1109', start: { line: 2, column: 3 }, end: { line: 2, column: 4 } }] },
+  });
+});
+
+test('requires constructors to initialize fields typed through a namespace export', async () => {
+  const files = {
+    'menu.ts': fixture('phaser-MainMenu.ts'),
+    'scene.d.ts': `declare namespace Phaser {
+      class Scene {}
+      namespace GameObjects { class Image {} class Text {} }
+    }
+    declare module 'phaser' { export = Phaser }`,
+  };
+  const { body } = await checkProject(files);
+  expect(body).toMatchObject({
+    result: {
+      'menu.ts': expect.arrayContaining(
+        [5, 6, 7].map((line) =>
+          expect.objectContaining({ code: 'TS2564', start: expect.objectContaining({ line, column: 5 }) })
+        )
+      ),
+    },
+  });
+});
+
+test('reports untyped callback bindings when an imported function is unavailable', async () => {
+  const source = fixture('phaser-PhaserGame.tsx');
+  const { body } = await checkProject({ 'ui.tsx': source });
+  expect(body).toMatchObject({
+    result: {
+      'ui.tsx': expect.arrayContaining([
+        expect.objectContaining({ code: 'TS7031', start: expect.objectContaining({ line: 16, column: 84 }) }),
+        expect.objectContaining({ code: 'TS7006', start: expect.objectContaining({ line: 16, column: 106 }) }),
+      ]),
+    },
+  });
+});
+
+test('checks JSX attributes independently of whether JSX compilation is enabled', async () => {
+  const files = {
+    'jsx.d.ts': 'declare namespace JSX {interface IntrinsicElements { output: { title: string } } }',
+    'panel.tsx': `export const Panel = (props: { count:number }) => <output title={props.count} />
+export const view = <Panel count="one" />`,
+    'main.ts': "import {view} from './panel.js'; export {view}",
+  };
+  const disabled = await checkProject(files, { jsx: false });
+  expect(disabled.body).toMatchObject({
+    result: {
+      'panel.tsx': [{ code: 'TS17004' }, { code: 'TS2322' }, { code: 'TS17004' }, { code: 'TS2322' }],
+      'main.ts': [{ code: 'TS6142' }],
+    },
+  });
+  const enabled = await checkProject(files, { jsx: true });
+  expect(enabled.body).toMatchObject({
+    result: { 'panel.tsx': [{ code: 'TS2322' }, { code: 'TS2322' }], 'main.ts': [] },
+  });
+});
+
+test.each([true, false])('checks false branches of boolean discriminants with strict=%s', async (strict) => {
+  const source = fixture('zod-schemas.ts');
+  const { body } = await checkProject({ 'schemas.ts': source }, { strict, moduleResolution: 'bundler' });
+  for (const line of [2880, 2902, 2962]) {
+    const expected = expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) });
+    expect(body).toMatchObject({
+      result: { 'schemas.ts': strict ? expect.not.arrayContaining([expected]) : expect.arrayContaining([expected]) },
+    });
+  }
+});
+
+test.each([true, false])('checks symbol-keyed function fallbacks with strict=%s', async (strict) => {
+  const files = {
+    'src/jsx/base.ts': fixture('hono-jsx-base.ts'),
+    'src/jsx/constants.ts': fixture('hono-jsx-constants.ts'),
+    'src/jsx/dom/render.ts': fixture('hono-dom-render.ts'),
+  };
+  const { body } = await checkProject(files, { strict, moduleResolution: 'bundler' });
+  for (const line of [355, 357]) {
+    const member = expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) });
+    expect(body).toMatchObject({
+      result: {
+        'src/jsx/dom/render.ts': strict ? expect.not.arrayContaining([member]) : expect.arrayContaining([member]),
+      },
+    });
+  }
+});
+
+test('checks implicit declarations, nullable physics objects and merged namespace classes', async () => {
+  const files = {
+    'Shooter.ts': fixture('ourcade-Shooter.ts'),
+    'Ball.ts': fixture('ourcade-Ball.ts'),
+    'PlayerController.ts': fixture('ourcade-PlayerController.ts'),
+    'game.ts': fixture('catchthecat-game.ts'),
+    'phaser.d.ts': `declare namespace Phaser {
+      namespace Physics { namespace Arcade { class Sprite { x: number; y: number; body: {x: number; y: number; enable: boolean} | null } } }
+      namespace Display {
+        namespace Color { namespace Interpolate { function ColorWithColor(...args: unknown[]): unknown } }
+        class Color { static ValueToColor(v: number): Color; static GetColor(...args: unknown[]): number }
+      }
+    }
+    declare module 'phaser' { export = Phaser }`,
+  };
+  const { body } = await checkProject(files);
+  expect(body).toMatchObject({
+    result: {
+      'Shooter.ts': expect.arrayContaining(lines('TS7010', 21, 22, 24, 25, 26)),
+      'Ball.ts': expect.arrayContaining(lines('TS2531', 98, 99, 101)),
+      'game.ts': expect.arrayContaining(lines('TS7008', 77)),
+    },
+  });
+  expect(body).toMatchObject({ result: { 'game.ts': expect.not.arrayContaining(lines('TS7006', 83)) } });
+  for (const item of lines('TS2339', 222, 223, 234, 241, 274, 275, 286, 293)) {
+    expect(body).toMatchObject({ result: { 'PlayerController.ts': expect.not.arrayContaining([item]) } });
+  }
+});
+
+test('checks optional style values and callbacks, array removal and ShadowRoot guards', async () => {
+  const files = {
+    'panzoom.ts': fixture('panzoom-panzoom.ts'),
+    'types.ts': fixture('panzoom-types.ts'),
+    'isAttached.ts': fixture('panzoom-isAttached.ts'),
+    'pointers.ts': fixture('panzoom-pointers.ts'),
+  };
+  const { body } = await checkProject(files, { browser: true, moduleResolution: 'bundler' });
+  for (const issue of lines('TS18048', 138, 542)) {
+    expect(body).toMatchObject({ result: { 'panzoom.ts': expect.not.arrayContaining([issue]) } });
+  }
+  expect(body).toMatchObject({
+    result: {
+      'panzoom.ts': expect.arrayContaining([
+        ...lines('TS2322', 78, 82, 88),
+        ...lines('TS2345', 277, 279, 284),
+        ...lines('TS2722', 446),
+        ...lines('TS18048', 112),
+      ]),
+      'pointers.ts': expect.arrayContaining(lines('TS2322', 59)),
+      'isAttached.ts': expect.not.arrayContaining(lines('TS2339', 11)),
+    },
+  });
+});
+
+test('resolves merged namespace members and pinpoints nested object and nullable arithmetic errors', async () => {
+  const files = {
+    'gameScene.ts': fixture('starfall-gameScene.ts'),
+    'scoreScene.ts': fixture('starfall-scoreScene.ts'),
+    'welcomeScene.ts': fixture('starfall-welcomeScene.ts'),
+    'src/Game.ts': fixture('ourcade-Game.ts'),
+    'config.ts': fixture('ourcade-config.ts'),
+    'factory.d.ts': fixture('ourcade-GameObjectFactory.d.ts'),
+    'DescentController.ts': fixture('ourcade-DescentController.ts'),
+    'early.d.ts':
+      'declare namespace Phaser { namespace GameObjects { class Text { original: true } } class Scene { add: { text(x:number,y:number,value: string,style?:object):GameObjects.Text } } }',
+    'later.d.ts': `declare namespace Phaser {
+      namespace GameObjects {
+        class Text { text:string }
+        class GameObjectFactory { text(x:number,y:number,value:string,style?:{font?: string}): Phaser.GameObjects.Text }
+      }
+      namespace Tweens { class Tween {getValue(): number | null} }
+      namespace Types { namespace Core { type GameConfig = {physics?: {arcade?: {gravity?: {x: number;y:number}}}} } }
+      class Scene { add: Phaser.GameObjects.GameObjectFactory; input: { on(name: string, callback: Function, context: unknown): void } }
+    }
+    declare module 'phaser' { export = Phaser }`,
+  };
+
+  const { body } = await checkProject(files, { moduleResolution: 'bundler' });
+  expect(body).toMatchObject({
+    result: {
+      'gameScene.ts': expect.arrayContaining([
+        ...lines('TS2353', 41),
+        ...lines('TS2683', 62, 63, 65, 72, 73, 75, 76, 78),
+        ...lines('TS7006', 63, 73),
+      ]),
+      'scoreScene.ts': expect.arrayContaining([...lines('TS2353', 21, 25), ...lines('TS2683', 28)]),
+      'welcomeScene.ts': expect.arrayContaining(lines('TS2353', 16, 20)),
+      'config.ts': expect.arrayContaining(lines('TS2741', 14)),
+      'DescentController.ts': expect.arrayContaining(lines('TS18047', 131)),
+    },
+  });
+  for (const member of lines('TS2339', 56, 59, 63)) {
+    expect(body).toMatchObject({ result: { 'src/Game.ts': expect.not.arrayContaining([member]) } });
+  }
+});
+
+test.each([true, false])(
+  'reports redeclarations that overwrite or hide inherited fields with strict=%s',
+  async (strict) => {
+    const files = {
+      'src/sprites/block.ts': fixture('catchthecat-block.ts'),
+      'src/sprites/cat.ts': fixture('catchthecat-cat.ts'),
+      'src/scenes/mainScene.ts': fixture('catchthecat-mainScene.ts'),
+      'phaser.d.ts': `declare namespace Phaser {
+ class Scene { game: unknown }
+ namespace GameObjects { class GameObject { scene: Scene } class Arc extends GameObject {} class Sprite extends GameObject {} }
+ }`,
+    };
+    const { body } = await checkProject(files, { strict, moduleResolution: 'bundler' });
+    expect(body).toMatchObject({
+      result: {
+        'src/sprites/block.ts': expect.arrayContaining([...lines('TS2415', 3), ...lines('TS2612', 7)]),
+        'src/sprites/cat.ts': expect.arrayContaining([...lines('TS2415', 7), ...lines('TS2612', 8)]),
+        'src/scenes/mainScene.ts': expect.arrayContaining(lines('TS2612', 38)),
+      },
+    });
+  }
+);
+
+test('private names of different classes do not share an inherited field', async () => {
+  const { body } = await checkProject({
+    'replay-subject.ts': fixture('rxjs-replay-subject.ts'),
+    'per-subscription-subject-base.ts': fixture('rxjs-per-subscription-subject-base.ts'),
+  });
+  expect(body).toMatchObject({ result: { 'replay-subject.ts': expect.not.arrayContaining(lines('TS2612', 13)) } });
+});
+
+test('checks calls to the resolver of an untyped Promise inside nested callbacks', async () => {
+  const { body } = await checkProject(
+    {
+      'BallGrid.ts': fixture('ourcade-BallGrid.ts'),
+      'DescentController.ts': fixture('ourcade-DescentController.ts'),
+    },
+    { moduleResolution: 'bundler' }
+  );
+  expect(body).toMatchObject({
+    result: {
+      'BallGrid.ts': expect.arrayContaining(lines('TS2794', 242, 448)),
+      'DescentController.ts': expect.arrayContaining(lines('TS2794', 78)),
+    },
+  });
+});
+
+test('checks dynamic keys and optional array indices inside a callback', async () => {
+  const { body } = await checkProject(
+    {
+      'src/i18n.ts': fixture('catchthecat-i18n.ts'),
+      'src/data.ts': fixture('catchthecat-data.ts'),
+      'src/index.ts': fixture('catchthecat-index.ts'),
+      'src/scenes/mainScene.ts': fixture('catchthecat-mainScene.ts'),
+      'src/solvers/defaultSolver.ts': fixture('catchthecat-defaultSolver.ts'),
+    },
+    { moduleResolution: 'bundler', browser: true }
+  );
+  expect(body).toMatchObject({
+    result: {
+      'src/i18n.ts': expect.arrayContaining(lines('TS7053', 4)),
+      'src/index.ts': expect.arrayContaining(lines('TS7015', 5)),
+      'src/solvers/defaultSolver.ts': expect.arrayContaining(lines('TS2538', 8, 9, 10)),
+    },
+  });
+});
+
+test('an assignment inside a condition only narrows the assigned name', async () => {
+  const { body } = await checkProject({
+    'intlFormatDistance/index.ts': fixture('datefns-intlFormatDistance.ts'),
+    'differenceInCalendarDays/index.ts': 'export declare function differenceInCalendarDays(a:unknown,b:unknown):number',
+  });
+  for (const member of lines('TS2339', 175, 178, 181, 184)) {
+    expect(body).toMatchObject({ result: { 'intlFormatDistance/index.ts': expect.not.arrayContaining([member]) } });
+  }
+});
+
+test('a parameter initializer permits undefined when calling a decoder', async () => {
+  const { body } = await checkProject(
+    {
+      'url.ts': fixture('ufo-url.ts'),
+      'parse.ts': fixture('ufo-parse.ts'),
+      'encoding.ts': 'export function decode(text:string|number=""):string { return String(text) }',
+    },
+    { moduleResolution: 'bundler' }
+  );
+  for (const member of lines('TS2345', 32, 33, 34)) {
+    expect(body).toMatchObject({ result: { 'url.ts': expect.not.arrayContaining([member]) } });
+  }
+});
+
+test('writing through an assertion preserves the original canvas style declaration', async () => {
+  const { body } = await checkProject(
+    {
+      'Canvas.ts': fixture('konva-Canvas.ts'),
+      'Util.ts': 'export declare const Util:{createCanvasElement():HTMLCanvasElement}',
+    },
+    { browser: true, moduleResolution: 'bundler' }
+  );
+  for (const member of lines('TS2339', 54, 55, 56, 57, 58, 59, 60)) {
+    expect(body).toMatchObject({ result: { 'Canvas.ts': expect.not.arrayContaining([member]) } });
+  }
+});
+
+function lines(code: string, ...numbers: number[]): unknown[] {
+  return numbers.map((line) => expect.objectContaining({ code, start: expect.objectContaining({ line }) }));
+}
+
+function fixture(name: string): string {
+  return readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss', name), 'utf8');
+}

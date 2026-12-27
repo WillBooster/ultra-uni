@@ -26,7 +26,7 @@ impl<'a> Project<'a> {
             Union(_) | Shape(_) | Applied(_, _) | Evolving | Atom("unknown" | "string")
         ) && ast.is(
             site.id,
-            &[K::Ident, K::ShorthandProp, K::Member, K::Subscript],
+            &[K::Ident, K::ShorthandProp, K::Member, K::Subscript, K::This],
         ) {
             self.narrow(site, result)
         } else {
@@ -112,12 +112,20 @@ impl<'a> Project<'a> {
     pub(super) fn contextual_parameter(&self, site: Site) -> Option<Type<'a>> {
         let ast = self.ast(site);
         let params = ast.parent(site.id)?;
-        let function = ast.parent(params)?;
+        let (function, index) = if ast.kind(params) == K::Arrow {
+            (params, 0)
+        } else {
+            (
+                ast.parent(params)?,
+                ast.children(params).position(|id| id == site.id)?,
+            )
+        };
         if !ast.is(function, &[K::Arrow, K::Function]) {
             return None;
         }
         let container = ast.parent(function)?;
         let expected = match ast.kind(container) {
+            K::Args => return self.callback_argument(site.at(function), container, index),
             K::Declarator | K::Field => self.infer(self.field(site.at(container), F::Type)?),
             K::Return => {
                 let outer = ast
@@ -130,8 +138,21 @@ impl<'a> Project<'a> {
         let Function(target) = expected else {
             return None;
         };
-        let index = ast.children(params).position(|item| item == site.id)?;
-        let param = *self.parameters(target).get(index)?;
+        let parameters = self.parameters(target);
+        let param = *parameters.get(index)?;
+        if ast.children(site.id).any(|id| ast.kind(id) == K::Rest)
+            && !self
+                .ast(target)
+                .children(param.id)
+                .any(|id| self.ast(target).kind(id) == K::Rest)
+        {
+            return Some(Tuple(
+                parameters[index..]
+                    .iter()
+                    .map(|&item| self.infer(item))
+                    .collect(),
+            ));
+        }
         Some(self.infer(param))
     }
 
@@ -156,10 +177,12 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         let id = site.id;
         match ast.kind(id) {
-            K::Ident if ast.field_of(id) == F::Parameter => Opaque,
+            K::Ident if ast.field_of(id) == F::Parameter => {
+                self.contextual_parameter(site).unwrap_or(Opaque)
+            }
             K::TypeParam => Parameter(site),
-            K::ObjectType if self.is_mapped_type(site) => Opaque,
-            K::Object | K::ObjectType | K::Interface => Shape(site),
+            K::ObjectType => self.object_type(site),
+            K::Object | K::Interface => Shape(site),
             K::Class | K::ClassDecl | K::AbstractClassDecl => Class(site),
             K::Namespace | K::Module => Module(site),
             K::Method | K::MethodSig if ast.token(id, "get").is_some() => self.returns(site),
@@ -176,16 +199,6 @@ impl<'a> Project<'a> {
             | K::FunctionType => Function(site),
             _ => self.resolve_reference(site),
         }
-    }
-
-    fn is_mapped_type(&self, site: Site) -> bool {
-        let ast = self.ast(site);
-        ast.children(site.id).any(|id| {
-            ast.kind(id) == K::IndexSig
-                && ast
-                    .children(id)
-                    .any(|child| ast.kind(child) == K::MappedClause)
-        })
     }
 
     fn resolve_reference(&self, site: Site) -> Type<'a> {
@@ -386,16 +399,7 @@ impl<'a> Project<'a> {
             }
             return member;
         }
-        match ty {
-            Array(item) => (*item).clone(),
-            Tuple(items) if items.is_empty() => Opaque,
-            Tuple(items) => self
-                .field(site, F::Index)
-                .and_then(|index| self.text(index).parse::<usize>().ok())
-                .and_then(|index| items.get(index).cloned())
-                .unwrap_or_else(|| Type::union(items.iter().cloned())),
-            _ => Opaque,
-        }
+        self.index_value(site, ty)
     }
 
     fn binary(&self, site: Site) -> Type<'a> {

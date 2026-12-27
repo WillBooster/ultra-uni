@@ -256,7 +256,16 @@ impl<'a> Project<'a> {
             return Some(Type::union(results));
         }
         if let Type::Intersection(parts) = ty {
-            return parts.iter().find_map(nested);
+            return intersection_member(parts.iter().filter_map(nested));
+        }
+        if let Type::Shape(owner) = ty
+            && let Some(clause) = self.mapped_clause(*owner)
+            && let Some((source, excluded)) = self.mapped_keys(clause)
+        {
+            if excluded == Some(key) {
+                return None;
+            }
+            return nested(&source);
         }
         if let Type::Module(module) = ty {
             return self
@@ -297,7 +306,11 @@ impl<'a> Project<'a> {
         match ty {
             Iteration(_) if key == "done" => Some(Atom("boolean")),
             Iteration(values) if key == "value" => Some(Type::union(values.iter().cloned())),
-            Window => Some(library("Window").unwrap_or(Opaque)),
+            Window => library("Window").or_else(|| {
+                (super::diagnostics::is_builtin(key, self.options.browser)
+                    || self.globals.values.contains_key(key))
+                .then_some(Opaque)
+            }),
             Function(site) => Some(
                 self.merged_value(*site, key)
                     .map(|member| self.infer(member))
@@ -342,7 +355,7 @@ impl<'a> Project<'a> {
         found.or_else(|| (!complete || object_member(key)).then_some(Type::Opaque))
     }
 
-    fn visit_hierarchy(
+    pub(super) fn visit_hierarchy(
         &self,
         site: Site,
         class_value: bool,
@@ -365,10 +378,20 @@ impl<'a> Project<'a> {
                     pending.extend(extra.iter().map(|item| (*item, partial)));
                 }
             }
-            complete &= !self.files[owner.file].path.is_empty();
+            complete &= self.complete_owner(owner);
             complete &= self.add_bases(owner, &mut pending, class_value, partial);
         }
         complete
+    }
+
+    fn complete_owner(&self, owner: Site) -> bool {
+        if !self.files[owner.file].path.is_empty() {
+            return true;
+        }
+        static COMPLETE: std::sync::LazyLock<Vec<&str>> =
+            std::sync::LazyLock::new(|| include_str!("browser-complete.txt").lines().collect());
+        self.field(owner, F::Name)
+            .is_some_and(|name| COMPLETE.binary_search(&self.text(name)).is_ok())
     }
 
     fn add_bases(
@@ -389,11 +412,7 @@ impl<'a> Project<'a> {
         for clause in ast.children(site.id) {
             let instance = ast.kind(clause) == K::ClassHeritage && !class_value;
             let mut add = |id| {
-                if let Some(base) = self.base_owner(site.at(id), instance, optional) {
-                    pending.push(base);
-                } else {
-                    complete = false;
-                }
+                complete &= self.collect_bases(site.at(id), instance, optional, pending);
             };
             match ast.kind(clause) {
                 K::ExtendsType => ast.children(clause).for_each(add),
@@ -411,20 +430,38 @@ impl<'a> Project<'a> {
         complete
     }
 
-    fn base_owner(&self, site: Site, instance: bool, optional: bool) -> Option<(Site, bool)> {
+    fn collect_bases(
+        &self,
+        site: Site,
+        instance: bool,
+        optional: bool,
+        pending: &mut Vec<(Site, bool)>,
+    ) -> bool {
         let inner = self.partial_base(site);
         let ty = self.infer(inner.unwrap_or(site));
         let base = if instance {
-            self.instance(ty, None)?
+            let Some(base) = self.instance(ty, None) else {
+                return false;
+            };
+            base
         } else {
             ty
         };
-        match base {
-            Type::Applied(owner, _) | Type::Shape(owner) | Type::Class(owner) => {
-                Some((owner, optional || inner.is_some()))
+        let mut work = vec![&base];
+        let mut complete = true;
+        for _ in 0..256 {
+            match work.pop() {
+                None => return complete,
+                Some(Type::Intersection(parts)) if work.len() + parts.len() <= 256 => {
+                    work.extend(parts.iter())
+                }
+                Some(Type::Applied(owner, _) | Type::Shape(owner) | Type::Class(owner)) => {
+                    pending.push((*owner, optional || inner.is_some()))
+                }
+                _ => complete = false,
             }
-            _ => None,
         }
+        false
     }
 
     fn partial_base(&self, site: Site) -> Option<Site> {
@@ -453,8 +490,11 @@ impl<'a> Project<'a> {
                 // Function.prototype is any in the standard library. An explicit member can be more precise.
                 incomplete |= matches!(key, "call" | "bind" | "apply" | "prototype");
             }
-            if ast.is(member, &[K::IndexSig, K::Spread]) {
+            if ast.kind(member) == K::Spread
+                || (ast.kind(member) == K::IndexSig && accepts_index(ast, member, key))
+            {
                 incomplete = true;
+                continue;
             }
             if !class_value && let Some(ty) = self.parameter_property(site.at(member), key) {
                 return Some(ty);
@@ -467,6 +507,53 @@ impl<'a> Project<'a> {
             return Some(self.member_type(site.at(member)));
         }
         incomplete.then_some(Type::Opaque)
+    }
+
+    pub(super) fn symbol_binding(&self, key: Site) -> Option<Site> {
+        if self.ast(key).kind(key.id) != K::Ident {
+            return None;
+        }
+        let mut decl = self.declaration(key)?;
+        if self.ast(decl).kind(decl.id) == K::ImportSpecifier {
+            let (module, name) = self.imported(decl)?;
+            decl = self.exported(module, name)?.declaration()?;
+        }
+        let ast = self.ast(decl);
+        if ast.kind(decl.id) != K::Declarator || ast.token(ast.parent(decl.id)?, "const").is_none()
+        {
+            return None;
+        }
+        let call = ast.field(decl.id, F::Value)?;
+        let symbol = ast.callee(call)?;
+        (ast.kind(call) == K::Call
+            && ast.is_ident(symbol, "Symbol")
+            && self.declaration(decl.at(symbol)).is_none())
+        .then_some(decl)
+    }
+
+    pub(super) fn symbol_property(&self, receiver: &Type<'a>, symbol: Site) -> Option<Type<'a>> {
+        let choices = match receiver {
+            Type::Intersection(parts) => parts.as_ref(),
+            value => std::slice::from_ref(value),
+        };
+        choices.iter().find_map(|part| {
+            let (Type::Shape(owner) | Type::Applied(owner, _)) = part else {
+                return None;
+            };
+            let ast = self.ast(*owner);
+            let body = ast.field(owner.id, F::Body).unwrap_or(owner.id);
+            ast.children(body).find_map(|field| {
+                let name = ast
+                    .field(field, F::Name)
+                    .or_else(|| ast.field(field, F::Key))?;
+                if ast.kind(name) != K::Computed
+                    || self.symbol_binding(owner.at(ast.first(name)?)) != Some(symbol)
+                {
+                    return None;
+                }
+                Some(self.member_type(owner.at(field)))
+            })
+        })
     }
 
     fn member_type(&self, site: Site) -> Type<'a> {
@@ -503,6 +590,13 @@ impl<'a> Project<'a> {
             return Some(ast.text(id));
         }
         let name = ast.field(id, F::Key).or_else(|| ast.field(id, F::Name))?;
+        if ast.kind(name) == K::Computed
+            && let Some(key) = ast.first(name)
+            && ast.is(key, &[K::Ident, K::Str])
+            && let Type::Literal("string", key) = self.infer(member.at(key))
+        {
+            return Some(key);
+        }
         Some(ast.plain_string(name).unwrap_or_else(|| ast.text(name)))
     }
 
@@ -582,6 +676,12 @@ fn primitive_method(kind: &str, name: &str) -> bool {
     }
 }
 
+fn accepts_index(ast: &super::Ast, member: super::Id, key: &str) -> bool {
+    !ast.children(member)
+        .any(|child| ast.kind(child) == K::Primitive && ast.text(child) == "number")
+        || key.parse::<f64>().is_ok()
+}
+
 pub(super) fn same_literal(kind: &str, left: &str, right: &str) -> bool {
     left == right
         || kind == "number"
@@ -601,4 +701,15 @@ fn number_value(text: &str) -> Option<f64> {
     u128::from_str_radix(&token[2..], radix)
         .ok()
         .map(|n| n as f64)
+}
+
+fn intersection_member<'a>(members: impl Iterator<Item = Type<'a>>) -> Option<Type<'a>> {
+    let mut fallback = None;
+    for member in members {
+        if !matches!(member, Type::Opaque) {
+            return Some(member);
+        }
+        fallback = Some(member)
+    }
+    fallback
 }

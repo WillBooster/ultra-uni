@@ -1,4 +1,4 @@
-declare class Map<K, V> {
+declare class Map<K = any, V = any> {
   readonly size: number;
   get(key: K): V | undefined;
   set(key: K, value: V): this;
@@ -14,3 +14,10 @@ declare class Set<T> {
   delete(value: T): boolean;
   clear(): void;
 }
+
+interface Math {
+  min(...values: number[]): number;
+  max(...values: number[]): number;
+}
+
+declare var Math: Math;

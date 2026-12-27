@@ -470,7 +470,12 @@ impl<'a> Builder<'a, '_> {
 
     fn skip(&mut self, id: Option<Id>) {
         if let Some(id) = id {
-            self.roles.insert(id, Role::Skip);
+            let name = if self.ast.kind(id) == K::Rest {
+                self.ast.first(id).unwrap_or(id)
+            } else {
+                id
+            };
+            self.roles.insert(name, Role::Skip);
         }
     }
 

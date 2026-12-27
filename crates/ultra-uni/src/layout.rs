@@ -126,7 +126,9 @@ fn directive_lines(language: &str, root: Node, source: &str) -> DirectiveLines {
             return true;
         }
         let comment = &source[node.byte_range()];
-        if matches!(language, "javascript" | "typescript" | "tsx") && ts_directive(comment) {
+        if matches!(language, "javascript" | "typescript" | "tsx")
+            && ts_directive(comment).is_some()
+        {
             ts_directives.push(node.byte_range());
         }
         let following_rows = if comment.lines().any(suppression_directive) {
@@ -145,7 +147,7 @@ fn directive_lines(language: &str, root: Node, source: &str) -> DirectiveLines {
     });
     if !ts_directives.is_empty() {
         lines.typescript = ts_directive_lines(source, ts_directives.iter())
-            .filter(|line| line.contains_directive || line.target)
+            .filter(|line| line.contains_directive || line.target.is_some())
             .map(|line| line.bytes)
             .collect();
     }
@@ -188,7 +190,7 @@ pub(crate) fn php_directive_following_rows(comment: &str) -> Option<usize> {
 pub(crate) struct TsDirectiveLine {
     pub bytes: Range<usize>,
     pub contains_directive: bool,
-    pub target: bool,
+    pub target: Option<usize>,
 }
 
 pub(crate) fn ts_directive_lines<'a>(
@@ -197,22 +199,22 @@ pub(crate) fn ts_directive_lines<'a>(
 ) -> impl Iterator<Item = TsDirectiveLine> + 'a {
     let mut directives = directives.peekable();
     let mut start = 0;
-    let mut pending = false;
+    let mut pending = None;
     source
         .split_inclusive(['\n', '\r', '\u{2028}', '\u{2029}'])
         .map(move |line| {
             let end = start + line.len();
             let text = line.trim_matches(js_whitespace);
-            let target = pending && !text.is_empty() && !text.starts_with("//");
-            pending &= !target;
+            let target = if text.is_empty() || text.starts_with("//") {
+                None
+            } else {
+                pending.take()
+            };
             let contains_directive = directives
                 .peek()
                 .is_some_and(|directive| directive.start < end);
-            while directives
-                .next_if(|directive| directive.end <= end)
-                .is_some()
-            {
-                pending = true;
+            while let Some(directive) = directives.next_if(|directive| directive.end <= end) {
+                pending = Some(directive.start);
             }
             let bytes = start..end;
             start = end;
@@ -227,7 +229,7 @@ pub(crate) fn ts_directive_lines<'a>(
 /// Whether a JavaScript comment is about the code on the next line only.
 pub(crate) fn is_about_next_line(comment: &str) -> bool {
     let text = comment.trim_start_matches(|c| js_whitespace(c) || matches!(c, '/' | '*'));
-    ts_directive(comment)
+    ts_directive(comment).is_some()
         || text.starts_with("eslint-disable-next-line")
         || text.starts_with("oxlint-disable-next-line")
 }
@@ -238,7 +240,13 @@ pub(crate) fn is_about_same_line(comment: &str) -> bool {
     text.starts_with("eslint-disable-line") || text.starts_with("oxlint-disable-line")
 }
 
-pub(crate) fn ts_directive(comment: &str) -> bool {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TsDirective {
+    Ignore,
+    ExpectError,
+}
+
+pub(crate) fn ts_directive(comment: &str) -> Option<TsDirective> {
     let line = if let Some(text) = comment.strip_prefix("//") {
         text.strip_prefix('/').unwrap_or(text)
     } else {
@@ -250,7 +258,13 @@ pub(crate) fn ts_directive(comment: &str) -> bool {
             .trim_start_matches(['/', '*'])
     };
     let text = line.trim_start_matches(js_whitespace);
-    text.starts_with("@ts-ignore") || text.starts_with("@ts-expect-error")
+    if text.starts_with("@ts-ignore") {
+        Some(TsDirective::Ignore)
+    } else if text.starts_with("@ts-expect-error") {
+        Some(TsDirective::ExpectError)
+    } else {
+        None
+    }
 }
 
 fn js_whitespace(c: char) -> bool {

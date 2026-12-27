@@ -15,12 +15,30 @@ impl<'a> Project<'a> {
         for id in 0..ast.nodes.len() {
             let site = Site { file, id };
             let problem = match ast.kind(id) {
-                K::ImportStatement | K::ExportStatement | K::ImportType => self.check_module(site),
+                K::ClassBody => {
+                    self.check_fields(site, &mut result);
+                    continue;
+                }
+                K::JsxOpening | K::JsxSelfClosing | K::JsxClosing => {
+                    self.check_jsx(site, &mut result);
+                    continue;
+                }
+                K::ImportStatement | K::ExportStatement | K::ImportType => {
+                    self.check_module(site, &mut result)
+                }
+                K::MethodSig | K::FunctionSig if self.options.strict => self.implicit_return(site),
                 K::ImportSpecifier => self.check_import(site),
+                K::ExportSpecifier => self.check_reexport(site),
+                K::Call => self
+                    .check_dynamic_import(site)
+                    .or_else(|| self.empty_resolution(site))
+                    .or_else(|| self.check_call(site)),
                 K::Declarator | K::Field => self.check_declaration(site),
                 K::Assign => self.check_assignment(site),
-                K::Call | K::New => self.check_call(site),
+                K::New => self.check_call(site),
+                K::This if self.options.strict => self.implicit_receiver(site),
                 K::Member => self.check_access(site),
+                K::Subscript if self.options.strict => self.check_index(site),
                 K::Return => self.check_return(site),
                 K::Yield => self.check_yield(site),
                 K::Binary => self.check_arithmetic(site),
@@ -46,6 +64,7 @@ impl<'a> Project<'a> {
         for reference in &scopes.refs {
             let id = reference.id;
             if reference.symbol.is_some()
+                || ast.range(id).is_empty()
                 || ast.nodes[id].ambient
                 || !ast.is(id, &[K::Ident, K::TypeId])
             {
@@ -167,7 +186,7 @@ impl<'a> Project<'a> {
         issue(ast, site.id, 2304, format!("Cannot find name '{name}'."))
     }
 
-    fn check_module(&self, site: Site) -> Option<Issue> {
+    fn check_module(&self, site: Site, result: &mut Vec<Issue>) -> Option<Issue> {
         let ast = self.ast(site);
         let source = ast.field(site.id, F::Source)?;
         let specifier = ast.plain_string(source)?;
@@ -183,8 +202,17 @@ impl<'a> Project<'a> {
                 format!("Relative ECMAScript imports require an explicit file extension.{suffix}"),
             ));
         }
-        if module.is_some() {
-            return None;
+        if let Some((module, _)) = module {
+            if !self.options.jsx && self.files[module.file].path.ends_with(".tsx") && module.id == 0
+            {
+                result.push(issue(
+                    ast,
+                    source,
+                    6142,
+                    format!("Module '{specifier}' resolves to TSX but JSX support is disabled."),
+                ));
+            }
+            return self.check_extension(site, source, specifier);
         }
         Some(issue(
             ast,
@@ -275,6 +303,29 @@ impl<'a> Project<'a> {
         self.assignment(right, &self.expression(left), left.id)
     }
 
+    pub(super) fn nullable_operand(&self, object: Site, ty: &Type) -> Option<Issue> {
+        let ast = self.ast(object);
+        if self.options.strict
+            && let Union(items) = ty
+            && items
+                .iter()
+                .any(|item| matches!(item, Atom("undefined" | "null")))
+        {
+            let null = items.iter().any(|item| matches!(item, Atom("null")));
+            return Some(issue(
+                ast,
+                object.id,
+                nullable_code(ast, object.id, null),
+                format!(
+                    "'{}' is possibly '{}'.",
+                    ast.excerpt(object.id),
+                    if null { "null" } else { "undefined" }
+                ),
+            ));
+        }
+        None
+    }
+
     fn check_arithmetic(&self, site: Site) -> Option<Issue> {
         let ast = self.ast(site);
         if !super::infer::is_arithmetic(ast.operator(site.id)) {
@@ -284,6 +335,9 @@ impl<'a> Project<'a> {
         for (field, code) in [(F::Left, 2362), (F::Right, 2363)] {
             let operand = self.field(site, field)?;
             let ty = self.infer(operand);
+            if let Some(issue) = self.nullable_operand(operand, &ty) {
+                return Some(issue);
+            }
             if !self.compatible(&ty, &valid) {
                 return Some(issue(
                     ast,
@@ -372,7 +426,7 @@ impl<'a> Project<'a> {
         self.assignment(value, &target, at)
     }
 
-    fn assignment(&self, value: Site, expected: &Type<'a>, at: Id) -> Option<Issue> {
+    pub(super) fn assignment(&self, value: Site, expected: &Type<'a>, at: Id) -> Option<Issue> {
         let ast = self.ast(value);
         let actual = self.infer(value);
         if self.compatible(&actual, expected) {
@@ -383,12 +437,8 @@ impl<'a> Project<'a> {
                 return Some(issue);
             }
         }
-        if ast.kind(value.id) == K::Object
-            && let Shape(target) | Applied(target, _) = expected
-        {
-            if let Some(issue) = self.shape_error(value, at, expected, target) {
-                return Some(issue);
-            }
+        if let Some(issue) = self.shape_error(value, at, expected, 0) {
+            return Some(issue);
         }
         Some(self.mismatch(value, at, expected))
     }
@@ -398,10 +448,10 @@ impl<'a> Project<'a> {
         if ast.kind(value.id) != K::Object {
             return None;
         }
-        let (Shape(target) | Applied(target, _)) = expected else {
+        let (Shape(target) | Applied(target, _)) = expected.clone().without_null() else {
             return None;
         };
-        if self.structural_members(*target)?.is_empty() {
+        if self.structural_members(target)?.is_empty() {
             return None;
         }
         for property in ast.children(value.id) {
@@ -444,16 +494,16 @@ impl<'a> Project<'a> {
         None
     }
 
-    fn shape_error(
-        &self,
-        value: Site,
-        at: Id,
-        expected: &Type<'a>,
-        target: &Site,
-    ) -> Option<Issue> {
+    fn shape_error(&self, value: Site, at: Id, expected: &Type<'a>, depth: u8) -> Option<Issue> {
         let ast = self.ast(value);
+        if depth >= 12 || ast.kind(value.id) != K::Object {
+            return None;
+        }
+        let (Shape(target) | Applied(target, _)) = expected.clone().without_null() else {
+            return None;
+        };
         let actual = self.infer(value);
-        for (key, optional) in self.structural_members(*target)? {
+        for (key, optional) in self.structural_members(target)? {
             if !optional && self.property(&actual, key).is_none() {
                 return Some(issue(
                     ast,
@@ -474,6 +524,11 @@ impl<'a> Project<'a> {
                 && let Some(target) = self.property(expected, name)
                 && !self.compatible(&self.infer(value.at(member)), &target)
             {
+                if let Some(child) = self.field(value.at(member), F::Value)
+                    && let Some(problem) = self.shape_error(child, key, &target, depth + 1)
+                {
+                    return Some(problem);
+                }
                 return Some(self.mismatch(value.at(member), key, &target));
             }
         }
@@ -513,24 +568,8 @@ impl<'a> Project<'a> {
             ));
         }
         let (receiver, optional) = self.receiver(site, object, &ty);
-        if self.options.strict
-            && !optional
-            && let Union(items) = &ty
-            && items
-                .iter()
-                .any(|item| matches!(item, Atom("undefined" | "null")))
-        {
-            let null = items.iter().any(|item| matches!(item, Atom("null")));
-            return Some(issue(
-                ast,
-                object.id,
-                if null { 18047 } else { 18048 },
-                format!(
-                    "'{}' is possibly '{}'.",
-                    ast.excerpt(object.id),
-                    if null { "null" } else { "undefined" }
-                ),
-            ));
+        if !optional && let Some(issue) = self.nullable_operand(object, &ty) {
+            return Some(issue);
         }
         if self.property(&receiver, name).is_some() {
             return None;
@@ -546,19 +585,74 @@ impl<'a> Project<'a> {
         ))
     }
 
-    fn implicit_any(&self, site: Site) -> Option<Issue> {
+    fn implicit_return(&self, site: Site) -> Option<Issue> {
         let ast = self.ast(site);
-        let pattern = ast.field(site.id, F::Pattern)?;
-        if ast.kind(pattern) != K::Ident
-            || ast.field(site.id, F::Type).is_some()
-            || ast.field(site.id, F::Value).is_some()
+        if ast.children(site.id).any(|id| {
+            ast.is(
+                id,
+                &[
+                    K::TypeAnnotation,
+                    K::PredicateAnnotation,
+                    K::AssertsAnnotation,
+                ],
+            )
+        }) || self.class_constructor(site)
+            || ast.token(site.id, "set").is_some()
+            || ast.token(site.id, "get").is_some()
         {
             return None;
         }
+        let name = self.member_name(site)?;
+        Some(issue(
+            ast,
+            site.id,
+            7010,
+            format!("'{name}' implicitly returns 'any'."),
+        ))
+    }
+
+    fn implicit_any(&self, site: Site) -> Option<Issue> {
+        let ast = self.ast(site);
+        let mut pattern = ast.field(site.id, F::Pattern)?;
+        if ast.field(site.id, F::Type).is_some() || ast.field(site.id, F::Value).is_some() {
+            return None;
+        }
         let function = ast.parent(site.id).and_then(|id| ast.parent(id))?;
-        if !ast.is(function, &[K::FunctionDecl, K::GeneratorDecl, K::Method])
+        if ast.kind(function) == K::Method
+            && ast.token(function, "set").is_some()
+            && let Some(name) = self.member_name(site.at(function))
+            && ast.children(ast.parent(function)?).any(|id| {
+                ast.kind(id) == K::Method
+                    && ast.token(id, "get").is_some()
+                    && self.member_name(site.at(id)) == Some(name)
+            })
+        {
+            return None;
+        }
+        if ast.is(function, &[K::Function, K::Arrow]) {
+            if !self.unresolved_callback(site.at(function)) {
+                return None;
+            }
+            if ast.kind(pattern) == K::ObjectPattern {
+                pattern = ast
+                    .children(pattern)
+                    .find(|&id| ast.kind(id) == K::ShorthandPattern)?;
+                return Some(issue(
+                    ast,
+                    pattern,
+                    7031,
+                    format!(
+                        "Binding element '{}' implicitly has type 'any'.",
+                        ast.text(pattern)
+                    ),
+                ));
+            }
+        } else if !ast.is(function, &[K::FunctionDecl, K::GeneratorDecl, K::Method])
             || ast.parent_kind(function) == K::Object
         {
+            return None;
+        }
+        if ast.kind(pattern) != K::Ident {
             return None;
         }
         Some(issue(
@@ -571,6 +665,20 @@ impl<'a> Project<'a> {
             ),
         ))
     }
+}
+
+fn nullable_code(ast: &Ast, mut expr: Id, null: bool) -> u32 {
+    for _ in 0..16 {
+        expr = ast.peel(expr);
+        if ast.kind(expr) == K::Ident {
+            return if null { 18047 } else { 18048 };
+        }
+        let Some(receiver) = ast.field(expr, F::Object) else {
+            break;
+        };
+        expr = receiver;
+    }
+    if null { 2531 } else { 2532 }
 }
 
 fn uninitialized_local(ast: &Ast, id: Id) -> bool {

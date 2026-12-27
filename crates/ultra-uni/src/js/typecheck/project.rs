@@ -1,3 +1,5 @@
+mod namespaces;
+
 use super::*;
 
 impl<'a> Project<'a> {
@@ -59,6 +61,9 @@ impl<'a> Project<'a> {
         let mut pairs = Vec::new();
         for (file, input) in self.files.iter().enumerate() {
             let ast = &input.ast;
+            if !input.module {
+                self.namespace_fragments(input, &mut pairs);
+            }
             for (name, &interface) in &input.exports.types {
                 if ast.kind(interface.id) == K::Interface
                     && let Some(&class) = input.exports.values.get(name)
@@ -125,6 +130,11 @@ impl<'a> Project<'a> {
     ) -> Result<(), String> {
         let (_, tree) = parse::parse(language, source)?;
         let Some(tree) = tree else { return Ok(()) };
+        let missing_expressions = if checked || language == "javascript" {
+            super::syntax::missing_expressions(tree.root_node(), source)
+        } else {
+            Vec::new()
+        };
         let ast = Ast::new(source, tree.root_node());
         drop(tree);
         let file = self.files.len();
@@ -138,6 +148,7 @@ impl<'a> Project<'a> {
             path,
             exit_tests,
             ast,
+            missing_expressions,
             scopes,
             checked,
             esm,
@@ -308,7 +319,11 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         for owner in ast.near_ancestors(site.id) {
             if ast.is(owner, &[K::Namespace, K::Module])
-                && let Some(member) = self.ambient_member(site.at(owner), name)
+                && let Some(member) = self.ambient_member(
+                    site.at(owner),
+                    name,
+                    matches!(ast.parent_kind(site.id), K::NestedTypeId | K::NestedId),
+                )
             {
                 return Some(member);
             }
@@ -426,7 +441,18 @@ impl<'a> Project<'a> {
         let names = &self.files[site.file].names;
         let owner = self.text(self.field(site, F::Name)?);
         if names.values.get(owner) != Some(&site) {
-            return None;
+            let ast = self.ast(site);
+            let block = ast
+                .near_ancestors(site.id)
+                .find(|&id| ast.kind(id) == K::Block)?;
+            if !ast.is(ast.parent(block)?, &[K::Namespace, K::Module]) {
+                return None;
+            }
+            return ast
+                .children(block)
+                .flat_map(|id| declarations(ast, id))
+                .filter(|&(key, id)| key == owner && ast.kind(id) == K::Namespace)
+                .find_map(|(_, id)| self.ambient_member(site.at(id), name, false));
         }
         let module = *names.namespaces.get(owner)?;
         let ast = self.ast(module);
@@ -440,13 +466,24 @@ impl<'a> Project<'a> {
             })
     }
 
-    pub(super) fn ambient_member(&self, module: Site, name: &str) -> Option<Site> {
+    pub(super) fn ambient_member(&self, module: Site, name: &str, qualified: bool) -> Option<Site> {
         let file = &self.files[module.file];
         let body = file.ast.field(module.id, F::Body)?;
-        file.ast
+        let mut fallback = None;
+        for (candidate, id) in file
+            .ast
             .children(body)
             .flat_map(|id| declarations(&file.ast, id))
-            .find_map(|(candidate, id)| (candidate == name).then_some(module.at(id)))
+        {
+            if candidate != name {
+                continue;
+            }
+            if (file.ast.kind(id) == K::Namespace) == qualified {
+                return Some(module.at(id));
+            }
+            fallback = Some(module.at(id));
+        }
+        fallback
     }
 }
 
@@ -473,8 +510,11 @@ impl<'a> Exports<'a> {
     pub(super) fn add(&mut self, name: &'a str, site: Site, kind: K) -> Site {
         match kind {
             K::Namespace => {
-                self.namespaces.insert(name, site);
-                self.values.entry(name).or_insert(site);
+                let prior = self.namespaces.insert(name, site);
+                let value = self.values.entry(name).or_insert(site);
+                if Some(*value) == prior {
+                    *value = site;
+                }
             }
             K::Interface => return *self.types.entry(name).or_insert(site),
             K::TypeAlias => {

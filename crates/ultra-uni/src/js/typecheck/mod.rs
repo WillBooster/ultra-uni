@@ -2,14 +2,21 @@
 //! shared with the JavaScript linter. Type information is requested lazily.
 
 mod alternatives;
+mod callbacks;
 mod calls;
 mod diagnostics;
+mod directives;
 mod exports;
+mod fields;
 mod flow;
 mod generics;
+mod indices;
 mod infer;
 mod initializers;
+mod jsx;
+mod module_policy;
 mod project;
+mod syntax;
 #[cfg(test)]
 mod tests;
 mod types;
@@ -43,16 +50,24 @@ pub enum ModuleResolution {
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Options {
     pub strict: bool,
+    pub jsx: bool,
     pub browser: bool,
     pub module_resolution: ModuleResolution,
+    pub allow_importing_ts_extensions: bool,
+    pub isolated_modules: bool,
+    pub report_unused_expect_error: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self {
             strict: true,
+            jsx: true,
             browser: true,
             module_resolution: ModuleResolution::NodeNext,
+            allow_importing_ts_extensions: true,
+            isolated_modules: false,
+            report_unused_expect_error: false,
         }
     }
 }
@@ -89,6 +104,7 @@ struct Exports<'a> {
 struct File<'a> {
     path: &'a str,
     ast: Ast<'a>,
+    missing_expressions: Vec<Range<usize>>,
     scopes: Option<Scopes<'a>>,
     exports: Exports<'a>,
     names: Exports<'a>,
@@ -136,12 +152,20 @@ pub fn check(
     for (path, source) in files {
         let mut diagnostics = Vec::new();
         if let Some(&file) = project.paths.get(&project::normalize(path)?)
-            && project.files[file].checked
-            && check_enabled(&project.files[file].ast)
+            && (project.files[file].checked || !project.files[file].missing_expressions.is_empty())
         {
-            let mut issues = project.diagnose(file);
+            let input = &project.files[file];
+            let mut issues = Vec::new();
+            if input.checked && check_enabled(&input.ast) {
+                issues = project.diagnose(file);
+                project.apply_directives(file, &mut issues);
+            }
+            issues.extend(input.missing_expressions.iter().map(|range| Issue {
+                code: 1109,
+                range: range.clone(),
+                message: "Expression expected.".into(),
+            }));
             let lines = LineIndex::new(source);
-            apply_directives(&project.files[file].ast, &lines, &mut issues);
             issues.sort_by_key(|issue| (issue.range.start, issue.range.end, issue.code));
             issues.dedup_by_key(|issue| (issue.range.start, issue.code));
             for issue in issues {
@@ -186,18 +210,6 @@ fn check_enabled(ast: &Ast) -> bool {
         }
     }
     enabled
-}
-
-fn apply_directives(ast: &Ast, lines: &LineIndex, issues: &mut Vec<Issue>) {
-    let directives = ast
-        .comments
-        .iter()
-        .filter(|r| crate::layout::ts_directive(&ast.src[(*r).clone()]));
-    let targets: HashSet<_> = crate::layout::ts_directive_lines(ast.src, directives)
-        .filter(|line| line.target)
-        .map(|line| lines.position(line.bytes.start).line)
-        .collect();
-    issues.retain(|issue| !targets.contains(&lines.position(issue.range.start).line));
 }
 
 impl<'a> Project<'a> {

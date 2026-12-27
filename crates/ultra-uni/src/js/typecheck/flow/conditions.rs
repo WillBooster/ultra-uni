@@ -1,5 +1,5 @@
 use super::super::File;
-use super::{Ast, F, Id, K, Project, Site, Type, exits};
+use super::{Access, Ast, F, Id, K, Project, Site, Type};
 
 pub(super) fn conditions(file: &File, id: Id, stable: bool) -> Vec<(Id, bool)> {
     let ast = &file.ast;
@@ -21,10 +21,60 @@ pub(super) fn conditions(file: &File, id: Id, stable: bool) -> Vec<(Id, bool)> {
         }
         current = parent;
     }
+    if !stable
+        && let Some(write) = stable_assignment(file, id)
+        && !guards.iter().any(|&(guard, _)| guard == write)
+    {
+        guards.push((write, true))
+    }
     guards
 }
 
-pub(super) fn statement_list(kind: K) -> bool {
+fn stable_assignment(file: &File, read: Id) -> Option<Id> {
+    let ast = &file.ast;
+    if ast.kind(read) != K::Ident {
+        return None;
+    }
+    let scopes = file.scopes.as_ref()?;
+    let symbol = &scopes.symbols[scopes.resolve(read)?];
+    if symbol.decls.len() != 1
+        || ast.kind(symbol.decls[0].node) != K::OptionalParam
+        || symbol.refs.len() > 256
+    {
+        return None;
+    }
+    let mut writes = scopes
+        .refs_of(symbol)
+        .filter(|r| matches!(r.access, Access::Write | Access::ReadWrite));
+    let left = writes.next()?.id;
+    if writes.next().is_some() {
+        return None;
+    }
+    let write = ast.parent(left)?;
+    let statement = ast.parent(write)?;
+    if ast.kind(statement) != K::ExpressionStatement
+        || ast.kind(write) != K::Assign
+        || ast.field(write, F::Left) != Some(left)
+        || ast.last(statement) >= read
+    {
+        return None;
+    }
+    let block = ast.parent(statement)?;
+    if !statement_list(ast.kind(block)) {
+        return None;
+    }
+    for owner in ast.near_ancestors(read) {
+        if owner == block {
+            return Some(write);
+        }
+        if ast.is(owner, &[K::FunctionDecl, K::GeneratorDecl, K::Method]) {
+            return None;
+        }
+    }
+    None
+}
+
+fn statement_list(kind: K) -> bool {
     matches!(kind, K::Case | K::Default | K::Block | K::Program)
 }
 
@@ -95,7 +145,17 @@ fn direct_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
     }
     let expression = ast.peel(ast.first(statement)?);
     if ast.kind(expression) != K::Call {
-        return writes_binding(ast, expression, id).then_some(expression);
+        let mut next = expression;
+        for _ in 0..16 {
+            if writes_binding(ast, next, id) {
+                return Some(next);
+            }
+            if ast.kind(next) != K::Assign {
+                return None;
+            }
+            next = ast.peel(ast.field(next, F::Right)?)
+        }
+        return None;
     }
     let callee = ast.callee(expression)?;
     if ast.field(expression, F::OptionalChain).is_some()
@@ -122,11 +182,11 @@ fn last_write(ast: &Ast, body: Id, id: Id, unconditional: impl Fn(Id) -> Option<
     write
 }
 
-fn writes_binding(ast: &Ast, node: Id, id: Id) -> bool {
+pub(super) fn writes_binding(ast: &Ast, node: Id, id: Id) -> bool {
     ast.is(node, &[K::Assign, K::AugAssign])
         && ast
             .field(node, F::Left)
-            .is_some_and(|left| same_value(ast, left, id))
+            .is_some_and(|left| same_reference(ast, left, id, false))
 }
 
 fn writes_to(ast: &Ast, statement: Id, id: Id) -> bool {
@@ -230,10 +290,21 @@ pub(super) fn accesses(ast: &Ast, mut expr: Id, value: Id) -> bool {
     false
 }
 
-pub(super) fn same_value(ast: &Ast, mut a: Id, mut b: Id) -> bool {
+pub(super) fn same_value(ast: &Ast, a: Id, b: Id) -> bool {
+    same_reference(ast, a, b, true)
+}
+
+fn same_reference(ast: &Ast, mut a: Id, mut b: Id, ignore_casts: bool) -> bool {
+    let peel = |id| {
+        if ignore_casts {
+            ast.peel_types(id)
+        } else {
+            ast.peel(id)
+        }
+    };
     for _ in 0..16 {
-        a = ast.peel_types(a);
-        b = ast.peel_types(b);
+        a = peel(a);
+        b = peel(b);
         if ast.same(a, b) {
             return true;
         }
@@ -249,4 +320,36 @@ pub(super) fn same_value(ast: &Ast, mut a: Id, mut b: Id) -> bool {
         (a, b) = pair;
     }
     false
+}
+
+pub(in super::super) fn exit_tests(ast: &Ast) -> std::collections::HashMap<Id, Vec<Id>> {
+    let mut tests = std::collections::HashMap::new();
+    for (id, node) in ast.nodes.iter().enumerate() {
+        if node.kind == K::If
+            && let Some(block) = ast.parent(id)
+            && statement_list(ast.kind(block))
+            && exits(ast, id)
+            && let Some(condition) = ast.field(id, F::Condition)
+        {
+            tests.entry(block).or_insert_with(Vec::new).push(condition);
+        }
+    }
+    tests
+}
+
+pub(in super::super) fn exits(ast: &Ast, statement: Id) -> bool {
+    let field = if ast.kind(statement) == K::Catch {
+        F::Body
+    } else {
+        F::Consequence
+    };
+    let Some(mut then) = ast.field(statement, field) else {
+        return false;
+    };
+    if ast.kind(then) == K::Block
+        && let Some(last) = ast.children(then).last()
+    {
+        then = last;
+    }
+    ast.is(then, &[K::Return, K::Throw, K::Break, K::Continue])
 }
