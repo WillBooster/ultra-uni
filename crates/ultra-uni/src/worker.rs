@@ -1,0 +1,91 @@
+//! In workerd the same physical pages serve replacement instances. Each
+//! new allocator must grow from the original heap boundary, even after a
+//! previous request filled the shared memory.
+use wasm_bindgen::prelude::*;
+
+#[cfg(target_arch = "wasm32")]
+mod pages {
+    use super::*;
+    use std::{
+        cell::Cell,
+        sync::atomic::{AtomicUsize, Ordering::Relaxed},
+    };
+
+    const PAGE: usize = 65536;
+    const MAX_PAGES: usize = 110 * 1024 * 1024 / PAGE;
+    static ROOM: AtomicUsize = AtomicUsize::new(0);
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    static PRIOR: AtomicUsize = AtomicUsize::new(0);
+    thread_local! {
+        static ABORT: Cell<JsValue> = const { Cell::new(JsValue::UNDEFINED) };
+    }
+
+    #[wasm_bindgen(skip_typescript)]
+    pub fn enable_worker_budget(initial: usize, marker: JsValue) {
+        ABORT.with(|slot| slot.set(marker));
+        NEXT.store(initial / PAGE, Relaxed);
+    }
+
+    #[wasm_bindgen(skip_typescript)]
+    pub fn reserve_worker_input(js_bytes: usize) -> bool {
+        let room = (127 * 1024 * 1024usize).saturating_sub(js_bytes);
+        ROOM.store(room, Relaxed);
+        room >= physical_bytes()
+    }
+
+    #[wasm_bindgen(skip_typescript)]
+    pub fn before_growth(count: usize) -> usize {
+        let previous = NEXT.load(Relaxed);
+        if previous == 0 {
+            return count;
+        }
+        let next = previous.saturating_add(count);
+        if next > MAX_PAGES.min(ROOM.load(Relaxed) / PAGE) {
+            abort();
+        }
+        PRIOR.store(previous, Relaxed);
+        NEXT.store(next, Relaxed);
+        next.saturating_sub(core::arch::wasm32::memory_size::<0>())
+    }
+
+    #[wasm_bindgen(skip_typescript)]
+    pub fn after_growth(result: usize) -> usize {
+        if NEXT.load(Relaxed) == 0 {
+            return result;
+        }
+        if result == usize::MAX {
+            abort();
+        }
+        PRIOR.load(Relaxed)
+    }
+
+    fn abort() -> ! {
+        wasm_bindgen::throw_val(ABORT.with(|slot| slot.replace(JsValue::UNDEFINED)))
+    }
+
+    pub(super) fn available() -> usize {
+        if NEXT.load(Relaxed) == 0 {
+            return usize::MAX;
+        }
+        ROOM.load(Relaxed).saturating_sub(physical_bytes())
+    }
+
+    fn physical_bytes() -> usize {
+        core::arch::wasm32::memory_size::<0>().saturating_mul(PAGE)
+    }
+}
+
+pub fn output(value: String) -> Result<String, JsError> {
+    response(value.len().saturating_mul(2))?;
+    Ok(value)
+}
+
+pub fn response(bytes: usize) -> Result<(), JsError> {
+    #[cfg(target_arch = "wasm32")]
+    if bytes > pages::available() {
+        return Err(JsError::new("Worker memory budget exceeded"));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = bytes;
+    Ok(())
+}

@@ -3,28 +3,43 @@ import path from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll } from 'vitest';
 
-const miniflare = new Miniflare({
-  compatibilityDate: '2026-07-01',
-  modules: true,
-  modulesRules: [
-    { type: 'ESModule', include: ['**/*.js'] },
-    { type: 'CompiledWasm', include: ['**/*.wasm'] },
-  ],
-  scriptPath: path.resolve(import.meta.dirname, '..', 'fixtures', 'worker.js'),
-});
+const miniflare = createWorker();
 
 afterAll(async () => {
   await miniflare.dispose();
 });
 
-/** Calls a function of the package in a Cloudflare Worker. */
-export async function call(
+export const call = callIn.bind(undefined, miniflare);
+
+export async function withFreshWorker(run: (invoke: typeof call) => Promise<void>): Promise<void> {
+  const worker = createWorker();
+  try {
+    await run(callIn.bind(undefined, worker));
+  } finally {
+    await worker.dispose();
+  }
+}
+
+function createWorker(): Miniflare {
+  return new Miniflare({
+    compatibilityDate: '2026-07-01',
+    modules: true,
+    modulesRules: [
+      { type: 'ESModule', include: ['**/*.js'] },
+      { type: 'CompiledWasm', include: ['**/*.wasm'] },
+    ],
+    scriptPath: path.resolve(import.meta.dirname, '..', 'fixtures', 'worker.js'),
+  });
+}
+
+async function callIn(
+  worker: Miniflare,
   operation: string,
   language: string,
   source: string,
   options?: object
 ): Promise<{ status: number; body: unknown }> {
-  const response = await miniflare.dispatchFetch('http://localhost', {
+  const response = await worker.dispatchFetch('http://localhost', {
     body: JSON.stringify({ language, operation, options, source }),
     method: 'POST',
   });

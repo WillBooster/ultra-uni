@@ -6,7 +6,7 @@ mod reader;
 
 use super::{SyntaxTree, TreeBuilder};
 use reader::{Problem, Token};
-use std::{iter::Peekable, ops::Range};
+use std::iter::Peekable;
 
 const MAX_DEPTH: usize = 512;
 
@@ -105,11 +105,8 @@ impl<I: Iterator<Item = Result<Token, Problem>>> Tokens<'_, I> {
     }
 }
 
-pub fn literal_ranges(tree: &SyntaxTree) -> Vec<Range<usize>> {
-    tree.nodes()
-        .filter(|n| matches!(n.kind(), "block_scalar" | "quoted_scalar"))
-        .map(|n| n.range())
-        .collect()
+pub(crate) fn is_literal(kind: &str) -> bool {
+    matches!(kind, "block_scalar" | "quoted_scalar")
 }
 
 pub fn equivalent(a: &str, b: &str) -> bool {
