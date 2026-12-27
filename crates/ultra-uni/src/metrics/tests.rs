@@ -257,6 +257,13 @@ fn attributes_directive_conditions_and_shared_statements_once() {
 
 #[test]
 fn halstead_counts_ruby_calls_without_parentheses() {
+    let iterators = include_str!("../../../../test/fixtures/oss/puppet-tree_iterators.rb");
+    for (line, count) in [(184, 6), (241, 8)] {
+        assert_eq!(
+            function_at("ruby", iterators, line)["halstead"]["totalOperators"],
+            count
+        );
+    }
     let source = include_str!("../../../../test/fixtures/oss/fileutils-fileutils.rb");
     let result = detailed("ruby", source);
     let functions = result["functions"].as_array().unwrap();
