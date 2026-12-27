@@ -403,7 +403,8 @@ fn halstead_excludes_generic_and_parameter_delimiters() {
     }
     let lines = crate::lint::LineIndex::new(loader);
     assert!(!halstead_tokens("rust", loader).iter().any(|t| {
-        lines.position(t.range.start).line == 11 && matches!(&loader[t.range.clone()], "<" | ">")
+        matches!(lines.position(t.range.start).line, 11 | 40)
+            && matches!(&loader[t.range.clone()], "<" | ">" | "for")
     }));
 }
 

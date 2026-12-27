@@ -317,6 +317,10 @@ fn plain_string(node: Node) -> bool {
 
 fn is_operation(kind: &str, parent: &str) -> bool {
     match kind {
+        "for" => !matches!(
+            parent,
+            "for_lifetimes" | "impl_item" | "higher_ranked_trait_bound"
+        ),
         "(" => matches!(parent, "arguments" | "argument_list" | "value_arguments"),
         "[" => matches!(
             parent,
