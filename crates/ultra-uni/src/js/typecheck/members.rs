@@ -1,10 +1,18 @@
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
 use super::{Ast, F, HashMap, Id, K, Project, RefCell, Site, Type, project::declarations};
 
 #[derive(Default)]
 pub(super) struct Index<'a> {
-    groups: RefCell<HashMap<(Site, Group), Rc<[Member<'a>]>>>,
+    groups: RefCell<HashMap<(Site, Group), Lookup<'a>>>,
+    entries: Cell<usize>,
+}
+
+#[derive(Clone)]
+enum Lookup<'a> {
+    Seen,
+    Stream,
+    Indexed(Rc<[Member<'a>]>),
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash)]
@@ -14,6 +22,7 @@ enum Group {
     Namespace,
 }
 
+#[derive(Clone, Copy)]
 enum Member<'a> {
     Named(&'a str, Id),
     Parameter(&'a str, Id),
@@ -30,18 +39,19 @@ impl<'a> Project<'a> {
         } else {
             Group::Instance
         };
-        let members = self.members(site, group);
         let mut incomplete = false;
-        for member in members.iter() {
-            let id = match *member {
-                Member::Named(name, id) if name == key => id,
-                Member::Parameter(name, id) if name == key => return Some(self.infer(site.at(id))),
-                Member::Dynamic(id) if self.dynamic_match(site.at(id), key, &mut incomplete) => id,
-                _ => continue,
-            };
-            return Some(self.member_type(site.at(id)));
+        let members = self.declared_members(site, class_value);
+        let found = self
+            .members
+            .find(site, group, members, |member| match member {
+                Member::Named(name, _) | Member::Parameter(name, _) => name == key,
+                Member::Dynamic(id) => self.dynamic_match(site.at(id), key, &mut incomplete),
+            });
+        match found {
+            Some(Member::Named(_, id) | Member::Dynamic(id)) => Some(self.member_type(site.at(id))),
+            Some(Member::Parameter(_, id)) => Some(self.infer(site.at(id))),
+            None => incomplete.then_some(Type::Opaque),
         }
-        incomplete.then_some(Type::Opaque)
     }
 
     fn dynamic_match(&self, member: Site, key: &str, incomplete: &mut bool) -> bool {
@@ -60,76 +70,102 @@ impl<'a> Project<'a> {
 
     pub(super) fn ambient_member(&self, module: Site, name: &str, qualified: bool) -> Option<Site> {
         let ast = self.ast(module);
-        let members = self.members(module, Group::Namespace);
-        let mut fallback = None;
-        for member in members.iter() {
-            if let Member::Named(candidate, id) = *member
-                && candidate == name
-            {
-                if (ast.kind(id) == K::Namespace) == qualified {
-                    return Some(module.at(id));
-                }
-                fallback = Some(module.at(id));
-            }
-        }
-        fallback
-    }
-
-    fn members(&self, site: Site, group: Group) -> Rc<[Member<'a>]> {
+        let body = ast.field(module.id, F::Body)?;
+        let members = ast
+            .children(body)
+            .flat_map(|id| declarations(ast, id))
+            .map(|(name, id)| Member::Named(name, id));
+        let mut result = None;
         self.members
-            .groups
-            .borrow_mut()
-            .entry((site, group))
-            .or_insert_with(|| match group {
-                Group::Namespace => {
-                    let ast = self.ast(site);
-                    let Some(body) = ast.field(site.id, F::Body) else {
-                        return Rc::default();
-                    };
-                    ast.children(body)
-                        .flat_map(|id| declarations(ast, id))
-                        .map(|(name, id)| Member::Named(name, id))
-                        .collect()
+            .find(module, Group::Namespace, members, |member| {
+                if let Member::Named(candidate, id) = member
+                    && candidate == name
+                {
+                    result = Some(module.at(id));
+                    return (ast.kind(id) == K::Namespace) == qualified;
                 }
-                Group::Static | Group::Instance => self.index_members(site, group == Group::Static),
-            })
-            .clone()
+                false
+            });
+        result
     }
 
-    fn index_members(&self, site: Site, class_value: bool) -> Rc<[Member<'a>]> {
+    fn declared_members(&self, site: Site, class_value: bool) -> impl Iterator<Item = Member<'a>> {
         let ast = self.ast(site);
         let body = ast.field(site.id, F::Body).unwrap_or(site.id);
-        let mut members = Vec::new();
-        for id in ast
-            .children(body)
-            .filter(|&id| class_value == ast.token(id, "static").is_some())
-        {
-            if !class_value
-                && ast.kind(id) == K::Method
-                && let Some(params) = ast.field(id, F::Parameters)
-            {
-                members.extend(ast.children(params).filter_map(|param| {
-                    let name = ast.field(param, F::Pattern)?;
-                    ast.is_parameter_property(param)
-                        .then(|| Member::Parameter(ast.text(name), param))
-                }));
-            }
-            if self.class_constructor(site.at(id)) {
-                continue;
-            }
-            // Computed names must be inferred in lookup order, after releasing the cache borrow.
-            if ast.is(id, &[K::Spread, K::IndexSig, K::CallSig, K::ConstructSig])
-                || ast
-                    .field(id, F::Key)
-                    .or_else(|| ast.field(id, F::Name))
-                    .is_some_and(|key| ast.kind(key) == K::Computed)
-            {
-                members.push(Member::Dynamic(id));
-            } else if let Some(name) = self.member_name(site.at(id)) {
-                members.push(Member::Named(name, id));
-            }
+        ast.children(body)
+            .filter(move |&id| class_value == ast.token(id, "static").is_some())
+            .flat_map(move |id| {
+                let params = (!class_value && ast.kind(id) == K::Method)
+                    .then(|| ast.field(id, F::Parameters))
+                    .flatten();
+                let parameters = params
+                    .into_iter()
+                    .flat_map(|params| ast.children(params))
+                    .filter_map(|param| {
+                        let name = ast.field(param, F::Pattern)?;
+                        ast.is_parameter_property(param)
+                            .then(|| Member::Parameter(ast.text(name), param))
+                    });
+                parameters.chain(self.classify_member(site.at(id)))
+            })
+    }
+
+    fn classify_member(&self, site: Site) -> Option<Member<'a>> {
+        let ast = self.ast(site);
+        let id = site.id;
+        if self.class_constructor(site) {
+            return None;
         }
-        members.into()
+        // Computed names must be inferred in lookup order, outside the cache borrow.
+        if ast.is(id, &[K::Spread, K::IndexSig, K::CallSig, K::ConstructSig])
+            || ast
+                .field(id, F::Key)
+                .or_else(|| ast.field(id, F::Name))
+                .is_some_and(|key| ast.kind(key) == K::Computed)
+        {
+            return Some(Member::Dynamic(id));
+        }
+        self.member_name(site).map(|name| Member::Named(name, id))
+    }
+}
+
+impl<'a> Index<'a> {
+    fn find(
+        &self,
+        site: Site,
+        group: Group,
+        mut members: impl Iterator<Item = Member<'a>>,
+        mut matches: impl FnMut(Member<'a>) -> bool,
+    ) -> Option<Member<'a>> {
+        // One-off lookups can touch thousands of large catalogs. Charge one slot
+        // per group and member so even repeated lookups cannot duplicate the AST.
+        const SLOTS: usize = 16_384;
+        let key = (site, group);
+        let cached = self.groups.borrow().get(&key).cloned();
+        let wanted = |member: &Member<'a>| matches(*member);
+        let room = SLOTS - self.entries.get();
+        match cached {
+            Some(Lookup::Indexed(index)) => return index.iter().copied().find(wanted),
+            Some(Lookup::Stream) => return members.find(wanted),
+            _ if room == 0 => return members.find(wanted),
+            None => {
+                self.groups.borrow_mut().insert(key, Lookup::Seen);
+                self.entries.set(self.entries.get() + 1);
+                return members.find(wanted);
+            }
+            Some(Lookup::Seen) => {}
+        }
+        let prefix: Vec<_> = members.by_ref().take(room + 1).collect();
+        if prefix.len() > room {
+            self.groups.borrow_mut().insert(key, Lookup::Stream);
+            return prefix.into_iter().chain(members).find(wanted);
+        }
+        let index: Rc<[_]> = prefix.into();
+        self.entries.set(self.entries.get() + index.len());
+        self.groups
+            .borrow_mut()
+            .insert(key, Lookup::Indexed(index.clone()));
+        index.iter().copied().find(wanted)
     }
 }
 
