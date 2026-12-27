@@ -445,13 +445,27 @@ fn halstead_counts_named_operator_leaves_and_hidden_member_access() {
 #[test]
 fn halstead_includes_control_flow_and_assignment_tokens() {
     for (name, words) in [
-        ("oauth2-deviceauth.go", &["select", "fallthrough"][..]),
-        ("time-macros-string.rs", &["loop"][..]),
-        ("fileutils-fileutils.rb", &["rescue", "retry", "next"][..]),
-        ("ruby-subclass_compatible.rb", &["ensure"][..]),
-        ("puppet-tree_iterators.rb", &["redo"][..]),
-        ("symfony-HttpKernel.php", &[".="][..]),
-        ("doctrine-UnitOfWork.php", &["elseif"][..]),
+        (
+            "oauth2-deviceauth.go",
+            &[
+                (144, "defer"),
+                (168, "defer"),
+                (170, "select"),
+                (192, "fallthrough"),
+            ][..],
+        ),
+        ("time-macros-string.rs", &[(40, "loop"), (64, "loop")][..]),
+        (
+            "fileutils-fileutils.rb",
+            &[(790, "next"), (2038, "retry"), (2214, "rescue")][..],
+        ),
+        ("ruby-subclass_compatible.rb", &[(324, "ensure")][..]),
+        (
+            "puppet-tree_iterators.rb",
+            &[(165, "redo"), (167, "redo")][..],
+        ),
+        ("symfony-HttpKernel.php", &[(197, ".=")][..]),
+        ("doctrine-UnitOfWork.php", &[(720, "elseif")][..]),
     ] {
         let language = crate::detect::detect(name).unwrap();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/fixtures/oss");
@@ -465,12 +479,12 @@ fn halstead_includes_control_flow_and_assignment_tokens() {
             &[],
             super::ScanMode::Single(Detail::Detailed),
         );
-        for word in words {
+        let lines = crate::lint::LineIndex::new(&source);
+        for &(line, word) in words {
             assert!(
-                scan.tokens
-                    .iter()
-                    .any(|t| &source[t.range.clone()] == *word),
-                "{name}: {word}"
+                scan.tokens.iter().any(|t| &source[t.range.clone()] == word
+                    && lines.position(t.range.start).line == line),
+                "{name}:{line}: {word}"
             );
         }
     }
