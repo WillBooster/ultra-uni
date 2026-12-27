@@ -1,6 +1,12 @@
 use super::Detail;
 
 #[test]
+fn extension_receivers_are_not_argument_slots() {
+    let source = include_str!("../../../../test/fixtures/oss/newtonsoft-json-StringUtils.cs");
+    assert_eq!(function_at("csharp", source, 324)["parameterCount"], 1);
+}
+
+#[test]
 fn named_dart_constructors_include_the_constructor_identifier() {
     let source = include_str!("../../../../test/fixtures/oss/http-multipart_file.dart");
     assert_eq!(

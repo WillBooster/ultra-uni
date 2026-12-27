@@ -255,6 +255,15 @@ fn slots(list: Node, parameter: Node, source: &str) -> u32 {
         | "attribute_item"
         | "self_parameter"
         | "receiver_parameter" => 0,
+        "parameter"
+            if parameter
+                .named_children(&mut parameter.walk())
+                .any(|child| {
+                    child.kind() == "modifier" && &source[child.byte_range()] == "this"
+                }) =>
+        {
+            0
+        }
         "parameter" | "required_parameter"
             if parameter
                 .child_by_field_name("pattern")

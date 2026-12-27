@@ -2488,5 +2488,11 @@
     "repository": "https://github.com/dart-lang/http",
     "commit": "3dff6d3baae03f091b9ca615fc281d12fd4efbfd",
     "path": "pkgs/http/lib/src/multipart_file.dart"
+  },
+  {
+    "file": "newtonsoft-json-StringUtils.cs",
+    "repository": "https://github.com/JamesNK/Newtonsoft.Json",
+    "commit": "52fa3aef1f2cadcd3a3f874251eddc98d3efbbaa",
+    "path": "Src/Newtonsoft.Json/Utilities/StringUtils.cs"
   }
 ]
