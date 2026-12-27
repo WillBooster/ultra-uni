@@ -209,12 +209,20 @@ fn parameter_count(function: Node, source: &str) -> u32 {
     {
         return 1;
     }
-    if function.kind() == "function" && function.child_by_field_name("head").is_some() {
-        return 2;
+    if function.kind() == "function" {
+        let operands = if function.child_by_field_name("head").is_some() {
+            2
+        } else {
+            0
+        };
+        let mut cursor = function.walk();
+        let patterns = function.children_by_field_name("patterns", &mut cursor);
+        return operands + patterns.map(|list| list_slots(list, source)).sum::<u32>();
     }
-    let Some(list) = parameter_list(function) else {
-        return 0;
-    };
+    parameter_list(function).map_or(0, |list| list_slots(list, source))
+}
+
+fn list_slots(list: Node, source: &str) -> u32 {
     if matches!(
         list.kind(),
         "identifier" | "underscore_pattern" | "implicit_parameter"

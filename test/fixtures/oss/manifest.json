@@ -2512,5 +2512,11 @@
     "repository": "https://github.com/oxylusengine/Oxylus",
     "commit": "b548f6fd2908ba87115d4c9a1d4ddf4b7042fe5b",
     "path": "Oxylus/include/Core/Option.hpp"
+  },
+  {
+    "file": "constrained-monads-Constrained.hs",
+    "repository": "https://github.com/oisdk/constrained-monads",
+    "commit": "c69837ee5cc7037af7839f2a12397aab717e0039",
+    "path": "src/Control/Monad/Constrained.hs"
   }
 ]

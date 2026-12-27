@@ -1,6 +1,12 @@
 use super::Detail;
 
 #[test]
+fn haskell_infix_operands_and_trailing_patterns_all_count() {
+    let source = include_str!("../../../../test/fixtures/oss/constrained-monads-Constrained.hs");
+    assert_eq!(function_at("haskell", source, 510)["parameterCount"], 3);
+}
+
+#[test]
 fn cpp_explicit_object_parameters_are_receivers() {
     let source = include_str!("../../../../test/fixtures/oss/oxylus-Option.hpp");
     assert_eq!(function_at("cpp", source, 102)["parameterCount"], 0);
