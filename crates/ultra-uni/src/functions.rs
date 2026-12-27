@@ -120,14 +120,39 @@ impl FunctionDetails {
                 }
             })
             .unwrap_or(function);
-        let name = name.or_else(|| signature.child_by_field_name("name"));
         Self {
-            name: name.and_then(|name| display_name(name, source)),
+            name: signature_name(signature, name, source),
             node_type: function.kind().into(),
             parameter_count: parameter_count(signature, source),
             cognitive_contributions: Vec::new(),
         }
     }
+}
+
+fn signature_name(signature: Node, name: Option<Node>, source: &str) -> Option<Box<str>> {
+    if matches!(
+        signature.kind(),
+        "constructor_signature" | "factory_constructor_signature"
+    ) {
+        let mut cursor = signature.walk();
+        let mut names = signature
+            .children_by_field_name("name", &mut cursor)
+            .filter(|part| part.is_named() && !part.is_extra() && !part.is_missing());
+        if let (Some(owner), Some(member)) = (names.next(), names.next()) {
+            return Some(
+                format!(
+                    "{}.{}",
+                    &source[owner.byte_range()],
+                    &source[member.byte_range()]
+                )
+                .into(),
+            );
+        }
+    }
+    display_name(
+        name.or_else(|| signature.child_by_field_name("name"))?,
+        source,
+    )
 }
 
 fn display_name(mut name: Node, source: &str) -> Option<Box<str>> {

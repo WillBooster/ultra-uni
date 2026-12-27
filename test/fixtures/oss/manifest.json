@@ -2482,5 +2482,11 @@
     "repository": "https://github.com/hawtio/hawtio",
     "commit": "500f8dce763924ce6f4e66e8861711667e204fec",
     "path": "console/src/index.ts"
+  },
+  {
+    "file": "http-multipart_file.dart",
+    "repository": "https://github.com/dart-lang/http",
+    "commit": "3dff6d3baae03f091b9ca615fc281d12fd4efbfd",
+    "path": "pkgs/http/lib/src/multipart_file.dart"
   }
 ]

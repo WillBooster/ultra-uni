@@ -1,6 +1,19 @@
 use super::Detail;
 
 #[test]
+fn named_dart_constructors_include_the_constructor_identifier() {
+    let source = include_str!("../../../../test/fixtures/oss/http-multipart_file.dart");
+    assert_eq!(
+        function_at("dart", source, 60)["name"],
+        "MultipartFile.fromBytes"
+    );
+    assert_eq!(
+        function_at("dart", source, 73)["name"],
+        "MultipartFile.fromString"
+    );
+}
+
+#[test]
 fn cpp_conversion_names_include_the_target_reference_and_exclude_method_qualifiers() {
     let source = include_str!("../../../../test/fixtures/oss/fmt-base.h");
     assert_eq!(
