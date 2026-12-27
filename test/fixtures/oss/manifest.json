@@ -2686,5 +2686,11 @@
     "repository": "https://github.com/square/okio",
     "commit": "0ad572ba4029cafea4c29c9749337ee68e8c5ed6",
     "path": "okio/src/commonMain/kotlin/okio/Okio.kt"
+  },
+  {
+    "file": "symfony-Translator.php",
+    "repository": "https://github.com/symfony/symfony",
+    "commit": "6f841c00f41e5c037d40e1d739e2dc602c8f289d",
+    "path": "src/Symfony/Component/Translation/Translator.php"
   }
 ]

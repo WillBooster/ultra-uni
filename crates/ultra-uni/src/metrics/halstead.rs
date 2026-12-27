@@ -187,6 +187,7 @@ impl Role {
             "haddock" | "preproc_include" | "preproc_def" | "preproc_function_def" => Self::Skip,
             _ if kind.contains("comment") => Self::Skip,
             "string"
+            | "heredoc"
             | "string_literal"
             | "template_string"
             | "encapsed_string"
@@ -288,6 +289,14 @@ fn applies_value(node: Node) -> bool {
 }
 
 fn plain_string(node: Node) -> bool {
+    let node = if node.kind() == "heredoc" {
+        let Some(body) = node.child_by_field_name("value") else {
+            return true;
+        };
+        body
+    } else {
+        node
+    };
     node.named_children(&mut node.walk()).all(|child| {
         matches!(
             child.kind(),

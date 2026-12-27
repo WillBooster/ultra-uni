@@ -446,7 +446,16 @@ fn halstead_counts_literal_operands_across_grammars() {
 }
 
 #[test]
-fn halstead_keeps_a_java_text_block_as_one_token() {
+fn halstead_keeps_multiline_literals_as_one_token() {
+    let translator = include_str!("../../../../test/fixtures/oss/symfony-Translator.php");
+    let lines = crate::lint::LineIndex::new(translator);
+    let tokens = halstead_tokens("php", translator);
+    let covering: Vec<_> = tokens
+        .iter()
+        .filter(|t| (310..=319).contains(&lines.position(t.range.end).line))
+        .map(|t| lines.position(t.range.start).line)
+        .collect();
+    assert_eq!(covering, [309]);
     let source =
         include_str!("../../../../test/fixtures/oss/langchain4j-ExpandingQueryTransformer.java");
     let lines = crate::lint::LineIndex::new(source);
