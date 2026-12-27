@@ -312,6 +312,7 @@ fn is_operation(kind: &str, parent: &str) -> bool {
                 | "conditional_access_expression"
         ),
         "@" => parent == "binary_operator",
+        "|" => !matches!(parent, "closure_parameters" | "block_parameters"),
         "->" => !matches!(
             parent,
             "function_item"
@@ -325,6 +326,8 @@ fn is_operation(kind: &str, parent: &str) -> bool {
             parent,
             "type_arguments"
                 | "type_parameters"
+                | "type_argument_list"
+                | "type_parameter_list"
                 | "template_argument_list"
                 | "template_parameter_list"
                 | "jsx_opening_element"

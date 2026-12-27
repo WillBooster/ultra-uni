@@ -376,6 +376,21 @@ fn halstead_has_finite_zeroes_for_an_empty_vocabulary_or_no_operands() {
 }
 
 #[test]
+fn halstead_excludes_generic_and_parameter_delimiters() {
+    let array = include_str!("../../../../test/fixtures/oss/newtonsoft-json-JArray.cs");
+    let string = include_str!("../../../../test/fixtures/oss/arrayvec-array_string.rs");
+    let enumerable = include_str!("../../../../test/fixtures/oss/rails-enumerable.rb");
+    for (language, source, line) in [
+        ("csharp", array, 53),
+        ("rust", string, 519),
+        ("ruby", enumerable, 150),
+    ] {
+        let f = function_at(language, source, line);
+        assert_eq!(f["halstead"]["totalOperators"], 1, "{language}");
+    }
+}
+
+#[test]
 fn halstead_counts_haskell_expression_applications() {
     let source = include_str!("../../../../test/fixtures/oss/constrained-monads-Constrained.hs");
     for line in [545, 588] {
