@@ -230,14 +230,16 @@ function visitRoot(directory, files) {
   const relative = path.relative('.', directory);
   const parts = relative.split(path.sep);
   if (relative && !path.isAbsolute(relative) && parts[0] !== '..') {
-    let parent = process.cwd();
+    directory = process.cwd();
     for (const part of parts) {
-      rules = childRules(parent, rules);
-      parent = path.join(parent, part);
-      if (ignored(rules, parent, true) || lstatSync(parent).isSymbolicLink()) return;
+      const next = path.join(directory, part);
+      if (lstatSync(next).isSymbolicLink()) return;
+      rules = childRules(directory, rules);
+      directory = realpathSync.native(next);
+      if (ignored(rules, directory, true)) return;
     }
   }
-  visit(realpathSync.native(directory), rules, files);
+  visit(directory, rules, files);
 }
 
 function visit(directory, parents, files) {
