@@ -1,6 +1,22 @@
 use super::Detail;
 
 #[test]
+fn names_operator_declarations_by_their_operator_or_conversion_target() {
+    let point = include_str!("../../../../test/fixtures/oss/dotnet-Point.cs");
+    assert_eq!(
+        function_at("csharp", point, 79)["name"],
+        "implicit operator PointF"
+    );
+    assert_eq!(
+        function_at("csharp", point, 84)["name"],
+        "explicit operator Size"
+    );
+    assert_eq!(function_at("csharp", point, 89)["name"], "operator +");
+    let value = include_str!("../../../../test/fixtures/oss/dart-async-value.dart");
+    assert_eq!(function_at("dart", value, 40)["name"], "operator ==");
+}
+
+#[test]
 fn extension_receivers_are_not_argument_slots() {
     let source = include_str!("../../../../test/fixtures/oss/newtonsoft-json-StringUtils.cs");
     assert_eq!(function_at("csharp", source, 324)["parameterCount"], 1);

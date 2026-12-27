@@ -130,6 +130,27 @@ impl FunctionDetails {
 }
 
 fn signature_name(signature: Node, name: Option<Node>, source: &str) -> Option<Box<str>> {
+    match signature.kind() {
+        "operator_declaration" | "operator_signature" => {
+            let operator = signature.child_by_field_name("operator")?;
+            return Some(format!("operator {}", &source[operator.byte_range()]).into());
+        }
+        "conversion_operator_declaration" => {
+            let conversion = signature
+                .children(&mut signature.walk())
+                .find(|part| matches!(part.kind(), "implicit" | "explicit"))?;
+            let target = signature.child_by_field_name("type")?;
+            return Some(
+                format!(
+                    "{} operator {}",
+                    conversion.kind(),
+                    &source[target.byte_range()]
+                )
+                .into(),
+            );
+        }
+        _ => {}
+    }
     if matches!(
         signature.kind(),
         "constructor_signature" | "factory_constructor_signature"
