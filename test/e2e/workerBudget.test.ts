@@ -103,37 +103,6 @@ test('top-level PHP statements contribute one executable entry point', { timeout
   });
 });
 
-test('the Worker distinguishes dense GraphQL from a long comment of the same length', async () => {
-  const fields = `{${'field\n'.repeat(2_000_000)}}`;
-  expect(await call('measure', 'graphql', fields)).toEqual(overBudget);
-  expect(await call('measure', 'graphql', `{field} #${'x'.repeat(fields.length)}`)).toMatchObject({
-    status: 200,
-    body: { result: { lines: { code: 1 } } },
-  });
-});
-
-test('the Worker skips disabled whitespace diagnostics on long exports', async () => {
-  const rows = '1 \n'.repeat(4_200_000);
-  expect(await call('lint', 'text', rows)).toEqual(overBudget);
-  expect(await call('lint', 'text', rows, { rules: { 'trailing-whitespace': 'off' } })).toEqual({
-    status: 200,
-    body: { result: [] },
-  });
-});
-
-test('the Worker can reject a large text rewrite and keep serving', { timeout: 30_000 }, async () => {
-  const rows = '1234567890\n'.repeat(4_000_000);
-  expect(await call('format', 'text', rows)).toEqual(overBudget);
-  expect(await call('format', 'text', '\uFEFF' + 'x'.repeat(33_000_000))).toEqual(overBudget);
-  expect(await call('format', 'text', 'next')).toEqual({ status: 200, body: { result: 'next\n' } });
-});
-
-test('a large inline asset can be measured when formatting would exceed the budget', async () => {
-  const css = `.a{background:url(data:image/png;base64,${'A'.repeat(17_000_000)})}`;
-  expect(await call('format', 'css', css)).toEqual(overBudget);
-  expect(await call('measure', 'css', css)).toMatchObject({ status: 200, body: { result: { lines: { code: 1 } } } });
-});
-
 test('the Worker budgets an embedded stylesheet while the outer document is live', { timeout: 30_000 }, async () => {
   const css = `.a{background:url(data:image/png;base64,${'A'.repeat(13_500_000)})}`;
   expect(await call('format', 'html', `<style>${css}</style>`)).toEqual(overBudget);

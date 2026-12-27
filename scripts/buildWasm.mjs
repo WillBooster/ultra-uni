@@ -68,7 +68,8 @@ function checked(operation) {
     return (...args) => {
         if (active) throw new Error('Nested Worker analysis');
         let bytes = 0;
-        for (const value of args) if (typeof value === 'string') bytes += inputBytes(value);
+        // Even an ASCII slice may still be backed by a UTF-16 string.
+        for (const value of args) if (typeof value === 'string') bytes += 2 * value.length;
         api ??= start();
         if (!api.reserve_worker_input(bytes)) throw new Error('Worker memory budget exceeded');
         active = true;
@@ -87,17 +88,6 @@ function checked(operation) {
     };
 }
 
-// Reserve UTF-16 space without scanning ordinary strings. Large Latin-1
-// strings can take just one byte per unit in V8.
-function inputBytes(value) {
-    if (value.length > 1024 * 1024) {
-        for (let i = 0; i < value.length; i++) {
-            if (value.charCodeAt(i) > 255) return 2 * value.length;
-        }
-        return value.length;
-    }
-    return 2 * value.length;
-}
 `,
   // Reads the binary synchronously so that `require('ultra-uni')` works. The path avoids
   // `new URL(<literal>, import.meta.url)`, which bundlers such as Next.js replace with an asset

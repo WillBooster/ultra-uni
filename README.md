@@ -22,7 +22,7 @@ In Cloudflare Workers the `workerd` entry point checks the memory needed to pars
 
 The Worker limits Wasm memory to 110 MiB. Every growth request checks that limit. An operation that would exceed it stops before allocating more pages. The Worker discards the interrupted instance and clears the memory for a new instance of the same compiled module. Calls are synchronous. A nested call from a callback such as an option's `toJSON` is rejected.
 
-Wasm retains pages after a call. The Worker also estimates space for string arguments and JavaScript results alongside those pages, allowing up to 127 MiB combined in a 128 MiB isolate. Returning a large syntax tree can exceed that allowance even when measuring the file succeeds. The estimates can be conservative and cannot account for all JavaScript objects, concurrent requests or other memory used by the application.
+Wasm retains pages after a call. The Worker also estimates space for string arguments and JavaScript results alongside those pages, allowing up to 127 MiB combined in a 128 MiB isolate. It reserves two bytes per UTF-16 code unit of input, even for ASCII text. Returning a large syntax tree can exceed the allowance even when measuring the file succeeds. The estimates can be conservative and cannot account for all JavaScript objects, concurrent requests or other memory used by the application.
 
 On Node.js, the package reads its WebAssembly binary from beside its own module, so a framework server build must keep the package external:
 
