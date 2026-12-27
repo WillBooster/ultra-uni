@@ -41,6 +41,7 @@ dependencies, build outputs, lockfiles, test fixtures, symlinks and ignored path
 Narrow the selection with --language <name>, --ignore-path <file> and
 --ignore-pattern <gitignore-pattern>. Each can be repeated.
 Use --no-error-on-unmatched-pattern to allow an empty selection.
+Automatic ignore files must be regular files. A linked ignore file stops the search.
 Use --cache to remember clean single-file checks under .cache/ultra-uni.
 
 --type-aware adds project lint rules. --type-check also reports type errors.

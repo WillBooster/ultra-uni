@@ -86,7 +86,7 @@ bunx ultra-uni measure src/app.ts src/util.ts
 
 Supply files or directories. The shell expands wildcards. The CLI resolves parent directories and uses physical paths for language detection and deduplication. Input must be UTF-8 without NUL bytes. Explicit files must have a supported language and bypass automatic exclusions. A symbolic link as a path argument is an error.
 
-Directory searches skip symlinks, nested Git repositories, unknown file types and common dependency, build, fixture, lock and minified files. They read `.gitignore` and `.ultra-uniignore`, plus `.eslintignore` for lint or `.prettierignore` for format. Each file applies to its directory and descendants. Searches include ancestor rules up to the repository root.
+Directory searches skip symlinked inputs, nested Git repositories, unknown file types and common dependency, build, fixture, lock and minified files. They read `.gitignore` and `.ultra-uniignore`, plus `.eslintignore` for lint or `.prettierignore` for format. Each file applies to its directory and descendants. Searches include ancestor rules up to the repository root. These automatic ignore files must be regular files. A symlink in place of one stops the search before any edits, because skipping it could expose excluded files to writes.
 
 Use `--language <name>`, `--ignore-path <file>` and `--ignore-pattern <pattern>` to filter the selection, including explicit files. Each option can be repeated. Ignore patterns use Git syntax relative to the working directory, or the selected directory for paths outside it. Use `--no-error-on-unmatched-pattern` to allow an empty selection. Missing paths still fail.
 
