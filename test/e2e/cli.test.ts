@@ -205,6 +205,16 @@ test('caches only clean checks for the same contents, language and options', () 
   expect(run(['lint', '--cache', 'app.js', 'app.json']).status).toBe(1);
 });
 
+test('checks uppercase TypeScript extensions while preserving project keys', () => {
+  const source = readFileSync(path.join(root, 'test/fixtures/oss/blog-project-FutureSelfCard.tsx'));
+  writeFileSync(path.join(cwd, 'App.TSX'), source);
+  const result = run(['lint', '--type-check', '--quiet', '--json', 'App.TSX']);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toContainEqual(
+    expect.objectContaining({ file: 'App.TSX', code: 'TS2307', start: { line: 1, column: 19 } })
+  );
+});
+
 test('checks project dependencies even for cached single-file inputs', () => {
   const service = path.join(cwd, 'service.ts');
   writeFileSync(service, 'export const fetchData = () => 42;');

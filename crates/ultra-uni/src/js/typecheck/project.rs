@@ -575,7 +575,11 @@ fn directory(path: &str) -> &str {
 }
 
 fn is_esm(path: &str, packages: &HashMap<String, bool>) -> bool {
-    match path.rsplit_once('.').map(|(_, ext)| ext) {
+    match path
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_lowercase())
+        .as_deref()
+    {
         Some("mts" | "mjs") => true,
         Some("cts" | "cjs") => false,
         _ => nearest_setting(path, packages),
@@ -616,14 +620,15 @@ fn parse_input<'a>(source: &'a str, language: &str, checked: bool) -> Result<Par
     })
 }
 
-fn language(path: &str) -> Option<(&'static str, bool)> {
-    let types = [".d.ts", ".d.cts", ".d.mts"]
-        .iter()
-        .any(|ext| path.ends_with(ext));
-    match path.rsplit_once('.')?.1 {
-        "ts" | "mts" | "cts" => Some(("typescript", !types)),
+pub(super) fn language(path: &str) -> Option<(&'static str, bool)> {
+    match crate::detect::detect(path)? {
+        "typescript" => {
+            let (stem, _) = path.rsplit_once('.')?;
+            let declaration = stem.ends_with(".d") || stem.ends_with(".D");
+            Some(("typescript", !declaration))
+        }
         "tsx" => Some(("tsx", true)),
-        "js" | "jsx" | "mjs" | "cjs" => Some(("javascript", false)),
+        "javascript" => Some(("javascript", false)),
         _ => None,
     }
 }
