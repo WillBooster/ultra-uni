@@ -254,3 +254,29 @@ fn attributes_directive_conditions_and_shared_statements_once() {
         ])
     );
 }
+
+#[test]
+fn summaries_count_nested_functions_and_group_equations_without_retaining_bodies() {
+    for (language, source) in [
+        ("javascript", "const f = x => y => x && y;"),
+        ("haskell", "f 0 = 1\nf n = n * f (n - 1)\ng x = f x\n"),
+    ] {
+        let full = detailed(language, source);
+        let (spec, tree) = crate::parse::parse(language, source).unwrap();
+        let scan = super::scan(
+            source,
+            tree.unwrap().root_node(),
+            spec.profile.unwrap(),
+            &|_| 0,
+            &[],
+            super::ScanMode::Single(Detail::Summary),
+        );
+        assert!(scan.functions.is_empty(), "{language}");
+        let summary = super::Merged::single(scan, source, Detail::Summary);
+        let summary = serde_json::to_value(summary).unwrap();
+        assert_eq!(summary["functionCount"], 2);
+        for (key, value) in summary.as_object().unwrap() {
+            assert_eq!(value, &full[key], "{language}: {key}");
+        }
+    }
+}

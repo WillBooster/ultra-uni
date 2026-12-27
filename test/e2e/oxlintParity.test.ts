@@ -7,6 +7,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { z } from 'zod';
 
 const distribution = z.object({
+  detectLanguage: z.function({ input: [z.string()], output: z.string() }),
   lint: z.function({
     input: [z.string(), z.string(), z.object({ rules: z.record(z.string(), z.string()) })],
     output: z.array(z.object({ rule: z.string(), start: z.object({ line: z.number() }) })),
@@ -171,6 +172,54 @@ export function clean(items: any[], name: string) {
 `,
 };
 
+const jsxRules = [
+  'jsx-a11y/alt-text',
+  'jsx-a11y/anchor-has-content',
+  'jsx-a11y/heading-has-content',
+  'jsx-a11y/html-has-lang',
+  'jsx-a11y/iframe-has-title',
+  'jsx-a11y/img-redundant-alt',
+  'jsx-a11y/media-has-caption',
+  'jsx-a11y/mouse-events-have-key-events',
+  'jsx-a11y/no-access-key',
+  'jsx-a11y/no-autofocus',
+  'jsx-a11y/no-distracting-elements',
+  'jsx-a11y/scope',
+  'jsx-a11y/tabindex-no-positive',
+  'react/jsx-key',
+  'react/jsx-no-comment-textnodes',
+  'react/jsx-no-undef',
+  'react/no-children-prop',
+  'react/no-danger-with-children',
+  'react/no-string-refs',
+];
+
+const views = {
+  'view.tsx': `export const View = ({ items, reveal }) => <>
+  <img />
+  <img alt="Photo of a lake" />
+  <area />
+  <input type="image" />
+  <object />
+  <a href="/about" />
+  <h1 />
+  <html />
+  <iframe title="" />
+  <video />
+  <div onMouseOver={reveal} onMouseOut={reveal} />
+  <input accessKey="n" autoFocus tabIndex={2} />
+  <marquee>News</marquee>
+  <td scope="row">Name</td>
+  {items.map(item => <span>{item}</span>)}
+  <span>// rendered text</span>
+  <Unknown />
+  <div children="text" />
+  <div dangerouslySetInnerHTML={{ __html: "" }}>Text</div>
+  <span ref="name" />
+</>;
+`,
+};
+
 let directory: string;
 
 beforeAll(() => {
@@ -183,14 +232,22 @@ afterAll(() => {
 });
 
 test.each([
-  { name: 'default', sources: { ...snippets, ...styles }, enabled: [] },
-  { name: 'opt-in', sources: styles, enabled: styleRules },
-])('finds what the $name rules of oxlint find', async ({ sources, enabled }) => {
+  { name: 'default', sources: { ...snippets, ...styles }, enabled: [], config: {} },
+  { name: 'opt-in', sources: styles, enabled: styleRules, config: {} },
+  {
+    name: 'JSX',
+    sources: views,
+    enabled: jsxRules,
+    config: { plugins: ['react', 'jsx-a11y'], categories: { correctness: 'off' } },
+  },
+])('finds what the $name rules of oxlint find', async ({ sources, enabled, config }) => {
   const rules = Object.fromEntries(enabled.map((name) => [name, 'error']));
-  writeFileSync(path.join(directory, '.oxlintrc.json'), JSON.stringify({ rules }));
+  writeFileSync(path.join(directory, '.oxlintrc.json'), JSON.stringify({ ...config, rules }));
   for (const [name, source] of Object.entries(sources)) writeFileSync(path.join(directory, name), source);
   // `dist` does not exist yet when the repository is type-checked.
-  const { lint } = distribution.parse(await import(path.resolve(import.meta.dirname, '..', '..', 'dist', 'node.js')));
+  const { detectLanguage, lint } = distribution.parse(
+    await import(path.resolve(import.meta.dirname, '..', '..', 'dist', 'node.js'))
+  );
   const oxlint = path.resolve(import.meta.dirname, '..', '..', 'node_modules', '.bin', 'oxlint');
   const { stdout } = spawnSync(oxlint, ['--format', 'json', ...Object.keys(sources)], {
     cwd: directory,
@@ -201,9 +258,7 @@ test.each([
     return `${filename}:${labels[0]?.span.line} ${plugin === 'eslint' ? '' : `${plugin}/`}${rule}`;
   });
   const actual = Object.entries(sources).flatMap(([name, source]) =>
-    lint(name.endsWith('.ts') ? 'typescript' : 'javascript', source, { rules }).map(
-      ({ rule, start }) => `${name}:${start.line} ${rule}`
-    )
+    lint(detectLanguage(name), source, { rules }).map(({ rule, start }) => `${name}:${start.line} ${rule}`)
   );
   expect(actual.toSorted()).toEqual(expected.toSorted());
 });

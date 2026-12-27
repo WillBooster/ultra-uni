@@ -24,7 +24,7 @@ use self::{
 };
 use super::{
     CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, Preserved,
-    requote,
+    Profile,
 };
 use crate::syntax::{Node, SyntaxTree};
 
@@ -33,6 +33,31 @@ pub struct JavaScript {
     pub tsx: bool,
     /// Whether the code is between double quotes.
     pub in_attribute: bool,
+    pub profile: Profile,
+}
+
+pub fn standalone(tsx: bool, profile: Profile) -> &'static JavaScript {
+    const JS: JavaScript = JavaScript {
+        tsx: false,
+        in_attribute: false,
+        profile: Profile::Default,
+    };
+    const OXFMT: JavaScript = JavaScript {
+        profile: Profile::Oxfmt,
+        ..JS
+    };
+    match (tsx, profile) {
+        (false, Profile::Default) => &JS,
+        (false, Profile::Oxfmt) => &OXFMT,
+        (true, Profile::Default) => &JavaScript { tsx: true, ..JS },
+        (true, Profile::Oxfmt) => &JavaScript { tsx: true, ..OXFMT },
+    }
+}
+
+impl Formatter<'_> {
+    fn oxfmt(&self) -> bool {
+        self.rules.profile() == Profile::Oxfmt
+    }
 }
 
 /// A `switch` value gives the wrapper its own required parentheses so that the inner
@@ -46,6 +71,10 @@ pub fn wrapped_expression(program: Node) -> Option<Node> {
 }
 
 impl LanguageFormatter for JavaScript {
+    fn profile(&self) -> Profile {
+        self.profile
+    }
+
     fn can_continue_after(&self, comment: Node) -> bool {
         // A comment after a comma has to wait for that comma.
         self.is_block_comment(comment.text())
@@ -65,15 +94,10 @@ impl LanguageFormatter for JavaScript {
     }
 
     fn format_node<'a>(&self, f: &Formatter<'a>, node: Node<'a>) -> Doc {
-        let mut doc = if node.kind() == "type_parameters" {
-            types::type_parameters(f, node, self.tsx)
-        } else if self.in_attribute
-            && node.kind() == "string"
-            && !(literals::is_key(node) && !canonical_key(node).ends_with(['"', '\'']))
-        {
-            f.literal(requote(node.text(), '\''))
-        } else {
-            print(f, node)
+        let mut doc = match node.kind() {
+            "type_parameters" => types::type_parameters(f, node, self.tsx),
+            "string" => literals::string(f, node, self.in_attribute),
+            _ => print(f, node),
         };
         if f.has_dangling_comments(node) {
             if is_bracketed_list(node) && node.code_children().next().is_some() {
@@ -83,7 +107,9 @@ impl LanguageFormatter for JavaScript {
                 doc = f.concat([doc, f.space(), f.dangling_comments(node)]);
             }
         }
-        if parentheses::adds(node) {
+        if parentheses::adds(node)
+            || self.profile == Profile::Oxfmt && parentheses::oxfmt_adds(node)
+        {
             doc = parentheses::wrap(f, node, doc);
         }
         doc
@@ -107,39 +133,8 @@ impl LanguageFormatter for JavaScript {
             && !is_removable(node)
     }
 
-    /// TypeScript ends `f<A | B>` at a line break, where the grammar goes on with comparisons.
     fn is_misread(&self, node: Node) -> bool {
-        let is_part = |node: Node| {
-            node.kind() == "sequence_expression"
-                || node.kind() == "binary_expression"
-                    && !matches!(parentheses::operator(node), "&&" | "||" | "??")
-        };
-        if !is_part(node) || node.parent().is_some_and(is_part) {
-            return false;
-        }
-        let mut open_count = 0;
-        let mut end_of_greater = None;
-        let mut stack = vec![node];
-        while let Some(part) = stack.pop() {
-            if part.is_extra() {
-                continue;
-            }
-            if let Some(end) = end_of_greater.take()
-                && node.text()[end - node.start()..part.start() - node.start()].contains('\n')
-            {
-                return true;
-            }
-            if is_part(part) {
-                let first = stack.len();
-                stack.extend(part.children());
-                stack[first..].reverse();
-            } else if part.kind() == "<" {
-                open_count += 1;
-            } else if matches!(part.kind(), ">" | ">>" | ">>>") && part.text().len() <= open_count {
-                end_of_greater = Some(part.end());
-            }
-        }
-        false
+        types::misread_type_arguments(node)
     }
 
     fn is_left_out(&self, node: Node) -> bool {
@@ -193,9 +188,9 @@ impl LanguageFormatter for JavaScript {
                 None => Normalized::Keep,
             },
             "string" | "property_identifier" if literals::is_key(node) => {
-                Normalized::Text(canonical_key(node))
+                Normalized::Text(canonical_key(node, '"'))
             }
-            "string" => Normalized::Text(canonical_string(node)),
+            "string" => Normalized::Text(canonical_string(node, '"')),
             "number" => Normalized::Text(canonical_number(node.text())),
             // `a, (b, c)` is `a, b, c`.
             "sequence_expression"
@@ -444,8 +439,6 @@ fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         }
         "template_string" | "template_literal_type" => expressions::template(f, node),
         "template_substitution" | "template_type" => expressions::substitution(f, node),
-        "string" if literals::is_key(node) => f.text(canonical_key(node)),
-        "string" => f.literal(canonical_string(node)),
         "number" => f.text(canonical_number(node.text())),
 
         "jsx_element" | "jsx_self_closing_element" => jsx::element(f, node),

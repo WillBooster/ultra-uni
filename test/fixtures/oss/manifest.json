@@ -2572,5 +2572,17 @@
     "repository": "https://github.com/07Kevin/gd",
     "commit": "adb5113e9d6321aecb2651bd876789ccfcc99532",
     "path": "source/gd_table_table.h"
+  },
+  {
+    "file": "gpmdp-SettingsProvider.js",
+    "repository": "https://github.com/MarshallOfSound/Google-Play-Music-Desktop-Player-UNOFFICIAL-",
+    "commit": "b5c6bd893b76fce4a20494b46934f15977d3b777",
+    "path": "src/renderer/ui/components/generic/SettingsProvider.js"
+  },
+  {
+    "file": "nono-not-found.tsx",
+    "repository": "https://github.com/p-j-jx/Nono",
+    "commit": "7a5c68fc4bf56ae3c52c876a456258cb62ded04b",
+    "path": "src/app/not-found.tsx"
   }
 ]

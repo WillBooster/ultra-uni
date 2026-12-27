@@ -26,13 +26,16 @@ import {
   lintAndFix,
   measureSummary,
   supportedLanguages,
+  verifyFiles,
 } from '../dist/node.js';
 import { cleanFiles } from './cleanFiles.mjs';
+import { lintOutput } from './lintOutput.mjs';
 
 const usage = `Usage: ultra-uni <command> [options] <paths...>
-  lint     [--cache] [--config file.json] [--fix [--unsafe]] [--deny-warnings | --max-warnings N] [--quiet] [--json]
+  lint     [--cache] [--config file.json] [--fix [--unsafe] | --fix-dangerously]
+           [--deny-warnings | --max-warnings N] [--quiet] [--json | --format json]
            [--type-aware] [--type-check] [--project-config file.json]
-  format   [--cache] [--check | --write]
+  format   [--cache] [--check | --write] [--profile default|oxfmt]
   measure  Print aggregate complexity metrics as JSON
 
 Pass files or directories. Directory searches skip nested Git repositories,
@@ -95,17 +98,19 @@ function main([command, ...args]) {
         config: string,
         cache: flag,
         fix: flag,
+        'fix-dangerously': flag,
         unsafe: flag,
         'deny-warnings': flag,
         'max-warnings': string,
         quiet: flag,
         json: flag,
+        format: { ...string, short: 'f' },
         'type-aware': flag,
         'type-check': flag,
         'project-config': string,
       },
     ],
-    ['format', { cache: flag, check: flag, write: flag }],
+    ['format', { cache: flag, check: flag, write: flag, profile: string }],
     ['measure', {}],
   ]);
   if (command === '--help' || command === '-h') return help();
@@ -124,6 +129,11 @@ function main([command, ...args]) {
     },
   });
   if (values.help) return help();
+  if (values['fix-dangerously']) {
+    if (values.fix) throw new Error('Choose one of --fix and --fix-dangerously');
+    values.fix = true;
+    values.unsafe = true;
+  }
   validateOptions(values, positionals);
   const stdin = values['stdin-filepath'];
   const files = stdin === undefined ? collect(positionals, command, values) : new Map([[stdin, languageOf(stdin)]]);
@@ -184,11 +194,13 @@ function measureFiles() {
 }
 
 function formatFiles(flags) {
-  const cache = flags.cache ? cleanFiles('format') : undefined;
+  const options = flags.profile === undefined ? undefined : { profile: flags.profile };
+  if (options) format('text', '', options);
+  const cache = flags.cache ? cleanFiles('format', options) : undefined;
   return {
     process(file, language, source) {
       if (cache?.hit(file, language, source)) return 0;
-      const formatted = format(language, source);
+      const formatted = format(language, source, options);
       if (flags['stdin-filepath'] !== undefined && !flags.check) {
         process.stdout.write(formatted);
         return 0;
@@ -214,12 +226,12 @@ function formatFiles(flags) {
 function lintFiles(flags, files) {
   const options = readConfig(flags.config);
   if (options !== undefined) lint('text', '', options);
-  const project = lintProject(flags, files);
-  const output = lintOutput(flags);
+  const project = lintProject(flags, files, options);
+  const output = lintOutput(flags, files.size);
   const cache = flags.cache ? cleanFiles('lint', options) : undefined;
   return {
     process(file, language, source) {
-      if (cache?.hit(file, language, source)) {
+      if (project?.defer(file) || cache?.hit(file, language, source)) {
         project?.add(file, source, []);
         return 0;
       }
@@ -229,7 +241,7 @@ function lintFiles(flags, files) {
       if (code !== source) replaceFile(file, source, code);
       if (findings.length === 0) cache?.record(file, language, code);
       if (project) project.add(file, code, findings);
-      else output.add(file, findings);
+      else output.add(file, code, findings);
       return 0;
     },
     finish(status) {
@@ -244,7 +256,34 @@ function readConfig(file) {
   return file === undefined ? undefined : JSON.parse(readFileSync(file, 'utf8'));
 }
 
-function lintProject(flags, files) {
+function lintProject(flags, files, lintOptions) {
+  const project = projectOptions(flags);
+  if (!project) return;
+  const sources = projectSources(files);
+  if (!sources) return;
+  const pending = new Map();
+  const shared = !flags.fix && !flags.cache;
+  const analyze = shared
+    ? (checks) => verifyFiles(sources, { lint: lintOptions, project: checks })
+    : (checks) => checks && checkProject(sources, checks);
+  return {
+    defer(file) {
+      return shared && Object.hasOwn(sources, file);
+    },
+    add(file, code, findings) {
+      if (Object.hasOwn(sources, file)) sources[file] = code;
+      pending.set(file, { findings, text: flags.format && findings.length > 0 ? code : undefined });
+    },
+    report(output, status) {
+      const result = analyze(status === 2 ? undefined : project);
+      for (const [file, { findings, text }] of pending) {
+        output.add(file, text ?? sources[file], combineDiagnostics(file, findings, result));
+      }
+    },
+  };
+}
+
+function projectOptions(flags) {
   const config = flags['project-config'];
   if (!flags['type-aware'] && !flags['type-check']) {
     if (config !== undefined) throw new Error('--project-config requires --type-aware or --type-check');
@@ -253,26 +292,12 @@ function lintProject(flags, files) {
   if (flags['stdin-filepath'] !== undefined) throw new Error('Project checks require file or directory paths');
   const options = readConfig(config);
   if (options !== undefined) checkProject({}, options);
-  const sources = projectSources(files);
-  if (!sources) return;
-  const pending = new Map();
-  return {
-    add(file, code, findings) {
-      if (Object.hasOwn(sources, file)) sources[file] = code;
-      pending.set(file, findings);
-    },
-    report(output, status) {
-      const result = status === 2 ? undefined : checkProject(sources, options);
-      for (const [file, findings] of pending) {
-        output.add(file, combineDiagnostics(file, findings, result, flags['type-check']));
-      }
-    },
-  };
+  return { ...options, typeCheck: Boolean(flags['type-check']) };
 }
 
-function combineDiagnostics(file, findings, result, includeTypes) {
+function combineDiagnostics(file, findings, result) {
   const project = result?.lint[file] ?? [];
-  const types = includeTypes ? (result?.types[file] ?? []) : [];
+  const types = result?.types[file] ?? [];
   if (project.length === 0 && types.length === 0) return findings;
   const combined = [...findings, ...project, ...types];
   return combined.toSorted((a, b) => a.start.line - b.start.line || a.start.column - b.start.column);
@@ -290,49 +315,6 @@ function projectSources(files) {
     sources[file] = '';
   }
   return hasTypeScript ? sources : undefined;
-}
-
-function lintOutput(flags) {
-  const limit = warningLimit(flags);
-  let warnings = 0;
-  let hasErrors = false;
-  const diagnostics = flags.json ? [] : undefined;
-  const emit = diagnostics ? (file, finding) => diagnostics.push({ file, ...finding }) : printDiagnostic;
-  return {
-    add(file, findings) {
-      for (const finding of findings) {
-        const error = finding.severity === 'error';
-        hasErrors ||= error;
-        warnings += Number(!error);
-        if (error || !flags.quiet) emit(file, finding);
-      }
-    },
-    finish() {
-      if (diagnostics) console.log(JSON.stringify(diagnostics));
-      return lintStatus(hasErrors, warnings, limit, flags.quiet);
-    },
-  };
-}
-
-function lintStatus(hasErrors, warnings, limit, quiet) {
-  if (warnings <= limit) return hasErrors ? 1 : 0;
-  if (quiet) console.error(`Warning limit exceeded (${warnings} > ${limit})`);
-  return 1;
-}
-
-function warningLimit(flags) {
-  const value = flags['max-warnings'];
-  if (value === undefined) return flags['deny-warnings'] ? 0 : Infinity;
-  if (flags['deny-warnings']) throw new Error('Choose one of --deny-warnings and --max-warnings');
-  if (!/^\d+$/u.test(value) || !Number.isSafeInteger(Number(value))) {
-    throw new Error('--max-warnings expects a nonnegative integer');
-  }
-  return Number(value);
-}
-
-function printDiagnostic(file, finding) {
-  const { line, column } = finding.start;
-  console.log(`${file}:${line}:${column} ${finding.severity} ${finding.rule ?? finding.code} ${finding.message}`);
 }
 
 function replaceFile(file, source, replacement) {

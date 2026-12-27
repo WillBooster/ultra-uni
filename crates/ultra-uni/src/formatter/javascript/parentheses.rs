@@ -66,13 +66,27 @@ pub fn wrap<'a>(f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> Doc {
             | "assignment_expression"
             | "augmented_assignment_expression"
     );
-    let is_operand = node
-        .parent()
-        .is_some_and(|parent| parent.kind() == "binary_expression");
+    let is_operand = node.parent().is_some_and(|parent| {
+        parent.kind() == "binary_expression" || f.oxfmt() && parent.kind() == "spread_element"
+    });
     if !is_operand && !hugs {
         return lists::parenthesized(f, doc);
     }
     f.concat([f.text("("), doc, f.text(")")])
+}
+
+pub fn oxfmt_adds(node: Node) -> bool {
+    let await_value = node.kind() == "await_expression";
+    if !(await_value || node.kind() == "binary_expression" && operator(node) == "??") {
+        return false;
+    }
+    let operand = outermost(node);
+    !has_cast_comment(operand)
+        && operand.parent().is_some_and(|parent| match parent.kind() {
+            "ternary_expression" => !await_value || is_field(operand, "condition"),
+            "as_expression" | "satisfies_expression" | "spread_element" => await_value,
+            _ => false,
+        })
 }
 
 /// Whether `node`, which has no parentheses in the source, gets them.

@@ -141,6 +141,7 @@ names! {
         JsxClosing "jsx_closing_element",
         JsxSelfClosing "jsx_self_closing_element",
         JsxAttribute "jsx_attribute",
+        JsxText "jsx_text",
         JsxExpression "jsx_expression",
         JsxNamespaceName "jsx_namespace_name",
         AsExpr "as_expression",
@@ -263,9 +264,8 @@ const NONE: u32 = u32::MAX;
 /// variable, so without a limit the time is quadratic for generated code.
 const MAX_WRAPPERS: usize = 100;
 
-/// The kind of a node. `kinds` keeps the kind of each grammar symbol seen so far.
-fn kind_of(node: TsNode, kinds: &mut KindCache<K>) -> K {
-    if !node.is_named() {
+fn kind_of(node: TsNode, named: bool, kinds: &mut KindCache<K>) -> K {
+    if !named {
         return K::Other;
     }
     // `undefined` is an ordinary name, and the two grammars disagree on its kind.
@@ -288,11 +288,12 @@ impl<'a> Ast<'a> {
         let mut kinds = KindCache::new();
         let mut fields = KindCache::new();
         let mut cursor = root.walk();
-        let mut open: Vec<Id> = Vec::new();
+        let mut parent = None;
         let mut flattened: Vec<bool> = Vec::new();
         loop {
             let node = cursor.node();
-            let kind = kind_of(node, &mut kinds);
+            let named = node.is_named();
+            let kind = kind_of(node, named, &mut kinds);
             check_common(kind, node, src, report.as_deref_mut());
             let comment = node.is_extra();
             // The JavaScript grammar wraps loop headers in nodes that the TypeScript one lacks.
@@ -302,15 +303,16 @@ impl<'a> Ast<'a> {
             } else if !flatten {
                 ast.push(
                     node,
+                    named,
                     kind,
                     cursor_field(&cursor, &mut fields),
-                    open.last().copied(),
+                    parent,
                 );
             }
             if !comment && cursor.goto_first_child() {
                 flattened.push(flatten);
                 if !flatten {
-                    open.push(ast.nodes.len() - 1);
+                    parent = Some(ast.nodes.len() - 1);
                 }
                 continue;
             }
@@ -319,20 +321,21 @@ impl<'a> Ast<'a> {
                     return ast;
                 }
                 if flattened.pop() == Some(false)
-                    && let Some(id) = open.pop()
+                    && let Some(id) = parent
                 {
                     ast.nodes[id].last = ast.nodes.len() as u32 - 1;
+                    parent = ast.parent(id);
                 }
             }
         }
     }
 
-    fn push(&mut self, node: TsNode, kind: K, field: F, parent: Option<Id>) {
+    fn push(&mut self, node: TsNode, named: bool, kind: K, field: F, parent: Option<Id>) {
         let id = self.nodes.len() as u32;
         let mut new = Node {
             kind,
             field,
-            named: node.is_named(),
+            named,
             ambient: kind == K::Ambient,
             fields: 0,
             start: node.start_byte() as u32,

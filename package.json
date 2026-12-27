@@ -23,6 +23,7 @@
     "dist/",
     "scripts/cleanFiles.mjs",
     "scripts/cli.mjs",
+    "scripts/lintOutput.mjs",
     "NOTICE"
   ],
   "type": "module",

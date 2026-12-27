@@ -42,7 +42,7 @@ use crate::{
 };
 use types::Type;
 
-pub(crate) use project_lint::check_project;
+pub(crate) use project_lint::{ProjectOptions, Results, check_project, verify_project};
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]

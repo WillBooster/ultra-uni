@@ -21,7 +21,7 @@
 //!    convention says otherwise), because they group code.
 //! 5. The same idea looks the same in every language, unless a strong convention of the language
 //!    says otherwise.
-//! 6. There are no style options.
+//! 6. Keep one default layout. Compatibility profiles group choices that a project uses together.
 //!
 //! Read real examples of every frequent difference from the yardstick. Fix ours where it is
 //! worse. Keep ours where it is better, and record the choice and its reason in the README. Where
@@ -133,9 +133,21 @@ use crate::{
     syntax::{Node, SyntaxTree, css::parse_declarations},
 };
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Profile {
+    #[default]
+    Default,
+    Oxfmt,
+}
+
 /// The registered [`LanguageFormatter`] for `language`, if any. Use [`format`] to dispatch
 /// to all formatters, including the separate Go, C and C++ printers.
 pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
+    resolve_profile(language, Profile::Default)
+}
+
+fn resolve_profile(language: &str, profile: Profile) -> Option<&'static dyn LanguageFormatter> {
     Some(match language {
         "css" | "less" => &css::CSS,
         "scss" => &css::SCSS,
@@ -146,14 +158,7 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
         "graphql" => &graphql::Graphql,
         "java" => &java::Java,
         "csharp" => &csharp::CSharp { has_arms: false },
-        "javascript" | "typescript" => &javascript::JavaScript {
-            tsx: false,
-            in_attribute: false,
-        },
-        "tsx" => &javascript::JavaScript {
-            tsx: true,
-            in_attribute: false,
-        },
+        "javascript" | "typescript" | "tsx" => javascript::standalone(language == "tsx", profile),
         "php" => &php::Php,
         "python" => &python::Python,
         "ruby" => &ruby::Ruby,
@@ -177,8 +182,15 @@ const UNPRINTED: Doc = Doc(u32::MAX);
 const IGNORE_MARKERS: [&str; 3] = ["ultra-uni-ignore", "oxfmt-ignore", "prettier-ignore"];
 
 pub trait LanguageFormatter: Sync {
+    fn profile(&self) -> Profile {
+        Profile::Default
+    }
+
     fn line_width(&self) -> usize {
-        LINE_WIDTH
+        match self.profile() {
+            Profile::Default => LINE_WIDTH,
+            Profile::Oxfmt => 120,
+        }
     }
 
     fn wasm_node_limit(&self) -> usize {
@@ -390,7 +402,13 @@ pub fn format_tree(
     } else {
         None
     };
-    format_prepared(language, source, tree, directives.as_ref())
+    format_prepared(
+        language,
+        source,
+        tree,
+        directives.as_ref(),
+        Profile::Default,
+    )
 }
 
 pub(super) fn format_prepared(
@@ -398,6 +416,7 @@ pub(super) fn format_prepared(
     source: &str,
     tree: Option<&Tree>,
     directives: Option<&preprocessor::Directives>,
+    profile: Profile,
 ) -> Option<Result<String, Rejection>> {
     match language {
         "go" => Some(format_go(source, tree)),
@@ -405,7 +424,7 @@ pub(super) fn format_prepared(
         "markdown" => Some(markdown::format(source)),
         "rust" => Some(rust::format(source, tree)),
         "yaml" => Some(yaml::format(source)),
-        _ => format_with_rules(language, source, tree, directives),
+        _ => format_with_rules(language, source, tree, directives, profile),
     }
 }
 
@@ -414,8 +433,9 @@ fn format_with_rules(
     source: &str,
     tree: Option<&Tree>,
     directives: Option<&preprocessor::Directives>,
+    profile: Profile,
 ) -> Option<Result<String, Rejection>> {
-    let rules = resolve(language)?;
+    let rules = resolve_profile(language, profile)?;
     if language == "php"
         && let Some(cleaned) = php::keep_line_offsets(source, tree)
     {
@@ -621,6 +641,7 @@ pub fn format_fragment(
     let rules = javascript::JavaScript {
         tsx: language == "tsx",
         in_attribute: fragment.in_attribute,
+        profile: Profile::Default,
     };
     // The line break ends a comment at the end.
     let wrap = |source: &str| match fragment.kind {

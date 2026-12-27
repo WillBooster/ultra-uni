@@ -27,7 +27,7 @@ pub fn object<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             separator: if is_type { ";" } else { "," },
             edge: f.line(),
             trailing_separator: !ends_with_rest,
-            grouping: object_grouping(node, &members),
+            grouping: object_grouping(node, &members, f.oxfmt()),
         },
     )
 }
@@ -35,8 +35,14 @@ pub fn object<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// The widest object that stays on one line: half of the line. Wider ones hide their structure.
 const OBJECT_WIDTH: usize = LINE_WIDTH / 2;
 
-/// The line breaks of the source do not matter.
-fn object_grouping(node: Node, members: &[Node]) -> Grouping {
+fn object_grouping(node: Node, members: &[Node], oxfmt: bool) -> Grouping {
+    if oxfmt && matches!(node.kind(), "object" | "object_type") {
+        return Grouping::broken_if(
+            members
+                .first()
+                .is_some_and(|member| node.source()[node.start()..member.start()].contains('\n')),
+        );
+    }
     if is_typed_pattern(node) {
         return Grouping::Outer;
     }
@@ -140,7 +146,9 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     {
         return numbers(f, &elements);
     }
-    let grouping = if elements.iter().filter(is_container).nth(1).is_some() {
+    let grouping = if f.oxfmt() {
+        Grouping::broken_if(is_table(&elements))
+    } else if elements.iter().filter(is_container).nth(1).is_some() {
         Grouping::Within(OBJECT_WIDTH)
     } else {
         Grouping::Own
@@ -158,6 +166,14 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             grouping,
         },
     )
+}
+
+fn is_table(elements: &[Node]) -> bool {
+    elements.len() > 1
+        && matches!(elements[0].kind(), "array" | "object")
+        && elements.iter().all(|element| {
+            element.kind() == elements[0].kind() && element.code_children().nth(1).is_some()
+        })
 }
 
 pub fn is_number(node: Node) -> bool {
@@ -277,7 +293,7 @@ pub fn template<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let expression = f.node(substitution);
         // Code on several lines continues from the indentation of the text around it.
         parts.push(match base {
-            Some(base) if !f.is_within(expression, LINE_WIDTH) => {
+            Some(base) if !f.is_within(expression, f.rules.line_width()) => {
                 f.dedent_to_root(f.align(base, expression))
             }
             _ => expression,
@@ -291,13 +307,14 @@ pub fn template<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 pub fn substitution<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let contents = node.code_children().map(|child| f.node(child));
     let contents = f.concat(contents.collect::<Vec<_>>());
+    let flat = if f.oxfmt() {
+        !node.text().contains('\n') && !f.forces_break(contents)
+    } else {
+        f.is_within(contents, LINE_WIDTH)
+    };
     f.concat([
         f.text("${"),
-        if f.is_within(contents, LINE_WIDTH) {
-            f.flat(contents)
-        } else {
-            contents
-        },
+        if flat { f.flat(contents) } else { contents },
         f.line_suffix_boundary(),
         f.text("}"),
     ])

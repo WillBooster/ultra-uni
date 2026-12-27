@@ -62,13 +62,18 @@ pub fn supports(language: &str) -> bool {
     matches!(language, "javascript" | "typescript" | "tsx")
 }
 
-pub fn check(
+pub(crate) struct Bindings<'a> {
+    pub ast: Ast<'a>,
+    pub scopes: Scopes<'a>,
+}
+
+pub(crate) fn check<'a>(
     language: &str,
-    source: &str,
+    source: &'a str,
     tree: Tree,
     options: &crate::lint::Options,
     report: Option<&mut crate::rules::Report>,
-) -> Vec<Finding> {
+) -> (Vec<Finding>, Bindings<'a>) {
     let ast = Ast::new(source, tree.root_node(), report);
     drop(tree);
     let scopes = Scopes::new(&ast);
@@ -88,7 +93,7 @@ pub fn check(
     let mut findings = ctx.findings;
     findings.retain(|finding| options.is_enabled(finding.rule));
     findings.sort_by_key(|finding| (finding.range.start, finding.range.end));
-    findings
+    (findings, Bindings { ast, scopes })
 }
 
 fn is_script(ast: &Ast, scopes: &Scopes) -> bool {
