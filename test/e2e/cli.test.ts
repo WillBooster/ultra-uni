@@ -204,7 +204,7 @@ test('caches only clean checks for the same contents, language and options', () 
   const cache = path.join(cwd, '.cache/ultra-uni/format.cache');
   const entry = statSync(cache);
   expect(readFileSync(cache, 'utf8')).not.toContain('log');
-  expect(run(format).status).toBe(0);
+  expect(runWithCachedInputs(format)).toMatchObject({ status: 0, stderr: '' });
   expect(statSync(cache).ino).toBe(entry.ino);
   writeFileSync(file, 'if (x==y)   log();\n');
   expect(run(format).status).toBe(1);
@@ -234,10 +234,30 @@ test('checks project dependencies even for cached single-file inputs', () => {
   writeFileSync(path.join(cwd, 'main.ts'), "import { fetchData } from './service.js'; fetchData();");
   const args = ['lint', '--type-aware', '--cache', '--deny-warnings', '.'];
   expect(run(args).status).toBe(0);
+  expect(runWithCachedInputs(args)).toMatchObject({ status: 0, stderr: '' });
   writeFileSync(service, 'export const fetchData = async () => 42;');
   expect(run(args)).toMatchObject({ status: 1, stdout: expect.stringContaining('typescript/no-floating-promises') });
   expect(run(['format', '--cache', '--stdin-filepath', 'app.ts'], 'let x=0').status).toBe(2);
 });
+
+function runWithCachedInputs(args: string[]): { status: number | null; stderr: string } {
+  const probe = `
+    import { registerHooks } from 'node:module';
+    import { pathToFileURL } from 'node:url';
+    registerHooks({
+      load(url, context, next) {
+        if (!url.endsWith('/dist/node.js')) return next(url, context);
+        return {
+          shortCircuit: true,
+          format: 'module',
+          source: "export * from './node.js?real'; export function format() { throw Error('cache miss') } export { format as lint }",
+        };
+      },
+    });
+    await import(pathToFileURL(process.argv[1]));
+  `;
+  return spawnSync('node', ['--input-type=module', '--eval', probe, cli, ...args], { cwd, encoding: 'utf8' });
+}
 
 test('keeps parent directories for language detection when reporting relative paths', () => {
   const directory = path.join(cwd, '.vscode');
