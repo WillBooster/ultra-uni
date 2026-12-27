@@ -584,6 +584,14 @@ const count: number = patch.fileName;`,
 
 test('relative module declarations augment only the module they resolve to', async () => {
   const files = {
+    'src/utils.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cordis-utils.ts'), 'utf8'),
+    'src/predicate.ts': `import {isObject} from './utils.ts'
+function use(value: string | undefined) {
+  if (isObject(value)) {
+    const valid: string = value
+    const invalid: number = value
+  }
+}`,
     'src/events.ts': readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/cordis-events.ts'), 'utf8'),
     'src/callback.ts': `import type {Context} from './context.ts'
 class Controller {
@@ -609,7 +617,7 @@ ctx.accessor`,
     'missing/client.ts': "import type { Context } from './context.ts'",
   };
   const { body } = await checkProject(files, { moduleResolution: 'bundler' });
-  for (const line of [124, 235]) {
+  for (const line of [124, 235, 534]) {
     expect(body).toMatchObject({
       result: {
         'src/fiber.ts': expect.not.arrayContaining([
@@ -620,6 +628,7 @@ ctx.accessor`,
   }
   expect(body).toMatchObject({
     result: {
+      'src/predicate.ts': [{ code: 'TS2322', start: { line: 5 } }],
       'src/events.ts': expect.not.arrayContaining([
         expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line: 142 }) }),
       ]),

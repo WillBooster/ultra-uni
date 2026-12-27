@@ -1,6 +1,7 @@
 mod conditions;
 mod discriminants;
 mod instances;
+mod predicates;
 
 use super::{Access, Ast, F, Id, K, Project, Site, Type, infer::primitive};
 use Type::*;
@@ -221,38 +222,7 @@ impl<'a> Project<'a> {
                 _ => Some(false),
             });
         }
-        let Some(target) = self.predicate(site.at(callee), index) else {
-            return ty;
-        };
-        if truth {
-            return target;
-        }
-        filter(ty, false, |option| match (&target, option) {
-            (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) => Some(a == b),
-            _ if option.unknown() => None,
-            _ => Some(self.compatible(option, &target)),
-        })
-    }
-
-    fn predicate(&self, callee: Site, index: usize) -> Option<Type<'a>> {
-        let Function(function) = self.infer(callee) else {
-            return None;
-        };
-        let ast = self.ast(function);
-        let annotation = ast
-            .children(function.id)
-            .find(|&id| ast.kind(id) == K::PredicateAnnotation)?;
-        let predicate = ast.first(annotation)?;
-        if ast.kind(predicate) != K::TypePredicate {
-            return None;
-        }
-        let parameter = *self.parameters(function).get(index)?;
-        let name = ast.field(predicate, F::Name)?;
-        let pattern = ast.field(parameter.id, F::Pattern)?;
-        if ast.text(name) != ast.text(pattern) {
-            return None;
-        }
-        Some(self.infer(function.at(ast.field(predicate, F::Type)?)))
+        self.predicate_guard(site.at(callee), index, ty, truth)
     }
 
     fn after_write(&self, site: Site, test: Id, ty: Type<'a>, declared: &Type<'a>) -> Type<'a> {
