@@ -181,7 +181,7 @@ test('counts warnings across files even when quiet and keeps errors visible', ()
   writeFileSync(path.join(cwd, 'b.js'), 'debugger;\n');
   const args = ['lint', '--quiet', '--json', '.', '--max-warnings'];
   expect(run([...args, '2'])).toEqual({ status: 0, stdout: '[]\n', stderr: '' });
-  expect(run([...args, '1'])).toEqual({ status: 1, stdout: '[]\n', stderr: '' });
+  expect(run([...args, '1'])).toEqual({ status: 1, stdout: '[]\n', stderr: 'Warning limit exceeded (2 > 1)\n' });
   expect(run([...args, '1.5']).status).toBe(2);
   writeFileSync(path.join(cwd, 'err.json'), '{');
   const result = run([...args, '2']);
