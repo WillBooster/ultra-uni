@@ -53,6 +53,14 @@ test('a nested negation cannot reopen an ignored directory for a scoped write', 
   expect(readFileSync(file, 'utf8')).toBe('let x = 1;\n');
 });
 
+test('keeps parent directories for language detection when reporting relative paths', () => {
+  const directory = path.join(cwd, '.vscode');
+  mkdirSync(directory);
+  writeFileSync(path.join(directory, 'settings.json'), '{\n// editor\n}\n');
+  const result = spawnSync('node', [cli, 'lint', 'settings.json'], { cwd: directory, encoding: 'utf8' });
+  expect(result).toMatchObject({ status: 0, stdout: '', stderr: '' });
+});
+
 test('reports only remaining findings and never opts into unsafe edits through config', () => {
   const file = path.join(cwd, 'app.ts');
   writeFileSync(file, 'if (!!ready) debug();\nif (x == y) debug();\n');

@@ -63,7 +63,7 @@ function run(action, files, stdin) {
   let status = 0;
   for (const file of files) {
     try {
-      const language = detectLanguage(file);
+      const language = detectLanguage(stdin ? file : path.resolve(file));
       if (!language) throw new Error('Unsupported file type');
       const source = readSource(stdin ? 0 : file);
       status = Math.max(status, action.process(file, language, source));
