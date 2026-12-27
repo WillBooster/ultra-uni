@@ -323,10 +323,17 @@ fn project_files(files: &JsValue) -> Result<BTreeMap<String, String>, JsError> {
         inputs.push((key, source));
     }
     worker::project_input(bytes)?;
-    Ok(inputs
+    inputs
         .into_iter()
-        .map(|(key, value)| (key.as_string().unwrap(), value.as_string().unwrap()))
-        .collect())
+        .map(|(key, value)| {
+            let path = key.as_string().unwrap();
+            // Wasm string conversion replaces unpaired surrogates, which can merge distinct keys.
+            if key != path.as_str() {
+                return Err(JsError::new("Expected a well-formed UTF-16 project path"));
+            }
+            Ok((path, value.as_string().unwrap()))
+        })
+        .collect()
 }
 
 #[wasm_bindgen(unchecked_return_type = "Diagnostic[]")]

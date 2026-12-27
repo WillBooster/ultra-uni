@@ -90,6 +90,15 @@ test.each(['/app.ts', String.raw`\\server\app.ts`, String.raw`D:\app.ts`, 'C:app
   }
 );
 
+test('rejects lossy project keys and preserves valid Unicode paths', async () => {
+  const ambiguous = await checkProject({ '\uD800.ts': 'let n: string = 1', '\uD801.ts': 'let n: number = 1' });
+  expect(ambiguous.status).toBe(400);
+  const invalid = await checkProject({ '\uDC00.ts': '' });
+  expect(invalid.status).toBe(400);
+  const valid = await checkProject({ '\uFFFD.ts': 'let n: string = 1', '🎶.ts': '' });
+  expect(valid.body).toMatchObject({ result: { '\uFFFD.ts': [{ code: 'TS2322' }], '🎶.ts': [] } });
+});
+
 test('rejects ambiguous paths instead of combining their declarations', async () => {
   const response = await checkProject({ 'folder/../a.ts': 'export const a=1', 'a.ts': 'export const a=2' });
   expect(response.status).toBe(400);
