@@ -54,3 +54,11 @@ if (ctx) {
     },
   });
 });
+
+test('a Window extension belongs only to the current project', async () => {
+  const files = { 'ui.ts': 'const n: number = window.activeName' };
+  const extended = await checkProject({ ...files, 'env.d.ts': 'interface Window { activeName: string }' });
+  expect(extended.body).toMatchObject({ result: { 'ui.ts': [{ code: 'TS2322' }] } });
+  const separate = await checkProject(files);
+  expect(separate.body).toMatchObject({ result: { 'ui.ts': [{ code: 'TS2339' }] } });
+});

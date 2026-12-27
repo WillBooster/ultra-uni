@@ -25,6 +25,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap, HashSet},
     ops::Range,
+    sync::Arc,
 };
 
 use serde::{Deserialize, Serialize};
@@ -103,7 +104,7 @@ struct Exports<'a> {
 
 struct File<'a> {
     path: &'a str,
-    ast: Ast<'a>,
+    ast: Arc<Ast<'a>>,
     missing_expressions: Vec<Range<usize>>,
     scopes: Option<Scopes<'a>>,
     exports: Exports<'a>,
