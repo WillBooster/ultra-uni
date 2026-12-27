@@ -133,7 +133,9 @@ impl FunctionDetails {
 }
 
 fn parameter_count(function: Node, source: &str) -> u32 {
-    if function.child_by_field_name("parameter").is_some() || function.kind() == "setter" {
+    if function.child_by_field_name("parameter").is_some()
+        || matches!(function.kind(), "setter" | "lambda_case")
+    {
         return 1;
     }
     if function.kind() == "function" && function.child_by_field_name("head").is_some() {

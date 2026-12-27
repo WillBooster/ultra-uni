@@ -2464,5 +2464,11 @@
     "repository": "https://github.com/danny-avila/LibreChat",
     "commit": "7e4744a7e44ca47492ee78a00e381cfd920ab1e7",
     "path": "packages/data-schemas/src/methods/message.ts"
+  },
+  {
+    "file": "hls-Hlint.hs",
+    "repository": "https://github.com/haskell/haskell-language-server",
+    "commit": "67019e45ecaad293388d05dc21a03939394ee7ce",
+    "path": "plugins/hls-hlint-plugin/src/Ide/Plugin/Hlint.hs"
   }
 ]

@@ -1,6 +1,22 @@
 use super::Detail;
 
 #[test]
+fn haskell_lambda_case_takes_one_input() {
+    let source = include_str!("../../../../test/fixtures/oss/hls-Hlint.hs");
+    assert_eq!(function_at("haskell", source, 137)["parameterCount"], 1);
+}
+
+fn function_at(language: &str, source: &str, line: u32) -> serde_json::Value {
+    detailed(language, source)["functions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|function| function["start"]["line"] == line)
+        .unwrap()
+        .clone()
+}
+
+#[test]
 fn counts_explicit_input_slots_in_declarations() {
     for (language, source) in [
         ("c", "int (*f(int x, int y))(int) { return 0; }"),
