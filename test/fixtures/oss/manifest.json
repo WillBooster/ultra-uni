@@ -2566,5 +2566,11 @@
     "repository": "https://github.com/NetCordDev/NetCord",
     "commit": "9a35eea9245cdcde3fd6b62a10ff9ee8a100bf7f",
     "path": "NetCord.Services/EnumTypeReaders/TryParseDelegate.cs"
+  },
+  {
+    "file": "gd-table_table.h",
+    "repository": "https://github.com/07Kevin/gd",
+    "commit": "adb5113e9d6321aecb2651bd876789ccfcc99532",
+    "path": "source/gd_table_table.h"
   }
 ]

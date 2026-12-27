@@ -373,7 +373,7 @@ fn declarator(node: Node) -> Option<Node> {
     // C++ gives these no `declarator` field.
     if matches!(
         node.kind(),
-        "reference_declarator" | "parenthesized_declarator"
+        "reference_declarator" | "parenthesized_declarator" | "attributed_declarator"
     ) {
         return first_code_child(node);
     }

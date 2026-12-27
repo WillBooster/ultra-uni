@@ -1,6 +1,12 @@
 use super::Detail;
 
 #[test]
+fn cpp_attributes_after_the_name_preserve_the_declarator() {
+    let source = include_str!("../../../../test/fixtures/oss/gd-table_table.h");
+    assert_eq!(function_at("cpp", source, 346)["name"], "set_state");
+}
+
+#[test]
 fn implicit_lambda_parameters_count_even_with_modifiers() {
     let source = include_str!("../../../../test/fixtures/oss/netcord-TryParseDelegate.cs");
     assert_eq!(function_at("csharp", source, 11)["parameterCount"], 2);
