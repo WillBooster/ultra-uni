@@ -1413,6 +1413,14 @@ mod tests {
     }
 
     #[test]
+    fn keeps_short_property_accesses_on_the_last_line_of_multiline_calls() {
+        let source = include_str!("../../../../test/fixtures/oss/craft-ghPages.ts");
+        let output = format("typescript", source, None).unwrap().unwrap();
+        assert!(output.contains("per_page: 1,\n            })).data;"));
+        assert!(output.contains("deployment_id: deploymentId,\n            })).data;"));
+    }
+
+    #[test]
     fn wraps_a_long_property_access_after_a_dynamic_import() {
         let source = include_str!("../../../../test/fixtures/oss/babylon-flowGraphBlockFactory.ts");
         let output = format("typescript", source, None).unwrap().unwrap();

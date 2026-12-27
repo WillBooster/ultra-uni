@@ -2452,5 +2452,11 @@
     "repository": "https://github.com/react-grid-layout/react-grid-layout",
     "commit": "07dad6f73975db780119e1c092ef609c0a1f302b",
     "path": "src/react/utils.ts"
+  },
+  {
+    "file": "craft-ghPages.ts",
+    "repository": "https://github.com/getsentry/craft",
+    "commit": "4f9870d7d777427674761f6564173fdb32f90a04",
+    "path": "src/targets/ghPages.ts"
   }
 ]

@@ -326,7 +326,8 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 .is_some_and(|link| link.kind == LinkKind::Member)
         {
             let members = f.concat(docs.collect::<Vec<_>>());
-            return f.group(f.concat([head_doc, f.indent(f.concat([f.soft_line(), members]))]));
+            let access = f.group(f.indent(f.concat([f.soft_line(), members])));
+            return f.concat([head_doc, access]);
         }
         return f.concat([head_doc].into_iter().chain(docs).collect::<Vec<_>>());
     }
