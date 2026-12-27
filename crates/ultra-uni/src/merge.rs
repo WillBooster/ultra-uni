@@ -33,8 +33,10 @@ pub struct FunctionMetrics {
     pub max_nesting_depth: u32,
 }
 
-/// The increments of every scan, one per origin. Configurations can nest one piece of code
-/// differently, so the deepest reading counts.
+/// Conditional views share one increment per origin and keep the deepest reading.
+/// A single scan keeps every increment, even when origins coincide. In PHP, both
+/// conditional expressions in `$a ?: $b ?: $c` start at the first byte.
+/// The origin index in this case records only the first match for declaration checks.
 #[derive(Default)]
 pub struct Merged {
     increments: Vec<Increment>,
@@ -61,8 +63,6 @@ struct Total {
 }
 
 impl Merged {
-    /// Without conditional views every increment counts once. Only declaration
-    /// lookups need an origin, and those always ask for the first matching node.
     pub fn single(mut scan: Scan, source: &str) -> Complexity {
         let mut merged = Self {
             increments: std::mem::take(&mut scan.increments),

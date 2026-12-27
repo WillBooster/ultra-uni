@@ -16,8 +16,8 @@ use crate::tree::{first_code_child, walk_cursor};
 /// shares with the file.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Origin {
-    /// `ordinal` tells apart nodes of one kind that start together, such as the two calls in
-    /// `f()()`, counting from the outermost.
+    /// When merging views, `ordinal` distinguishes nodes of one kind that start together,
+    /// counting from the outermost. It stays zero for a single scan.
     Node {
         start: usize,
         kind: u16,
