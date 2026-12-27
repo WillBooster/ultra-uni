@@ -64,7 +64,7 @@ test('only interrupted Worker operations discard the instance', () => {
       },
     });
     ${trackInstances}
-    const { format, lint } = await import('ultra-uni');
+    const { format, lint, typeCheck } = await import('ultra-uni');
     let prior;
     assert.throws(() => format('json', '['), error => {
       prior = error;
@@ -74,6 +74,14 @@ test('only interrupted Worker operations discard the instance', () => {
     assert.equal(instances.length, 1);
     assert.throws(() => lint('javascript', 'x;', { toJSON() { throw prior; } }), error => error === prior);
     assert.equal(format('text', 'y'), 'y\\n');
+    const getter = { get 'app.ts'() { throw prior; } };
+    assert.throws(() => typeCheck(getter), error => error === prior);
+    assert.throws(() => typeCheck({}, { toJSON() { throw NaN; } }), Number.isNaN);
+    assert.equal(format('text', 'z'), 'z\\n');
+    assert.equal(instances.length, 1);
+
+    assert.throws(() => typeCheck({ 'large.ts': 'n();'.repeat(180_000) }), /Worker memory budget exceeded/);
+    assert.equal(format('text', 'z'), 'z\\n');
     assert.equal(instances.length, 2);
     assert.equal(instances[0].exports.memory, instances[1].exports.memory);
   `;

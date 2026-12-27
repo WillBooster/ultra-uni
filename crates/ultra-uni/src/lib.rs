@@ -301,15 +301,15 @@ pub fn type_check(
 }
 
 fn project_files(files: &JsValue) -> Result<BTreeMap<String, String>, JsValue> {
-    if !files.is_object() || is_array(files)? {
+    if !files.is_object() || is_array(files).map_err(worker::caught)? {
         return Err(JsError::new("Expected a map of project files").into());
     }
     let mut bytes = 0usize;
     let mut inputs = Vec::new();
     // Reserve the caller's strings before copying any of them into Wasm.
     // A getter can return a different value if read a second time.
-    for key in object_keys(files)? {
-        let source = get_property(files, &key)?;
+    for key in object_keys(files).map_err(worker::caught)? {
+        let source = get_property(files, &key).map_err(worker::caught)?;
         for value in [&key, &source] {
             if !value.is_string() {
                 return Err(JsError::new("Expected a string for each project file").into());
@@ -369,7 +369,7 @@ fn lint_options(value: &JsValue) -> Result<lint::Options, JsValue> {
 }
 
 fn read_options<T: Default + serde::de::DeserializeOwned>(value: &JsValue) -> Result<T, JsValue> {
-    Ok(match stringify_json(value)? {
+    Ok(match stringify_json(value).map_err(worker::caught)? {
         Some(json) => serde_json::from_str(&json).map_err(JsError::from)?,
         None => T::default(),
     })

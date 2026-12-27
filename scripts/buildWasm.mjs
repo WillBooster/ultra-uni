@@ -61,21 +61,19 @@ const exports = `export { ${operations.join(', ')} } from './ultra_uni.js';\n`;
 const entryPoints = {
   // Wrangler turns a `.wasm` import into a compiled WebAssembly.Module.
   'workerd.js': `import wasmModule from './ultra_uni_bg.wasm';
-const marker = Symbol();
+const marker = Object.create(null);
 let memory;
 let initial;
 let active = false;
-let returnedError;
 let api = start();
 ${operations.map((name) => `export const ${name} = checked('${name}');`).join('\n')}
 
 function start() {
-    // In the generated bindings Rust's JsError constructs Error here.
-    // Remember only this call's object: a callback can throw the same
-    // message or even a previous call's error while Rust is still live.
+    // JsError constructs Error here. Catch-enabled imports instead
+    // record the caller's original exception on the same private marker.
     function Error(message) {
-        returnedError = new globalThis.Error(message);
-        return returnedError;
+        marker.returnedError = new globalThis.Error(message);
+        return marker.returnedError;
     }
 ${bindings}
     const data = wasm_bindgen.initSync({ module: wasmModule, memory });
@@ -97,7 +95,7 @@ function checked(operation) {
         try {
             return api[operation](...args);
         } catch (error) {
-            if (returnedError !== undefined && error === returnedError) throw error;
+            if ('returnedError' in marker && Object.is(error, marker.returnedError)) throw error;
             // An exception crossing Wasm can leave an allocator or binding
             // halfway through an update. Never use that instance again.
             api = undefined;
@@ -105,7 +103,7 @@ function checked(operation) {
             if (error !== marker) throw error;
             throw new Error('Worker memory budget exceeded');
         } finally {
-            returnedError = undefined;
+            delete marker.returnedError;
             active = false;
         }
     };

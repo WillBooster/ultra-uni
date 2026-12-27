@@ -7,7 +7,7 @@ use wasm_bindgen::prelude::*;
 mod pages {
     use super::*;
     use std::{
-        cell::Cell,
+        cell::RefCell,
         sync::atomic::{AtomicUsize, Ordering::Relaxed},
     };
 
@@ -17,12 +17,12 @@ mod pages {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     static PRIOR: AtomicUsize = AtomicUsize::new(0);
     thread_local! {
-        static ABORT: Cell<JsValue> = const { Cell::new(JsValue::UNDEFINED) };
+        static STATUS: RefCell<JsValue> = const { RefCell::new(JsValue::UNDEFINED) };
     }
 
     #[wasm_bindgen(skip_typescript)]
     pub fn enable_worker_budget(initial: usize, marker: JsValue) {
-        ABORT.with(|slot| slot.set(marker));
+        STATUS.set(marker);
         NEXT.store(initial / PAGE, Relaxed);
     }
 
@@ -60,7 +60,24 @@ mod pages {
     }
 
     fn abort() -> ! {
-        wasm_bindgen::throw_val(ABORT.with(|slot| slot.replace(JsValue::UNDEFINED)))
+        wasm_bindgen::throw_val(STATUS.replace(JsValue::UNDEFINED))
+    }
+
+    #[wasm_bindgen]
+    extern "C" {
+        type WorkerStatus;
+        #[wasm_bindgen(method, setter, structural, js_name = returnedError)]
+        fn set_returned_error(this: &WorkerStatus, error: &JsValue);
+    }
+
+    pub(super) fn record_return(error: &JsValue) {
+        STATUS.with_borrow(|status| {
+            if !status.is_undefined() {
+                status
+                    .unchecked_ref::<WorkerStatus>()
+                    .set_returned_error(error);
+            }
+        });
     }
 
     pub(super) fn reserve_project(bytes: usize) -> bool {
@@ -77,6 +94,12 @@ mod pages {
     fn physical_bytes() -> usize {
         core::arch::wasm32::memory_size::<0>().saturating_mul(PAGE)
     }
+}
+
+pub fn caught(error: JsValue) -> JsValue {
+    #[cfg(target_arch = "wasm32")]
+    pages::record_return(&error);
+    error
 }
 
 pub fn project_input(bytes: usize) -> Result<(), JsError> {
