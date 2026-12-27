@@ -273,6 +273,56 @@ test('uses only selected project inputs and skips project diagnostics when input
   expect(run([...args, cli]).status).toBe(2);
 });
 
+test('reports oxlint JSON with UTF-8 spans across overlapping diagnostics and CRLF', () => {
+  const first = "const unused = '👋'; if (!!ready) go();\r\n";
+  writeFileSync(path.join(cwd, 'example.ts'), first + 'export const test: number = false;\r\n');
+  const args = ['lint', '--type-check', '--format=json', 'example.ts'];
+  const result = run(args);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    number_of_files: 1,
+    diagnostics: [
+      { filename: 'example.ts', code: 'eslint(no-unused-vars)', labels: [{ span: { line: 1, column: 7 } }] },
+      { code: 'eslint(no-extra-boolean-cast)', labels: [{ span: { offset: 27, length: 7, line: 1, column: 28 } }] },
+      { code: 'typescript(TS2304)', labels: [{ span: { offset: 29, length: 5, line: 1, column: 30 } }] },
+      { code: 'typescript(TS2304)', labels: [{ span: { offset: 36, length: 2, line: 1, column: 37 } }] },
+      { code: 'typescript(TS2322)', labels: [{ span: { offset: 56, length: 4, line: 2, column: 14 } }] },
+    ],
+  });
+  expect(run([...args, '--json']).status).toBe(2);
+  expect(run(['lint', '--format=invalid', 'example.ts']).status).toBe(2);
+});
+
+test('reports the edited source and requires explicit permission for unsafe fixes', () => {
+  const file = path.join(cwd, 'app.ts');
+  const before = 'const unused = 1;\nexport const n: number = false;\n';
+  writeFileSync(file, before);
+  const args = ['lint', '--type-check', '-f', 'json', 'app.ts'];
+  expect(run([...args, '--fix']).status).toBe(1);
+  expect(readFileSync(file, 'utf8')).toBe(before);
+  const result = run([...args, '--fix-dangerously'], '', 'bun');
+  expect(readFileSync(file, 'utf8')).toBe('export const n: number = false;\n');
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    diagnostics: [{ code: 'typescript(TS2322)', labels: [{ span: { offset: 13, column: 14, line: 1 } }] }],
+  });
+});
+
+test('selects formatting profiles for standard input and disk and keeps caches separate', () => {
+  const source = 'export const s = "text";\n';
+  const formatted = "export const s = 'text';\n";
+  const file = path.join(cwd, 'app.ts');
+  writeFileSync(file, source);
+  const check = ['format', '--cache', 'app.ts'];
+  const profile = ['--profile', 'oxfmt'];
+  expect(run(check).status).toBe(0);
+  expect(run([...check, ...profile]).status).toBe(1);
+  expect(run([...check, '--write', '--profile', 'unknown']).status).toBe(2);
+  expect(readFileSync(file, 'utf8')).toBe(source);
+  expect(run([...check, ...profile, '--write']).status).toBe(0);
+  expect(readFileSync(file, 'utf8')).toBe(formatted);
+  expect(run(['format', ...profile, '--stdin-filepath', 'app.ts'], source, 'bun').stdout).toBe(formatted);
+});
+
 test('caches only clean checks for the same contents and options', () => {
   const file = path.join(cwd, 'app.js');
   const source = 'if (x == y) log();\n';

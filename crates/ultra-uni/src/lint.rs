@@ -47,7 +47,7 @@ pub enum Severity {
     Warning,
 }
 
-#[derive(Serialize, PartialEq, Eq, Clone, Copy)]
+#[derive(Deserialize, Serialize, PartialEq, Eq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 pub enum Safety {
     Safe,
@@ -72,7 +72,7 @@ pub struct Options {
     rules: HashMap<String, Level>,
     /// Whether `fix` also applies the fixes that may change what the program does.
     #[serde(default, rename = "unsafe")]
-    allows_unsafe: bool,
+    pub(crate) allows_unsafe: bool,
 }
 
 /// The rules that do not come from the JavaScript linter.
@@ -156,15 +156,32 @@ pub fn lint(
         hidden,
         tree,
     };
-    check(language, view, options, None)
+    check(language, view, options, None).0
 }
 
-fn check(
+pub(crate) fn project_file<'a>(
     language: &str,
-    view: View,
+    source: &'a str,
+    tree: Tree,
+    options: &Options,
+) -> (Vec<Diagnostic>, Option<js::Bindings<'a>>) {
+    let view = View {
+        source,
+        code: source,
+        hidden: &[],
+        tree: Some(tree),
+    };
+    let (mut findings, bindings) = check(language, view, options, None);
+    options.apply(&mut findings);
+    (findings, bindings)
+}
+
+fn check<'a>(
+    language: &str,
+    view: View<'a>,
     options: &Options,
     mut fixes: Option<&mut Vec<js::Fix>>,
-) -> Vec<Diagnostic> {
+) -> (Vec<Diagnostic>, Option<js::Bindings<'a>>) {
     let View {
         source,
         code,
@@ -185,6 +202,7 @@ fn check(
             .as_ref()
             .is_some_and(|disables| disables(rule, start))
     };
+    let mut bindings = None;
     if let Some(tree) = tree {
         collect_syntax_errors(
             language,
@@ -206,7 +224,8 @@ fn check(
             ));
         };
         if valid_js {
-            let findings = js::check(language, code, tree, options, Some(&mut report));
+            let (findings, checked) = js::check(language, code, tree, options, Some(&mut report));
+            bindings = Some(checked);
             let findings = findings
                 .into_iter()
                 .filter(|finding| !is_suppressed(finding.rule, finding.range.start));
@@ -228,7 +247,7 @@ fn check(
         );
     }
     diagnostics.sort_by_key(|diagnostic| diagnostic.start);
-    diagnostics
+    (diagnostics, bindings)
 }
 
 fn diagnostic(
@@ -339,7 +358,7 @@ fn whitespace_protection(
         return None;
     }
     // Literal protection can only remove or shorten a range outside the mask.
-    if tree.is_some() && trailing_whitespace(code, hidden).next().is_none() {
+    if tree.is_some() && !trailing_whitespace(code, hidden).any(|range| &code[range] != "\r") {
         return None;
     }
     Some(protected_ranges(language, code, tree, hidden))
@@ -386,11 +405,12 @@ pub fn fix_rounds(
                 hidden: &[],
                 tree: Some(tree),
             };
-            Some(check(language, view, options, Some(&mut fixes)))
+            Some(check(language, view, options, Some(&mut fixes)).0)
         } else {
             let is_suppressed = js::suppressions(&text, tree.root_node());
             fixes.extend(
                 js::check(language, &text, tree, options, None)
+                    .0
                     .into_iter()
                     .filter(|finding| !is_suppressed(finding.rule, finding.range.start))
                     .filter_map(|finding| finding.fix),

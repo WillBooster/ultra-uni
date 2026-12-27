@@ -18,6 +18,8 @@ const AWAIT: &str = "typescript/await-thenable";
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ProjectOptions {
+    #[serde(rename = "typeCheck")]
+    type_check: Option<bool>,
     #[serde(flatten)]
     types: Options,
     #[serde(default)]
@@ -39,24 +41,52 @@ struct Rules {
 
 #[derive(Serialize)]
 pub(crate) struct Results {
-    types: BTreeMap<String, Vec<Diagnostic>>,
-    lint: BTreeMap<String, Vec<Finding>>,
+    pub types: BTreeMap<String, Vec<Diagnostic>>,
+    pub lint: BTreeMap<String, Vec<Finding>>,
+}
+
+pub(super) struct SingleFile<'a> {
+    pub options: &'a crate::lint::Options,
+    pub results: &'a mut BTreeMap<String, Vec<Finding>>,
 }
 
 pub(crate) fn check_project(
     files: &BTreeMap<String, String>,
     options: ProjectOptions,
 ) -> Result<Results, String> {
-    let project = Project::load(files, options.types)?;
-    let types = project.diagnostics(files)?;
-    let mut lint = BTreeMap::new();
+    verify_project(files, options, None, BTreeMap::new())
+}
+
+pub(crate) fn verify_project(
+    files: &BTreeMap<String, String>,
+    options: ProjectOptions,
+    single: Option<&crate::lint::Options>,
+    mut lint: BTreeMap<String, Vec<Finding>>,
+) -> Result<Results, String> {
+    let checks = single.map(|options| SingleFile {
+        options,
+        results: &mut lint,
+    });
+    let project = Project::load_with_lint(files, options.types, checks)?;
+    let types = if options.type_check == Some(false) {
+        files
+            .keys()
+            .map(|path| (path.clone(), Vec::new()))
+            .collect()
+    } else {
+        project.diagnostics(files)?
+    };
     for path in files.keys() {
         let findings = project
             .paths
             .get(&project::normalize(path)?)
             .filter(|&&index| project.files[index].lintable)
             .map_or_else(Vec::new, |&file| project.findings(file, &options.rules));
-        lint.insert(path.clone(), findings);
+        let combined = lint.entry(path.clone()).or_default();
+        if !findings.is_empty() {
+            combined.extend(findings);
+            combined.sort_by_key(|d| d.start);
+        }
     }
     Ok(Results { types, lint })
 }

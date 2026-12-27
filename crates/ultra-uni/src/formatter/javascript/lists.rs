@@ -73,7 +73,7 @@ pub fn list<'a>(f: &Formatter<'a>, list: &List<'a, '_>) -> Doc {
         }
         parts.push(f.node(item));
     }
-    if list.trailing_separator {
+    if list.trailing_separator && !(list.open == "(" && f.oxfmt()) {
         parts.push(f.if_break(f.text(list.separator), f.empty()));
     }
     let content = f.concat([

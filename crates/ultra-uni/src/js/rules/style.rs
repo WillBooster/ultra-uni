@@ -1,3 +1,5 @@
+mod jsx;
+
 use super::super::ast::{Ast, F, Id, K};
 use super::super::{Ctx, Fix};
 use super::objects::static_key;
@@ -30,6 +32,25 @@ macro_rules! optional_rules {
 optional_rules! {
     equality EQUALITY "eqeqeq",
     shorthand SHORTHAND "object-shorthand",
+    alt ALT "jsx-a11y/alt-text",
+    anchor ANCHOR "jsx-a11y/anchor-has-content",
+    heading HEADING "jsx-a11y/heading-has-content",
+    lang LANG "jsx-a11y/html-has-lang",
+    title TITLE "jsx-a11y/iframe-has-title",
+    redundant_alt REDUNDANT_ALT "jsx-a11y/img-redundant-alt",
+    caption CAPTION "jsx-a11y/media-has-caption",
+    mouse MOUSE "jsx-a11y/mouse-events-have-key-events",
+    access_key ACCESS_KEY "jsx-a11y/no-access-key",
+    autofocus AUTOFOCUS "jsx-a11y/no-autofocus",
+    distracting DISTRACTING "jsx-a11y/no-distracting-elements",
+    scope SCOPE "jsx-a11y/scope",
+    tab_index TAB_INDEX "jsx-a11y/tabindex-no-positive",
+    key KEY "react/jsx-key",
+    comment COMMENT "react/jsx-no-comment-textnodes",
+    undef UNDEF "react/jsx-no-undef",
+    children CHILDREN "react/no-children-prop",
+    danger DANGER "react/no-danger-with-children",
+    string_ref STRING_REF "react/no-string-refs",
     interfaces INTERFACES "typescript/consistent-type-definitions",
     any ANY "typescript/no-explicit-any",
     for_each FOR_EACH "unicorn/no-array-for-each",
@@ -51,6 +72,8 @@ impl Selection {
         match ctx.ast.kind(id) {
             K::Binary if self.equality => equality(ctx, id),
             K::Pair if self.shorthand => shorthand(ctx, id),
+            K::JsxOpening | K::JsxSelfClosing => self.jsx(ctx, id),
+            K::JsxText if self.comment => jsx::comment(ctx, id),
             K::TypeAlias if self.interfaces => interface(ctx, id),
             K::Primitive if self.any && ctx.ast.text(id) == "any" => {
                 ctx.report(ANY, id, "Specify a type or use `unknown` instead of `any`");

@@ -12,6 +12,7 @@ afterAll(async () => {
 export const call = callIn.bind(undefined, miniflare);
 export const checkProject = checkProjectIn.bind(undefined, miniflare, 'typeCheck');
 export const projectDiagnostics = checkProjectIn.bind(undefined, miniflare, 'checkProject');
+export const verifyFiles = checkProjectIn.bind(undefined, miniflare, 'verifyFiles');
 
 export async function withFreshWorker(
   run: (invoke: typeof call, check: typeof checkProject) => Promise<void>
@@ -48,7 +49,7 @@ async function callIn(
 
 function checkProjectIn(
   worker: Miniflare,
-  operation: 'typeCheck' | 'checkProject',
+  operation: 'typeCheck' | 'checkProject' | 'verifyFiles',
   files: Record<string, string>,
   options?: object
 ): Promise<{ status: number; body: unknown }> {

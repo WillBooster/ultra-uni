@@ -64,6 +64,28 @@ For editors and services, two operations return an `EditResult` with `code` and 
 - `lintAndFix(language, source, options)` accepts the options of `fix`. The code is the result of `fix`, and the diagnostics are what `lint` reports on that result. The last fix pass can supply both, even when there was nothing to fix.
 - `formatWithDiagnostics(language, source)` returns formatted code with an empty diagnostics array on success. When formatting fails and the linter can locate syntax errors, it returns the original code and those syntax errors. The formatter can accept code that the linter flags, including JSON5 syntax in JSON. Run `lint` for a separate validity check. Failures without syntax diagnostics and Worker budget errors still throw.
 
+Use `verifyFiles` to process an in-memory map of paths to source strings. Paths and contents must be well-formed UTF-16. The call rejects unpaired surrogates because a round trip through UTF-8 would change the returned text. It always runs single-file lint. Formatting, fixes and project checks are opt-in.
+
+```ts
+import { verifyFiles } from 'ultra-uni';
+
+const { files, lint, types } = verifyFiles(
+  {
+    'lib.ts': 'export const load = async () => 42',
+    'app.ts': 'import {load} from "./lib.js"; load()',
+  },
+  {
+    format: { profile: 'oxfmt' },
+    fix: 'safe',
+    lint: { rules: { 'no-debugger': 'error' } },
+    project: { rules: { 'typescript/no-floating-promises': 'error' } },
+  }
+);
+// lint['app.ts'] locates the unhandled promise on line 2 of files['app.ts'].
+```
+
+Processing runs in order. `format` accepts formatter options and keeps the original text on syntax rejection as in `formatWithDiagnostics`. A `fix` of `'safe'` applies safe fixes, while `'unsafe'` also permits changes to behavior. The `lint` and `project` settings match `lint` and `checkProject`. All diagnostics refer to the returned files. Project lint appears alongside single-file findings in `lint`, and type errors appear in `types`. Each map includes every input path, with unknown file types preserved and empty arrays for checks that did not run. With `project`, all paths must be project-relative and distinct after normalization. Without fixes, the two lint passes share JavaScript and TypeScript syntax and bindings.
+
 Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `markdown`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, `vue`, `yaml`, and `zig`.
 
 `detectLanguage(path)` returns the language of a file, or `undefined`, without reading the file. Pass the path with its directories, because some of them decide too, such as `.vscode`. A `.h` file is `cpp`, which covers most C headers too. A `.json` file is `jsonc` if its path is well known for a tool that accepts comments, such as `tsconfig.json`, and `json` otherwise. The extensions `.graphql`, `.graphqls` and `.gql` select `graphql`.
@@ -78,8 +100,10 @@ Install `ultra-uni` in the project and run the CLI with Node.js 20 or newer or B
 bunx ultra-uni lint --deny-warnings src/*.ts
 bunx ultra-uni lint --type-check --max-warnings 0 src package.json
 bunx ultra-uni lint --config rules.json --fix src/app.ts
+bunx ultra-uni lint --type-aware --format=json src
 bunx ultra-uni format --check --language typescript --language tsx src
 bunx ultra-uni format --write src/app.ts
+bunx ultra-uni format --profile oxfmt --write src/app.ts
 bunx ultra-uni format --stdin-filepath src/app.ts < src/app.ts
 bunx ultra-uni measure src/app.ts src/util.ts
 ```
@@ -96,7 +120,8 @@ Add `--cache` to `lint` or `format` to reuse clean single-file checks. The CLI m
 
 Use `--stdin-filepath` with any command to read standard input and infer the language from a virtual path. For example, when `.vscode` links to a shared directory, `lint .vscode/settings.json` uses the target directory's JSON dialect. Use `lint --stdin-filepath .vscode/settings.json < .vscode/settings.json` to request JSONC. Standard input mode never writes files.
 
-- `lint` runs single-file checks. Use `--json` for an array of diagnostics with a `file` field. The optional JSON configuration takes the same `rules` and `sourceType` as `lint`. For example, `{"rules":{"eqeqeq":"error","no-debugger":"off"}}` enables strict equality checks and disables debugger warnings. `--fix` edits files and reports the remaining findings. Only `--fix --unsafe` permits changes that can affect behavior.
+- `lint` runs single-file checks. The optional JSON configuration takes the same `rules` and `sourceType` as `lint`. For example, `{"rules":{"eqeqeq":"error","no-debugger":"off"}}` enables strict equality checks and disables debugger warnings. `--fix` edits files and reports the remaining findings. Use `--fix --unsafe` or `--fix-dangerously` to permit changes that can affect behavior.
+- `lint --json` prints an array of diagnostics with a `file` field and UTF-16 positions. For tools that read oxlint JSON, use `--format json` or `-f json`. This prints an object with `number_of_files` and `diagnostics`. Each diagnostic includes `filename`, `severity`, `message`, a code such as `eslint(no-unused-vars)` or `typescript(TS2322)`, and a primary `labels[0].span`. The span uses a zero-based UTF-8 byte offset and byte length, a one-based line and a one-based byte column. Rules specific to ultra-uni have codes such as `ultra-uni(syntax-error)`.
 - `lint --type-aware` also runs the project lint rules on the selected files after fixes. `--type-check` includes these rules and TypeScript errors. Use `--project-config <file>` for a JSON object of `checkProject` options. Pass all relevant sources, declaration files and package manifests under the working directory. The CLI does not load additional dependencies or infer settings from `tsconfig.json`. Project checks require files on disk.
 - `lint --quiet` hides warnings. `--max-warnings N` counts them across all files even when hidden. `--deny-warnings` is equivalent to `--max-warnings 0`.
 - `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
@@ -129,6 +154,16 @@ Use `measureDetailed(language, source)` for per-function limits and line attribu
 Computed method names such as `[Symbol.iterator]` retain their written brackets. A computed key over 256 UTF-8 bytes is omitted because it can contain nested function bodies.
 
 Each detailed function also has `cognitiveContributions` in source order. Their `points` sum to that function's cognitive complexity. Each `start` locates a construct (`syntax`), an operator in a logical sequence (`logical`), a directive including its condition (`directive`), or a nested function with its cost at the enclosing depth (`nested-function`). Inspect the nested function's own entry for its breakdown. When different preprocessor views prevent a consistent breakdown, one `function` entry gives the total.
+
+Rust callers can depend on the `ultra-uni` crate in this repository and use `measure_source` directly. `Detail::Summary`, `Detail::Full` and `Detail::Detailed` correspond to the three JavaScript measurement functions. The result exposes typed fields and implements `serde::Serialize` with the same JSON keys as the JavaScript API.
+
+```rust
+use ultra_uni::{Detail, measure_source};
+
+let metrics = measure_source("python", "def f(x): return x + 1", Detail::Detailed).unwrap();
+let complexity = metrics.complexity.unwrap();
+assert_eq!(complexity.function_count, 1);
+```
 
 - `lines`: a line is `blank` if it holds only whitespace, `comment` if all its tokens belong to comments, and `code` otherwise.
 - `functions`: one entry per function in source order: its half-open range and the metrics below. Functions, methods, constructors, property accessors, and lambdas count when they have a body, as do every Ruby block, every Haskell binding at the top level or in a class or instance (one written directly as a lambda, without parentheses or a type annotation, is only that lambda, with its range), and every Zig test. `cognitiveComplexity` and `ncss` include the functions nested inside, with their code one nesting level deeper, while `cyclomaticComplexity` and `maxNestingDepth` describe the function's own control flow.
@@ -217,7 +252,7 @@ This is a partial TypeScript checker. It checks assignments, return values, call
 
 ### Type-aware lint
 
-Use `checkProject` to get type errors and lint warnings from one project analysis. It accepts the files and options of `typeCheck`. The `types` map has the same results as `typeCheck`. The `lint` map contains only the project rules below. Each map has an entry for every input path.
+Use `checkProject` to get type errors and lint warnings from one project analysis. It accepts the files and options of `typeCheck`. The `types` map has the same results as `typeCheck` by default. Set `typeCheck: false` to skip type diagnostics and return empty arrays there. The CLI chooses this setting from `--type-check`. The `lint` map contains only the project rules below. Each map has an entry for every input path.
 
 ```ts
 import { checkProject } from 'ultra-uni';
@@ -309,6 +344,8 @@ These default rules of oxlint are missing on purpose:
 Enable any of these rules with `warning` or `error` in `rules`. They use syntax alone. For example, a method called `sort` can belong to a user-defined class, so review suggestions that assume a built-in method.
 
 - ESLint rules `eqeqeq` and `object-shorthand` check for strict comparisons and shorthand properties and methods.
+- The React rules are `react/jsx-key`, `react/jsx-no-comment-textnodes`, `react/jsx-no-undef`, `react/no-children-prop`, `react/no-danger-with-children` and `react/no-string-refs`. Key checks cover array elements and items returned from inline mapping callbacks.
+- The accessibility rules are `jsx-a11y/alt-text`, `jsx-a11y/anchor-has-content`, `jsx-a11y/heading-has-content`, `jsx-a11y/html-has-lang`, `jsx-a11y/iframe-has-title`, `jsx-a11y/img-redundant-alt`, `jsx-a11y/media-has-caption`, `jsx-a11y/mouse-events-have-key-events`, `jsx-a11y/no-access-key`, `jsx-a11y/no-autofocus`, `jsx-a11y/no-distracting-elements`, `jsx-a11y/scope` and `jsx-a11y/tabindex-no-positive`. Missing attribute checks account for spreads that may supply the attribute.
 - `typescript/consistent-type-definitions` prefers interfaces for object types. `typescript/no-explicit-any` flags explicit uses of `any`.
 - The array rules are `unicorn/no-array-for-each`, `unicorn/no-array-reverse`, `unicorn/no-array-sort`, `unicorn/no-unnecessary-array-flat-depth`, `unicorn/no-unnecessary-slice-end` and `unicorn/require-array-join-separator`.
 - The remaining rules are `unicorn/prefer-node-protocol`, `unicorn/prefer-number-properties`, `unicorn/prefer-string-slice`, `unicorn/prefer-string-trim-start-end`, `unicorn/require-number-to-fixed-digits-argument` and `unicorn/throw-new-error`.
@@ -322,6 +359,8 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 `fix` applies the fixes marked `fix: 'safe'`, which keep the behavior of the program. `fix(language, source, { unsafe: true })` also applies the fixes marked `fix: 'unsafe'`, such as removing an unused variable. Review these edits for changes in behavior and runtime requirements. For example, replacing `sort()` with `toSorted()` requires an engine that supports copying array methods. A fix never introduces a syntax error or drops a comment. Source with a syntax error and source in other languages is returned unchanged.
 
 ### Formatting
+
+For standalone JavaScript, JSX, TypeScript and TSX, pass `{ profile: 'oxfmt' }` as the third argument to `format` or `formatWithDiagnostics`, or use `format --profile oxfmt`. This profile targets 120 columns, prefers single quotes where practical, uses double quotes for JSX attributes and adds trailing commas in ES5 positions. It preserves import order because changing evaluation order can change behavior. It does not read configuration files or sort package manifests. Expect some layout differences from oxfmt. Omit the option or select `default` for the layouts described below.
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
 
