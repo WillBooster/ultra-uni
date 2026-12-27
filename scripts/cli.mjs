@@ -197,14 +197,26 @@ function readSource(file) {
 
 function collect(paths) {
   const files = new Map();
+  const cwd = logicalDirectory();
   for (const input of paths.toSorted()) {
     if (!lstatSync(input).isFile()) throw new Error(`${input}: Expected a regular file`);
     const file = path.relative('.', realpathSync.native(input));
-    const language = languageOf(path.resolve(input));
+    const language = languageOf(path.resolve(cwd, input));
     if (files.has(file) && files.get(file) !== language) throw new Error(`${input}: Conflicting languages for ${file}`);
     files.set(file, language);
   }
   return files;
+}
+
+function logicalDirectory() {
+  const cwd = process.cwd();
+  const { PWD } = process.env;
+  if (!PWD || PWD === cwd || !path.isAbsolute(PWD)) return cwd;
+  try {
+    return realpathSync.native(PWD) === cwd ? PWD : cwd;
+  } catch {
+    return cwd;
+  }
 }
 
 function languageOf(file) {
