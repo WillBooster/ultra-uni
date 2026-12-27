@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { expect, test } from 'vitest';
 import { z } from 'zod';
 
@@ -5,6 +7,22 @@ import { checkProject, projectDiagnostics } from '../helpers/worker';
 
 const method = 'typescript/unbound-method';
 const redundant = 'typescript/no-redundant-type-constituents';
+
+test('Cordis uses the method itself as a branded key', async () => {
+  const source = readFileSync(new URL('../fixtures/oss/cordis-context.ts', import.meta.url), 'utf8');
+  const { body } = await projectDiagnostics({ 'context.ts': source });
+  for (const line of [62, 67]) {
+    expect(body).toMatchObject({
+      result: {
+        lint: {
+          'context.ts': expect.not.arrayContaining([
+            expect.objectContaining({ rule: method, start: expect.objectContaining({ line }) }),
+          ]),
+        },
+      },
+    });
+  }
+});
 
 test('checks method receivers across files without repeating ordinary lint rules', async () => {
   const files = {

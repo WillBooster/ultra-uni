@@ -400,8 +400,10 @@ fn detached(ast: &Ast, mut id: Id) -> bool {
             | K::TypeAssertion
             | K::Satisfies
             | K::Instantiation => id = parent,
-            K::Member | K::Subscript => return field != F::Object,
-            K::Call
+            K::Member
+            | K::Subscript
+            | K::Computed
+            | K::Call
             | K::New
             | K::Unary
             | K::Update
