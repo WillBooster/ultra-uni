@@ -204,7 +204,7 @@ impl<'a> Project<'a> {
 
     fn members_for(&self, target: Site, class_value: bool) -> Option<Vec<(&'a str, bool)>> {
         let mut members = Vec::new();
-        let complete = self.visit_hierarchy(target, class_value, |owner, partial| {
+        let complete = self.visit_hierarchy(target, class_value, &mut |owner, partial| {
             let ast = self.ast(owner);
             let body = ast.field(owner.id, F::Body).unwrap_or(owner.id);
             for member in ast.children(body) {
@@ -344,7 +344,7 @@ impl<'a> Project<'a> {
 
     fn member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
         let mut found = None;
-        let complete = self.visit_hierarchy(site, class_value, |owner, partial| {
+        let complete = self.visit_hierarchy(site, class_value, &mut |owner, partial| {
             let static_members = class_value
                 && self
                     .ast(owner)
@@ -364,18 +364,19 @@ impl<'a> Project<'a> {
         &self,
         site: Site,
         class_value: bool,
-        mut visit: impl FnMut(Site, bool) -> bool,
+        visit: &mut dyn FnMut(Site, bool) -> bool,
     ) -> bool {
         let mut pending = vec![(site, false)];
-        let mut visited = std::collections::HashSet::new();
+        let mut visited = Vec::new();
         let mut complete = true;
         while let Some((owner, partial)) = pending.pop() {
-            if !visited.insert((owner, partial)) {
+            if visited.contains(&(owner, partial)) {
                 continue;
             }
-            if visited.len() > 256 || !visit(owner, partial) {
+            if visited.len() == 256 || !visit(owner, partial) {
                 return false;
             }
+            visited.push((owner, partial));
             if !class_value {
                 if let Some(primary) = self.primary_interfaces.get(&owner) {
                     pending.push((*primary, partial));
@@ -480,40 +481,6 @@ impl<'a> Project<'a> {
         Some(site.at(ast.first(args)?))
     }
 
-    pub(super) fn own_member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
-        let ast = self.ast(site);
-        let body = ast.field(site.id, F::Body).unwrap_or(site.id);
-        if class_value && key == "prototype" {
-            return Some(Type::Shape(site));
-        }
-        let mut incomplete = false;
-        for member in ast
-            .children(body)
-            .filter(|&id| class_value == ast.token(id, "static").is_some())
-        {
-            if ast.is(member, &[K::CallSig, K::ConstructSig]) {
-                // Function.prototype is any in the standard library. An explicit member can be more precise.
-                incomplete |= matches!(key, "call" | "bind" | "apply" | "prototype");
-            }
-            if ast.kind(member) == K::Spread
-                || (ast.kind(member) == K::IndexSig && accepts_index(ast, member, key))
-            {
-                incomplete = true;
-                continue;
-            }
-            if !class_value && let Some(ty) = self.parameter_property(site.at(member), key) {
-                return Some(ty);
-            }
-            if self.class_constructor(site.at(member))
-                || self.member_name(site.at(member)) != Some(key)
-            {
-                continue;
-            }
-            return Some(self.member_type(site.at(member)));
-        }
-        incomplete.then_some(Type::Opaque)
-    }
-
     pub(super) fn member_type(&self, site: Site) -> Type<'a> {
         let ty = self.infer(site);
         if self.ast(site).token(site.id, "?").is_some() {
@@ -556,21 +523,6 @@ impl<'a> Project<'a> {
             return Some(key);
         }
         Some(ast.plain_string(name).unwrap_or_else(|| ast.text(name)))
-    }
-
-    fn parameter_property(&self, method: Site, key: &str) -> Option<Type<'a>> {
-        let ast = self.ast(method);
-        if ast.kind(method.id) != K::Method {
-            return None;
-        }
-        let params = ast.field(method.id, F::Parameters)?;
-        let parameter = ast.children(params).find(|&param| {
-            ast.is_parameter_property(param)
-                && ast
-                    .field(param, F::Pattern)
-                    .is_some_and(|name| ast.text(name) == key)
-        })?;
-        Some(self.infer(method.at(parameter)))
     }
 }
 
@@ -632,12 +584,6 @@ fn primitive_method(kind: &str, name: &str) -> bool {
         ),
         _ => false,
     }
-}
-
-fn accepts_index(ast: &super::Ast, member: super::Id, key: &str) -> bool {
-    !ast.children(member)
-        .any(|child| ast.kind(child) == K::Primitive && ast.text(child) == "number")
-        || key.parse::<f64>().is_ok()
 }
 
 pub(super) fn same_literal(kind: &str, left: &str, right: &str) -> bool {

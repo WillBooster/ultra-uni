@@ -443,18 +443,20 @@ fn format_with_rules(
     });
     Some(result.and_then(|output| {
         let Output {
-            text: formatted,
+            text: mut formatted,
             has_multiline_literal,
             ..
         } = output;
-        let crlf = text.matches("\r\n").count();
-        if crlf == 0 || !has_multiline_literal || !rules.keeps_crlf_in_literals() {
-            return Ok(format!("{mark}{formatted}"));
+        if has_multiline_literal && rules.keeps_crlf_in_literals() && text.contains("\r\n") {
+            if text.matches("\r\n").count() < text.matches('\n').count() {
+                return Err(Rejection::MixedLineEndings);
+            }
+            formatted = formatted.replace('\n', "\r\n");
         }
-        if crlf < text.matches('\n').count() {
-            return Err(Rejection::MixedLineEndings);
+        if !mark.is_empty() {
+            formatted.insert_str(0, mark);
         }
-        Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
+        Ok(formatted)
     }))
 }
 

@@ -10,6 +10,7 @@ use crate::tree::walk;
 /// The positions in source order where each rule is turned off (`true`) or on. `None` is every rule.
 type Switches<'a> = HashMap<Option<&'a str>, Vec<(usize, bool)>>;
 
+#[derive(Default)]
 pub struct Regions<'a> {
     switches: Switches<'a>,
     /// The disjoint lines in source order in which each rule is off.
@@ -17,8 +18,18 @@ pub struct Regions<'a> {
 }
 
 pub fn regions<'a>(source: &'a str, root: Node) -> Regions<'a> {
+    let mut markers = source.match_indices("lint-").map(|(at, _)| at).peekable();
+    if markers.peek().is_none() {
+        return Regions::default();
+    }
     let mut comments = Vec::new();
     walk(root, |node, _| {
+        // Preorder visits nodes in nondecreasing byte order. Only subtrees
+        // spanning a possible directive need a closer look.
+        while markers.next_if(|&at| at < node.start_byte()).is_some() {}
+        if markers.peek().is_none_or(|&at| at >= node.end_byte()) {
+            return false;
+        }
         if node.kind() == "comment" {
             comments.push(node.byte_range());
         }
@@ -30,7 +41,8 @@ pub fn regions<'a>(source: &'a str, root: Node) -> Regions<'a> {
 pub(super) fn from_comments<'a>(source: &'a str, comments: &[Range<usize>]) -> Regions<'a> {
     let mut switches = Switches::new();
     let mut lines: HashMap<Option<&str>, Vec<Range<usize>>> = HashMap::new();
-    let line_of = line_finder(source);
+    let index = std::cell::OnceCell::new();
+    let line_of = |byte| index.get_or_init(|| line_finder(source))(byte);
     for comment in comments {
         let Some((name, rules)) = parse(&source[comment.clone()]) else {
             continue;

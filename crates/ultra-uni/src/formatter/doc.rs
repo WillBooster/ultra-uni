@@ -89,8 +89,12 @@ pub(super) enum Part<'a> {
         content: Doc,
         wrapped: Doc,
         otherwise: Doc,
-        /// The value without its inline gap, for a move to the next line without parentheses.
-        next_line: Option<Doc>,
+    },
+    /// Use `content` itself as a fallback, measuring without its gap on the next line.
+    NextLineIfFits {
+        content: Doc,
+        wrapped: Doc,
+        next_line: Doc,
     },
     MoveBelow {
         head: Doc,
@@ -120,6 +124,11 @@ pub(super) enum Part<'a> {
     LineCommentEnd,
     BreakParent,
 }
+
+// A large layout can hold over a million parts. An extra optional Doc in even
+// one variant makes every part two words larger.
+#[cfg(target_arch = "wasm32")]
+const _: () = assert!(size_of::<Part>() <= 16);
 
 /// Parts that every document shares, at their positions in `Docs::parts`.
 const EMPTY: Doc = Doc(0);
@@ -217,6 +226,7 @@ impl<'a> Docs<'a> {
                 &(Part::Group { content, .. }
                 | Part::Comment(_, content)
                 | Part::WrapIfFits { content, .. }
+                | Part::NextLineIfFits { content, .. }
                 | Part::MoveBelow { below: content, .. }
                 | Part::Indent(content)
                 | Part::Align(_, content)
@@ -429,7 +439,6 @@ impl<'a> Docs<'a> {
             content,
             wrapped,
             otherwise,
-            next_line: None,
         };
         self.add(part, self.forces_break(content))
     }
@@ -438,11 +447,10 @@ impl<'a> Docs<'a> {
     /// fits there.
     pub fn next_line_if_fits(&self, gap: Doc, content: Doc) -> Doc {
         let here = self.concat([gap, content]);
-        let part = Part::WrapIfFits {
+        let part = Part::NextLineIfFits {
             content: here,
             wrapped: self.indent(self.concat([HARD_LINE, content])),
-            otherwise: here,
-            next_line: Some(content),
+            next_line: content,
         };
         self.add(part, self.forces_break(content))
     }

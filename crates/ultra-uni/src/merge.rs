@@ -1,7 +1,7 @@
 //! Adds up what scans of a file find. A file with conditional directives has a scan per
 //! configuration, and code that several of them show counts once.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::ops::Range;
 
@@ -33,8 +33,10 @@ pub struct FunctionMetrics {
     pub max_nesting_depth: u32,
 }
 
-/// The increments of every scan, one per origin. Configurations can nest one piece of code
-/// differently, so the deepest reading counts.
+/// Conditional views share one increment per origin and keep the deepest reading.
+/// A single scan keeps every increment, even when origins coincide. In PHP, both
+/// conditional expressions in `$a ?: $b ?: $c` start at the first byte.
+/// The origin index in this case records only the first match for declaration checks.
 #[derive(Default)]
 pub struct Merged {
     increments: Vec<Increment>,
@@ -61,8 +63,33 @@ struct Total {
 }
 
 impl Merged {
+    pub fn single(mut scan: Scan, source: &str) -> Complexity {
+        let mut merged = Self {
+            increments: std::mem::take(&mut scan.increments),
+            ..Self::default()
+        };
+        merged.add(scan);
+        let statements: HashSet<_> = merged
+            .functions
+            .iter()
+            .filter(|f| f.is_statement)
+            .map(|f| f.kind)
+            .collect();
+        if !statements.is_empty() {
+            for (index, increment) in merged.increments.iter().enumerate() {
+                if let Origin::Node { kind, .. } = increment.origin
+                    && statements.contains(&kind)
+                {
+                    merged.origins.entry(increment.origin).or_insert(index);
+                }
+            }
+        }
+        merged.complexity(source)
+    }
+
     /// Adds a scan and returns the levels it found.
-    pub fn add(&mut self, scan: Scan) -> Vec<Nesting> {
+    pub fn add(&mut self, mut scan: Scan) -> Vec<Nesting> {
+        scan.number_origins();
         let known = self.functions.len();
         let rebase = |mut place: Nesting| {
             place.function = place.function.map(|function| function + known);

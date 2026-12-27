@@ -16,8 +16,8 @@ use crate::tree::{first_code_child, walk_cursor};
 /// shares with the file.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Origin {
-    /// `ordinal` tells apart nodes of one kind that start together, such as the two calls in
-    /// `f()()`, counting from the outermost.
+    /// When merging views, `ordinal` distinguishes nodes of one kind that start together,
+    /// counting from the outermost. It stays zero for a single scan.
     Node {
         start: usize,
         kind: u16,
@@ -85,6 +85,25 @@ pub struct Scan {
     pub levels: Vec<Nesting>,
 }
 
+impl Scan {
+    /// Only merging multiple views needs to tell coincident nodes apart.
+    pub(super) fn number_origins(&mut self) {
+        let mut ordinals = HashMap::<_, u32>::new();
+        for increment in &mut self.increments {
+            if let Origin::Node {
+                start,
+                kind,
+                ordinal,
+            } = &mut increment.origin
+            {
+                let next = ordinals.entry((*start, *kind)).or_default();
+                *ordinal = *next;
+                *next += 1;
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct Nesting {
     /// Nesting level for cognitive complexity, which nested functions and classes also increase.
@@ -149,9 +168,7 @@ struct LogicalOperator<'t> {
 pub fn complexity(source: &str, tree: Tree, profile: &Profile) -> Complexity {
     let scan = scan(source, tree.root_node(), profile, &|_| 0, &[]);
     drop(tree);
-    let mut merged = Merged::default();
-    merged.add(scan);
-    merged.complexity(source)
+    Merged::single(scan, source)
 }
 
 /// Scans the code of `root` in `source`. `arm_depth` gives how many conditional arms
@@ -258,8 +275,6 @@ struct Scanner<'a> {
     arm_depth: &'a dyn Fn(usize) -> u32,
     recorded_top_level: bool,
     found: Scan,
-    /// How many scoring nodes of a kind start at an offset.
-    ordinals: HashMap<(usize, u16), u32>,
     /// How many functions of a kind end at an offset.
     orders: HashMap<(usize, u16), u32>,
 }
@@ -280,7 +295,6 @@ impl<'a> Scanner<'a> {
                 levels: vec![Nesting::default(); tokens],
                 ..Scan::default()
             },
-            ordinals: HashMap::new(),
             orders: HashMap::new(),
         };
         if matches!(profile.top_level, TopLevel::Runs) {
@@ -504,17 +518,15 @@ impl<'a> Scanner<'a> {
             .flatten()
             .unwrap_or(node);
         let (start, kind) = (written.start_byte(), node.kind_id());
-        let ordinal = self.ordinals.entry((start, kind)).or_default();
         self.found.increments.push(Increment {
             origin: Origin::Node {
                 start,
                 kind,
-                ordinal: *ordinal,
+                ordinal: 0,
             },
             place,
             score,
         });
-        *ordinal += 1;
     }
 
     fn record_top_level(&mut self) {

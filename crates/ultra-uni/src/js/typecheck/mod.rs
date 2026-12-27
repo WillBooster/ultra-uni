@@ -14,6 +14,7 @@ mod indices;
 mod infer;
 mod initializers;
 mod jsx;
+mod members;
 mod module_policy;
 mod project;
 mod project_lint;
@@ -107,6 +108,8 @@ struct Exports<'a> {
 
 struct File<'a> {
     path: &'a str,
+    // None marks an inference in progress. References back to it cannot prove a mismatch.
+    types: RefCell<HashMap<Id, Option<Inferred<'a>>>>,
     ast: Arc<Ast<'a>>,
     missing_expressions: Vec<Range<usize>>,
     scopes: Option<Scopes<'a>>,
@@ -128,8 +131,7 @@ struct Project<'a> {
     assignments: HashMap<Site, exports::Assignment>,
     ambient: BTreeMap<&'a str, Site>,
     options: Options,
-    // None marks an inference in progress. References back to it cannot prove a mismatch.
-    types: RefCell<HashMap<Site, Option<Inferred<'a>>>>,
+    members: members::Index<'a>,
     height: Cell<usize>,
     short_circuits: RefCell<HashSet<Site>>,
     call_signatures: RefCell<HashMap<Site, (Site, Option<Issue>)>>,

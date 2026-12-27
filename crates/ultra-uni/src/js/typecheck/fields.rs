@@ -111,7 +111,7 @@ impl<'a> Project<'a> {
 
     fn inherited_fields(&self, class: Site) -> HashMap<&'a str, Site> {
         let mut fields = HashMap::new();
-        self.visit_hierarchy(class, false, |owner, _| {
+        self.visit_hierarchy(class, false, &mut |owner, _| {
             let ast = self.ast(owner);
             if owner != class
                 && ast.is(owner.id, &[K::ClassDecl, K::AbstractClassDecl, K::Class])

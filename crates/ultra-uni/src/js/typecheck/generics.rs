@@ -426,7 +426,7 @@ impl<'a> Type<'a> {
 
     fn resolve_parameters(
         &self,
-        argument: &impl Fn(Site) -> Self,
+        argument: &dyn Fn(Site) -> Self,
         budget: &mut usize,
         depth: usize,
     ) -> Self {

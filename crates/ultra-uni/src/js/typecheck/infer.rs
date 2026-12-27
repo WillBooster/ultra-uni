@@ -5,7 +5,8 @@ use Type::*;
 
 impl<'a> Project<'a> {
     pub(super) fn infer(&self, site: Site) -> Type<'a> {
-        if let Some(result) = self.types.borrow().get(&site) {
+        let types = &self.files[site.file].types;
+        if let Some(result) = types.borrow().get(&site.id) {
             let Some(cached) = result else { return Opaque };
             self.height.set(self.height.get().max(cached.height));
             return cached.ty.clone();
@@ -14,7 +15,7 @@ impl<'a> Project<'a> {
         if depth >= 64 {
             return Opaque;
         }
-        self.types.borrow_mut().insert(site, None);
+        types.borrow_mut().insert(site.id, None);
         self.depth.set(depth + 1);
         let outer_height = self.height.replace(0);
         let result = self.expression(site);
@@ -45,8 +46,8 @@ impl<'a> Project<'a> {
             (result, self.height.get() + 1)
         };
         self.height.set(outer_height.max(height));
-        self.types.borrow_mut().insert(
-            site,
+        types.borrow_mut().insert(
+            site.id,
             Some(Inferred {
                 ty: result.clone(),
                 height,
