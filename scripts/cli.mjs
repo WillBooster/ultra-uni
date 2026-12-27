@@ -42,16 +42,14 @@ function main([command, ...args]) {
     ['format', { check: flag, write: flag }],
     ['measure', {}],
   ]);
-  if (!command || command === '--help' || command === '-h') {
-    console.log(usage);
-    return command ? 0 : 2;
-  }
+  if (command === '--help' || command === '-h') return help();
   if (!commands.has(command)) throw new Error(usage);
   const { positionals, values } = parseArgs({
     args,
     allowPositionals: true,
-    options: { ...commands.get(command), 'stdin-filepath': string },
+    options: { ...commands.get(command), 'stdin-filepath': string, help: { ...flag, short: 'h' } },
   });
+  if (values.help) return help();
   validateOptions(values, positionals);
   const stdin = values['stdin-filepath'];
   const files = stdin === undefined ? collect(positionals.length > 0 ? positionals : ['.']) : [stdin];
@@ -59,6 +57,11 @@ function main([command, ...args]) {
   const action =
     command === 'measure' ? measureFiles() : command === 'format' ? formatFiles(values) : lintFiles(values);
   return run(action, files, stdin !== undefined);
+}
+
+function help() {
+  console.log(usage);
+  return 0;
 }
 
 function validateOptions(values, positionals) {
