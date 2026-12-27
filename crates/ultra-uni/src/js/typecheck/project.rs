@@ -8,6 +8,7 @@ use super::*;
 struct Parsed<'a> {
     ast: Arc<Ast<'a>>,
     missing_expressions: Vec<Range<usize>>,
+    nested_bindings: bool,
     lintable: bool,
 }
 
@@ -30,17 +31,18 @@ impl<'a> Project<'a> {
             assignments: HashMap::new(),
             ambient: BTreeMap::new(),
             options,
-            types: RefCell::default(),
+            members: members::Index::default(),
             depth: Cell::new(0),
             height: Cell::new(0),
             short_circuits: RefCell::default(),
             call_signatures: RefCell::default(),
         };
-        project.add_file("", COLLECTIONS.clone()?, false, false)?;
+        project.add_file("", COLLECTIONS.clone()?, false, false);
         if options.browser {
-            project.add_file("", BROWSER.clone()?, false, false)?;
+            project.add_file("", BROWSER.clone()?, false, false);
         }
-        let mut paths = HashSet::new();
+        let mut paths = HashSet::with_capacity(files.len());
+        let mut sources = Vec::new();
         let mut packages = HashMap::new();
         for (path, source) in files {
             let key = normalize(path)?;
@@ -52,14 +54,18 @@ impl<'a> Project<'a> {
             if !paths.insert(key.clone()) {
                 return Err(format!("More than one file resolves to {key}"));
             }
-        }
-        for (path, source) in files {
             if let Some((language, checked)) = language(path) {
-                let key = normalize(path)?;
-                let esm = options.module_resolution == ModuleResolution::NodeNext
-                    && is_esm(&key, &packages);
-                project.add_file(path, parse_input(source, language, checked)?, checked, esm)?;
+                sources.push((key, path, source, language, checked));
             }
+        }
+        drop(paths);
+        project.files.reserve_exact(sources.len());
+        project.paths.reserve(sources.len());
+        for (key, path, source, language, checked) in sources {
+            let esm =
+                options.module_resolution == ModuleResolution::NodeNext && is_esm(&key, &packages);
+            project.paths.insert(key, project.files.len());
+            project.add_file(path, parse_input(source, language, checked)?, checked, esm);
         }
         project.join_module_fragments();
         Ok(project)
@@ -128,16 +134,11 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn add_file(
-        &mut self,
-        path: &'a str,
-        parsed: Parsed<'a>,
-        checked: bool,
-        esm: bool,
-    ) -> Result<(), String> {
+    fn add_file(&mut self, path: &'a str, parsed: Parsed<'a>, checked: bool, esm: bool) {
         let Parsed {
             ast,
             missing_expressions,
+            nested_bindings,
             lintable,
         } = parsed;
         let file = self.files.len();
@@ -149,6 +150,7 @@ impl<'a> Project<'a> {
         };
         let mut input = File {
             path,
+            types: RefCell::default(),
             exit_tests,
             ast,
             missing_expressions,
@@ -161,11 +163,11 @@ impl<'a> Project<'a> {
             names: Exports::default(),
         };
         self.index(file, &mut input);
-        self.files.push(input);
-        if !path.is_empty() {
-            self.paths.insert(normalize(path)?, file);
+        if nested_bindings {
+            self.namespace_interfaces(file, &input.ast);
+            self.index_assignments(file, &input);
         }
-        Ok(())
+        self.files.push(input);
     }
 
     fn index(&mut self, file: usize, input: &mut File<'a>) {
@@ -186,8 +188,6 @@ impl<'a> Project<'a> {
             }
         }
         self.index_script(input);
-        self.namespace_interfaces(file, &input.ast);
-        self.index_assignments(file, input);
     }
 
     fn index_binding(
@@ -469,26 +469,6 @@ impl<'a> Project<'a> {
                     .then_some(module.at(id))
             })
     }
-
-    pub(super) fn ambient_member(&self, module: Site, name: &str, qualified: bool) -> Option<Site> {
-        let file = &self.files[module.file];
-        let body = file.ast.field(module.id, F::Body)?;
-        let mut fallback = None;
-        for (candidate, id) in file
-            .ast
-            .children(body)
-            .flat_map(|id| declarations(&file.ast, id))
-        {
-            if candidate != name {
-                continue;
-            }
-            if (file.ast.kind(id) == K::Namespace) == qualified {
-                return Some(module.at(id));
-            }
-            fallback = Some(module.at(id));
-        }
-        fallback
-    }
 }
 
 impl<'a> Exports<'a> {
@@ -623,8 +603,14 @@ fn parse_input<'a>(source: &'a str, language: &str, checked: bool) -> Result<Par
     } else {
         Vec::new()
     };
+    let ast = Arc::new(Ast::new(source, tree.root_node()));
+    let nested_bindings = ast
+        .nodes
+        .iter()
+        .any(|node| matches!(node.kind, K::Namespace | K::Module | K::ExportStatement));
     Ok(Parsed {
-        ast: Arc::new(Ast::new(source, tree.root_node())),
+        ast,
+        nested_bindings,
         lintable: language != "javascript" && !tree.root_node().has_error(),
         missing_expressions,
     })
