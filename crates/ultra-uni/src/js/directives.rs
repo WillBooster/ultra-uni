@@ -18,11 +18,18 @@ pub struct Regions<'a> {
 }
 
 pub fn regions<'a>(source: &'a str, root: Node) -> Regions<'a> {
-    if !source.contains("lint-") {
+    let mut markers = source.match_indices("lint-").map(|(at, _)| at).peekable();
+    if markers.peek().is_none() {
         return Regions::default();
     }
     let mut comments = Vec::new();
     walk(root, |node, _| {
+        // Preorder visits nodes in nondecreasing byte order. Only subtrees
+        // spanning a possible directive need a closer look.
+        while markers.next_if(|&at| at < node.start_byte()).is_some() {}
+        if markers.peek().is_none_or(|&at| at >= node.end_byte()) {
+            return false;
+        }
         if node.kind() == "comment" {
             comments.push(node.byte_range());
         }
