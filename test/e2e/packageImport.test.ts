@@ -38,6 +38,16 @@ test.each(['node', 'bun'])('a plain import of the packed package works in %s', (
   });
 });
 
+const trackInstances = `
+    const instances = [];
+    WebAssembly.Instance = class extends WebAssembly.Instance {
+      constructor(...args) {
+        super(...args);
+        instances.push(this);
+      }
+    };
+`;
+
 test('only interrupted Worker operations discard the instance', () => {
   const script = `
     import assert from 'node:assert/strict';
@@ -53,13 +63,7 @@ test('only interrupted Worker operations discard the instance', () => {
         };
       },
     });
-    const instances = [];
-    WebAssembly.Instance = class extends WebAssembly.Instance {
-      constructor(...args) {
-        super(...args);
-        instances.push(this);
-      }
-    };
+    ${trackInstances}
     const { format, lint } = await import('ultra-uni');
     let prior;
     assert.throws(() => format('json', '['), error => {
@@ -74,4 +78,27 @@ test('only interrupted Worker operations discard the instance', () => {
     assert.equal(instances[0].exports.memory, instances[1].exports.memory);
   `;
   execFileSync('node', ['--conditions=workerd', '--input-type=module', '--eval', script], { cwd: consumerDir });
+});
+
+test('a throwing input callback releases the copied project and propagates the exception', () => {
+  const script = `
+    import assert from 'node:assert/strict';
+    ${trackInstances}
+    const { typeCheck } = await import('ultra-uni');
+    const files = { 'app.ts': ' '.repeat(4_000_000) };
+    const error = new Error('options unavailable');
+    const fail = () => { throw error; };
+    const invoke = () => typeCheck(files, { toJSON: fail });
+    const check = () => assert.throws(invoke, cause => cause === error);
+    check();
+    const { memory } = instances[0].exports;
+    const size = memory.buffer.byteLength;
+    for (let i = 0; i < 10; ++i) check();
+    assert.equal(memory.buffer.byteLength, size);
+    const getters = Object.defineProperty({ ...files }, 'other.ts', { enumerable: true, get: fail });
+    assert.throws(() => typeCheck(getters), cause => cause === error);
+    assert.throws(() => typeCheck(new Proxy(files, { ownKeys: fail })), cause => cause === error);
+    assert.equal(typeCheck({ 'app.ts': 'const x: string = 1' })['app.ts'][0].code, 'TS2322');
+  `;
+  execFileSync('node', ['--input-type=module', '--eval', script], { cwd: consumerDir });
 });
