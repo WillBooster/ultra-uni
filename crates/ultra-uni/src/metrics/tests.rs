@@ -376,6 +376,21 @@ fn halstead_has_finite_zeroes_for_an_empty_vocabulary_or_no_operands() {
 }
 
 #[test]
+fn halstead_counts_literal_operands_across_grammars() {
+    let controller = include_str!("../../../../test/fixtures/oss/aspnetcore-ValueController.cs");
+    let unit = include_str!("../../../../test/fixtures/oss/doctrine-UnitOfWork.php");
+    let utils = include_str!("../../../../test/fixtures/oss/hls-Class-Utils.hs");
+    for (language, source, line, count) in [
+        ("csharp", controller, 23, 7),
+        ("php", unit, 1056, 17),
+        ("haskell", utils, 32, 16),
+    ] {
+        let f = function_at(language, source, line);
+        assert_eq!(f["halstead"]["totalOperands"], count, "{language}");
+    }
+}
+
+#[test]
 fn halstead_counts_named_operator_leaves_and_hidden_member_access() {
     let point = include_str!("../../../../test/fixtures/oss/dotnet-Point.cs");
     let algorithms = include_str!("../../../../test/fixtures/oss/dart-collection-algorithms.dart");

@@ -2596,5 +2596,11 @@
     "repository": "https://github.com/dart-lang/core",
     "commit": "96987ee4fadbd66d714f41ee7d5498694de2e61f",
     "path": "pkgs/async/lib/src/stream_subscription_transformer.dart"
+  },
+  {
+    "file": "hls-Class-Utils.hs",
+    "repository": "https://github.com/haskell/haskell-language-server",
+    "commit": "67019e45ecaad293388d05dc21a03939394ee7ce",
+    "path": "plugins/hls-class-plugin/src/Ide/Plugin/Class/Utils.hs"
   }
 ]

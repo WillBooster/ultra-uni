@@ -132,6 +132,7 @@ pub(super) enum Role {
     Skip,
     Operand,
     LeafOperand,
+    Literal,
     String,
     Operator,
     Arguments,
@@ -154,6 +155,7 @@ impl Tokenizer {
             }
             Role::Operand => Symbol::Operand,
             Role::LeafOperand if node.child_count() == 0 => Symbol::Operand,
+            Role::Literal if node.named_child_count() == 0 => Symbol::Operand,
             Role::String if plain_string(node) => Symbol::Operand,
             Role::NullAwareAccess => Symbol::NullAwareAccess,
             Role::Arguments
@@ -240,6 +242,7 @@ impl Role {
             | "string_fragment"
             | "string_content"
             | "escape_sequence" => Self::Operand,
+            "boolean" | "char" => Self::Literal,
             "implicit_parameter" => Self::LeafOperand,
             _ if kind.ends_with("_identifier") || kind.ends_with("_literal") => Self::LeafOperand,
             _ if kind.ends_with("_operator") || OPERATORS.contains(&kind) => Self::Operator,
@@ -254,6 +257,7 @@ fn plain_string(node: Node) -> bool {
             child.kind(),
             "string_start"
                 | "string_end"
+                | "string_literal_content"
                 | "string_fragment"
                 | "string_content"
                 | "escape_sequence"
