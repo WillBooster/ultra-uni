@@ -238,7 +238,10 @@ impl<'a> Project<'a> {
         if ast.kind(test) == K::Assign && self.compatible(&rhs, declared) {
             let target = declared.clone().without_null();
             if ast.kind(ast.peel(right)) == K::Object {
-                if matches!(target, Shape(_) | Applied(_, _) | Intersection(_)) {
+                if matches!(
+                    target,
+                    Shape(_) | Applied(_, _) | Intersection(_) | Dictionary(_)
+                ) {
                     return target;
                 }
                 if let Union(parts) = &target {

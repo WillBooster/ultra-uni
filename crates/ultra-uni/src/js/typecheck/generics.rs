@@ -25,6 +25,10 @@ impl<'a> Project<'a> {
                 types.next().unwrap_or(Opaque),
                 types.next().unwrap_or(Opaque),
             ])),
+            "Record" => match types.next() {
+                Some(Atom("string")) => Dictionary(Rc::new(types.next().unwrap_or(Opaque))),
+                _ => Opaque,
+            },
             "Array" | "ReadonlyArray" => Array(Rc::new(types.next().unwrap_or(Opaque))),
             "Promise" => Promise(Rc::new(types.next().unwrap_or(Opaque))),
             "PromiseLike" => PromiseLike(Rc::new(types.next().unwrap_or(Opaque))),
@@ -269,15 +273,26 @@ impl<'a> Project<'a> {
         if ast.kind(lookup.id) != K::LookupType {
             return None;
         }
+        self.lookup_value(lookup, |id| self.type_argument(function, call, id))
+    }
+
+    pub(super) fn lookup_value(
+        &self,
+        lookup: Site,
+        argument: impl FnOnce(Site) -> Type<'a>,
+    ) -> Option<Type<'a>> {
         let target = self.infer(self.first(lookup)?);
-        let key = lookup.at(ast.children(lookup.id).nth(1)?);
+        let key = lookup.at(self.ast(lookup).children(lookup.id).nth(1)?);
         let key = match self.infer(key) {
-            Parameter(id) => self.type_argument(function, call, id),
+            Parameter(id) => argument(id),
             other => other,
         };
         let Literal("string", name) = key else {
             return None;
         };
+        if matches!(target, Opaque | Atom("any")) {
+            return Some(Atom("any"));
+        }
         self.property(&target, name)
     }
 
@@ -399,6 +414,7 @@ impl<'a> Type<'a> {
             Parameter(site) => argument(*site),
             Applied(site, args) => Applied(*site, args.iter().map(resolve).collect()),
             Array(item) => Array(Rc::new(resolve(item))),
+            Dictionary(item) => Dictionary(Rc::new(resolve(item))),
             Promise(item) => Promise(Rc::new(resolve(item))),
             PromiseLike(item) => PromiseLike(Rc::new(resolve(item))),
             Tuple(items) => Tuple(items.iter().map(resolve).collect()),

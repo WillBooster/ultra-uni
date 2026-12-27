@@ -46,6 +46,7 @@ impl<'a> Type<'a> {
             | Applied(_, _)
             | Function(_)
             | Module(_)
+            | Dictionary(_)
             | Array(_)
             | Tuple(_)
             | Promise(_)
@@ -123,9 +124,10 @@ impl<'a> Type<'a> {
             | (Module(a), Module(b))
             | (Augmented(a), Augmented(b)) => a == b,
             (Applied(a, args), Applied(b, other_args)) => a == b && Rc::ptr_eq(args, other_args),
-            (Array(a), Array(b)) | (Promise(a), Promise(b)) | (PromiseLike(a), PromiseLike(b)) => {
-                Rc::ptr_eq(a, b)
-            }
+            (Dictionary(a), Dictionary(b))
+            | (Array(a), Array(b))
+            | (Promise(a), Promise(b))
+            | (PromiseLike(a), PromiseLike(b)) => Rc::ptr_eq(a, b),
             (Union(a), Union(b)) | (Tuple(a), Tuple(b)) | (Intersection(a), Intersection(b)) => {
                 Rc::ptr_eq(a, b)
             }

@@ -34,8 +34,10 @@ impl<'a> Project<'a> {
             _ => left.without_null(),
         };
         let target = declared.clone().without_null();
-        if matches!(target, Shape(_) | Applied(_, _) | Intersection(_))
-            && self.normalizes_to(&right, &target)
+        if matches!(
+            target,
+            Shape(_) | Applied(_, _) | Intersection(_) | Dictionary(_)
+        ) && self.normalizes_to(&right, &target)
             && !matches!(op, "&&" | "&&=")
         {
             return target;
@@ -65,6 +67,7 @@ impl<'a> Project<'a> {
                         .iter()
                         .all(|part| self.accepts_literal(literal, part, budget))
             }
+            Dictionary(_) => ast.first(literal.id).is_none(),
             Shape(owner) | Applied(owner, _) => self.matches_literal(literal, target, *owner),
             _ => false,
         }

@@ -311,6 +311,7 @@ const projects: RegressionProject[] = [
     },
     absent: { TS2339: [623, 630] },
   },
+  { file: 'hono-dom-render.ts', absent: { TS2322: [168, 275] } },
   { file: 'hono-jsx-base.ts', absent: { TS2339: [175, 442, 420, 422] } },
   { file: 'hono-serve-static.ts', absent: { TS18047: [101] } },
   { file: 'hono-mount.ts', absent: { TS2322: [85] } },
@@ -1052,6 +1053,10 @@ test.each([true, false])('checks symbol-keyed function fallbacks with strict=%s'
     'src/jsx/dom/render.ts': fixture('hono-dom-render.ts'),
   };
   const { body } = await checkProject(files, { strict, moduleResolution: 'bundler' });
+  for (const line of [168, 275]) {
+    const mismatch = expect.objectContaining({ code: 'TS2322', start: expect.objectContaining({ line }) });
+    expect(body).toMatchObject({ result: { 'src/jsx/dom/render.ts': expect.not.arrayContaining([mismatch]) } });
+  }
   for (const line of [355, 357]) {
     const member = expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) });
     expect(body).toMatchObject({

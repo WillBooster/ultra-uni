@@ -16,6 +16,7 @@ pub(super) enum Type<'a> {
     Function(Site),
     Module(Site),
     Array(Rc<Self>),
+    Dictionary(Rc<Self>),
     Tuple(Rc<[Self]>),
     Union(Rc<[Self]>),
     Intersection(Rc<[Self]>),
@@ -76,6 +77,7 @@ impl<'a> Type<'a> {
             Self::Literal("string", text) => format!("{text:?}"),
             Self::Literal(_, text) => (*text).into(),
             Self::Array(_) | Self::Tuple(_) => "array".into(),
+            Self::Dictionary(_) => "Record".into(),
             Self::Function(_) => "function".into(),
             Self::Generator(_) => "Generator".into(),
             Self::Iteration(_) => "IteratorResult".into(),
@@ -140,6 +142,8 @@ impl<'a> Project<'a> {
             (Intersection(types), _) => types.iter().any(|a| compare(a, expected)),
             (Atom(a) | Literal(a, _), Atom(b)) => a == b,
             (Literal(a, x), Literal(b, y)) => a == b && same_literal(a, x, y),
+            (Dictionary(a), Dictionary(b)) => compare(a, b),
+            (_, Dictionary(_)) => compare(actual, &Atom("object")),
             (Array(a), Array(b)) | (Promise(a) | PromiseLike(a), Promise(b) | PromiseLike(b)) => {
                 compare(a, b)
             }
@@ -278,6 +282,7 @@ impl<'a> Project<'a> {
     fn direct_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
         use Type::*;
         match ty {
+            Dictionary(value) => Some((**value).clone()),
             UnknownProperty(name) => (*name == key).then_some(Atom("unknown")),
             Shape(site) => self.member(*site, key, false),
             Class(site) => self.member(*site, key, true),
@@ -509,54 +514,7 @@ impl<'a> Project<'a> {
         incomplete.then_some(Type::Opaque)
     }
 
-    pub(super) fn symbol_binding(&self, key: Site) -> Option<Site> {
-        if self.ast(key).kind(key.id) != K::Ident {
-            return None;
-        }
-        let mut decl = self.declaration(key)?;
-        if self.ast(decl).kind(decl.id) == K::ImportSpecifier {
-            let (module, name) = self.imported(decl)?;
-            decl = self.exported(module, name)?.declaration()?;
-        }
-        let ast = self.ast(decl);
-        if ast.kind(decl.id) != K::Declarator || ast.token(ast.parent(decl.id)?, "const").is_none()
-        {
-            return None;
-        }
-        let call = ast.field(decl.id, F::Value)?;
-        let symbol = ast.callee(call)?;
-        (ast.kind(call) == K::Call
-            && ast.is_ident(symbol, "Symbol")
-            && self.declaration(decl.at(symbol)).is_none())
-        .then_some(decl)
-    }
-
-    pub(super) fn symbol_property(&self, receiver: &Type<'a>, symbol: Site) -> Option<Type<'a>> {
-        let choices = match receiver {
-            Type::Intersection(parts) => parts.as_ref(),
-            value => std::slice::from_ref(value),
-        };
-        choices.iter().find_map(|part| {
-            let (Type::Shape(owner) | Type::Applied(owner, _)) = part else {
-                return None;
-            };
-            let ast = self.ast(*owner);
-            let body = ast.field(owner.id, F::Body).unwrap_or(owner.id);
-            ast.children(body).find_map(|field| {
-                let name = ast
-                    .field(field, F::Name)
-                    .or_else(|| ast.field(field, F::Key))?;
-                if ast.kind(name) != K::Computed
-                    || self.symbol_binding(owner.at(ast.first(name)?)) != Some(symbol)
-                {
-                    return None;
-                }
-                Some(self.member_type(owner.at(field)))
-            })
-        })
-    }
-
-    fn member_type(&self, site: Site) -> Type<'a> {
+    pub(super) fn member_type(&self, site: Site) -> Type<'a> {
         let ty = self.infer(site);
         if self.ast(site).token(site.id, "?").is_some() {
             ty.optional()

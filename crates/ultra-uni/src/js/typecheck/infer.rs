@@ -23,7 +23,12 @@ impl<'a> Project<'a> {
             result.instance_shape()
         } else if matches!(
             result,
-            Union(_) | Shape(_) | Applied(_, _) | Evolving | Atom("unknown" | "string")
+            Union(_)
+                | Shape(_)
+                | Applied(_, _)
+                | Dictionary(_)
+                | Evolving
+                | Atom("unknown" | "string")
         ) && ast.is(
             site.id,
             &[K::Ident, K::ShorthandProp, K::Member, K::Subscript, K::This],
@@ -83,6 +88,7 @@ impl<'a> Project<'a> {
             K::ArrayType => Array(Rc::new(first())),
             K::TupleType | K::Array => self.array_literal(site),
             K::UnionType => Type::union(ast.children(id).map(|item| self.infer(site.at(item)))),
+            K::LookupType => self.lookup_value(site, Parameter).unwrap_or(Opaque),
             K::GenericType => self.generic_type(site),
             K::ConditionalType => Conditional(site),
             K::IntersectionType => Intersection(
