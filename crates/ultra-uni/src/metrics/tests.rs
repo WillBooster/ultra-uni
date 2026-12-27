@@ -1,6 +1,21 @@
 use super::Detail;
 
 #[test]
+fn cpp_conversion_names_include_the_target_reference_and_exclude_method_qualifiers() {
+    let source = include_str!("../../../../test/fixtures/oss/fmt-base.h");
+    assert_eq!(
+        function_at("cpp", source, 2980)["name"],
+        "operator OutputIt&"
+    );
+}
+
+#[test]
+fn cpp_method_names_exclude_all_enclosing_scopes() {
+    let source = include_str!("../../../../test/fixtures/oss/nlohmann-json-doctest.h");
+    assert_eq!(function_at("cpp", source, 5299)["name"], "writeText");
+}
+
+#[test]
 fn a_discarded_rust_closure_argument_occupies_a_slot() {
     let source = include_str!("../../../../test/fixtures/oss/arrayvec-array_string.rs");
     assert_eq!(function_at("rust", source, 519)["parameterCount"], 1);

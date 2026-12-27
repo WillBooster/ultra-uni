@@ -122,14 +122,39 @@ impl FunctionDetails {
             .unwrap_or(function);
         let name = name.or_else(|| signature.child_by_field_name("name"));
         Self {
-            name: name
-                .filter(|name| !name.is_missing() && name.kind() != "computed_property_name")
-                .map(|name| source[name.byte_range()].into()),
+            name: name.and_then(|name| display_name(name, source)),
             node_type: function.kind().into(),
             parameter_count: parameter_count(signature, source),
             cognitive_contributions: Vec::new(),
         }
     }
+}
+
+fn display_name(mut name: Node, source: &str) -> Option<Box<str>> {
+    while name.kind() == "qualified_identifier" {
+        name = name.child_by_field_name("name")?;
+    }
+    if name.is_missing() || name.kind() == "computed_property_name" {
+        return None;
+    }
+    if name.kind() == "operator_cast" {
+        // The conversion type includes any pointer or reference before the
+        // parameter list. A ref-qualifier after it belongs to the function.
+        let mut inner = name.child_by_field_name("declarator")?;
+        while inner.kind() != "abstract_function_declarator" {
+            inner = if inner.kind() == "abstract_reference_declarator" {
+                first_code_child(inner)?
+            } else {
+                inner.child_by_field_name("declarator")?
+            };
+        }
+        return Some(
+            source[name.start_byte()..inner.start_byte()]
+                .trim_end()
+                .into(),
+        );
+    }
+    Some(source[name.byte_range()].into())
 }
 
 fn parameter_count(function: Node, source: &str) -> u32 {
