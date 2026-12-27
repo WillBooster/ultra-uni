@@ -78,7 +78,9 @@ bunx ultra-uni format --stdin-filepath src/app.ts < src/app.ts
 bunx ultra-uni measure src/app.ts src/util.ts
 ```
 
-Supply one or more supported regular files. The caller selects files, including expanding any shell wildcards. The CLI rejects directories and symbolic links. Input must be UTF-8 without NUL bytes. Use `--stdin-filepath` with any command to read standard input and infer the language from a path. This mode never writes files.
+Supply one or more supported regular files. The caller selects files, including expanding any shell wildcards. The CLI rejects directories and symbolic links as file arguments. It resolves parent directories and uses the physical file path to detect the language and remove duplicates. Input must be UTF-8 without NUL bytes.
+
+Use `--stdin-filepath` with any command to read standard input and infer the language from a virtual path. For example, when `.vscode` links to a shared directory, `lint .vscode/settings.json` uses the target directory's JSON dialect. Use `lint --stdin-filepath .vscode/settings.json < .vscode/settings.json` to request JSONC. Standard input mode never writes files.
 
 - `lint` runs single-file checks. Use `--json` for an array of diagnostics with a `file` field. The optional JSON configuration takes the same `rules` and `sourceType` as `lint`. For example, `{"rules":{"eqeqeq":"error","no-debugger":"off"}}` enables strict equality checks and disables debugger warnings. `--fix` edits files and reports the remaining findings. Only `--fix --unsafe` permits changes that can affect behavior.
 - `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.

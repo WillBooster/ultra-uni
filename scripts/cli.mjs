@@ -197,32 +197,12 @@ function readSource(file) {
 
 function collect(paths) {
   const files = new Map();
-  const cwd = logicalDirectory();
   for (const input of paths.toSorted()) {
     if (!lstatSync(input).isFile()) throw new Error(`${input}: Expected a regular file`);
     const target = realpathSync.native(input);
-    const file = path.relative('.', target);
-    const language = languageOf(selectedPath(path.resolve(cwd, input), target));
-    if (files.has(file) && files.get(file) !== language) throw new Error(`${input}: Conflicting languages for ${file}`);
-    files.set(file, language);
+    files.set(path.relative('.', target), languageOf(target));
   }
   return files;
-}
-
-// Lexical normalization of "link/.." can change which file the path names.
-function selectedPath(logical, physical) {
-  if (logical === physical) return physical;
-  try {
-    return realpathSync.native(logical) === physical ? logical : physical;
-  } catch {
-    return physical;
-  }
-}
-
-function logicalDirectory() {
-  const cwd = process.cwd();
-  const { PWD } = process.env;
-  return PWD && path.isAbsolute(PWD) ? selectedPath(PWD, cwd) : cwd;
 }
 
 function languageOf(file) {
