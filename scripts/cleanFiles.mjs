@@ -9,7 +9,7 @@ export function cleanFiles(command, options) {
     if (!lstatSync(dir).isDirectory()) throw new Error(`${dir}: Expected a cache directory`);
   }
   const file = path.join(directory, `${command}.cache`);
-  const previous = readCleanFiles(file);
+  const { previous, capacity } = readCleanFiles(file);
   const current = new Set();
   const build = createHash('sha256')
     .update(readFileSync(new URL('../dist/ultra_uni_bg.wasm', import.meta.url)))
@@ -32,8 +32,10 @@ export function cleanFiles(command, options) {
     save() {
       if ([...current].every((id) => previous.has(id))) return;
       for (const id of current) previous.delete(id);
-      const retained = [...previous].slice(-8192);
-      saveCleanFiles(directory, file, [...retained, ...current]);
+      // Keep room for two full selections when users alternate between rule sets.
+      const limit = Math.max(capacity, current.size * 2);
+      const retained = [...previous].slice(current.size - limit);
+      saveCleanFiles(directory, file, { capacity: limit, keys: [...retained, ...current] });
     },
   };
 }
@@ -51,9 +53,11 @@ function saveCleanFiles(directory, file, current) {
 
 function readCleanFiles(file) {
   const entry = lstatSync(file, { throwIfNoEntry: false });
-  if (!entry) return new Set();
+  if (!entry) return { previous: new Set(), capacity: 8192 };
   if (!entry.isFile()) throw new Error(`${file}: Expected a regular cache file`);
-  const keys = JSON.parse(readFileSync(file, 'utf8'));
-  if (!Array.isArray(keys)) throw new Error(`${file}: Invalid cache`);
-  return new Set(keys);
+  const { keys, capacity } = JSON.parse(readFileSync(file, 'utf8'));
+  if (!Array.isArray(keys) || !Number.isSafeInteger(capacity) || capacity < keys.length) {
+    throw new Error(`${file}: Invalid cache`);
+  }
+  return { previous: new Set(keys), capacity };
 }
