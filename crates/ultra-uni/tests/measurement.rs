@@ -160,9 +160,11 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "A.cs",
-            "class Rules { int Size { get { return 1; } } void Run() { this.a = () => 1; b.c = () => 1; d[\"x\"] = () => 1; } }",
+            "class Rules { int Size { get { this.e = () => 1; return 1; } } int this[int i] { get => 1; } void Run() { this.a = () => 1; b.c = () => 1; d[\"x\"] = () => 1; } }",
             &[
                 (Some("Rules.Size"), Some("get")),
+                (Some("Rules"), Some("e")),
+                (Some("Rules.this"), Some("get")),
                 (Some("Rules"), Some("Run")),
                 (Some("Rules"), Some("a")),
                 (Some("b"), Some("c")),
@@ -178,6 +180,40 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (Some("b"), Some("c")),
                 (Some("b"), Some("c")),
                 (Some("d"), Some("x")),
+            ],
+        ),
+        (
+            "b.kt",
+            "class A {\n  private val f: (B) -> B = { it }\n  val String.g: Int get() = 1\n  override var h = 1\n    private set(v) { field = v }\n  val (i, j) = { 1 }\n  val k by lazy { 1 }\n}\nval l get() = 1\n",
+            &[
+                (Some("A"), Some("f")),
+                (Some("A.g"), Some("get")),
+                (Some("A.h"), Some("set")),
+                (None, None),
+                (None, None),
+                (Some("l"), Some("get")),
+            ],
+        ),
+        (
+            "b.php",
+            "<?php class A { public string $b { get => 1; } function __construct(public string $c { get => 1; }) {} }",
+            &[
+                (Some("A.b"), Some("get")),
+                (Some("A"), Some("__construct")),
+                (Some("A.c"), Some("get")),
+            ],
+        ),
+        (
+            "c.rb",
+            "module M\n  A = Struct.new(:a) do\n    def b; end\n  end\n  C = Class.new(D) { def e; self.f = -> {}; end }\n  g = h.new do\n    def i; end\n  end\nend\n",
+            &[
+                (None, None),
+                (Some("A"), Some("b")),
+                (None, None),
+                (Some("C"), Some("e")),
+                (Some("C"), Some("f")),
+                (None, None),
+                (None, Some("i")),
             ],
         ),
         (

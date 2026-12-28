@@ -149,6 +149,8 @@ fn signature_name(signature: Node, name: Option<Node>, source: &str) -> Option<B
                 .find(|part| part.kind() == "name")?;
             return display_name(hook, source);
         }
+        "getter" if name.is_none() => return Some("get".into()),
+        "setter" if name.is_none() => return Some("set".into()),
         "operator_declaration" | "operator_signature" => {
             let operator = signature.child_by_field_name("operator")?;
             return Some(format!("operator {}", &source[operator.byte_range()]).into());

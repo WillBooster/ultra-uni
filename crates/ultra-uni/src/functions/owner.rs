@@ -80,6 +80,10 @@ enum Receiver<'t> {
 
 impl<'t, 's> Bound<'t, 's> {
     fn read(node: Node<'t>, path: &[Step<'t>], source: &'s str) -> Option<Self> {
+        // Kotlin and PHP put them where other declarations have the value.
+        if is_accessor(node) {
+            return None;
+        }
         let (holder, value) = binding(node, path, source)?;
         let target = binding_target(path[holder].node, value)?;
         let mut receiver = None;
@@ -136,13 +140,27 @@ fn container(
     let around = bound.map_or(path, |bound| &path[..bound.holder]);
     match bound.and_then(|bound| bound.receiver.as_ref()) {
         Some(receiver) => receiver_name(receiver, around, source, levels),
-        None => owner_around(function, around, source, levels),
+        None if is_accessor(function) => property_of(path, source, levels),
+        None => owner_around(around, source, levels),
     }
 }
 
+/// The property that an accessor under `path` belongs to.
+fn property_of(path: &[Step], source: &str, levels: usize) -> Option<Box<str>> {
+    let holder = path.iter().rposition(|step| is_property(step.kind))?;
+    let mut around = &path[..holder];
+    if path[holder].kind == "property_promotion_parameter" {
+        let constructor = around.iter().rposition(|step| step.category.function)?;
+        around = &path[..constructor];
+    }
+    let name = property_name(path[holder].node, source)?;
+    let owner = owner_around(around, source, levels);
+    Some(joined(owner.as_deref(), &[name]))
+}
+
 // code-gauge-allow functionCognitiveComplexity -- one step outward per kind of node, which share the path of keys
-/// What is around a function under `path` that has it as a member.
-fn owner_around(function: Node, path: &[Step], source: &str, levels: usize) -> Option<Box<str>> {
+/// What is around a function or a property under `path` that has it as a member.
+fn owner_around(path: &[Step], source: &str, levels: usize) -> Option<Box<str>> {
     // The keys between the function and its outermost owner, innermost first.
     let mut keys: Vec<&str> = Vec::new();
     let mut rest = path;
@@ -153,11 +171,7 @@ fn owner_around(function: Node, path: &[Step], source: &str, levels: usize) -> O
         }
         rest = outer;
         let node = step.node;
-        if is_accessor(function) && is_property(step.kind) {
-            // An indexer has no name.
-            let name = node.child_by_field_name("name");
-            keys.push(name.map_or(Some("this"), |name| text(name, source))?);
-        } else if is_type(step.kind) {
+        if is_type(step.kind) {
             if !is_transparent(node) {
                 return type_name(node, outer, source).map(|name| joined(Some(&name), &keys));
             }
@@ -174,11 +188,29 @@ fn owner_around(function: Node, path: &[Step], source: &str, levels: usize) -> O
             if bound.receiver.is_some() || !is_member {
                 return bound.name.map(|_| joined(receiver.as_deref(), &keys));
             }
+        } else if let Some((call, around)) = outer.split_last()
+            && creates_class(call.node, source)
+        {
+            let bound = Bound::read(call.node, around, source)?;
+            return bound.name.map(|name| joined(Some(name), &keys));
         } else if is_object(step.kind) || step.category.function {
             return None;
         }
     }
     None
+}
+
+/// Whether the block of the call is the body of a class, as in Ruby's `A = Struct.new(:b) do end`.
+fn creates_class(call: Node, source: &str) -> bool {
+    let part = |field: &str| {
+        call.child_by_field_name(field)
+            .map(|part| &source[part.byte_range()])
+    };
+    call.kind() == "call"
+        && matches!(
+            (part("receiver"), part("method")),
+            (Some("Class" | "Module" | "Struct"), Some("new")) | (Some("Data"), Some("define"))
+        )
 }
 
 /// What the declaration of a type is called, or `A` for `const A = class {}` and Zig's
@@ -226,8 +258,33 @@ fn is_accessor(function: Node) -> bool {
 fn is_property(kind: &str) -> bool {
     matches!(
         kind,
-        "property_declaration" | "indexer_declaration" | "event_declaration"
+        "property_declaration"
+            | "property_promotion_parameter"
+            | "indexer_declaration"
+            | "event_declaration"
     )
+}
+
+fn property_name<'s>(property: Node, source: &'s str) -> Option<&'s str> {
+    if property.kind() == "indexer_declaration" {
+        return Some("this");
+    }
+    let name = declared_property(property)?;
+    // PHP's `$a` is `$this->a` elsewhere.
+    text(name, source).map(|name| name.trim_start_matches('$'))
+}
+
+/// The name in the declaration of a property. Kotlin and PHP nest it, and what is written before it
+/// can look like a name.
+fn declared_property(property: Node) -> Option<Node> {
+    if let Some(name) = property.child_by_field_name("name") {
+        return Some(name);
+    }
+    let parts = code_children(property);
+    let element = (parts.iter())
+        .find(|part| matches!(part.kind(), "variable_declaration" | "property_element"))?;
+    (element.child_by_field_name("name"))
+        .or_else(|| (code_children(*element).into_iter()).find(|part| part.kind() == "identifier"))
 }
 
 fn joined<'s>(owner: Option<&'s str>, keys: &[&'s str]) -> Box<str> {
@@ -402,13 +459,16 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
     if !is_value {
         return None;
     }
+    if holder.kind() == "property_declaration" {
+        return declared_property(holder);
+    }
     let target = ["name", "key", "property", "pattern", "left", "declarator"]
         .iter()
         .find_map(|field| holder.child_by_field_name(field))
         .or_else(|| first_code_child(holder))
         .filter(|target| *target != value)?;
-    // Go's `f := func() {}` lists its targets, and Kotlin's `val f = {}` declares one.
-    if matches!(target.kind(), "expression_list" | "variable_declaration") {
+    // Go's `f := func() {}` lists its targets.
+    if target.kind() == "expression_list" {
         return match code_children(target)[..] {
             [target] => Some(target),
             _ => None,
@@ -493,7 +553,7 @@ fn type_of_this(path: &[Step], source: &str, mut levels: usize) -> Option<Box<st
         if is_object(step.kind) && step.kind != "object" {
             return None;
         }
-        if !step.category.function {
+        if !step.category.function || is_accessor(step.node) {
             continue;
         }
         levels = levels.checked_sub(1)?;
