@@ -193,6 +193,10 @@ impl<'a> Project<'a> {
             K::Class | K::ClassDecl | K::AbstractClassDecl => Class(site),
             K::Namespace | K::Module => Module(site),
             K::Method | K::MethodSig if ast.token(id, "get").is_some() => self.returns(site),
+            K::Method | K::MethodSig if ast.token(id, "set").is_some() => self
+                .parameters(site)
+                .first()
+                .map_or(Opaque, |&value| self.infer(value)),
 
             K::Arrow
             | K::Function

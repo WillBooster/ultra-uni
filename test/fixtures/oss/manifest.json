@@ -2584,5 +2584,101 @@
     "repository": "https://github.com/p-j-jx/Nono",
     "commit": "7a5c68fc4bf56ae3c52c876a456258cb62ded04b",
     "path": "src/app/not-found.tsx"
+  },
+  {
+    "file": "SkyOffice-ComputerStore.ts",
+    "repository": "https://github.com/kevinshen56714/SkyOffice",
+    "commit": "3f66b8bffad889ee9fc2340f9bcad28146299f47",
+    "path": "client/src/stores/ComputerStore.ts"
+  },
+  {
+    "file": "SkyOffice-MyPlayer.ts",
+    "repository": "https://github.com/kevinshen56714/SkyOffice",
+    "commit": "3f66b8bffad889ee9fc2340f9bcad28146299f47",
+    "path": "client/src/characters/MyPlayer.ts"
+  },
+  {
+    "file": "mario-html5-powers-index.ts",
+    "repository": "https://github.com/ffx0s/mario-html5",
+    "commit": "478aa8eb5c4240817fbe7067fe857e8c21a514f7",
+    "path": "src/scripts/powers/index.ts"
+  },
+  {
+    "file": "mario-html5-powers-fire.ts",
+    "repository": "https://github.com/ffx0s/mario-html5",
+    "commit": "478aa8eb5c4240817fbe7067fe857e8c21a514f7",
+    "path": "src/scripts/powers/fire.ts"
+  },
+  {
+    "file": "openfarm-achievement.plugin.ts",
+    "repository": "https://github.com/openforge/openfarm-puzzle-game",
+    "commit": "4fedd9b3e6aa3933bf423b3fe98717d1f9917cbe",
+    "path": "libs/shared/phaser-singleton/src/lib/utilities/achievement.plugin.ts"
+  },
+  {
+    "file": "HtmlParser-lazyLoadPage.ts",
+    "repository": "https://github.com/HamsterNote/HtmlParser",
+    "commit": "2ba78e9cf06a9ef6d0b1964a67bad74218480d19",
+    "path": "src/lazyLoadPage.ts"
+  },
+  {
+    "file": "drawille-drawille.ts",
+    "repository": "https://github.com/littledivy/drawille",
+    "commit": "cba8e39eaa09d729e5d082fe5f7b471f62637c7f",
+    "path": "drawille.ts"
+  },
+  {
+    "file": "excalidraw-common-utils.ts",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "65d0ecd9010eb5aaba3e504ca7c5bf851e36489e",
+    "path": "packages/common/src/utils.ts"
+  },
+  {
+    "file": "trpc-tuples-spec.ts",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "packages/openapi/test/correctness/tuples.spec.ts"
+  },
+  {
+    "file": "trpc-ws-utils.ts",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "packages/client/src/links/wsLink/wsClient/utils.ts"
+  },
+  {
+    "file": "trpc-wsConnection.ts",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "packages/client/src/links/wsLink/wsClient/wsConnection.ts"
+  },
+  {
+    "file": "trpc-behaviorSubject.ts",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "packages/server/src/observable/behaviorSubject.ts"
+  },
+  {
+    "file": "trpc-behaviorSubject-test.ts",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "packages/server/src/observable/behaviorSubject.test.ts"
+  },
+  {
+    "file": "zod-prototypes-test.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "43ef1883df72bf73116cd49c5f9e5be057a6ced1",
+    "path": "packages/zod/src/v4/mini/tests/prototypes.test.ts"
+  },
+  {
+    "file": "algorithmsTS-primes.ts",
+    "repository": "https://github.com/TheAlgorithms/TypeScript",
+    "commit": "19b4ced86c99815f142d4a46a028f55487b8038a",
+    "path": "maths/primes.ts"
+  },
+  {
+    "file": "algorithmsTS-primes-test.ts",
+    "repository": "https://github.com/TheAlgorithms/TypeScript",
+    "commit": "19b4ced86c99815f142d4a46a028f55487b8038a",
+    "path": "maths/test/primes.test.ts"
   }
 ]

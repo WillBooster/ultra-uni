@@ -1137,7 +1137,7 @@ test('resolves merged namespace members and pinpoints nested object and nullable
     'factory.d.ts': fixture('ourcade-GameObjectFactory.d.ts'),
     'DescentController.ts': fixture('ourcade-DescentController.ts'),
     'early.d.ts':
-      'declare namespace Phaser { namespace GameObjects { class Text { original: true } } class Scene { add: { text(x:number,y:number,value: string,style?:object):GameObjects.Text } } }',
+      'declare namespace Phaser { namespace GameObjects { class Image { original: true } } class Game { scene: Scene } }',
     'later.d.ts': `declare namespace Phaser {
       namespace GameObjects {
         class Text { text:string }
@@ -1344,4 +1344,156 @@ test('finds intrinsic declarations through classic React factory bindings', asyn
       'CopyButton.tsx': expect.not.arrayContaining([missing]),
     },
   });
+});
+
+// The error in `use` shows that the type is still known.
+test.each<{
+  name: string;
+  files: Record<string, string>;
+  use: string;
+  useError: { code: string; start: { line: number } };
+  absent: [file: string, text: string][];
+}>([
+  {
+    name: 'names from a destructured export',
+    files: { 'ComputerStore.ts': fixture('SkyOffice-ComputerStore.ts') },
+    use: "import { openComputerDialog, missing } from './ComputerStore';\nopenComputerDialog;",
+    useError: { code: 'TS2305', start: { line: 1 } },
+    absent: [['use.ts', 'openComputerDialog']],
+  },
+  {
+    name: 'members that a global augmentation adds to a namespace',
+    files: {
+      'MyPlayer.ts': fixture('SkyOffice-MyPlayer.ts'),
+      'phaser.d.ts': `declare namespace Phaser {
+  namespace GameObjects { class GameObjectFactory { existing(): void } }
+  class Scene { add: GameObjects.GameObjectFactory }
+}`,
+    },
+    use: "export const run = (scene: Phaser.Scene) => {\n  scene.add.myPlayer(0, 0, 'a', 'b');\n  scene.add.missing();\n};",
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['use.ts', 'myPlayer']],
+  },
+  {
+    name: 'members that a module augmentation adds to an interface',
+    files: {
+      'prototypes.ts': fixture('zod-prototypes-test.ts'),
+      'node_modules/zod/mini.d.ts':
+        "export * as core from './v4/core';\nimport { $ZodType } from './v4/core';\nexport function string(): $ZodType;",
+      'node_modules/zod/v4/core.d.ts':
+        'export interface $ZodType { a: string }\nexport declare const $ZodType: { prototype: $ZodType };',
+    },
+    use: "import * as z from 'zod/mini';\nz.string()._core();\nz.string().missing;",
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['prototypes.ts', "'_core'"]],
+  },
+  {
+    name: 'a decorated class that a cycle of modules exports',
+    files: {
+      'index.ts': fixture('mario-html5-powers-index.ts'),
+      'fire.ts': fixture('mario-html5-powers-fire.ts'),
+    },
+    use: "import { Fire, Missing } from './fire';\nFire;",
+    useError: { code: 'TS2305', start: { line: 1 } },
+    absent: [['index.ts', "'Fire'"]],
+  },
+  {
+    name: 'the members that every class has as a function',
+    files: {
+      'achievement.ts': fixture('openfarm-achievement.plugin.ts'),
+      'node_modules/phaser/index.d.ts': `declare namespace Phaser {
+  namespace Plugins {
+    class PluginManager { game: string }
+    class BasePlugin { constructor(manager: PluginManager) }
+  }
+  namespace Types { namespace Plugins { interface GlobalPlugin { key: string } } }
+}
+export = Phaser;`,
+    },
+    use: "import { AchievementsPlugin } from './achievement';\nconst size: number = AchievementsPlugin.name;",
+    useError: { code: 'TS2322', start: { line: 2 } },
+    absent: [['achievement.ts', "'name'"]],
+  },
+  {
+    name: 'a string for a property whose setter takes one',
+    files: { 'lazyLoadPage.ts': fixture('HtmlParser-lazyLoadPage.ts') },
+    use: "document.body.style = 'top: 0';\ndocument.body.style = 1;",
+    useError: { code: 'TS2322', start: { line: 2 } },
+    absent: [['lazyLoadPage.ts', 'CSSStyleDeclaration']],
+  },
+  {
+    name: 'a property whose setter comes before its getter',
+    files: { 'drawille.ts': fixture('drawille-drawille.ts') },
+    use: 'class Box {\n  set size(value: number) {}\n  get size(): number { return 1; }\n}\nconst text: string = new Box().size;',
+    useError: { code: 'TS2322', start: { line: 5 } },
+    absent: [['drawille.ts', "'function'"]],
+  },
+  {
+    name: 'a value that passed an instanceof test with an unknown constructor',
+    files: { 'utils.ts': fixture('excalidraw-common-utils.ts') },
+    use: 'export const run = (value: Element | null, view: { Any: unknown }) => {\n  value instanceof HTMLElement && value.dataset;\n  value.id;\n};',
+    useError: { code: 'TS18047', start: { line: 3 } },
+    absent: [
+      ['utils.ts', "'target' is possibly"],
+      ['utils.ts', "type 'Element"],
+    ],
+  },
+  {
+    name: 'tuples with optional and rest elements',
+    files: { 'tuples.ts': fixture('trpc-tuples-spec.ts') },
+    use: "const pair: [string, number] = ['a', 'b'];",
+    useError: { code: 'TS2322', start: { line: 1 } },
+    absent: [
+      ['tuples.ts', "to 'array'"],
+      ['tuples.ts', "to 'number'"],
+    ],
+  },
+  {
+    name: 'no argument for a parameter that can be void',
+    files: { 'utils.ts': fixture('trpc-ws-utils.ts'), 'wsConnection.ts': fixture('trpc-wsConnection.ts') },
+    use: 'const run = (value: number) => value;\nrun();',
+    useError: { code: 'TS2554', start: { line: 2 } },
+    absent: [['wsConnection.ts', 'Expected 1 arguments']],
+  },
+  {
+    name: 'other values where a literal was inferred',
+    files: {
+      'behaviorSubject.ts': fixture('trpc-behaviorSubject.ts'),
+      'behaviorSubject.test.ts': fixture('trpc-behaviorSubject-test.ts'),
+      'observable.ts': `import type { Observable, Observer } from './types';
+export declare function observable<T, E = unknown>(run: (observer: Observer<T, E>) => void): Observable<T, E>;`,
+      'types.ts': `export interface Observer<T, E> { next: (value: T) => void; error: (error: E) => void; complete: () => void }
+export interface Observable<T, E> { subscribe(observer?: Partial<Observer<T, E>>): { unsubscribe(): void } }`,
+    },
+    use: "import { behaviorSubject } from './behaviorSubject';\nbehaviorSubject(1).next('a');",
+    useError: { code: 'TS2345', start: { line: 2 } },
+    absent: [['behaviorSubject.test.ts', 'TS2345']],
+  },
+  {
+    name: 'a union narrowed by a discriminant that is not known in each member',
+    files: {
+      'core/errors.ts': fixture('zod-errors.ts'),
+      'core/util.ts': fixture('zod-util.ts'),
+      'core/checks.ts': fixture('zod-checks.ts'),
+      'locales/en.ts': fixture('zod-en.ts'),
+    },
+    use: "type A = { kind: 'a'; a: 1 } | { kind: 'b'; b: 1 };\nexport const run = (value: A) => value.kind === 'a' && value.b;",
+    useError: { code: 'TS2339', start: { line: 2 } },
+    absent: [['locales/en.ts', 'TS2339']],
+  },
+  {
+    name: 'void after a test for undefined',
+    files: { 'primes.ts': fixture('algorithmsTS-primes.ts'), 'test/primes.ts': fixture('algorithmsTS-primes-test.ts') },
+    use: "import { isPrime } from './primes';\nisPrime('a');",
+    useError: { code: 'TS2345', start: { line: 2 } },
+    absent: [['test/primes.ts', 'TS2345']],
+  },
+])('accepts $name', async ({ files, use, useError, absent }) => {
+  const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
+  const { result } = body as { result: Record<string, { code: string; message: string }[]> };
+  expect(result['use.ts']).toMatchObject([useError]);
+  for (const [file, text] of absent) {
+    const messages = result[file]!.map(({ code, message }) => `${code} ${message}`);
+    expect(messages.filter((message) => message.includes(text))).toEqual([]);
+  }
 });

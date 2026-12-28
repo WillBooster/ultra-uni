@@ -16,7 +16,7 @@ pub type Id = usize;
 macro_rules! names {
     ($(#[$meta:meta])* $name:ident { $($variant:ident $text:literal,)* } else $other:ident) => {
         $(#[$meta])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
         pub enum $name { $($variant,)* $other }
 
         impl $name {
@@ -179,6 +179,8 @@ names! {
         TypeArgs "type_arguments",
         LiteralType "literal_type",
         TupleType "tuple_type",
+        OptionalType "optional_type",
+        RestType "rest_type",
         FunctionType "function_type",
         ConstructorType "constructor_type",
         CallSig "call_signature",

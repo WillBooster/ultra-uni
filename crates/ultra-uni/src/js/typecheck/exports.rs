@@ -73,7 +73,9 @@ impl<'a> Project<'a> {
     }
 
     pub(super) fn export(&self, module: Site, name: &str, type_name: bool) -> Option<Export<'a>> {
-        self.resolve_export(module, name, type_name, |ty| self.property(ty, name))
+        self.resolve_export(module, name, type_name, |value| {
+            self.property(&self.infer(value), name)
+        })
     }
 
     pub(super) fn resolve_export(
@@ -81,7 +83,7 @@ impl<'a> Project<'a> {
         module: Site,
         name: &str,
         type_name: bool,
-        mut project: impl FnMut(&Type<'a>) -> Option<Type<'a>>,
+        mut project: impl FnMut(Site) -> Option<Type<'a>>,
     ) -> Option<Export<'a>> {
         let mut pending = vec![module];
         let mut visited = HashSet::new();
@@ -90,7 +92,8 @@ impl<'a> Project<'a> {
             if !visited.insert(item) {
                 continue;
             }
-            if let Some(assignment) = self.assignments.get(&item) {
+            let assignment = (self.fragments(item)).find_map(|part| self.assignments.get(&part));
+            if let Some(assignment) = assignment {
                 let value = self.assigned_value(assignment.value);
                 if name == "default" {
                     return Some(Export::Declaration(value));
@@ -110,7 +113,7 @@ impl<'a> Project<'a> {
         }
         values
             .into_iter()
-            .find_map(|value| project(&self.infer(value)).map(Export::Member))
+            .find_map(|value| project(value).map(Export::Member))
     }
 
     fn assigned_value(&self, value: Site) -> Site {
@@ -141,7 +144,7 @@ impl<'a> Project<'a> {
                     .filter_map(|spec| self.module(module, spec)),
             );
         }
-        exports.lookup(name, type_name)
+        (exports.lookup(name, type_name)).or_else(|| self.ambient_member(module, name, false))
     }
 
     pub(super) fn forwarded(&self, site: Site) -> Option<Export<'a>> {

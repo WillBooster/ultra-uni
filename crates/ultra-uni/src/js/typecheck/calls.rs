@@ -510,13 +510,23 @@ impl<'a> Project<'a> {
                 if i >= supplied
                     && self
                         .parameter_type(site, function, params, i, rest)
-                        .is_some_and(|ty| ty.accepts_void())
+                        .is_some_and(|ty| {
+                            ty.accepts_void() || self.may_stand_for_void(function, &ty)
+                        })
                 {
                     return None;
                 }
                 Some(i + 1)
             })
             .unwrap_or(0)
+    }
+
+    /// Whether `T` of a function around `function` is in `ty`, as in the `resolve` that an own
+    /// `withResolvers<void>()` returns.
+    fn may_stand_for_void(&self, function: Site, ty: &Type<'a>) -> bool {
+        ty.choices().iter().any(|part| {
+            matches!(part, Type::Parameter(id) if self.type_parameter_index(function, *id).is_none())
+        })
     }
 
     fn parameter_type(

@@ -273,7 +273,7 @@ impl<'a> Project<'a> {
         }
         if let Type::Module(module) = ty {
             return self
-                .resolve_export(*module, key, false, nested)
+                .resolve_export(*module, key, false, |value| nested(&self.infer(value)))
                 .map(|binding| binding.infer(self));
         }
         self.direct_property(ty, key)
@@ -285,7 +285,7 @@ impl<'a> Project<'a> {
             Dictionary(value) => Some((**value).clone()),
             UnknownProperty(name) => (*name == key).then_some(Atom("unknown")),
             Shape(site) => self.member(*site, key, false),
-            Class(site) => self.member(*site, key, true),
+            Class(site) => (self.member(*site, key, true)).or_else(|| function_member(key)),
             Augmented(site) => self.member(*site, key, false).or(Some(Opaque)),
             Applied(site, args) => {
                 let value = self.member(*site, key, false)?;
@@ -340,6 +340,31 @@ impl<'a> Project<'a> {
             Atom("null" | "undefined" | "void") => None,
             _ => Some(Opaque),
         }
+    }
+
+    /// The type that a member of `object` takes, if it differs from the one it has.
+    pub(super) fn setter_type(&self, object: &Type<'a>, key: &str) -> Option<Type<'a>> {
+        let (site, class_value) = match object {
+            Type::Shape(site) | Type::Applied(site, _) => (*site, false),
+            Type::Class(site) => (*site, true),
+            Type::Union(items) | Type::Intersection(items) => {
+                // Which of the setters apply depends on the value.
+                let has_setter = items
+                    .iter()
+                    .any(|item| self.setter_type(item, key).is_some());
+                return has_setter.then_some(Type::Opaque);
+            }
+            _ => return None,
+        };
+        let mut found = None;
+        self.visit_hierarchy(site, class_value, &mut |owner, _| {
+            found = self.own_setter(owner, key, class_value);
+            found.is_none()
+        });
+        let (Type::Shape(_) | Type::Class(_)) = object else {
+            return found.map(|_| Type::Opaque);
+        };
+        found.map(|setter| self.infer(setter))
     }
 
     fn member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
@@ -523,6 +548,16 @@ impl<'a> Project<'a> {
             return Some(key);
         }
         Some(ast.plain_string(name).unwrap_or_else(|| ast.text(name)))
+    }
+}
+
+/// What a class has as a function.
+fn function_member<'a>(name: &str) -> Option<Type<'a>> {
+    match name {
+        "name" => Some(Type::Atom("string")),
+        "length" => Some(Type::Atom("number")),
+        "apply" | "arguments" | "bind" | "call" | "caller" => Some(Type::Opaque),
+        _ => None,
     }
 }
 

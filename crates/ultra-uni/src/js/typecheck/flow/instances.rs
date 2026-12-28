@@ -24,8 +24,8 @@ impl<'a> Project<'a> {
             return filter(ty, success, native_promise);
         }
         let Some(target) = self.instance(self.infer(constructor), None) else {
-            return if success && self.standard_instance_test(constructor) {
-                filter(ty, true, |part| primitive_value(part).then_some(false))
+            return if success {
+                self.instance_of_unknown(ty, constructor)
             } else {
                 ty
             };
@@ -42,6 +42,17 @@ impl<'a> Project<'a> {
             }
             _ => None,
         })
+    }
+
+    /// `ty` after a test for a constructor whose instances have no known type.
+    fn instance_of_unknown(&self, ty: Type<'a>, constructor: Site) -> Type<'a> {
+        if self.standard_instance_test(constructor) {
+            filter(ty, true, |part| primitive_value(part).then_some(false))
+        } else if matches!(self.infer(constructor), Opaque) {
+            Opaque
+        } else {
+            ty.without_null()
+        }
     }
 
     fn standard_instance_test(&self, constructor: Site) -> bool {

@@ -40,18 +40,35 @@ impl<'a> Project<'a> {
             Group::Instance
         };
         let mut incomplete = false;
+        let mut setter = None;
+        let ast = self.ast(site);
         let members = self.declared_members(site, class_value);
         let found = self
             .members
             .find(site, group, members, |member| match member {
+                Member::Named(name, id) if name == key && is_setter(ast, id) => {
+                    setter = setter.or(Some(id));
+                    false
+                }
                 Member::Named(name, _) | Member::Parameter(name, _) => name == key,
                 Member::Dynamic(id) => self.dynamic_match(site.at(id), key, &mut incomplete),
             });
         match found {
             Some(Member::Named(_, id) | Member::Dynamic(id)) => Some(self.member_type(site.at(id))),
             Some(Member::Parameter(_, id)) => Some(self.infer(site.at(id))),
-            None => incomplete.then_some(Type::Opaque),
+            None => setter
+                .map(|id| self.infer(site.at(id)))
+                .or(incomplete.then_some(Type::Opaque)),
         }
+    }
+
+    pub(super) fn own_setter(&self, owner: Site, key: &str, class_value: bool) -> Option<Site> {
+        let ast = self.ast(owner);
+        self.declared_members(owner, class_value)
+            .find_map(|member| match member {
+                Member::Named(name, id) if name == key && is_setter(ast, id) => Some(owner.at(id)),
+                _ => None,
+            })
     }
 
     fn dynamic_match(&self, member: Site, key: &str, incomplete: &mut bool) -> bool {
@@ -69,24 +86,40 @@ impl<'a> Project<'a> {
     }
 
     pub(super) fn ambient_member(&self, module: Site, name: &str, qualified: bool) -> Option<Site> {
-        let ast = self.ast(module);
-        let body = ast.field(module.id, F::Body)?;
+        let mut other = None;
+        // Fragments come last to first, and the first one names the member they share.
+        for part in self.fragments(module).collect::<Vec<_>>().into_iter().rev() {
+            match self.fragment_member(part, name, qualified) {
+                (found, true) => return found,
+                (found, false) => other = other.or(found),
+            }
+        }
+        other
+    }
+
+    /// A member of one namespace body, and whether it is a namespace as `qualified` asks.
+    fn fragment_member(&self, part: Site, name: &str, qualified: bool) -> (Option<Site>, bool) {
+        let ast = self.ast(part);
+        let Some(body) = ast.field(part.id, F::Body) else {
+            return (None, false);
+        };
         let members = ast
             .children(body)
             .flat_map(|id| declarations(ast, id))
             .map(|(name, id)| Member::Named(name, id));
         let mut result = None;
-        self.members
-            .find(module, Group::Namespace, members, |member| {
+        let exact = self
+            .members
+            .find(part, Group::Namespace, members, |member| {
                 if let Member::Named(candidate, id) = member
                     && candidate == name
                 {
-                    result = Some(module.at(id));
+                    result = Some(part.at(id));
                     return (ast.kind(id) == K::Namespace) == qualified;
                 }
                 false
             });
-        result
+        (result, exact.is_some())
     }
 
     fn declared_members(&self, site: Site, class_value: bool) -> impl Iterator<Item = Member<'a>> {
@@ -167,6 +200,10 @@ impl<'a> Index<'a> {
             .insert(key, Lookup::Indexed(index.clone()));
         index.iter().copied().find(wanted)
     }
+}
+
+fn is_setter(ast: &Ast, member: Id) -> bool {
+    ast.is(member, &[K::Method, K::MethodSig]) && ast.token(member, "set").is_some()
 }
 
 fn accepts_index(ast: &Ast, member: Id, key: &str) -> bool {

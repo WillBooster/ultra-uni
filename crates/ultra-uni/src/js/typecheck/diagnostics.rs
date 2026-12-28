@@ -291,7 +291,19 @@ impl<'a> Project<'a> {
                 ));
             }
         }
-        self.assignment(right, &self.expression(left), left.id)
+        let expected = self
+            .assigned_member(left)
+            .unwrap_or_else(|| self.expression(left));
+        self.assignment(right, &expected, left.id)
+    }
+
+    fn assigned_member(&self, target: Site) -> Option<Type<'a>> {
+        let ast = self.ast(target);
+        if ast.kind(target.id) != K::Member {
+            return None;
+        }
+        let key = ast.property_name(target.id)?;
+        self.setter_type(&self.infer(self.field(target, F::Object)?), key)
     }
 
     pub(super) fn nullable_operand(&self, object: Site, ty: &Type) -> Option<Issue> {

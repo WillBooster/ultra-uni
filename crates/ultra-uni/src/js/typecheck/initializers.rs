@@ -116,6 +116,13 @@ impl<'a> Project<'a> {
                 Type::union(items.map(|item| self.mutable_initializer(item, self.infer(item), 0)));
             return Array(std::rc::Rc::new(element));
         }
+        // The positions behind an optional or a rest element vary.
+        if ast
+            .children(site.id)
+            .any(|item| ast.is(item, &[K::OptionalType, K::RestType]))
+        {
+            return Array(std::rc::Rc::new(Opaque));
+        }
         Tuple(items.map(|item| self.infer(item)).collect())
     }
 

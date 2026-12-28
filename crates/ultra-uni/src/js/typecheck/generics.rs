@@ -340,7 +340,28 @@ impl<'a> Project<'a> {
             .find_map(|(parameter, arg)| {
                 self.inferred_argument(self.infer(parameter), self.infer(call.at(arg)), key)
             })
-            .unwrap_or(Opaque)
+            .map_or(Opaque, |ty| {
+                if self.keeps_literals(function, key) {
+                    ty
+                } else {
+                    ty.wide()
+                }
+            })
+    }
+
+    /// Whether `T` stands for `1` rather than `number` after a call with `1`. It does not where the
+    /// result only contains `T`, as in `<T>(value: T): Signal<T>`.
+    fn keeps_literals(&self, function: Site, parameter: Site) -> bool {
+        let ast = self.ast(parameter);
+        let is_open = !ast
+            .children(parameter.id)
+            .any(|id| ast.kind(id) == K::Constraint)
+            && ast.token(parameter.id, "const").is_none();
+        let holds_parameter = |ty: &Type<'a>| matches!(ty, Parameter(id) if *id == parameter);
+        let is_result = self.annotation(function).is_none_or(|annotation| {
+            (self.infer(annotation).choices().iter()).any(holds_parameter)
+        });
+        !is_open || is_result
     }
 
     fn inferred_argument(

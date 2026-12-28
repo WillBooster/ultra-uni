@@ -379,9 +379,21 @@ impl<'a> Project<'a> {
             };
         }
         if let Some(key) = self.guard_key(site, subject) {
-            return filter(ty, equal, |part| {
-                literal_matches(&self.property(part, key)?, &[(kind, value)])
-            });
+            let mut is_uncertain = false;
+            let narrowed = Type::union(ty.choices().iter().filter_map(|part| {
+                let property = self.property(part, key);
+                is_uncertain |= property.as_ref().is_some_and(Type::unknown);
+                let matches = property.and_then(|ty| literal_matches(&ty, &[(kind, value)]));
+                matches
+                    .is_none_or(|matches| matches == equal)
+                    .then(|| part.clone())
+            }));
+            // Members of an alternative that may not be left would be reported as missing.
+            return if is_uncertain && matches!(ty, Type::Union(_)) {
+                Opaque
+            } else {
+                narrowed
+            };
         }
         ty
     }
@@ -494,7 +506,7 @@ fn null_guard<'a>(
         return filter(ty, equal, |part| {
             Some(match part {
                 Atom("null") => loose || ast.kind(literal) == K::Null,
-                Atom("undefined") => loose || ast.is_ident(literal, "undefined"),
+                Atom("undefined" | "void") => loose || ast.is_ident(literal, "undefined"),
                 _ => false,
             })
         });

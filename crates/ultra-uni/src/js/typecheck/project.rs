@@ -3,6 +3,7 @@ mod namespaces;
 use std::sync::LazyLock;
 
 use super::*;
+use crate::js::scope::pattern_names;
 
 #[derive(Clone)]
 struct Parsed<'a> {
@@ -38,6 +39,7 @@ impl<'a> Project<'a> {
             primary_interfaces: HashMap::new(),
             assignments: HashMap::new(),
             ambient: BTreeMap::new(),
+            module_augmentations: Vec::new(),
             options,
             members: members::Index::default(),
             depth: Cell::new(0),
@@ -76,17 +78,14 @@ impl<'a> Project<'a> {
             let (parsed, scopes) = parse_input(path, source, language, checked, lint.as_mut())?;
             project.add_file(path, parsed, checked, esm, scopes);
         }
-        project.join_module_fragments();
+        project.join_fragments();
         Ok(project)
     }
 
-    fn join_module_fragments(&mut self) {
+    fn join_fragments(&mut self) {
         let mut pairs = Vec::new();
-        for (file, input) in self.files.iter().enumerate() {
+        for input in &self.files {
             let ast = &input.ast;
-            if !input.module {
-                self.namespace_fragments(input, &mut pairs);
-            }
             for (name, &interface) in &input.exports.types {
                 if ast.kind(interface.id) == K::Interface
                     && let Some(&class) = input.exports.values.get(name)
@@ -95,51 +94,17 @@ impl<'a> Project<'a> {
                     pairs.push((class, interface));
                 }
             }
-            for statement in ast.children(0) {
-                if ast.kind(statement) == K::Ambient
-                    && let Some(id) = ast.first(statement)
-                    && ast.kind(id) == K::Module
-                {
-                    self.collect_module_fragments(Site { file, id }, &mut pairs);
-                }
-            }
         }
+        self.join_interfaces(pairs);
+        self.join_namespaces();
+    }
+
+    pub(super) fn join_interfaces(&mut self, pairs: Vec<(Site, Site)>) {
         for (owner, fragment) in pairs {
             self.extend_interface(
                 self.primary_interface(owner),
                 self.primary_interface(fragment),
             );
-        }
-    }
-
-    fn collect_module_fragments(&self, site: Site, pairs: &mut Vec<(Site, Site)>) {
-        let ast = self.ast(site);
-        let Some(name) = ast
-            .field(site.id, F::Name)
-            .and_then(|key| ast.plain_string(key))
-        else {
-            return;
-        };
-        if !relative(name) {
-            return;
-        }
-        let Some(target) = self.module(site, name).filter(|item| item.id == 0) else {
-            return;
-        };
-        let Some(body) = ast.field(site.id, F::Body) else {
-            return;
-        };
-        let exports = &self.files[target.file].exports;
-        for (name, id) in ast.children(body).flat_map(|id| declarations(ast, id)) {
-            if ast.kind(id) == K::Interface
-                && let Some(owner) = exports.lookup(name, true)
-                && self.ast(owner).is(
-                    owner.id,
-                    &[K::ClassDecl, K::AbstractClassDecl, K::Interface],
-                )
-            {
-                pairs.push((owner, site.at(id)))
-            }
         }
     }
 
@@ -187,6 +152,7 @@ impl<'a> Project<'a> {
     }
 
     fn index(&mut self, file: usize, input: &mut File<'a>) {
+        let mut modules = Vec::new();
         for statement in input.ast.children(0) {
             self.augment_globals(file, &input.ast, statement);
             let export = input.ast.kind(statement) == K::ExportStatement;
@@ -197,13 +163,30 @@ impl<'a> Project<'a> {
             for (name, id) in declarations(&input.ast, statement) {
                 let site = Site { file, id };
                 let kind = input.ast.kind(id);
+                if kind == K::Module {
+                    modules.push((name, site));
+                    continue;
+                }
                 let primary = self.index_binding(&mut input.names, name, site, kind);
                 if export {
                     input.exports.add(name, primary, kind);
                 }
             }
         }
+        for (name, site) in modules {
+            self.index_module(name, site, input.module);
+        }
         self.index_script(input);
+    }
+
+    /// `declare module 'x'` declares a module in a script and extends one in a module.
+    fn index_module(&mut self, name: &'a str, site: Site, extends: bool) {
+        if extends || relative(name) {
+            self.module_augmentations.push((name, site));
+        } else {
+            let primary = *self.ambient.entry(name).or_insert(site);
+            self.extend_interface(primary, site);
+        }
     }
 
     fn index_binding(
@@ -215,11 +198,6 @@ impl<'a> Project<'a> {
     ) -> Site {
         if matches!(kind, K::ExportSpecifier | K::NamespaceExport) {
             site
-        } else if kind == K::Module {
-            if !relative(name) {
-                self.ambient.insert(name, site);
-            }
-            site
         } else {
             let primary = names.add(name, site, kind);
             self.extend_interface(primary, site);
@@ -230,7 +208,7 @@ impl<'a> Project<'a> {
     fn namespace_interfaces(&mut self, file: usize, ast: &Ast<'a>) {
         let mut interfaces = HashMap::new();
         for (id, node) in ast.nodes.iter().enumerate() {
-            if node.kind == K::Interface
+            if matches!(node.kind, K::Interface | K::Namespace)
                 && let Some(name) = ast.field(id, F::Name)
                 && let Some(block) = ast
                     .ancestors(id)
@@ -239,7 +217,9 @@ impl<'a> Project<'a> {
                 && matches!(ast.parent_kind(block), K::Namespace | K::Module)
             {
                 let site = Site { file, id };
-                let primary = *interfaces.entry((block, ast.text(name))).or_insert(site);
+                let primary = *interfaces
+                    .entry((block, node.kind, ast.text(name)))
+                    .or_insert(site);
                 self.extend_interface(primary, site);
             }
         }
@@ -247,7 +227,11 @@ impl<'a> Project<'a> {
 
     fn index_script(&mut self, input: &File<'a>) {
         if !input.module {
-            for (&name, &site) in input.names.types.iter().chain(input.names.values.iter()) {
+            let names = &input.names;
+            let sites = (names.types.iter())
+                .chain(&names.values)
+                .chain(&names.namespaces);
+            for (&name, &site) in sites {
                 self.add_global(name, site, input.ast.kind(site.id));
             }
         }
@@ -474,16 +458,18 @@ impl<'a> Project<'a> {
                 .filter(|&(key, id)| key == owner && ast.kind(id) == K::Namespace)
                 .find_map(|(_, id)| self.ambient_member(site.at(id), name, false));
         }
-        let module = *names.namespaces.get(owner)?;
-        let ast = self.ast(module);
-        let body = ast.field(module.id, F::Body)?;
-        ast.children(body)
-            .filter(|&id| ast.kind(id) == K::ExportStatement)
-            .flat_map(|id| declarations(ast, id))
-            .find_map(|(candidate, id)| {
-                (candidate == name && !ast.is(id, &[K::Interface, K::TypeAlias]))
-                    .then_some(module.at(id))
-            })
+        let namespace = *names.namespaces.get(owner)?;
+        self.fragments(namespace).find_map(|part| {
+            let ast = self.ast(part);
+            let body = ast.field(part.id, F::Body)?;
+            ast.children(body)
+                .filter(|&id| ast.kind(id) == K::ExportStatement)
+                .flat_map(|id| declarations(ast, id))
+                .find_map(|(candidate, id)| {
+                    (candidate == name && !ast.is(id, &[K::Interface, K::TypeAlias]))
+                        .then_some(part.at(id))
+                })
+        })
     }
 }
 
@@ -510,11 +496,9 @@ impl<'a> Exports<'a> {
     pub(super) fn add(&mut self, name: &'a str, site: Site, kind: K) -> Site {
         match kind {
             K::Namespace => {
-                let prior = self.namespaces.insert(name, site);
-                let value = self.values.entry(name).or_insert(site);
-                if Some(*value) == prior {
-                    *value = site;
-                }
+                let primary = *self.namespaces.entry(name).or_insert(site);
+                self.values.entry(name).or_insert(primary);
+                return primary;
             }
             K::Interface => return *self.types.entry(name).or_insert(site),
             K::TypeAlias => {
@@ -688,13 +672,12 @@ pub(super) fn declarations<'a>(ast: &Ast<'a>, mut id: Id) -> Vec<(&'a str, Id)> 
                 return Vec::new();
             }
             if ast.token(id, "default").is_some() {
-                return ast
-                    .first(id)
+                return undecorated(ast, id)
                     .map(|item| vec![("default", item)])
                     .unwrap_or_default();
             }
         }
-        let Some(next) = ast.first(id) else {
+        let Some(next) = undecorated(ast, id) else {
             return Vec::new();
         };
         id = next;
@@ -706,7 +689,12 @@ pub(super) fn declarations<'a>(ast: &Ast<'a>, mut id: Id) -> Vec<(&'a str, Id)> 
     };
     match ast.kind(id) {
         K::ImportStatement => imports(ast, id),
-        K::LexicalDecl | K::VarDecl => ast.children(id).filter_map(name).collect(),
+        K::LexicalDecl | K::VarDecl => ast
+            .children(id)
+            .flat_map(|item| {
+                destructured(ast, item).unwrap_or_else(|| name(item).into_iter().collect())
+            })
+            .collect(),
         K::NamespaceExport => ast
             .first(id)
             .map(|item| vec![(ast.text(item), id)])
@@ -732,6 +720,21 @@ pub(super) fn declarations<'a>(ast: &Ast<'a>, mut id: Id) -> Vec<(&'a str, Id)> 
         | K::Enum => name(id).into_iter().collect(),
         _ => Vec::new(),
     }
+}
+
+/// The names in the pattern of a variable declarator, if it has one.
+fn destructured<'a>(ast: &Ast<'a>, declarator: Id) -> Option<Vec<(&'a str, Id)>> {
+    let pattern = ast
+        .field(declarator, F::Name)
+        .filter(|&name| ast.is(name, &[K::ObjectPattern, K::ArrayPattern]))?;
+    let names = pattern_names(ast, pattern);
+    Some(names.into_iter().map(|id| (ast.text(id), id)).collect())
+}
+
+/// The declaration in an export statement, which decorators can precede.
+fn undecorated(ast: &Ast, statement: Id) -> Option<Id> {
+    ast.children(statement)
+        .find(|&id| ast.kind(id) != K::Decorator)
 }
 
 fn imports<'a>(ast: &Ast<'a>, id: Id) -> Vec<(&'a str, Id)> {

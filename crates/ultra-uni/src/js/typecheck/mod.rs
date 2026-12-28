@@ -130,6 +130,7 @@ struct Project<'a> {
     primary_interfaces: HashMap<Site, Site>,
     assignments: HashMap<Site, exports::Assignment>,
     ambient: BTreeMap<&'a str, Site>,
+    module_augmentations: Vec<(&'a str, Site)>,
     options: Options,
     members: members::Index<'a>,
     height: Cell<usize>,
