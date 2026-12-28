@@ -105,7 +105,7 @@ bunx ultra-uni lint --config rules.json --fix src/app.ts
 bunx ultra-uni lint --type-aware --format=json src
 bunx ultra-uni format --check --language typescript --language tsx src
 bunx ultra-uni format --write src/app.ts
-git diff --name-only -z HEAD | xargs -0 bunx ultra-uni lint --fix --no-error-on-unmatched-pattern
+git diff --name-only -z HEAD | xargs -0 bunx ultra-uni lint --fix --no-error-on-unmatched-pattern --
 bunx ultra-uni format --profile oxfmt --write src/app.ts
 bunx ultra-uni format --stdin-filepath src/app.ts < src/app.ts
 bunx ultra-uni measure src/app.ts src/util.ts
