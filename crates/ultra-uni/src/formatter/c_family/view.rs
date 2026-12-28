@@ -36,6 +36,9 @@ pub struct View<'a> {
     pub seen: Vec<u32>,
     /// The code tokens, as positions in `seen`.
     code: Vec<u32>,
+    /// The texts of the code tokens. Brackets in the spelling for keyboards without them have the
+    /// usual one, and a lone brace has [`LONE_BRACE`].
+    texts: Vec<&'a str>,
     mates: Vec<u32>,
     /// Whether a semicolon is directly in the braces that this code token opens.
     has_statements: Vec<bool>,
@@ -58,6 +61,17 @@ impl<'a> View<'a> {
     ) -> Option<Self> {
         let is_code = |&position: &u32| tokens[seen[position as usize] as usize].is_code();
         let code: Vec<u32> = (0..seen.len() as u32).filter(is_code).collect();
+        let text = |&position: &u32| {
+            let token = &tokens[seen[position as usize] as usize];
+            match token.text(source) {
+                "<:" => "[",
+                ":>" => "]",
+                "<%" => "{",
+                "%>" => "}",
+                text => text,
+            }
+        };
+        let texts = code.iter().map(text).collect();
         let mut view = Self {
             source,
             tokens,
@@ -68,6 +82,7 @@ impl<'a> View<'a> {
             depths: Vec::with_capacity(code.len()),
             seen,
             code,
+            texts,
             deep: Vec::new(),
             lone_braces: Vec::new(),
         };
@@ -76,6 +91,7 @@ impl<'a> View<'a> {
             view.depths.push(open.len().min(255) as u8);
             if view.is_lone_brace(index, open.last()) {
                 view.lone_braces.push(index);
+                view.texts[index] = LONE_BRACE;
                 continue;
             }
             match view.text(index) {
@@ -153,20 +169,9 @@ impl<'a> View<'a> {
         self.tokens[self.seen[self.code[index] as usize] as usize]
     }
 
-    /// The text of a code token, or nothing past the end. Brackets in the spelling for keyboards
-    /// without them have the usual one.
+    /// The text of a code token, or nothing past the end.
     pub fn text(&self, index: usize) -> &'a str {
-        if index >= self.len() {
-            return "";
-        }
-        match self.token(index).text(self.source) {
-            "{" | "}" | "<%" | "%>" if self.lone_braces.binary_search(&index).is_ok() => LONE_BRACE,
-            "<:" => "[",
-            ":>" => "]",
-            "<%" => "{",
-            "%>" => "}",
-            text => text,
-        }
+        self.texts.get(index).copied().unwrap_or("")
     }
 
     pub fn written(&self, index: usize) -> &'a str {
