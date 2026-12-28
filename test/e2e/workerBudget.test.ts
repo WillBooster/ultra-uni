@@ -95,6 +95,15 @@ test('the Worker measures a dense table that several configurations share', asyn
   });
 });
 
+test('the Worker measures a long comment beside many configurations', async () => {
+  const arms = Array.from({ length: 128 }, (_, i) => `${i === 0 ? '#if' : '#elif'} X == ${i}\nb${i}();\n`);
+  const code = `void f(void) {\n${arms.join('')}#endif\n}\n#ifdef A\nint x;\n#else\nint y;\n#endif\n`;
+  expect(await call('measure', 'c', `/*${' comment'.repeat(125_000)} */\n${code}`)).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 1 } },
+  });
+});
+
 test('the Worker recovers after a large dispatch table exhausts memory', async () => {
   const table = `const handlers=[${'()=>0,'.repeat(200_000)}];`;
   expect(await call('measure', 'javascript', table)).toEqual(overBudget);

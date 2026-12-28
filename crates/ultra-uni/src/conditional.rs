@@ -21,18 +21,19 @@ struct View<'a> {
     tree: Tree,
 }
 
-/// Parses the configurations of one file. The views that the search for groups parsed are kept, by
-/// the position of their configurations, to scan without parsing them again.
+/// Parses the configurations of one file. The trees that the search for groups parsed are kept, by
+/// the position of their configurations, to scan without parsing them again. The text of a view is as
+/// long as the file however few nodes it has, but quick to make again.
 struct Views<'a> {
     language: &'a str,
     source: &'a str,
     directives: &'a Directives<'a>,
-    kept: Vec<Option<View<'a>>>,
+    kept: Vec<Option<Tree>>,
     /// How many more nodes the kept trees may have.
     room: usize,
 }
 
-/// How many nodes the trees of a file, as written and in the kept views, may have in total, so that
+/// How many nodes the trees of a file, as written and kept, may have in total, so that
 /// a Worker has memory left to parse another configuration.
 const KEPT_NODES: usize = 384 * 1024;
 
@@ -205,42 +206,41 @@ impl<'a> Views<'a> {
 
     fn take(&mut self, configuration: usize, selection: &Selection) -> Result<View<'a>, String> {
         match self.kept.get_mut(configuration).and_then(Option::take) {
-            Some(view) => Ok(view),
+            Some(tree) => Ok(View {
+                source: self.text(selection)?,
+                tree,
+            }),
             None => self.parse(selection),
         }
     }
 
-    fn keep(&mut self, configuration: usize, view: View<'a>) {
-        if let Some(room) = self
-            .room
-            .checked_sub(view.tree.root_node().descendant_count())
-        {
+    fn keep(&mut self, configuration: usize, tree: Tree) {
+        if let Some(room) = self.room.checked_sub(tree.root_node().descendant_count()) {
             self.room = room;
             self.kept.resize_with(configuration, || None);
-            self.kept.push(Some(view));
+            self.kept.push(Some(tree));
         }
     }
 
     fn parse(&self, selection: &Selection) -> Result<View<'a>, String> {
-        View::parse(self.language, self.source, self.directives, selection)
-    }
-}
-
-impl<'a> View<'a> {
-    fn parse(
-        language: &str,
-        source: &'a str,
-        directives: &Directives,
-        selection: &Selection,
-    ) -> Result<Self, String> {
-        let source = crate::view(source, directives.excluded_with_directive_lines(selection))?;
-        let (_, tree) = crate::parse(language, source.code()).map_err(|_| crate::PARSE_FAILED)?;
-        Ok(Self {
+        let source = self.text(selection)?;
+        let (_, tree) =
+            crate::parse(self.language, source.code()).map_err(|_| crate::PARSE_FAILED)?;
+        Ok(View {
             source,
             tree: tree.ok_or(crate::PARSE_FAILED)?,
         })
     }
 
+    fn text(&self, selection: &Selection) -> Result<SourceView<'a>, String> {
+        crate::view(
+            self.source,
+            self.directives.excluded_with_directive_lines(selection),
+        )
+    }
+}
+
+impl View<'_> {
     fn code(&self) -> &str {
         self.source.code()
     }
@@ -340,7 +340,7 @@ fn groups_in_function_bodies(
             }
             let view = views.parse(selection)?;
             view.mark_inside(&groups, &mut inside, selection, profile);
-            views.keep(i, view);
+            views.keep(i, view.tree);
         }
         parsed = selections.len();
         let arms = (groups.iter().zip(&inside))
