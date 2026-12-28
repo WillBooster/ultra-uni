@@ -372,6 +372,18 @@ fn lambdas_in_real_declarations_have_names() {
             "find",
         ),
         (
+            "typescript",
+            include_str!("../../../test/fixtures/oss/modernmen-useErrorHandling.ts"),
+            Some("createError"),
+            "validation",
+        ),
+        (
+            "zig",
+            include_str!("../../../test/fixtures/oss/wraith-Keysym.zig"),
+            Some("Keysym"),
+            "isModifier",
+        ),
+        (
             "kotlin",
             include_str!("../../../test/fixtures/oss/LockscreenWidgets-MainPageButton.kt"),
             Some("MainPageButton"),
@@ -443,6 +455,13 @@ fn functions_that_share_long_code_around_them_are_named_in_linear_time() {
         (
             "typescript",
             owner(&"a".repeat(1_000_000), "") + &owner("; a = ~ class", "m() {} "),
+        ),
+        (
+            "typescript",
+            owner(
+                &format!("a{}[Symbol.iterator] =", " ".repeat(4_000_000)),
+                "m() {}, ",
+            ),
         ),
         ("cpp", owner("namespace ~ A", "void m() {} ")),
         (

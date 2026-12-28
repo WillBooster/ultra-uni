@@ -192,8 +192,8 @@ fn names_dependency(node: Node, source: &str) -> bool {
 enum Dependency {
     No,
     Always,
-    /// If it calls a function like CommonJS's `require`, or exports from another module, and does
-    /// nothing else.
+    /// If it calls a function like CommonJS's `require`, exports from another module, or names the
+    /// module in another file, and does nothing else.
     IfRequired,
 }
 
@@ -220,6 +220,7 @@ impl Dependency {
             | "variable_declaration"
             | "expression_statement"
             | "call"
+            | "mod_item"
             | "export_statement" => Self::IfRequired,
             _ if is_named => Self::Always,
             _ => Self::No,
@@ -248,6 +249,7 @@ fn requires(mut node: Node, source: &str) -> bool {
             first_code_child(node).is_some_and(|expression| requires(expression, source))
         }
         "export_statement" => node.child_by_field_name("source").is_some(),
+        "mod_item" => node.child_by_field_name("body").is_none(),
         "include_expression"
         | "include_once_expression"
         | "require_expression"
@@ -279,11 +281,16 @@ fn is_require_call(node: Node, source: &str) -> bool {
     let function = (node.child_by_field_name("function"))
         .or_else(|| node.child_by_field_name("method"))
         .map(|function| &source[function.byte_range()]);
-    matches!(function, Some("import" | "require" | "require_relative"))
-        && node.child_by_field_name("receiver").is_none()
-        && (node.child_by_field_name("arguments")).is_some_and(
-            |args| matches!(code_children(args)[..], [name] if name.kind() == "string"),
-        )
+    let is_loaded = |args: Node| match (function, &code_children(args)[..]) {
+        (Some("import" | "require" | "require_relative"), [path]) => path.kind() == "string",
+        // Ruby's `autoload :A, 'a'`.
+        (Some("autoload"), [name, path]) => {
+            matches!(name.kind(), "simple_symbol" | "string") && path.kind() == "string"
+        }
+        _ => false,
+    };
+    node.child_by_field_name("receiver").is_none()
+        && node.child_by_field_name("arguments").is_some_and(is_loaded)
 }
 
 /// The tokens of each statement outside the statements it holds.

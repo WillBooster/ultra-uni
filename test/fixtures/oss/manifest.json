@@ -2638,5 +2638,17 @@
     "repository": "https://github.com/reconsumeralization/modernmen",
     "commit": "6e586e449c0985b0ed830e879c1c4346086457eb",
     "path": "src/hooks/useErrorHandling.ts"
+  },
+  {
+    "file": "serde-lib.rs",
+    "repository": "https://github.com/serde-rs/serde",
+    "commit": "8efca92505350244fc238dedb719d9d28b00bb21",
+    "path": "serde/src/lib.rs"
+  },
+  {
+    "file": "wraith-Keysym.zig",
+    "repository": "https://github.com/gabydd/wraith",
+    "commit": "34ab112f5d79d5e9bcb829088fd136f3bb457e2c",
+    "path": "src/Keysym.zig"
   }
 ]

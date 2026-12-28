@@ -181,6 +181,8 @@ fn dependencies_do_not_count_wherever_they_are() {
     let suppressed = include_str!("../../../../test/fixtures/oss/kirby-shopify-index.php");
     let headers = include_str!("../../../../test/fixtures/oss/sdl-zig-demo-main.zig");
     let builtin = include_str!("../../../../test/fixtures/oss/zig-encoder.zig");
+    let autoload = include_str!("../../../../test/fixtures/oss/rails-application.rb");
+    let modules = include_str!("../../../../test/fixtures/oss/serde-lib.rs");
     let groups = find(&[
         ("install.py", nested),
         ("a.js", required),
@@ -202,6 +204,10 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("b/main.zig", headers),
         ("a.zig", builtin),
         ("b.zig", builtin),
+        ("a.rb", autoload),
+        ("b.rb", autoload),
+        ("a.rs", modules),
+        ("b.rs", modules),
         ("b.php", conditional),
     ]);
     let copies = || groups.iter().flat_map(|group| &group.copies);
@@ -218,6 +224,8 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("a/index.php", 12, &[3, 5, 7, 8, 9, 10]),
         ("a/main.zig", 6, &[1, 2, 3, 4]),
         ("a.zig", 38, &[38, 40, 41, 42, 43]),
+        ("a.rb", 65, &[66, 67, 68, 69, 70, 71, 72]),
+        ("a.rs", 200, &[175, 180, 260]),
     ] {
         let copy = copies()
             .find(|copy| copy.path == path && copy.start.line <= start && copy.end.line > start + 9)

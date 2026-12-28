@@ -13,6 +13,9 @@ const MAX_KEYS: usize = 16;
 /// How many nodes and children of nodes the search for a name and an owner may read. Many functions
 /// can be in one node, so each would otherwise repeat what takes time in proportion to the file.
 const MAX_READS: usize = 4096;
+/// How many children of a type come before its name at most. Zig's types hold their members
+/// directly, which can be thousands.
+const MAX_HEADER: usize = 256;
 
 /// What a function is called and what it is a member of.
 pub struct Identity {
@@ -119,12 +122,13 @@ impl<'t, 's> Bound<'t, 's> {
         let target = reader.open(binding_target(path[holder].node, value, reader)?)?;
         let mut kind = Target::Name;
         let name;
-        if let Some((object, key)) = member(target, reader) {
+        if let Some(key) = member(target, reader) {
             kind = Target::Member(word(target, reader));
             if is_known_symbol(key, reader) {
                 // Like the computed name of a method.
-                let key = reader.source[object.end_byte()..target.end_byte()].trim_start();
-                name = key.starts_with('[').then(|| bounded(key)).flatten();
+                name = (target.children(&mut target.walk()))
+                    .find(|child| child.kind() == "[")
+                    .and_then(|open| bounded(&reader.source[open.start_byte()..target.end_byte()]));
             } else {
                 name = word(key, reader);
             }
@@ -219,12 +223,14 @@ fn owner_around(path: &[Step], reader: &Reader) -> Option<Box<str>> {
         reader.take(1)?;
         rest = outer;
         if is_type(step.kind) {
-            let node = reader.open(step.node)?;
-            if !is_transparent(node) {
-                return type_name(node, outer, reader).map(|name| joined(Some(&name), &keys));
+            if !is_transparent(step.node, reader) {
+                return type_name(step.node, outer, reader).map(|name| joined(Some(&name), &keys));
             }
         } else if step.kind == "object" {
-            let bound = Bound::read(step.node, outer, reader)?;
+            let Some(bound) = Bound::read(step.node, outer, reader) else {
+                // Such as `{ a: { b() {} } }` in `return { a: { b() {} } }`.
+                return (!keys.is_empty()).then(|| joined(None, &keys));
+            };
             rest = &outer[..bound.holder];
             if let Target::Member(target) = bound.target {
                 return target.map(|target| joined(Some(target), &keys));
@@ -254,7 +260,7 @@ fn type_name(node: Node, path: &[Step], reader: &Reader) -> Option<Box<str>> {
         "singleton_class" => "value",
         _ => "name",
     };
-    let Some(name) = node.child_by_field_name(field) else {
+    let Some(name) = header_field(node, field, reader) else {
         return Bound::read(node, path, reader)?.name.map(Into::into);
     };
     if name.kind() == "qualified_identifier" {
@@ -270,14 +276,31 @@ fn type_name(node: Node, path: &[Step], reader: &Reader) -> Option<Box<str>> {
 
 /// Whether the members belong to what is around the node, as in C++'s `namespace { }` and Ruby's
 /// `class << self`.
-fn is_transparent(node: Node) -> bool {
+fn is_transparent(node: Node, reader: &Reader) -> bool {
     match node.kind() {
-        "namespace_definition" => node.child_by_field_name("name").is_none(),
-        "singleton_class" => node
-            .child_by_field_name("value")
-            .is_some_and(|object| object.kind() == "self"),
+        "namespace_definition" => header_field(node, "name", reader).is_none(),
+        "singleton_class" => {
+            header_field(node, "value", reader).is_some_and(|object| object.kind() == "self")
+        }
         _ => false,
     }
+}
+
+/// A part of the declaration of a type that comes before its members.
+fn header_field<'t>(node: Node<'t>, field: &str, reader: &Reader) -> Option<Node<'t>> {
+    reader.take(MAX_HEADER.min(node.child_count() as usize))?;
+    let mut cursor = node.walk();
+    let mut has_next = cursor.goto_first_child();
+    for _ in 0..MAX_HEADER {
+        if !has_next {
+            break;
+        }
+        if cursor.field_name() == Some(field) {
+            return Some(cursor.node());
+        }
+        has_next = cursor.goto_next_sibling();
+    }
+    None
 }
 
 fn is_accessor(function: Node) -> bool {
@@ -423,6 +446,10 @@ fn is_type(kind: &str) -> bool {
 fn binding<'t>(node: Node<'t>, path: &[Step<'t>], reader: &Reader) -> Option<(usize, Node<'t>)> {
     let mut value = node;
     for (index, step) in path.iter().enumerate().rev() {
+        // A type binds none of its members.
+        if is_type(step.kind) {
+            return None;
+        }
         reader.open(step.node)?;
         if !passes_outward(path, index, value, reader) {
             let outer = index.checked_sub(1).map(|outer| path[outer].node);
@@ -567,9 +594,9 @@ fn binds_value(holder: Node, value: Node) -> bool {
         ) && code_children(holder).last() == Some(&value)
 }
 
-/// The object and the fixed key of a target like `a.b`, `a?.b`, `A::$b`, or `a['b']`. Grammars
+/// The fixed key of a target like `a.b`, `a?.b`, `A::$b`, or `a['b']`. Grammars
 /// differ in their fields, and some have none for `this`, but not in the order.
-fn member<'t>(target: Node<'t>, reader: &Reader) -> Option<(Node<'t>, Node<'t>)> {
+fn member<'t>(target: Node<'t>, reader: &Reader) -> Option<Node<'t>> {
     let is_any = |words: &[&str]| words.iter().any(|word| target.kind().contains(word));
     let is_subscript = is_any(&["subscript", "index_expression", "element_", "array_access"]);
     let is_member = is_any(&[
@@ -601,7 +628,7 @@ fn member<'t>(target: Node<'t>, reader: &Reader) -> Option<(Node<'t>, Node<'t>)>
             return None;
         }
     }
-    Some((object, key))
+    Some(key)
 }
 
 /// Whether a key is one like `Symbol.iterator`.
