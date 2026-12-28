@@ -136,16 +136,20 @@ fn renamings_before_a_copy_do_not_hide_it() {
 fn dependencies_do_not_count_wherever_they_are() {
     let nested = include_str!("../../../../test/fixtures/oss/scons-install.py");
     let required = include_str!("../../../../test/fixtures/oss/webpack-syntax-core.js");
+    let conditional = include_str!("../../../../test/fixtures/oss/google-api-php-Curl.php");
     let groups = find(&[
         ("install.py", nested),
         ("a.js", required),
         ("b.js", required),
+        ("a.php", conditional),
+        ("b.php", conditional),
     ]);
     let copies = || groups.iter().flat_map(|group| &group.copies);
     for (path, start, dependencies) in [
         ("install.py", 279, [283, 288].as_slice()),
         ("install.py", 316, &[320, 325]),
         ("a.js", 6, &[8, 9, 10]),
+        ("a.php", 24, &[25]),
     ] {
         let copy = copies()
             .find(|copy| copy.path == path && copy.start.line <= start && copy.end.line > start + 9)
@@ -217,6 +221,18 @@ fn a_copy_does_not_leave_the_block_it_starts_in() {
     // The statements of a `begin` on line 1274, whose `rescue` is on line 1291.
     let copy = copies.clone().find(|copy| copy.start.line == 1279).unwrap();
     assert_eq!(copy.end.line, 1285);
+}
+
+#[test]
+fn inner_copies_stay_unless_the_outer_ones_show_their_lines() {
+    let source = include_str!("../../../../test/fixtures/oss/kubernetes-generated.pb.go");
+    let source = CloneSource::read("go", source).unwrap();
+    let files = BTreeMap::from([("a.go".to_owned(), source)]);
+    let groups = find_clones(&files, CloneOptions::default()).unwrap();
+    let copies: Vec<_> = groups.iter().flat_map(|group| &group.copies).collect();
+    for line in 11258..=11261 {
+        assert!(copies.iter().any(|copy| copy.line_numbers.contains(&line)));
+    }
 }
 
 #[test]

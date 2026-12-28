@@ -207,6 +207,11 @@ impl Dependency {
             | "using_directive"
             | "extern_alias_directive"
             | "namespace_use_declaration" => Self::Always,
+            // PHP's have a value, which `$config = require 'config.php';` uses.
+            "include_expression"
+            | "include_once_expression"
+            | "require_expression"
+            | "require_once_expression" => Self::No,
             "lexical_declaration" | "variable_declaration" | "expression_statement" | "call" => {
                 Self::IfRequired
             }
@@ -237,6 +242,10 @@ fn requires(mut node: Node, source: &str) -> bool {
         "expression_statement" => {
             first_code_child(node).is_some_and(|expression| requires(expression, source))
         }
+        "include_expression"
+        | "include_once_expression"
+        | "require_expression"
+        | "require_once_expression" => true,
         "call_expression" | "call" => {
             let function = (node.child_by_field_name("function"))
                 .or_else(|| node.child_by_field_name("method"))

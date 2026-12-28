@@ -2584,5 +2584,11 @@
     "repository": "https://github.com/p-j-jx/Nono",
     "commit": "7a5c68fc4bf56ae3c52c876a456258cb62ded04b",
     "path": "src/app/not-found.tsx"
+  },
+  {
+    "file": "google-api-php-Curl.php",
+    "repository": "https://github.com/googleapis/google-api-php-client",
+    "commit": "400f250a30ae1dd4c4a0a4f750fe973fc70e6311",
+    "path": "src/Google/IO/Curl.php"
   }
 ]

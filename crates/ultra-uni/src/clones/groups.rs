@@ -108,40 +108,49 @@ fn join_same_copies(
 }
 
 /// Drops the groups that say nothing new: those whose copies are each a part of a copy of one
-/// larger group, and those whose copies each consist of several copies of a smaller group.
+/// larger group that has the same matching lines there, and those whose copies each consist of several copies of a smaller group.
 fn drop_redundant(files: &[&CloneSource], groups: &mut Vec<Copies>) {
-    let mut copies: Vec<(&Run, usize)> = (groups.iter().enumerate())
-        .flat_map(|(group, copies)| copies.iter().map(move |(run, _)| (run, group)))
+    let mut copies: Vec<(&Run, usize, &BTreeSet<u32>)> = (groups.iter().enumerate())
+        .flat_map(|(group, copies)| {
+            copies
+                .iter()
+                .map(move |(run, matched)| (run, group, matched))
+        })
         .collect();
-    copies.sort_by_key(|&(run, group)| (position(run), group));
+    copies.sort_by_key(|&(run, group, _)| (position(run), group));
     let size = |run: &Run| u64::from(files[run.file].size_of(&run.units));
     // For a pair of an outer and an inner group, how many inner copies each outer copy holds, and
-    // the tokens of those.
-    let mut held: BTreeMap<(usize, usize), BTreeMap<usize, (usize, u64)>> = BTreeMap::new();
+    // the tokens and the last of those.
+    let mut held: BTreeMap<(usize, usize), BTreeMap<usize, (usize, u64, usize)>> = BTreeMap::new();
     let mut open: Vec<usize> = Vec::new();
-    for (index, &(run, group)) in copies.iter().enumerate() {
+    for (index, &(run, group, _)) in copies.iter().enumerate() {
         open.retain(|&outer| overlap(copies[outer].0, run));
         for &outer in &open {
-            let (holder, other) = copies[outer];
+            let (holder, other, _) = copies[outer];
             if other != group && holder != run && run.units.end <= holder.units.end {
-                let (count, tokens) = held
+                let (count, tokens, last) = held
                     .entry((other, group))
                     .or_default()
                     .entry(outer)
                     .or_default();
                 *count += 1;
                 *tokens += size(run);
+                *last = index;
             }
         }
         open.push(index);
     }
     let mut is_redundant = vec![false; groups.len()];
-    let repeats = |(&copy, &(count, tokens)): (&usize, &(usize, u64))| {
+    let repeats = |(&copy, &(count, tokens, _)): (&usize, &(usize, u64, usize))| {
         count > 1 && tokens * 100 >= size(copies[copy].0) * SAME_COPY_PERCENT
     };
     for (&(outer, _), holders) in &held {
         is_redundant[outer] |= holders.len() == groups[outer].len() && holders.iter().all(repeats);
     }
+    let shows_lines = |(&outer, &(count, _, inner)): (&usize, &(usize, u64, usize))| {
+        let (run, _, matched) = copies[outer];
+        count == 1 && has_lines(files[run.file], matched, copies[inner].2)
+    };
     // A group that goes away shows its parts no more.
     let is_shown: Vec<bool> = is_redundant
         .iter()
@@ -150,10 +159,24 @@ fn drop_redundant(files: &[&CloneSource], groups: &mut Vec<Copies>) {
     for (&(outer, inner), holders) in &held {
         is_redundant[inner] |= is_shown[outer]
             && holders.len() == groups[inner].len()
-            && holders.values().all(|&(count, _)| count == 1);
+            && holders.iter().all(shows_lines);
     }
     let mut is_redundant = is_redundant.into_iter();
     groups.retain(|_| !is_redundant.next().unwrap_or(false));
+}
+
+/// Whether each line with a token of `part` has one of `whole`.
+fn has_lines(file: &CloneSource, whole: &BTreeSet<u32>, part: &BTreeSet<u32>) -> bool {
+    part.difference(whole).all(|&token| {
+        let (first, last) = file.tokens[token as usize].lines;
+        let has_line = |neighbor: Option<&u32>| {
+            neighbor.is_some_and(|&neighbor| {
+                let lines = file.tokens[neighbor as usize].lines;
+                lines.0 <= first && last <= lines.1
+            })
+        };
+        has_line(whole.range(..token).next_back()) || has_line(whole.range(token..).next())
+    })
 }
 
 fn describe(files: &[&CloneSource], paths: &[&str], copies: Copies) -> CloneGroup {
