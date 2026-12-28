@@ -3,7 +3,7 @@ use std::rc::Rc;
 use super::Type;
 
 impl<'a> Type<'a> {
-    fn absent(&self) -> bool {
+    pub(super) fn absent(&self) -> bool {
         matches!(self, Self::Atom("null" | "undefined" | "void"))
     }
 
@@ -53,8 +53,12 @@ impl<'a> Type<'a> {
             | PromiseLike(_)
             | Generator(_)
             | Iteration(_)
+            | Augmented(_)
             | Window
             | Atom("object" | "symbol") => Some(true),
+            Intersection(parts) if parts.iter().any(|part| part.truth() == Some(true)) => {
+                Some(true)
+            }
             item if item.absent() => Some(false),
             _ => None,
         }
@@ -128,6 +132,18 @@ impl<'a> Type<'a> {
             .filter(|part| !part.absent())
             .peekable();
         let is_narrower = others.peek().is_some() && others.all(|part| holds(&self, part));
+        let is_object =
+            |part: &Self| part.absent() || matches!(part, Self::Shape(_) | Self::Applied(..));
+        let is_wider = (self.choices().iter()).all(|part| part.absent() || holds(&other, part));
+        if !is_narrower && !is_wider && self.choices().iter().chain(other.choices()).all(is_object)
+        {
+            let shared = (self.choices().iter())
+                .filter(|part| part.absent() && holds(&other, part))
+                .cloned()
+                .collect::<Vec<_>>();
+            let both = [self.without_null(), other.without_null()];
+            return Self::union(std::iter::once(Self::Intersection(both.into())).chain(shared));
+        }
         let values = if is_narrower { &other } else { &self };
         Self::union(
             (values.choices().iter())

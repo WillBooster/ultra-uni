@@ -33,13 +33,13 @@ impl<'a> Project<'a> {
             return None;
         };
         let ast = self.ast(function);
-        let annotation = ast
-            .children(function.id)
-            .find(|&id| ast.kind(id) == K::PredicateAnnotation)?;
-        let predicate = ast.first(annotation)?;
-        if ast.kind(predicate) != K::TypePredicate {
-            return None;
-        }
+        // A function type has no annotation around the predicate.
+        let predicate = (ast.children(function.id))
+            .filter_map(|id| match ast.kind(id) {
+                K::PredicateAnnotation => ast.first(id),
+                _ => Some(id),
+            })
+            .find(|&id| ast.kind(id) == K::TypePredicate)?;
         let parameter = *self.parameters(function).get(index)?;
         let name = ast.field(predicate, F::Name)?;
         let pattern = ast.field(parameter.id, F::Pattern)?;

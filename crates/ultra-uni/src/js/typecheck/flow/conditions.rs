@@ -132,7 +132,13 @@ fn previous_guards(ast: &Ast, current: Id, id: Id, guards: &mut Vec<(Id, bool)>)
         let Some(previous) = ast.previous(sibling) else {
             break;
         };
-        if ast.is(previous, &[K::If, K::Try]) && writes_to(ast, previous, id) {
+        if ast.is(
+            previous,
+            &[K::If, K::Try, K::For, K::ForIn, K::While, K::Do],
+        ) && (writes_to(ast, previous, id)
+            || exit_test(ast, previous)
+                .is_some_and(|test| ast.subtree(test).any(|part| accesses(ast, part, id))))
+        {
             guards.push((previous, true));
         } else if ast.kind(previous) == K::If
             && exits(ast, previous)
@@ -146,6 +152,22 @@ fn previous_guards(ast: &Ast, current: Id, id: Id, guards: &mut Vec<(Id, bool)>)
         sibling = previous;
     }
     false
+}
+
+/// The condition that does not hold after the loop.
+fn exit_test(ast: &Ast, statement: Id) -> Option<Id> {
+    if !ast.is(statement, &[K::For, K::While, K::Do]) {
+        return None;
+    }
+    let test = ast.field(statement, F::Condition)?;
+    let leaves = |id| {
+        ast.kind(id) == K::Break
+            && (ast.first(id).is_some()
+                || (ast.ancestors(id))
+                    .find(|&owner| ast.is_loop(owner) || ast.kind(owner) == K::Switch)
+                    == Some(statement))
+    };
+    (ast.subtree(statement).all(|id| !leaves(id))).then_some(test)
 }
 
 fn direct_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
@@ -259,14 +281,49 @@ impl<'a> Project<'a> {
                     .filter(|&id| writes_binding(ast, id, site.id))
                     .peekable();
                 if writes.peek().is_none() {
-                    return Some(ty);
+                    return Some(self.after_loop(site, stmt, ty));
                 }
                 let alternatives =
                     writes.map(|write| self.after_write(site, write, ty.clone(), declared));
-                Some(Type::alternatives(
-                    std::iter::once(ty.clone()).chain(alternatives),
-                ))
+                let any = Type::alternatives(std::iter::once(ty.clone()).chain(alternatives));
+                let after = self.after_body(site, stmt, ty, any, declared, depth);
+                Some(self.after_loop(site, stmt, after))
             }
+        }
+    }
+
+    /// The type after the runs of a loop, of which `any` has every value that the statement gives.
+    fn after_body(
+        &self,
+        site: Site,
+        stmt: Id,
+        before: Type<'a>,
+        any: Type<'a>,
+        declared: &Type<'a>,
+        depth: usize,
+    ) -> Type<'a> {
+        let ast = self.ast(site);
+        let Some(body) = ast.field(stmt, F::Body).filter(|_| ast.is_loop(stmt)) else {
+            return any;
+        };
+        let is_written_outside = (ast.subtree(stmt))
+            .any(|id| !ast.contains(body, id) && writes_binding(ast, id, site.id));
+        let jumps = (ast.subtree(body)).any(|id| ast.is(id, &[K::Break, K::Continue]));
+        if is_written_outside || jumps {
+            return any;
+        }
+        match self.after_branch(site, body, any, declared, depth + 1) {
+            None => before,
+            Some(after) if ast.kind(stmt) == K::Do => after,
+            Some(after) => Type::alternatives([before, after]),
+        }
+    }
+
+    fn after_loop(&self, site: Site, stmt: Id, ty: Type<'a>) -> Type<'a> {
+        let ast = self.ast(site);
+        match exit_test(ast, stmt) {
+            Some(test) if !writes_to(ast, test, site.id) => self.assume(site, ty, test, false),
+            _ => ty,
         }
     }
 
@@ -305,7 +362,7 @@ pub(super) fn accesses(ast: &Ast, mut expr: Id, value: Id) -> bool {
         if same_value(ast, expr, value) {
             return true;
         }
-        let Some(object) = ast.field(expr, F::Object) else {
+        let Some(object) = (ast.field(expr, F::Object)).or_else(|| ast.callee(expr)) else {
             return false;
         };
         expr = object;

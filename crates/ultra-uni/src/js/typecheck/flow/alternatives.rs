@@ -37,6 +37,8 @@ impl<'a> Project<'a> {
         }
     }
 
+    /// The alternatives of `ty` for whose property `key` the test `check` gives `positive`, or may
+    /// give it.
     pub(super) fn narrow_by(
         &self,
         ty: Type<'a>,
@@ -66,16 +68,25 @@ impl<'a> Project<'a> {
         values: &[(&'static str, &'a str)],
         equal: bool,
     ) -> Type<'a> {
-        // Members of an alternative that may not be left would be reported as missing.
-        if has_alternatives(&ty)
-            && (ty.choices().iter())
-                .any(|part| self.property(part, key).is_some_and(|ty| ty.unknown()))
-        {
+        if self.is_undecided(&ty, key) {
             return Opaque;
         }
         self.narrow_by(ty, key, equal, &|property| {
             literal_matches(property, values)
         })
+    }
+
+    /// Whether a test of the property `key` narrows `ty` to alternatives that are not known. Members
+    /// of one that may not be left would be reported as missing.
+    pub(super) fn is_undecided(&self, ty: &Type<'a>, key: &str) -> bool {
+        match ty {
+            Union(parts) => parts.iter().any(|part| {
+                (self.property(part, key)).is_some_and(|ty| ty.unknown())
+                    || self.is_undecided(part, key)
+            }),
+            Intersection(parts) => parts.iter().any(|part| self.is_undecided(part, key)),
+            _ => false,
+        }
     }
 }
 

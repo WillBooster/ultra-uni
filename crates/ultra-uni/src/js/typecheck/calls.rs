@@ -1,7 +1,5 @@
 use super::{
-    F, Issue, K, Project, Site, Type,
-    diagnostics::issue,
-    project::namespaces::{body_owner, namespace_members},
+    F, Issue, K, Project, Site, Type, diagnostics::issue, project::namespaces::body_owner,
     types::function_member,
 };
 use Type::*;
@@ -252,18 +250,17 @@ impl<'a> Project<'a> {
 
     /// Whether values of the type can be called, also where only a base says so, as in
     /// `interface Setter<T> extends Getter<T> {}` with `type Getter<T> = () => T`.
-    pub(super) fn can_be_called(&self, ty: &Type<'a>, depth: usize) -> bool {
-        if depth > 16 || ty.unknown() || self.callable(ty).is_some() {
+    pub(super) fn can_be_called(&self, ty: &Type<'a>) -> bool {
+        if ty.unknown() || self.callable(ty).is_some() {
             return true;
         }
         match ty {
-            Intersection(parts) => parts.iter().any(|part| self.can_be_called(part, depth + 1)),
+            Intersection(parts) => parts.iter().any(|part| self.can_be_called(part)),
+            // A base that is not an object type, such as a function type, ends the walk early.
             Shape(owner) | Applied(owner, _) => {
-                let ast = self.ast(*owner);
-                (ast.children(owner.id))
-                    .filter(|&id| ast.kind(id) == K::ExtendsType)
-                    .flat_map(|clause| ast.children(clause))
-                    .any(|base| self.can_be_called(&self.infer(owner.at(base)), depth + 1))
+                !self.visit_hierarchy(*owner, false, &mut |part, _| {
+                    self.callable(&Shape(part)).is_none()
+                })
             }
             _ => false,
         }
@@ -411,15 +408,7 @@ impl<'a> Project<'a> {
         }
         parts.reverse();
         (parts.into_iter())
-            .filter_map(|part| {
-                let ast = self.ast(part);
-                namespace_members(ast, part.id)
-                    .filter(|&(key, id)| {
-                        key == self.text(name) && ast.is(id, &[K::FunctionSig, K::FunctionDecl])
-                    })
-                    .map(|(_, id)| part.at(id))
-                    .find(|&member| self.is_visible(member))
-            })
+            .filter_map(|part| self.visible_function(part, self.text(name)))
             .collect()
     }
 

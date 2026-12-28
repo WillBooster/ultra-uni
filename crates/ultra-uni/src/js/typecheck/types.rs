@@ -95,33 +95,33 @@ impl<'a> Type<'a> {
 impl<'a> Project<'a> {
     pub(super) fn awaited(&self, ty: Type<'a>) -> Type<'a> {
         if let Type::Union(items) = &ty {
-            return Type::union(
-                items
-                    .iter()
-                    .map(|item| self.fulfilled(item, 0).unwrap_or_else(|| item.clone())),
-            );
+            return Type::union(items.iter().map(|item| {
+                self.fulfilled(item, &mut Vec::new())
+                    .unwrap_or_else(|| item.clone())
+            }));
         }
-        self.fulfilled(&ty, 0).unwrap_or(ty)
+        self.fulfilled(&ty, &mut Vec::new()).unwrap_or(ty)
     }
 
     /// What a promise or a type that extends one resolves to. `None` is a value that `await` gives
-    /// back.
-    fn fulfilled(&self, ty: &Type<'a>, depth: usize) -> Option<Type<'a>> {
+    /// back. `seen` has the declarations looked at so far, as interfaces can share many bases.
+    fn fulfilled(&self, ty: &Type<'a>, seen: &mut Vec<Site>) -> Option<Type<'a>> {
         let (owner, args) = match ty {
             Type::Promise(item) | Type::PromiseLike(item) => return Some((**item).clone()),
             Type::Shape(owner) => (*owner, &[][..]),
             Type::Applied(owner, args) => (*owner, args.as_ref()),
             _ => return None,
         };
+        if seen.contains(&owner) || seen.len() == 256 {
+            return None;
+        }
+        let is_first = seen.is_empty();
+        seen.push(owner);
         let ast = self.ast(owner);
-        let base = (depth < 16)
-            .then(|| {
-                (ast.children(owner.id))
-                    .filter(|&id| ast.kind(id) == K::ExtendsType)
-                    .flat_map(|clause| ast.children(clause))
-                    .find_map(|base| self.fulfilled(&self.infer(owner.at(base)), depth + 1))
-            })
-            .flatten();
+        let base = (ast.children(owner.id))
+            .filter(|&id| ast.kind(id) == K::ExtendsType)
+            .flat_map(|clause| ast.children(clause))
+            .find_map(|base| self.fulfilled(&self.infer(owner.at(base)), seen));
         if let Some(value) = base {
             return Some(value.substitute(|key| {
                 self.type_parameter_index(owner, key)
@@ -129,7 +129,11 @@ impl<'a> Project<'a> {
                     .unwrap_or(Type::Opaque)
             }));
         }
-        self.property(ty, "then").map(|_| Type::Opaque)
+        // This looks at the bases itself.
+        is_first
+            .then(|| self.property(ty, "then"))
+            .flatten()
+            .map(|_| Type::Opaque)
     }
 
     pub(super) fn compatible(&self, actual: &Type<'a>, expected: &Type<'a>) -> bool {
@@ -164,12 +168,17 @@ impl<'a> Project<'a> {
             (Union(types), _) => types.iter().all(|a| compare(a, expected)),
             // `A & (B | C)` is a `B | C`, but may be neither a `B` nor a `C`.
             (Intersection(parts), Union(_))
-                if (parts.iter())
-                    .any(|part| matches!(part, Union(_)) && compare(part, expected)) =>
+                if (parts.iter()).any(|part| {
+                    matches!(part, Union(_) | Intersection(_)) && compare(part, expected)
+                }) =>
             {
                 true
             }
-            (_, Union(types)) => types.iter().any(|b| compare(actual, b)),
+            // Comparing the members of each alternative takes much longer.
+            (_, Union(types)) => {
+                types.iter().any(|b| actual.same_evidence(b))
+                    || types.iter().any(|b| compare(actual, b))
+            }
             (_, Intersection(types)) => types.iter().all(|b| compare(actual, b)),
             (Intersection(types), _) => types.iter().any(|a| compare(a, expected)),
             (Atom(a) | Literal(a, _), Atom(b)) => a == b,
@@ -198,7 +207,7 @@ impl<'a> Project<'a> {
                 self.constructor_compatible(actual, *target, &mut compare)
                     && self.matches_shape(actual, expected, *target, &mut compare)
             }
-            (_, Function(_)) => self.can_be_called(actual, 0),
+            (_, Function(_)) => self.can_be_called(actual),
             (Window, Window) => true,
             (_, Atom("object")) => !matches!(
                 actual,
@@ -228,8 +237,8 @@ impl<'a> Project<'a> {
             return true;
         };
         members
-            .into_iter()
-            .all(|(key, optional)| match self.property(actual, key) {
+            .iter()
+            .all(|&(key, optional)| match self.property(actual, key) {
                 Some(_) if self.only_computed(actual, key) => optional,
                 Some(value) => compare(
                     &value,
@@ -239,11 +248,15 @@ impl<'a> Project<'a> {
             })
     }
 
-    pub(super) fn structural_members(&self, target: Site) -> Option<Vec<(&'a str, bool)>> {
+    pub(super) fn structural_members(&self, target: Site) -> Option<Rc<[(&'a str, bool)]>> {
         self.members_for(target, false)
     }
 
-    fn members_for(&self, target: Site, class_value: bool) -> Option<Vec<(&'a str, bool)>> {
+    fn members_for(&self, target: Site, class_value: bool) -> Option<Rc<[(&'a str, bool)]>> {
+        let known = (self.member_lists.borrow().get(&(target, class_value))).cloned();
+        if known.is_some() {
+            return known;
+        }
         let mut members = Vec::new();
         let complete = self.visit_hierarchy(target, class_value, &mut |owner, partial| {
             let ast = self.ast(owner);
@@ -262,7 +275,12 @@ impl<'a> Project<'a> {
             }
             true
         });
-        complete.then_some(members)
+        // Otherwise a base may still be inferred.
+        complete.then(|| {
+            let members: Rc<[_]> = members.into();
+            (self.member_lists.borrow_mut()).insert((target, class_value), members.clone());
+            members
+        })
     }
 
     pub(super) fn receiver(&self, site: Site, object: Site, ty: &Type<'a>) -> (Type<'a>, bool) {
@@ -301,7 +319,27 @@ impl<'a> Project<'a> {
             return Some(Type::union(results));
         }
         if let Type::Intersection(parts) = ty {
-            return intersection_member(parts.iter().filter_map(nested));
+            return intersection_member(parts.iter().filter_map(&mut nested)).or_else(|| {
+                // `(A | B) & { type: 'a' }` can leave only the alternatives that have the property.
+                let mut has_member = |ty: &Type<'a>, key: &str| {
+                    (ty.choices().iter()).any(|option| {
+                        self.project_property(option, key, depth + 1, budget)
+                            .is_some()
+                    })
+                };
+                let is_undecided = parts.iter().any(|part| {
+                    matches!(part, Type::Union(_))
+                        && has_member(part, key)
+                        && parts.iter().any(|other| {
+                            matches!(other, Type::Shape(site) | Type::Applied(site, _) if self
+                            .structural_members(*site)
+                            .is_some_and(|members| {
+                                members.iter().any(|(shared, _)| has_member(part, shared))
+                            }))
+                        })
+                });
+                is_undecided.then_some(Type::Opaque)
+            });
         }
         if let Type::Shape(owner) = ty
             && let Some(clause) = self.mapped_clause(*owner)
@@ -427,129 +465,6 @@ impl<'a> Project<'a> {
             found.is_none()
         });
         found.or_else(|| (!complete || object_member(key)).then_some(Type::Opaque))
-    }
-
-    pub(super) fn visit_hierarchy(
-        &self,
-        site: Site,
-        class_value: bool,
-        visit: &mut dyn FnMut(Site, bool) -> bool,
-    ) -> bool {
-        let mut pending = vec![(site, false)];
-        let mut visited = Vec::new();
-        let mut complete = true;
-        while let Some((owner, partial)) = pending.pop() {
-            if visited.contains(&(owner, partial)) {
-                continue;
-            }
-            // The bases come after all parts of the declaration, whose members hide theirs.
-            let mut parts = vec![owner];
-            if !class_value {
-                parts.extend(self.fragments(owner).filter(|&part| part != owner));
-            }
-            for &part in &parts {
-                if visited.len() == 256 || !visit(part, partial) {
-                    return false;
-                }
-                visited.push((part, partial));
-                complete &= self.complete_owner(part);
-            }
-            for &part in parts.iter().rev() {
-                complete &= self.add_bases(part, &mut pending, class_value, partial);
-            }
-        }
-        complete
-    }
-
-    fn complete_owner(&self, owner: Site) -> bool {
-        if !self.files[owner.file].path.is_empty() {
-            return true;
-        }
-        static COMPLETE: std::sync::LazyLock<Vec<&str>> =
-            std::sync::LazyLock::new(|| include_str!("browser-complete.txt").lines().collect());
-        self.field(owner, F::Name)
-            .is_some_and(|name| COMPLETE.binary_search(&self.text(name)).is_ok())
-    }
-
-    fn add_bases(
-        &self,
-        site: Site,
-        pending: &mut Vec<(Site, bool)>,
-        class_value: bool,
-        optional: bool,
-    ) -> bool {
-        let ast = self.ast(site);
-        if !ast.is(
-            site.id,
-            &[K::Interface, K::ClassDecl, K::Class, K::AbstractClassDecl],
-        ) {
-            return true;
-        }
-        let mut complete = true;
-        for clause in ast.children(site.id) {
-            let instance = ast.kind(clause) == K::ClassHeritage && !class_value;
-            let mut add = |id| {
-                complete &= self.collect_bases(site.at(id), instance, optional, pending);
-            };
-            match ast.kind(clause) {
-                K::ExtendsType => ast.children(clause).for_each(add),
-                K::ClassHeritage => {
-                    if let Some(value) = ast
-                        .extends_clause(clause)
-                        .and_then(|id| ast.field(id, F::Value))
-                    {
-                        add(value)
-                    }
-                }
-                _ => {}
-            }
-        }
-        complete
-    }
-
-    fn collect_bases(
-        &self,
-        site: Site,
-        instance: bool,
-        optional: bool,
-        pending: &mut Vec<(Site, bool)>,
-    ) -> bool {
-        let inner = self.partial_base(site);
-        let ty = self.infer(inner.unwrap_or(site));
-        let base = if instance {
-            let Some(base) = self.instance(ty, None) else {
-                return false;
-            };
-            base
-        } else {
-            ty
-        };
-        let mut work = vec![&base];
-        let mut complete = true;
-        for _ in 0..256 {
-            match work.pop() {
-                None => return complete,
-                Some(Type::Intersection(parts)) if work.len() + parts.len() <= 256 => {
-                    work.extend(parts.iter())
-                }
-                Some(Type::Applied(owner, _) | Type::Shape(owner) | Type::Class(owner)) => {
-                    pending.push((*owner, optional || inner.is_some()))
-                }
-                _ => complete = false,
-            }
-        }
-        false
-    }
-
-    fn partial_base(&self, site: Site) -> Option<Site> {
-        let ast = self.ast(site);
-        if ast.kind(site.id) != K::GenericType || ast.text(ast.first(site.id)?) != "Partial" {
-            return None;
-        }
-        let args = ast
-            .children(site.id)
-            .find(|&id| ast.kind(id) == K::TypeArgs)?;
-        Some(site.at(ast.first(args)?))
     }
 
     pub(super) fn member_type(&self, site: Site) -> Type<'a> {

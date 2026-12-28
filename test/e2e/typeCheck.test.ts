@@ -1274,6 +1274,19 @@ test('private names of different classes do not share an inherited field', async
   });
 });
 
+test.each([
+  ['what await gives', `${interfaceLayers()}\nexport async function f(a: L16_0) { const n: string = await a; }`],
+  ['whether it can be called', `${interfaceLayers()}\nexport function f(a: L16_0) { const n: () => void = a; }`],
+  ['calls that take a long union', callsWithUnion()],
+])(
+  'checks types with many shared bases for %s without looking at a base again',
+  async (_, code) => {
+    const { body } = await checkProject({ 'a.ts': code }, {});
+    expect(body).toMatchObject({ result: { 'a.ts': [{ start: { line: code.split('\n').length } }] } });
+  },
+  10_000
+);
+
 test('checks calls to the resolver of an untyped Promise inside nested callbacks', async () => {
   const { body } = await checkProject(
     {
@@ -2114,6 +2127,105 @@ export declare const isFunction: (value: any) => value is Function;`,
     useError: { code: 'TS2339', start: { line: 2 } },
     absent: [['styled-system/utility.ts', "'type'"]],
   },
+  {
+    name: 'Array.isArray beside a namespace that declares only types under the name',
+    files: {
+      'ast/spec.ts': fixture('bugc-spec.ts'),
+      'format.d.ts': `declare module '@ethdebug/format' { export namespace Materials { interface SourceRange { range?: { offset: number; length: number } } } }`,
+    },
+    use: `namespace N { export interface List { size: number } export namespace Type { export type List = string[] } const a = 1; export const read = (value: unknown) => Array.isArray(value) && a; export interface Array { own: 1 } }
+export const bad = N.read(1) && N.missing;`,
+    useError: { code: 'TS2339', start: { line: 2 } },
+    absent: [['ast/spec.ts', "'isArray'"]],
+  },
+  {
+    name: 'an object asserted as one part of an intersection, and tests of an enum member',
+    files: { 'redis.ts': fixture('socketio-redis.ts'), 'engine.ts': fixture('socketio-engine.ts') },
+    use: `enum Kind { Text, List }
+type Item = { id: string } & ({ kind: Kind.Text; text: string } | { kind: Kind.List; items: string[] });
+export const run = (item: Item) => (item.kind === Kind.Text ? item.text : item.id);
+export const bad = (item: Item) => item.text;`,
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [
+      ['redis.ts', "'_source'"],
+      ['redis.ts', "'_primaryId'"],
+      ['engine.ts', "'sid'"],
+      ['engine.ts', "'requestId'"],
+    ],
+  },
+  {
+    name: 'a member that two parts of an intersection declare, and guards given as function types',
+    files: {
+      'http-api/HttpApiClient.ts': fixture('effect-HttpApiClient.ts'),
+      'http-api/HttpApiSchema.ts': `import type * as Schema from '../Schema.ts';
+export interface StreamSse extends Schema.Top { readonly _tag: 'StreamSse'; readonly contentTypes: string[] }
+export interface StreamUint8Array extends Schema.Top { readonly _tag: 'StreamUint8Array'; readonly contentTypes: string[] }
+export interface StreamNdjson<S extends Schema.Top> extends Schema.Top { readonly _tag: 'StreamNdjson'; readonly schema: S; readonly contentTypes: string[] }
+export type StreamSchema = StreamSse | StreamUint8Array | StreamNdjson<Schema.Top>;
+export interface WithHeaders<S extends Schema.Top, H extends Schema.Top> extends Schema.Top { readonly schema: S; readonly headers: H }
+export declare const isWithHeaders: (u: unknown) => u is WithHeaders<Schema.Top, Schema.Top>;
+export declare const isStreamSchema: (u: unknown) => u is StreamSchema;
+export declare const isStreamUint8Array: (u: unknown) => u is StreamUint8Array;
+export declare const isStreamNdjson: (u: unknown) => u is StreamNdjson<Schema.Top>;`,
+      'Schema.ts': 'export interface Top { readonly ast: object }',
+    },
+    use: `interface A { a: number } interface B extends A { b: string } declare const length: (value: B) => number;
+declare const isB: (value: A | string) => value is B;
+export const run = (value: { part: A } & { part: B }, other: A | string) => length(value.part) + (isB(other) ? other.b.length : 0);
+export const bad = (value: { part: A } & { part: B }) => value.part.c;`,
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [['http-api/HttpApiClient.ts', 'TS2345']],
+  },
+  {
+    name: 'members of the alternatives that an enum member selects',
+    files: {
+      'parser/ast.ts': fixture('lithent-ast.ts'),
+      'parser/tokens.ts': 'export interface Position { offset: number; line: number; column: number }',
+    },
+    use: `enum Kind { Text = 'text', List = 'list' }
+type Item = { kind: Kind.Text; text: string } | { kind: Kind.List; items: string[] };
+export const run = (item: Item) => (item.kind === Kind.Text ? item.text : item.items);
+export const bad = (item: Item) => item.items;`,
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [['parser/ast.ts', 'TS2339']],
+  },
+  {
+    name: 'a variable that a comparison of an optional call shows to be defined',
+    files: { 'datepicker/calendar-body.ts': fixture('angular-components-calendar-body.ts') },
+    use: `export const run = (value?: string) => (value?.trim() != null ? value.length : 0);
+export const bad = (value?: string) => (value?.trim() == null ? value.length : 0);`,
+    useError: { code: 'TS18048', start: { line: 2 } },
+    absent: [['datepicker/calendar-body.ts', 'TS2322']],
+  },
+  {
+    name: 'an element that takes an object whose type is known in part',
+    files: {
+      'app/composables/asyncData.ts': fixture('nuxt-asyncData.ts'),
+      'app/nuxt.ts': `export interface NuxtApp { _asyncData: Record<string, { data: { value: unknown }; _init: boolean; _deps: number; execute(options?: object): Promise<void>; _execute(options?: object): Promise<void>; _abortController?: AbortController; _initialCachedData?: unknown } | undefined>; _asyncDataPromises: Record<string, Promise<unknown> | undefined> }
+export declare const useNuxtApp: () => NuxtApp;`,
+    },
+    use: `export const run = (values: Record<string, { size: number } | undefined>, key: string) => { values[key] = { size: 1 }; return values[key].size; };
+export const bad = (values: Record<string, { size: number } | undefined>, key: string) => values[key].size;`,
+    useError: { code: 'TS18048', start: { line: 2 } },
+    absent: [['app/composables/asyncData.ts', "'nuxtApp._asyncData[newKey]' is possibly"]],
+  },
+  {
+    name: 'a string that a loop extends',
+    files: { 'route-rules.ts': fixture('nuxt-route-rules.ts') },
+    use: `export const run = (value?: string) => { while (!value) { value = Math.random() > 0.5 ? 'a' : undefined; } return value.length; };
+export const bad = (value?: string) => { while (!value) { if (Math.random() > 0.5) break; } return value.length; };`,
+    useError: { code: 'TS18048', start: { line: 2 } },
+    absent: [['route-rules.ts', "to a parameter of type 'string'"]],
+  },
+  {
+    name: 'a member that only the alternatives of a given type have',
+    files: { 'excalidraw/clipboard.ts': fixture('excalidraw-clipboard.ts') },
+    use: `type Item = { type: 'file'; file: File } | { type: 'text'; value: string };
+export const run = (item: Item & { type: 'text' }) => item.value;
+export const bad = (item: Item & { other: 1 }) => item.value;`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['excalidraw/clipboard.ts', "'value'"]],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };
@@ -2132,3 +2244,25 @@ test.each([
   const { body } = await checkProject({ 'use.ts': source }, { strict: true });
   expect(body).toMatchObject({ result: { 'use.ts': [{ code: 'TS18047', start: { line: 3 } }] } });
 });
+
+/** 17 layers of interfaces, each of which extends all interfaces of the one before. */
+function interfaceLayers(): string {
+  const layers = Array.from({ length: 16 }, (_, i) =>
+    layerNames(i + 1).map((name) => `interface ${name} extends ${layerNames(i).join(', ')} {}`)
+  );
+  return [layerNames(0).map((name) => `interface ${name} { ${name}: number }`), ...layers].flat().join('\n');
+}
+
+function layerNames(layer: number): string[] {
+  return Array.from({ length: 4 }, (_, i) => `L${layer}_${i}`);
+}
+
+function callsWithUnion(): string {
+  const bases = Array.from({ length: 30 }, (_, i) => `interface B${i + 1} extends B${i} { b${i}: string }`);
+  const nodes = Array.from({ length: 40 }, (_, i) => `interface N${i} extends B30 { kind: ${i} }`);
+  return `interface B0 { a: string }
+${[...bases, ...nodes].join('\n')}
+type Any = ${nodes.map((_, i) => `N${i}`).join(' | ')};
+declare function visit(node: Any): void;
+export function f(node: Any) { ${'visit(node); '.repeat(3000)} visit(1); }`;
+}

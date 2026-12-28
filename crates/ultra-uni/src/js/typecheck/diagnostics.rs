@@ -123,23 +123,14 @@ impl<'a> Project<'a> {
         if is_builtin(name, self.options.browser) {
             return None;
         }
-        let is_namespace = access == Access::Namespace;
-        if self.files[site.file].has_namespaces
-            && self
-                .enclosing_declaration(
-                    site,
-                    name,
-                    if is_namespace {
-                        Meaning::Namespace
-                    } else {
-                        Meaning::Value
-                    },
-                )
-                .is_some()
-        {
-            return None;
+        let meaning = meaning_of(access);
+        if self.files[site.file].has_namespaces {
+            let has = |meaning| self.enclosing_declaration(site, name, meaning).is_some();
+            if has(meaning) || access == Access::Any && has(Meaning::Value) {
+                return None;
+            }
         }
-        if is_namespace && self.globals.lookup(name, Meaning::Type).is_none() {
+        if meaning == Meaning::Namespace && self.globals.lookup(name, Meaning::Type).is_none() {
             return Some(issue(
                 ast,
                 id,
@@ -147,17 +138,13 @@ impl<'a> Project<'a> {
                 format!("Cannot find namespace '{name}'."),
             ));
         }
-        let value = matches!(
-            access,
-            Access::Read | Access::Write | Access::ReadWrite | Access::TypeOf
-        );
         if self.globals.values.contains_key(name) {
             return None;
         }
         let type_name = self.globals.types.contains_key(name)
             || name == "object"
             || libraries(self.options.browser).any(|lib| lib.types.binary_search(&name).is_ok());
-        if !value && type_name {
+        if type_name && meaning != Meaning::Value {
             return None;
         }
         if type_name {
@@ -522,7 +509,7 @@ impl<'a> Project<'a> {
             return None;
         };
         let actual = self.infer(value);
-        for (key, optional) in self.structural_members(target)? {
+        for &(key, optional) in self.structural_members(target)?.iter() {
             if !optional && self.property(&actual, key).is_none() {
                 return Some(issue(
                     ast,
@@ -757,6 +744,14 @@ fn missing_extension(specifier: &str, suffix: Option<&str>) -> Option<(u32, Stri
         return Some((2834, String::new()));
     };
     Some((code, format!(" Did you mean '{suggestion}'?")))
+}
+
+fn meaning_of(access: Access) -> Meaning {
+    match access {
+        Access::Namespace => Meaning::Namespace,
+        Access::Read | Access::Write | Access::ReadWrite | Access::TypeOf => Meaning::Value,
+        _ => Meaning::Type,
+    }
 }
 
 pub(super) fn is_builtin(name: &str, browser: bool) -> bool {

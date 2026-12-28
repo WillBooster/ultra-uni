@@ -92,7 +92,7 @@ impl<'a> Project<'a> {
         let Some(members) = self.structural_members(owner) else {
             return false;
         };
-        for (key, optional) in members {
+        for &(key, optional) in members.iter() {
             if let Some(value) = self.property(&Shape(literal), key) {
                 if !self
                     .property(target, key)

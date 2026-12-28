@@ -1,0 +1,70 @@
+use super::{F, Id, K, Project, Site, Type, definitely_present};
+use Type::*;
+
+impl<'a> Project<'a> {
+    pub(super) fn after_write(
+        &self,
+        site: Site,
+        test: Id,
+        ty: Type<'a>,
+        declared: &Type<'a>,
+    ) -> Type<'a> {
+        let ast = self.ast(site);
+        let Some(right) = ast.field(test, F::Right) else {
+            return ty;
+        };
+        let rhs = self.infer(site.at(right));
+        let op = ast.operator(test);
+        if matches!(op, "??=" | "||=" | "&&=") {
+            return self.logical_result(op, ty, rhs, declared);
+        }
+        if ast.kind(test) == K::Assign && self.compatible(&rhs, declared) {
+            if !matches!(declared, Union(_) | Evolving | Atom("boolean")) {
+                return declared.clone();
+            }
+            let target = declared.clone().without_null();
+            // `a = b = {}` gives both what the literal is.
+            let value = std::iter::successors(Some(ast.peel(right)), |&id| {
+                (ast.kind(id) == K::Assign)
+                    .then(|| ast.field(id, F::Right))
+                    .flatten()
+                    .map(|id| ast.peel(id))
+            });
+            if value.take(16).any(|id| ast.kind(id) == K::Object) {
+                let mut matching =
+                    (target.choices().iter()).filter(|part| self.normalizes_to(&rhs, part));
+                if let Some(first) = matching.next()
+                    && matching.next().is_none()
+                {
+                    return first.clone();
+                }
+            }
+            return self.assigned(rhs, declared);
+        }
+        // `+=` and the like give a number, a string or a bigint.
+        if ast.kind(test) == K::AugAssign || definitely_present(&rhs) {
+            return declared.clone().without_null();
+        }
+        declared.clone()
+    }
+
+    /// The alternatives of `declared` that a value of the type `value` can be.
+    fn assigned(&self, value: Type<'a>, declared: &Type<'a>) -> Type<'a> {
+        if matches!(declared, Evolving) || value.choices().iter().any(Type::unknown) {
+            return value;
+        }
+        let parts = value.choices().iter().flat_map(|part| {
+            let is_object = matches!(part, Shape(_) | Applied(..) | Intersection(_));
+            let fits: Vec<_> = (declared.choices().iter())
+                .filter(|choice| is_object && !choice.absent() && self.compatible(part, choice))
+                .cloned()
+                .collect();
+            if fits.is_empty() {
+                vec![part.clone()]
+            } else {
+                fits
+            }
+        });
+        Type::alternatives(parts.collect::<Vec<_>>())
+    }
+}

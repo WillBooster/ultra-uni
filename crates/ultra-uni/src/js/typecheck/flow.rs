@@ -3,6 +3,7 @@ mod conditions;
 mod discriminants;
 mod instances;
 mod predicates;
+mod writes;
 
 use super::{Access, Ast, F, Id, K, Meaning, Project, Site, Type, infer::primitive};
 use Type::*;
@@ -27,9 +28,11 @@ impl<'a> Project<'a> {
         let guards = conditions(&self.files[read.file], read.id, self.stable_reference(read));
         for (test, positive) in guards.into_iter().rev() {
             ty = match ast.kind(test) {
-                K::ForIn => self.assigned_element(site, test).unwrap_or(ty),
+                K::ForIn if ast.contains(test, site.id) => {
+                    self.assigned_element(site, test).unwrap_or(ty)
+                }
                 K::Default => self.switch_default(site, test, ty),
-                K::If | K::Try => self
+                K::If | K::Try | K::For | K::ForIn | K::While | K::Do => self
                     .after_branch(site, test, ty, &declared, 0)
                     .unwrap_or(Atom("never")),
                 _ => self.assume(site, ty, test, positive),
@@ -256,46 +259,6 @@ impl<'a> Project<'a> {
         false
     }
 
-    fn after_write(&self, site: Site, test: Id, ty: Type<'a>, declared: &Type<'a>) -> Type<'a> {
-        let ast = self.ast(site);
-        let Some(right) = ast.field(test, F::Right) else {
-            return ty;
-        };
-        let rhs = self.infer(site.at(right));
-        let op = ast.operator(test);
-        if matches!(op, "??=" | "||=" | "&&=") {
-            return self.logical_result(op, ty, rhs, declared);
-        }
-        if ast.kind(test) == K::Assign && self.compatible(&rhs, declared) {
-            let target = declared.clone().without_null();
-            // `a = b = {}` gives both what the literal is.
-            let value = std::iter::successors(Some(ast.peel(right)), |&id| {
-                (ast.kind(id) == K::Assign)
-                    .then(|| ast.field(id, F::Right))
-                    .flatten()
-                    .map(|id| ast.peel(id))
-            });
-            if value.take(16).any(|id| ast.kind(id) == K::Object) {
-                if matches!(
-                    target,
-                    Shape(_) | Applied(_, _) | Intersection(_) | Dictionary(_)
-                ) {
-                    return target;
-                }
-                if let Union(parts) = &target {
-                    let mut matching = parts.iter().filter(|part| self.normalizes_to(&rhs, part));
-                    if let Some(first) = matching.next()
-                        && matching.next().is_none()
-                    {
-                        return first.clone();
-                    }
-                }
-            }
-            return rhs;
-        }
-        declared.clone()
-    }
-
     fn refine(&self, site: Site, ty: Type<'a>, test: Id, truth: bool) -> Type<'a> {
         let ast = self.ast(site);
         let op = ast.operator(test);
@@ -389,7 +352,9 @@ impl<'a> Project<'a> {
     ) -> Type<'a> {
         let ast = self.ast(site);
         let Some((kind, value)) = self.singleton(site.at(literal)) else {
-            return ty;
+            let is_undecided = self.may_be_enum_member(site.at(literal))
+                && (self.guard_key(site, subject)).is_some_and(|key| self.is_undecided(&ty, key));
+            return if is_undecided { Opaque } else { ty };
         };
         if same_value(ast, subject, site.id) {
             return if equal {
@@ -409,8 +374,14 @@ impl<'a> Project<'a> {
         ty
     }
 
-    /// The alternatives of `ty` for whose property `key` the test `check` gives `positive`, or may
-    /// give it.
+    /// Whether the value is written like `Kind.Text` where `Kind` is an enum or cannot be resolved.
+    fn may_be_enum_member(&self, site: Site) -> bool {
+        let Some(object) = self.field(site, F::Object) else {
+            return false;
+        };
+        self.is_enum(object) || self.declaration(object).is_none() && self.infer(object).unknown()
+    }
+
     fn singleton(&self, site: Site) -> Option<(&'static str, &'a str)> {
         let ast = self.ast(site);
         if ast.kind(site.id) != K::Ident {

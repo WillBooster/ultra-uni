@@ -2866,5 +2866,59 @@
     "repository": "https://github.com/chakra-ui/chakra-ui",
     "commit": "189c4191324df4536ab618e826e82f5453950de0",
     "path": "packages/react/src/styled-system/utility.ts"
+  },
+  {
+    "file": "bugc-spec.ts",
+    "repository": "https://github.com/ethdebug/bugc",
+    "commit": "2031bf7ce82437b78282948fa938fd3c4ac97a12",
+    "path": "packages/bugc/src/ast/spec.ts"
+  },
+  {
+    "file": "socketio-redis.ts",
+    "repository": "https://github.com/socketio/socket.io",
+    "commit": "14be6b2215da7c359cc3fd4cd7d5b8e0d1850f6f",
+    "path": "packages/socket.io-cluster-engine/lib/redis.ts"
+  },
+  {
+    "file": "socketio-engine.ts",
+    "repository": "https://github.com/socketio/socket.io",
+    "commit": "14be6b2215da7c359cc3fd4cd7d5b8e0d1850f6f",
+    "path": "packages/socket.io-cluster-engine/lib/engine.ts"
+  },
+  {
+    "file": "effect-HttpApiClient.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
+    "path": "packages/effect/src/http-api/HttpApiClient.ts"
+  },
+  {
+    "file": "lithent-ast.ts",
+    "repository": "https://github.com/superlucky84/lithent",
+    "commit": "bfa2a857019f8f077e91467427a573101b2e9bf7",
+    "path": "packages/lithentTemplateParser/src/parser/ast.ts"
+  },
+  {
+    "file": "angular-components-calendar-body.ts",
+    "repository": "https://github.com/angular/components",
+    "commit": "af1a693b9851cb5351ef0d44152c0c51d44d2b5b",
+    "path": "src/material/datepicker/calendar-body.ts"
+  },
+  {
+    "file": "nuxt-asyncData.ts",
+    "repository": "https://github.com/nuxt/nuxt",
+    "commit": "3a4fd0df57790d0c10627b56cc4d376752fb2a74",
+    "path": "packages/nuxt/src/app/composables/asyncData.ts"
+  },
+  {
+    "file": "nuxt-route-rules.ts",
+    "repository": "https://github.com/nuxt/nuxt",
+    "commit": "3a4fd0df57790d0c10627b56cc4d376752fb2a74",
+    "path": "packages/nitropack-server/src/route-rules.ts"
+  },
+  {
+    "file": "excalidraw-clipboard.ts",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "65d0ecd9010eb5aaba3e504ca7c5bf851e36489e",
+    "path": "packages/excalidraw/clipboard.ts"
   }
 ]
