@@ -13,6 +13,7 @@ mod lint;
 mod merge;
 mod metrics;
 mod ncss;
+mod packed;
 mod paged;
 mod parse;
 mod preprocessor;
