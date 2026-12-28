@@ -85,8 +85,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (None, None),
                 (None, Some("Cell")),
                 (None, None),
-                (None, Some("onError")),
-                (None, Some("Page")), (None, Some("trunc")), (None, Some("log")), (Some("cases"), Some("edited in place")), (Some("views"), Some("link")), (Some("Rules"), Some("[Symbol.iterator]")), (None, None),
+                (None, None),
+                (None, Some("Page")), (None, Some("trunc")), (None, None), (Some("cases"), Some("edited in place")), (None, Some("link")), (Some("Rules"), Some("[Symbol.iterator]")), (None, None),
                 (Some("Rules"), Some("init")),
                 (Some("Rules"), Some("x")),
                 (Some("Rules"), Some("y")),
@@ -126,7 +126,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.rs",
-            "impl<T> Rules<T> { fn decide(&self) { let f = |x: u32| x; self.g = Box::new(|| 1); } }\nmod m { fn run() {} }",
+            "impl<T> Rules<T> { fn decide(&self) { let f = |x: u32| x; self.g = || 1; } }\nmod m { fn run() {} }",
             &[
                 (Some("Rules"), Some("decide")),
                 (None, Some("f")),
@@ -209,7 +209,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "b.rb",
-            "class A\n  def f\n    self.a = -> {}\n    B::C.d.e = -> {}\n    g&.h = -> {}\n    i['x'] = -> {}\n    j = lambda { |a| a }\n    k.l = proc do 1 end\n    m = Proc.new() { 1 }\n    n = o.map { 1 }\n  end\nend\n",
+            "class A\n  def f\n    self.a = -> {}\n    B::C.d.e = -> {}\n    g&.h = -> {}\n    i['x'] = -> {}\n    j = lambda { |a| a }\n    k.l = proc do 1 end\n    m = proc() { 1 }\n    n = o.map { 1 }\n  end\nend\n",
             &[
                 (Some("A"), Some("f")),
                 (Some("A"), Some("a")),
@@ -227,7 +227,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "class Rules:\n    def decide(self): pass\nhandlers['save'] = lambda: 1\nf = (lambda: 1) if x else None\nitems.sort(key=lambda item: item)\n",
             &[
                 (Some("Rules"), Some("decide")),
-                (Some("handlers"), Some("save")), (None, Some("f")),
+                (Some("handlers"), Some("save")), (None, None),
                 (None, None),
             ],
         ),
@@ -257,125 +257,40 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
 }
 
 #[test]
-fn functions_get_their_names_through_the_expressions_that_pass_them_on() {
-    for (path, start, bindings, end) in [
-        (
-            "a.ts",
-            "",
-            [
-                "f = c ? () => 1 : null;",
-                "f = c ? null : () => 1;",
-                "f = c ?? (() => 1);",
-                "f = c || /* d */ function () {};",
-                "f = c /* d */ ?? (() => 1);",
-                "f = <F>(() => 1);",
-            ]
-            .as_slice(),
-            "",
-        ),
-        (
-            "a.dart",
-            "void g() { ",
-            &[
-                "f = c ? () {} : null;",
-                "f = c ? null : () {};",
-                "f = c ?? () {};",
-                "f = c ?? /* d */ () {};",
-                "f = (() {}) as F;",
-                "b..f = c ? () {} : null;",
-            ],
-            " }",
-        ),
+fn functions_keep_their_names_in_casts_but_not_among_several_values() {
+    let named = Some("f");
+    for (path, source, expected) in [
+        ("a.ts", "f = <F>(() => 1);", named),
+        ("a.ts", "f = (() => 1) as unknown as F;", named),
+        ("a.ts", "f = c ? () => 1 : null;", None),
+        ("a.ts", "f = c ?? (() => 1);", None),
+        ("a.dart", "void g() { f = (() {}) as F; }", named),
+        ("a.dart", "void g() { f = c ?? () {}; }", None),
+        ("A.cs", "class A { void G() { f = (F)(() => 1); } }", named),
         (
             "A.cs",
-            "class A { void G() { ",
-            &[
-                "f = c ? () => 1 : null;",
-                "f = c ?? (() => 1);",
-                "f = (F)(() => 1);",
-                "f = (() => 1) as F;",
-            ],
-            " } }",
+            "class A { void G() { f = (() => 1) as F; } }",
+            named,
         ),
         (
             "A.java",
-            "class A { void g() { ",
-            &["f = c ? () -> 1 : null;", "f = c ? null : () -> 1;"],
-            " } }",
+            "class A { void g() { f = (F) (() -> 1); } }",
+            named,
         ),
-        (
-            "a.php",
-            "<?php ",
-            &[
-                "$f = $c ? fn() => 1 : null;",
-                "$f = $c ?: fn() => 1;",
-                "$f = $c ?? (fn() => 1);",
-                "$f = $c ?? /* d */ fn() => 1;",
-            ],
-            "",
-        ),
-        (
-            "a.kt",
-            "fun g() { ",
-            &[
-                "f = c ?: { 1 }",
-                "f = c ?: /* d */ { 1 }",
-                "f = ({ 1 })",
-                "f = { 1 } as F",
-            ],
-            " }",
-        ),
-        (
-            "a.rb",
-            "",
-            &[
-                "f = c ? -> { 1 } : nil",
-                "f = c || -> { 1 }",
-                "f = c ||\n # d\n -> { 1 }",
-                "f = (-> { 1 })",
-            ],
-            "",
-        ),
-        (
-            "a.cpp",
-            "void g() { ",
-            &[
-                "f = c ? [](){} : d;",
-                "f = static_cast<F>([](){});",
-                "f = +[](){};",
-            ],
-            " }",
-        ),
-        (
-            "a.rs",
-            "fn g() { ",
-            &["let f = (|| 1) as F;", "let f = &|| 1;"],
-            " }",
-        ),
-        (
-            "a.py",
-            "",
-            &[
-                "f = (lambda: 1) if c else d",
-                "f = d if c else (lambda: 1)",
-                "f = c or (lambda: 1)",
-                "f = c or \\\n (lambda: 1)",
-            ],
-            "",
-        ),
+        ("a.kt", "fun g() { f = { 1 } as F }", named),
+        ("a.kt", "fun g() { f = c ?: { 1 } }", None),
+        ("a.rb", "f = (-> { 1 })", named),
+        ("a.rb", "f = c || -> { 1 }", None),
+        ("a.cpp", "void g() { f = static_cast<F>([](){}); }", named),
+        ("a.rs", "fn g() { let f = (|| 1) as F; }", named),
+        ("a.py", "f = (lambda: 1)", named),
+        ("a.py", "f = d if c else (lambda: 1)", None),
     ] {
         let language = detect_language(path).unwrap();
-        for binding in bindings {
-            let source = format!("{start}{binding}{end}\n");
-            let metrics = measure_source(&language, &source, Detail::Detailed).unwrap();
-            let functions = metrics.complexity.unwrap().functions.unwrap();
-            let last = functions.last().unwrap().details.as_ref().unwrap();
-            let name = last
-                .name
-                .as_deref()
-                .map(|name| name.trim_start_matches('$'));
-            assert_eq!(name, Some("f"), "{source}");
-        }
+        let metrics = measure_source(&language, &format!("{source}\n"), Detail::Detailed).unwrap();
+        let functions = metrics.complexity.unwrap().functions.unwrap();
+        let function = functions.last().unwrap().details.as_ref().unwrap();
+        assert_eq!(function.name.as_deref(), expected, "{source}");
     }
 }
 

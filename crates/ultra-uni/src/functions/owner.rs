@@ -3,7 +3,7 @@
 use tree_sitter::Node;
 
 use crate::metrics::Step;
-use crate::tree::{first_code_child, next_code_sibling, wrapped_value};
+use crate::tree::{first_code_child, wrapped_value};
 
 /// Longer names are computed keys or patterns, which can hold functions themselves.
 const MAX_NAME_BYTES: usize = 256;
@@ -351,74 +351,31 @@ fn passes_outward(path: &[Step], index: usize, value: Node, source: &str) -> boo
             step.node.child_by_field_name("expression") == Some(value)
                 && outer.is_some_and(|bind| bind.kind() == "bind")
         }
-        _ => passes_value(step.node, value, source),
+        "expression_list" | "literal_element" => true,
+        // One of several possible values, as in `a || b`, does not have the name to itself.
+        _ => wrapped_value(step.node) == Some(value),
     }
 }
 
-/// Whether the result of the call is its first argument, or only wraps it, as with React's `memo`
-/// and Rust's `Box::new`.
+/// Whether the call is one of React's wrappers, whose result stands for their first argument.
 fn returns_argument(call: Node, source: &str) -> bool {
     call.child_by_field_name("function")
         .is_some_and(|function| {
-            let function = &source[function.byte_range()];
-            let is_react = matches!(
-                function.rsplit('.').next(),
+            matches!(
+                source[function.byte_range()].rsplit('.').next(),
                 Some("memo" | "forwardRef" | "useCallback")
-            );
-            is_react
-                || matches!(
-                    function,
-                    "Object.freeze" | "Object.seal" | "Box::new" | "Rc::new" | "Arc::new"
-                )
+            )
         })
 }
 
-/// Whether the call is Ruby's `lambda { }`, `proc { }`, or `Proc.new { }`.
+/// Whether the call is Ruby's `lambda { }` or `proc { }`.
 fn returns_block(call: Node, source: &str) -> bool {
-    let part = |field: &str| {
-        call.child_by_field_name(field)
-            .map(|part| &source[part.byte_range()])
-    };
     let has_arguments = (call.child_by_field_name("arguments"))
         .is_some_and(|arguments| arguments.named_child_count() > 0);
     !has_arguments
-        && matches!(
-            (part("receiver"), part("method")),
-            (None, Some("lambda" | "proc")) | (Some("Proc"), Some("new"))
-        )
-}
-
-/// Whether `node` can have the value of the expression `value` in it.
-fn passes_value(node: Node, value: Node, source: &str) -> bool {
-    if wrapped_value(node) == Some(value) {
-        return true;
-    }
-    match node.kind() {
-        "reference_expression" | "expression_list" | "literal_element" => true,
-        "ternary_expression" | "conditional_expression" | "conditional" => {
-            let condition = if node.child_by_field_name("alternative").is_some() {
-                node.named_child(0)
-            } else {
-                // Python's `a if condition else b`.
-                node.named_child(1)
-            };
-            condition != Some(value)
-        }
-        "binary" | "binary_expression" | "boolean_operator" => {
-            // Dart and Kotlin have no field for the operator.
-            let operator = first_code_child(node).and_then(next_code_sibling);
-            operator.is_some_and(|operator| {
-                operator != value
-                    && matches!(
-                        &source[operator.byte_range()],
-                        "||" | "&&" | "??" | "?:" | "or" | "and"
-                    )
-            })
-        }
-        // C++'s `+[]() {}` is a function pointer.
-        "unary_expression" => node.child(0).is_some_and(|operator| operator.kind() == "+"),
-        _ => false,
-    }
+        && call.child_by_field_name("receiver").is_none()
+        && (call.child_by_field_name("method"))
+            .is_some_and(|method| matches!(&source[method.byte_range()], "lambda" | "proc"))
 }
 
 /// What `holder` gives the value `value` to.
