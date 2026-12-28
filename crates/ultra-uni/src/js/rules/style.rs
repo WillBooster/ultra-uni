@@ -3,6 +3,8 @@ mod branches;
 mod jsx;
 mod methods;
 mod names;
+mod returns;
+mod scoping;
 mod shape;
 mod text;
 mod values;
@@ -74,8 +76,10 @@ optional_rules! {
     throw THROW "unicorn/throw-new-error",
     param_names PARAM_NAMES "promise/param-names",
     type_imports TYPE_IMPORTS "typescript/consistent-type-imports",
+    return_type RETURN_TYPE "typescript/explicit-function-return-type",
     catch_name CATCH_NAME "unicorn/catch-error-name",
     index_check INDEX_CHECK "unicorn/consistent-existence-index-check",
+    scoping SCOPING "unicorn/consistent-function-scoping",
     escapes ESCAPES "unicorn/escape-case",
     length LENGTH "unicorn/explicit-length-check",
     new NEW "unicorn/new-for-builtins",
@@ -116,6 +120,9 @@ impl Selection {
         }
         if self.type_imports {
             names::type_imports(ctx);
+        }
+        if self.scoping {
+            scoping::check(ctx);
         }
     }
 
@@ -179,6 +186,9 @@ impl Selection {
                 "Import the type at the top of the file with `import type`",
             ),
             _ if ctx.ast.is_function(id) => {
+                if self.return_type {
+                    returns::check(ctx, id);
+                }
                 self.value(ctx, id);
             }
             _ => {}
@@ -713,6 +723,55 @@ export function run(items, parseInt) {
 }"#;
         assert_eq!(fix(source, &rules, false), source);
         assert_eq!(fix(source, &rules, true), expected);
+    }
+
+    #[test]
+    fn renames_and_rewrites_without_changing_behavior() {
+        let rules = json!({
+            "unicorn/catch-error-name":"error",
+            "unicorn/no-useless-undefined":"error",
+            "unicorn/prefer-optional-catch-binding":"error",
+            "unicorn/prefer-string-raw":"error",
+            "unicorn/switch-case-braces":"error"
+        });
+        let source = r#"'a\\b';
+try { run(); } catch (e) { run({ e }, () => e); }
+try { run(); } catch (e) { const error = e; run(error); }
+try { run(); } catch (e) { run(e, error); }
+try { run(); } catch (e) { var e = 1; }
+run().catch(function (e) { var e = 1; run(e); });
+try { run(); } catch /* why */ (unused) {}
+const names = { 'a\\b': 'a\\b' };
+switch (names) { case 1: let shared = undefined; break; default: shared = 1; }
+switch (names) { case 1: run(); }"#;
+        let expected = r#"'a\\b';
+try { run(); } catch (error) { run({ e: error }, () => error); }
+try { run(); } catch (e) { const error = e; run(error); }
+try { run(); } catch (e) { run(e, error); }
+try { run(); } catch (e) { var e = 1; }
+run().catch(function (e) { var e = 1; run(e); });
+try { run(); } catch /* why */ (error) {}
+const names = { 'a\\b': String.raw`a\b` };
+switch (names) { case 1: let shared; break; default: { shared = 1; } }
+switch (names) { case 1: { run(); } }"#;
+        assert_eq!(fix(source, &rules, false), expected);
+    }
+
+    #[test]
+    fn separates_types_from_values_in_an_import() {
+        let rules = json!({"typescript/consistent-type-imports":"error"});
+        let source = "import Base, { First, second } from 'a';
+import { Both } from 'b';
+import { Kept, /* why */ used } from 'c';
+export const made: [First, Both, Kept] = second(Base, used);";
+        let expected = "import type { First } from 'a';
+import Base, { second } from 'a';
+import type { Both } from 'b';
+import { Kept, /* why */ used } from 'c';
+export const made: [First, Both, Kept] = second(Base, used);";
+        for (unsafe_edits, fixed) in [(false, source), (true, expected)] {
+            assert_eq!(fix(source, &rules, unsafe_edits), fixed);
+        }
     }
 
     fn fix(source: &str, rules: &serde_json::Value, unsafe_edits: bool) -> String {
