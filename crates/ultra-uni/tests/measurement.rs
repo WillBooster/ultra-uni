@@ -92,13 +92,15 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.go",
-            "package a\nfunc (r *Rules[T]) Decide() {}\nfunc Run() { f := func() {}; f() }\nvar c = Command{Go: func() {}}\nvar m = map[string]func(){\"x y\": func() {}, `a.*`: func() {}}",
+            "package a\nfunc (r *Rules[T]) Decide() {}\nfunc Run() { f := func() {}; f() }\nvar c = Command{Go: func() {}}\nvar m = map[string]func(){\"x y\": func() {}, `a.*`: func() {}}
+             var g, h = 1, func() {}\nfunc Set() { i, s.j = func() {}, (func() {}) }",
             &[
                 (Some("Rules"), Some("Decide")),
                 (None, Some("Run")),
                 (None, Some("f")),
                 (None, Some("Go")),
                 (None, Some("x y")), (None, Some("a.*")),
+                (None, Some("h")), (None, Some("Set")), (None, Some("i")), (None, Some("j")),
             ],
         ),
         (
@@ -353,6 +355,8 @@ fn functions_keep_their_names_in_casts_but_not_among_several_values() {
         ("a.cpp", "A a = { [0] = [](){} };", None),
         ("a.py", "f = (lambda: 1)", named),
         ("a.py", "f = d if c else (lambda: 1)", None),
+        ("a.py", "a, f = 1, lambda: 1", named),
+        ("a.py", "f = 1, lambda: 1", None),
     ] {
         let language = detect_language(path).unwrap();
         let metrics = measure_source(&language, &format!("{source}\n"), Detail::Detailed).unwrap();
@@ -411,6 +415,18 @@ fn lambdas_in_real_declarations_have_names() {
             });
         assert!(is_found, "{name}");
     }
+}
+
+#[test]
+fn functions_in_a_parallel_assignment_have_the_names_at_their_positions() {
+    let source = include_str!("../../../test/fixtures/oss/etcd-stm.go");
+    let metrics = measure_source("go", source, Detail::Detailed).unwrap();
+    let functions = metrics.complexity.unwrap().functions.unwrap();
+    let names: Vec<_> = (functions.iter())
+        .filter(|function| function.start.line == 158)
+        .map(|function| function.details.as_ref().unwrap().name.as_deref())
+        .collect();
+    assert_eq!(names, [Some("lock"), Some("unlock")]);
 }
 
 #[test]

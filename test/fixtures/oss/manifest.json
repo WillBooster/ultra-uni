@@ -2662,5 +2662,11 @@
     "repository": "https://github.com/expressjs/express",
     "commit": "cd7d4397c398a3f3ecadeaf9ef6ac1377bd414c4",
     "path": "lib/express.js"
+  },
+  {
+    "file": "etcd-stm.go",
+    "repository": "https://github.com/etcd-io/etcd",
+    "commit": "507c0de87bd5034e3de4ab76ebf96b54dae0cd52",
+    "path": "tools/benchmark/cmd/stm.go"
   }
 ]

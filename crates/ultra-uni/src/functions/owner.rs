@@ -119,7 +119,11 @@ impl<'t, 's> Bound<'t, 's> {
             return None;
         }
         let (holder, value) = binding(node, path, reader)?;
-        let target = reader.open(binding_target(path[holder].node, value, reader)?)?;
+        let mut target = binding_target(path[holder].node, value, reader)?;
+        if value.kind() == "expression_list" {
+            target = paired_target(path[holder].node, target, value, node, reader)?;
+        }
+        let target = reader.open(target)?;
         let mut kind = Target::Name;
         let name;
         if let Some(key) = member(target, reader) {
@@ -563,14 +567,29 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>, reader: &Reader) -> Opt
     while let Some(declarator) = super::declarator(reader.open(target)?) {
         target = declarator;
     }
-    // Go's `f := func() {}` lists its targets.
-    if target.kind() == "expression_list" {
-        return match code_children(reader.open(target)?)[..] {
-            [target] => Some(target),
-            _ => None,
-        };
-    }
     Some(target)
+}
+
+/// What gets the value with `node` in it in `a, b := f, g`, where `holder` gives the list `values`
+/// to `target`, or to as many names as Go's `var a, b = f, g` has.
+fn paired_target<'t>(
+    holder: Node<'t>,
+    target: Node<'t>,
+    values: Node<'t>,
+    node: Node,
+    reader: &Reader,
+) -> Option<Node<'t>> {
+    let targets = if matches!(target.kind(), "expression_list" | "pattern_list") {
+        code_children(reader.open(target)?)
+    } else {
+        (holder.children_by_field_name("name", &mut holder.walk()))
+            .filter(Node::is_named)
+            .collect()
+    };
+    let values = code_children(values);
+    let position = (values.iter()).position(|value| value.end_byte() >= node.end_byte())?;
+    // One call can give several values, and Python can assign the list as a tuple.
+    (targets.len() == values.len()).then(|| targets[position])
 }
 
 /// Whether `value` is what `holder` binds, not another of its parts.
