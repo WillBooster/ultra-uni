@@ -182,6 +182,7 @@ fn dependencies_do_not_count_wherever_they_are() {
     let headers = include_str!("../../../../test/fixtures/oss/sdl-zig-demo-main.zig");
     let builtin = include_str!("../../../../test/fixtures/oss/zig-encoder.zig");
     let autoload = include_str!("../../../../test/fixtures/oss/rails-application.rb");
+    let listed = include_str!("../../../../test/fixtures/oss/eri-tasks.rb");
     let modules = include_str!("../../../../test/fixtures/oss/serde-lib.rs");
     let groups = find(&[
         ("install.py", nested),
@@ -206,6 +207,8 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("b.zig", builtin),
         ("a.rb", autoload),
         ("b.rb", autoload),
+        ("tasks/a.rb", listed),
+        ("tasks/b.rb", listed),
         ("a.rs", modules),
         ("b.rs", modules),
         ("b.php", conditional),
@@ -225,6 +228,7 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("a/main.zig", 6, &[1, 2, 3, 4]),
         ("a.zig", 38, &[38, 40, 41, 42, 43]),
         ("a.rb", 65, &[66, 67, 68, 69, 70, 71, 72]),
+        ("tasks/a.rb", 3, &[8]),
         ("a.rs", 200, &[175, 180, 260]),
     ] {
         let copy = copies()

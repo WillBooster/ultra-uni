@@ -282,7 +282,10 @@ fn is_require_call(node: Node, source: &str) -> bool {
         .or_else(|| node.child_by_field_name("method"))
         .map(|function| &source[function.byte_range()]);
     let is_loaded = |args: Node| match (function, &code_children(args)[..]) {
-        (Some("import" | "require" | "require_relative"), [path]) => path.kind() == "string",
+        // A variable can hold the path, as in a loop over the files of a directory.
+        (Some("import" | "require" | "require_relative"), [path]) => {
+            matches!(path.kind(), "string" | "identifier")
+        }
         // Ruby's `autoload :A, 'a'`.
         (Some("autoload"), [name, path]) => {
             matches!(name.kind(), "simple_symbol" | "string") && path.kind() == "string"
