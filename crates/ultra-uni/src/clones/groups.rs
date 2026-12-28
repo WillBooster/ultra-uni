@@ -19,7 +19,12 @@ struct Occurrence {
 /// The copies of a group by where they are, with the tokens that match another copy.
 type Copies = Vec<(Run, BTreeSet<u32>)>;
 
-pub(super) fn group(files: &[&CloneSource], paths: &[&str], pairs: Vec<Pair>) -> Vec<CloneGroup> {
+pub(super) fn group(
+    files: &[&CloneSource],
+    paths: &[&str],
+    pairs: Vec<Pair>,
+    min_similarity: u32,
+) -> Vec<CloneGroup> {
     let occurrences: Vec<Occurrence> = pairs
         .into_iter()
         .flat_map(|pair| pair.runs.into_iter().zip(pair.matched))
@@ -32,7 +37,9 @@ pub(super) fn group(files: &[&CloneSource], paths: &[&str], pairs: Vec<Pair>) ->
     }
     let mut order: Vec<_> = (0..occurrences.len()).collect();
     order.sort_by_key(|&index| position(&occurrences[index].run));
-    join_same_copies(files, &occurrences, &order, &mut groups);
+    // The copies of a group must not differ more than those of a pair.
+    let same_percent = SAME_COPY_PERCENT.max(min_similarity.into());
+    join_same_copies(files, &occurrences, &order, same_percent, &mut groups);
     let mut members: BTreeMap<usize, Copies> = BTreeMap::new();
     for index in order {
         let copies = members.entry(groups.root(index)).or_default();
@@ -75,6 +82,7 @@ fn join_same_copies(
     files: &[&CloneSource],
     occurrences: &[Occurrence],
     order: &[usize],
+    same_percent: u64,
     groups: &mut Groups,
 ) {
     // Different runs that can still overlap later ones, each by its first occurrence.
@@ -88,7 +96,7 @@ fn join_same_copies(
             let shared = run.units.start..run.units.end.min(earlier.units.end);
             let size = |units| u64::from(files[run.file].size_of(units));
             let longer = size(&run.units).max(size(&earlier.units));
-            if size(&shared) * 100 >= longer * SAME_COPY_PERCENT {
+            if size(&shared) * 100 >= longer * same_percent {
                 groups.join(index, other);
             }
             is_known |= earlier == run;

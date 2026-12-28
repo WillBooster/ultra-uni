@@ -292,6 +292,9 @@ fn passes_value(node: Node, value: Node, source: &str) -> bool {
         node.kind(),
         "parenthesized_expression"
             | "as_expression"
+            | "cast_expression"
+            | "non_null_expression"
+            | "type_assertion"
             | "satisfies_expression"
             | "expression_list"
             | "literal_element"

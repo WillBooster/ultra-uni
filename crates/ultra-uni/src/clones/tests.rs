@@ -216,6 +216,25 @@ fn a_copy_does_not_leave_the_block_it_starts_in() {
 }
 
 #[test]
+fn exact_copies_have_equal_sizes() {
+    let source = include_str!("../../../../test/fixtures/oss/zod-compile.ts");
+    let source = CloneSource::read("typescript", source).unwrap();
+    let options = CloneOptions {
+        min_similarity: 100,
+        ..CloneOptions::default()
+    };
+    let groups = find_clones(&BTreeMap::from([("a.ts".to_owned(), source)]), options).unwrap();
+    let lines = |group: &CloneGroup| -> Vec<u32> {
+        group.copies.iter().map(|copy| copy.start.line).collect()
+    };
+    assert!(groups.iter().any(|group| lines(group).contains(&1777)));
+    for group in &groups {
+        let tokens = group.copies[0].tokens;
+        assert!(group.copies.iter().all(|copy| copy.tokens == tokens));
+    }
+}
+
+#[test]
 fn options_out_of_range_are_errors() {
     for (min_tokens, min_similarity) in [(0, 70), (50, 0), (50, 101)] {
         let options = CloneOptions {

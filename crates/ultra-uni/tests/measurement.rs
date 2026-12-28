@@ -99,11 +99,11 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "A.java",
-            "class A { void f() { this.g = () -> {}; b.h = () -> {}; } }",
+            "class A { void f() { this.g = () -> {}; b.h = () -> {}; } Runnable i = (Runnable) () -> {}; }",
             &[
                 (Some("A"), Some("f")),
                 (Some("A"), Some("g")),
-                (Some("b"), Some("h")),
+                (Some("b"), Some("h")), (Some("A"), Some("i")),
             ],
         ),
         (

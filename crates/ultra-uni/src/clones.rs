@@ -72,7 +72,7 @@ pub fn find_clones(
     let files: Vec<_> = sources.values().collect();
     let paths: Vec<_> = sources.keys().map(String::as_str).collect();
     let pairs = pairs::find(&files, options);
-    Ok(groups::group(&files, &paths, pairs))
+    Ok(groups::group(&files, &paths, pairs, options.min_similarity))
 }
 
 #[cfg(test)]
