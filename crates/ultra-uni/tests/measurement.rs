@@ -196,6 +196,17 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             &[(Some("A"), Some("a")), (Some("A"), Some("b")), (Some("A"), Some("h")), (None, Some("c")), (None, Some("d")), (Some("A"), Some("g")), (None, Some("e"))],
         ),
         (
+            "c.kt",
+            "class A(@X(1) private val a: () -> Unit = {}, b: () -> Int = { 1 }, var c: F = { 1 }) { fun d(e: () -> Unit = {}, f: F) {} }",
+            &[
+                (Some("A"), Some("a")),
+                (None, Some("b")),
+                (Some("A"), Some("c")),
+                (Some("A"), Some("d")),
+                (None, Some("e")),
+            ],
+        ),
+        (
             "b.kt",
             "class A {\n  private val f: (B) -> B = { it }\n  val String.g: Int get() = 1\n  override var h = 1\n    private set(v) { field = v }\n  val (i, j) = { 1 }\n  val k by lazy { 1 }\n}\nval l get() = 1\n",
             &[
@@ -353,19 +364,27 @@ fn functions_keep_their_names_in_casts_but_not_among_several_values() {
 
 #[test]
 fn lambdas_in_real_declarations_have_names() {
-    for (source, owner, name) in [
+    for (language, source, owner, name) in [
         (
+            "kotlin",
+            include_str!("../../../test/fixtures/oss/LockscreenWidgets-MainPageButton.kt"),
+            Some("MainPageButton"),
+            "dependency",
+        ),
+        (
+            "cpp",
             include_str!("../../../test/fixtures/oss/satori-handles.hpp"),
             Some("HandleCB"),
             "onClose",
         ),
         (
+            "cpp",
             include_str!("../../../test/fixtures/oss/filament-ShaderMinifier.cpp"),
             None,
             "compare",
         ),
     ] {
-        let metrics = measure_source("cpp", source, Detail::Detailed).unwrap();
+        let metrics = measure_source(language, source, Detail::Detailed).unwrap();
         let functions = metrics.complexity.unwrap().functions.unwrap();
         let is_found = (functions.iter())
             .filter_map(|function| function.details.as_ref())

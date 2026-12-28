@@ -2626,5 +2626,11 @@
     "repository": "https://github.com/google/filament",
     "commit": "e617d5e7de692885c60b940c521f4a9c4eb25e39",
     "path": "libs/filamat/src/ShaderMinifier.cpp"
+  },
+  {
+    "file": "LockscreenWidgets-MainPageButton.kt",
+    "repository": "https://github.com/zacharee/LockscreenWidgets",
+    "commit": "57d6c6659cc771f293f62aa65ef2bb33f774f674",
+    "path": "app/src/main/java/tk/zwander/common/data/MainPageButton.kt"
   }
 ]

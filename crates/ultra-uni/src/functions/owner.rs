@@ -133,7 +133,14 @@ fn container(
         };
     };
     match &bound.target {
-        Target::Name => owner_around(&path[..bound.holder], source),
+        Target::Name => {
+            let mut around = &path[..bound.holder];
+            if is_property_parameter(path[bound.holder].node) {
+                let class = around.iter().rposition(|step| is_type(step.kind))?;
+                around = &path[..=class];
+            }
+            owner_around(around, source)
+        }
         Target::Member(_) => None,
         Target::Scopes(scopes) => joined_scopes(scopes, source),
     }
@@ -233,6 +240,12 @@ fn is_accessor(function: Node) -> bool {
     )
 }
 
+/// Whether the node is Kotlin's `val a: A = {}` in the parameters of a class.
+fn is_property_parameter(node: Node) -> bool {
+    node.kind() == "class_parameter"
+        && (node.children(&mut node.walk())).any(|child| matches!(child.kind(), "val" | "var"))
+}
+
 fn is_property(kind: &str) -> bool {
     matches!(
         kind,
@@ -261,8 +274,11 @@ fn declared_property(property: Node) -> Option<Node> {
     let parts = code_children(property);
     let element = (parts.iter())
         .find(|part| matches!(part.kind(), "variable_declaration" | "property_element"))?;
-    (element.child_by_field_name("name"))
-        .or_else(|| (code_children(*element).into_iter()).find(|part| part.kind() == "identifier"))
+    (element.child_by_field_name("name")).or_else(|| first_identifier(*element))
+}
+
+fn first_identifier(node: Node) -> Option<Node> {
+    (code_children(node).into_iter()).find(|part| part.kind() == "identifier")
 }
 
 fn joined<'s>(owner: Option<&'s str>, keys: &[&'s str]) -> Box<str> {
@@ -415,31 +431,24 @@ fn returns_block(call: Node, source: &str) -> bool {
 
 /// What `holder` gives the value `value` to.
 fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
-    let holds = |field: &str| holder.child_by_field_name(field) == Some(value);
     if holder.kind() == "cascade_section" {
         let parts = code_children(holder);
         return (parts.get(1).copied()).filter(|_| parts.last() == Some(&value));
     }
-    // Binary expressions have a right side too.
-    let assigns = holder.kind().contains("assign") || holder.kind() == "short_var_declaration";
-    let is_value = holds("value")
-        || holds("default_value")
-        || holds("initializer")
-        || holds("right") && assigns
-        || holds("match") && holder.kind() == "bind"
-        // C#, Kotlin, PHP, and Zig write the value as the last child.
-        || matches!(
-            holder.kind(),
-            "array_element_initializer"
-                | "variable_declarator"
-                | "property_declaration"
-                | "variable_declaration"
-        ) && code_children(holder).last() == Some(&value);
-    if !is_value {
+    if holder.kind() == "function_value_parameters" {
+        // Kotlin writes `= {}` next to the parameter.
+        return (code_children(holder).into_iter())
+            .take_while(|part| *part != value)
+            .last()
+            .filter(|part| part.kind() == "parameter")
+            .and_then(first_identifier);
+    }
+    if !binds_value(holder, value) {
         return None;
     }
     match holder.kind() {
         "property_declaration" => return declared_property(holder),
+        "class_parameter" => return first_identifier(holder),
         // Rust's `A { b: || 1 }`, whose grammar calls the name differently from Dart's and Zig's.
         "field_initializer" => {
             return holder
@@ -481,6 +490,27 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
         };
     }
     Some(target)
+}
+
+/// Whether `value` is what `holder` binds, not another of its parts.
+fn binds_value(holder: Node, value: Node) -> bool {
+    let holds = |field: &str| holder.child_by_field_name(field) == Some(value);
+    // Binary expressions have a right side too.
+    let assigns = holder.kind().contains("assign") || holder.kind() == "short_var_declaration";
+    holds("value")
+        || holds("default_value")
+        || holds("initializer")
+        || holds("right") && assigns
+        || holds("match") && holder.kind() == "bind"
+        // C#, Kotlin, PHP, and Zig write the value as the last child.
+        || matches!(
+            holder.kind(),
+            "array_element_initializer"
+                | "class_parameter"
+                | "variable_declarator"
+                | "property_declaration"
+                | "variable_declaration"
+        ) && code_children(holder).last() == Some(&value)
 }
 
 /// The object and the fixed key of a target like `a.b`, `a?.b`, `A::$b`, or `a['b']`. Grammars
