@@ -408,7 +408,7 @@ fn passes_outward(path: &[Step], index: usize, value: Node, source: &str) -> boo
             step.node.child_by_field_name("expression") == Some(value)
                 && outer.is_some_and(|bind| bind.kind() == "bind")
         }
-        "expression_list" | "literal_element" => true,
+        "expression_list" | "literal_element" | "reference_expression" => true,
         // One of several possible values, as in `a || b`, does not have the name to itself.
         _ => wrapped_value(step.node) == Some(value),
     }
@@ -465,7 +465,15 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
     let target = ["name", "key", "property", "pattern", "left", "declarator"]
         .iter()
         .find_map(|field| holder.child_by_field_name(field))
-        .or_else(|| first_code_child(holder))
+        .or_else(|| {
+            // PHP's array elements and Zig's declarations have no field for it.
+            matches!(
+                holder.kind(),
+                "array_element_initializer" | "variable_declaration"
+            )
+            .then(|| first_code_child(holder))
+            .flatten()
+        })
         .filter(|target| *target != value)?;
     // Go's `f := func() {}` lists its targets.
     if target.kind() == "expression_list" {

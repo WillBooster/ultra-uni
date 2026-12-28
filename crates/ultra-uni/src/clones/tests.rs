@@ -88,6 +88,42 @@ fn code_of_one_shape_with_other_names_and_values_is_no_copy() {
 }
 
 #[test]
+fn symbols_and_characters_are_values() {
+    let modules = include_str!("../../../../test/fixtures/oss/fileutils-fileutils.rb");
+    let groups = find(&[("a.rb", modules)]);
+    // These differ in a symbol.
+    let starts = [2655, 2678, 2702];
+    assert!(groups.iter().any(|group| {
+        starts.iter().all(|&line| {
+            (group.copies.iter()).any(|copy| copy.start.line <= line && line <= copy.end.line)
+        })
+    }));
+
+    // Its actions are described in lists of `key :name, 'id'`.
+    let lists = include_str!("../../../../test/fixtures/oss/chaipcr-experiments_controller.rb");
+    let copies = find(&[("a.rb", lists)]);
+    let copies = copies.iter().flat_map(|group| &group.copies);
+    assert!((copies.clone()).all(|copy| !(108..=143).contains(&copy.start.line)));
+
+    let cases = |runes: &str| {
+        let cases = runes
+            .chars()
+            .map(|rune| format!("\tif c == '{rune}' {{\n\t\treturn next(c)\n\t}}\n"));
+        format!(
+            "package a\n\nfunc f(c rune) int {{\n{}\treturn 0\n}}\n",
+            cases.collect::<String>()
+        )
+    };
+    assert!(
+        find(&[
+            ("a.go", &cases("abcdefghijk")),
+            ("b.go", &cases("abcdefghijk"))
+        ])
+        .is_empty()
+    );
+}
+
+#[test]
 fn many_copies_are_found_in_bounded_time() {
     let source = TOTAL.repeat(3000);
     let groups = find(&[("a.ts", &source)]);

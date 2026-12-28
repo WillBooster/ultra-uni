@@ -319,6 +319,8 @@ fn functions_keep_their_names_in_casts_but_not_among_several_values() {
         ("a.rb", "f = c || -> { 1 }", None),
         ("a.cpp", "void g() { f = static_cast<F>([](){}); }", named),
         ("a.rs", "fn g() { let f = (|| 1) as F; }", named),
+        ("a.rs", "fn g() { let f = &mut |a| a; }", named),
+        ("a.rs", "fn g() { h(&mut |a| a); }", None),
         ("a.py", "f = (lambda: 1)", named),
         ("a.py", "f = d if c else (lambda: 1)", None),
     ] {

@@ -338,7 +338,7 @@ fn is_plain(node: Node) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Comment,
-    /// A string, a character, or a part of one.
+    /// A string, a character, a symbol, or a part of one.
     Text,
     Other,
 }
@@ -346,7 +346,16 @@ enum Kind {
 impl Kind {
     fn of(kind: &str) -> Self {
         let is_text = [
-            "string", "char", "heredoc", "regex", "escape", "content", "fragment", "jsx_text",
+            "string",
+            "char",
+            "heredoc",
+            "regex",
+            "escape",
+            "content",
+            "fragment",
+            "jsx_text",
+            "simple_symbol",
+            "rune",
         ]
         .iter()
         .any(|word| kind.contains(word));
