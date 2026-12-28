@@ -77,8 +77,6 @@ impl<'a> Project<'a> {
             "==" | "===" | "!=" | "!==" | "instanceof" | "in" => self.refine(site, ty, test, truth),
             _ if ast.kind(test) == K::Case => self.case_type(site, test, ty),
             _ if ast.kind(test) == K::Call => self.call_guard(site, test, ty, truth),
-            // The type before `a += 1` was not found.
-            _ if !truth && conditions::is_compound(ast, test) => ty.without_null(),
             _ if conditions::writes_binding(ast, test, site.id) => {
                 self.after_write(site, test, ty.clone(), &ty)
             }

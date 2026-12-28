@@ -269,7 +269,7 @@ fn tells_by_running(file: &File, statement: Id, id: Id) -> bool {
 }
 
 /// Whether the node is an assignment like `a += 1`, but not `a ??= 1`.
-pub(super) fn is_compound(ast: &Ast, write: Id) -> bool {
+fn is_compound(ast: &Ast, write: Id) -> bool {
     ast.kind(write) == K::AugAssign && !matches!(ast.operator(write), "??=" | "||=" | "&&=")
 }
 
