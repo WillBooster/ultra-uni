@@ -63,7 +63,9 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              handlers[keys.save] = () => {};
              Rules.prototype.init = function () { this.x = function () { this.y = () => {}; }; };
              namespace N { function F() { this.go = function () {}; } }
-             const onClick = useCallback(() => {}, []);",
+             const onClick = useCallback(() => {}, []);
+             const prototype = { m() { this.x = () => 1; }, k: { n() {} } };
+             make().prototype = { o() {} };",
             &[
                 (Some("Rules"), Some("decide")),
                 (Some("Rules"), Some("check")),
@@ -91,6 +93,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (Some("N"), Some("F")),
                 (None, Some("go")),
                 (None, Some("onClick")),
+                (Some("prototype"), Some("m")),
+                (Some("prototype"), Some("x")),
+                (Some("prototype.k"), Some("n")),
+                (Some("prototype"), Some("o")),
             ],
         ),
         (

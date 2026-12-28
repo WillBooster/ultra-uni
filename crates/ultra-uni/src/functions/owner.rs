@@ -163,17 +163,20 @@ fn owner_around(function: Node, path: &[Step], source: &str, levels: usize) -> O
             }
         } else if step.kind == "object" {
             let bound = Bound::read(node, outer, source)?;
-            // The members of a prototype belong to its class.
-            keys.extend(bound.name.filter(|name| *name != "prototype"));
-            if let Some(receiver) = bound.receiver {
-                let owner = receiver_name(&receiver, &outer[..bound.holder], source, levels);
-                return bound.name.map(|_| joined(owner.as_deref(), &keys));
+            let around = &outer[..bound.holder];
+            let receiver = (bound.receiver.as_ref())
+                .and_then(|receiver| receiver_name(receiver, around, source, levels));
+            // The members of a class's prototype belong to the class.
+            let is_prototype = receiver.is_some() && bound.name == Some("prototype");
+            keys.extend(bound.name.filter(|_| !is_prototype));
+            if bound.receiver.is_some() {
+                return bound.name.map(|_| joined(receiver.as_deref(), &keys));
             }
             let holder = outer[bound.holder].kind;
             if holder != "pair" && !holder.contains("field_definition") {
                 return bound.name.map(|_| joined(None, &keys));
             }
-            rest = &outer[..bound.holder];
+            rest = around;
         } else if is_object(step.kind) || step.category.function {
             return None;
         }
