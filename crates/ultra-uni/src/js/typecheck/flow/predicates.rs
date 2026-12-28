@@ -21,9 +21,13 @@ impl<'a> Project<'a> {
             ty
         };
         let is_subject = |id| same_value(ast, id, site.id);
-        if ast.args(test).iter().any(|&arg| is_subject(arg)) && self.is_array_test(site.at(callee))
-        {
-            return array_guard(ty, truth);
+        if ast.args(test).iter().any(|&arg| is_subject(arg)) {
+            if self.is_global_method(site.at(callee), "Array", "isArray") {
+                return array_guard(ty, truth);
+            }
+            if self.is_global_method(site.at(callee), "ArrayBuffer", "isView") {
+                return Opaque;
+            }
         }
         // Only a call that has the value can say what it is.
         if !(ast.args(test).into_iter())
@@ -57,13 +61,13 @@ impl<'a> Project<'a> {
         }
     }
 
-    /// Whether the callee is `Array.isArray` or a name for it.
-    fn is_array_test(&self, mut callee: Site) -> bool {
+    /// Whether the callee is a method like `Array.isArray` or a name for it.
+    fn is_global_method(&self, mut callee: Site, owner: &str, method: &str) -> bool {
         for _ in 0..16 {
             let ast = self.ast(callee);
-            if ast.property_name(callee.id) == Some("isArray") {
+            if ast.property_name(callee.id) == Some(method) {
                 return self.field(callee, F::Object).is_some_and(|object| {
-                    ast.is_ident(ast.peel(object.id), "Array") && self.declaration(object).is_none()
+                    ast.is_ident(ast.peel(object.id), owner) && self.declaration(object).is_none()
                 });
             }
             let next = match ast.kind(callee.id) {
@@ -129,7 +133,9 @@ impl<'a> Project<'a> {
     /// The parameter that a function asserts, or `None` for `this`, and the type if it asserts that
     /// the value is one.
     pub(super) fn assertion(&self, callee: Site) -> Option<(Option<usize>, Option<Type<'a>>)> {
-        let function = self.predicate_function(callee)?;
+        let Function(function) = self.infer(callee).without_null() else {
+            return None;
+        };
         let ast = self.ast(function);
         let asserted = annotated(ast, function.id, K::AssertsAnnotation, K::Asserts)
             .and_then(|id| ast.first(id))?;
@@ -142,16 +148,21 @@ impl<'a> Project<'a> {
 
     /// The parameter that a function tests, or `None` for `this`, and what it is if that succeeds.
     pub(super) fn predicate(&self, callee: Site) -> Option<(Option<usize>, Type<'a>)> {
-        let function = self.predicate_function(callee)?;
-        let ast = self.ast(function);
-        let predicate = annotated(ast, function.id, K::PredicateAnnotation, K::TypePredicate)?;
-        self.predicate_of(function, predicate)
-    }
-
-    fn predicate_function(&self, callee: Site) -> Option<Site> {
+        let tested = |function: &Type<'a>| {
+            let &Function(function) = function else {
+                return None;
+            };
+            let ast = self.ast(function);
+            let predicate = annotated(ast, function.id, K::PredicateAnnotation, K::TypePredicate)?;
+            self.predicate_of(function, predicate)
+        };
         match self.infer(callee).without_null() {
-            Function(function) => Some(function),
-            _ => None,
+            // The methods of a union can test for different types.
+            Union(functions) => functions
+                .iter()
+                .find_map(tested)
+                .map(|(index, _)| (index, Opaque)),
+            function => tested(&function),
         }
     }
 
@@ -241,13 +252,26 @@ impl<'a> Project<'a> {
             .is_none_or(|(declared, all)| declared == all)
     }
 
+    fn has_unknown_base(&self, ty: &Type<'a>) -> bool {
+        matches!(ty, Shape(site) | Applied(site, _) if self.structural_members(*site).is_none())
+    }
+
     /// How many members of `base` the other type declares, and how many there are.
     fn shared_members_count(&self, ty: &Type<'a>, base: &Type<'a>) -> Option<(usize, usize)> {
         let members = |ty: &Type<'a>| match ty {
             Shape(site) | Applied(site, _) => self.structural_members(*site),
             _ => None,
         };
-        let (own, expected) = (members(ty)?, members(base)?);
+        let expected = members(base)?;
+        let is_primitive = matches!(
+            ty,
+            Atom("string" | "number" | "boolean" | "bigint" | "symbol") | Literal(..)
+        );
+        // Such a value is compatible with an object of options, but is none.
+        if is_primitive && expected.iter().all(|(_, is_optional)| *is_optional) {
+            return Some((0, expected.len()));
+        }
+        let own = members(ty)?;
         let declared = (expected.iter())
             .filter(|(name, _)| own.iter().any(|(other, _)| other == name))
             .count();
@@ -264,7 +288,11 @@ impl<'a> Project<'a> {
         if self.derives_from(target, item) {
             return Some(target.clone());
         }
-        if has_unknown_part(item) {
+        let is_same_declaration = matches!(
+            (item, target),
+            (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) if a == b
+        );
+        if has_unknown_part(item) || self.has_unknown_base(item) && !is_same_declaration {
             return Some(with_part(item, target));
         }
         match (

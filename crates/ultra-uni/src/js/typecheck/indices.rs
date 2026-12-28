@@ -198,20 +198,14 @@ impl<'a> Project<'a> {
                 .all(|id| ast.kind(id) != K::Spread && self.member_name(owner.at(id)).is_some())
     }
 
-    /// Whether the type has the member only because of an index signature.
-    pub(super) fn answers_by_index(&self, ty: &Type<'a>, key: &str, depth: usize) -> bool {
+    /// Whether the type, which is no intersection, has the member only because of an index signature.
+    pub(super) fn answers_by_index(&self, ty: &Type<'a>, key: &str) -> bool {
         match ty {
             Dictionary(_) => true,
             Shape(owner) | Applied(owner, _) => {
                 self.has_index_signature(*owner)
                     && (self.structural_members(*owner))
                         .is_some_and(|members| members.iter().all(|(name, _)| *name != key))
-            }
-            Intersection(parts) if depth < 32 => {
-                let (indexed, others): (Vec<_>, Vec<_>) =
-                    (parts.iter()).partition(|part| self.answers_by_index(part, key, depth + 1));
-                !indexed.is_empty()
-                    && (others.into_iter()).all(|part| self.property(part, key).is_none())
             }
             _ => false,
         }

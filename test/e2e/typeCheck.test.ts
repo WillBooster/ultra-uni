@@ -67,6 +67,17 @@ export const id = window`;
   });
 });
 
+test('reads a member of deeply nested intersections with index signatures', async () => {
+  const types = Array.from(
+    { length: 10 },
+    (_, i) => `type A${i + 1} = { b${i}: string } & A${i} & Record<string, any> & { [k: string]: any };`
+  );
+  const project = await checkProject({
+    'a.ts': `type A0 = { a: number };\n${types.join('\n')}\nexport const f = (t: A10): string => t.a;`,
+  });
+  expect(project.body).toMatchObject({ result: { 'a.ts': [{ code: 'TS2322', start: { line: 12 } }] } });
+});
+
 test.each([
   { form: 'a named import', source: "import { x } from './next'; export = x;" },
   { form: 'a default import', source: "import x from './next'; export = x;" },
@@ -2956,6 +2967,53 @@ export const run = (a?: string, b?: string) => { defined(a); some(b); return a.l
 export const bad = (a?: string, b?: string) => { defined(a); return a.length + b.length; };`,
     useError: { code: 'TS18048', start: { line: 4 } },
     absent: [['lib/stores/repositories-store.ts', 'TS2345']],
+  },
+  {
+    name: 'the own members of a class with an unknown base after a type predicate',
+    files: { 'glyphs/glyph.ts': fixture('bokeh-glyph.ts'), 'glyphs/webgl/base.ts': fixture('bokeh-webgl-base.ts') },
+    use: `type Constructor = new (...args: any[]) => { base: number };
+interface Options { pipes?: number[] } interface Factory extends Function { new (): object }
+declare function isOptions(value: unknown): value is Options; declare function isSized(value: unknown): value is { length: number };
+export const pipes = (a?: string | Factory | Options) => (isOptions(a) ? a.pipes : 0);
+export const sized = (a: string | number) => (isSized(a) ? a.length + a.charAt(0) : a);
+declare function mix<T extends Constructor>(base: T): T & (new (...args: any[]) => { mixed(): void });
+class Root { base = 1; }
+class View extends mix(Root) { gl?: { draw(): void }; own = 1; hasGl(): this is { gl: { draw(): void } } { return true; } }
+class Plain { own = 1; }
+export const run = (view: View) => { if (view.hasGl()) { view.gl.draw(); return view.own + view.base; } return 0; };
+export const bad = (view: Plain) => view.gl;`,
+    useError: { code: 'TS2339', start: { line: 11 } },
+    absent: [['glyphs/glyph.ts', "does not exist on type 'object'"]],
+  },
+  {
+    name: 'a type predicate that the methods of a union declare',
+    files: {
+      'ErrorResult.ts': fixture('dossierhq-ErrorResult.ts'),
+      'client/AdvisoryLockUtils.ts': fixture('dossierhq-AdvisoryLockUtils.ts'),
+    },
+    use: `class Ok { value = 1; isOk(): this is Ok { return true; } }
+class Bad { error = 'e'; isOk(): this is Ok { return false; } }
+export const run = (a: Ok | Bad) => (a.isOk() ? a.value : a.error);
+export const bad = (a: Ok | Bad, b: Ok | Bad) => (a.isOk() ? b.value : 0);`,
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [
+      ['ErrorResult.ts', 'TS2339'],
+      ['client/AdvisoryLockUtils.ts', 'TS2339'],
+    ],
+  },
+  {
+    name: 'a value that ArrayBuffer.isView tests',
+    files: {
+      'loaders/glTFValidation.ts': fixture('babylon-glTFValidation.ts'),
+      'core/browser.d.ts': fixture('babylon-browser.d.ts'),
+      'babylon.glTF2Interface.d.ts': fixture('babylon-gltf2-interface.d.ts'),
+    },
+    use: `declare function read(data: Uint8Array): string;
+declare const ownBuffer: { isView(data: unknown): boolean };
+export const run = (data: string | Uint8Array) => (ArrayBuffer.isView(data) ? read(data) : data.length);
+export const bad = (data: string | Uint8Array) => (ownBuffer.isView(data) ? read(data) : data);`,
+    useError: { code: 'TS2345', start: { line: 4 } },
+    absent: [['loaders/glTFValidation.ts', 'TS2345']],
   },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });

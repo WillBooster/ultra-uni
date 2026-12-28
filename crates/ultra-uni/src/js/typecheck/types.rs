@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::{F, K, Meaning, Project, Site, exports::Export};
+use super::{F, K, Meaning, Project, Site, alternatives::flat_parts, exports::Export};
 
 #[derive(Clone)]
 pub(super) enum Type<'a> {
@@ -313,11 +313,17 @@ impl<'a> Project<'a> {
             return self.union_property(options, &mut nested);
         }
         if let Type::Intersection(parts) = ty {
+            let Some(parts) = flat_parts(parts) else {
+                return Some(Type::Opaque);
+            };
             // An index signature is only for keys that no part declares.
             let (declaring, indexed): (Vec<_>, Vec<_>) =
-                (parts.iter()).partition(|part| !self.answers_by_index(part, key, depth));
-            let member = intersection_member(declaring.into_iter().filter_map(&mut nested))
-                .or_else(|| intersection_member(indexed.into_iter().filter_map(&mut nested)));
+                (parts.iter()).partition(|part| !self.answers_by_index(part, key));
+            let member = (declaring.into_iter().filter_map(|part| nested(part)))
+                .reduce(Type::meet)
+                .or_else(|| {
+                    (indexed.into_iter().filter_map(|part| nested(part))).reduce(Type::meet)
+                });
             return member.or_else(|| {
                 // `(A | B) & { type: 'a' }` can leave only the alternatives that have the property.
                 let mut has_member = |ty: &Type<'a>, key: &str| {
@@ -679,8 +685,4 @@ fn number_value(text: &str) -> Option<f64> {
     u128::from_str_radix(&token[2..], radix)
         .ok()
         .map(|n| n as f64)
-}
-
-fn intersection_member<'a>(members: impl Iterator<Item = Type<'a>>) -> Option<Type<'a>> {
-    members.reduce(Type::meet)
 }

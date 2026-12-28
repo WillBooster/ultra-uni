@@ -3460,5 +3460,41 @@
     "repository": "https://github.com/kactus-io/kactus",
     "commit": "24a8a9f9138775b60c14e28509e1d7ea91f559ae",
     "path": "app/src/models/repository.ts"
+  },
+  {
+    "file": "bokeh-glyph.ts",
+    "repository": "https://github.com/bokeh/bokeh",
+    "commit": "6d4609ea210eb714d46195a4b3164810cad0a3b4",
+    "path": "bokehjs/src/lib/models/glyphs/glyph.ts"
+  },
+  {
+    "file": "bokeh-webgl-base.ts",
+    "repository": "https://github.com/bokeh/bokeh",
+    "commit": "6d4609ea210eb714d46195a4b3164810cad0a3b4",
+    "path": "bokehjs/src/lib/models/glyphs/webgl/base.ts"
+  },
+  {
+    "file": "dossierhq-ErrorResult.ts",
+    "repository": "https://github.com/dossierhq/dossierhq",
+    "commit": "0da9c3706d1eb58b396be8b12318ae2e496939c0",
+    "path": "libraries/core/src/ErrorResult.ts"
+  },
+  {
+    "file": "dossierhq-AdvisoryLockUtils.ts",
+    "repository": "https://github.com/dossierhq/dossierhq",
+    "commit": "0da9c3706d1eb58b396be8b12318ae2e496939c0",
+    "path": "libraries/core/src/client/AdvisoryLockUtils.ts"
+  },
+  {
+    "file": "babylon-glTFValidation.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "ea1ab84b0eb4a77bae12667019db57cb296ea991",
+    "path": "packages/dev/loaders/src/glTF/glTFValidation.ts"
+  },
+  {
+    "file": "babylon-browser.d.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "ea1ab84b0eb4a77bae12667019db57cb296ea991",
+    "path": "packages/dev/core/src/LibDeclarations/browser.d.ts"
   }
 ]

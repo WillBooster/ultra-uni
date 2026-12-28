@@ -222,3 +222,19 @@ impl<'a> Type<'a> {
         }
     }
 }
+
+/// The parts of an intersection and of those in it, unless there are too many.
+pub(super) fn flat_parts<'t, 'a>(parts: &'t [Type<'a>]) -> Option<Vec<&'t Type<'a>>> {
+    let mut flat = Vec::new();
+    let mut pending: Vec<_> = parts.iter().rev().collect();
+    while let Some(part) = pending.pop() {
+        match part {
+            Type::Intersection(inner) => pending.extend(inner.iter().rev()),
+            _ => flat.push(part),
+        }
+        if flat.len() + pending.len() > 256 {
+            return None;
+        }
+    }
+    Some(flat)
+}
