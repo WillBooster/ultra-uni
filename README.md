@@ -178,7 +178,7 @@ const [group] = findClones({ 'a.ts': first, 'b.ts': second }, { minTokens: 50, m
 // group.copies[0] => { path: 'a.ts', start, end, tokens: 61, lineNumbers: [1, 2, 3, 5, 6] }
 ```
 
-A copy is a run of sibling statements or a JSX element, because that is what can move into a function or a component. Two of them are copies when their tokens match in order as follows.
+A copy is a run of sibling statements or of sibling JSX elements, because that is what can move into a function or a component. Two of them are copies when their tokens match in order as follows.
 
 - A variable matches another one if it stands for that one throughout the copy. Literals match only the same value. At least half of the names and literals must be spelled alike, so tables and lists of similar calls are not copies.
 - Edited, added and removed statements lower the similarity, which is the share of matching tokens in the larger copy. `minSimilarity` sets the least percentage. `lineNumbers` lists only lines with matching tokens.
