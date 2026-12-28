@@ -257,7 +257,7 @@ impl<'a> Project<'a> {
     }
 
     fn extend_interface(&mut self, primary: Site, site: Site) {
-        if primary == site {
+        if primary == site || self.primary_interfaces.get(&site) == Some(&primary) {
             return;
         }
         let parts = self.augmentations.remove(&site).unwrap_or_default();

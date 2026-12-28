@@ -1424,8 +1424,15 @@ export = Phaser;`,
   {
     name: 'a property whose setter comes before its getter',
     files: { 'drawille.ts': fixture('drawille-drawille.ts') },
-    use: 'class Box {\n  set size(value: number) {}\n  get size(): number { return 1; }\n}\nconst text: string = new Box().size;',
-    useError: { code: 'TS2322', start: { line: 5 } },
+    use: `class Box {
+  set size(value: number | string) {}
+  get size(): number { return 1; }
+}
+const box = new Box();
+box.size = '1';
+const size: number = box.size;
+const text: string = box.size;`,
+    useError: { code: 'TS2322', start: { line: 8 } },
     absent: [['drawille.ts', "'function'"]],
   },
   {
@@ -1440,12 +1447,12 @@ export = Phaser;`,
   },
   {
     name: 'tuples with optional and rest elements',
-    files: { 'tuples.ts': fixture('trpc-tuples-spec.ts') },
+    files: { 'platform.ts': fixture('zeta-platform.ts'), 'sparklines.ts': fixture('AirAutomatica-sparklines.ts') },
     use: "const pair: [string, number] = ['a', 'b'];",
     useError: { code: 'TS2322', start: { line: 1 } },
     absent: [
-      ['tuples.ts', "to 'array'"],
-      ['tuples.ts', "to 'number'"],
+      ['platform.ts', "to 'array'"],
+      ['sparklines.ts', "to 'array'"],
     ],
   },
   {

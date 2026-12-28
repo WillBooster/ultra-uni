@@ -34,11 +34,7 @@ impl<'a> Project<'a> {
         if class_value && key == "prototype" {
             return Some(Type::Shape(site));
         }
-        let group = if class_value {
-            Group::Static
-        } else {
-            Group::Instance
-        };
+        let group = member_group(class_value);
         let mut incomplete = false;
         let mut setter = None;
         let ast = self.ast(site);
@@ -62,13 +58,32 @@ impl<'a> Project<'a> {
         }
     }
 
-    pub(super) fn own_setter(&self, owner: Site, key: &str, class_value: bool) -> Option<Site> {
+    /// The setter that a write to a member of `owner` calls. `Some(None)` is a member without one,
+    /// which hides those of the base types.
+    pub(super) fn own_setter(
+        &self,
+        owner: Site,
+        key: &str,
+        class_value: bool,
+    ) -> Option<Option<Site>> {
         let ast = self.ast(owner);
-        self.declared_members(owner, class_value)
-            .find_map(|member| match member {
-                Member::Named(name, id) if name == key && is_setter(ast, id) => Some(owner.at(id)),
-                _ => None,
-            })
+        let mut own = None;
+        let members = self.declared_members(owner, class_value);
+        self.members
+            .find(owner, member_group(class_value), members, |member| {
+                match member {
+                    Member::Named(name, id) if name == key && is_setter(ast, id) => {
+                        own = Some(Some(owner.at(id)));
+                        return true;
+                    }
+                    Member::Named(name, _) | Member::Parameter(name, _) if name == key => {
+                        own = Some(None);
+                    }
+                    _ => {}
+                }
+                false
+            });
+        own
     }
 
     fn dynamic_match(&self, member: Site, key: &str, incomplete: &mut bool) -> bool {
@@ -199,6 +214,14 @@ impl<'a> Index<'a> {
             .borrow_mut()
             .insert(key, Lookup::Indexed(index.clone()));
         index.iter().copied().find(wanted)
+    }
+}
+
+fn member_group(class_value: bool) -> Group {
+    if class_value {
+        Group::Static
+    } else {
+        Group::Instance
     }
 }
 

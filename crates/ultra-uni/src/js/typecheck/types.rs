@@ -358,8 +358,9 @@ impl<'a> Project<'a> {
         };
         let mut found = None;
         self.visit_hierarchy(site, class_value, &mut |owner, _| {
-            found = self.own_setter(owner, key, class_value);
-            found.is_none()
+            let own = self.own_setter(owner, key, class_value);
+            found = own.flatten();
+            own.is_none()
         });
         let (Type::Shape(_) | Type::Class(_)) = object else {
             return found.map(|_| Type::Opaque);
