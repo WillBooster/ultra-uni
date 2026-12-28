@@ -260,6 +260,12 @@ fn requires(mut node: Node, source: &str) -> bool {
 fn source_of_value(node: Node) -> Option<Node> {
     match node.kind() {
         "member_expression" | "field_expression" => node.child_by_field_name("object"),
+        // A variable that is loaded on its first use.
+        "assignment_expression" => {
+            let is_variable = (node.child_by_field_name("left"))
+                .is_some_and(|target| target.kind() == "identifier");
+            node.child_by_field_name("right").filter(|_| is_variable)
+        }
         // PHP's `@include 'a.php'`.
         "error_suppression_expression" | "parenthesized_expression" | "await_expression" => {
             first_code_child(node)

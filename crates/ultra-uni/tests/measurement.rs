@@ -197,13 +197,14 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "b.php",
-            "<?php class A { function f() { $this->a = fn() => 1; B::$c = fn() => 1; self::$d = fn() => 1; $e['x'] = fn() => 1; } }",
+            "<?php namespace App; class A { function f() { $this->a = fn() => 1; B::$c = fn() => 1; self::$d = fn() => 1; $e['x'] = fn() => 1; } } function g() {}",
             &[
                 (Some("A"), Some("f")),
                 (Some("A"), Some("a")),
                 (Some("B"), Some("$c")),
                 (Some("A"), Some("$d")),
                 (Some("$e"), Some("x")),
+                (None, Some("g")),
             ],
         ),
         (

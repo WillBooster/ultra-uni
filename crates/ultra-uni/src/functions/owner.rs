@@ -163,9 +163,9 @@ fn owner_around(function: Node, path: &[Step], source: &str, levels: usize) -> O
             }
         } else if step.kind == "object" {
             let bound = Bound::read(node, outer, source)?;
-            let around = &outer[..bound.holder];
+            rest = &outer[..bound.holder];
             let receiver = (bound.receiver.as_ref())
-                .and_then(|receiver| receiver_name(receiver, around, source, levels));
+                .and_then(|receiver| receiver_name(receiver, rest, source, levels));
             // The members of a class's prototype belong to the class.
             let is_prototype = receiver.is_some() && bound.name == Some("prototype");
             keys.extend(bound.name.filter(|_| !is_prototype));
@@ -174,7 +174,6 @@ fn owner_around(function: Node, path: &[Step], source: &str, levels: usize) -> O
             if bound.receiver.is_some() || !is_member {
                 return bound.name.map(|_| joined(receiver.as_deref(), &keys));
             }
-            rest = around;
         } else if is_object(step.kind) || step.category.function {
             return None;
         }
