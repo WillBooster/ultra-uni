@@ -183,6 +183,19 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             ],
         ),
         (
+            "b.dart",
+            "class A { A() : b = (() {}); A.c(d) : this.e = ((x) => x); }",
+            &[
+                (Some("A"), Some("b")),
+                (Some("A"), Some("e")),
+            ],
+        ),
+        (
+            "b.zig",
+            "const a = .{ .b = struct { fn c() void {} } };",
+            &[(Some("b"), Some("c"))],
+        ),
+        (
             "b.kt",
             "class A {\n  private val f: (B) -> B = { it }\n  val String.g: Int get() = 1\n  override var h = 1\n    private set(v) { field = v }\n  val (i, j) = { 1 }\n  val k by lazy { 1 }\n}\nval l get() = 1\n",
             &[

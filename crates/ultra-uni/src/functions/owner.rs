@@ -464,8 +464,12 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
     }
     match holder.kind() {
         "property_declaration" => return declared_property(holder),
-        // Rust's `A { b: || 1 }`.
-        "field_initializer" => return holder.child_by_field_name("field"),
+        // Rust's `A { b: || 1 }`, whose grammar calls the name differently from Dart's and Zig's.
+        "field_initializer" => {
+            return holder
+                .child_by_field_name("field")
+                .or_else(|| holder.child_by_field_name("name"));
+        }
         // C++'s `{ .a = []() {} }`.
         "initializer_pair" => {
             return holder
