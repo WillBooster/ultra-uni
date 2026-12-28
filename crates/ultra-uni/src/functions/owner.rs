@@ -36,7 +36,16 @@ pub fn name(
 fn bound_name<'s>(node: Node, path: &[Step], source: &'s str) -> Option<&'s str> {
     let name = target(node, path, source)?;
     // `a.b = f` calls the function `b`.
-    let last = member(name)
+    let parts = member(name);
+    if let Some((object, key)) = parts
+        && is_known_symbol(key, source)
+    {
+        // Like the computed name of a method.
+        let name = source[object.end_byte()..name.end_byte()].trim_start();
+        return name.starts_with('[').then(|| bounded(name)).flatten();
+    }
+    let last = parts
+        .filter(|(_, key)| key.kind() != "member_expression")
         .map(|(_, key)| key)
         .or_else(|| name.child_by_field_name("name"))
         .unwrap_or(name);
@@ -62,7 +71,8 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
     let binding = binding(function, path, source);
     if let Some((holder, value)) = binding
         && let Some(target) = binding_target(path[holder].node, value)
-        && let Some((object, _)) = member(target)
+        && let Some((object, key)) = member(target)
+        && (key.kind() != "member_expression" || is_known_symbol(key, source))
     {
         let owner = match text(object, source) {
             _ if is_module_slot(target, source) => None,
@@ -106,7 +116,7 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
             "pair" if is_in_object => {
                 keys.push(text(node.child_by_field_name("key")?, source)?);
             }
-            _ if is_in_object && !passes_value(node, inner, source) => {
+            _ if is_in_object && !passes_outward(path, index, inner, source) => {
                 let target = binding_target(node, inner)?;
                 let name = text(target, source)?;
                 if matches!(step.kind, "variable_declarator" | "assignment_expression") {
@@ -241,18 +251,8 @@ fn is_type(kind: &str) -> bool {
 fn binding<'t>(node: Node<'t>, path: &[Step<'t>], source: &str) -> Option<(usize, Node<'t>)> {
     let mut value = node;
     for (index, step) in path.iter().enumerate().rev() {
-        let outer = index.checked_sub(1).map(|outer| path[outer].node);
-        let is_component = step.kind == "arguments"
-            && first_code_child(step.node) == Some(value)
-            && outer.is_some_and(|call| wraps_component(call, source))
-            || step.kind == "call_expression"
-                && value.kind() == "arguments"
-                && wraps_component(step.node, source);
-        // Haskell's `f = \x -> x`.
-        let is_equation = step.kind == "match"
-            && step.node.child_by_field_name("expression") == Some(value)
-            && outer.is_some_and(|bind| bind.kind() == "bind");
-        if !passes_value(step.node, value, source) && !is_component && !is_equation {
+        if !passes_outward(path, index, value, source) {
+            let outer = index.checked_sub(1).map(|outer| path[outer].node);
             let is_argument = step.kind == "keyword_argument"
                 || step.kind == "pair" && outer.is_some_and(|args| args.kind() == "argument_list");
             return (!is_argument).then_some((index, value));
@@ -262,12 +262,33 @@ fn binding<'t>(node: Node<'t>, path: &[Step<'t>], source: &str) -> Option<(usize
     None
 }
 
-/// Whether the call is React's `memo` or `forwardRef`, whose result is the component it is given.
-fn wraps_component(call: Node, source: &str) -> bool {
+/// Whether what is around the node at `index` of `path` gets the value of the expression `value`.
+fn passes_outward(path: &[Step], index: usize, value: Node, source: &str) -> bool {
+    let step = &path[index];
+    let outer = index.checked_sub(1).map(|outer| path[outer].node);
+    match step.kind {
+        "arguments" => {
+            first_code_child(step.node) == Some(value)
+                && outer.is_some_and(|call| returns_argument(call, source))
+        }
+        "call_expression" => value.kind() == "arguments" && returns_argument(step.node, source),
+        // Haskell's `f = \x -> x`.
+        "match" => {
+            step.node.child_by_field_name("expression") == Some(value)
+                && outer.is_some_and(|bind| bind.kind() == "bind")
+        }
+        _ => passes_value(step.node, value, source),
+    }
+}
+
+/// Whether the call is React's `memo` or `forwardRef`, whose result is the component it is given,
+/// or freezes an object.
+fn returns_argument(call: Node, source: &str) -> bool {
     call.child_by_field_name("function")
         .is_some_and(|function| {
-            let name = source[function.byte_range()].rsplit('.').next();
-            matches!(name, Some("memo" | "forwardRef"))
+            let function = &source[function.byte_range()];
+            matches!(function, "Object.freeze" | "Object.seal")
+                || matches!(function.rsplit('.').next(), Some("memo" | "forwardRef"))
         })
 }
 
@@ -357,8 +378,13 @@ fn member<'t>(target: Node<'t>) -> Option<(Node<'t>, Node<'t>)> {
     let is_subscript = ["index", "subscript"]
         .iter()
         .any(|field| target.child_by_field_name(field) == key);
-    key.filter(|key| !is_subscript || key.kind() == "string")
+    key.filter(|key| !is_subscript || matches!(key.kind(), "string" | "member_expression"))
         .and_then(|key| Some((object?, key)))
+}
+
+/// Whether a key is one like `Symbol.iterator`.
+fn is_known_symbol(key: Node, source: &str) -> bool {
+    key.kind() == "member_expression" && source[key.byte_range()].starts_with("Symbol.")
 }
 
 /// A prototype belongs to its class.

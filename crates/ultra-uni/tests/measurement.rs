@@ -57,7 +57,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              const Page = function Inner() {};
              module.exports = Math.trunc || function trunc() {};
              const log = debug ? () => 1 : noop;
-             const cases = { 'edited in place': () => 1 };",
+             const cases = { 'edited in place': () => 1 };
+             const views = Object.freeze({ link() {} });
+             Rules.prototype[Symbol.iterator] = function () {};
+             handlers[keys.save] = () => {};",
             &[
                 (Some("Rules"), Some("decide")),
                 (Some("Rules"), Some("check")),
@@ -78,7 +81,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (None, Some("Cell")),
                 (None, None),
                 (None, Some("onError")),
-                (None, Some("Page")), (None, Some("trunc")), (None, Some("log")), (Some("cases"), Some("edited in place")),
+                (None, Some("Page")), (None, Some("trunc")), (None, Some("log")), (Some("cases"), Some("edited in place")), (Some("views"), Some("link")), (Some("Rules"), Some("[Symbol.iterator]")), (None, None),
             ],
         ),
         (
