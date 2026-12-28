@@ -208,7 +208,10 @@ fn creates_class(call: Node, source: &str) -> bool {
     };
     call.kind() == "call"
         && matches!(
-            (part("receiver"), part("method")),
+            (
+                part("receiver").map(|name| name.trim_start_matches("::")),
+                part("method")
+            ),
             (Some("Class" | "Module" | "Struct"), Some("new")) | (Some("Data"), Some("define"))
         )
 }
@@ -459,8 +462,19 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
     if !is_value {
         return None;
     }
-    if holder.kind() == "property_declaration" {
-        return declared_property(holder);
+    match holder.kind() {
+        "property_declaration" => return declared_property(holder),
+        // Rust's `A { b: || 1 }`.
+        "field_initializer" => return holder.child_by_field_name("field"),
+        // C++'s `{ .a = []() {} }`.
+        "initializer_pair" => {
+            return holder
+                .children_by_field_name("designator", &mut holder.walk())
+                .last()
+                .filter(|designator| designator.kind() == "field_designator")
+                .and_then(first_code_child);
+        }
+        _ => {}
     }
     let target = ["name", "key", "property", "pattern", "left", "declarator"]
         .iter()

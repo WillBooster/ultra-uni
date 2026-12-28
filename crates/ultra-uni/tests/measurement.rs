@@ -205,7 +205,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "c.rb",
-            "module M\n  A = Struct.new(:a) do\n    def b; end\n  end\n  C = Class.new(D) { def e; self.f = -> {}; end }\n  g = h.new do\n    def i; end\n  end\nend\n",
+            "module M\n  A = Struct.new(:a) do\n    def b; end\n  end\n  C = ::Class.new(D) { def e; self.f = -> {}; end }\n  g = h.new do\n    def i; end\n  end\nend\n",
             &[
                 (None, None),
                 (Some("A"), Some("b")),
@@ -321,6 +321,11 @@ fn functions_keep_their_names_in_casts_but_not_among_several_values() {
         ("a.rs", "fn g() { let f = (|| 1) as F; }", named),
         ("a.rs", "fn g() { let f = &mut |a| a; }", named),
         ("a.rs", "fn g() { h(&mut |a| a); }", None),
+        ("a.rs", "fn g() { h(A { f: &mut |a| a }); }", named),
+        ("a.rs", "fn g() { (|| 1).f; }", None),
+        ("a.cpp", "A a = { .f = [](){} };", named),
+        ("a.cpp", "A a = { .b.f = [](){} };", named),
+        ("a.cpp", "A a = { [0] = [](){} };", None),
         ("a.py", "f = (lambda: 1)", named),
         ("a.py", "f = d if c else (lambda: 1)", None),
     ] {
