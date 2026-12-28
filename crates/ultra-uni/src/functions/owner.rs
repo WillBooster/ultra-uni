@@ -416,18 +416,19 @@ fn text<'s>(node: Node, source: &'s str) -> Option<&'s str> {
         "generic_type" => node.child_by_field_name("type")?,
         "template_type" => node.child_by_field_name("name")?,
         "literal_element" => return text(first_code_child(node)?, source),
-        kind if kind.contains("string") => {
-            let range = string_content(node).unwrap_or(node.byte_range());
-            return bounded(&source[range]);
-        }
         _ => node,
     };
-    bounded(&source[node.byte_range()])
+    let range = string_content(node).unwrap_or(node.byte_range());
+    bounded(&source[range])
 }
 
-/// What is between the quotes of a string literal without interpolation.
+/// What a string or symbol literal without interpolation spells.
 fn string_content(node: Node) -> Option<std::ops::Range<usize>> {
-    if !node.kind().contains("string") {
+    if node.kind() == "simple_symbol" {
+        // Ruby's `:save`.
+        return Some(node.start_byte() + 1..node.end_byte());
+    }
+    if !node.kind().contains("string") && node.kind() != "delimited_symbol" {
         return None;
     }
     let mut cursor = node.walk();

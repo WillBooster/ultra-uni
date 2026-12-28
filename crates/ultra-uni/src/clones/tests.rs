@@ -199,10 +199,14 @@ fn a_long_copy_with_many_edits_is_aligned_once() {
     });
     let files: Vec<_> = sources.iter().map(|(_, source)| source).collect();
     let pairs = super::pairs::find(&files, CloneOptions::default());
-    let across = pairs
+    let across: Vec<_> = pairs
         .iter()
-        .filter(|pair| pair.runs[0].file != pair.runs[1].file);
-    assert_eq!(across.count(), 1);
+        .filter(|pair| pair.runs[0].file != pair.runs[1].file)
+        .collect();
+    assert_eq!(across.len(), 1);
+    for run in &across[0].runs {
+        assert_eq!(run.units, 0..4000);
+    }
 }
 
 #[test]

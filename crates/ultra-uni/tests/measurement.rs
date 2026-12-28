@@ -148,8 +148,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.rb",
-            "module M\n  def self.run; end\nend\ndef Rules.decide; end\n",
-            &[(Some("M"), Some("run")), (Some("Rules"), Some("decide"))],
+            "module M\n  def self.run; end\nend\ndef Rules.decide; end\nH = { :save => ->(x) { x }, :'g h' => ->(x) { x }, load: ->(x) { x } }\n",
+            &[(Some("M"), Some("run")), (Some("Rules"), Some("decide")), (None, Some("save")), (None, Some("g h")), (None, Some("load")),],
         ),
     ];
     for &(path, source, expected) in cases {
