@@ -65,7 +65,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              namespace N { function F() { this.go = function () {}; } }
              const onClick = useCallback(() => {}, []);
              const prototype = { m() { this.x = () => 1; }, k: { n() {} } };
-             make().prototype = { o() {} };",
+             make().prototype = { o() {} };
+             class Socket { open() { this.ws = { a() {} }; this.ws.onclose = () => {}; this.b['c'].d = () => {}; this[e].f = () => {}; } }",
             &[
                 (Some("Rules"), Some("decide")),
                 (Some("Rules"), Some("check")),
@@ -97,6 +98,11 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (Some("prototype"), Some("x")),
                 (Some("prototype.k"), Some("n")),
                 (Some("prototype"), Some("o")),
+                (Some("Socket"), Some("open")),
+                (Some("Socket.ws"), Some("a")),
+                (Some("Socket.ws"), Some("onclose")),
+                (Some("Socket.b.c"), Some("d")),
+                (None, Some("f")),
             ],
         ),
         (
@@ -258,7 +264,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "b.rb",
-            "class A\n  def f\n    self.a = -> {}\n    B::C.d.e = -> {}\n    g&.h = -> {}\n    i['x'] = -> {}\n    j = lambda { |a| a }\n    k.l = proc do 1 end\n    m = proc() { 1 }\n    n = o.map { 1 }\n  end\nend\n",
+            "class A\n  def f\n    self.a = -> {}\n    B::C.d.e = -> {}\n    g&.h = -> {}\n    i['x'] = -> {}\n    j = lambda { |a| a }\n    k.l = proc do 1 end\n    self.o.p = -> {}\n    m = proc() { 1 }\n    n = o.map { 1 }\n  end\nend\n",
             &[
                 (Some("A"), Some("f")),
                 (Some("A"), Some("a")),
@@ -267,6 +273,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (Some("i"), Some("x")),
                 (None, Some("j")),
                 (Some("k"), Some("l")),
+                (Some("A.o"), Some("p")),
                 (None, Some("m")),
                 (None, None),
             ],

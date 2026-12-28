@@ -557,9 +557,24 @@ fn receiver_name(
         Receiver::Scopes(scopes) => return joined_scopes(scopes, source),
         Receiver::Object(object) => *object,
     };
-    let name = text(object, source)?;
-    if matches!(name, "this" | "self" | "$this" | "static") {
-        return type_of_this(path, source, levels);
+    // `this.a.b` belongs to `a` of the type around it, as in `this.a = { b() {} }`.
+    let mut keys = Vec::new();
+    let mut root = object;
+    while keys.len() < MAX_KEYS
+        && let Some((inner, key)) = member(root, source)
+    {
+        keys.push(key);
+        root = inner;
+    }
+    if matches!(
+        &source[root.byte_range()],
+        "this" | "self" | "$this" | "static"
+    ) {
+        let keys: Vec<_> = (keys.into_iter())
+            .map(|key| word(key, source))
+            .collect::<Option<_>>()?;
+        let owner = type_of_this(path, source, levels)?;
+        return Some(joined(Some(&owner), &keys));
     }
     // The members of a prototype belong to its class.
     word(object, source).map(|name| name.strip_suffix(".prototype").unwrap_or(name).into())
