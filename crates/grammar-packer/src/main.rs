@@ -161,6 +161,8 @@ fn cut(segments: &mut Vec<Segment>, memory: Range<usize>) {
 fn pack(bytes: &[u8]) -> Vec<u8> {
     let mut options = LzmaOptions::with_preset(9);
     (options.lc, options.lp, options.pb) = (0, 1, 1);
+    // The encoder allocates several times this size.
+    options.dict_size = bytes.len().next_power_of_two() as u32;
     let mut writer = LzmaWriter::new_no_header(Vec::new(), &options, false).unwrap();
     writer.write_all(bytes).unwrap();
     writer.finish().unwrap()

@@ -292,6 +292,7 @@ mod tests {
             .collect();
         let mut options = LzmaOptions::with_preset(9);
         (options.lc, options.lp, options.pb) = (0, 1, 1);
+        options.dict_size = bytes.len().next_power_of_two() as u32;
         let mut writer = LzmaWriter::new_no_header(Vec::new(), &options, false).unwrap();
         writer.write_all(&bytes).unwrap();
         let packed = writer.finish().unwrap();
