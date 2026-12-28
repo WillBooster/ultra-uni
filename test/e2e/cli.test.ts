@@ -1059,13 +1059,15 @@ export const size: Size = { width: '1' };
 export function identity(x) { return x; }
 parse((text) => text);
 declare function register(callback: Function): void;
-register((text) => text);\n`
+register((text) => text);
+parse(function () { return this; });
+register(function () { return this; });\n`
   );
   spawnSync('git', ['add', '-A'], { cwd });
   const { status, stdout, stderr } = run(['lint', 'app/src/app.ts']);
   expect({ status, codes: stdout.match(/app\.ts:\d+|TS\d+/gu) }).toEqual({
     status: 1,
-    codes: ['app.ts:4', 'TS2322', 'app.ts:5', 'TS7006', 'app.ts:8', 'TS7006'],
+    codes: ['app.ts:4', 'TS2322', 'app.ts:5', 'TS7006', 'app.ts:8', 'TS7006', 'app.ts:10', 'TS2683'],
   });
   expect(stderr).toContain('1 of 1 files need declarations');
 });

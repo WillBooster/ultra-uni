@@ -76,19 +76,15 @@ impl Project<'_> {
             return None;
         }
         let callback = site.at(function);
-        let missing = match ast.parent_kind(function) {
-            K::Args => self.unresolved_callback(callback),
-            K::Return => self.returned_without_receiver(callback),
-            _ => false,
+        let missing_declaration = match ast.parent_kind(function) {
+            K::Args => self.untyped_argument(callback)?,
+            K::Return if self.returned_without_receiver(callback) => false,
+            _ => return None,
         };
-        missing.then(|| {
-            issue(
-                ast,
-                site.id,
-                2683,
-                "'this' implicitly has type 'any' because the function has no receiver type."
-                    .into(),
-            )
+        let message = "'this' implicitly has type 'any' because the function has no receiver type.";
+        Some(Issue {
+            missing_declaration,
+            ..issue(ast, site.id, 2683, message.into())
         })
     }
 
@@ -107,10 +103,6 @@ impl Project<'_> {
             return false;
         };
         self.explicit_receiver(expected).is_none()
-    }
-
-    pub(super) fn unresolved_callback(&self, function: Site) -> bool {
-        self.untyped_argument(function).is_some()
     }
 
     /// Whether the function of a missing module gets the callback, or `None` if its parameters get
