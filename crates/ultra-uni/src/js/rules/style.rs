@@ -1,4 +1,6 @@
+mod branches;
 mod jsx;
+mod shape;
 
 use super::super::ast::{Ast, F, Id, K};
 use super::super::{Ctx, Fix};
@@ -65,22 +67,56 @@ optional_rules! {
     join JOIN "unicorn/require-array-join-separator",
     digits DIGITS "unicorn/require-number-to-fixed-digits-argument",
     throw THROW "unicorn/throw-new-error",
+    lonely LONELY "unicorn/no-lonely-if",
+    ternary TERNARY "unicorn/prefer-ternary",
+    top_level TOP_LEVEL "unicorn/prefer-top-level-await",
+    type_error TYPE_ERROR "unicorn/prefer-type-error",
+    braces BRACES "unicorn/switch-case-braces",
 }
 
 impl Selection {
+    // code-gauge-allow functionNcss -- one arm per kind of syntax
     pub fn check(&self, ctx: &mut Ctx, id: Id) {
         match ctx.ast.kind(id) {
-            K::Binary if self.equality => equality(ctx, id),
+            K::Binary => {
+                if self.equality {
+                    equality(ctx, id);
+                }
+            }
             K::Pair if self.shorthand => shorthand(ctx, id),
             K::JsxOpening | K::JsxSelfClosing => self.jsx(ctx, id),
-            K::JsxText if self.comment => jsx::comment(ctx, id),
+            K::JsxText => {
+                if self.comment {
+                    jsx::comment(ctx, id);
+                }
+            }
+            K::Str => {
+                if self.protocol {
+                    protocol(ctx, id);
+                }
+            }
+            K::Call => {
+                self.call(ctx, id);
+                if self.top_level {
+                    branches::top_level_promise(ctx, id);
+                }
+            }
+            K::Ident => {
+                if self.numbers && ctx.global(id, "NaN") {
+                    number(ctx, id, "NaN");
+                }
+            }
+            K::If | K::Case | K::Default | K::Throw => self.branch(ctx, id),
+            kind => self.check_declaration(ctx, id, kind),
+        }
+    }
+
+    fn check_declaration(&self, ctx: &mut Ctx, id: Id, kind: K) {
+        match kind {
             K::TypeAlias if self.interfaces => interface(ctx, id),
             K::Primitive if self.any && ctx.ast.text(id) == "any" => {
                 ctx.report(ANY, id, "Specify a type or use `unknown` instead of `any`");
             }
-            K::Str if self.protocol => protocol(ctx, id),
-            K::Call => self.call(ctx, id),
-            K::Ident if self.numbers && ctx.global(id, "NaN") => number(ctx, id, "NaN"),
             _ => {}
         }
     }

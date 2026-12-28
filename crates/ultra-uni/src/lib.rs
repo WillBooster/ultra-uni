@@ -357,7 +357,12 @@ export type Rule =
   | 'unicorn/prefer-string-trim-start-end'
   | 'unicorn/require-array-join-separator'
   | 'unicorn/require-number-to-fixed-digits-argument'
-  | 'unicorn/throw-new-error';
+  | 'unicorn/throw-new-error'
+  | 'unicorn/no-lonely-if'
+  | 'unicorn/prefer-ternary'
+  | 'unicorn/prefer-top-level-await'
+  | 'unicorn/prefer-type-error'
+  | 'unicorn/switch-case-braces';
 "#;
 
 #[wasm_bindgen(js_name = supportedLanguages, unchecked_return_type = "Language[]")]
