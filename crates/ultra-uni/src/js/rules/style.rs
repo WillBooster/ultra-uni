@@ -2,6 +2,7 @@ mod at;
 mod branches;
 mod jsx;
 mod methods;
+mod names;
 mod shape;
 mod text;
 mod values;
@@ -72,6 +73,8 @@ optional_rules! {
     digits DIGITS "unicorn/require-number-to-fixed-digits-argument",
     throw THROW "unicorn/throw-new-error",
     param_names PARAM_NAMES "promise/param-names",
+    type_imports TYPE_IMPORTS "typescript/consistent-type-imports",
+    catch_name CATCH_NAME "unicorn/catch-error-name",
     index_check INDEX_CHECK "unicorn/consistent-existence-index-check",
     escapes ESCAPES "unicorn/escape-case",
     length LENGTH "unicorn/explicit-length-check",
@@ -89,6 +92,7 @@ optional_rules! {
     code_point CODE_POINT "unicorn/prefer-code-point",
     append APPEND "unicorn/prefer-dom-node-append",
     global_this GLOBAL_THIS "unicorn/prefer-global-this",
+    optional_catch OPTIONAL_CATCH "unicorn/prefer-optional-catch-binding",
     query QUERY "unicorn/prefer-query-selector",
     spread SPREAD "unicorn/prefer-spread",
     raw RAW "unicorn/prefer-string-raw",
@@ -102,6 +106,19 @@ optional_rules! {
 }
 
 impl Selection {
+    /// Runs the rules that need all uses of a name.
+    pub fn check_file(&self, ctx: &mut Ctx) {
+        if self.catch_name {
+            names::caught_errors(ctx);
+        }
+        if self.optional_catch {
+            names::unused_catch_bindings(ctx);
+        }
+        if self.type_imports {
+            names::type_imports(ctx);
+        }
+    }
+
     // code-gauge-allow functionNcss -- one arm per kind of syntax
     pub fn check(&self, ctx: &mut Ctx, id: Id) {
         match ctx.ast.kind(id) {
@@ -156,6 +173,11 @@ impl Selection {
             K::Primitive if self.any && ctx.ast.text(id) == "any" => {
                 ctx.report(ANY, id, "Specify a type or use `unknown` instead of `any`");
             }
+            K::ImportType if self.type_imports && ctx.typescript => ctx.report(
+                TYPE_IMPORTS,
+                id,
+                "Import the type at the top of the file with `import type`",
+            ),
             _ if ctx.ast.is_function(id) => {
                 self.value(ctx, id);
             }
