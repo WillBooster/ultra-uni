@@ -75,12 +75,12 @@ fn read_map(map: &str) -> (usize, Vec<Tables>) {
     let mut entries = None;
     let mut tables: Vec<(&str, Tables)> = Vec::new();
     for line in map.lines() {
-        let mut fields = line.split_whitespace();
-        let (Some(address), Some(_), Some(size), Some(name)) =
-            (fields.next(), fields.next(), fields.next(), fields.next())
-        else {
-            continue;
-        };
+        let mut name = line;
+        let [address, _, size] = [(); 3].map(|()| {
+            let (field, rest) = name.trim_start().split_once(' ').unwrap_or_default();
+            name = rest.trim_start();
+            field
+        });
         let (Ok(address), Ok(size)) = (
             usize::from_str_radix(address, 16),
             usize::from_str_radix(size, 16),
