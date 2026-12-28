@@ -8,8 +8,8 @@ mod writes;
 use super::{Access, Ast, F, Id, K, Meaning, Project, Site, Type, infer::primitive};
 use Type::*;
 use alternatives::has_alternatives;
+pub(super) use conditions::{Outcome, exits, last_writes, never_names, outcomes, writes};
 use conditions::{accesses, same_value};
-pub(super) use conditions::{exit_tests, exits, last_writes, never_names};
 
 enum Guard<'a> {
     Check(Id, bool),
@@ -28,14 +28,14 @@ impl<'a> Project<'a> {
         let guards = self.conditions(read, self.stable_reference(read));
         for (test, positive) in guards.into_iter().rev() {
             ty = match ast.kind(test) {
+                _ if test == conditions::UNKNOWN => Opaque,
                 K::ForIn if ast.contains(test, site.id) => {
                     self.assigned_element(site, test).unwrap_or(ty)
                 }
                 K::Default => self.switch_default(site, test, ty),
-                K::ExpressionStatement | K::If | K::Try | K::For | K::ForIn | K::While | K::Do => {
-                    self.after_branch(site, test, ty, &declared, 0)
-                        .unwrap_or(Atom("never"))
-                }
+                _ if conditions::is_statement(ast, test) => self
+                    .after_branch(site, test, ty, &declared, 0)
+                    .unwrap_or(Atom("never")),
                 _ => self.assume(site, ty, test, positive),
             };
         }
@@ -204,63 +204,6 @@ impl<'a> Project<'a> {
         let expr = ast.field(decl.id, F::Value)?;
         ast.is(expr, &[K::Binary, K::Unary, K::Call, K::Paren])
             .then_some(expr)
-    }
-
-    fn call_guard(&self, site: Site, test: Id, ty: Type<'a>, truth: bool) -> Type<'a> {
-        let ast = self.ast(site);
-        let Some(callee) = ast.callee(test) else {
-            return ty;
-        };
-        let ty = if truth && accesses(ast, callee, site.id) && optional_call(ast, test, callee) {
-            ty.without_null()
-        } else {
-            ty
-        };
-        let Some(index) = ast
-            .args(test)
-            .iter()
-            .position(|&arg| same_value(ast, arg, site.id))
-        else {
-            return ty;
-        };
-        if self.is_array_test(site.at(callee)) {
-            return array_guard(ty, truth);
-        }
-        self.predicate_guard(site.at(callee), index, ty, truth)
-    }
-
-    /// Whether the callee is `Array.isArray` or a name for it.
-    fn is_array_test(&self, mut callee: Site) -> bool {
-        for _ in 0..16 {
-            let ast = self.ast(callee);
-            if ast.property_name(callee.id) == Some("isArray") {
-                return self.field(callee, F::Object).is_some_and(|object| {
-                    ast.is_ident(ast.peel(object.id), "Array") && self.declaration(object).is_none()
-                });
-            }
-            let next = match ast.kind(callee.id) {
-                K::Ident => (self.declaration(callee))
-                    .and_then(|declaration| self.origin(declaration, Meaning::Value)),
-                // `const isArray: typeof Array.isArray`
-                K::Declarator if let Some(annotation) = self.field(callee, F::Type) => (self
-                    .first(annotation))
-                .filter(|query| ast.kind(query.id) == K::TypeQuery)
-                .and_then(|query| self.first(query)),
-                K::Declarator
-                    if ast
-                        .parent(callee.id)
-                        .is_some_and(|id| ast.token(id, "const").is_some()) =>
-                {
-                    self.field(callee, F::Value)
-                }
-                _ => None,
-            };
-            let Some(next) = next else {
-                return false;
-            };
-            callee = next;
-        }
-        false
     }
 
     fn refine(&self, site: Site, ty: Type<'a>, test: Id, truth: bool) -> Type<'a> {
@@ -432,13 +375,6 @@ impl<'a> Project<'a> {
     }
 }
 
-fn optional_call(ast: &Ast, test: Id, callee: Id) -> bool {
-    ast.field(test, F::OptionalChain).is_some()
-        || std::iter::successors(Some(callee), |&id| ast.field(id, F::Object))
-            .take(16)
-            .any(|id| ast.field(id, F::OptionalChain).is_some())
-}
-
 pub(super) fn definitely_present(ty: &Type) -> bool {
     match ty {
         Type::Union(items) => items.iter().all(definitely_present),
@@ -561,17 +497,6 @@ fn filter<'a>(ty: Type<'a>, positive: bool, check: impl Fn(&Type<'a>) -> Option<
             .filter(|part| check(part).is_none_or(|value| value == positive))
             .cloned(),
     )
-}
-
-fn array_guard(ty: Type, truth: bool) -> Type {
-    if truth && matches!(ty, Atom("unknown")) {
-        return Array(std::rc::Rc::new(Atom("any")));
-    }
-    filter(ty, truth, |item| match item {
-        Array(_) | Tuple(_) => Some(true),
-        _ if item.unknown() => None,
-        _ => Some(false),
-    })
 }
 
 fn has_typeof(part: &Type, kind: &str) -> Option<bool> {

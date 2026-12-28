@@ -182,6 +182,11 @@ impl<'a> Project<'a> {
             {
                 return Evolving;
             }
+            // The first assignment tells what the elements are.
+            let literal = ast.peel(initializer.id);
+            if ast.kind(literal) == K::Array && ast.first(literal).is_none() {
+                return Array(std::rc::Rc::new(Opaque));
+            }
             self.mutable_initializer(initializer, ty, 0)
         } else {
             ty

@@ -382,15 +382,20 @@ impl<'a> Project<'a> {
         (function, first)
     }
 
-    /// Whether an argument without a known type leaves several overloads that return different types.
+    /// Whether an argument or a parameter without a known type leaves several overloads that return
+    /// different types.
     fn has_undecided_overload(&self, site: Site, function: Site) -> bool {
         let args = self.ast(site).args(site.id);
         let signatures = self.overloads(function);
-        let is_unknown = |arg| {
-            let ty = self.infer(site.at(arg));
-            (ty.choices().iter()).any(|part| matches!(part, Opaque))
+        let is_unknown =
+            |site| (self.infer(site).choices().iter()).any(|part| matches!(part, Opaque));
+        let takes_unknown = |&signature: &Site| {
+            (self.parameters(signature).into_iter().take(args.len())).any(is_unknown)
         };
-        if signatures.len() < 2 || !args.iter().any(|&arg| is_unknown(arg)) {
+        if signatures.len() < 2
+            || !args.iter().any(|&arg| is_unknown(site.at(arg)))
+                && !signatures.iter().any(takes_unknown)
+        {
             return false;
         }
         let mut results = (signatures.into_iter())

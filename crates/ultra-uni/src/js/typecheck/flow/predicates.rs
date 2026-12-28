@@ -1,32 +1,192 @@
-use super::{F, K, Project, Site, Type, alternatives::narrow_union_parts, filter};
+use super::{
+    Ast, F, Id, K, Meaning, Project, Site, Type,
+    alternatives::narrow_union_parts,
+    conditions::{accesses, same_value},
+    filter,
+};
 use Type::*;
 
 impl<'a> Project<'a> {
-    pub(super) fn predicate_guard(
-        &self,
-        callee: Site,
-        index: usize,
-        input: Type<'a>,
-        truth: bool,
-    ) -> Type<'a> {
-        let Some(target) = self.predicate(callee, index) else {
-            return input;
+    pub(super) fn call_guard(&self, site: Site, test: Id, ty: Type<'a>, truth: bool) -> Type<'a> {
+        let ast = self.ast(site);
+        let Some(callee) = ast.callee(test) else {
+            return ty;
         };
-        if truth {
-            return Type::alternatives(
-                input
-                    .choices()
-                    .iter()
-                    .filter_map(|item| self.common_type(item, &target)),
-            );
+        if truth && let Some(assertion) = self.assertion(site.at(callee)) {
+            return self.assertion_guard(site, test, assertion, ty);
         }
-        self.without(input, &target)
+        let ty = if truth && accesses(ast, callee, site.id) && optional_call(ast, test, callee) {
+            ty.without_null()
+        } else {
+            ty
+        };
+        let is_subject = |id| same_value(ast, id, site.id);
+        if ast.args(test).iter().any(|&arg| is_subject(arg)) && self.is_array_test(site.at(callee))
+        {
+            return array_guard(ty, truth);
+        }
+        // Only a call that has the value can say what it is.
+        if !(ast.args(test).into_iter())
+            .chain(ast.field(callee, F::Object))
+            .any(is_subject)
+        {
+            return ty;
+        }
+        match self.predicate(site.at(callee)) {
+            Some((index, target)) if subject(ast, test, index).is_some_and(is_subject) => {
+                self.predicate_guard(&target, ty, truth)
+            }
+            _ => ty,
+        }
+    }
+
+    fn assertion_guard(
+        &self,
+        site: Site,
+        call: Id,
+        (index, target): (Option<usize>, Option<Type<'a>>),
+        ty: Type<'a>,
+    ) -> Type<'a> {
+        let ast = self.ast(site);
+        match (subject(ast, call, index), target) {
+            (Some(value), None) => self.assume(site, ty, value, true),
+            (Some(value), Some(target)) if same_value(ast, value, site.id) => {
+                self.is_a(ty, &target)
+            }
+            _ => ty,
+        }
+    }
+
+    /// Whether the callee is `Array.isArray` or a name for it.
+    fn is_array_test(&self, mut callee: Site) -> bool {
+        for _ in 0..16 {
+            let ast = self.ast(callee);
+            if ast.property_name(callee.id) == Some("isArray") {
+                return self.field(callee, F::Object).is_some_and(|object| {
+                    ast.is_ident(ast.peel(object.id), "Array") && self.declaration(object).is_none()
+                });
+            }
+            let next = match ast.kind(callee.id) {
+                K::Ident => (self.declaration(callee))
+                    .and_then(|declaration| self.origin(declaration, Meaning::Value)),
+                // `const isArray: typeof Array.isArray`
+                K::Declarator if let Some(annotation) = self.field(callee, F::Type) => (self
+                    .first(annotation))
+                .filter(|query| ast.kind(query.id) == K::TypeQuery)
+                .and_then(|query| self.first(query)),
+                K::Declarator
+                    if ast
+                        .parent(callee.id)
+                        .is_some_and(|id| ast.token(id, "const").is_some()) =>
+                {
+                    self.field(callee, F::Value)
+                }
+                _ => None,
+            };
+            let Some(next) = next else {
+                return false;
+            };
+            callee = next;
+        }
+        false
+    }
+
+    fn predicate_guard(&self, target: &Type<'a>, input: Type<'a>, truth: bool) -> Type<'a> {
+        if target.unknown() && !matches!(target, Atom(_)) {
+            Opaque
+        } else if truth {
+            self.is_a(input, target)
+        } else {
+            self.without(input, target)
+        }
+    }
+
+    /// What `ty` is if it is a `target`, too.
+    pub(super) fn is_a(&self, ty: Type<'a>, target: &Type<'a>) -> Type<'a> {
+        let is_related = |item: &&Type<'a>| {
+            item.unknown()
+                || matches!(item, Atom("unknown"))
+                || has_unknown_part(item)
+                || self.derives_from(target, item)
+                || self.has_shape_of(item, target)
+                || self.has_shape_of(target, item)
+        };
+        // The others can only be a `target` as an intersection with it.
+        let has_related = ty.choices().iter().any(|item| is_related(&item));
+        Type::alternatives(
+            (ty.choices().iter())
+                .filter(|item| !has_related || is_related(item))
+                .filter_map(|item| self.common_type(item, target)),
+        )
+    }
+
+    /// Whether the call is one of a function that is declared as `asserts value`.
+    pub(super) fn is_assertion(&self, call: Site) -> bool {
+        (self.ast(call).callee(call.id))
+            .is_some_and(|callee| self.assertion(call.at(callee)).is_some())
+    }
+
+    /// The parameter that a function asserts, or `None` for `this`, and the type if it asserts that
+    /// the value is one.
+    pub(super) fn assertion(&self, callee: Site) -> Option<(Option<usize>, Option<Type<'a>>)> {
+        let function = self.predicate_function(callee)?;
+        let ast = self.ast(function);
+        let asserted = annotated(ast, function.id, K::AssertsAnnotation, K::Asserts)
+            .and_then(|id| ast.first(id))?;
+        if ast.kind(asserted) == K::TypePredicate {
+            let (index, target) = self.predicate_of(function, asserted)?;
+            return Some((index, Some(target)));
+        }
+        Some((self.predicate_subject(function, asserted)?, None))
+    }
+
+    /// The parameter that a function tests, or `None` for `this`, and what it is if that succeeds.
+    pub(super) fn predicate(&self, callee: Site) -> Option<(Option<usize>, Type<'a>)> {
+        let function = self.predicate_function(callee)?;
+        let ast = self.ast(function);
+        let predicate = annotated(ast, function.id, K::PredicateAnnotation, K::TypePredicate)?;
+        self.predicate_of(function, predicate)
+    }
+
+    fn predicate_function(&self, callee: Site) -> Option<Site> {
+        match self.infer(callee).without_null() {
+            Function(function) => Some(function),
+            _ => None,
+        }
+    }
+
+    fn predicate_of(&self, function: Site, predicate: Id) -> Option<(Option<usize>, Type<'a>)> {
+        let ast = self.ast(function);
+        let index = self.predicate_subject(function, ast.field(predicate, F::Name)?)?;
+        let target = ast.field(predicate, F::Type)?;
+        // Which member of a type a call tests for depends on its arguments.
+        let target = if ast.kind(target) == K::LookupType {
+            Opaque
+        } else {
+            self.infer(function.at(target))
+        };
+        Some((index, target))
+    }
+
+    fn predicate_subject(&self, function: Site, name: Id) -> Option<Option<usize>> {
+        let ast = self.ast(function);
+        if ast.text(name) == "this" {
+            return Some(None);
+        }
+        (self.parameters(function).iter())
+            .position(|parameter| {
+                (ast.field(parameter.id, F::Pattern))
+                    .is_some_and(|pattern| ast.text(pattern) == ast.text(name))
+            })
+            .map(Some)
     }
 
     /// The alternatives of `ty` that are not a `target`.
     fn without(&self, ty: Type<'a>, target: &Type<'a>) -> Type<'a> {
         let left = filter(ty, false, |item| match (target, item) {
-            (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) => Some(a == b),
+            (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) => {
+                Some(a == b || self.derives_from(item, target))
+            }
             (_, Atom("null" | "undefined" | "void")) if !target.can_be_null() => Some(false),
             _ if item.unknown() => None,
             _ => Some(self.compatible(item, target)),
@@ -35,27 +195,6 @@ impl<'a> Project<'a> {
             (left.choices().iter())
                 .map(|item| narrow_union_parts(item, &|part| self.without(part, target))),
         )
-    }
-
-    fn predicate(&self, callee: Site, index: usize) -> Option<Type<'a>> {
-        let Function(function) = self.infer(callee) else {
-            return None;
-        };
-        let ast = self.ast(function);
-        // A function type has no annotation around the predicate.
-        let predicate = (ast.children(function.id))
-            .filter_map(|id| match ast.kind(id) {
-                K::PredicateAnnotation => ast.first(id),
-                _ => Some(id),
-            })
-            .find(|&id| ast.kind(id) == K::TypePredicate)?;
-        let parameter = *self.parameters(function).get(index)?;
-        let name = ast.field(predicate, F::Name)?;
-        let pattern = ast.field(parameter.id, F::Pattern)?;
-        if ast.text(name) != ast.text(pattern) {
-            return None;
-        }
-        Some(self.infer(function.at(ast.field(predicate, F::Type)?)))
     }
 
     /// Whether the type is `{}` or `object`, which tell nothing about the members of a value.
@@ -84,20 +223,40 @@ impl<'a> Project<'a> {
             })
     }
 
+    /// Whether `ty` is assignable to `base` and declares its optional members, too.
+    fn has_shape_of(&self, ty: &Type<'a>, base: &Type<'a>) -> bool {
+        // Only the type of an object literal has the keys of an index signature implicitly.
+        let lacks_index = match (ty, base) {
+            (Shape(own) | Applied(own, _), Shape(expected) | Applied(expected, _)) => {
+                self.has_index_signature(*expected)
+                    && self.ast(*own).kind(own.id) == K::Interface
+                    && !self.has_index_signature(*own)
+            }
+            _ => false,
+        };
+        if lacks_index || !self.compatible(ty, base) {
+            return false;
+        }
+        self.shared_members_count(ty, base)
+            .is_none_or(|(declared, all)| declared == all)
+    }
+
+    /// How many members of `base` the other type declares, and how many there are.
+    fn shared_members_count(&self, ty: &Type<'a>, base: &Type<'a>) -> Option<(usize, usize)> {
+        let members = |ty: &Type<'a>| match ty {
+            Shape(site) | Applied(site, _) => self.structural_members(*site),
+            _ => None,
+        };
+        let (own, expected) = (members(ty)?, members(base)?);
+        let declared = (expected.iter())
+            .filter(|(name, _)| own.iter().any(|(other, _)| other == name))
+            .count();
+        Some((declared, expected.len()))
+    }
+
     fn common_type(&self, item: &Type<'a>, target: &Type<'a>) -> Option<Type<'a>> {
-        if matches!(item, Atom("unknown")) {
-            return Some(target.clone());
-        }
-        if target.unknown() || matches!(target, Atom("unknown")) {
-            return Some(item.clone());
-        }
-        if item.unknown() {
-            let is_unresolved = matches!(item, Opaque | Atom("any")) && self.is_any_object(target);
-            return Some(if is_unresolved {
-                Opaque
-            } else {
-                target.clone()
-            });
+        if let Some(known) = self.known_type(item, target) {
+            return Some(known);
         }
         if matches!(item, Atom("null" | "undefined" | "void")) && !target.can_be_null() {
             return None;
@@ -105,7 +264,22 @@ impl<'a> Project<'a> {
         if self.derives_from(target, item) {
             return Some(target.clone());
         }
-        if self.compatible(item, target) {
+        if has_unknown_part(item) {
+            return Some(with_part(item, target));
+        }
+        match (
+            self.has_shape_of(item, target),
+            self.has_shape_of(target, item),
+        ) {
+            // They may differ in what is not known about their members.
+            (true, true) if is_object(item) && !item.same_evidence(target) => return Some(Opaque),
+            (true, _) => return Some(item.clone()),
+            (_, true) => return Some(target.clone()),
+            _ => {}
+        }
+        // A type is not assignable to one that has only optional members if it declares none of them.
+        let is_weak = matches!(self.shared_members_count(item, target), Some((0, 1..)));
+        if self.compatible(item, target) && !is_weak {
             return Some(item.clone());
         }
         if self.compatible(target, item) {
@@ -113,13 +287,80 @@ impl<'a> Project<'a> {
         }
         match (item, target) {
             (Atom(_) | Literal(..), Atom(_) | Literal(..)) => None,
-            (Intersection(parts), _) if parts.len() >= 32 => Some(item.clone()),
-            (Intersection(parts), _) => {
-                let mut both = parts.to_vec();
-                both.push(target.clone());
-                Some(Intersection(both.into()))
-            }
-            _ => Some(Intersection([item.clone(), target.clone()].into())),
+            _ => Some(with_part(item, target)),
         }
     }
+
+    /// What is left if one of the types says nothing.
+    fn known_type(&self, item: &Type<'a>, target: &Type<'a>) -> Option<Type<'a>> {
+        match (item, target) {
+            (Atom("unknown"), _) => Some(target.clone()),
+            (_, Atom("unknown")) => Some(item.clone()),
+            _ if target.unknown() => Some(item.clone()),
+            (Opaque | Atom("any"), _) if self.is_any_object(target) => Some(Opaque),
+            _ => item.unknown().then(|| target.clone()),
+        }
+    }
+}
+
+/// `item & target`.
+fn with_part<'a>(item: &Type<'a>, target: &Type<'a>) -> Type<'a> {
+    match item {
+        Intersection(parts) if parts.len() >= 32 => item.clone(),
+        Intersection(parts) => {
+            let mut both = parts.to_vec();
+            both.push(target.clone());
+            Intersection(both.into())
+        }
+        _ => Intersection([item.clone(), target.clone()].into()),
+    }
+}
+
+/// Whether the type is an intersection that is compatible with everything because of one part.
+fn has_unknown_part(ty: &Type) -> bool {
+    matches!(ty, Intersection(parts) if parts.iter().any(Type::unknown))
+}
+
+/// The node of the kind in the return type of a function. A function type has no annotation
+/// around it.
+fn annotated(ast: &Ast, function: Id, annotation: K, kind: K) -> Option<Id> {
+    (ast.children(function))
+        .filter_map(|id| {
+            if ast.kind(id) == annotation {
+                ast.first(id)
+            } else {
+                Some(id)
+            }
+        })
+        .find(|&id| ast.kind(id) == kind)
+}
+
+fn is_object(ty: &Type) -> bool {
+    matches!(ty, Shape(_) | Applied(..))
+}
+
+/// The value that a predicate is about. The receiver is what a method calls `this`.
+fn subject(ast: &Ast, call: Id, index: Option<usize>) -> Option<Id> {
+    match index {
+        Some(index) => ast.args(call).get(index).copied(),
+        None => ast.field(ast.callee(call)?, F::Object),
+    }
+}
+
+fn optional_call(ast: &Ast, test: Id, callee: Id) -> bool {
+    ast.field(test, F::OptionalChain).is_some()
+        || std::iter::successors(Some(callee), |&id| ast.field(id, F::Object))
+            .take(16)
+            .any(|id| ast.field(id, F::OptionalChain).is_some())
+}
+
+fn array_guard(ty: Type, truth: bool) -> Type {
+    if truth && matches!(ty, Atom("unknown")) {
+        return Array(std::rc::Rc::new(Atom("any")));
+    }
+    filter(ty, truth, |item| match item {
+        Array(_) | Tuple(_) => Some(true),
+        _ if item.unknown() => None,
+        _ => Some(false),
+    })
 }

@@ -163,6 +163,7 @@ names! {
         TypeAnnotation "type_annotation",
         TypePredicate "type_predicate",
         PredicateAnnotation "type_predicate_annotation",
+        Asserts "asserts",
         AssertsAnnotation "asserts_annotation",
         Primitive "predefined_type",
         ParenthesizedType "parenthesized_type",

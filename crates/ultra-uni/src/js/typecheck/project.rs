@@ -45,6 +45,7 @@ impl<'a> Project<'a> {
             options,
             members: members::Index::default(),
             depth: Cell::new(0),
+            path_depth: Cell::new(0),
             height: Cell::new(0),
             short_circuits: RefCell::default(),
             hierarchies: RefCell::default(),
@@ -128,11 +129,12 @@ impl<'a> Project<'a> {
         } = parsed;
         let file = self.files.len();
         let scopes = checked.then(|| scopes.unwrap_or_else(|| Scopes::new(&ast)));
-        let exit_tests = if checked {
-            super::flow::exit_tests(&ast)
+        let outcomes = if checked {
+            super::flow::outcomes(&ast)
         } else {
             HashMap::new()
         };
+        let writes = super::flow::writes(&ast);
         let last_writes = (scopes.as_ref())
             .map(|scopes| super::flow::last_writes(&ast, scopes))
             .unwrap_or_default();
@@ -142,7 +144,8 @@ impl<'a> Project<'a> {
         let mut input = File {
             path,
             types: RefCell::default(),
-            exit_tests,
+            outcomes,
+            writes,
             last_writes,
             ast,
             missing_expressions,
@@ -650,6 +653,7 @@ fn star_export<'a>(ast: &Ast<'a>, statement: Id) -> Option<&'a str> {
     ast.plain_string(ast.field(statement, F::Source)?)
 }
 
+// code-gauge-allow functionNcss -- one table selects the names of each kind of declaration
 pub(super) fn declarations<'a>(ast: &Ast<'a>, mut id: Id) -> Vec<(&'a str, Id)> {
     while ast.is(
         id,
@@ -696,6 +700,9 @@ pub(super) fn declarations<'a>(ast: &Ast<'a>, mut id: Id) -> Vec<(&'a str, Id)> 
                 Some((ast.text(key), item))
             })
             .collect(),
+        K::ImportAlias => (ast.first(id))
+            .map(|item| vec![(ast.text(item), id)])
+            .unwrap_or_default(),
         K::ClassDecl
         | K::AbstractClassDecl
         | K::GeneratorDecl

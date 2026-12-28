@@ -1,6 +1,7 @@
 use super::{F, Issue, K, Project, Site, Type, diagnostics::issue};
+use Type::*;
 
-impl Project<'_> {
+impl<'a> Project<'a> {
     pub(super) fn empty_resolution(&self, call: Site) -> Option<Issue> {
         let ast = self.ast(call);
         let callee = ast.callee(call.id)?;
@@ -162,5 +163,38 @@ impl Project<'_> {
             receiver = next
         }
         false
+    }
+
+    /// The type that a function called as `signature` gets for its `parameter` at the position.
+    pub(super) fn supplied_parameter(
+        &self,
+        signature: Site,
+        position: usize,
+        parameter: Site,
+    ) -> Option<Type<'a>> {
+        let is_rest = |site: Site| {
+            let ast = self.ast(site);
+            ast.children(site.id).any(|id| ast.kind(id) == K::Rest)
+        };
+        let parameters = self.parameters(signature);
+        let last = parameters.len().checked_sub(1)?;
+        let rest = is_rest(parameters[last]).then_some(last);
+        match rest.filter(|&rest| position >= rest) {
+            Some(rest) => {
+                let values = self.infer(parameters[rest]);
+                if is_rest(parameter) {
+                    return (position == rest).then_some(values);
+                }
+                match values {
+                    Array(item) => Some((*item).clone()),
+                    Tuple(items) => items.get(position - rest).cloned(),
+                    _ => None,
+                }
+            }
+            None if is_rest(parameter) => (rest.is_none() && position <= last).then(|| {
+                Tuple((parameters[position..].iter().map(|&item| self.infer(item))).collect())
+            }),
+            None => (parameters.get(position)).map(|&item| self.infer(item)),
+        }
     }
 }

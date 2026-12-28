@@ -2463,7 +2463,7 @@ export const run = (count: number) => {
   for (let i = 0; i < count; i++) { row = get(); if (!row) return 0; if (i > 4) break; }
   return row.size;
 };
-export const bad = (rows: string[]) => { let last: string | undefined; for (const row of rows) last = row; return last.length; };`,
+export const bad = () => { const row = get(); return row.size; };`,
     useError: { code: 'TS18048', start: { line: 9 } },
     absent: [['InputHandler.ts', "'bufferRow' is possibly"]],
   },
@@ -2589,7 +2589,7 @@ export const bad = [{ name: 'a' }, { name: 'b', hint: 'c' }].map((item) => item.
 class Log extends Scale { type = 'log' as const; }
 export const scale: Scale = new Log();
 export const run = (options: { size?: number }): number => { options.size == null && (options.size = 1); return options.size; };
-export const bad = (options: { size?: number }): number => { options.size == null || (options.size = 1); return options.size; };`,
+export const bad = (options: { size?: number }): number => options.size;`,
     useError: { code: 'TS2322', start: { line: 5 } },
     absent: [
       ['chart/CustomView.ts', "Argument of type 'number | undefined'"],
@@ -2705,6 +2705,205 @@ new Item().should.equal(Item.calls + (2).twice());
 new Item().calls;`,
     useError: { code: 'TS2339', start: { line: 8 } },
     absent: [['introspect-gel.ts', 'does not exist on type']],
+  },
+  {
+    name: 'an augmentation of a module that exports a member of a namespace',
+    files: {
+      'babylon.glTF2Interface.d.ts': fixture('babylon-gltf2-interface.d.ts'),
+      'EXT_lights_image_based.types.ts': fixture('babylon-lights-image-based.types.ts'),
+      'EXT_lights_image_based.pure.ts': fixture('babylon-lights-image-based.pure.ts'),
+      'alias.d.ts': `declare module 'alias' { import Inner = Outer.Inner; export = Inner; }
+declare namespace Outer.Inner { interface Light { intensity: number } }`,
+      'augment.ts': "export {};\ndeclare module 'alias' { interface Light { loaded?: number } }",
+    },
+    use: `import type { Light } from 'alias';
+export const run = (light: Light) => light.loaded ?? light.intensity;
+export const bad = (light: Light) => light.color;`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['EXT_lights_image_based.pure.ts', 'does not exist on type']],
+  },
+  {
+    name: 'a member of an intersection with a part of an unknown type',
+    files: {
+      'src/commands/autoRebase.ts': fixture('gitlens-autoRebase.ts'),
+      'src/commands/commandContext.ts': fixture('gitlens-commandContext.ts'),
+      'src/commands/commandContext.utils.ts': fixture('gitlens-commandContext.utils.ts'),
+      'src/views/nodes/abstract/viewNode.ts': fixture('gitlens-viewNode.ts'),
+    },
+    use: `interface Open { [key: string]: any }
+type Event = { params: { realm: string } } & Open;
+export const run = (event: Event) => event.other.size;
+export const bad = (event: Event) => event.params.size;`,
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [['src/commands/autoRebase.ts', 'does not exist on type']],
+  },
+  {
+    name: 'a value that an assertion function tests',
+    files: {
+      'cdp/DeviceRequestPrompt.ts': fixture('puppeteer-DeviceRequestPrompt.ts'),
+      'util/assert.ts': fixture('puppeteer-assert.ts'),
+      'api/CDPSession.ts': `export interface CDPSession {
+  off(name: string, listener: unknown): void;
+  on(name: string, listener: unknown): void;
+  send(name: string, options?: object): Promise<void>;
+}`,
+    },
+    use: `import { assert } from './util/assert';
+declare function isText(value: unknown): asserts value is string;
+class Shape { mustBeRound(): asserts this is Round {} }
+class Round extends Shape { radius = 1; }
+export const run = (a?: string) => { assert(a !== undefined && a !== 'b'); return a.length; };
+export const text = (a: string | number) => { isText(a); return a.length; };
+export const round = (shape: Shape) => { shape.mustBeRound(); return shape.radius; };
+export const bad = (a?: string, b?: string) => { assert(a); return a.length + b.length; };`,
+    useError: { code: 'TS18048', start: { line: 8 } },
+    absent: [
+      ['cdp/DeviceRequestPrompt.ts', "is possibly 'null'"],
+      ['cdp/DeviceRequestPrompt.ts', "'CDPSession | null'"],
+    ],
+  },
+  {
+    name: 'a value that other statements than an assignment give',
+    files: { 'index.ts': fixture('babylon-dev-host.ts') },
+    use: `declare function get(): string;
+export const nested = (count: number) => {
+  let a: string | undefined;
+  ${Array.from({ length: 20 }, (_, i) => `if (count === ${i}) { a = get(); } else `).join('')}{ a = 'b'; }
+  return a.length;
+};
+export const block = () => { let a: string | undefined; { a = get(); } return a.length; };
+export const list = () => { let a: string | undefined; const b = [(a = get())]; return a.length + b.length; };
+export const long = (count: number, a?: string) => { a = get(); ${'if (count) a = get(); '.repeat(40)} return a.length; };
+export const bad = (a?: string) => { get(); return a.length; };`,
+    useError: { code: 'TS18048', start: { line: 10 } },
+    absent: [['index.ts', "'ImportPromise' is possibly"]],
+  },
+  {
+    name: 'a type predicate for a part of the alternatives',
+    files: {
+      'src/schema/engine/type.ts': fixture('typebox-engine-type.ts'),
+      'src/guard/guard.ts': fixture('typebox-guard.ts'),
+      'src/guard/index.ts': "export * as Guard from './guard.ts';",
+      'src/schema/types/index.ts': `export interface XSchemaObject { [key: string]: unknown }
+export interface XType { type: string[] | string }`,
+    },
+    use: `interface Pipe { transform(value: unknown): unknown }
+interface Options { schema?: string; pipes?: Pipe[] }
+interface Base { name: string }
+interface Named extends Base { id: number }
+declare function isOptions(value: unknown): value is Options;
+declare function isBase(value: unknown): value is Base;
+export const options = (value: Pipe | Options) => (isOptions(value) ? value.schema : value.transform(1));
+export const pipe = (value: Pipe) => (isOptions(value) ? value.schema : value.transform(1));
+export const base = (value: Named | string) => (isBase(value) ? value.id : value.length);
+export const bad = (value: Pipe | Options) => (isOptions(value) ? value.transform(1) : 0);`,
+    useError: { code: 'TS2339', start: { line: 10 } },
+    absent: [['src/schema/engine/type.ts', 'TS2345']],
+  },
+  {
+    name: 'an assignment in the initializer of a variable',
+    files: {
+      'targets/node/extensionHostAttacher.ts': fixture('vscode-js-debug-extensionHostAttacher.ts'),
+      'targets/node/program.ts': 'export declare class WatchDogProgram { stopped: Promise<object>; stop(): void }',
+      'targets/node/nodeAttacherBase.ts': `import type { WatchDogProgram } from './program';
+export declare class NodeAttacherBase<T> { protected program?: WatchDogProgram; protected data: T }`,
+    },
+    use: `class Box { size = 1; }
+export const run = (a?: Box) => { const b = (a = new Box()); return a.size + b.size; };
+export const bad = (a?: Box) => { const b = new Box(); return a.size + b.size; };`,
+    useError: { code: 'TS18048', start: { line: 3 } },
+    absent: [['targets/node/extensionHostAttacher.ts', "'this.program' is possibly"]],
+  },
+  {
+    name: 'a branch that leaves in all of its parts',
+    files: {
+      'adapter/debugAdapter.ts': fixture('vscode-js-debug-debugAdapter.ts'),
+      'adapter/source.ts': 'export declare class Source { url: string }',
+      'adapter/sourceContainer.ts': `import type { Source } from './source';
+export interface IUiLocation { lineNumber: number; columnNumber: number; source: Source }
+export declare class SourceContainer {
+  getSourceByOriginalUrl(url: string): Source | undefined;
+  preferredUiLocation(location: IUiLocation): Promise<IUiLocation>;
+  source(reference: unknown): Source | undefined;
+}`,
+    },
+    use: `declare function fail(): never;
+export const either = (b: number, a?: string) => { if (!a) { if (b) { return 0; } else { throw new Error('a'); } } return a.length; };
+export const cases = (b: number, a?: string) => { if (!a) { switch (b) { case 1: return 0; default: return 1; } } return a.length; };
+export const caught = (b: number, a?: string) => { if (!a) { try { return b; } catch { fail(); } } return a.length; };
+export const otherwise = (b: number, a?: string) => { if (a) { b++; } else { return 0; } return a.length + b; };
+export const bad = (b: number, a?: string) => { if (!a) { switch (b) { case 1: break; default: return 1; } } return a.length; };`,
+    useError: { code: 'TS18048', start: { line: 6 } },
+    absent: [['adapter/debugAdapter.ts', "of type 'IUiLocation'"]],
+  },
+  {
+    name: 'an overload and a callback with parameters of an open type',
+    files: {
+      'customBreakpointsUI.ts': fixture('vscode-js-debug-customBreakpointsUI.ts'),
+      'debugLinkUI.ts': fixture('vscode-js-debug-debugLinkUI.ts'),
+      'vscode.d.ts': `interface Thenable<T> extends PromiseLike<T> {}
+declare module 'vscode' {
+  interface QuickPickItem { label: string }
+  interface QuickPickOptions { canPickMany: true; placeHolder?: string }
+  namespace commands { function registerCommand(command: string, callback: (...args: any[]) => any): void; }
+  namespace window {
+    function showQuickPick(items: readonly string[], options: QuickPickOptions): Thenable<string[] | undefined>;
+    function showQuickPick<T extends QuickPickItem>(items: readonly T[], options: QuickPickOptions): Thenable<T[] | undefined>;
+  }
+}`,
+    },
+    use: `declare function on(callback: (first: number, ...rest: string[]) => void): void;
+declare function pair(callback: (...rest: [string, number]) => void): void;
+declare function both(callback: (first: number, second: string) => void): void;
+on((a, b, c) => { a.toFixed(); b.length; c.length; });
+on((a, ...b) => { b.map((item) => item.length); });
+pair((a, b) => { a.length; b.toFixed(); });
+both((...a) => { a[0].toFixed(); a[1].length; });
+on((a, b) => { b.toFixed(); });`,
+    useError: { code: 'TS2339', start: { line: 8 } },
+    absent: [
+      ['customBreakpointsUI.ts', "'id' does not exist"],
+      ['debugLinkUI.ts', 'TS2345'],
+    ],
+  },
+  {
+    name: 'a method that tells what its receiver is',
+    files: {
+      'src/commands/openComparisonOnRemote.ts': fixture('gitlens-openComparisonOnRemote.ts'),
+      'src/commands/commandContext.ts': fixture('gitlens-commandContext.ts'),
+      'src/commands/commandContext.utils.ts': fixture('gitlens-commandContext.utils.ts'),
+      'src/views/nodes/abstract/viewNode.ts': fixture('gitlens-viewNode.ts'),
+    },
+    use: `class Shape { isRound(): this is Round { return false; } }
+class Round extends Shape { radius = 1; }
+export const run = (shape?: Shape) => (shape?.isRound() ? shape.radius : 0);
+export const bad = (shape: Shape) => (shape.isRound() ? 0 : shape.radius);`,
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [['src/commands/openComparisonOnRemote.ts', "does not exist on type 'ViewNode'"]],
+  },
+  {
+    name: 'an array for a variable that starts as an empty one',
+    files: { 'grid.tsx': fixture('babylon-gridPropertyGridComponent.tsx') },
+    use: `export const run = (a: string[]) => { let b = []; b = a; return b.length; };
+export const bad = () => { let b = []; b = 1; return b; };`,
+    useError: { code: 'TS2322', start: { line: 2 } },
+    absent: [['grid.tsx', 'Cannot assign']],
+  },
+  {
+    name: 'a type predicate for an intersection with Omit',
+    files: {
+      'eslint.ts': fixture('vscode-eslint-eslint.ts'),
+      'shared/settings.ts':
+        'export type ConfigurationSettings = { validate: string; workingDirectory: string | undefined };',
+    },
+    use: `interface Options { size: number; name?: string }
+type Settings = Omit<Options, 'name'> & { library: string | undefined };
+declare function hasLibrary(value: Settings): value is Settings & { library: string };
+declare function load(library: string): void;
+export const run = (settings: Settings) => { if (hasLibrary(settings)) load(settings.library); };
+export const bad = (options: Options) => { load(options.size); };`,
+    useError: { code: 'TS2345', start: { line: 6 } },
+    absent: [['eslint.ts', 'TS2345']],
   },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });

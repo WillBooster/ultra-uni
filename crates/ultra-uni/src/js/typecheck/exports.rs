@@ -95,6 +95,7 @@ impl<'a> Project<'a> {
     }
 
     // code-gauge-allow functionCognitiveComplexity -- one search over all that a module exports
+    // code-gauge-allow functionNcss -- one search over all that a module exports
     pub(super) fn resolve_export(
         &self,
         module: Site,
@@ -102,21 +103,35 @@ impl<'a> Project<'a> {
         meaning: Meaning,
         mut project: impl FnMut(Site) -> Option<Type<'a>>,
     ) -> Option<Export<'a>> {
+        // If it is unknown what the module exports, only an augmentation of that can be found.
+        let found = |declaration, is_known| {
+            if is_known {
+                Export::Declaration(declaration)
+            } else {
+                Export::Member(Type::Opaque)
+            }
+        };
         let mut pending = vec![module];
         let mut visited = HashSet::new();
         let mut values = Vec::new();
         let mut files = Vec::new();
+        let mut is_known = true;
         while let Some(item) = pending.pop() {
             if !visited.insert(item) {
                 continue;
             }
             let assignment = (self.fragments(item)).find_map(|part| self.assignments.get(&part));
             if let Some(assignment) = assignment {
-                let value = self.assigned_value(assignment.value);
+                let assigned = self.assigned_value(assignment.value);
+                let target = self.path_target(assigned, Meaning::Value);
+                let value = target.unwrap_or(assigned);
                 if name == "default" {
                     return Some(Export::Declaration(value));
                 }
-                pending.extend(assignment.namespace);
+                let namespace = (assignment.namespace)
+                    .or_else(|| self.path_target(assigned, Meaning::Namespace));
+                is_known &= target.or(namespace).is_some();
+                pending.extend(namespace.filter(|&found| self.is_namespace(found)));
                 match self.ast(value).kind(value.id) {
                     K::Namespace | K::Module | K::NamespaceImport | K::ImportRequire => {
                         pending.extend(self.module_binding(value))
@@ -129,7 +144,7 @@ impl<'a> Project<'a> {
                 files.push(item);
             }
             if let Some(declaration) = self.direct_export(item, name, meaning, &mut pending) {
-                return Some(Export::Declaration(declaration));
+                return Some(found(declaration, is_known));
             }
         }
         let member = (values.into_iter()).find_map(|value| project(value).map(Export::Member));
@@ -137,7 +152,7 @@ impl<'a> Project<'a> {
         member.or_else(|| {
             files.into_iter().find_map(|file| {
                 self.ambient_member(file, name, meaning)
-                    .map(Export::Declaration)
+                    .map(|declaration| found(declaration, is_known))
             })
         })
     }
@@ -148,6 +163,46 @@ impl<'a> Project<'a> {
         } else {
             value
         }
+    }
+
+    /// The declaration behind `A.B` or an import. Any other site stands for itself.
+    fn path_target(&self, site: Site, meaning: Meaning) -> Option<Site> {
+        let ast = self.ast(site);
+        match ast.kind(site.id) {
+            K::ImportAlias => self.path(site.at(ast.children(site.id).last()?), meaning),
+            K::Member => self.path(site, meaning),
+            K::ImportSpecifier | K::ImportClause => self.origin(site, meaning),
+            K::Ident => None,
+            _ => Some(site),
+        }
+    }
+
+    fn path(&self, site: Site, meaning: Meaning) -> Option<Site> {
+        // Aliases can lead back to themselves.
+        if self.path_depth.get() >= 8 {
+            return None;
+        }
+        self.path_depth.set(self.path_depth.get() + 1);
+        let target = self.resolve_path(site, meaning);
+        self.path_depth.set(self.path_depth.get() - 1);
+        target
+    }
+
+    fn resolve_path(&self, site: Site, meaning: Meaning) -> Option<Site> {
+        let ast = self.ast(site);
+        let declaration = if ast.kind(site.id) == K::Ident {
+            let name = ast.text(site.id);
+            (self.enclosing_declaration(site, name, meaning))
+                .or_else(|| self.files[site.file].names.lookup(name, meaning))
+                .or_else(|| self.globals.lookup(name, meaning))?
+        } else {
+            let mut parts = ast.children(site.id);
+            let owner = self.path(site.at(parts.next()?), Meaning::Namespace)?;
+            let name = ast.text(parts.last()?);
+            (self.resolve_export(self.module_binding(owner)?, name, meaning, |_| None)?)
+                .declaration()?
+        };
+        self.origin(declaration, meaning)
     }
 
     fn direct_export(
@@ -224,6 +279,7 @@ impl<'a> Project<'a> {
                     site = self.exported_name(site, ast.text(site.id), meaning)?;
                     continue;
                 }
+                K::ImportAlias => return self.path_target(site, meaning),
                 _ => return Some(site),
             };
             site = (self.resolve_export(module, name, meaning, |_| None))?.declaration()?;

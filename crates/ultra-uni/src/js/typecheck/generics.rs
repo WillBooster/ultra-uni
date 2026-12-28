@@ -283,7 +283,7 @@ impl<'a> Project<'a> {
         &self,
         callback: Site,
         args: super::Id,
-        position: usize,
+        (parameter, position): (Site, usize),
     ) -> Option<Type<'a>> {
         let ast = self.ast(callback);
         let call = callback.at(ast.parent(args)?);
@@ -317,9 +317,9 @@ impl<'a> Project<'a> {
         let index = ast.children(args).position(|arg| arg == callback.id)?;
         let listener = *self.parameters(function).get(index)?;
         let signature = self.callable(&self.infer(listener))?;
-        let value = *self.parameters(signature).get(position)?;
-        self.indexed_result(function, call, value)
-            .or_else(|| Some(self.infer(value)))
+        (self.parameters(signature).get(position))
+            .and_then(|&value| self.indexed_result(function, call, value))
+            .or_else(|| self.supplied_parameter(signature, position, parameter))
     }
 
     pub(super) fn indexed_result(

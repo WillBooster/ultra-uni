@@ -142,7 +142,7 @@ impl<'a> Project<'a> {
         }
         let container = ast.parent(function)?;
         let expected = match ast.kind(container) {
-            K::Args => return self.callback_argument(site.at(function), container, index),
+            K::Args => return self.callback_argument(site.at(function), container, (site, index)),
             K::Declarator | K::Field => self.infer(self.field(site.at(container), F::Type)?),
             K::Return => {
                 let outer = ast
@@ -155,22 +155,7 @@ impl<'a> Project<'a> {
         let Function(target) = expected else {
             return None;
         };
-        let parameters = self.parameters(target);
-        let param = *parameters.get(index)?;
-        if ast.children(site.id).any(|id| ast.kind(id) == K::Rest)
-            && !self
-                .ast(target)
-                .children(param.id)
-                .any(|id| self.ast(target).kind(id) == K::Rest)
-        {
-            return Some(Tuple(
-                parameters[index..]
-                    .iter()
-                    .map(|&item| self.infer(item))
-                    .collect(),
-            ));
-        }
-        Some(self.infer(param))
+        self.supplied_parameter(target, index, site)
     }
 
     fn literal_or_declaration(&self, site: Site) -> Type<'a> {

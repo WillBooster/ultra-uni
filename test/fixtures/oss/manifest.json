@@ -3310,5 +3310,119 @@
     "repository": "https://github.com/drizzle-team/drizzle-orm",
     "commit": "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d",
     "path": "drizzle-kit/src/introspect-gel.ts"
+  },
+  {
+    "file": "babylon-gltf2-interface.d.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "b9573237c08a2e1239e96761d99f3707ddc64852",
+    "path": "packages/public/glTF2Interface/babylon.glTF2Interface.d.ts"
+  },
+  {
+    "file": "babylon-lights-image-based.types.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "b9573237c08a2e1239e96761d99f3707ddc64852",
+    "path": "packages/dev/loaders/src/glTF/2.0/Extensions/EXT_lights_image_based.types.ts"
+  },
+  {
+    "file": "babylon-lights-image-based.pure.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "b9573237c08a2e1239e96761d99f3707ddc64852",
+    "path": "packages/dev/loaders/src/glTF/2.0/Extensions/EXT_lights_image_based.pure.ts"
+  },
+  {
+    "file": "babylon-dev-host.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "b9573237c08a2e1239e96761d99f3707ddc64852",
+    "path": "packages/tools/devHost/src/index.ts"
+  },
+  {
+    "file": "babylon-gridPropertyGridComponent.tsx",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "b9573237c08a2e1239e96761d99f3707ddc64852",
+    "path": "packages/tools/guiEditor/src/components/propertyTab/propertyGrids/gui/gridPropertyGridComponent.tsx"
+  },
+  {
+    "file": "gitlens-autoRebase.ts",
+    "repository": "https://github.com/gitkraken/vscode-gitlens",
+    "commit": "98c49589c417a17529c7d9a5263d86195a00b381",
+    "path": "src/commands/autoRebase.ts"
+  },
+  {
+    "file": "gitlens-openComparisonOnRemote.ts",
+    "repository": "https://github.com/gitkraken/vscode-gitlens",
+    "commit": "98c49589c417a17529c7d9a5263d86195a00b381",
+    "path": "src/commands/openComparisonOnRemote.ts"
+  },
+  {
+    "file": "gitlens-commandContext.ts",
+    "repository": "https://github.com/gitkraken/vscode-gitlens",
+    "commit": "98c49589c417a17529c7d9a5263d86195a00b381",
+    "path": "src/commands/commandContext.ts"
+  },
+  {
+    "file": "gitlens-commandContext.utils.ts",
+    "repository": "https://github.com/gitkraken/vscode-gitlens",
+    "commit": "98c49589c417a17529c7d9a5263d86195a00b381",
+    "path": "src/commands/commandContext.utils.ts"
+  },
+  {
+    "file": "gitlens-viewNode.ts",
+    "repository": "https://github.com/gitkraken/vscode-gitlens",
+    "commit": "98c49589c417a17529c7d9a5263d86195a00b381",
+    "path": "src/views/nodes/abstract/viewNode.ts"
+  },
+  {
+    "file": "puppeteer-DeviceRequestPrompt.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "61c42544a6f5a783d14f502ffea25fec96437cf3",
+    "path": "packages/puppeteer-core/src/cdp/DeviceRequestPrompt.ts"
+  },
+  {
+    "file": "puppeteer-assert.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "61c42544a6f5a783d14f502ffea25fec96437cf3",
+    "path": "packages/puppeteer-core/src/util/assert.ts"
+  },
+  {
+    "file": "typebox-engine-type.ts",
+    "repository": "https://github.com/sinclairzx81/typebox",
+    "commit": "b37fe6798103b43f377c1ce6e7de342eda92ad03",
+    "path": "src/schema/engine/type.ts"
+  },
+  {
+    "file": "typebox-guard.ts",
+    "repository": "https://github.com/sinclairzx81/typebox",
+    "commit": "b37fe6798103b43f377c1ce6e7de342eda92ad03",
+    "path": "src/guard/guard.ts"
+  },
+  {
+    "file": "vscode-js-debug-extensionHostAttacher.ts",
+    "repository": "https://github.com/microsoft/vscode-js-debug",
+    "commit": "9b7107e06eb71dd7d80e8df879d9bac16756cdb3",
+    "path": "src/targets/node/extensionHostAttacher.ts"
+  },
+  {
+    "file": "vscode-js-debug-debugAdapter.ts",
+    "repository": "https://github.com/microsoft/vscode-js-debug",
+    "commit": "9b7107e06eb71dd7d80e8df879d9bac16756cdb3",
+    "path": "src/adapter/debugAdapter.ts"
+  },
+  {
+    "file": "vscode-js-debug-customBreakpointsUI.ts",
+    "repository": "https://github.com/microsoft/vscode-js-debug",
+    "commit": "9b7107e06eb71dd7d80e8df879d9bac16756cdb3",
+    "path": "src/ui/customBreakpointsUI.ts"
+  },
+  {
+    "file": "vscode-js-debug-debugLinkUI.ts",
+    "repository": "https://github.com/microsoft/vscode-js-debug",
+    "commit": "9b7107e06eb71dd7d80e8df879d9bac16756cdb3",
+    "path": "src/ui/debugLinkUI.ts"
+  },
+  {
+    "file": "vscode-eslint-eslint.ts",
+    "repository": "https://github.com/microsoft/vscode-eslint",
+    "commit": "5fa2b9680f219190587eb128fdd292e585f3d849",
+    "path": "server/src/eslint.ts"
   }
 ]

@@ -124,27 +124,27 @@ impl<'a> Type<'a> {
 
     /// The type of a member that an intersection declares both ways.
     pub(super) fn meet(self, other: Self) -> Self {
-        if self.unknown() || other.unknown() {
-            return self.meet_unknown(other);
+        // Neither says what the other one lacks.
+        if self.unknown() {
+            return self;
+        }
+        if other.unknown() {
+            return other;
         }
         if let (Self::Array(a), Self::Array(b)) = (&self, &other) {
             return Self::Array(Rc::new((**a).clone().meet((**b).clone())));
         }
-        let holds = |ty: &Self, part: &Self| {
-            (ty.choices().iter())
-                .any(|item| item.same_evidence(part) || item.same_evidence(&part.wide()))
-        };
         let mut others = (other.choices().iter())
             .filter(|part| !part.absent())
             .peekable();
-        let is_narrower = others.peek().is_some() && others.all(|part| holds(&self, part));
+        let is_narrower = others.peek().is_some() && others.all(|part| self.holds(part));
         let is_object =
             |part: &Self| part.absent() || matches!(part, Self::Shape(_) | Self::Applied(..));
-        let is_wider = (self.choices().iter()).all(|part| part.absent() || holds(&other, part));
+        let is_wider = (self.choices().iter()).all(|part| part.absent() || other.holds(part));
         if !is_narrower && !is_wider && self.choices().iter().chain(other.choices()).all(is_object)
         {
             let shared = (self.choices().iter())
-                .filter(|part| part.absent() && holds(&other, part))
+                .filter(|part| part.absent() && other.holds(part))
                 .cloned()
                 .collect::<Vec<_>>();
             let both = [self.without_null(), other.without_null()];
@@ -159,25 +159,15 @@ impl<'a> Type<'a> {
         };
         Self::union(
             (values.choices().iter())
-                .filter(|part| !part.absent() || holds(&self, part) && holds(&other, part))
+                .filter(|part| !part.absent() || self.holds(part) && other.holds(part))
                 .cloned(),
         )
     }
 
-    fn meet_unknown(self, other: Self) -> Self {
-        let (unknown, known) = if self.unknown() {
-            (self, other)
-        } else {
-            (other, self)
-        };
-        // Others, such as a type parameter, may still get a type.
-        let is_final = matches!(unknown, Self::Opaque);
-        // `{ a?: Unresolved } & { a: Unresolved }` has the member.
-        if is_final && (known.choices().iter()).any(|part| !part.absent() && !part.unknown()) {
-            known
-        } else {
-            unknown
-        }
+    /// Whether the part, or what it is a literal of, is one of the alternatives.
+    fn holds(&self, part: &Self) -> bool {
+        (self.choices().iter())
+            .any(|item| item.same_evidence(part) || item.same_evidence(&part.wide()))
     }
 
     pub(super) fn same_evidence(&self, other: &Self) -> bool {

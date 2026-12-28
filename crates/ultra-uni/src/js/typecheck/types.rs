@@ -313,7 +313,12 @@ impl<'a> Project<'a> {
             return self.union_property(options, &mut nested);
         }
         if let Type::Intersection(parts) = ty {
-            return intersection_member(parts.iter().filter_map(&mut nested)).or_else(|| {
+            // An index signature is only for keys that no part declares.
+            let (declaring, indexed): (Vec<_>, Vec<_>) =
+                (parts.iter()).partition(|part| !self.answers_by_index(part, key, depth));
+            let member = intersection_member(declaring.into_iter().filter_map(&mut nested))
+                .or_else(|| intersection_member(indexed.into_iter().filter_map(&mut nested)));
+            return member.or_else(|| {
                 // `(A | B) & { type: 'a' }` can leave only the alternatives that have the property.
                 let mut has_member = |ty: &Type<'a>, key: &str| {
                     (ty.choices().iter()).any(|option| {

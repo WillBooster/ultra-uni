@@ -129,7 +129,8 @@ struct File<'a> {
     has_namespaces: bool,
     checked: bool,
     lintable: bool,
-    exit_tests: HashMap<Id, Vec<(Id, Option<Id>)>>,
+    outcomes: HashMap<Id, Vec<flow::Outcome>>,
+    writes: HashMap<&'a str, Vec<Id>>,
     last_writes: HashMap<usize, Id>,
     esm: bool,
 }
@@ -155,6 +156,7 @@ struct Project<'a> {
     member_lists: RefCell<HashMap<(Site, bool), Rc<[(&'a str, bool)]>>>,
     call_signatures: RefCell<HashMap<Site, (Site, Option<Issue>)>>,
     depth: Cell<usize>,
+    path_depth: Cell<usize>,
 }
 
 struct Inferred<'a> {
