@@ -21,10 +21,14 @@ struct View<'a> {
     tree: Tree,
 }
 
-/// The views that the search for groups parsed, by the position of their configurations, to scan
-/// without parsing them again. The trees of large files take much memory, so those are dropped.
-struct KeptViews<'a> {
-    views: Vec<Option<View<'a>>>,
+/// Parses the configurations of one file. The views that the search for groups parsed are kept, by
+/// the position of their configurations, to scan without parsing them again. The trees of large
+/// files take much memory, so those are dropped.
+struct Views<'a> {
+    language: &'a str,
+    source: &'a str,
+    directives: &'a Directives<'a>,
+    kept: Vec<Option<View<'a>>>,
     room: usize,
 }
 
@@ -78,33 +82,15 @@ pub fn complexity(
         mut selections,
         mut space,
     } = directives.coverage_of(&searched)?;
-    let parse = |selection: &Selection| View::parse(language, source, directives, selection);
-    let mut kept = KeptViews {
-        views: Vec::new(),
-        room: if source.len() <= KEPT_SOURCE {
-            KEPT_CODE
-        } else {
-            0
-        },
-    };
-    let groups = groups_in_function_bodies(
-        directives,
-        &searched,
-        &mut selections,
-        &mut space,
-        &parse,
-        &mut kept,
-        profile,
-    )?;
+    let mut views = Views::new(language, source, directives);
+    let groups =
+        groups_in_function_bodies(&mut views, &searched, &mut selections, &mut space, profile)?;
     let groups = branching_groups(groups, &selections, &mut space, language, profile)?;
     let arms = ArmDepth::new(&groups);
     let arm_depth = |offset: usize| arms.at(offset);
     let mut merged = Merged::new(detail);
     for (i, selection) in selections.iter().enumerate() {
-        let view = match kept.take(i) {
-            Some(view) => view,
-            None => parse(selection)?,
-        };
+        let view = views.take(i, selection)?;
         let opened: Vec<_> = (groups.iter())
             .filter(|group| selection.active(group.arms[0].header))
             .collect();
@@ -202,17 +188,38 @@ fn dead_arms(
     )
 }
 
-impl<'a> KeptViews<'a> {
-    fn offer(&mut self, configuration: usize, view: View<'a>) {
-        if let Some(room) = self.room.checked_sub(view.code().len()) {
-            self.room = room;
-            self.views.resize_with(configuration, || None);
-            self.views.push(Some(view));
+impl<'a> Views<'a> {
+    fn new(language: &'a str, source: &'a str, directives: &'a Directives<'a>) -> Self {
+        Self {
+            language,
+            source,
+            directives,
+            kept: Vec::new(),
+            room: if source.len() <= KEPT_SOURCE {
+                KEPT_CODE
+            } else {
+                0
+            },
         }
     }
 
-    fn take(&mut self, configuration: usize) -> Option<View<'a>> {
-        self.views.get_mut(configuration)?.take()
+    fn take(&mut self, configuration: usize, selection: &Selection) -> Result<View<'a>, String> {
+        match self.kept.get_mut(configuration).and_then(Option::take) {
+            Some(view) => Ok(view),
+            None => self.parse(selection),
+        }
+    }
+
+    fn keep(&mut self, configuration: usize, view: View<'a>) {
+        if let Some(room) = self.room.checked_sub(view.code().len()) {
+            self.room = room;
+            self.kept.resize_with(configuration, || None);
+            self.kept.push(Some(view));
+        }
+    }
+
+    fn parse(&self, selection: &Selection) -> Result<View<'a>, String> {
+        View::parse(self.language, self.source, self.directives, selection)
     }
 }
 
@@ -309,17 +316,15 @@ fn first_code_token(root: Node, offset: usize) -> Option<Node> {
 
 /// The groups inside function bodies that may branch. The arms of those groups outside
 /// `searched` are searched for here, and the configurations that activate them join `selections`.
-fn groups_in_function_bodies<'s>(
-    directives: &Directives,
+fn groups_in_function_bodies(
+    views: &mut Views,
     searched: &[bool],
     selections: &mut Vec<Selection>,
     space: &mut Space,
-    parse: &dyn Fn(&Selection) -> Result<View<'s>, String>,
-    kept: &mut KeptViews<'s>,
     profile: &Profile,
 ) -> Result<Vec<Conditional>, String> {
     let unsearched = |group: &Conditional| group.arms.iter().any(|arm| !searched[arm.header]);
-    let mut groups: Vec<_> = (directives.conditionals().into_iter())
+    let mut groups: Vec<_> = (views.directives.conditionals().into_iter())
         .filter(|group| unsearched(group) || Candidate::read(group.clone(), selections).is_some())
         .collect();
     let mut inside = vec![false; groups.len()];
@@ -330,9 +335,9 @@ fn groups_in_function_bodies<'s>(
             if inside.iter().all(|&inside| inside) {
                 break;
             }
-            let view = parse(selection)?;
+            let view = views.parse(selection)?;
             view.mark_inside(&groups, &mut inside, selection, profile);
-            kept.offer(i, view);
+            views.keep(i, view);
         }
         parsed = selections.len();
         let arms = (groups.iter().zip(&inside))

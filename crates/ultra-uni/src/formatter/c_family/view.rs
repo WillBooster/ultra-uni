@@ -61,17 +61,9 @@ impl<'a> View<'a> {
     ) -> Option<Self> {
         let is_code = |&position: &u32| tokens[seen[position as usize] as usize].is_code();
         let code: Vec<u32> = (0..seen.len() as u32).filter(is_code).collect();
-        let text = |&position: &u32| {
-            let token = &tokens[seen[position as usize] as usize];
-            match token.text(source) {
-                "<:" => "[",
-                ":>" => "]",
-                "<%" => "{",
-                "%>" => "}",
-                text => text,
-            }
-        };
-        let texts = code.iter().map(text).collect();
+        let texts = (code.iter())
+            .map(|&position| usual_spelling(tokens[seen[position as usize] as usize].text(source)))
+            .collect();
         let mut view = Self {
             source,
             tokens,
@@ -530,6 +522,18 @@ impl<'a> View<'a> {
             || !matches!(self.kind(index), Kind::Number | Kind::Text)
                 && !(matches!(self.text(index), "=" | "-" | "!" | "~" | "+")
                     && self.touches_next(index - 1))
+    }
+}
+
+/// The text of a token, where brackets in the spelling for keyboards without them have the usual
+/// one.
+fn usual_spelling(text: &str) -> &str {
+    match text {
+        "<:" => "[",
+        ":>" => "]",
+        "<%" => "{",
+        "%>" => "}",
+        text => text,
     }
 }
 
