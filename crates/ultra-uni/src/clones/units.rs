@@ -8,7 +8,7 @@ use crate::language::Profile;
 use crate::lint::{LineIndex, Position};
 use crate::metrics::{self, ScanMode};
 use crate::parse;
-use crate::tree::{KindCache, walk};
+use crate::tree::{KindCache, first_code_child, walk};
 
 /// What `find_clones` needs of a file. It is independent of the source text and of other files,
 /// so files can be read in parallel.
@@ -114,25 +114,83 @@ fn fingerprints(tokens: &[Token]) -> (u64, u64) {
     (shape.0, text.0)
 }
 
-/// Whether a node of `kind` is compared on its own. A JSX element can be a whole page written as
-/// one statement. Every module has to spell out its own dependencies, so those are not compared.
-pub fn is_unit(kind: &str, is_statement: bool) -> bool {
-    matches!(kind, "jsx_element" | "jsx_self_closing_element")
-        || is_statement && !names_dependency(kind)
+/// Whether a node is compared on its own. A JSX element can be a whole page written as one
+/// statement.
+pub fn is_unit(node: Node, is_statement: bool, source: &str) -> bool {
+    matches!(node.kind(), "jsx_element" | "jsx_self_closing_element")
+        || is_statement && !names_dependency(node, source)
 }
 
-fn names_dependency(kind: &str) -> bool {
-    ["import", "include", "package"]
-        .iter()
-        .any(|word| kind.contains(word))
-        || matches!(
-            kind,
+/// Whether the node only makes other modules available. Every module has to spell out its own
+/// dependencies, so those are not compared.
+fn names_dependency(node: Node, source: &str) -> bool {
+    match Dependency::of(node.kind()) {
+        Dependency::No => false,
+        // Some grammars name the keyword of a declaration or of a dynamic import like this.
+        Dependency::Always => node.child_count() > 0,
+        Dependency::IfRequired => requires(node, source),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dependency {
+    No,
+    Always,
+    /// If it calls a function like CommonJS's `require` and does nothing else.
+    IfRequired,
+}
+
+impl Dependency {
+    fn of(kind: &str) -> Self {
+        let is_named = ["import", "include", "package"]
+            .iter()
+            .any(|word| kind.contains(word));
+        match kind {
             "use_declaration"
-                | "extern_crate_declaration"
-                | "using_directive"
-                | "extern_alias_directive"
-                | "namespace_use_declaration"
-        )
+            | "extern_crate_declaration"
+            | "using_directive"
+            | "extern_alias_directive"
+            | "namespace_use_declaration" => Self::Always,
+            "lexical_declaration" | "variable_declaration" | "expression_statement" | "call" => {
+                Self::IfRequired
+            }
+            _ if is_named => Self::Always,
+            _ => Self::No,
+        }
+    }
+}
+
+/// Whether the statement or expression only loads modules, as in `const { a } = require('a').b`.
+fn requires(node: Node, source: &str) -> bool {
+    match node.kind() {
+        "lexical_declaration" | "variable_declaration" => {
+            let mut cursor = node.walk();
+            let mut parts = node.named_children(&mut cursor).peekable();
+            parts.peek().is_some()
+                && parts.all(|part| {
+                    part.child_by_field_name("value")
+                        .is_some_and(|value| requires(value, source))
+                })
+        }
+        "expression_statement" => {
+            first_code_child(node).is_some_and(|expression| requires(expression, source))
+        }
+        "member_expression" => {
+            (node.child_by_field_name("object")).is_some_and(|object| requires(object, source))
+        }
+        "call_expression" | "call" => {
+            let function = (node.child_by_field_name("function"))
+                .or_else(|| node.child_by_field_name("method"))
+                .map(|function| &source[function.byte_range()]);
+            matches!(function, Some("require" | "require_relative"))
+                && node.child_by_field_name("receiver").is_none()
+                && node.child_by_field_name("arguments").is_some_and(|args| {
+                    args.named_child_count() == 1
+                        && first_code_child(args).is_some_and(|name| name.kind() == "string")
+                })
+        }
+        _ => false,
+    }
 }
 
 /// The tokens of each statement outside the statements it holds.
@@ -142,8 +200,11 @@ fn owned_tokens(source: &str, root: Node, statements: &[Range<usize>]) -> Vec<Ve
     let mut next = 0;
     let mut kinds = KindCache::new();
     walk(root, |node, _| {
-        let kind = kinds.get(node.kind_id(), || Kind::of(node.kind()));
-        if node.is_extra() && kind == Kind::Comment {
+        let (kind, dependency) = kinds.get(node.kind_id(), || {
+            (Kind::of(node.kind()), Dependency::of(node.kind()))
+        });
+        let is_dependency = dependency != Dependency::No && names_dependency(node, source);
+        if node.is_extra() && kind == Kind::Comment || is_dependency {
             return false;
         }
         if node.child_count() > 0 && !(kind == Kind::Text && is_plain(node)) {
@@ -151,12 +212,8 @@ fn owned_tokens(source: &str, root: Node, statements: &[Range<usize>]) -> Vec<Ve
         }
         let range = node.byte_range();
         let close = |open: &mut Vec<usize>, start: usize| {
-            while open
-                .last()
-                .is_some_and(|&last| statements[last].end <= start)
-            {
-                open.pop();
-            }
+            let count = (open.iter()).rposition(|&unit| statements[unit].end > start);
+            open.truncate(count.map_or(0, |last| last + 1));
         };
         while let Some(statement) = statements
             .get(next)
@@ -236,8 +293,8 @@ impl Kind {
     }
 }
 
-/// FNV-1a over words. Runs of statements are compared token by token after their hashes meet, so
-/// a collision costs time and not correctness.
+/// FNV-1a over words. The spelling of a token is known only by its hash, so a collision makes two
+/// names equal. One in 64 bits is too rare to matter for a report.
 #[derive(Clone, Copy)]
 pub(super) struct Hash(pub u64);
 

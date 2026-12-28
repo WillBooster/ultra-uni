@@ -119,6 +119,68 @@ fn a_copy_lists_only_lines_within_its_range() {
 }
 
 #[test]
+fn renamings_before_a_copy_do_not_hide_it() {
+    let source = include_str!("../../../../test/fixtures/oss/vue-core-resolveType.ts");
+    let groups = find(&[("resolveType.ts", source)]);
+    let is_found = groups.iter().any(|group| {
+        let starts: Vec<_> = group.copies.iter().map(|copy| copy.start.line).collect();
+        starts == [746, 758]
+    });
+    assert!(is_found);
+}
+
+#[test]
+fn dependencies_do_not_count_wherever_they_are() {
+    let nested = include_str!("../../../../test/fixtures/oss/scons-install.py");
+    let required = include_str!("../../../../test/fixtures/oss/webpack-syntax-core.js");
+    let groups = find(&[
+        ("install.py", nested),
+        ("a.js", required),
+        ("b.js", required),
+    ]);
+    for copy in groups.iter().flat_map(|group| &group.copies) {
+        let dependencies = if copy.path == "install.py" {
+            [283, 288, 320, 325].as_slice()
+        } else {
+            &[8, 9, 10]
+        };
+        assert!(
+            !copy
+                .line_numbers
+                .iter()
+                .any(|line| dependencies.contains(line))
+        );
+    }
+}
+
+#[test]
+fn a_long_copy_with_many_edits_is_aligned_once() {
+    let file = |edit: &str| -> String {
+        (0..4000)
+            .map(|index| {
+                let signs: String = (0..14)
+                    .map(|bit| format!(" {} q{bit}", if index >> bit & 1 == 1 { '+' } else { '-' }))
+                    .collect();
+                let edit = if index % 5 == 0 { "" } else { edit };
+                format!("v = base(alpha, beta, gamma, delta){signs}{edit};\n")
+            })
+            .collect()
+    };
+    let sources = [("a.ts", file("")), ("b.ts", file(" * w"))].map(|(path, source)| {
+        (
+            path.to_owned(),
+            CloneSource::read("typescript", &source).unwrap(),
+        )
+    });
+    let files: Vec<_> = sources.iter().map(|(_, source)| source).collect();
+    let pairs = super::pairs::find(&files, CloneOptions::default());
+    let across = pairs
+        .iter()
+        .filter(|pair| pair.runs[0].file != pair.runs[1].file);
+    assert_eq!(across.count(), 1);
+}
+
+#[test]
 fn options_out_of_range_are_errors() {
     for (min_tokens, min_similarity) in [(0, 70), (50, 0), (50, 101)] {
         let options = CloneOptions {

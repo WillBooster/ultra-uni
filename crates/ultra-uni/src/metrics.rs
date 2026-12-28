@@ -343,7 +343,7 @@ impl<'a> Scanner<'a> {
             ..Score::default()
         };
         if let Some(statements) = &mut self.found.statements
-            && clones::is_unit(kind, score.ncss > 0)
+            && clones::is_unit(node, score.ncss > 0, self.source)
         {
             statements.push(node.byte_range());
         }
