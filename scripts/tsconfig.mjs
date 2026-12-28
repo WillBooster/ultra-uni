@@ -1,10 +1,11 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
+
+import { exports as exportedFiles } from 'resolve.exports';
 
 import { checkShape, nearestConfig, readJsonc } from './configFiles.mjs';
 
-const strictParts = [
+export const strictParts = [
   'noImplicitAny',
   'noImplicitThis',
   'strictBindCallApply',
@@ -15,7 +16,7 @@ const strictParts = [
 /**
  * Finds the options of `checkProject` that the TypeScript configuration of a file sets. That is the nearest
  * tsconfig.json or, if it does not include the file, the one among its references that does. Options that it leaves out
- * keep their defaults.
+ * have the defaults of TypeScript.
  */
 export function tsconfigs(rootOf) {
   const configs = new Map();
@@ -43,15 +44,14 @@ function projectOptions(options) {
     ...Object.fromEntries(strictParts.map((name) => [name, options[name]])),
     browser: options.lib && options.lib.some((name) => /^dom$/iu.test(name)),
     moduleResolution: moduleResolution(options),
-    allowImportingTsExtensions: options.allowImportingTsExtensions,
+    allowImportingTsExtensions: Boolean(options.allowImportingTsExtensions || options.rewriteRelativeImportExtensions),
     isolatedModules: options.isolatedModules || options.verbatimModuleSyntax,
   };
   return Object.fromEntries(Object.entries(result).filter(([, value]) => value !== undefined));
 }
 
 function moduleResolution({ module, moduleResolution: resolution }) {
-  const name = (resolution ?? module)?.toLowerCase();
-  if (name === undefined) return;
+  const name = (resolution ?? module ?? 'esnext').toLowerCase();
   return name.startsWith('node') && name !== 'node' && name !== 'node10' ? 'nodenext' : 'bundler';
 }
 
@@ -142,18 +142,21 @@ function packageCandidates(base, file) {
   return packageRoots(path.dirname(file)).flatMap((root) => {
     const manifestFile = path.join(root, name, 'package.json');
     const manifest = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, 'utf8')) : {};
-    const exported = manifest.exports ? [exportedFile(base, file)] : [];
+    const exported = presetsOf(manifest, base).map((target) => path.join(root, name, target));
     const isPreset = base === name && typeof manifest.tsconfig === 'string';
     const preset = isPreset ? configCandidates(path.join(root, name, manifest.tsconfig)) : [];
-    return [...exported.filter(Boolean), ...preset, ...configCandidates(path.join(root, base))];
+    return [...exported, ...preset, ...configCandidates(path.join(root, base))];
   });
 }
 
-function exportedFile(base, file) {
+/** The JSON files that a package exports for the path under the conditions with which TypeScript looks for them. */
+function presetsOf(manifest, base) {
   try {
-    return createRequire(file).resolve(base);
+    const files = exportedFiles(manifest, base, { conditions: ['node', 'require', 'types'], unsafe: true }) ?? [];
+    return files.filter((file) => file.endsWith('.json'));
   } catch {
     // The package does not export the path, so only its files can tell what it means.
+    return [];
   }
 }
 
@@ -185,6 +188,7 @@ async function tsconfigSchema() {
         lib: z.array(z.string()).optional(),
         module: z.string().optional(),
         moduleResolution: z.string().optional(),
+        rewriteRelativeImportExtensions: flag,
         strict: flag,
         verbatimModuleSyntax: flag,
       })

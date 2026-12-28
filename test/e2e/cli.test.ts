@@ -122,6 +122,18 @@ test('named files respect the ignore files of tools but not those of Git', () =>
   expect(run(['format', '--write', 'gen/a.ts', 'b.ts', 'c.ts'])).toEqual({ status: 0, stdout: 'c.ts\n', stderr: '' });
 });
 
+test('skips a path that stays in a linked directory after a parent step', () => {
+  write('target/sub/file.ts', '');
+  write('target/app.ts', 'let x=1');
+  write('app.ts', 'let x=1');
+  symlinkSync('target', path.join(cwd, 'old'));
+  expect(run(['format', 'old/sub/../app.ts', 'old/../app.ts'])).toEqual({
+    status: 1,
+    stdout: 'app.ts\n',
+    stderr: 'Skipped: old/sub/../app.ts (symbolic link)\n',
+  });
+});
+
 test('resolves a parent link before traversing up to its sibling', () => {
   mkdirSync(path.join(cwd, 'packages/app'), { recursive: true });
   mkdirSync(path.join(cwd, 'packages/shared'));
@@ -657,6 +669,32 @@ test('merges plugins, limits and severities of oxlint configurations like oxlint
   });
 });
 
+test('resolves the rules of an override with the plugins of the configuration and its own', () => {
+  write('app.jsx', 'export const list = [1].map((x) => <b>{x}</b>);\n');
+  const outcome = (...overrides: object[]): string[] => {
+    write('.oxlintrc.json', { overrides: overrides.map((override) => ({ files: ['*.jsx'], ...override })) });
+    return run(['lint', 'app.jsx']).stdout.match(/\w+ react\/jsx-key/gu) ?? [];
+  };
+  const unicorn = { plugins: ['unicorn'], rules: { 'react/jsx-key': 'off' } };
+  expect(outcome({ plugins: ['react'] }, unicorn)).toEqual(['warning react/jsx-key']);
+  expect(outcome({ rules: { 'react/jsx-key': 'error' } }, { plugins: ['unicorn'] })).toEqual([]);
+  expect(outcome({ plugins: ['react'] }, { plugins: ['react'], rules: { 'react/jsx-key': 'off' } })).toEqual([]);
+});
+
+function filesChecked(...ignorePatterns: string[]): string[] {
+  write('.oxlintrc.json', { ignorePatterns, rules: { 'no-debugger': 'error' } });
+  const { stdout } = run(['lint', '--no-error-on-unmatched-pattern', '.']);
+  return stdout.match(/^[^:\n]+(?=:)/gmu) ?? [];
+}
+
+test('checks what an ignore pattern takes back from an ignored directory', () => {
+  for (const name of ['a.ts', 'src/a.ts', 'src/(x)/a.ts', 'lib/a.ts', 'lib/keep/a.ts']) write(name, 'debugger;\n');
+  expect(filesChecked('*', '!src/**')).toEqual(['src/(x)/a.ts', 'src/a.ts']);
+  expect(filesChecked('lib', '!lib/keep', 'src/')).toEqual(['a.ts', 'lib/keep/a.ts']);
+  expect(filesChecked('!src/**', '**/*')).toEqual([]);
+  expect(filesChecked('#a.ts', 'src', '!(x)', 'lib/{a,b}.ts')).toEqual(['a.ts', 'lib/keep/a.ts', 'src/(x)/a.ts']);
+});
+
 test('names the settings of an oxlint configuration that it does not read and reads the module extension mts', () => {
   writeFileSync(path.join(cwd, 'app.js'), 'debugger;\n');
   const file = path.join(cwd, 'oxlint.config.mts');
@@ -686,11 +724,12 @@ test('matches the ignore patterns of a configuration with case and runs the proj
     'a.ts:2:1 warning typescript/no-floating-promises',
     'a.ts:3:14 error TS2322',
     'b.ts:4:1 warning typescript/no-floating-promises',
+    'b.ts:5:14 error TS2322',
   ]);
   expect(result.stderr).toBe(
-    'options.typeCheck: 1 of 2 files need declarations that are not among the selected files. Use --type-check to see their type errors\n'
+    'options.typeCheck: 1 of 2 files need declarations that are not among the selected files. Use --type-check to see the errors that this causes\n'
   );
-  expect(run(['lint', '--type-check', 'b.ts']).stdout).toContain('b.ts:5:14 error TS2322');
+  expect(run(['lint', '--type-check', 'b.ts']).stdout).toContain('b.ts:1:19 error TS2307');
   expect(run(['lint', '--stdin-filepath', 'a.ts'], 'export {};\n').status).toBe(0);
 });
 
@@ -754,6 +793,45 @@ test('formats with the layout that an oxfmt configuration describes and refuses 
     stderr: expect.stringContaining('semi false'),
   });
   expect(run(['format', '--profile', 'oxfmt', 'app.ts']).status).toBe(0);
+});
+
+test('formats beside options and sections of oxfmt that do not concern the layout', () => {
+  const options = { experimentalSortImports: {}, importOrder: ['^@/'] };
+  write('.oxfmtrc.json', { ...options, overrides: [{ files: ['*.ts'], options: { plugins: [] } }] });
+  write('app.ts', 'let x=1');
+  expect(run(['format', 'app.ts'])).toEqual({
+    status: 1,
+    stdout: 'app.ts\n',
+    stderr: `.oxfmtrc.json: ultra-uni does not support experimentalSortImports
+.oxfmtrc.json: ultra-uni does not read importOrder, plugins\n`,
+  });
+  rmSync(path.join(cwd, '.oxfmtrc.json'));
+  // \`bun fmt --init\` writes a section without keys, which still means a width of 80.
+  write('bunfig.toml', '[fmt]\n# semi = false\n');
+  expect(run(['format', 'app.ts'])).toMatchObject({ status: 2, stderr: expect.stringContaining('printWidth 80') });
+});
+
+test('succeeds if every named file keeps its layout', () => {
+  write('.oxfmtrc.json', { printWidth: 120, trailingComma: 'none' });
+  write('a.md', '#   T\n');
+  write('a.scss', '$m: (\n  a: 1,\n  b: 2\n);\n');
+  expect(run(['format', '--check', 'a.md', 'a.scss'])).toMatchObject({ status: 0, stdout: '' });
+  write('.oxfmtrc.json', { trailingComma: 'none' });
+  expect(run(['format', '--check', 'a.scss'])).toMatchObject({ status: 0, stderr: expect.stringContaining('none') });
+  write('.oxfmtrc.json', { trailingComma: 'es5' });
+  expect(run(['format', '--check', 'a.scss'])).toMatchObject({ status: 1, stderr: '' });
+});
+
+test('reads the indentation of .editorconfig like oxfmt', () => {
+  write('app.ts', 'export function f() {\n  return 1;\n}\n');
+  const status = (section: string): number | null => {
+    write('.editorconfig', `root = true\n[*]\n${section}`);
+    return run(['format', 'app.ts']).status;
+  };
+  expect(status('indent_size = 4\n')).toBe(2);
+  expect(status('indent_size = 2\ntab_width = 4\n')).toBe(2);
+  expect(status('indent_size = 4\ntab_width = 2\n')).toBe(0);
+  expect(status('indent_style = space\nindent_size = 2\ntab_width = 4\n')).toBe(0);
 });
 
 test('leaves a file as written if an option of oxfmt that applies to its language asks for another layout', () => {
@@ -848,7 +926,13 @@ test('finds the configurations that packages export, name or link to', () => {
   write('node_modules/.store/linked/node_modules/linked/tsconfig.json', { extends: 'deeper' });
   write('node_modules/.store/linked/node_modules/deeper/tsconfig.json', loose);
   symlinkSync('.store/linked/node_modules/linked', path.join(cwd, 'node_modules/linked'));
-  for (const name of ['named', 'exporting/app', 'linked']) {
+  write('node_modules/conditional/package.json', {
+    name: 'conditional',
+    exports: { '.': { types: './config/base.json', require: './index.cjs' } },
+  });
+  write('node_modules/conditional/config/base.json', loose);
+  write('node_modules/conditional/index.cjs', 'module.exports = {};\n');
+  for (const name of ['named', 'exporting/app', 'linked', 'conditional']) {
     write('tsconfig.json', { extends: name });
     expect(run(['lint', '--type-check', 'id.ts'])).toEqual({ status: 0, stdout: '', stderr: '' });
   }
@@ -880,6 +964,34 @@ test('checks each file with the options of the TypeScript configuration that inc
     'tool.ts TS7006',
     'tool.ts TS2322',
   ]);
+});
+
+function typeErrors(...args: string[]): string[] {
+  return run(['lint', '--type-check', ...args]).stdout.match(/TS\d+/gu) ?? [];
+}
+
+test('gives options that a TypeScript configuration leaves out the defaults of TypeScript', () => {
+  write('package.json', { type: 'module' });
+  write('id.ts', 'export const id = (x: number) => x;\n');
+  write('app.ts', "import { id } from './id';\nimport { id as same } from './id.ts';\nid(1);\nsame(1);\n");
+  expect(typeErrors('.')).toEqual(['TS2835']);
+  write('tsconfig.json', { compilerOptions: { target: 'es2022' } });
+  expect(typeErrors('.')).toEqual(['TS5097']);
+  write('tsconfig.json', { compilerOptions: { rewriteRelativeImportExtensions: true } });
+  expect(typeErrors('.')).toEqual([]);
+});
+
+test('an explicit strict option replaces the strict options of a TypeScript configuration', () => {
+  write('id.ts', 'export function id(x) { return x; }\nexport const s: string = null;\n');
+  write('tsconfig.json', { compilerOptions: { noImplicitAny: false, strictNullChecks: true } });
+  const codes = (config: object): string[] => {
+    write('policy.json', config);
+    return typeErrors('--project-config', 'policy.json', 'id.ts');
+  };
+  expect(codes({})).toEqual(['TS2322']);
+  expect(codes({ strict: true })).toEqual(['TS7006', 'TS2322']);
+  expect(codes({ strict: false })).toEqual([]);
+  expect(codes({ strict: false, noImplicitAny: true })).toEqual(['TS7006']);
 });
 
 test('keeps rule severities per file when project rules run', () => {
@@ -928,7 +1040,9 @@ test.each(['node', 'bun'])('distributes files among threads in %s', (runtime) =>
     path.join(cwd, 'main.mjs'),
     `import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import os from 'node:os';
 const { readFileSync } = fs;
+os.availableParallelism = () => 4;
 let count = 0;
 fs.readFileSync = (file, ...rest) => {
   if (/file\\d+\\.ts$/u.test(String(file))) {

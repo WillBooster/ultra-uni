@@ -9,7 +9,7 @@ import { lintOutput } from './lintOutput.mjs';
 import { processFiles } from './parallelFiles.mjs';
 import { configuredFiles, repositoryRootOf, requireFiles } from './selection.mjs';
 import { printError } from './sourceFiles.mjs';
-import { readProjectConfig, tsconfigs } from './tsconfig.mjs';
+import { readProjectConfig, strictParts, tsconfigs } from './tsconfig.mjs';
 
 /** The codes of names, modules and JSX elements whose declarations are not among the checked files. */
 const missingDeclaration = new Set(['TS2304', 'TS2307', 'TS2503', 'TS2591', 'TS2834', 'TS2882', 'TS7017', 'TS7026']);
@@ -85,8 +85,18 @@ function projectChecks(flags, rootOf, configured = {}) {
     isRequested,
     reportsAllTypes: Boolean(flags['type-check']),
     rules: explicit?.rules,
-    optionsOf: async (file) => ({ ...(await optionsOf(path.resolve(file))), ...explicit, typeCheck }),
+    optionsOf: async (file) => ({
+      ...inherited(await optionsOf(path.resolve(file)), explicit),
+      ...explicit,
+      typeCheck,
+    }),
   };
+}
+
+/** What a TypeScript configuration still sets next to explicit options. Those with `strict` replace all its parts. */
+function inherited(options, explicit) {
+  if (explicit?.strict === undefined) return options;
+  return Object.fromEntries(Object.entries(options).filter(([name]) => !strictParts.includes(name)));
 }
 
 async function lintProject(flags, selected, checks) {
@@ -105,7 +115,7 @@ async function lintProject(flags, selected, checks) {
     analyze(checked, status, warn) {
       for (const { file, code } of checked) if (file in sources) sources[file] = code;
       const { lint, types } = check(status === 2 ? [] : groups);
-      if (!checks.reportsAllTypes) dropIncompleteTypes(types, warn);
+      if (!checks.reportsAllTypes) dropDependentTypes(types, warn);
       return (item) => combineDiagnostics(item, lint[item.file], types[item.file], checks);
     },
   };
@@ -138,15 +148,17 @@ function checkGroups(sources, groups) {
 }
 
 /**
- * Drops the type errors of files that use declarations from outside the selected files, such as those in node_modules.
- * Without them, code that gets its types from there looks untyped.
+ * Drops the type errors that can come from declarations outside the selected files, such as those in node_modules. Code
+ * that gets its types from there looks untyped without them, which the codes from 7000 on report.
  */
-function dropIncompleteTypes(types, warn) {
+function dropDependentTypes(types, warn) {
   const incomplete = Object.keys(types).filter((file) => types[file].some(({ code }) => missingDeclaration.has(code)));
-  for (const file of incomplete) types[file] = [];
+  for (const file of incomplete) {
+    types[file] = types[file].filter(({ code }) => !missingDeclaration.has(code) && !/^TS7\d{3}$/u.test(code));
+  }
   if (incomplete.length > 0) {
     warn(
-      `options.typeCheck: ${incomplete.length} of ${Object.keys(types).length} files need declarations that are not among the selected files. Use --type-check to see their type errors`
+      `options.typeCheck: ${incomplete.length} of ${Object.keys(types).length} files need declarations that are not among the selected files. Use --type-check to see the errors that this causes`
     );
   }
 }

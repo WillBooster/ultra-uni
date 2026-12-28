@@ -24,7 +24,7 @@ export function configResolver(names, explicit, rootOf, load) {
       if (file === undefined) return;
       const { directory, ignores, resolve } = await loadOnce(file);
       const relative = path.relative(directory, target).replaceAll(path.sep, '/');
-      if (ignore.isPathValid(relative) && ignores.ignores(relative)) return ignored;
+      if (ignore.isPathValid(relative) && ignores(relative)) return ignored;
       return resolve(relative);
     },
     /** What `load` returned for the configuration of the working directory. */
@@ -50,8 +50,37 @@ export function nearestConfig(names, rootOf) {
 
 async function readRules(file, load) {
   const loaded = await load(file);
-  const ignores = ignore({ ignoreCase: false }).add(loaded.ignorePatterns ?? []);
-  return { ...loaded, directory: path.dirname(file), ignores };
+  return { ...loaded, directory: path.dirname(file), ignores: await ignoreMatcher(loaded.ignorePatterns ?? []) };
+}
+
+/**
+ * Whether patterns with the syntax of `.gitignore` ignore a path. As in oxlint and oxfmt, the last pattern that matches
+ * the path itself decides, or else that of its nearest parent, so unlike in Git `["*", "!src/**"]` keeps the files in
+ * `src`.
+ */
+async function ignoreMatcher(patterns) {
+  const { default: picomatch } = await import('picomatch');
+  const rules = patterns
+    .filter((pattern) => pattern.trim() && !pattern.startsWith('#'))
+    .map((pattern) => ignoreRule(picomatch, pattern));
+  return function isIgnored(relative, isDirectory = false) {
+    const rule = rules.findLast(({ matches, inDirectories }) => (isDirectory || !inDirectories) && matches(relative));
+    if (rule) return rule.isIgnored;
+    const parent = path.posix.dirname(relative);
+    return parent !== '.' && isIgnored(parent, true);
+  };
+}
+
+function ignoreRule(picomatch, pattern) {
+  const isIgnored = !pattern.startsWith('!');
+  const text = (isIgnored ? pattern : pattern.slice(1)).replace(/(?<!\\)\s+$/u, '');
+  const inDirectories = text.endsWith('/');
+  const glob = inDirectories ? text.slice(0, -1) : text;
+  const anchored = glob.includes('/') ? glob.replace(/^\//u, '') : `**/${glob}`;
+  // `src/**` is about what `src` contains, not about `src`. Parentheses stand for themselves, and `./` matches nothing.
+  const source = anchored.replace(/\/\*\*$/u, '/**/*').replaceAll(/(?<!\\)[()]/gu, String.raw`\$&`);
+  const regex = picomatch.makeRe(source, { dot: true, literalBrackets: false, noext: true, nonegate: true });
+  return { inDirectories, isIgnored, matches: (relative) => !glob.startsWith('./') && regex.test(relative) };
 }
 
 function configIn(directory, names) {

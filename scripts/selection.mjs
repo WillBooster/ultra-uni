@@ -137,15 +137,17 @@ function collectPath(input, filters, files, skipped) {
 function hasLinkedParent(input) {
   const project = repositoryRootOf()(process.cwd()) ?? process.cwd();
   let parent = path.isAbsolute(input) ? path.parse(input).root : process.cwd();
-  let isLinked = false;
+  // The directories that the links on the way stand for, except those that `..` has left.
+  let linked = [];
   const separator = path.sep === '/' ? '/' : /[/\\]/u;
   for (const segment of input.slice(path.parse(input).root.length).split(separator)) {
     const child = path.join(parent, segment);
-    if (segment === '..') isLinked = false;
-    else if (lstatSync(child).isSymbolicLink()) isLinked ||= isInside(parent, project);
-    parent = realpathSync.native(child);
+    const target = realpathSync.native(child);
+    if (segment === '..') linked = linked.filter((directory) => isInside(target, directory));
+    else if (lstatSync(child).isSymbolicLink() && isInside(parent, project)) linked.push(target);
+    parent = target;
   }
-  return isLinked;
+  return linked.length > 0;
 }
 
 function isInside(directory, ancestor) {

@@ -80,17 +80,20 @@ function unreadSettings({ env, globals, settings, overrides = [], unread = [] })
 }
 
 function settingsOf(config, layers) {
-  let active = config.plugins && new Set(config.plugins.map(normalizePlugin));
+  const lists = [config, ...config.overrides].filter(({ plugins }) => plugins);
+  // Without any list of plugins, rules can turn on those of every plugin.
+  const base = lists.length > 0 ? pluginSet(config.plugins ?? defaultPlugins) : undefined;
   const levels = {};
   for (const [rule, category] of categories) {
-    const level = levelOf(rule, category, config.rules, config.categories, active);
+    const level = levelOf(rule, category, config.rules, config.categories, base);
     if (level) levels[rule] = level;
   }
-  for (const { override } of layers) {
-    const before = active ?? new Set(defaultPlugins);
-    if (override.plugins) active = new Set([...before, ...override.plugins.map(normalizePlugin)]);
-    applyOverride(levels, normalizeRules(override.rules), config.categories, before, active);
-  }
+  applyOverrides(
+    levels,
+    layers.map(({ override }) => override),
+    config.categories,
+    base
+  );
   const entries = Object.entries(levels);
   return {
     lint: {
@@ -101,15 +104,30 @@ function settingsOf(config, layers) {
   };
 }
 
-function applyOverride(levels, rules, categoryLevels, before, active) {
-  for (const [rule, category] of categories) {
-    // A plugin that the override adds starts with its categories, whatever the configuration said about its rules.
-    const isAdded = isActive(rule, category, active) && !isActive(rule, category, before);
-    if (!isAdded && rules[rule] === undefined) continue;
-    const level = levelOf(rule, category, rules, categoryLevels, active);
-    if (level) levels[rule] = level;
-    else delete levels[rule];
+/**
+ * Applies overrides like oxlint. The first one with another list than all of them together turns on the categories of
+ * all added plugins. The rules of an override can only be those of the configuration's plugins and its own.
+ */
+function applyOverrides(levels, overrides, categoryLevels, base) {
+  const all = base && pluginSet([...base, ...overrides.flatMap(({ plugins }) => plugins ?? [])]);
+  let isPending = Boolean(all && all.size > base.size);
+  for (const { plugins, rules } of overrides) {
+    if (isPending && plugins && pluginSet(plugins).size < all.size) {
+      isPending = false;
+      for (const [rule, category] of categories) {
+        if (isActive(rule, category, base) || (levels[rule] ?? 'off') !== 'off') continue;
+        levels[rule] = levelOf(rule, category, {}, categoryLevels, all);
+      }
+    }
+    const active = base && pluginSet([...base, ...(plugins ?? [])]);
+    for (const [rule, value] of Object.entries(normalizeRules(rules))) {
+      if (isActive(rule, categories.get(rule), active)) levels[rule] = severities.get(severityOf(value));
+    }
   }
+}
+
+function pluginSet(plugins) {
+  return new Set(plugins.map(normalizePlugin));
 }
 
 function isProjectRule([rule]) {

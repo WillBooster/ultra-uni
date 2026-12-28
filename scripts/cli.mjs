@@ -204,7 +204,7 @@ async function formatFiles(flags, files) {
     process.stdout.write(readSource(0));
     return 0;
   }
-  if (!isStdin) requireFiles(selected, flags);
+  if (!isStdin) requireFiles(configured, flags);
   const tasks = selected.map(({ file, language, options }) => {
     return { file, language, options, isStdin, cached: cache?.lookup(file, language, options) };
   });

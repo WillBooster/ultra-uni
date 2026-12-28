@@ -42,7 +42,8 @@ const layouts = {
   tsx: inScripts,
   css: inStyles,
   less: inStyles,
-  scss: inStyles,
+  // oxfmt has the same layout for both values.
+  scss: { ...inStyles, trailingComma: ['all', 'es5'] },
   graphql: inData,
   json: inData,
   json5: { ...inData, quoteProps: 'as-needed', singleQuote: false, trailingComma: 'all' },
@@ -58,6 +59,9 @@ const layouts = {
 const skipped = [
   'associations',
   'astro',
+  'experimentalSortImports',
+  'experimentalSortPackageJson',
+  'experimentalTailwindcss',
   'htmlWhitespaceSensitivity',
   'jsdoc',
   'objectWrap',
@@ -75,7 +79,7 @@ const skipped = [
  */
 export function formatConfigs(rootOf, note) {
   const oxfmt = configResolver(names, undefined, rootOf, async (file) =>
-    readLayout(file, await readConfig(file, await oxfmtSchema()), note)
+    readLayout(file, await readConfig(file, await oxfmtSchema()), note, '')
   );
   const cwd = process.cwd();
   const bunfig = findUpwards('bunfig.toml', cwd, (directory) => rootOf(directory) === directory, hasFmtSection);
@@ -89,7 +93,8 @@ export function formatConfigs(rootOf, note) {
       if (own === ignored || shared === ignored) return ignored;
       editorconfig ??= await editorconfigOptions(cwd);
       const layers = [shared?.options.editorconfig === false ? undefined : editorconfig(target), own, shared];
-      const sources = layers.filter((layer) => layer && Object.keys(layer.options).length > 0);
+      // An empty `[fmt]` section still means the defaults of `bun fmt`.
+      const sources = layers.filter((layer) => layer && (layer === shared || Object.keys(layer.options).length > 0));
       if (sources.length === 0) return;
       // Without a configuration of oxfmt, `bun fmt` starts from the defaults of Prettier.
       const defaults = !own && shared && shared.options.flavor !== 'oxfmt' ? { printWidth: 80 } : {};
@@ -100,11 +105,17 @@ export function formatConfigs(rootOf, note) {
   };
 }
 
-async function readLayout(file, config, note) {
+async function readLayout(file, config, note, section) {
   const { ignorePatterns, overrides: entries = [], $schema, ...base } = config;
   const used = [base, ...entries.map(({ options }) => options ?? {})];
   const gaps = skipped.filter((name) => used.some((options) => options[name]));
   if (gaps.length > 0) note(`${path.relative('.', file)}: ultra-uni does not support ${gaps.join(', ')}`);
+  const { shape } = await bunfigSchema();
+  const unknown = new Set(used.flatMap(Object.keys).filter((name) => !Object.hasOwn(shape, name)));
+  if (unknown.size > 0) {
+    const names = [...unknown].map((name) => section + name);
+    note(`${path.relative('.', file)}: ultra-uni does not read ${names.join(', ')}`);
+  }
   const overrides = await Promise.all(
     entries.map(async (override) => ({ options: override.options, matches: await overrideMatcher(override) }))
   );
@@ -122,11 +133,7 @@ function hasFmtSection(file) {
 }
 
 async function readBunfig(file, note) {
-  const schema = await bunfigSchema();
-  const config = checkShape(file, schema, parseToml(file).fmt);
-  const unknown = Object.keys(config).filter((name) => !Object.hasOwn(schema.shape, name));
-  if (unknown.length > 0) note(`${path.relative('.', file)}: ultra-uni does not read fmt.${unknown.join(', fmt.')}`);
-  return readLayout(file, config, note);
+  return readLayout(file, checkShape(file, await bunfigSchema(), parseToml(file).fmt), note, 'fmt.');
 }
 
 function parseToml(file) {
@@ -148,10 +155,12 @@ async function editorconfigOptions(cwd) {
 }
 
 function layoutOf(properties) {
-  const width = properties.indent_size === 'tab' ? properties.tab_width : properties.indent_size;
+  const { indent_size: size, indent_style: style, tab_width: tab } = properties;
+  // Like oxfmt, uses `indent_size` only if spaces are asked for.
+  const width = style === 'space' && size !== 'tab' ? (size ?? tab) : (tab ?? size);
   const options = {
-    useTabs: { tab: true, space: false }[properties.indent_style],
-    tabWidth: numberOf(width ?? properties.tab_width),
+    useTabs: { tab: true, space: false }[style],
+    tabWidth: numberOf(width),
     printWidth: numberOf(properties.max_line_length),
     singleQuote: { single: true, double: false }[properties.quote_type],
     endOfLine: properties.end_of_line,
@@ -182,16 +191,16 @@ function profileOf(options, language, files) {
 
 function conflictsOf(options, expected) {
   return Object.keys(expected)
-    .filter((name) => options[name] !== undefined && options[name] !== expected[name])
+    .filter((name) => options[name] !== undefined && ![expected[name]].flat().includes(options[name]))
     .map((name) => `${name} ${JSON.stringify(options[name])}`);
 }
 
 async function oxfmtSchema() {
   const { z } = await import('zod');
-  return z.strictObject(schemaShape(z));
+  return z.looseObject(schemaShape(z));
 }
 
-/** `bun fmt` also accepts its flags as keys. Those that do not change the layout are only named in a note. */
+/** `bun fmt` also accepts its flags as keys. */
 async function bunfigSchema() {
   const { z } = await import('zod');
   return z.looseObject({
@@ -233,7 +242,7 @@ function schemaShape(z) {
     ignorePatterns: z.array(z.string()).optional(),
     overrides: z
       .array(
-        z.strictObject({ files: globs, excludeFiles: globs.optional(), options: z.strictObject(options).optional() })
+        z.strictObject({ files: globs, excludeFiles: globs.optional(), options: z.looseObject(options).optional() })
       )
       .optional(),
   };
