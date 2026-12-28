@@ -41,6 +41,7 @@ impl<'a> Project<'a> {
             assignments: HashMap::new(),
             ambient: BTreeMap::new(),
             module_augmentations: Vec::new(),
+            never_names: HashSet::new(),
             options,
             members: members::Index::default(),
             depth: Cell::new(0),
@@ -135,6 +136,7 @@ impl<'a> Project<'a> {
         let last_writes = (scopes.as_ref())
             .map(|scopes| super::flow::last_writes(&ast, scopes))
             .unwrap_or_default();
+        self.never_names.extend(super::flow::never_names(&ast));
         let has_namespaces =
             (ast.nodes.iter()).any(|node| matches!(node.kind, K::Namespace | K::Module));
         let mut input = File {

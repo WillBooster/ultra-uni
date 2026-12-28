@@ -129,7 +129,7 @@ struct File<'a> {
     has_namespaces: bool,
     checked: bool,
     lintable: bool,
-    exit_tests: HashMap<Id, Vec<Id>>,
+    exit_tests: HashMap<Id, Vec<(Id, Option<Id>)>>,
     last_writes: HashMap<usize, Id>,
     esm: bool,
 }
@@ -143,6 +143,7 @@ struct Project<'a> {
     assignments: HashMap<Site, exports::Assignment>,
     ambient: BTreeMap<&'a str, Site>,
     module_augmentations: Vec<(&'a str, Site)>,
+    never_names: HashSet<&'a str>,
     options: Options,
     members: members::Index<'a>,
     height: Cell<usize>,

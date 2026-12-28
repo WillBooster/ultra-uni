@@ -269,7 +269,7 @@ const projects: RegressionProject[] = [
   { file: 'yaml-lexer.ts', absent: { TS2345: [250, 341] } },
   { file: 'yaml-Document.ts', absent: { TS2339: [138, 139], TS2322: [104] } },
   { file: 'yaml-Alias.ts', absent: { TS2304: [67, 99] } },
-  { file: 'cordis-fiber.ts', absent: { TS2339: [433, 545], TS2345: [512] } },
+  { file: 'cordis-fiber.ts', absent: { TS2339: [433, 545], TS2345: [512, 622] } },
   { file: 'pi-client.ts', absent: { TS2554: [120, 135] } },
   { file: 'vinext-cache.ts', absent: { TS2339: [763, 766] } },
   {
@@ -1172,6 +1172,11 @@ test('checks implicit declarations, nullable physics objects and merged namespac
       result: { 'PlayerController.ts': expect.not.arrayContaining([item]) },
     });
   }
+});
+
+test('keeps the possibly missing value of a variable that a string extends', async () => {
+  const { body } = await checkProject({ 'server.ts': fixture('socketio-engine.io-server.ts') }, { strict: true });
+  expect(body).toMatchObject({ result: { 'server.ts': expect.arrayContaining(lines('TS18048', 1175)) } });
 });
 
 test('checks optional style values and callbacks, array removal and ShadowRoot guards', async () => {
@@ -2335,6 +2340,44 @@ export const bad = (shape: Line | Circle) => (shape.kind === 'circle' ? 0 : shap
 export const bad = (set?: Set<number>) => { set = new Set(); const size = () => set.size; set = undefined; return size; };`,
     useError: { code: 'TS18048', start: { line: 6 } },
     absent: [['store.ts', "'eventListeners' is possibly"]],
+  },
+  {
+    name: 'a member that a part of an intersection requires and narrows',
+    files: { 'generate-contentmapper.ts': fixture('typescript-generate-contentmapper.ts') },
+    use: `interface Options { names?: string | string[]; size?: number }
+export const run = (options: Options & { names: string[] }) => options.names.map((name) => name.length);
+export const bad = (options: Options & { names: string[] }) => options.size.toFixed();`,
+    useError: { code: 'TS18048', start: { line: 3 } },
+    absent: [['generate-contentmapper.ts', "Property 'map' does not exist"]],
+  },
+  {
+    name: 'discriminants compared with members of constant objects',
+    files: { 'instrument.ts': fixture('redux-devtools-instrument.ts') },
+    use: `const Kind = { Line: 'line', Circle: 'circle' } as const;
+type Shape = { kind: typeof Kind.Line; length: number } | { kind: typeof Kind.Circle; radius: number };
+export const run = (shape: Shape) => { switch (shape.kind) { case Kind.Line: return shape.length; default: return shape.radius; } };
+export const bad = (shape: Shape) => (shape.kind === Kind.Line ? shape.radius : 0);`,
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [['instrument.ts', "on type 'PerformAction"]],
+  },
+  {
+    name: 'branches that end in a call of a function that never returns',
+    files: {
+      'stateUtils.ts': fixture('xstate-stateUtils.ts'),
+      'utils.ts': 'export function fail(message: string): never { throw new Error(message); }',
+      'types.ts':
+        'export interface AnyStateNode extends StateNode {}\nimport type { StateNode } from "./StateNode.ts";',
+      'StateNode.ts': `export declare class StateNode<TContext = any, TEvent = any> {
+  parent?: StateNode<TContext, TEvent>;
+  key: string;
+}`,
+    },
+    use: `import { fail } from './utils.ts';
+export const run = (name?: string) => { if (!name) { fail('missing'); } return name.length; };
+const warn = (message: string) => message;
+export const bad = (name?: string) => { if (!name) { warn('missing'); } return name.length; };`,
+    useError: { code: 'TS18048', start: { line: 4 } },
+    absent: [['stateUtils.ts', "Argument of type 'StateNode | undefined"]],
   },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });

@@ -43,8 +43,10 @@ impl<'a> Project<'a> {
             }
             return self.assigned(rhs, declared);
         }
-        // `+=` and the like give a number, a string or a bigint.
-        if ast.kind(test) == K::AugAssign || definitely_present(&rhs) {
+        if ast.kind(test) == K::AugAssign {
+            return Type::alternatives(ty.choices().iter().map(Type::wide));
+        }
+        if definitely_present(&rhs) {
             return declared.clone().without_null();
         }
         declared.clone()

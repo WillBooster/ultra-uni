@@ -4,29 +4,11 @@ use super::super::File;
 use super::{Access, Ast, F, Id, K, Project, Site, Type};
 use crate::js::scope::{Scopes, Symbol};
 
-pub(super) fn conditions(file: &File, id: Id, stable: bool) -> Vec<(Id, bool)> {
-    let ast = &file.ast;
-    let mut guards = Vec::new();
-    let mut current = id;
-    for parent in ast.near_ancestors(id) {
-        if ast.is_function(parent) && !stable && !keeps_type(file, id, parent) || guards.len() >= 32
-        {
-            break;
-        }
-        if statement_list(ast.kind(parent)) {
-            if stable {
-                stable_guards(file, parent, current, &mut guards);
-            } else if previous_guards(file, current, id, &mut guards) {
-                break;
-            }
-        }
-        if let Some(guard) = controlling_test(ast, parent, current, id) {
-            guards.push(guard);
-        }
-        current = parent;
-    }
-    guards
-}
+/// How many statements before a reference are searched.
+const MAX_DISTANCE: usize = 16;
+
+/// Tells whether a call never returns.
+type IsNever<'f> = &'f dyn Fn(Id) -> bool;
 
 /// Whether `id` is a variable that nothing assigns to once `function`, which is around it, exists.
 fn keeps_type(file: &File, id: Id, function: Id) -> bool {
@@ -100,15 +82,20 @@ fn statement_list(kind: K) -> bool {
     matches!(kind, K::Case | K::Default | K::Block | K::Program)
 }
 
-fn stable_guards(file: &File, parent: Id, current: Id, guards: &mut Vec<(Id, bool)>) {
+fn stable_guards(
+    file: &File,
+    parent: Id,
+    current: Id,
+    is_never: IsNever,
+    guards: &mut Vec<(Id, bool)>,
+) {
     if let Some(tests) = file.exit_tests.get(&parent) {
-        let end = tests.partition_point(|&test| test < current);
+        let end = tests.partition_point(|&(test, _)| test < current);
         guards.extend(
-            tests[..end]
-                .iter()
-                .rev()
+            (tests[..end].iter().rev())
+                .filter(|(_, call)| call.is_none_or(is_never))
                 .take(32 - guards.len())
-                .map(|&test| (test, false)),
+                .map(|&(test, _)| (test, false)),
         );
     }
 }
@@ -148,41 +135,68 @@ fn controlling_test(ast: &Ast, parent: Id, current: Id, id: Id) -> Option<(Id, b
     None
 }
 
-fn previous_guards(file: &File, current: Id, id: Id, guards: &mut Vec<(Id, bool)>) -> bool {
+fn previous_guards(
+    file: &File,
+    current: Id,
+    id: Id,
+    is_never: IsNever,
+    guards: &mut Vec<(Id, bool)>,
+) -> bool {
     let ast = &file.ast;
-    let mut sibling = current;
-    let mut distance = 0;
-    loop {
-        // Further back, only the last statement that assigns to the variable matters.
-        let previous = if distance < 16 {
-            ast.previous(sibling)
-        } else {
-            (last_write(file, id))
-                .filter(|&last| last < sibling && ast.parent(last) == ast.parent(current))
-        };
-        let Some(previous) = previous else {
-            return false;
-        };
-        distance += 1;
-        if ast.is(
-            previous,
-            &[K::If, K::Try, K::For, K::ForIn, K::While, K::Do],
-        ) && (writes_to(ast, previous, id)
-            || exit_test(ast, previous)
-                .is_some_and(|test| ast.subtree(test).any(|part| accesses(ast, part, id))))
-        {
+    // Statements like `a += 1` keep the type before them, all in the same way.
+    let mut compound = None;
+    for previous in previous_statements(file, current, id) {
+        if tells_by_running(ast, previous, id) {
             guards.push((previous, true));
         } else if ast.kind(previous) == K::If
-            && exits(ast, previous)
+            && (exits(ast, previous) || exit_call(ast, previous).is_some_and(is_never))
             && let Some(test) = ast.field(previous, F::Condition)
         {
             guards.push((test, false));
         } else if let Some(write) = direct_write(ast, previous, id) {
-            guards.push((write, true));
-            return true;
+            let is_compound = is_compound(ast, write);
+            if !is_compound || compound.is_none() {
+                guards.push((write, true));
+            }
+            if !is_compound {
+                return true;
+            }
+            compound = compound.or(guards.len().checked_sub(1));
         }
-        sibling = previous;
     }
+    if let Some(index) = compound
+        && previous_statements(file, current, id).count() >= MAX_DISTANCE
+    {
+        guards[index].1 = false;
+    }
+    false
+}
+
+/// The statements before `current` in its list, the nearest first. Far back, only the last one that
+/// assigns to the variable `id` matters.
+fn previous_statements(file: &File, current: Id, id: Id) -> impl Iterator<Item = Id> {
+    let ast = &file.ast;
+    let near =
+        std::iter::successors(ast.previous(current), |&at| ast.previous(at)).take(MAX_DISTANCE);
+    let end = near.clone().last().unwrap_or(current);
+    let far =
+        last_write(file, id).filter(|&last| last < end && ast.parent(last) == ast.parent(current));
+    near.chain(far)
+}
+
+/// Whether the type after the statement depends on what its parts do.
+fn tells_by_running(ast: &Ast, statement: Id, id: Id) -> bool {
+    ast.is(
+        statement,
+        &[K::If, K::Try, K::For, K::ForIn, K::While, K::Do],
+    ) && (writes_to(ast, statement, id)
+        || exit_test(ast, statement)
+            .is_some_and(|test| ast.subtree(test).any(|part| accesses(ast, part, id))))
+}
+
+/// Whether the node is an assignment like `a += 1`, but not `a ??= 1`.
+pub(super) fn is_compound(ast: &Ast, write: Id) -> bool {
+    ast.kind(write) == K::AugAssign && !matches!(ast.operator(write), "??=" | "||=" | "&&=")
 }
 
 /// The condition that does not hold after the loop.
@@ -276,6 +290,47 @@ fn writes_before(ast: &Ast, expression: Id, reference: Id) -> bool {
 }
 
 impl<'a> Project<'a> {
+    pub(super) fn conditions(&self, read: Site, stable: bool) -> Vec<(Id, bool)> {
+        let file = &self.files[read.file];
+        let id = read.id;
+        let ast = &file.ast;
+        let is_never = |call| self.never_returns(read.at(call));
+        let mut guards = Vec::new();
+        let mut current = id;
+        for parent in ast.near_ancestors(id) {
+            if ast.is_function(parent) && !stable && !keeps_type(file, id, parent)
+                || guards.len() >= 32
+            {
+                break;
+            }
+            if statement_list(ast.kind(parent)) {
+                if stable {
+                    stable_guards(file, parent, current, &is_never, &mut guards);
+                } else if previous_guards(file, current, id, &is_never, &mut guards) {
+                    break;
+                }
+            }
+            if let Some(guard) = controlling_test(ast, parent, current, id) {
+                guards.push(guard);
+            }
+            current = parent;
+        }
+        guards
+    }
+
+    /// Whether the call is one of a function that is declared to return `never`.
+    fn never_returns(&self, call: Site) -> bool {
+        let ast = self.ast(call);
+        let Some(callee) = ast.callee(call.id) else {
+            return false;
+        };
+        let name = ast.property_name(callee).unwrap_or(ast.text(callee));
+        self.never_names.contains(name)
+            && matches!(self.infer(call.at(callee)), Type::Function(function)
+                if !self.ast(function).is(function.id, &[K::Arrow, K::Function])
+                    && matches!(self.returns(function), Type::Atom("never")))
+    }
+
     pub(super) fn after_branch(
         &self,
         site: Site,
@@ -297,34 +352,65 @@ impl<'a> Project<'a> {
                 Some(ty)
             }
             K::If => self.after_if(site, stmt, ty, declared, depth),
-            K::Try
-                if ast
-                    .field(stmt, F::Handler)
-                    .is_some_and(|handler| exits(ast, handler))
-                    && !ast
-                        .field(stmt, F::Finalizer)
-                        .is_some_and(|body| writes_to(ast, body, site.id))
-                    && let Some(body) = ast.field(stmt, F::Body) =>
+            K::Try => self.after_try(site, stmt, ty, declared, depth),
+            K::ExpressionStatement
+                if call_of(ast, stmt).is_some_and(|call| self.never_returns(site.at(call))) =>
             {
-                self.after_branch(site, body, ty, declared, depth + 1)
+                None
             }
             _ if let Some(write) = direct_write(ast, stmt, site.id) => {
                 Some(self.after_write(site, write, ty, declared))
             }
             _ => {
-                let mut writes = ast
-                    .subtree(stmt)
-                    .filter(|&id| writes_binding(ast, id, site.id))
-                    .peekable();
-                if writes.peek().is_none() {
+                if !writes_to(ast, stmt, site.id) {
                     return Some(self.after_loop(site, stmt, ty));
                 }
-                let alternatives =
-                    writes.map(|write| self.after_write(site, write, ty.clone(), declared));
-                let any = Type::alternatives(std::iter::once(ty.clone()).chain(alternatives));
+                let any = self.during(site, stmt, &ty, declared);
                 let after = self.after_body(site, stmt, ty, any, declared, depth);
                 Some(self.after_loop(site, stmt, after))
             }
+        }
+    }
+
+    /// What the reference can be at any time while the statement runs.
+    fn during(&self, site: Site, stmt: Id, ty: &Type<'a>, declared: &Type<'a>) -> Type<'a> {
+        let ast = self.ast(site);
+        let writes = (ast.subtree(stmt))
+            .filter(|&id| writes_binding(ast, id, site.id))
+            .map(|write| self.after_write(site, write, ty.clone(), declared));
+        Type::alternatives(std::iter::once(ty.clone()).chain(writes))
+    }
+
+    fn after_try(
+        &self,
+        site: Site,
+        stmt: Id,
+        ty: Type<'a>,
+        declared: &Type<'a>,
+        depth: usize,
+    ) -> Option<Type<'a>> {
+        let ast = self.ast(site);
+        let Some(body) = ast.field(stmt, F::Body) else {
+            return Some(declared.clone());
+        };
+        let handler = ast.field(stmt, F::Handler).and_then(|handler| {
+            let handler = ast.field(handler, F::Body)?;
+            let thrown = self.during(site, body, &ty, declared);
+            self.after_branch(site, handler, thrown, declared, depth + 1)
+        });
+        let after = match (
+            self.after_branch(site, body, ty, declared, depth + 1),
+            handler,
+        ) {
+            (Some(body), Some(handler)) => Type::alternatives([body, handler]),
+            (body, handler) => body.or(handler)?,
+        };
+        match ast.field(stmt, F::Finalizer) {
+            Some(finalizer) => {
+                let block = ast.field(finalizer, F::Body).unwrap_or(finalizer);
+                self.after_branch(site, block, after, declared, depth + 1)
+            }
+            None => Some(after),
         }
     }
 
@@ -438,34 +524,65 @@ fn same_reference(ast: &Ast, mut a: Id, mut b: Id, ignore_casts: bool) -> bool {
     false
 }
 
-pub(in super::super) fn exit_tests(ast: &Ast) -> HashMap<Id, Vec<Id>> {
+/// The conditions of `if` statements in each list whose branch leaves it. Some do if a call never
+/// returns.
+pub(in super::super) fn exit_tests(ast: &Ast) -> HashMap<Id, Vec<(Id, Option<Id>)>> {
     let mut tests = HashMap::new();
     for (id, node) in ast.nodes.iter().enumerate() {
-        if node.kind == K::If
-            && let Some(block) = ast.parent(id)
+        if node.kind != K::If {
+            continue;
+        }
+        let call = exit_call(ast, id);
+        if let Some(block) = ast.parent(id)
             && statement_list(ast.kind(block))
-            && exits(ast, id)
+            && (call.is_some() || exits(ast, id))
             && let Some(condition) = ast.field(id, F::Condition)
         {
-            tests.entry(block).or_insert_with(Vec::new).push(condition);
+            tests
+                .entry(block)
+                .or_insert_with(Vec::new)
+                .push((condition, call));
         }
     }
     tests
 }
 
+/// The names of what is declared to return `never`.
+pub(in super::super) fn never_names<'a>(ast: &Ast<'a>) -> impl Iterator<Item = &'a str> {
+    (0..ast.nodes.len()).filter_map(|id| {
+        if ast.kind(id) != K::Primitive || ast.text(id) != "never" {
+            return None;
+        }
+        let owner = (ast.near_ancestors(id)).find(|&owner| {
+            !ast.is(
+                owner,
+                &[K::TypeAnnotation, K::FunctionType, K::ParenthesizedType],
+            )
+        })?;
+        let name = (ast.field(owner, F::Name)).or_else(|| ast.field(owner, F::Pattern))?;
+        Some(ast.text(name))
+    })
+}
+
 pub(in super::super) fn exits(ast: &Ast, statement: Id) -> bool {
-    let field = if ast.kind(statement) == K::Catch {
-        F::Body
-    } else {
-        F::Consequence
-    };
-    let Some(mut then) = ast.field(statement, field) else {
-        return false;
-    };
-    if ast.kind(then) == K::Block
-        && let Some(last) = ast.children(then).last()
-    {
-        then = last;
-    }
-    ast.is(then, &[K::Return, K::Throw, K::Break, K::Continue])
+    last_of_branch(ast, statement)
+        .is_some_and(|last| ast.is(last, &[K::Return, K::Throw, K::Break, K::Continue]))
+}
+
+/// The call that ends the branch of the `if` statement.
+fn exit_call(ast: &Ast, statement: Id) -> Option<Id> {
+    call_of(ast, last_of_branch(ast, statement)?)
+}
+
+fn call_of(ast: &Ast, statement: Id) -> Option<Id> {
+    (ast.kind(statement) == K::ExpressionStatement)
+        .then(|| ast.first(statement))
+        .flatten()
+        .filter(|&call| ast.kind(call) == K::Call)
+}
+
+fn last_of_branch(ast: &Ast, statement: Id) -> Option<Id> {
+    let branch = ast.field(statement, F::Consequence)?;
+    let last = (ast.kind(branch) == K::Block).then(|| ast.children(branch).last());
+    Some(last.flatten().unwrap_or(branch))
 }

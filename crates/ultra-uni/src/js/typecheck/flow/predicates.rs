@@ -49,6 +49,17 @@ impl<'a> Project<'a> {
         Some(self.infer(function.at(ast.field(predicate, F::Type)?)))
     }
 
+    /// Whether the type is `{}` or `object`, which tell nothing about the members of a value.
+    fn is_any_object(&self, ty: &Type<'a>) -> bool {
+        match ty {
+            Atom("object") => true,
+            Shape(site) => self
+                .structural_members(*site)
+                .is_some_and(|members| members.is_empty()),
+            _ => false,
+        }
+    }
+
     fn common_type(&self, item: &Type<'a>, target: &Type<'a>) -> Option<Type<'a>> {
         if matches!(item, Atom("unknown")) {
             return Some(target.clone());
@@ -57,7 +68,12 @@ impl<'a> Project<'a> {
             return Some(item.clone());
         }
         if item.unknown() {
-            return Some(target.clone());
+            let is_unresolved = matches!(item, Opaque) && self.is_any_object(target);
+            return Some(if is_unresolved {
+                Opaque
+            } else {
+                target.clone()
+            });
         }
         if matches!(item, Atom("null" | "undefined" | "void")) && !target.can_be_null() {
             return None;

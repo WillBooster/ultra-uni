@@ -127,8 +127,10 @@ impl<'a> Type<'a> {
         if let (Self::Array(a), Self::Array(b)) = (&self, &other) {
             return Self::Array(Rc::new((**a).clone().meet((**b).clone())));
         }
-        let holds =
-            |ty: &Self, part: &Self| ty.choices().iter().any(|item| item.same_evidence(part));
+        let holds = |ty: &Self, part: &Self| {
+            (ty.choices().iter())
+                .any(|item| item.same_evidence(part) || item.same_evidence(&part.wide()))
+        };
         let mut others = (other.choices().iter())
             .filter(|part| !part.absent())
             .peekable();
@@ -145,7 +147,13 @@ impl<'a> Type<'a> {
             let both = [self.without_null(), other.without_null()];
             return Self::union(std::iter::once(Self::Intersection(both.into())).chain(shared));
         }
-        let values = if is_narrower { &other } else { &self };
+        let values = if is_narrower {
+            &other
+        } else if is_wider {
+            &self
+        } else {
+            return Self::Opaque;
+        };
         Self::union(
             (values.choices().iter())
                 .filter(|part| !part.absent() || holds(&self, part) && holds(&other, part))
@@ -182,7 +190,7 @@ impl<'a> Type<'a> {
             (Dictionary(a), Dictionary(b))
             | (Array(a), Array(b))
             | (Promise(a), Promise(b))
-            | (PromiseLike(a), PromiseLike(b)) => Rc::ptr_eq(a, b),
+            | (PromiseLike(a), PromiseLike(b)) => Rc::ptr_eq(a, b) || a.same_evidence(b),
             (Union(a), Union(b)) | (Tuple(a), Tuple(b)) | (Intersection(a), Intersection(b)) => {
                 Rc::ptr_eq(a, b)
             }

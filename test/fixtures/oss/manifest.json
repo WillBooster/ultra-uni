@@ -2956,5 +2956,29 @@
     "repository": "https://github.com/apollographql/apollo-client",
     "commit": "6da69fa5053832fdc507536c07cc535510efb6bf",
     "path": "src/local-state/LocalState.ts"
+  },
+  {
+    "file": "typescript-generate-contentmapper.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "89f33179f4362995cc4a9d523e49493f52127b31",
+    "path": "tools/scripts/tsc/generate-contentmapper.ts"
+  },
+  {
+    "file": "redux-devtools-instrument.ts",
+    "repository": "https://github.com/reduxjs/redux-devtools",
+    "commit": "3498baf7cd74349634faf280d9e205b7bf99ed35",
+    "path": "packages/redux-devtools-instrument/src/instrument.ts"
+  },
+  {
+    "file": "xstate-stateUtils.ts",
+    "repository": "https://github.com/statelyai/xstate",
+    "commit": "6abebb41f7ca584d91a76f7931bb1cff2dd5d869",
+    "path": "packages/core/src/stateUtils.ts"
+  },
+  {
+    "file": "socketio-engine.io-server.ts",
+    "repository": "https://github.com/socketio/socket.io",
+    "commit": "14be6b2215da7c359cc3fd4cd7d5b8e0d1850f6f",
+    "path": "packages/engine.io/lib/server.ts"
   }
 ]
