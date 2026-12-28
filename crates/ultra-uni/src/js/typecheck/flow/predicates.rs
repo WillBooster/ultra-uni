@@ -1,4 +1,4 @@
-use super::{F, K, Project, Site, Type, filter};
+use super::{F, K, Project, Site, Type, alternatives::narrow_union_parts, filter};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -20,12 +20,21 @@ impl<'a> Project<'a> {
                     .filter_map(|item| self.common_type(item, &target)),
             );
         }
-        filter(input, false, |item| match (&target, item) {
+        self.without(input, &target)
+    }
+
+    /// The alternatives of `ty` that are not a `target`.
+    fn without(&self, ty: Type<'a>, target: &Type<'a>) -> Type<'a> {
+        let left = filter(ty, false, |item| match (target, item) {
             (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) => Some(a == b),
             (_, Atom("null" | "undefined" | "void")) if !target.can_be_null() => Some(false),
             _ if item.unknown() => None,
-            _ => Some(self.compatible(item, &target)),
-        })
+            _ => Some(self.compatible(item, target)),
+        });
+        Type::union(
+            (left.choices().iter())
+                .map(|item| narrow_union_parts(item, &|part| self.without(part, target))),
+        )
     }
 
     fn predicate(&self, callee: Site, index: usize) -> Option<Type<'a>> {

@@ -100,7 +100,10 @@ pub(super) fn has_alternatives(ty: &Type) -> bool {
 }
 
 /// Narrows `B | C` in `A & (B | C)`.
-fn narrow_union_parts<'a>(ty: &Type<'a>, narrow: &dyn Fn(Type<'a>) -> Type<'a>) -> Type<'a> {
+pub(super) fn narrow_union_parts<'a>(
+    ty: &Type<'a>,
+    narrow: &dyn Fn(Type<'a>) -> Type<'a>,
+) -> Type<'a> {
     let Intersection(parts) = ty else {
         return ty.clone();
     };

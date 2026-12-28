@@ -2406,6 +2406,48 @@ export const all = (value: unknown): string => (typeof value === 'string' ? valu
     useError: { code: 'TS2322', start: { line: 4 } },
     absent: [['messageReader.ts', "Cannot assign 'string"]],
   },
+  {
+    name: 'a class merged with an interface that is exported by its name',
+    files: {
+      'animation/basicTransition.ts': fixture('echarts-basicTransition.ts'),
+      'model/Model.ts': fixture('echarts-Model.ts'),
+      'model/mixin/lineStyle.ts': 'export class LineStyleMixin { a: number }',
+      'model/mixin/itemStyle.ts': 'export class ItemStyleMixin { b: number }',
+      'model/mixin/areaStyle.ts': 'export class AreaStyleMixin { c: number }',
+      'model/mixin/textStyle.ts': 'export default class TextStyleMixin { d: number }',
+      'data.ts': `class Data { get(): number { return 1; } }
+interface Data { other: string }
+export { Data };`,
+    },
+    use: `import { Data } from './data.ts';
+export const run = (data: Data): number => data.get() + data.other.length;
+export const bad = (data: Data) => data.missing;`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['animation/basicTransition.ts', "on type 'Model'"]],
+  },
+  {
+    name: 'a type predicate that excludes a part of a union in an intersection',
+    files: {
+      'coord/axisNiceTicks.ts': fixture('echarts-axisNiceTicks.ts'),
+      'scale/Scale.ts': 'export default class Scale { type: string; }',
+      'scale/Interval.ts': `import Scale from './Scale';
+export default class IntervalScale extends Scale { interval: number; }`,
+      'scale/Log.ts': `import IntervalScale from './Interval';
+import Scale from './Scale';
+export default class LogScale extends Scale { intervalStub: IntervalScale; }`,
+      'scale/helper.ts': `import LogScale from './Log';
+import Scale from './Scale';
+export function isLogScale(scale: Scale): scale is LogScale { return scale.type === 'log'; }`,
+    },
+    use: `class Scale { type = ''; }
+class Line extends Scale { size = 1; }
+class Log extends Scale { base = 1; }
+declare const isLog: (scale: Scale) => scale is Log;
+export const run = (scale: (Line | Log) & Scale): Line => (isLog(scale) ? new Line() : scale);
+export const bad = (scale: (Line | Log) & Scale): Log => (isLog(scale) ? new Log() : scale);`,
+    useError: { code: 'TS2322', start: { line: 6 } },
+    absent: [['coord/axisNiceTicks.ts', "to a parameter of type 'IntervalScale'"]],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

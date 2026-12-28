@@ -3004,5 +3004,23 @@
     "repository": "https://github.com/microsoft/vscode-languageserver-node",
     "commit": "8c3cad4a1460f9d874e698b595f8875dc3ebd80c",
     "path": "jsonrpc/src/common/ral.ts"
+  },
+  {
+    "file": "echarts-basicTransition.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/animation/basicTransition.ts"
+  },
+  {
+    "file": "echarts-axisNiceTicks.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/coord/axisNiceTicks.ts"
+  },
+  {
+    "file": "echarts-Model.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/model/Model.ts"
   }
 ]

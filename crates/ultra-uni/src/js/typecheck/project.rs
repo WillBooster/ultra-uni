@@ -90,9 +90,9 @@ impl<'a> Project<'a> {
         let mut pairs = Vec::new();
         for input in &self.files {
             let ast = &input.ast;
-            for (name, &interface) in &input.exports.types {
+            for (name, &interface) in &input.names.types {
                 if ast.kind(interface.id) == K::Interface
-                    && let Some(&class) = input.exports.values.get(name)
+                    && let Some(&class) = input.names.values.get(name)
                     && ast.is(class.id, &[K::ClassDecl, K::AbstractClassDecl])
                 {
                     pairs.push((class, interface));
