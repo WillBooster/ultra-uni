@@ -3275,6 +3275,21 @@ export let wide = Math.random() > 1 ? 'a' : 'b'; wide = 'c'; wide = 1;`,
     absent: [['note-utils.ts', "Cannot assign 'string'"]],
   },
   {
+    name: 'other values where a constant that a pattern takes out is the first one',
+    files: { 'chess/engine.ts': fixture('mu-engine.ts'), 'chess/constants.ts': fixture('mu-constants.ts') },
+    use: `import * as constants from './chess/constants';
+const { white } = constants;
+export class State { side = white; set() { this.side = 8; } }
+const source = { get size() { return 0; } };
+export let size = source.size; size = 1;
+const { size: first } = source;
+export let next = first; next = 1;
+const fixed = { kind: 'a' } as const;
+export let kind = fixed.kind; kind = 'b';`,
+    useError: { code: 'TS2322', start: { line: 9 } },
+    absent: [['chess/engine.ts', "to '0'"]],
+  },
+  {
     name: 'a default of a parameter whose type the context gives',
     files: { 'useOffset.ts': fixture('rc-slider-useOffset.ts') },
     use: `type Mode = 'unit' | 'dist';

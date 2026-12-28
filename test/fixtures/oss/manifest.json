@@ -3706,5 +3706,17 @@
     "repository": "https://github.com/microsoft/vscode",
     "commit": "360f08fd407320cb295905e4e16ee7ca06da9b2f",
     "path": "src/vs/workbench/contrib/terminal/test/browser/xterm/xtermTerminal.test.ts"
+  },
+  {
+    "file": "mu-engine.ts",
+    "repository": "https://github.com/KOTTAGENVH/mu",
+    "commit": "c3d801022d54d4e7e16f0525b7cd060aa47a1c55",
+    "path": "mu/src/engines/chess/engine.ts"
+  },
+  {
+    "file": "mu-constants.ts",
+    "repository": "https://github.com/KOTTAGENVH/mu",
+    "commit": "c3d801022d54d4e7e16f0525b7cd060aa47a1c55",
+    "path": "mu/src/engines/chess/constants.ts"
   }
 ]

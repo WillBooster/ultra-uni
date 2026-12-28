@@ -275,10 +275,11 @@ impl<'a> Project<'a> {
                 let is_const = |id| owner.token(id, "const").is_some();
                 let is_inferred = owner.kind(declaration.id) == K::Declarator
                     && owner.parent(declaration.id).is_some_and(is_const)
-                    && self.field(declaration, F::Type).is_none()
-                    && (owner.field(declaration.id, F::Name))
-                        .is_some_and(|name| owner.kind(name) == K::Ident);
+                    && self.field(declaration, F::Type).is_none();
                 if is_inferred {
+                    // A pattern can take a literal of any origin out of a value.
+                    (owner.field(declaration.id, F::Name))
+                        .filter(|&name| owner.kind(name) == K::Ident)?;
                     return add_parts(vec![self.field(declaration, F::Value)]);
                 }
                 false
@@ -295,6 +296,8 @@ impl<'a> Project<'a> {
                     }
                     false
                 }
+                // The literal can come from a getter, unless `as const` declares all of them.
+                Shape(object) if !self.is_constant_object(object) => return None,
                 _ => false,
             },
             K::Unary => matches!(ast.operator(site.id), "-" | "+"),
@@ -314,6 +317,13 @@ impl<'a> Project<'a> {
                 .cloned(),
         );
         Some(())
+    }
+
+    fn is_constant_object(&self, object: Site) -> bool {
+        let ast = self.ast(object);
+        ast.ancestors(object.id)
+            .find(|&id| !ast.is(id, &[K::Object, K::Pair, K::Array, K::Paren]))
+            .is_some_and(|id| ast.kind(id) == K::AsExpr)
     }
 
     /// The type that a value in the object or array literal around `part` gives it.
