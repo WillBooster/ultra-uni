@@ -66,6 +66,14 @@ pub fn first_code_child(node: Node) -> Option<Node> {
         .find(|child| !child.is_extra())
 }
 
+/// The named children that are not extras.
+pub fn code_children(node: Node) -> Vec<Node> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .filter(|child| !child.is_extra())
+        .collect()
+}
+
 /// A preorder sequence with child counts identifies the whole ordered tree.
 /// Keeping this instead of a Tree lets us free its arena before reparsing.
 pub struct Structure(Vec<Shape>);
@@ -115,7 +123,7 @@ impl Shape {
 pub fn wrapped_value(node: Node) -> Option<Node> {
     match node.kind() {
         // TypeScript's `<T>value`.
-        "type_assertion" => node.named_children(&mut node.walk()).last(),
+        "type_assertion" => code_children(node).last().copied(),
         "parenthesized_expression"
         | "parenthesized_statements"
         | "parens"

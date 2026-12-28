@@ -3,7 +3,7 @@
 use tree_sitter::Node;
 
 use crate::metrics::Step;
-use crate::tree::{first_code_child, wrapped_value};
+use crate::tree::{code_children, first_code_child, wrapped_value};
 
 /// Longer names are computed keys or patterns, which can hold functions themselves.
 const MAX_NAME_BYTES: usize = 256;
@@ -371,7 +371,7 @@ fn returns_argument(call: Node, source: &str) -> bool {
 /// Whether the call is Ruby's `lambda { }` or `proc { }`.
 fn returns_block(call: Node, source: &str) -> bool {
     let has_arguments = (call.child_by_field_name("arguments"))
-        .is_some_and(|arguments| arguments.named_child_count() > 0);
+        .is_some_and(|arguments| first_code_child(arguments).is_some());
     !has_arguments
         && call.child_by_field_name("receiver").is_none()
         && (call.child_by_field_name("method"))
@@ -382,8 +382,8 @@ fn returns_block(call: Node, source: &str) -> bool {
 fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
     let holds = |field: &str| holder.child_by_field_name(field) == Some(value);
     if holder.kind() == "cascade_section" {
-        let is_last = holder.named_children(&mut holder.walk()).last() == Some(value);
-        return holder.named_child(1).filter(|_| is_last);
+        let parts = code_children(holder);
+        return (parts.get(1).copied()).filter(|_| parts.last() == Some(&value));
     }
     // Binary expressions have a right side too.
     let assigns = holder.kind().contains("assign") || holder.kind() == "short_var_declaration";
@@ -398,7 +398,7 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
                 | "variable_declarator"
                 | "property_declaration"
                 | "variable_declaration"
-        ) && holder.named_children(&mut holder.walk()).last() == Some(value);
+        ) && code_children(holder).last() == Some(&value);
     if !is_value {
         return None;
     }
@@ -409,9 +409,10 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
         .filter(|target| *target != value)?;
     // Go's `f := func() {}` lists its targets, and Kotlin's `val f = {}` declares one.
     if matches!(target.kind(), "expression_list" | "variable_declaration") {
-        return (target.named_child_count() == 1)
-            .then(|| first_code_child(target))
-            .flatten();
+        return match code_children(target)[..] {
+            [target] => Some(target),
+            _ => None,
+        };
     }
     Some(target)
 }
@@ -436,10 +437,9 @@ fn member<'t>(target: Node<'t>, source: &str) -> Option<(Node<'t>, Node<'t>)> {
         return None;
     }
     let object = target.child(0)?;
-    let mut key = target
-        .named_children(&mut target.walk())
-        .filter(|child| !child.is_extra() && *child != object)
-        .last()?;
+    let mut key = (code_children(target).into_iter())
+        .filter(|child| *child != object)
+        .next_back()?;
     if is_subscript {
         while matches!(
             key.kind(),

@@ -9,7 +9,7 @@ use crate::language::Profile;
 use crate::lint::{LineIndex, Position};
 use crate::metrics::{self, ScanMode, Step};
 use crate::parse;
-use crate::tree::{KindCache, first_code_child, walk, wrapped_value};
+use crate::tree::{KindCache, code_children, first_code_child, walk, wrapped_value};
 
 /// What `find_clones` needs of a file. It is independent of the source text and of other files,
 /// so files can be read in parallel.
@@ -229,18 +229,14 @@ fn requires(mut node: Node, source: &str) -> bool {
     }
     match node.kind() {
         "lexical_declaration" | "variable_declaration" => {
-            let mut cursor = node.walk();
+            let parts = code_children(node);
             // Zig has no declarator between the declaration and its value.
-            let value = node.named_children(&mut cursor).last();
-            if value.is_some_and(|value| requires(value, source)) {
-                return true;
-            }
-            let mut parts = node.named_children(&mut cursor).peekable();
-            parts.peek().is_some()
-                && parts.all(|part| {
-                    part.child_by_field_name("value")
-                        .is_some_and(|value| requires(value, source))
-                })
+            parts.last().is_some_and(|&value| requires(value, source))
+                || !parts.is_empty()
+                    && parts.iter().all(|part| {
+                        part.child_by_field_name("value")
+                            .is_some_and(|value| requires(value, source))
+                    })
         }
         "expression_statement" => {
             first_code_child(node).is_some_and(|expression| requires(expression, source))
@@ -278,10 +274,9 @@ fn is_require_call(node: Node, source: &str) -> bool {
         .map(|function| &source[function.byte_range()]);
     matches!(function, Some("import" | "require" | "require_relative"))
         && node.child_by_field_name("receiver").is_none()
-        && node.child_by_field_name("arguments").is_some_and(|args| {
-            args.named_child_count() == 1
-                && first_code_child(args).is_some_and(|name| name.kind() == "string")
-        })
+        && (node.child_by_field_name("arguments")).is_some_and(
+            |args| matches!(code_children(args)[..], [name] if name.kind() == "string"),
+        )
 }
 
 /// The tokens of each statement outside the statements it holds.

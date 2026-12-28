@@ -2608,5 +2608,11 @@
     "repository": "https://github.com/cezaraugusto/browser-extension-compat-data",
     "commit": "0f58b2affdc2125ff8cb7f140ecdbfaa5bb34a72",
     "path": "src/api.ts"
+  },
+  {
+    "file": "excalidraw-Collab.tsx",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "65d0ecd9010eb5aaba3e504ca7c5bf851e36489e",
+    "path": "excalidraw-app/collab/Collab.tsx"
   }
 ]
