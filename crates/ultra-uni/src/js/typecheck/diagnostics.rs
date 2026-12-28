@@ -26,7 +26,9 @@ impl<'a> Project<'a> {
                 K::ImportStatement | K::ExportStatement | K::ImportType => {
                     self.check_module(site, &mut result)
                 }
-                K::MethodSig | K::FunctionSig if self.options.strict => self.implicit_return(site),
+                K::MethodSig | K::FunctionSig if self.options.no_implicit_any() => {
+                    self.implicit_return(site)
+                }
                 K::ImportSpecifier => self.check_import(site),
                 K::ExportSpecifier => self.check_reexport(site),
                 K::Call => self
@@ -36,14 +38,14 @@ impl<'a> Project<'a> {
                 K::Declarator | K::Field => self.check_declaration(site),
                 K::Assign => self.check_assignment(site),
                 K::New => self.check_call(site),
-                K::This if self.options.strict => self.implicit_receiver(site),
+                K::This if self.options.no_implicit_this() => self.implicit_receiver(site),
                 K::Member => self.check_access(site),
-                K::Subscript if self.options.strict => self.check_index(site),
+                K::Subscript if self.options.no_implicit_any() => self.check_index(site),
                 K::Return => self.check_return(site),
                 K::Yield => self.check_yield(site),
                 K::Binary => self.check_arithmetic(site),
                 K::Arrow => self.check_arrow(site),
-                K::RequiredParam | K::OptionalParam if self.options.strict => {
+                K::RequiredParam | K::OptionalParam if self.options.no_implicit_any() => {
                     self.implicit_any(site)
                 }
                 _ => None,
@@ -51,7 +53,7 @@ impl<'a> Project<'a> {
             result.extend(problem);
         }
         self.check_names(file, &mut result);
-        if self.options.strict {
+        if self.options.strict_null_checks() {
             self.check_initialization(file, &mut result);
         }
         result
@@ -296,7 +298,7 @@ impl<'a> Project<'a> {
 
     pub(super) fn nullable_operand(&self, object: Site, ty: &Type) -> Option<Issue> {
         let ast = self.ast(object);
-        if self.options.strict
+        if self.options.strict_null_checks()
             && let Union(items) = ty
             && items
                 .iter()
@@ -545,7 +547,7 @@ impl<'a> Project<'a> {
         let property = self.field(site, F::Property)?;
         let name = self.text(property);
         let ty = self.infer(object);
-        if self.options.strict
+        if self.options.no_implicit_any()
             && ast.is_ident(object.id, "globalThis")
             && self.declaration(object).is_none()
             && !is_builtin(name, self.options.browser)

@@ -1,3 +1,6 @@
+import { rulesByCategory } from './lintRules.mjs';
+import { printError } from './sourceFiles.mjs';
+
 export function lintOutput(flags, count) {
   if (flags.format !== undefined && flags.format !== 'json') throw new Error('--format expects json');
   if (flags.format && flags.json) throw new Error('Choose one of --json and --format json');
@@ -81,22 +84,12 @@ function diagnosticCode(rule, code) {
   if (code) return `typescript(${code})`;
   const [plugin, name] = rule.split('/');
   if (name) return `${plugin}(${name})`;
-  const common = [
-    'bare-except',
-    'duplicate-attribute',
-    'duplicate-case',
-    'duplicate-key',
-    'empty-conditional',
-    'syntax-error',
-    'trailing-whitespace',
-    'unreachable-code',
-  ];
-  return `${common.includes(rule) ? 'ultra-uni' : 'eslint'}(${rule})`;
+  return `${rulesByCategory.uncategorized.includes(rule) ? 'ultra-uni' : 'eslint'}(${rule})`;
 }
 
 function lintStatus(hasErrors, warnings, limit, quiet) {
   if (warnings <= limit) return hasErrors ? 1 : 0;
-  if (quiet) console.error(`Warning limit exceeded (${warnings} > ${limit})`);
+  if (quiet) printError(`Warning limit exceeded (${warnings} > ${limit})`);
   return 1;
 }
 

@@ -1,12 +1,35 @@
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { checkShape, findUpwards, readJsonc } from './configFiles.mjs';
+import { checkShape, nearestConfig, readJsonc } from './configFiles.mjs';
 
-/** The options of `checkProject` that the nearest tsconfig.json sets. Those it leaves out keep their defaults. */
-export async function tsconfigOptions(rootOf) {
-  const file = findUpwards('tsconfig.json', process.cwd(), (directory) => rootOf(directory) === directory);
-  return file ? projectOptions(await readOptions(file)) : {};
+const strictParts = [
+  'noImplicitAny',
+  'noImplicitThis',
+  'strictBindCallApply',
+  'strictNullChecks',
+  'strictPropertyInitialization',
+];
+
+/**
+ * Finds the options of `checkProject` that the TypeScript configuration of a file sets. That is the nearest
+ * tsconfig.json or, if it does not include the file, the one among its references that does. Options that it leaves out
+ * keep their defaults.
+ */
+export function tsconfigs(rootOf) {
+  const configs = new Map();
+  const read = (file) => {
+    if (!configs.has(file)) configs.set(file, readConfiguration(file));
+    return configs.get(file);
+  };
+  const find = nearestConfig(['tsconfig.json'], rootOf);
+  return async function optionsOf(target) {
+    const file = find(path.dirname(target));
+    if (file === undefined) return {};
+    const config = (await including(file, target, read)) ?? (await read(file));
+    return projectOptions(config.options);
+  };
 }
 
 /** Reads the options that a caller passes for `checkProject`, which validates them. */
@@ -15,10 +38,9 @@ export function readProjectConfig(file) {
 }
 
 function projectOptions(options) {
-  const strictParts = ['noImplicitAny', 'strictNullChecks', 'strictPropertyInitialization'];
   const result = {
-    // One switch covers these checks, so a project that turns any of them off must not see its errors.
-    strict: strictParts.some((name) => options[name] === false) ? false : options.strict,
+    strict: options.strict,
+    ...Object.fromEntries(strictParts.map((name) => [name, options[name]])),
     browser: options.lib && options.lib.some((name) => /^dom$/iu.test(name)),
     moduleResolution: moduleResolution(options),
     allowImportingTsExtensions: options.allowImportingTsExtensions,
@@ -33,27 +55,106 @@ function moduleResolution({ module, moduleResolution: resolution }) {
   return name.startsWith('node') && name !== 'node' && name !== 'node10' ? 'nodenext' : 'bundler';
 }
 
-async function readOptions(file, ancestors = []) {
-  if (ancestors.includes(file)) throw new Error(`${file}: Circular extends`);
-  const config = checkShape(file, await tsconfigSchema(), await readJsonc(file));
-  const layers = [];
-  for (const base of [config.extends ?? []].flat()) {
-    layers.push(await readOptions(resolveBase(base, file), [...ancestors, file]));
+/** The configuration that includes the target, among a file and those it references directly or indirectly. */
+async function including(file, target, read, seen = new Set()) {
+  if (seen.has(file) || !isFile(file)) return;
+  seen.add(file);
+  const config = await read(file);
+  if (config.includes(target)) return config;
+  for (const reference of config.references) {
+    const directory = path.resolve(path.dirname(file), reference.path);
+    const isDirectory = statSync(directory, { throwIfNoEntry: false })?.isDirectory();
+    const found = await including(isDirectory ? path.join(directory, 'tsconfig.json') : directory, target, read, seen);
+    if (found) return found;
   }
-  return Object.assign({}, ...layers, config.compilerOptions);
+}
+
+async function readConfiguration(file) {
+  const { compilerOptions = {}, files, include, exclude, references = [] } = await readLayers(file);
+  const directory = path.dirname(file);
+  const { default: picomatch } = await import('picomatch');
+  const matcher = ({ base, globs }, dot) => {
+    const matchers = globs.map((glob) => pathMatcher(picomatch, base, glob, directory, dot));
+    return (target) => matchers.some((matches) => matches(target));
+  };
+  const everything = files === undefined ? { base: directory, globs: ['**/*'] } : { base: directory, globs: [] };
+  const isIncluded = matcher(include ?? everything, false);
+  const isExcluded = matcher(exclude ?? { base: directory, globs: [] }, true);
+  const isListed = matcher(files ?? { base: directory, globs: [] }, true);
+  return {
+    options: compilerOptions,
+    references,
+    includes: (target) => isListed(target) || (isIncluded(target) && !isExcluded(target)),
+  };
+}
+
+function pathMatcher(picomatch, base, glob, configDirectory, dot) {
+  const inConfig = glob.startsWith('${configDir}');
+  let directory = inConfig ? configDirectory : base;
+  let pattern = path.posix.normalize(inConfig ? `.${glob.slice('${configDir}'.length)}` : glob);
+  if (path.isAbsolute(pattern)) {
+    directory = path.parse(directory).root;
+    pattern = pattern.slice(1);
+  }
+  for (; pattern.startsWith('../'); pattern = pattern.slice(3)) directory = path.dirname(directory);
+  pattern = pattern.replace(/\/$/u, '');
+  // A name without an extension or a wildcard is a directory with all it contains.
+  const isDirectory = !/[*?]|\.[^./]+$/u.test(path.posix.basename(pattern));
+  const options = { dot, nobrace: true, nobracket: true, noext: true, nonegate: true };
+  const matches = picomatch(isDirectory ? [pattern, path.posix.join(pattern, '**/*')] : pattern, options);
+  return (target) => matches(path.relative(directory, target).replaceAll(path.sep, '/'));
+}
+
+/** Merges a configuration over those it extends. Its paths stay relative to the file that has them. */
+async function readLayers(file, ancestors = []) {
+  if (ancestors.includes(file)) throw new Error(`${file}: Circular extends`);
+  const { extends: bases = [], ...own } = checkShape(file, await tsconfigSchema(), await readJsonc(file));
+  const layers = [];
+  for (const base of [bases].flat()) {
+    const { references, ...inherited } = await readLayers(resolveBase(base, file), [...ancestors, file]);
+    layers.push(inherited);
+  }
+  const base = path.dirname(file);
+  for (const name of ['files', 'include', 'exclude']) if (own[name]) own[name] = { base, globs: own[name] };
+  const compilerOptions = Object.assign({}, ...layers.map((layer) => layer.compilerOptions), own.compilerOptions);
+  return { ...Object.assign({}, ...layers, own), compilerOptions };
 }
 
 function resolveBase(base, file) {
   const directory = path.dirname(file);
   const isPath = path.isAbsolute(base) || /^\.\.?(?:[/\\]|$)/u.test(base);
-  const roots = isPath ? [directory] : packageRoots(directory);
-  for (const root of roots) {
-    const target = path.resolve(root, base);
-    for (const candidate of [target, `${target}.json`, path.join(target, 'tsconfig.json')]) {
-      if (statSync(candidate, { throwIfNoEntry: false })?.isFile()) return candidate;
-    }
+  const candidates = isPath ? configCandidates(path.resolve(directory, base)) : packageCandidates(base, file);
+  const found = candidates.find(isFile);
+  if (!found) throw new Error(`${file}: Cannot find the configuration ${base} to extend`);
+  // The packages that a linked package depends on are next to its real directory.
+  return realpathSync.native(found);
+}
+
+function configCandidates(target) {
+  return [target, `${target}.json`, path.join(target, 'tsconfig.json')];
+}
+
+function packageCandidates(base, file) {
+  const name = base
+    .split('/')
+    .slice(0, base.startsWith('@') ? 2 : 1)
+    .join('/');
+  return packageRoots(path.dirname(file)).flatMap((root) => {
+    const manifestFile = path.join(root, name, 'package.json');
+    const manifest = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, 'utf8')) : {};
+    const exported = manifest.exports ? [exportedFile(base, file)] : [];
+    const isPreset = base === name && typeof manifest.tsconfig === 'string';
+    const preset = isPreset ? configCandidates(path.join(root, name, manifest.tsconfig)) : [];
+    return [...exported.filter(Boolean), ...preset, ...configCandidates(path.join(root, base))];
+  });
+}
+
+function exportedFile(base, file) {
+  try {
+    return createRequire(file).resolve(base);
+  } catch {
+    // The package does not export the path, so only its files can tell what it means.
   }
-  throw new Error(`${file}: Cannot find the configuration ${base} to extend`);
 }
 
 function packageRoots(directory) {
@@ -62,22 +163,29 @@ function packageRoots(directory) {
   return parent === directory ? [modules] : [modules, ...packageRoots(parent)];
 }
 
+function isFile(file) {
+  return Boolean(statSync(file, { throwIfNoEntry: false })?.isFile());
+}
+
 async function tsconfigSchema() {
   const { z } = await import('zod');
   const flag = z.boolean().optional();
+  const paths = z.array(z.string()).optional();
   return z.looseObject({
     extends: z.union([z.string(), z.array(z.string())]).optional(),
+    files: paths,
+    include: paths,
+    exclude: paths,
+    references: z.array(z.looseObject({ path: z.string() })).optional(),
     compilerOptions: z
       .looseObject({
+        ...Object.fromEntries(strictParts.map((name) => [name, flag])),
         allowImportingTsExtensions: flag,
         isolatedModules: flag,
         lib: z.array(z.string()).optional(),
         module: z.string().optional(),
         moduleResolution: z.string().optional(),
-        noImplicitAny: flag,
         strict: flag,
-        strictNullChecks: flag,
-        strictPropertyInitialization: flag,
         verbatimModuleSyntax: flag,
       })
       .optional(),

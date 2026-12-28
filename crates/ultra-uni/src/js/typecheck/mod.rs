@@ -55,6 +55,11 @@ pub enum ModuleResolution {
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Options {
     pub strict: bool,
+    pub no_implicit_any: Option<bool>,
+    pub no_implicit_this: Option<bool>,
+    pub strict_bind_call_apply: Option<bool>,
+    pub strict_null_checks: Option<bool>,
+    pub strict_property_initialization: Option<bool>,
     pub jsx: bool,
     pub browser: bool,
     pub module_resolution: ModuleResolution,
@@ -67,6 +72,11 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             strict: true,
+            no_implicit_any: None,
+            no_implicit_this: None,
+            strict_bind_call_apply: None,
+            strict_null_checks: None,
+            strict_property_initialization: None,
             jsx: true,
             browser: true,
             module_resolution: ModuleResolution::NodeNext,
@@ -74,6 +84,29 @@ impl Default for Options {
             isolated_modules: false,
             report_unused_expect_error: false,
         }
+    }
+}
+
+impl Options {
+    fn no_implicit_any(&self) -> bool {
+        self.no_implicit_any.unwrap_or(self.strict)
+    }
+
+    fn no_implicit_this(&self) -> bool {
+        self.no_implicit_this.unwrap_or(self.strict)
+    }
+
+    fn strict_bind_call_apply(&self) -> bool {
+        self.strict_bind_call_apply.unwrap_or(self.strict)
+    }
+
+    fn strict_null_checks(&self) -> bool {
+        self.strict_null_checks.unwrap_or(self.strict)
+    }
+
+    /// Without null checks, TypeScript rejects the option.
+    fn strict_property_initialization(&self) -> bool {
+        self.strict_null_checks() && self.strict_property_initialization.unwrap_or(self.strict)
     }
 }
 

@@ -25,7 +25,7 @@ impl<'a> Project<'a> {
         right: Type<'a>,
         declared: &Type<'a>,
     ) -> Type<'a> {
-        if self.options.strict && op == "||" && left.truth() == Some(true) {
+        if self.options.strict_null_checks() && op == "||" && left.truth() == Some(true) {
             return left;
         }
         let kept = match op {

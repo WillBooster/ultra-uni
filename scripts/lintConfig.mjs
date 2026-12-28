@@ -3,7 +3,7 @@ import path from 'node:path';
 import { configResolver, overrideMatcher, readConfig } from './configFiles.mjs';
 import { projectRules, rulesByCategory } from './lintRules.mjs';
 
-const names = ['.oxlintrc.json', '.oxlintrc.jsonc', 'oxlint.config.ts'];
+const names = ['.oxlintrc.json', '.oxlintrc.jsonc', 'oxlint.config.ts', 'oxlint.config.mts'];
 const severities = new Map([
   ...['off', 'allow', 0].map((name) => [name, 'off']),
   ...['warn', 'warning', 1].map((name) => [name, 'warning']),
@@ -14,6 +14,7 @@ const categories = new Map(
   Object.entries(rulesByCategory).flatMap(([category, rules]) => rules.map((rule) => [rule, category]))
 );
 for (const rule of projectRules) categories.set(rule, 'correctness');
+const categoryNames = ['correctness', 'nursery', 'pedantic', 'perf', 'restriction', 'style', 'suspicious'];
 const plugins = new Set([...categories.keys()].map(pluginOf));
 
 /** Resolves the lint options of each file: `{ lint, project }`, where `project` has the severities of project rules. */
@@ -55,33 +56,40 @@ async function mergeLayers(config, file, ancestors) {
     bases.push(await layer);
   }
   const layers = [...bases, config];
-  const inherited = bases.flatMap((base) => base.plugins ?? []);
-  const own = config.plugins ?? (inherited.length > 0 ? defaultPlugins : undefined);
+  const hasPlugins = layers.some((layer) => layer.plugins);
   return {
     categories: Object.assign({}, ...layers.map((layer) => layer.categories)),
     rules: Object.assign({}, ...layers.map((layer) => normalizeRules(layer.rules))),
     overrides: layers.flatMap((layer) => layer.overrides ?? []),
-    plugins: own && [...inherited, ...own],
+    plugins: hasPlugins ? layers.flatMap((layer) => layer.plugins ?? defaultPlugins) : undefined,
     jsPlugins: layers.flatMap((layer) => layer.jsPlugins ?? []),
     sourceType: layers.findLast((layer) => layer.sourceType)?.sourceType,
-    // Paths and limits of a shared configuration belong to the project it is written for.
+    options: Object.assign({}, ...layers.map((layer) => layer.options)),
+    unread: [...new Set(layers.flatMap(unreadSettings))],
+    // The paths of a shared configuration belong to the project it is written for.
     ignorePatterns: config.ignorePatterns,
-    options: config.options ?? {},
   };
 }
 
+/** What a configuration or an override of it sets and ultra-uni does not read. */
+function unreadSettings({ env, globals, settings, overrides = [], unread = [] }) {
+  const environments = Object.entries(env ?? {}).filter(([name, value]) => name !== 'builtin' && value);
+  const own = { env: environments, globals: Object.keys(globals ?? {}), settings: Object.keys(settings ?? {}) };
+  const names = Object.keys(own).filter((name) => own[name].length > 0);
+  return [...unread, ...names, ...overrides.flatMap(unreadSettings)];
+}
+
 function settingsOf(config, layers) {
-  let { plugins: enabled } = config;
-  const rules = { ...config.rules };
-  for (const { override } of layers) {
-    if (override.plugins) enabled = [...(enabled ?? defaultPlugins), ...override.plugins];
-    Object.assign(rules, normalizeRules(override.rules));
-  }
-  const active = enabled && new Set(enabled.map(normalizePlugin));
+  let active = config.plugins && new Set(config.plugins.map(normalizePlugin));
   const levels = {};
   for (const [rule, category] of categories) {
-    const level = levelOf(rule, category, rules, config.categories, active);
+    const level = levelOf(rule, category, config.rules, config.categories, active);
     if (level) levels[rule] = level;
+  }
+  for (const { override } of layers) {
+    const before = active ?? new Set(defaultPlugins);
+    if (override.plugins) active = new Set([...before, ...override.plugins.map(normalizePlugin)]);
+    applyOverride(levels, normalizeRules(override.rules), config.categories, before, active);
   }
   const entries = Object.entries(levels);
   return {
@@ -93,13 +101,24 @@ function settingsOf(config, layers) {
   };
 }
 
+function applyOverride(levels, rules, categoryLevels, before, active) {
+  for (const [rule, category] of categories) {
+    // A plugin that the override adds starts with its categories, whatever the configuration said about its rules.
+    const isAdded = isActive(rule, category, active) && !isActive(rule, category, before);
+    if (!isAdded && rules[rule] === undefined) continue;
+    const level = levelOf(rule, category, rules, categoryLevels, active);
+    if (level) levels[rule] = level;
+    else delete levels[rule];
+  }
+}
+
 function isProjectRule([rule]) {
   return projectRules.includes(rule);
 }
 
 function levelOf(rule, category, rules, categoryLevels, active) {
   const plugin = pluginOf(rule);
-  if (category !== 'uncategorized' && plugin !== 'eslint' && active && !active.has(plugin)) return 'off';
+  if (!isActive(rule, category, active)) return 'off';
   if (rules[rule] !== undefined) return severities.get(severityOf(rules[rule]));
   const level = categoryLevels[category];
   // Without a list of plugins, a category covers those that oxlint enables by default.
@@ -107,6 +126,11 @@ function levelOf(rule, category, rules, categoryLevels, active) {
   if (isOptional && !active) return;
   if (level !== undefined) return severities.get(level);
   return isOptional && category === 'correctness' ? 'warning' : undefined;
+}
+
+function isActive(rule, category, plugins) {
+  const plugin = pluginOf(rule);
+  return category === 'uncategorized' || plugin === 'eslint' || !plugins || plugins.has(plugin);
 }
 
 function severityOf(value) {
@@ -149,10 +173,10 @@ function reportGaps(file, config, note) {
   if (missing.size > 0) gaps.push(`does not have ${missing.size} of the enabled rules (${summarize(missing)})`);
   if (withOptions.size > 0) gaps.push(`ignores the options of ${summarize(withOptions)}`);
   if (config.jsPlugins.length > 0) gaps.push('does not load jsPlugins');
-  if (config.options.typeCheck) gaps.push('reports type errors only with --type-check');
   const read = new Set(['denyWarnings', 'maxWarnings', 'typeAware', 'typeCheck']);
   const unread = Object.keys(config.options).filter((name) => !read.has(name));
-  if (unread.length > 0) gaps.push(`does not read options.${unread.join(', options.')}`);
+  const ignored = [...config.unread, ...unread.map((name) => `options.${name}`)];
+  if (ignored.length > 0) gaps.push(`does not read ${ignored.join(', ')}`);
   if (gaps.length > 0) note(`${path.relative('.', file)}: ultra-uni ${gaps.join(', ')}`);
 }
 
@@ -176,16 +200,16 @@ async function configSchema() {
   const shared = {
     plugins: z.array(z.string()).nullish(),
     jsPlugins: z.array(z.unknown()).nullish(),
-    env: z.unknown().optional(),
-    globals: z.unknown().optional(),
+    env: z.record(z.string(), z.unknown()).nullish(),
+    globals: z.record(z.string(), z.unknown()).nullish(),
     rules: rules.optional(),
   };
   const config = z.strictObject({
     ...shared,
     $schema: z.unknown().optional(),
-    settings: z.unknown().optional(),
+    settings: z.record(z.string(), z.unknown()).nullish(),
     unsafe: z.unknown().optional(),
-    categories: z.record(z.string(), severity).optional(),
+    categories: z.partialRecord(z.enum(categoryNames), severity).optional(),
     sourceType: z.enum(['auto', 'module']).optional(),
     ignorePatterns: z.array(z.string()).optional(),
     options: z

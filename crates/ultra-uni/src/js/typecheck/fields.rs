@@ -20,11 +20,9 @@ impl<'a> Project<'a> {
             }
         }
         self.check_overrides(body, &assigned, issues);
-        if !self.options.strict {
-            return;
-        }
         for member in ast.children(body.id).filter(|&m| ast.kind(m) == K::Field) {
-            if ast.field(member, F::Value).is_none()
+            if self.options.no_implicit_any()
+                && ast.field(member, F::Value).is_none()
                 && ast.field(member, F::Type).is_none()
                 && let Some(name) = ast.field(member, F::Name)
                 && !assigned.contains(ast.text(name))
@@ -36,7 +34,8 @@ impl<'a> Project<'a> {
                     format!("Member '{}' implicitly has type 'any'.", ast.text(name)),
                 ));
             }
-            if let Some(name) = self.required_field(body.at(member))
+            if self.options.strict_property_initialization()
+                && let Some(name) = self.required_field(body.at(member))
                 && !assigned.contains(ast.text(name))
             {
                 issues.push(issue(

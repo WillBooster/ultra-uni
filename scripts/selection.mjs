@@ -9,6 +9,7 @@ import { detectLanguage, supportedLanguages } from './engine.mjs';
 import { readSource } from './sourceFiles.mjs';
 
 const generated = new Set(['build', 'coverage', 'target', 'vendor', 'dist']);
+const linkCycle = Symbol('linkCycle');
 const excluded = ignore().add(`.git/
 .hg/
 .svn/
@@ -105,13 +106,16 @@ function collectPath(input, filters, files, skipped) {
   // A trailing separator makes lstat follow the final link. Resolving ".."
   // lexically would instead inspect a different path after a linked parent.
   const entry = entryAt(path.format(path.parse(input)));
-  // Hooks pass every changed path, including deleted files, links and unknown types.
+  // Hooks pass every changed path, including deleted files, links, submodules and unknown types.
   if (!entry) return skipped.push(`${input} (not found)`);
-  if (entry.isSymbolicLink() || hasLinkedParent(input)) return skipped.push(`${input} (symbolic link)`);
+  if (entry === linkCycle || entry.isSymbolicLink() || hasLinkedParent(input)) {
+    return skipped.push(`${input} (symbolic link)`);
+  }
   if (!entry.isDirectory() && (input.endsWith('/') || input.endsWith(path.sep))) {
     throw new Error(`${input}: Expected a directory`);
   }
   const target = realpathSync.native(input);
+  if (entry.isDirectory() && isSubmodule(target)) return skipped.push(`${input} (submodule)`);
   const base = selectionRoot(target, entry.isDirectory());
   if (entry.isFile()) {
     const language = detectLanguage(target);
@@ -155,8 +159,20 @@ function entryAt(file) {
   } catch (error) {
     // A file has replaced a parent directory of a deleted path.
     if (error.code === 'ENOTDIR') return;
+    if (error.code === 'ELOOP') return linkCycle;
     throw error;
   }
+}
+
+/** Whether the repository of the working directory records the directory as a commit of another repository. */
+function isSubmodule(directory) {
+  if (!lstatSync(path.join(directory, '.git'), { throwIfNoEntry: false })) return false;
+  const rootOf = repositoryRootOf();
+  const outer = rootOf(path.dirname(directory));
+  if (outer === undefined || outer !== rootOf(realpathSync.native('.'))) return false;
+  const args = ['-C', outer, '--literal-pathspecs', 'ls-files', '--stage', '--', path.relative(outer, directory)];
+  const { stdout } = spawnSync('git', args, { encoding: 'utf8' });
+  return Boolean(stdout?.startsWith('160000 '));
 }
 
 /** Git tracks files that `.gitignore` matches, so only the ignore files of tools exclude an explicit file. */

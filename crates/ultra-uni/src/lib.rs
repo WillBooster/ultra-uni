@@ -124,8 +124,18 @@ export interface Diagnostic {
 }
 
 export interface TypeCheckOptions {
-  /** Check implicit any and nullability. Defaults to true. */
+  /** The default of the five options below it. Defaults to true. */
   strict?: boolean;
+  /** Report declarations without a type that cannot be inferred. */
+  noImplicitAny?: boolean;
+  /** Report `this` without a type. */
+  noImplicitThis?: boolean;
+  /** Check the arguments of `call`, `bind` and `apply`. */
+  strictBindCallApply?: boolean;
+  /** Tell `null` and `undefined` from other values. */
+  strictNullChecks?: boolean;
+  /** Report class fields that the constructor leaves unset. It has no effect without `strictNullChecks`. */
+  strictPropertyInitialization?: boolean;
   /** Allow JSX syntax and imports resolved to TSX source. Defaults to true. */
   jsx?: boolean;
   /** Provide browser globals, including window and document. Defaults to true. */

@@ -35,7 +35,8 @@ export function configResolver(names, explicit, rootOf, load) {
   };
 }
 
-function nearestConfig(names, rootOf) {
+/** Finds the nearest configuration of a directory up to its repository root. */
+export function nearestConfig(names, rootOf) {
   const nearest = new Map();
   return function find(directory) {
     if (!nearest.has(directory)) {

@@ -77,7 +77,7 @@ impl<'a> Project<'a> {
             _ if same_value(ast, test, site.id) => ty.when(truth),
             _ if let Some(key) = self.guard_key(site, test) => {
                 let value = if truth { ty.without_null() } else { ty };
-                if !truth && !self.options.strict {
+                if !truth && !self.options.strict_null_checks() {
                     return value;
                 }
                 filter(value, truth, |part| self.property(part, key)?.truth())

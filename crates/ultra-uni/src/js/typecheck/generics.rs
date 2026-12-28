@@ -178,7 +178,7 @@ impl<'a> Project<'a> {
             .children(parameter.id)
             .find(|&id| ast.kind(id) == K::Constraint)?;
         let ty = self.infer(self.first(parameter.at(bound))?);
-        Some(if self.options.strict {
+        Some(if self.options.strict_null_checks() {
             ty
         } else {
             ty.without_null()

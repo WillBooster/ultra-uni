@@ -38,7 +38,7 @@ export function replaceFile(file, source, replacement) {
     try {
       rmSync(directory, { recursive: true, force: true });
     } catch (error) {
-      console.error(error.message);
+      printError(error.message);
     }
     throw error;
   }
@@ -56,4 +56,9 @@ export function readSource(file) {
   const bytes = readFileSync(file);
   if (bytes.includes(0)) throw new Error('Unexpected NUL byte');
   return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+}
+
+/** Bun colors what `console.error` prints, which would change messages that other tools read. */
+export function printError(message) {
+  process.stderr.write(`${message}\n`);
 }

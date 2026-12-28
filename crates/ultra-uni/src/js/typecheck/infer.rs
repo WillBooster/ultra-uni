@@ -317,7 +317,7 @@ impl<'a> Project<'a> {
     fn destructure(&self, site: Site, decl: Site, ty: Type<'a>) -> Type<'a> {
         let ast = self.ast(decl);
         let key = self.text(site);
-        if self.options.strict
+        if self.options.strict_null_checks()
             && key == "value"
             && let Iteration(parts) = &ty
             && self.has_yielded_value(site, decl)
@@ -388,7 +388,7 @@ impl<'a> Project<'a> {
         if let Some(name) = ast.property_name(site.id) {
             if name == "value"
                 && let Iteration(parts) = &ty
-                && self.options.strict
+                && self.options.strict_null_checks()
                 && self.yielded(site, object)
             {
                 return parts[0].clone();
@@ -401,7 +401,7 @@ impl<'a> Project<'a> {
             }
             let (receiver, optional) = self.receiver(site, object, &ty);
             let member = self.property(&receiver, name).unwrap_or(Opaque);
-            if self.options.strict && ty.can_be_null() && optional {
+            if self.options.strict_null_checks() && ty.can_be_null() && optional {
                 if !member.can_be_null() {
                     self.short_circuits.borrow_mut().insert(site);
                 }

@@ -8,17 +8,21 @@ import { lintConfigs } from './lintConfig.mjs';
 import { lintOutput } from './lintOutput.mjs';
 import { processFiles } from './parallelFiles.mjs';
 import { configuredFiles, repositoryRootOf, requireFiles } from './selection.mjs';
-import { readProjectConfig, tsconfigOptions } from './tsconfig.mjs';
+import { printError } from './sourceFiles.mjs';
+import { readProjectConfig, tsconfigs } from './tsconfig.mjs';
+
+/** The codes of names, modules and JSX elements whose declarations are not among the checked files. */
+const missingDeclaration = new Set(['TS2304', 'TS2307', 'TS2503', 'TS2591', 'TS2834', 'TS2882', 'TS7017', 'TS7026']);
 
 export async function lintFiles(flags, files, warn) {
   const rootOf = repositoryRootOf();
   const configs = lintConfigs(flags.config, rootOf, flags.quiet ? () => {} : warn);
   const config = await configs.root();
-  const checks = await projectOptions(flags, rootOf, config?.options);
+  const checks = projectChecks(flags, rootOf, config?.options);
   const selected = await configuredFiles(files, configs);
   if (flags['stdin-filepath'] === undefined) requireFiles(selected, flags);
   const output = lintOutput(withLimits(flags, config), selected.length);
-  const project = checks && lintProject(flags, selected, checks);
+  const project = checks && (await lintProject(flags, selected, checks));
   const cache = flags.cache ? cleanFiles('lint') : undefined;
   const tasks = selected.map(({ file, language, settings }) => ({
     file,
@@ -39,11 +43,11 @@ export async function lintFiles(flags, files, warn) {
   const checked = [];
   for (const [index, result] of results.entries()) {
     status = Math.max(status, result.status);
-    if (result.error) console.error(result.error);
+    if (result.error) printError(result.error);
     else checked.push({ ...selected[index], ...result });
     if (result.fingerprint) cache.record(tasks[index].cached.id, result.fingerprint);
   }
-  const combine = project?.analyze(checked, status) ?? (({ findings }) => findings);
+  const combine = project?.analyze(checked, status, flags.quiet ? () => {} : warn) ?? (({ findings }) => findings);
   for (const result of checked) output.add(result.file, result.code, combine(result));
   cache?.save();
   return Math.max(status, output.finish());
@@ -60,7 +64,11 @@ function withLimits(flags, config) {
   };
 }
 
-async function projectOptions(flags, rootOf, configured = {}) {
+/**
+ * The project checks that flags or the configuration ask for. `optionsOf` gives the options of a file. A flag asks for
+ * the checks of every file, a configuration for those that the selected files allow.
+ */
+function projectChecks(flags, rootOf, configured = {}) {
   const config = flags['project-config'];
   const isStdin = flags['stdin-filepath'] !== undefined;
   const isRequested = Boolean(flags['type-aware'] || flags['type-check']);
@@ -69,31 +77,78 @@ async function projectOptions(flags, rootOf, configured = {}) {
     if (config !== undefined) throw new Error('--project-config requires --type-aware or --type-check');
     return;
   }
-  const options = config === undefined ? undefined : readProjectConfig(config);
-  if (options !== undefined) checkProject({}, options);
-  return { ...(await tsconfigOptions(rootOf)), ...options, typeCheck: Boolean(flags['type-check']) };
+  const explicit = config === undefined ? undefined : readProjectConfig(config);
+  if (explicit !== undefined) checkProject({}, explicit);
+  const typeCheck = Boolean(flags['type-check'] || configured.typeCheck);
+  const optionsOf = tsconfigs(rootOf);
+  return {
+    isRequested,
+    reportsAllTypes: Boolean(flags['type-check']),
+    rules: explicit?.rules,
+    optionsOf: async (file) => ({ ...(await optionsOf(path.resolve(file))), ...explicit, typeCheck }),
+  };
 }
 
-function lintProject(flags, selected, checks) {
-  const sources = projectSources(selected, Boolean(flags['type-aware'] || flags['type-check']));
+async function lintProject(flags, selected, checks) {
+  const sources = projectSources(selected, checks.isRequested);
   if (!sources) return;
-  const members = selected.filter(({ file }) => Object.hasOwn(sources, file));
+  const groups = await optionGroups(Object.keys(sources), checks);
+  const options = new Set(selected.filter(({ file }) => file in sources).map(({ settings }) => settings?.lint));
   // One analysis can serve both kinds of rules only if it runs on unedited files with one set of options.
-  const options = new Set(members.map(({ settings }) => settings?.lint));
-  const isShared = !flags.fix && !flags.cache && options.size === 1;
+  const isShared = !flags.fix && !flags.cache && options.size === 1 && groups.length === 1;
+  const check = (project) =>
+    isShared
+      ? verifyFiles(sources, { lint: [...options][0], project: project[0]?.options })
+      : checkGroups(sources, project);
   return {
-    isShared: (file) => isShared && Object.hasOwn(sources, file),
-    analyze(checked, status) {
-      for (const { file, code } of checked) if (Object.hasOwn(sources, file)) sources[file] = code;
-      const project = status === 2 ? undefined : checks;
-      if (isShared) {
-        const result = verifyFiles(sources, { lint: [...options][0], project });
-        return (item) => combineDiagnostics(item, result.lint[item.file], result.types[item.file], checks);
-      }
-      const result = project && checkProject(sources, project);
-      return (item) => combineDiagnostics(item, result?.lint[item.file], result?.types[item.file], checks);
+    isShared: (file) => isShared && file in sources,
+    analyze(checked, status, warn) {
+      for (const { file, code } of checked) if (file in sources) sources[file] = code;
+      const { lint, types } = check(status === 2 ? [] : groups);
+      if (!checks.reportsAllTypes) dropIncompleteTypes(types, warn);
+      return (item) => combineDiagnostics(item, lint[item.file], types[item.file], checks);
     },
   };
+}
+
+/** Groups the files whose TypeScript configurations give the same options. */
+async function optionGroups(files, checks) {
+  const groups = new Map();
+  for (const file of files) {
+    const options = await checks.optionsOf(file);
+    const key = JSON.stringify(options);
+    if (!groups.has(key)) groups.set(key, { files: [], options });
+    groups.get(key).files.push(file);
+  }
+  return [...groups.values()];
+}
+
+/** Checks each group with its options. Every check sees all files, since those of one group can import others. */
+function checkGroups(sources, groups) {
+  const lint = {};
+  const types = {};
+  for (const { files, options } of groups) {
+    const result = checkProject(sources, options);
+    for (const file of files) {
+      lint[file] = result.lint[file];
+      types[file] = result.types[file];
+    }
+  }
+  return { lint, types };
+}
+
+/**
+ * Drops the type errors of files that use declarations from outside the selected files, such as those in node_modules.
+ * Without them, code that gets its types from there looks untyped.
+ */
+function dropIncompleteTypes(types, warn) {
+  const incomplete = Object.keys(types).filter((file) => types[file].some(({ code }) => missingDeclaration.has(code)));
+  for (const file of incomplete) types[file] = [];
+  if (incomplete.length > 0) {
+    warn(
+      `options.typeCheck: ${incomplete.length} of ${Object.keys(types).length} files need declarations that are not among the selected files. Use --type-check to see their type errors`
+    );
+  }
 }
 
 function combineDiagnostics({ findings, settings }, project = [], types = [], checks) {

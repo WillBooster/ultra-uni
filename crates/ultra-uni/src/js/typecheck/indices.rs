@@ -87,7 +87,7 @@ impl<'a> Project<'a> {
     }
 
     pub(super) fn index_value(&self, site: Site, ty: Type<'a>) -> Type<'a> {
-        if self.options.strict && self.invalid_index(site, &ty).is_some() {
+        if self.options.no_implicit_any() && self.invalid_index(site, &ty).is_some() {
             return Opaque;
         }
         if let Some(key) = self.field(site, F::Index)

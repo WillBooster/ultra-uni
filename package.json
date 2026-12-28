@@ -65,7 +65,7 @@
     "verify-full": "bun wb verify --full"
   },
   "dependencies": {
-    "editorconfig": "4.0.3",
+    "editorconfig": "3.0.2",
     "ignore": "7.0.17",
     "jsonc-parser": "3.3.1",
     "picomatch": "4.0.7",

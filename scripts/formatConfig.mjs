@@ -12,23 +12,16 @@ import {
   readText,
 } from './configFiles.mjs';
 
-const names = ['.oxfmtrc.json', '.oxfmtrc.jsonc', 'oxfmt.config.ts'];
+const names = ['.oxfmtrc.json', '.oxfmtrc.jsonc', 'oxfmt.config.ts', 'oxfmt.config.mts'];
 const profiles = {
   default: { printWidth: 100, singleQuote: false, trailingComma: 'all' },
   oxfmt: { printWidth: 120, singleQuote: true, trailingComma: 'es5' },
 };
 
-/** The values that every layout of ultra-uni has. Another value would reformat a project against its configuration. */
-const fixed = {
-  embeddedLanguageFormatting: 'auto',
-  endOfLine: 'lf',
-  insertFinalNewline: true,
-  proseWrap: 'preserve',
-  tabWidth: 2,
-  useTabs: false,
-  vueIndentScriptAndStyle: false,
-};
-const fixedInScripts = {
+/** The values of the options that oxfmt applies to a language, as ultra-uni formats it. */
+const inEveryLanguage = { endOfLine: 'lf', insertFinalNewline: true, tabWidth: 2 };
+const inScripts = {
+  ...inEveryLanguage,
   arrowParens: 'always',
   bracketSameLine: false,
   bracketSpacing: true,
@@ -38,6 +31,27 @@ const fixedInScripts = {
   quoteProps: 'as-needed',
   semi: true,
   singleAttributePerLine: false,
+  useTabs: false,
+};
+const inData = { ...inEveryLanguage, bracketSpacing: true, printWidth: 100, useTabs: false };
+const inStyles = { ...inEveryLanguage, printWidth: 100, singleQuote: false, useTabs: false };
+const inDocuments = { ...inScripts, ...profiles.default, embeddedLanguageFormatting: 'auto' };
+const layouts = {
+  javascript: inScripts,
+  typescript: inScripts,
+  tsx: inScripts,
+  css: inStyles,
+  less: inStyles,
+  scss: inStyles,
+  graphql: inData,
+  json: inData,
+  json5: { ...inData, quoteProps: 'as-needed', singleQuote: false, trailingComma: 'all' },
+  jsonc: { ...inData, trailingComma: 'none' },
+  // A tab cannot indent YAML, and ultra-uni keeps its quotes.
+  yaml: { ...inEveryLanguage, bracketSpacing: true, printWidth: 100, proseWrap: 'preserve', trailingComma: 'none' },
+  html: inDocuments,
+  markdown: { ...inDocuments, proseWrap: 'preserve' },
+  vue: { ...inDocuments, vueIndentScriptAndStyle: false },
 };
 
 /** What ultra-uni leaves out. The result keeps the order and the text that the author wrote. */
@@ -53,13 +67,10 @@ const skipped = [
   'svelte',
 ];
 
-/** The languages that oxfmt formats too. Its options say nothing about the others. */
-const covered = new Set(
-  'css graphql html javascript json json5 jsonc less markdown scss tsx typescript vue yaml'.split(' ')
-);
-
 /**
  * Resolves the format options of each file, a function of its language because the languages differ in their options.
+ * The function returns `{ options }`, or `{ conflict }` for a file that the layout of ultra-uni would rewrite against its
+ * configuration.
  * As in `bun fmt`, `[fmt]` in bunfig.toml outranks the configuration of oxfmt, which outranks .editorconfig.
  */
 export function formatConfigs(rootOf, note) {
@@ -84,7 +95,7 @@ export function formatConfigs(rootOf, note) {
       const defaults = !own && shared && shared.options.flavor !== 'oxfmt' ? { printWidth: 80 } : {};
       const options = Object.assign(defaults, ...sources.map((layer) => layer.options));
       const files = sources.map(({ file }) => path.relative('.', file)).join(', ');
-      return (language) => (covered.has(language) ? profileOf(options, language, files) : undefined);
+      return (language) => (layouts[language] ? profileOf(options, language, files) : {});
     },
   };
 }
@@ -132,7 +143,8 @@ async function editorconfigOptions(cwd) {
   if (name === undefined) return () => {};
   const { parseFromFilesSync } = await import('editorconfig');
   const files = [{ name, contents: Buffer.from(readText(name)) }];
-  return (target) => ({ file: name, options: layoutOf(parseFromFilesSync(target, files)) });
+  const parsing = { cache: new Map(), unset: true };
+  return (target) => ({ file: name, options: layoutOf(parseFromFilesSync(target, files, parsing)) });
 }
 
 function layoutOf(properties) {
@@ -153,18 +165,19 @@ function numberOf(value) {
 }
 
 function profileOf(options, language, files) {
-  const isScript = ['javascript', 'typescript', 'tsx'].includes(language);
-  const expected = isScript ? { ...fixed, ...fixedInScripts } : fixed;
-  const conflicts = conflictsOf(options, expected);
+  const conflicts = conflictsOf(options, layouts[language]);
+  if (layouts[language] !== inScripts) {
+    return conflicts.length > 0 ? { conflict: `${conflicts.join(', ')} (${files})` } : {};
+  }
   const layout = { ...profiles.default, ...options };
   const profile = Object.keys(profiles).find((name) => conflictsOf(layout, profiles[name]).length === 0);
-  if (isScript && !profile) conflicts.push(...conflictsOf(layout, profiles.default));
+  if (!profile) conflicts.push(...conflictsOf(layout, profiles.default));
   if (conflicts.length > 0) {
     throw new Error(
       `${files}: ultra-uni cannot format with ${conflicts.join(', ')}. Pass --profile to use one of its layouts`
     );
   }
-  return isScript && profile !== 'default' ? { profile } : undefined;
+  return { options: profile === 'default' ? undefined : { profile } };
 }
 
 function conflictsOf(options, expected) {

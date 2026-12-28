@@ -51,7 +51,7 @@ impl<'a> Project<'a> {
         };
         Some(match name {
             "slice" => Array(item),
-            _ if self.options.strict => (*item).clone().optional(),
+            _ if self.options.strict_null_checks() => (*item).clone().optional(),
             _ => (*item).clone(),
         })
     }
@@ -199,7 +199,7 @@ impl<'a> Project<'a> {
         let function = match self.infer(site.at(callee)) {
             Function(function) => function,
             Union(items)
-                if self.options.strict
+                if self.options.strict_null_checks()
                     && ast.field(site.id, F::OptionalChain).is_none()
                     && !self.short_circuits.borrow().contains(&site.at(callee))
                     && items.iter().any(|ty| matches!(ty, Atom("undefined")))

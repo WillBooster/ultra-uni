@@ -18,7 +18,7 @@ impl<'a> Project<'a> {
         let text = self.text(name);
         let props = if text.starts_with(|c: char| c.is_ascii_lowercase()) || text.contains('-') {
             let Some(intrinsics) = self.jsx_intrinsics(tag) else {
-                if self.options.strict {
+                if self.options.no_implicit_any() {
                     issues.push(issue(
                         ast,
                         tag.id,

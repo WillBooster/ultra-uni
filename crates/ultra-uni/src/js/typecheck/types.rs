@@ -134,7 +134,7 @@ impl<'a> Project<'a> {
         *budget -= 1;
         let mut compare = |a: &Type<'a>, b: &Type<'a>| self.compare(a, b, depth + 1, budget);
         match (actual, expected) {
-            (Atom("null" | "undefined"), _) if !self.options.strict => true,
+            (Atom("null" | "undefined"), _) if !self.options.strict_null_checks() => true,
             (Atom("undefined"), Atom("void")) => true,
             (Union(types), _) => types.iter().all(|a| compare(a, expected)),
             (_, Union(types)) => types.iter().any(|b| compare(actual, b)),
@@ -321,7 +321,7 @@ impl<'a> Project<'a> {
                     .map(|member| self.infer(member))
                     .or_else(|| {
                         self.options
-                            .strict
+                            .strict_bind_call_apply()
                             .then(|| library("CallableFunction"))
                             .flatten()
                     })

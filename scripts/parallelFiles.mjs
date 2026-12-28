@@ -4,6 +4,7 @@ import { Worker } from 'node:worker_threads';
 
 import { wasmModule } from './engine.mjs';
 import { processFile } from './fileTasks.mjs';
+import { printError } from './sourceFiles.mjs';
 
 /** Starting a thread takes about this long, so a run that ends earlier stays on one. */
 const THREAD_MS = 25;
@@ -50,12 +51,21 @@ function startWorker(workerData) {
     const worker = new Worker(new URL('fileWorker.mjs', import.meta.url), { workerData });
     let results = [];
     worker.on('message', (batch) => (results = batch));
-    worker.on('error', (error) => console.error(error.message));
+    worker.on('error', (error) => printError(error.message));
     worker.on('exit', () => resolve(results));
   });
 }
 
 function sortBySize(queue) {
-  const sizes = new Map(queue.map(({ task }) => [task, lstatSync(task.file, { throwIfNoEntry: false })?.size ?? 0]));
+  const sizes = new Map(queue.map(({ task }) => [task, sizeOf(task.file)]));
   queue.sort((a, b) => sizes.get(b.task) - sizes.get(a.task));
+}
+
+/** The size only orders the work. Reading the file reports why it is not available. */
+function sizeOf(file) {
+  try {
+    return lstatSync(file).size;
+  } catch {
+    return 0;
+  }
 }
