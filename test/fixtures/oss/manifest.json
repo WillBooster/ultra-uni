@@ -3538,5 +3538,17 @@
     "repository": "https://github.com/excaliburjs/Excalibur",
     "commit": "8d6df1b463cdda35ba7e97396649a3988dc70fe8",
     "path": "src/engine/particles/gpu-particle-renderer.ts"
+  },
+  {
+    "file": "bokeh-ndarray.ts",
+    "repository": "https://github.com/bokeh/bokeh",
+    "commit": "6d4609ea210eb714d46195a4b3164810cad0a3b4",
+    "path": "bokehjs/src/lib/core/util/ndarray.ts"
+  },
+  {
+    "file": "immer-mapset.ts",
+    "repository": "https://github.com/immerjs/immer",
+    "commit": "06364d1444eb72619418154391762dc589c65890",
+    "path": "src/plugins/mapset.ts"
   }
 ]

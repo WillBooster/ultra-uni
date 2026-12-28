@@ -3057,6 +3057,32 @@ export const bad = (store: OwnStore) => store.get('a');`,
     useError: { code: 'TS2339', start: { line: 3 } },
     absent: [['particles/gpu-particle-renderer.ts', "on type 'WebGL2RenderingContext'"]],
   },
+  {
+    name: 'a type predicate for one of several types with unknown bases',
+    files: { 'core/util/ndarray.ts': fixture('bokeh-ndarray.ts') },
+    use: `type Constructor = new (...args: any[]) => { base: number };
+declare function mix<T extends Constructor>(base: T): T & (new (...args: any[]) => { mixed(): void });
+class A extends mix(class { base = 1; }) { own = 1; }
+class B extends mix(class { base = 2; }) { own = 2; }
+declare function isView(value: unknown): value is A | B; declare function isText(value: unknown): value is A | B | string;
+declare function check(value: unknown): asserts value is A | B;
+export const run = (view: A | B | string) => (isView(view) ? view.own : view.length);
+export const rest = (view: A | string | number) => (isText(view) ? 0 : view.toFixed());
+export const checked = (view: A | B | number) => { check(view); return view.own; };
+export const bad = (view: A | B | string) => (isView(view) ? 0 : view.own);`,
+    useError: { code: 'TS2339', start: { line: 10 } },
+    absent: [['core/util/ndarray.ts', 'TS2339']],
+  },
+  {
+    name: 'an object with the members of an iterator',
+    files: { 'plugins/mapset.ts': fixture('immer-mapset.ts') },
+    use: `declare function take(iterator: Iterator<number>): void;
+export const done: IteratorResult<number> = { value: undefined, done: true };
+take({ next: () => ({ value: 1, done: false }) });
+take({ value: 1 });`,
+    useError: { code: 'TS2345', start: { line: 4 } },
+    absent: [['plugins/mapset.ts', 'TS2345']],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

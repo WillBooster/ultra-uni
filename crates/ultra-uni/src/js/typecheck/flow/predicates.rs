@@ -246,7 +246,7 @@ impl<'a> Project<'a> {
             }
             (_, Atom("null" | "undefined" | "void")) if !target.can_be_null() => Some(false),
             _ if item.unknown() => None,
-            _ if item.is_primitive() && self.has_unknown_base(target) => Some(false),
+            _ if self.is_other_kind(item, target) => Some(false),
             _ => Some(self.compatible(item, target)),
         });
         Type::union(
@@ -292,12 +292,26 @@ impl<'a> Project<'a> {
             }
             _ => false,
         };
-        let is_other_kind = ty.is_primitive() && self.has_unknown_base(base);
-        if lacks_index || is_other_kind || !self.compatible(ty, base) {
+        if lacks_index || self.is_other_kind(ty, base) || !self.compatible(ty, base) {
             return false;
         }
         self.shared_members_count(ty, base)
             .is_none_or(|(declared, all)| declared == all)
+    }
+
+    /// Whether the value is a primitive one that only the unknown base of a type could make a `target`.
+    fn is_other_kind(&self, item: &Type<'a>, target: &Type<'a>) -> bool {
+        item.is_primitive()
+            && match target {
+                Union(parts) => {
+                    let (open, known): (Vec<_>, Vec<_>) = parts
+                        .iter()
+                        .partition(|part| self.is_other_kind(item, part));
+                    !open.is_empty() && !known.iter().any(|part| self.compatible(item, part))
+                }
+                Intersection(parts) => parts.iter().any(|part| self.is_other_kind(item, part)),
+                _ => self.has_unknown_base(target),
+            }
     }
 
     fn has_unknown_base(&self, ty: &Type<'a>) -> bool {
@@ -338,7 +352,7 @@ impl<'a> Project<'a> {
         );
         if has_unknown_part(item)
             || self.has_unknown_base(item) && !is_same_declaration
-            || item.is_primitive() && self.has_unknown_base(target)
+            || self.is_other_kind(item, target)
         {
             return Some(with_part(item, target));
         }

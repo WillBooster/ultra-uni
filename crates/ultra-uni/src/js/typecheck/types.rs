@@ -220,7 +220,13 @@ impl<'a> Project<'a> {
             {
                 true
             }
-            (Generator(a), Generator(b)) => compare(&a[0], &b[0]) && compare(&a[1], &b[1]),
+            (Generator(a), Generator(b)) | (Iteration(a), Iteration(b)) => {
+                compare(&a[0], &b[0]) && compare(&a[1], &b[1])
+            }
+            (Shape(_) | Applied(..), Generator(_)) => self.property(actual, "next").is_some(),
+            (Shape(_) | Applied(..), Iteration(_)) => {
+                (["value", "done"].iter()).any(|key| self.property(actual, key).is_some())
+            }
             (_, Shape(b) | Applied(b, _)) => self.matches_shape(actual, expected, *b, &mut compare),
             (_, Class(target)) => {
                 self.constructor_compatible(actual, *target, &mut compare)
