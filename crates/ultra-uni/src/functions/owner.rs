@@ -8,6 +8,8 @@ use crate::tree::first_code_child;
 /// Longer names are computed keys or patterns, which can hold functions themselves.
 const MAX_NAME_BYTES: usize = 256;
 const MAX_KEYS: usize = 16;
+/// How many functions that each belong to `this` of the one around it are looked through.
+const MAX_LEVELS: usize = 16;
 
 /// What a function is called and what it is a member of.
 pub struct Identity {
@@ -45,47 +47,45 @@ impl Identity {
                 container: None,
             };
         }
-        let container = written_owner(signature, source).or_else(|| match bound {
-            Some(Bound {
-                receiver: Some(receiver),
-                ..
-            }) => receiver.name,
-            Some(bound) => owner_around(function, &path[..bound.holder], source),
-            None => owner_around(function, path, source),
-        });
+        let container = container(
+            function,
+            signature,
+            bound.as_ref(),
+            path,
+            source,
+            MAX_LEVELS,
+        );
         Self { name, container }
     }
 }
 
 /// How the code around a value refers to it, as in `const load = () => {}`,
 /// `{ load: () => {} }`, and `exports.load = function () {}`.
-struct Bound<'s> {
+struct Bound<'t, 's> {
     /// Where the node that binds the value is in the path to it.
     holder: usize,
     /// `None` for a computed key or a pattern.
     name: Option<&'s str>,
     /// What the target itself names as the owner. Without one, the owner is what is around the
     /// holder.
-    receiver: Option<Receiver>,
+    receiver: Option<Receiver<'t>>,
     /// Whether the value is what a CommonJS module exports.
     is_module: bool,
 }
 
-struct Receiver {
-    /// `None` if the receiver is an expression without a name.
-    name: Option<Box<str>>,
+enum Receiver<'t> {
+    Object(Node<'t>),
+    Scopes(Vec<Node<'t>>),
 }
 
-impl<'s> Bound<'s> {
-    fn read(node: Node, path: &[Step], source: &'s str) -> Option<Self> {
+impl<'t, 's> Bound<'t, 's> {
+    fn read(node: Node<'t>, path: &[Step<'t>], source: &'s str) -> Option<Self> {
         let (holder, value) = binding(node, path, source)?;
         let target = binding_target(path[holder].node, value)?;
         let mut receiver = None;
         let name;
         if let Some((object, key)) = member(target, source) {
-            receiver = Some(Receiver {
-                name: receiver_name(object, &path[..holder], source),
-            });
+            receiver = Some(Receiver::Object(object));
             if is_known_symbol(key, source) {
                 // Like the computed name of a method.
                 let key = source[object.end_byte()..target.end_byte()].trim_start();
@@ -93,11 +93,20 @@ impl<'s> Bound<'s> {
             } else {
                 name = word(key, source);
             }
+        } else if target.kind() == "cascade_selector" {
+            // Dart's `a..b = f` and `a..['b'] = f`.
+            let cascade = path[holder.checked_sub(1)?].node;
+            receiver = (cascade.named_children(&mut cascade.walk()))
+                .take_while(|part| part.kind() != "cascade_section")
+                .last()
+                .map(Receiver::Object);
+            let is_subscript = target.child(0).is_some_and(|child| !child.is_named());
+            name = first_code_child(target)
+                .filter(|key| !is_subscript || string_content(*key).is_some())
+                .and_then(|key| word(key, source));
         } else if target.kind() == "qualified_identifier" {
             let (scopes, key) = unqualified(target);
-            receiver = Some(Receiver {
-                name: joined_scopes(&scopes, source),
-            });
+            receiver = Some(Receiver::Scopes(scopes));
             name = word(key, source);
         } else {
             name = word(target.child_by_field_name("name").unwrap_or(target), source);
@@ -111,9 +120,29 @@ impl<'s> Bound<'s> {
     }
 }
 
+/// The type, module, or object that a function under `path` is a member of. `levels` limits the
+/// recursion.
+fn container(
+    function: Node,
+    signature: Node,
+    bound: Option<&Bound>,
+    path: &[Step],
+    source: &str,
+    levels: usize,
+) -> Option<Box<str>> {
+    if let Some(owner) = written_owner(signature, source) {
+        return Some(owner);
+    }
+    let around = bound.map_or(path, |bound| &path[..bound.holder]);
+    match bound.and_then(|bound| bound.receiver.as_ref()) {
+        Some(receiver) => receiver_name(receiver, around, source, levels),
+        None => owner_around(function, around, source, levels),
+    }
+}
+
 // code-gauge-allow functionCognitiveComplexity -- one step outward per kind of node, which share the path of keys
-/// The type, module, or object that a function under `path` is a member of.
-fn owner_around(function: Node, path: &[Step], source: &str) -> Option<Box<str>> {
+/// What is around a function under `path` that has it as a member.
+fn owner_around(function: Node, path: &[Step], source: &str, levels: usize) -> Option<Box<str>> {
     // The keys between the function and its outermost owner, innermost first.
     let mut keys: Vec<&str> = Vec::new();
     let mut rest = path;
@@ -137,7 +166,8 @@ fn owner_around(function: Node, path: &[Step], source: &str) -> Option<Box<str>>
             // The members of a prototype belong to its class.
             keys.extend(bound.name.filter(|name| *name != "prototype"));
             if let Some(receiver) = bound.receiver {
-                return bound.name.map(|_| joined(receiver.name.as_deref(), &keys));
+                let owner = receiver_name(&receiver, &outer[..bound.holder], source, levels);
+                return bound.name.map(|_| joined(owner.as_deref(), &keys));
             }
             let holder = outer[bound.holder].kind;
             if holder != "pair" && !holder.contains("field_definition") {
@@ -303,6 +333,12 @@ fn passes_outward(path: &[Step], index: usize, value: Node, source: &str) -> boo
                 && outer.is_some_and(|call| returns_argument(call, source))
         }
         "call_expression" => value.kind() == "arguments" && returns_argument(step.node, source),
+        // Ruby's `lambda { }`.
+        "call" => {
+            let call = step.node.start_byte()..value.start_byte();
+            matches!(value.kind(), "block" | "do_block")
+                && matches!(source[call].trim_end(), "lambda" | "proc" | "Proc.new")
+        }
         // Haskell's `f = \x -> x`.
         "match" => {
             step.node.child_by_field_name("expression") == Some(value)
@@ -312,14 +348,21 @@ fn passes_outward(path: &[Step], index: usize, value: Node, source: &str) -> boo
     }
 }
 
-/// Whether the call is React's `memo` or `forwardRef`, whose result is the component it is given,
-/// or freezes an object.
+/// Whether the result of the call is its first argument, or only wraps it, as with React's `memo`
+/// and Rust's `Box::new`.
 fn returns_argument(call: Node, source: &str) -> bool {
     call.child_by_field_name("function")
         .is_some_and(|function| {
             let function = &source[function.byte_range()];
-            matches!(function, "Object.freeze" | "Object.seal")
-                || matches!(function.rsplit('.').next(), Some("memo" | "forwardRef"))
+            let is_react = matches!(
+                function.rsplit('.').next(),
+                Some("memo" | "forwardRef" | "useCallback")
+            );
+            is_react
+                || matches!(
+                    function,
+                    "Object.freeze" | "Object.seal" | "Box::new" | "Rc::new" | "Arc::new"
+                )
         })
 }
 
@@ -357,6 +400,10 @@ fn passes_value(node: Node, value: Node, source: &str) -> bool {
 /// What `holder` gives the value `value` to.
 fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
     let holds = |field: &str| holder.child_by_field_name(field) == Some(value);
+    if holder.kind() == "cascade_section" {
+        let is_last = holder.named_children(&mut holder.walk()).last() == Some(value);
+        return holder.named_child(1).filter(|_| is_last);
+    }
     // Binary expressions have a right side too.
     let assigns = holder.kind().contains("assign") || holder.kind() == "short_var_declaration";
     let is_value = holds("value")
@@ -431,33 +478,72 @@ fn is_known_symbol(key: Node, source: &str) -> bool {
     key.kind() == "member_expression" && source[key.byte_range()].starts_with("Symbol.")
 }
 
-/// What an object that receives a function under `path` is called.
-fn receiver_name(object: Node, path: &[Step], source: &str) -> Option<Box<str>> {
+/// What the target of an assignment under `path` names as the owner, unless that is an expression
+/// without a name.
+fn receiver_name(
+    receiver: &Receiver,
+    path: &[Step],
+    source: &str,
+    levels: usize,
+) -> Option<Box<str>> {
+    let object = match receiver {
+        Receiver::Scopes(scopes) => return joined_scopes(scopes, source),
+        Receiver::Object(object) => *object,
+    };
     let name = text(object, source)?;
     if matches!(name, "this" | "self" | "$this" | "static") {
-        return type_of_this(path, source);
+        return type_of_this(path, source, levels);
     }
     // The members of a prototype belong to its class.
     word(object, source).map(|name| name.strip_suffix(".prototype").unwrap_or(name).into())
 }
 
-/// The type whose method `path` leads into, if `this` still means its instance there.
-fn type_of_this(path: &[Step], source: &str) -> Option<Box<str>> {
-    let mut is_in_method = false;
-    for (index, step) in path.iter().enumerate().rev() {
+/// The type or the object that `this` is under `path`: the owner of the method around it.
+fn type_of_this(path: &[Step], source: &str, mut levels: usize) -> Option<Box<str>> {
+    let mut rest = path;
+    while let Some((step, outer)) = rest.split_last() {
+        rest = outer;
         if is_type(step.kind) {
-            return type_name(step.node, &path[..index], source);
+            return (!is_namespace(step.node))
+                .then(|| type_name(step.node, outer, source))
+                .flatten();
         }
+        // An object literal in JavaScript does not define `this`.
+        if is_object(step.kind) && step.kind != "object" {
+            return None;
+        }
+        if !step.category.function {
+            continue;
+        }
+        levels = levels.checked_sub(1)?;
         let keeps_this = ["arrow", "lambda", "closure", "anonymous_function"]
             .iter()
             .any(|word| step.kind.contains(word));
-        let is_method = step.category.function && !keeps_this;
-        if is_method && is_in_method || is_object(step.kind) {
-            return None;
+        if !keeps_this {
+            let method = step.node;
+            let signature = super::signature_node(method).unwrap_or(method);
+            let bound = Bound::read(method, outer, source);
+            let is_free = bound.as_ref().is_none_or(|bound| bound.receiver.is_none())
+                && (outer.iter().rev())
+                    .find(|step| is_type(step.kind) || is_object(step.kind))
+                    .is_some_and(|step| is_namespace(step.node))
+                && written_owner(signature, source).is_none();
+            return (!is_free)
+                .then(|| container(method, signature, bound.as_ref(), outer, source, levels))
+                .flatten();
         }
-        is_in_method |= is_method;
     }
     None
+}
+
+/// Whether the node has members but no instances.
+fn is_namespace(node: Node) -> bool {
+    matches!(
+        node.kind(),
+        "internal_module" | "mod_item" | "namespace_declaration" | "namespace_definition"
+    ) || node.kind() == "module"
+        // Ruby's modules are mixed into classes, and TypeScript's are not.
+        && (node.child_by_field_name("body")).is_some_and(|body| body.kind() == "statement_block")
 }
 
 fn is_object(kind: &str) -> bool {

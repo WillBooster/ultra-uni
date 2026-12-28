@@ -249,9 +249,8 @@ fn requires(mut node: Node, source: &str) -> bool {
         | "include_once_expression"
         | "require_expression"
         | "require_once_expression" => true,
-        "builtin_function" => {
-            first_code_child(node).is_some_and(|name| &source[name.byte_range()] == "@import")
-        }
+        "builtin_function" => first_code_child(node)
+            .is_some_and(|name| matches!(&source[name.byte_range()], "@import" | "@cImport")),
         "call_expression" | "call" => is_require_call(node, source),
         _ => false,
     }

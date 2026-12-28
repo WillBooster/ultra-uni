@@ -60,7 +60,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              const cases = { 'edited in place': () => 1 };
              const views = Object.freeze({ link() {} });
              Rules.prototype[Symbol.iterator] = function () {};
-             handlers[keys.save] = () => {};",
+             handlers[keys.save] = () => {};
+             Rules.prototype.init = function () { this.x = function () { this.y = () => {}; }; };
+             namespace N { function F() { this.go = function () {}; } }
+             const onClick = useCallback(() => {}, []);",
             &[
                 (Some("Rules"), Some("decide")),
                 (Some("Rules"), Some("check")),
@@ -82,6 +85,12 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (None, None),
                 (None, Some("onError")),
                 (None, Some("Page")), (None, Some("trunc")), (None, Some("log")), (Some("cases"), Some("edited in place")), (Some("views"), Some("link")), (Some("Rules"), Some("[Symbol.iterator]")), (None, None),
+                (Some("Rules"), Some("init")),
+                (Some("Rules"), Some("x")),
+                (Some("Rules"), Some("y")),
+                (Some("N"), Some("F")),
+                (None, Some("go")),
+                (None, Some("onClick")),
             ],
         ),
         (
@@ -111,10 +120,11 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.rs",
-            "impl<T> Rules<T> { fn decide(&self) { let f = |x: u32| x; } }\nmod m { fn run() {} }",
+            "impl<T> Rules<T> { fn decide(&self) { let f = |x: u32| x; self.g = Box::new(|| 1); } }\nmod m { fn run() {} }",
             &[
                 (Some("Rules"), Some("decide")),
                 (None, Some("f")),
+                (Some("Rules"), Some("g")),
                 (Some("m"), Some("run")),
             ],
         ),
@@ -125,7 +135,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              struct Outer<T>::Inner { void a() {} };
              void A<T>::template B<T>::e() {}
              void f() { a->b = [](){}; h[\"x\"] = [](){}; }
-             std::function<void()> Rules::cb = [](){};",
+             std::function<void()> Rules::cb = [](){};
+             namespace app { void Panel::init() { this->onClick = []() {}; } }",
             &[
                 (Some("ns::Rules"), Some("decide")),
                 (Some("Outer::Inner"), Some("run")),
@@ -137,6 +148,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (Some("a"), Some("b")),
                 (Some("h"), Some("x")),
                 (Some("Rules"), Some("cb")),
+                (Some("Panel"), Some("init")),
+                (Some("Panel"), Some("onClick")),
             ],
         ),
         (
@@ -163,13 +176,17 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.dart",
-            "class A { void f() { this.a = () {}; b.c = () {}; b?.c = () {}; d['x'] = () {}; } }",
+            "class A { void f() { this.a = () {}; b.c = () {}; b?.c = () {}; d['x'] = () {}; e..g = () {}..['h'] = () {}; T()?..i = () {}; run(j: k..l = () {}); } }",
             &[
                 (Some("A"), Some("f")),
                 (Some("A"), Some("a")),
                 (Some("b"), Some("c")),
                 (Some("b"), Some("c")),
                 (Some("d"), Some("x")),
+                (Some("e"), Some("g")),
+                (Some("e"), Some("h")),
+                (None, Some("i")),
+                (Some("k"), Some("l")),
             ],
         ),
         (
@@ -185,13 +202,17 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "b.rb",
-            "class A\n  def f\n    self.a = -> {}\n    B::C.d.e = -> {}\n    g&.h = -> {}\n    i['x'] = -> {}\n  end\nend\n",
+            "class A\n  def f\n    self.a = -> {}\n    B::C.d.e = -> {}\n    g&.h = -> {}\n    i['x'] = -> {}\n    j = lambda { |a| a }\n    k.l = proc do 1 end\n    m = Proc.new { 1 }\n    n = o.map { 1 }\n  end\nend\n",
             &[
                 (Some("A"), Some("f")),
                 (Some("A"), Some("a")),
                 (Some("B::C.d"), Some("e")),
                 (Some("g"), Some("h")),
                 (Some("i"), Some("x")),
+                (None, Some("j")),
+                (Some("k"), Some("l")),
+                (None, Some("m")),
+                (None, None),
             ],
         ),
         (

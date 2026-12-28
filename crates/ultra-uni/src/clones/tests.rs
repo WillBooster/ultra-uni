@@ -138,6 +138,7 @@ fn dependencies_do_not_count_wherever_they_are() {
     let required = include_str!("../../../../test/fixtures/oss/webpack-syntax-core.js");
     let conditional = include_str!("../../../../test/fixtures/oss/google-api-php-Curl.php");
     let suppressed = include_str!("../../../../test/fixtures/oss/kirby-shopify-index.php");
+    let headers = include_str!("../../../../test/fixtures/oss/sdl-zig-demo-main.zig");
     let builtin = include_str!("../../../../test/fixtures/oss/zig-encoder.zig");
     let groups = find(&[
         ("install.py", nested),
@@ -146,6 +147,8 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("a.php", conditional),
         ("a/index.php", suppressed),
         ("b/index.php", suppressed),
+        ("a/main.zig", headers),
+        ("b/main.zig", headers),
         ("a.zig", builtin),
         ("b.zig", builtin),
         ("b.php", conditional),
@@ -157,6 +160,7 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("a.js", 6, &[8, 9, 10]),
         ("a.php", 24, &[25]),
         ("a/index.php", 12, &[3, 5, 7, 8, 9, 10]),
+        ("a/main.zig", 6, &[1, 2, 3, 4]),
         ("a.zig", 38, &[38, 40, 41, 42, 43]),
     ] {
         let copy = copies()

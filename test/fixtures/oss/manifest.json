@@ -2596,5 +2596,11 @@
     "repository": "https://github.com/tristantbg/kirby-shopify",
     "commit": "b7d09da4394174a9b89f2d76747c78b8ba48c3ae",
     "path": "index.php"
+  },
+  {
+    "file": "sdl-zig-demo-main.zig",
+    "repository": "https://github.com/andrewrk/sdl-zig-demo",
+    "commit": "f749c39ab614d3a37f48d86283a92464cd112e38",
+    "path": "src/main.zig"
   }
 ]
