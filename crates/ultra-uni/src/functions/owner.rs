@@ -438,6 +438,8 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
     if holder.kind() == "function_value_parameters" {
         // Kotlin writes `= {}` next to the parameter.
         return std::iter::successors(value.prev_named_sibling(), Node::prev_named_sibling)
+            // Each step searches the list again, and comments may fill it.
+            .take(16)
             .find(|part| !part.is_extra())
             .filter(|part| part.kind() == "parameter")
             .and_then(first_identifier);

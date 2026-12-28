@@ -397,8 +397,9 @@ fn lambdas_in_real_declarations_have_names() {
 
 #[test]
 fn many_default_lambdas_are_named_in_linear_time() {
-    let parameters = "a: F = {}, ".repeat(16_000);
-    let source = format!("fun f({parameters}) {{}}");
+    let parameters = "a: F = /**/ {}, ".repeat(16_000);
+    let comments = "/**/ ".repeat(64_000);
+    let source = format!("fun f({parameters} b: F = {comments} {{}}) {{}}");
     let start = std::time::Instant::now();
     let metrics = measure_source("kotlin", &source, Detail::Detailed).unwrap();
     assert!(start.elapsed().as_secs() < 10);
