@@ -231,7 +231,7 @@ impl Dependency {
 /// Whether the statement or expression only loads modules, as in `const { a } = require('a').b`.
 fn requires(mut node: Node, source: &str) -> bool {
     // Generated chains can be too deep to recurse into.
-    while let Some(inner) = source_of_value(node) {
+    while let Some(inner) = source_of_value(node, source) {
         node = inner;
     }
     match node.kind() {
@@ -262,14 +262,15 @@ fn requires(mut node: Node, source: &str) -> bool {
 }
 
 /// The module in an expression that only selects from it.
-fn source_of_value(node: Node) -> Option<Node> {
+fn source_of_value<'a>(node: Node<'a>, source: &str) -> Option<Node<'a>> {
     match node.kind() {
         "member_expression" | "field_expression" => node.child_by_field_name("object"),
-        // A variable that is loaded on its first use.
+        // A variable that is loaded on its first use, or CommonJS's `export * from`.
         "assignment_expression" => {
-            let is_variable = (node.child_by_field_name("left"))
-                .is_some_and(|target| target.kind() == "identifier");
-            node.child_by_field_name("right").filter(|_| is_variable)
+            let is_binding = (node.child_by_field_name("left")).is_some_and(|target| {
+                target.kind() == "identifier" || &source[target.byte_range()] == "module.exports"
+            });
+            node.child_by_field_name("right").filter(|_| is_binding)
         }
         // PHP's `@include 'a.php'`.
         "error_suppression_expression" | "await_expression" => first_code_child(node),
@@ -286,9 +287,11 @@ fn is_require_call(node: Node, source: &str) -> bool {
         (Some("import" | "require" | "require_relative"), [path]) => {
             matches!(path.kind(), "string" | "identifier")
         }
-        // Ruby's `autoload :A, 'a'`.
-        (Some("autoload"), [name, path]) => {
-            matches!(name.kind(), "simple_symbol" | "string") && path.kind() == "string"
+        // Ruby's `autoload :A, 'a'`. Active Support derives the path that is left out.
+        (Some("autoload"), [name, path @ ..]) => {
+            matches!(name.kind(), "simple_symbol" | "string")
+                && matches!(path, [] | [_])
+                && path.iter().all(|path| path.kind() == "string")
         }
         _ => false,
     };

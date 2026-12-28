@@ -182,6 +182,7 @@ fn dependencies_do_not_count_wherever_they_are() {
     let headers = include_str!("../../../../test/fixtures/oss/sdl-zig-demo-main.zig");
     let builtin = include_str!("../../../../test/fixtures/oss/zig-encoder.zig");
     let autoload = include_str!("../../../../test/fixtures/oss/rails-application.rb");
+    let derived = include_str!("../../../../test/fixtures/oss/rails-active_record.rb");
     let listed = include_str!("../../../../test/fixtures/oss/eri-tasks.rb");
     let modules = include_str!("../../../../test/fixtures/oss/serde-lib.rs");
     let groups = find(&[
@@ -207,6 +208,8 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("b.zig", builtin),
         ("a.rb", autoload),
         ("b.rb", autoload),
+        ("derived/a.rb", derived),
+        ("derived/b.rb", derived),
         ("tasks/a.rb", listed),
         ("tasks/b.rb", listed),
         ("a.rs", modules),
@@ -228,6 +231,7 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("a/main.zig", 6, &[1, 2, 3, 4]),
         ("a.zig", 38, &[38, 40, 41, 42, 43]),
         ("a.rb", 65, &[66, 67, 68, 69, 70, 71, 72]),
+        ("derived/a.rb", 200, &[47, 84, 85, 86, 87, 88, 89, 90, 91]),
         ("tasks/a.rb", 3, &[8]),
         ("a.rs", 200, &[175, 180, 260]),
     ] {
@@ -238,6 +242,31 @@ fn dependencies_do_not_count_wherever_they_are() {
         for line in dependencies {
             assert!(!copy.line_numbers.contains(line), "{path}:{line}");
         }
+    }
+}
+
+#[test]
+fn modules_that_forward_another_one_are_no_copies() {
+    let forwarded = include_str!("../../../../test/fixtures/oss/visibilityjs-index.js");
+    let chosen = include_str!("../../../../test/fixtures/oss/react-eslint-plugin-react-hooks.js");
+    let read = |path: &str, source| {
+        let source = CloneSource::read("javascript", source).unwrap();
+        (path.to_owned(), source)
+    };
+    let sources = [
+        read("forwarded/a.js", forwarded),
+        read("forwarded/b.js", forwarded),
+        read("chosen/a.js", chosen),
+        read("chosen/b.js", chosen),
+    ];
+    let options = CloneOptions {
+        min_tokens: 5,
+        ..Default::default()
+    };
+    let groups = find_clones(&sources.into(), options).unwrap();
+    for copy in groups.iter().flat_map(|group| &group.copies) {
+        assert!(copy.path.starts_with("chosen/"));
+        assert!(!copy.line_numbers.contains(&13) && !copy.line_numbers.contains(&15));
     }
 }
 
