@@ -3,7 +3,7 @@ mod discriminants;
 mod instances;
 mod predicates;
 
-use super::{Access, Ast, F, Id, K, Project, Site, Type, exports::Export, infer::primitive};
+use super::{Access, Ast, F, Id, K, Meaning, Project, Site, Type, infer::primitive};
 use Type::*;
 use conditions::{accesses, conditions, same_value};
 pub(super) use conditions::{exit_tests, exits};
@@ -230,10 +230,8 @@ impl<'a> Project<'a> {
                 });
             }
             let next = match ast.kind(callee.id) {
-                K::Ident => self.declaration(callee),
-                K::ImportSpecifier | K::ImportClause => (self.imported(callee))
-                    .and_then(|(module, name)| self.exported(module, name)?.declaration()),
-                K::ExportSpecifier => self.forwarded(callee).and_then(Export::declaration),
+                K::Ident => (self.declaration(callee))
+                    .and_then(|declaration| self.origin(declaration, Meaning::Value)),
                 // `const isArray: typeof Array.isArray`
                 K::Declarator if let Some(annotation) = self.field(callee, F::Type) => (self
                     .first(annotation))

@@ -162,6 +162,28 @@ impl<'a> Project<'a> {
         exports.lookup(name, meaning)
     }
 
+    /// The declaration behind the import and export specifiers that lead to it.
+    pub(super) fn origin(&self, mut site: Site, meaning: Meaning) -> Option<Site> {
+        for _ in 0..16 {
+            let ast = self.ast(site);
+            let (module, name) = match ast.kind(site.id) {
+                K::ImportSpecifier | K::ImportClause => self.imported(site)?,
+                K::ExportSpecifier => {
+                    let name = ast.text(ast.field(site.id, F::Name)?);
+                    let statement = ast.ancestors(site.id).nth(1)?;
+                    let Some(source) = ast.field(statement, F::Source) else {
+                        site = self.files[site.file].names.lookup(name, meaning)?;
+                        continue;
+                    };
+                    (self.module(site, ast.plain_string(source)?)?, name)
+                }
+                _ => return Some(site),
+            };
+            site = (self.resolve_export(module, name, meaning, |_| None))?.declaration()?;
+        }
+        None
+    }
+
     pub(super) fn forwarded(&self, site: Site) -> Option<Export<'a>> {
         let ast = self.ast(site);
         let key = ast.field(site.id, F::Name)?;

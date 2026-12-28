@@ -67,6 +67,7 @@ impl<'a> Project<'a> {
         let owner = self
             .resolve_export(target, name, meaning, |_| None)?
             .declaration()?;
+        let owner = self.origin(owner, meaning)?;
         if self.primary_interface(owner) == self.primary_interface(member) {
             return None;
         }

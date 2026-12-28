@@ -1,5 +1,5 @@
 use super::{
-    F, Issue, K, Project, Site, Type,
+    F, Issue, K, Meaning, Project, Site, Type,
     diagnostics::{is_builtin, issue},
 };
 use Type::*;
@@ -124,11 +124,7 @@ impl<'a> Project<'a> {
         if self.ast(key).kind(key.id) != K::Ident {
             return None;
         }
-        let mut decl = self.declaration(key)?;
-        if self.ast(decl).kind(decl.id) == K::ImportSpecifier {
-            let (module, name) = self.imported(decl)?;
-            decl = self.exported(module, name)?.declaration()?;
-        }
+        let decl = self.origin(self.declaration(key)?, Meaning::Value)?;
         let ast = self.ast(decl);
         if ast.kind(decl.id) != K::Declarator || ast.token(ast.parent(decl.id)?, "const").is_none()
         {

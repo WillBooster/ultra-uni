@@ -2812,5 +2812,11 @@
     "repository": "https://github.com/ngrx/platform",
     "commit": "b9d40aef01008542c46920ec9f340b6a82d2316f",
     "path": "modules/store/spec/store.spec.ts"
+  },
+  {
+    "file": "awesome-nest-boilerplate-polyfill.ts",
+    "repository": "https://github.com/NarHakobyan/awesome-nest-boilerplate",
+    "commit": "8686be8d34aadc46c3d953233b7be7faddbead92",
+    "path": "src/boilerplate.polyfill.ts"
   }
 ]

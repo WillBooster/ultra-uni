@@ -1865,6 +1865,21 @@ export const run = (store: Store) => {
     useError: { code: 'TS2339', start: { line: 3 } },
     absent: [['store/spec/store.spec.ts', "'destroy'"]],
   },
+  {
+    name: 'members that an augmentation adds to a class that the module exports by name',
+    files: {
+      'polyfill.ts': fixture('awesome-nest-boilerplate-polyfill.ts'),
+      'node_modules/typeorm/index.d.ts': "export { SelectQueryBuilder } from './query-builder/SelectQueryBuilder';",
+      'node_modules/typeorm/query-builder/SelectQueryBuilder.d.ts':
+        'export declare class SelectQueryBuilder<Entity> { getCount(): Promise<number> }',
+    },
+    use: "import { SelectQueryBuilder } from 'typeorm';\nexport const run = (query: SelectQueryBuilder<string>) => {\n  query.searchByString('a', []);\n  query.missing;\n};",
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [
+      ['polyfill.ts', 'TS2339'],
+      ['use.ts', 'searchByString'],
+    ],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };
@@ -1873,4 +1888,13 @@ export const run = (store: Store) => {
     const messages = result[file]!.map(({ code, message }) => `${code} ${message}`);
     expect(messages.filter((message) => message.includes(text))).toEqual([]);
   }
+});
+
+test.each([
+  ['its body', 'for (let part = item; part; part = part.next) { part = null; }'],
+  ['its increment', 'for (let part = item; part; part = null, part = part.next) {}'],
+])('a loop condition does not narrow a variable that %s writes', async (_, loop) => {
+  const source = `interface Item { next: Item | null }\nexport const run = (item: Item | null) => {\n  ${loop}\n};`;
+  const { body } = await checkProject({ 'use.ts': source }, { strict: true });
+  expect(body).toMatchObject({ result: { 'use.ts': [{ code: 'TS18047', start: { line: 3 } }] } });
 });
