@@ -117,13 +117,10 @@ impl FunctionDetails {
         let signature = signature_node(function).unwrap_or(function);
         let declared = signature_name(signature, name, source);
         let parameter_count = parameter_count(signature, declared.as_deref(), source);
-        let name = owner::name(function, declared, path, source);
-        let container_name = (name.is_some())
-            .then(|| owner::container(function, signature, path, source))
-            .flatten();
+        let identity = owner::Identity::read(function, signature, declared, path, source);
         Self {
-            name,
-            container_name,
+            name: identity.name,
+            container_name: identity.container,
             node_type: function.kind().into(),
             parameter_count,
             cognitive_contributions: Vec::new(),

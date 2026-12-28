@@ -42,7 +42,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         (
             "a.ts",
             "class Rules { decide() {} check = () => 1 }
-             class App { constructor() { this.on = () => {}; run(function () { this.off = () => {}; }); } }
+             class App { constructor() { this.on = () => {}; this.events = { open() {} }; run(function () { this.off = () => {}; }); } }
              const load = async () => {};
              const api = { admin: { load() {}, 'x': () => 1 } };
              items.map((item) => item);
@@ -65,7 +65,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (Some("Rules"), Some("decide")),
                 (Some("Rules"), Some("check")),
  (Some("App"), Some("constructor")),
- (Some("App"), Some("on")),
+ (Some("App"), Some("on")), (Some("App.events"), Some("open")),
  (None, None),
  (None, Some("off")),
                 (None, Some("load")),

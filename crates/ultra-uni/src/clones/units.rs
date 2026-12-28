@@ -224,14 +224,7 @@ impl Dependency {
 /// Whether the statement or expression only loads modules, as in `const { a } = require('a').b`.
 fn requires(mut node: Node, source: &str) -> bool {
     // Generated chains can be too deep to recurse into.
-    loop {
-        let inner = match node.kind() {
-            "member_expression" | "field_expression" => node.child_by_field_name("object"),
-            // PHP's `@include 'a.php'`.
-            "error_suppression_expression" | "parenthesized_expression" => first_code_child(node),
-            _ => None,
-        };
-        let Some(inner) = inner else { break };
+    while let Some(inner) = source_of_value(node) {
         node = inner;
     }
     match node.kind() {
@@ -261,6 +254,16 @@ fn requires(mut node: Node, source: &str) -> bool {
         }
         "call_expression" | "call" => is_require_call(node, source),
         _ => false,
+    }
+}
+
+/// The module in an expression that only selects from it.
+fn source_of_value(node: Node) -> Option<Node> {
+    match node.kind() {
+        "member_expression" | "field_expression" => node.child_by_field_name("object"),
+        // PHP's `@include 'a.php'`.
+        "error_suppression_expression" | "parenthesized_expression" => first_code_child(node),
+        _ => None,
     }
 }
 

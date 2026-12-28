@@ -9,128 +9,144 @@ use crate::tree::first_code_child;
 const MAX_NAME_BYTES: usize = 256;
 const MAX_KEYS: usize = 16;
 
-/// The name of a function: the one that code around it uses, or else the one it declares.
-pub fn name(
-    function: Node,
-    declared: Option<Box<str>>,
-    path: &[Step],
-    source: &str,
-) -> Option<Box<str>> {
-    // The own name of a function expression is known only inside it, but every CommonJS module
-    // assigns to `module.exports`.
-    let prefers_binding = matches!(
-        function.kind(),
-        "function_expression" | "generator_function"
-    ) && !target(function, path, source)
-        .is_some_and(|target| is_module_slot(target, source));
-    let bound = || bound_name(function, path, source).map(Into::into);
-    if prefers_binding {
-        bound().or(declared)
-    } else {
-        declared.or_else(bound)
+/// What a function is called and what it is a member of.
+pub struct Identity {
+    pub name: Option<Box<str>>,
+    pub container: Option<Box<str>>,
+}
+
+impl Identity {
+    /// `declared` is the name in `signature`, which is a part of `function`.
+    pub fn read(
+        function: Node,
+        signature: Node,
+        declared: Option<Box<str>>,
+        path: &[Step],
+        source: &str,
+    ) -> Self {
+        let bound = Bound::read(function, path, source);
+        // The own name of a function expression is known only inside it, but every CommonJS module
+        // assigns to `module.exports`.
+        let is_module = bound.as_ref().is_some_and(|bound| bound.is_module);
+        let prefers_binding = !is_module
+            && matches!(
+                function.kind(),
+                "function_expression" | "generator_function"
+            );
+        let key = bound.as_ref().and_then(|bound| bound.name).map(Into::into);
+        let name = if prefers_binding {
+            key.or(declared)
+        } else {
+            declared.or(key)
+        };
+        if name.is_none() || is_module {
+            return Self {
+                name,
+                container: None,
+            };
+        }
+        let container = written_owner(signature, source).or_else(|| match bound {
+            Some(Bound {
+                receiver: Some(receiver),
+                ..
+            }) => receiver.name,
+            Some(bound) => owner_around(function, &path[..bound.holder], source),
+            None => owner_around(function, path, source),
+        });
+        Self { name, container }
     }
 }
 
-/// The name that binds a function written as a value, as in `const load = () => {}`,
+/// How the code around a value refers to it, as in `const load = () => {}`,
 /// `{ load: () => {} }`, and `exports.load = function () {}`.
-fn bound_name<'s>(node: Node, path: &[Step], source: &'s str) -> Option<&'s str> {
-    let target = target(node, path, source)?;
-    // `a.b = f` calls the function `b`.
-    let name = match member(target, source) {
-        // Like the computed name of a method.
-        Some((object, key)) if is_known_symbol(key, source) => {
-            let name = source[object.end_byte()..target.end_byte()].trim_start();
-            return name.starts_with('[').then(|| bounded(name)).flatten();
+struct Bound<'s> {
+    /// Where the node that binds the value is in the path to it.
+    holder: usize,
+    /// `None` for a computed key or a pattern.
+    name: Option<&'s str>,
+    /// What the target itself names as the owner. Without one, the owner is what is around the
+    /// holder.
+    receiver: Option<Receiver>,
+    /// Whether the value is what a CommonJS module exports.
+    is_module: bool,
+}
+
+struct Receiver {
+    /// `None` if the receiver is an expression without a name.
+    name: Option<Box<str>>,
+}
+
+impl<'s> Bound<'s> {
+    fn read(node: Node, path: &[Step], source: &'s str) -> Option<Self> {
+        let (holder, value) = binding(node, path, source)?;
+        let target = binding_target(path[holder].node, value)?;
+        let mut receiver = None;
+        let name;
+        if let Some((object, key)) = member(target, source) {
+            receiver = Some(Receiver {
+                name: receiver_name(object, &path[..holder], source),
+            });
+            if is_known_symbol(key, source) {
+                // Like the computed name of a method.
+                let key = source[object.end_byte()..target.end_byte()].trim_start();
+                name = key.starts_with('[').then(|| bounded(key)).flatten();
+            } else {
+                name = word(key, source);
+            }
+        } else if target.kind() == "qualified_identifier" {
+            let (scopes, key) = unqualified(target);
+            receiver = Some(Receiver {
+                name: joined_scopes(&scopes, source),
+            });
+            name = word(key, source);
+        } else {
+            name = word(target.child_by_field_name("name").unwrap_or(target), source);
         }
-        Some((_, key)) => key,
-        None if target.kind() == "qualified_identifier" => unqualified(target).1,
-        None => target.child_by_field_name("name").unwrap_or(target),
-    };
-    is_word(name, source).then(|| text(name, source)).flatten()
-}
-
-fn target<'t>(node: Node<'t>, path: &[Step<'t>], source: &str) -> Option<Node<'t>> {
-    let (holder, value) = binding(node, path, source)?;
-    binding_target(path[holder].node, value)
-}
-
-fn is_module_slot(target: Node, source: &str) -> bool {
-    &source[target.byte_range()] == "module.exports"
+        Some(Self {
+            holder,
+            name,
+            receiver,
+            is_module: &source[target.byte_range()] == "module.exports",
+        })
+    }
 }
 
 // code-gauge-allow functionCognitiveComplexity -- one step outward per kind of node, which share the path of keys
-// code-gauge-allow functionNcss -- as above
-/// The type, module, or object that a function named by `signature` is a member of.
-pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -> Option<Box<str>> {
-    if let Some(owner) = written_owner(signature, source) {
-        return Some(owner);
-    }
-    let binding = binding(function, path, source);
-    if let Some((holder, value)) = binding
-        && let Some(target) = binding_target(path[holder].node, value)
-        && target.kind() == "qualified_identifier"
-    {
-        return joined_scopes(&unqualified(target).0, source);
-    }
-    if let Some((holder, value)) = binding
-        && let Some(target) = binding_target(path[holder].node, value)
-        && let Some((object, _)) = member(target, source)
-    {
-        let owner = match text(object, source) {
-            _ if is_module_slot(target, source) => None,
-            Some("this" | "self" | "$this" | "static") => type_of_this(&path[..holder], source),
-            _ => receiver(object, source).map(Into::into),
-        };
-        return owner;
-    }
-    // The keys between the function and the binding of the outermost object, innermost first.
+/// The type, module, or object that a function under `path` is a member of.
+fn owner_around(function: Node, path: &[Step], source: &str) -> Option<Box<str>> {
+    // The keys between the function and its outermost owner, innermost first.
     let mut keys: Vec<&str> = Vec::new();
-    let mut is_in_object = false;
-    let mut inner = function;
-    for (index, step) in path.iter().enumerate().rev() {
-        let node = step.node;
+    let mut rest = path;
+    while let Some((step, outer)) = rest.split_last() {
         // Each function in deeply nested objects would otherwise repeat the whole path.
         if keys.len() > MAX_KEYS {
             return None;
         }
+        rest = outer;
+        let node = step.node;
         if is_accessor(function) && is_property(step.kind) {
             // An indexer has no name.
             let name = node.child_by_field_name("name");
             keys.push(name.map_or(Some("this"), |name| text(name, source))?);
-            inner = node;
-            continue;
-        }
-        // Haskell's `f = \x -> x` is no function around its lambda.
-        let binds = binding.is_some_and(|(holder, _)| holder == index);
-        if step.category.function && !is_type(step.kind) && !binds {
+        } else if is_type(step.kind) {
+            if !is_unnamed_namespace(node) {
+                return type_name(node, outer, source).map(|name| joined(Some(&name), &keys));
+            }
+        } else if step.kind == "object" {
+            let bound = Bound::read(node, outer, source)?;
+            // The members of a prototype belong to its class.
+            keys.extend(bound.name.filter(|name| *name != "prototype"));
+            if let Some(receiver) = bound.receiver {
+                return bound.name.map(|_| joined(receiver.name.as_deref(), &keys));
+            }
+            let holder = outer[bound.holder].kind;
+            if holder != "pair" && !holder.contains("field_definition") {
+                return bound.name.map(|_| joined(None, &keys));
+            }
+            rest = &outer[..bound.holder];
+        } else if is_object(step.kind) || step.category.function {
             return None;
         }
-        if is_type(step.kind) {
-            if is_unnamed_namespace(node) {
-                inner = node;
-                continue;
-            }
-            return type_name(node, &path[..index], source).map(|name| joined(&name, &keys));
-        }
-        match step.kind {
-            "object" => is_in_object = true,
-            kind if is_object(kind) => return None,
-            "pair" if is_in_object => {
-                keys.push(text(node.child_by_field_name("key")?, source)?);
-            }
-            _ if is_in_object && !passes_outward(path, index, inner, source) => {
-                let target = binding_target(node, inner)?;
-                let name = text(target, source)?;
-                if matches!(step.kind, "variable_declarator" | "assignment_expression") {
-                    return Some(joined(without_prototype(name), &keys));
-                }
-                // The field of a class.
-                keys.push(name);
-                is_in_object = false;
-            }
-            _ => {}
-        }
-        inner = node;
     }
     None
 }
@@ -144,7 +160,7 @@ fn type_name(node: Node, path: &[Step], source: &str) -> Option<Box<str>> {
         _ => "name",
     };
     let Some(name) = node.child_by_field_name(field) else {
-        return bound_name(node, path, source).map(Into::into);
+        return Bound::read(node, path, source)?.name.map(Into::into);
     };
     if name.kind() == "qualified_identifier" {
         let (mut scopes, name) = unqualified(name);
@@ -173,13 +189,12 @@ fn is_property(kind: &str) -> bool {
     )
 }
 
-fn joined(owner: &str, keys: &[&str]) -> Box<str> {
-    let mut name = owner.to_owned();
-    for key in keys.iter().rev() {
-        name.push('.');
-        name.push_str(key);
-    }
-    name.into()
+fn joined<'s>(owner: Option<&'s str>, keys: &[&'s str]) -> Box<str> {
+    let names: Vec<_> = owner
+        .into_iter()
+        .chain(keys.iter().rev().copied())
+        .collect();
+    names.join(".").into()
 }
 
 /// The owner in the signature itself: C++'s `void Rules::decide()`, Go's `func (r *Rules)
@@ -416,15 +431,14 @@ fn is_known_symbol(key: Node, source: &str) -> bool {
     key.kind() == "member_expression" && source[key.byte_range()].starts_with("Symbol.")
 }
 
-/// A prototype belongs to its class.
-fn without_prototype(name: &str) -> &str {
-    name.strip_suffix(".prototype").unwrap_or(name)
-}
-
-/// What an object that receives a function is called.
-fn receiver<'s>(object: Node, source: &'s str) -> Option<&'s str> {
+/// What an object that receives a function under `path` is called.
+fn receiver_name(object: Node, path: &[Step], source: &str) -> Option<Box<str>> {
     let name = text(object, source)?;
-    is_word(object, source).then(|| without_prototype(name))
+    if matches!(name, "this" | "self" | "$this" | "static") {
+        return type_of_this(path, source);
+    }
+    // The members of a prototype belong to its class.
+    word(object, source).map(|name| name.strip_suffix(".prototype").unwrap_or(name).into())
 }
 
 /// The type whose method `path` leads into, if `this` still means its instance there.
@@ -463,6 +477,10 @@ fn is_word(node: Node, source: &str) -> bool {
         || source[node.byte_range()]
             .chars()
             .all(|char| char.is_alphanumeric() || "_$#@-'\"./?!:>".contains(char))
+}
+
+fn word<'s>(node: Node, source: &'s str) -> Option<&'s str> {
+    is_word(node, source).then(|| text(node, source)).flatten()
 }
 
 /// The text of a name without type arguments and quotes.

@@ -69,7 +69,9 @@ pub(super) fn group(
     found
 }
 
-fn position(run: &Run) -> (usize, u32, Reverse<u32>) {
+type Position = (usize, u32, Reverse<u32>);
+
+fn position(run: &Run) -> Position {
     (run.file, run.units.start, Reverse(run.units.end))
 }
 
@@ -108,49 +110,47 @@ fn join_same_copies(
 }
 
 /// Drops the groups that say nothing new: those whose copies are each a part of a copy of one
-/// larger group that has the same matching lines there, and those whose copies each consist of several copies of a smaller group.
+/// larger group, and those whose copies each consist of several copies of a smaller group, if the
+/// other group has the same matching lines there.
 fn drop_redundant(files: &[&CloneSource], groups: &mut Vec<Copies>) {
-    let mut copies: Vec<(&Run, usize, &BTreeSet<u32>)> = (groups.iter().enumerate())
-        .flat_map(|(group, copies)| {
-            copies
-                .iter()
-                .map(move |(run, matched)| (run, group, matched))
-        })
+    let mut copies: Vec<(&Run, usize)> = (groups.iter().enumerate())
+        .flat_map(|(group, copies)| copies.iter().map(move |(run, _)| (run, group)))
         .collect();
-    copies.sort_by_key(|&(run, group, _)| (position(run), group));
+    copies.sort_by_key(|&(run, group)| (position(run), group));
     let size = |run: &Run| u64::from(files[run.file].size_of(&run.units));
     // For a pair of an outer and an inner group, how many inner copies each outer copy holds, and
-    // the tokens and the last of those.
-    let mut held: BTreeMap<(usize, usize), BTreeMap<usize, (usize, u64, usize)>> = BTreeMap::new();
+    // the tokens of those.
+    let mut held: BTreeMap<(usize, usize), BTreeMap<Position, (usize, u64)>> = BTreeMap::new();
     let mut open: Vec<usize> = Vec::new();
-    for (index, &(run, group, _)) in copies.iter().enumerate() {
+    for (index, &(run, group)) in copies.iter().enumerate() {
         open.retain(|&outer| overlap(copies[outer].0, run));
         for &outer in &open {
-            let (holder, other, _) = copies[outer];
+            let (holder, other) = copies[outer];
             if other != group && holder != run && run.units.end <= holder.units.end {
-                let (count, tokens, last) = held
+                let (count, tokens) = held
                     .entry((other, group))
                     .or_default()
-                    .entry(outer)
+                    .entry(position(holder))
                     .or_default();
                 *count += 1;
                 *tokens += size(run);
-                *last = index;
             }
         }
         open.push(index);
     }
     let mut is_redundant = vec![false; groups.len()];
-    let repeats = |(&copy, &(count, tokens, _)): (&usize, &(usize, u64, usize))| {
-        count > 1 && tokens * 100 >= size(copies[copy].0) * SAME_COPY_PERCENT
-    };
-    for (&(outer, _), holders) in &held {
-        is_redundant[outer] |= holders.len() == groups[outer].len() && holders.iter().all(repeats);
+    for (&(outer, inner), holders) in &held {
+        let repeats = |(run, _): &(Run, BTreeSet<u32>)| {
+            holders.get(&position(run)).is_some_and(|&(count, tokens)| {
+                count > 1 && tokens * 100 >= size(run) * SAME_COPY_PERCENT
+            })
+        };
+        is_redundant[outer] |= groups[outer].iter().all(repeats)
+            && groups[outer].iter().all(|(run, matched)| {
+                let parts = parts_in(&groups[inner], run).flat_map(|(_, matched)| matched);
+                has_lines(files[run.file], &parts.copied().collect(), matched)
+            });
     }
-    let shows_lines = |(&outer, &(count, _, inner)): (&usize, &(usize, u64, usize))| {
-        let (run, _, matched) = copies[outer];
-        count == 1 && has_lines(files[run.file], matched, copies[inner].2)
-    };
     // A group that goes away shows its parts no more.
     let is_shown: Vec<bool> = is_redundant
         .iter()
@@ -159,10 +159,27 @@ fn drop_redundant(files: &[&CloneSource], groups: &mut Vec<Copies>) {
     for (&(outer, inner), holders) in &held {
         is_redundant[inner] |= is_shown[outer]
             && holders.len() == groups[inner].len()
-            && holders.iter().all(shows_lines);
+            && holders.values().all(|&(count, _)| count == 1)
+            && groups[outer].iter().all(|(run, matched)| {
+                parts_in(&groups[inner], run)
+                    .all(|(_, part)| has_lines(files[run.file], matched, part))
+            });
     }
     let mut is_redundant = is_redundant.into_iter();
     groups.retain(|_| !is_redundant.next().unwrap_or(false));
+}
+
+/// The copies of a group within `run`. Copies are in the order of their positions and disjoint.
+fn parts_in<'c>(
+    copies: &'c Copies,
+    run: &Run,
+) -> impl Iterator<Item = &'c (Run, BTreeSet<u32>)> + use<'c> {
+    let (file, units) = (run.file, run.units.clone());
+    let first =
+        copies.partition_point(|(part, _)| (part.file, part.units.start) < (file, units.start));
+    copies[first..]
+        .iter()
+        .take_while(move |(part, _)| part.file == file && part.units.end <= units.end)
 }
 
 /// Whether each line with a token of `part` has one of `whole`.

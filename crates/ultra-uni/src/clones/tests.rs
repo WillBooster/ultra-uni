@@ -232,14 +232,21 @@ fn a_copy_does_not_leave_the_block_it_starts_in() {
 }
 
 #[test]
-fn inner_copies_stay_unless_the_outer_ones_show_their_lines() {
-    let source = include_str!("../../../../test/fixtures/oss/kubernetes-generated.pb.go");
-    let source = CloneSource::read("go", source).unwrap();
-    let files = BTreeMap::from([("a.go".to_owned(), source)]);
-    let groups = find_clones(&files, CloneOptions::default()).unwrap();
-    let copies: Vec<_> = groups.iter().flat_map(|group| &group.copies).collect();
-    for line in 11258..=11261 {
-        assert!(copies.iter().any(|copy| copy.line_numbers.contains(&line)));
+fn nested_groups_go_only_if_their_lines_stay() {
+    let kubernetes = include_str!("../../../../test/fixtures/oss/kubernetes-generated.pb.go");
+    let konva = include_str!("../../../../test/fixtures/oss/konva-Node.ts");
+    for (path, source, lines) in [
+        ("a.go", kubernetes, [11258, 11261, 22235, 23406].as_slice()),
+        ("a.ts", konva, &[1589, 1602, 1609, 1622]),
+    ] {
+        let groups = find(&[(path, source)]);
+        let copies: Vec<_> = groups.iter().flat_map(|group| &group.copies).collect();
+        for line in lines {
+            assert!(
+                copies.iter().any(|copy| copy.line_numbers.contains(line)),
+                "{path}:{line}"
+            );
+        }
     }
 }
 
