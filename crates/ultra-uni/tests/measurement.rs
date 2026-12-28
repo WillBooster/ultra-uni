@@ -366,6 +366,12 @@ fn functions_keep_their_names_in_casts_but_not_among_several_values() {
 fn lambdas_in_real_declarations_have_names() {
     for (language, source, owner, name) in [
         (
+            "typescript",
+            include_str!("../../../test/fixtures/oss/modernmen-useErrorHandling.ts"),
+            Some("safeArrayOps"),
+            "find",
+        ),
+        (
             "kotlin",
             include_str!("../../../test/fixtures/oss/LockscreenWidgets-MainPageButton.kt"),
             Some("MainPageButton"),
@@ -433,5 +439,56 @@ fn functions_after_many_comments_are_named_in_linear_time() {
             (function.details.as_ref()).is_some_and(|details| details.name.as_deref() == Some("a"))
         };
         assert_eq!(functions.iter().filter(is_named).count(), count);
+    }
+}
+
+#[test]
+fn members_of_owners_with_long_headers_are_named_in_linear_time() {
+    let comments = "/**/ ".repeat(64_000);
+    let owner = |start: &str, member: &str| {
+        let start = start.replace('~', &comments);
+        format!("{start} {{ {} }}", member.repeat(16_000))
+    };
+    for (language, source, name) in [
+        ("typescript", owner("class ~ A", "m() {} "), "A"),
+        ("typescript", owner("const A = ~", "m: () => 1, "), "A"),
+        (
+            "typescript",
+            owner("const A = memo(~ class", "m() {} ") + ")",
+            "A",
+        ),
+        ("cpp", owner("namespace ~ A", "void m() {} "), "A"),
+        ("rust", owner("impl ~ A", "fn m() {} "), "A"),
+        ("java", owner("record A ~ (int a)", "A {} "), "A"),
+        (
+            "csharp",
+            format!("class A {{ {} }}", owner("int ~ B", "get { return 1; } ")),
+            "A.B",
+        ),
+        (
+            "csharp",
+            format!(
+                "class A {{ {} }}",
+                owner(
+                    &format!("int this[{} int b]", "int a, ".repeat(16_000)),
+                    "get { return 1; } "
+                )
+            ),
+            "A.this",
+        ),
+    ] {
+        let start = std::time::Instant::now();
+        let metrics = measure_source(language, &source, Detail::Detailed).unwrap();
+        assert!(start.elapsed().as_secs() < 5, "{language} {name}");
+        let functions = metrics.complexity.unwrap().functions.unwrap();
+        let is_member = |function: &&ultra_uni::FunctionMetrics| {
+            (function.details.as_ref())
+                .is_some_and(|details| details.container_name.as_deref() == Some(name))
+        };
+        assert_eq!(
+            functions.iter().filter(is_member).count(),
+            16_000,
+            "{language} {name}"
+        );
     }
 }

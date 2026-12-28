@@ -2632,5 +2632,11 @@
     "repository": "https://github.com/zacharee/LockscreenWidgets",
     "commit": "57d6c6659cc771f293f62aa65ef2bb33f774f674",
     "path": "app/src/main/java/tk/zwander/common/data/MainPageButton.kt"
+  },
+  {
+    "file": "modernmen-useErrorHandling.ts",
+    "repository": "https://github.com/reconsumeralization/modernmen",
+    "commit": "6e586e449c0985b0ed830e879c1c4346086457eb",
+    "path": "src/hooks/useErrorHandling.ts"
   }
 ]

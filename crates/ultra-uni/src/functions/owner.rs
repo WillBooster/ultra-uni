@@ -2,7 +2,7 @@
 
 use tree_sitter::Node;
 
-use crate::metrics::{Step, before_child};
+use crate::metrics::Step;
 use crate::tree::{code_children, first_code_child, wrapped_value};
 
 /// Longer names are computed keys or patterns, which can hold functions themselves.
@@ -24,7 +24,8 @@ impl Identity {
         path: &[Step],
         source: &str,
     ) -> Self {
-        let bound = Bound::read(function, path, source);
+        let before = path.last().and_then(|parent| parent.previous_named);
+        let bound = Bound::read(function, before, path, source);
         // The own name of a function expression is known only inside it, but every CommonJS module
         // assigns to `module.exports`.
         let is_module = bound.as_ref().is_some_and(|bound| bound.is_module);
@@ -47,6 +48,71 @@ impl Identity {
         }
         let container = container(function, signature, bound.as_ref(), path, source);
         Self { name, container }
+    }
+}
+
+/// What a node is to the functions in it. Many functions can be in one node, whose parts can come
+/// after many comments, so this is read once.
+pub struct Surrounding {
+    owner: Owner,
+    /// How many parameters the node declares, which are also those of its accessors and compact
+    /// constructors.
+    pub parameters: u32,
+}
+
+enum Owner {
+    /// The members belong to what is around the node.
+    Outer,
+    Type(Option<Box<str>>),
+    Property(Option<Box<str>>),
+    Object(Option<ObjectBinding>),
+}
+
+/// What an object is assigned to.
+struct ObjectBinding {
+    holder: usize,
+    name: Option<Box<str>>,
+    /// What [`Target::Member`] holds, if it is one.
+    member: Option<Option<Box<str>>>,
+}
+
+impl Surrounding {
+    /// What the last step of `path` is.
+    pub fn of<'p>(path: &'p [Step], source: &str) -> Option<&'p Self> {
+        let (step, outer) = path.split_last()?;
+        Some(step.surrounding.get_or_init(|| {
+            Box::new(Self {
+                owner: Owner::read(step, outer, source),
+                parameters: (step.node.child_by_field_name("parameters"))
+                    .map_or(0, |list| super::list_slots(list, source)),
+            })
+        }))
+    }
+}
+
+impl Owner {
+    fn read(step: &Step, outer: &[Step], source: &str) -> Self {
+        if is_type(step.kind) {
+            if is_transparent(step.node) {
+                return Self::Outer;
+            }
+            return Self::Type(type_name(step, outer, source));
+        }
+        if is_property(step.kind) {
+            return Self::Property(property_name(step.node, source).map(Into::into));
+        }
+        if step.kind != "object" {
+            return Self::Outer;
+        }
+        let bound = Bound::read(step.node, step.before, outer, source);
+        Self::Object(bound.map(|bound| ObjectBinding {
+            holder: bound.holder,
+            name: bound.name.map(Into::into),
+            member: match bound.target {
+                Target::Member(target) => Some(target.map(Into::into)),
+                _ => None,
+            },
+        }))
     }
 }
 
@@ -73,13 +139,20 @@ enum Target<'t, 's> {
 }
 
 impl<'t, 's> Bound<'t, 's> {
-    fn read(node: Node<'t>, path: &[Step<'t>], source: &'s str) -> Option<Self> {
+    /// `before` is what [`Step::before`] is for `node`, whose ancestors are `path`.
+    fn read(
+        node: Node<'t>,
+        before: Option<Node<'t>>,
+        path: &[Step<'t>],
+        source: &'s str,
+    ) -> Option<Self> {
         // Kotlin and PHP put them where other declarations have the value.
         if is_accessor(node) {
             return None;
         }
-        let (holder, value) = binding(node, path, source)?;
-        let target = binding_target(path[holder].node, value, before_child(path, holder))?;
+        let value = Value { node, before };
+        let (holder, value) = binding(value, path, source)?;
+        let target = binding_target(path[holder].node, value)?;
         let mut kind = Target::Name;
         let name;
         if let Some((object, key)) = member(target, source) {
@@ -154,7 +227,9 @@ fn property_of(path: &[Step], source: &str) -> Option<Box<str>> {
         let constructor = around.iter().rposition(|step| step.category.function)?;
         around = &path[..constructor];
     }
-    let name = property_name(path[holder].node, source)?;
+    let Owner::Property(Some(name)) = &Surrounding::of(&path[..=holder], source)?.owner else {
+        return None;
+    };
     let owner = owner_around(around, source);
     Some(joined(owner.as_deref(), &[name]))
 }
@@ -170,22 +245,24 @@ fn owner_around(path: &[Step], source: &str) -> Option<Box<str>> {
         if keys.len() > MAX_KEYS {
             return None;
         }
+        let around = rest;
         rest = outer;
-        let node = step.node;
-        if is_type(step.kind) {
-            if !is_transparent(node) {
-                return type_name(node, outer, source).map(|name| joined(Some(&name), &keys));
-            }
-        } else if step.kind == "object" {
-            let bound = Bound::read(node, outer, source)?;
-            rest = &outer[..bound.holder];
-            if let Target::Member(target) = bound.target {
-                return target.map(|target| joined(Some(target), &keys));
-            }
-            keys.extend(bound.name);
-            let holder = outer[bound.holder].kind;
-            if holder != "pair" && !holder.contains("field_definition") {
-                return bound.name.map(|_| joined(None, &keys));
+        if is_type(step.kind) || step.kind == "object" {
+            match &Surrounding::of(around, source)?.owner {
+                Owner::Type(name) => return name.as_deref().map(|name| joined(Some(name), &keys)),
+                Owner::Object(bound) => {
+                    let bound = bound.as_ref()?;
+                    rest = &outer[..bound.holder];
+                    if let Some(target) = &bound.member {
+                        return target.as_deref().map(|target| joined(Some(target), &keys));
+                    }
+                    keys.extend(bound.name.as_deref());
+                    let holder = outer[bound.holder].kind;
+                    if holder != "pair" && !holder.contains("field_definition") {
+                        return bound.name.as_ref().map(|_| joined(None, &keys));
+                    }
+                }
+                Owner::Outer | Owner::Property(_) => {}
             }
         } else if is_object(step.kind)
             || step.category.function
@@ -200,7 +277,8 @@ fn owner_around(path: &[Step], source: &str) -> Option<Box<str>> {
 
 /// What the declaration of a type is called, or `A` for `const A = class {}` and Zig's
 /// `const A = struct {};`.
-fn type_name(node: Node, path: &[Step], source: &str) -> Option<Box<str>> {
+fn type_name(step: &Step, path: &[Step], source: &str) -> Option<Box<str>> {
+    let node = step.node;
     let field = match node.kind() {
         "impl_item" => "type",
         "instance" => "head",
@@ -208,7 +286,9 @@ fn type_name(node: Node, path: &[Step], source: &str) -> Option<Box<str>> {
         _ => "name",
     };
     let Some(name) = node.child_by_field_name(field) else {
-        return Bound::read(node, path, source)?.name.map(Into::into);
+        return Bound::read(node, step.before, path, source)?
+            .name
+            .map(Into::into);
     };
     if name.kind() == "qualified_identifier" {
         let (mut scopes, name) = unqualified(name);
@@ -371,9 +451,19 @@ fn is_type(kind: &str) -> bool {
     )
 }
 
-/// The nearest node of `path` that binds `node`, with the child of it that holds `node`.
-fn binding<'t>(node: Node<'t>, path: &[Step<'t>], source: &str) -> Option<(usize, Node<'t>)> {
-    let mut value = node;
+/// An expression with what [`Step::before`] is for it.
+#[derive(Clone, Copy)]
+struct Value<'t> {
+    node: Node<'t>,
+    before: Option<Node<'t>>,
+}
+
+/// The nearest node of `path` that binds `value`, with the child of it that holds `value`.
+fn binding<'t>(
+    mut value: Value<'t>,
+    path: &[Step<'t>],
+    source: &str,
+) -> Option<(usize, Value<'t>)> {
     for (index, step) in path.iter().enumerate().rev() {
         if !passes_outward(path, index, value, source) {
             let outer = index.checked_sub(1).map(|outer| path[outer].node);
@@ -381,30 +471,31 @@ fn binding<'t>(node: Node<'t>, path: &[Step<'t>], source: &str) -> Option<(usize
                 || step.kind == "pair" && outer.is_some_and(|args| args.kind() == "argument_list");
             return (!is_argument).then_some((index, value));
         }
-        value = step.node;
+        value = Value {
+            node: step.node,
+            before: step.before,
+        };
     }
     None
 }
 
 /// Whether what is around the node at `index` of `path` gets the value of the expression `value`.
-fn passes_outward(path: &[Step], index: usize, value: Node, source: &str) -> bool {
+fn passes_outward(path: &[Step], index: usize, value: Value, source: &str) -> bool {
     let step = &path[index];
     let outer = index.checked_sub(1).map(|outer| path[outer].node);
+    let Value { node, before } = value;
     match step.kind {
-        "arguments" => {
-            before_child(path, index).is_none()
-                && outer.is_some_and(|call| returns_argument(call, source))
-        }
-        "call_expression" => value.kind() == "arguments" && returns_argument(step.node, source),
-        "call" => matches!(value.kind(), "block" | "do_block") && returns_block(step.node, source),
+        "arguments" => before.is_none() && outer.is_some_and(|call| returns_argument(call, source)),
+        "call_expression" => node.kind() == "arguments" && returns_argument(step.node, source),
+        "call" => matches!(node.kind(), "block" | "do_block") && returns_block(step.node, source),
         // Haskell's `f = \x -> x`.
         "match" => {
-            step.node.child_by_field_name("expression") == Some(value)
+            step.node.child_by_field_name("expression") == Some(node)
                 && outer.is_some_and(|bind| bind.kind() == "bind")
         }
         "expression_list" | "literal_element" | "reference_expression" => true,
         // One of several possible values, as in `a || b`, does not have the name to itself.
-        _ => wrapped_value(step.node) == Some(value),
+        _ => wrapped_value(step.node) == Some(node),
     }
 }
 
@@ -429,12 +520,12 @@ fn returns_block(call: Node, source: &str) -> bool {
             .is_some_and(|method| matches!(&source[method.byte_range()], "lambda" | "proc"))
 }
 
-/// What `holder` gives the value `value` to, where `before` is the child before the value.
-fn binding_target<'t>(
-    holder: Node<'t>,
-    value: Node<'t>,
-    before: Option<Node<'t>>,
-) -> Option<Node<'t>> {
+/// What `holder` gives the value `value` to.
+fn binding_target<'t>(holder: Node<'t>, value: Value<'t>) -> Option<Node<'t>> {
+    let Value {
+        node: value,
+        before,
+    } = value;
     if holder.kind() == "cascade_section" {
         let parts = code_children(holder);
         return (parts.get(1).copied()).filter(|_| parts.last() == Some(&value));

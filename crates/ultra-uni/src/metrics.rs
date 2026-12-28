@@ -1,5 +1,6 @@
 //! Finds what a syntax tree scores for complexity and size, node by node.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -7,7 +8,7 @@ use tree_sitter::{Node, Tree, TreeCursor};
 
 use crate::cases::Labels;
 use crate::clones;
-use crate::functions::{self, Function};
+use crate::functions::{self, Function, Surrounding};
 use crate::language::{Category, Profile, TopLevel};
 use crate::merge::{Complexity, Merged, Totals};
 use crate::ncss;
@@ -136,9 +137,11 @@ pub struct Step<'t> {
     previous: Option<Node<'t>>,
     /// The named sibling before the node that is not an extra. Asking the tree for it takes time in
     /// proportion to all that comes before.
-    before: Option<Node<'t>>,
+    pub before: Option<Node<'t>>,
     /// The named child last visited that is not an extra.
-    previous_named: Option<Node<'t>>,
+    pub previous_named: Option<Node<'t>>,
+    /// What the node is to the functions in it, once one of them asked.
+    pub surrounding: OnceCell<Box<Surrounding>>,
     /// Whether text that the parser could not read comes after `previous`.
     pub follows_error: bool,
     /// The logical operator last visited, until its right operand is.
@@ -216,6 +219,7 @@ pub fn scan(
             previous: None,
             before: path.last().and_then(|parent| parent.previous_named),
             previous_named: None,
+            surrounding: OnceCell::new(),
             follows_error: false,
             pending: None,
             joined: None,
@@ -234,15 +238,6 @@ pub fn scan(
     });
     scanner.found.levels = levels.found;
     scanner.found
-}
-
-/// What is before the child that leads to the node being visited, of the node at `index` of its
-/// ancestors `path`, like [`Step::before`].
-pub fn before_child<'t>(path: &[Step<'t>], index: usize) -> Option<Node<'t>> {
-    match path.get(index + 1) {
-        Some(child) => child.before,
-        None => path[index].previous_named,
-    }
 }
 
 impl<'t> Step<'t> {

@@ -12,6 +12,8 @@ use crate::tree::first_code_child;
 
 mod owner;
 
+pub use owner::Surrounding;
+
 /// A function that a tree shows. `order` tells apart functions of one kind that end together,
 /// such as C#'s `x => y => x + y`, counting from the outermost.
 pub struct Function {
@@ -258,8 +260,17 @@ fn parameter_count(function: Node, name: Option<&str>, path: &[Step], source: &s
     }
     let assigned_value = function.kind() == "accessor_declaration"
         && matches!(name, Some("set" | "init" | "add" | "remove"));
-    parameter_list(function, path).map_or(0, |list| list_slots(list, source))
-        + u32::from(assigned_value)
+    let count = if matches!(
+        function.kind(),
+        "compact_constructor_declaration" | "accessor_declaration"
+    ) {
+        (path.len().checked_sub(1))
+            .and_then(|parent| Surrounding::of(&path[..parent], source))
+            .map_or(0, |owner| owner.parameters)
+    } else {
+        parameter_list(function).map_or(0, |list| list_slots(list, source))
+    };
+    count + u32::from(assigned_value)
 }
 
 fn list_slots(list: Node, source: &str) -> u32 {
@@ -280,14 +291,7 @@ fn list_slots(list: Node, source: &str) -> u32 {
     count
 }
 
-fn parameter_list<'t>(function: Node<'t>, path: &[Step<'t>]) -> Option<Node<'t>> {
-    if matches!(
-        function.kind(),
-        "compact_constructor_declaration" | "accessor_declaration"
-    ) {
-        let owner = &path[path.len().checked_sub(2)?];
-        return owner.node.child_by_field_name("parameters");
-    }
+fn parameter_list(function: Node) -> Option<Node> {
     if let Some(parameters) = function
         .children_by_field_name("parameters", &mut function.walk())
         .find(|part| part.kind() != "type_parameters")
