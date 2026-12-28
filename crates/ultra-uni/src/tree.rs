@@ -132,9 +132,15 @@ pub fn wrapped_value(node: Node) -> Option<Node> {
         | "named_cast_expression"
         | "type_cast_expression"
         | "non_null_expression"
+        | "null_assertion_expression"
         | "satisfies_expression" => node
             .child_by_field_name("value")
             .or_else(|| first_code_child(node)),
+        // C#'s `a!` and Kotlin's `a!!`.
+        "postfix_unary_expression" | "unary_expression" => node
+            .child(node.child_count().checked_sub(1)? as u32)
+            .filter(|operator| matches!(operator.kind(), "!" | "!!"))
+            .and_then(|_| first_code_child(node)),
         _ => None,
     }
 }

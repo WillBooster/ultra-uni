@@ -66,7 +66,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              const onClick = useCallback(() => {}, []);
              const prototype = { m() { this.x = () => 1; }, k: { n() {} } };
              make().prototype = { o() {} };
-             class Socket { open() { this.ws = { a() {} }; this.ws.onclose = () => {}; this.b['c'].d = () => {}; this[e].f = () => {}; } }",
+             class Socket { open() { this.ws = { a() {} }; this.ws.onclose = () => {}; this.b['c'].d = () => {}; this[e].f = () => {}; this.g!.h!.i = () => {}; (this.j as any).k = () => {}; } }",
             &[
                 (Some("Rules"), Some("decide")),
                 (Some("Rules"), Some("check")),
@@ -103,6 +103,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (Some("Socket.ws"), Some("onclose")),
                 (Some("Socket.b.c"), Some("d")),
                 (None, Some("f")),
+                (Some("Socket.g.h"), Some("i")),
+                (Some("Socket.j"), Some("k")),
             ],
         ),
         (
@@ -200,6 +202,26 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "b.zig",
             "const a = .{ .b = struct { fn c() void {} } };",
             &[(Some("b"), Some("c"))],
+        ),
+        (
+            "c.kt",
+            "class A { fun f() { this.b!!.c = { 1 } } }",
+            &[(Some("A"), Some("f")), (Some("A.b"), Some("c"))],
+        ),
+        (
+            "B.cs",
+            "class A { void F() { this.b!.c = () => 1; } }",
+            &[(Some("A"), Some("F")), (Some("A.b"), Some("c"))],
+        ),
+        (
+            "c.dart",
+            "class A { void f() { this.b!.c = () {}; } }",
+            &[(Some("A"), Some("f")), (Some("A.b"), Some("c"))],
+        ),
+        (
+            "b.cpp",
+            "struct A { F a = [] {}; static inline auto b = [](int) {}; };",
+            &[(Some("A"), Some("a")), (Some("A"), Some("b"))],
         ),
         (
             "b.kt",
@@ -355,6 +377,24 @@ fn functions_keep_their_names_in_casts_but_not_among_several_values() {
         let function = functions.last().unwrap().details.as_ref().unwrap();
         assert_eq!(function.name.as_deref(), expected, "{source}");
     }
+}
+
+#[test]
+fn default_callbacks_of_a_struct_are_its_members() {
+    let source = include_str!("../../../test/fixtures/oss/satori-handles.hpp");
+    let metrics = measure_source("cpp", source, Detail::Detailed).unwrap();
+    let functions = metrics.complexity.unwrap().functions.unwrap();
+    let names: Vec<_> = (functions.iter())
+        .map(|function| {
+            let details = function.details.as_ref().unwrap();
+            (details.container_name.as_deref(), details.name.as_deref())
+        })
+        .collect();
+    assert!(
+        names.contains(&(Some("HandleCB"), Some("onClose"))),
+        "{names:?}"
+    );
+    assert!(names.contains(&(Some("AsyncCB"), Some("job"))), "{names:?}");
 }
 
 #[test]

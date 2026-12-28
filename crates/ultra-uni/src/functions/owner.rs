@@ -448,6 +448,7 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
     // Binary expressions have a right side too.
     let assigns = holder.kind().contains("assign") || holder.kind() == "short_var_declaration";
     let is_value = holds("value")
+        || holds("default_value")
         || holds("initializer")
         || holds("right") && assigns
         || holds("match") && holder.kind() == "bind"
@@ -560,9 +561,13 @@ fn receiver_name(
     // `this.a.b` belongs to `a` of the type around it, as in `this.a = { b() {} }`.
     let mut keys = Vec::new();
     let mut root = object;
-    while keys.len() < MAX_KEYS
-        && let Some((inner, key)) = member(root, source)
-    {
+    loop {
+        while let Some(value) = wrapped_value(root) {
+            root = value;
+        }
+        let Some((inner, key)) = member(root, source).filter(|_| keys.len() < MAX_KEYS) else {
+            break;
+        };
         keys.push(key);
         root = inner;
     }

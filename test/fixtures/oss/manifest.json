@@ -2614,5 +2614,11 @@
     "repository": "https://github.com/excalidraw/excalidraw",
     "commit": "65d0ecd9010eb5aaba3e504ca7c5bf851e36489e",
     "path": "excalidraw-app/collab/Collab.tsx"
+  },
+  {
+    "file": "satori-handles.hpp",
+    "repository": "https://github.com/LoopPerfect/satori",
+    "commit": "16d3909c275a2b1b421b20431ce4ab6048d747c1",
+    "path": "satori/include/handles.hpp"
   }
 ]
