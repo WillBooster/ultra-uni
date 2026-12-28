@@ -3,7 +3,7 @@
 use tree_sitter::Node;
 
 use crate::metrics::Step;
-use crate::tree::{first_code_child, wrapped_value};
+use crate::tree::{first_code_child, next_code_sibling, wrapped_value};
 
 /// Longer names are computed keys or patterns, which can hold functions themselves.
 const MAX_NAME_BYTES: usize = 256;
@@ -158,7 +158,7 @@ fn owner_around(function: Node, path: &[Step], source: &str, levels: usize) -> O
             let name = node.child_by_field_name("name");
             keys.push(name.map_or(Some("this"), |name| text(name, source))?);
         } else if is_type(step.kind) {
-            if !is_unnamed_namespace(node) {
+            if !is_transparent(node) {
                 return type_name(node, outer, source).map(|name| joined(Some(&name), &keys));
             }
         } else if step.kind == "object" {
@@ -187,6 +187,7 @@ fn type_name(node: Node, path: &[Step], source: &str) -> Option<Box<str>> {
     let field = match node.kind() {
         "impl_item" => "type",
         "instance" => "head",
+        "singleton_class" => "value",
         _ => "name",
     };
     let Some(name) = node.child_by_field_name(field) else {
@@ -197,12 +198,22 @@ fn type_name(node: Node, path: &[Step], source: &str) -> Option<Box<str>> {
         scopes.push(name);
         return joined_scopes(&scopes, source);
     }
+    if node.kind() == "singleton_class" {
+        return word(name, source).map(Into::into);
+    }
     text(name, source).map(Into::into)
 }
 
-/// Whether the members belong to the scope around the namespace, as in C++'s `namespace { }`.
-fn is_unnamed_namespace(node: Node) -> bool {
-    node.kind() == "namespace_definition" && node.child_by_field_name("name").is_none()
+/// Whether the members belong to what is around the node, as in C++'s `namespace { }` and Ruby's
+/// `class << self`.
+fn is_transparent(node: Node) -> bool {
+    match node.kind() {
+        "namespace_definition" => node.child_by_field_name("name").is_none(),
+        "singleton_class" => node
+            .child_by_field_name("value")
+            .is_some_and(|object| object.kind() == "self"),
+        _ => false,
+    }
 }
 
 fn is_accessor(function: Node) -> bool {
@@ -246,7 +257,7 @@ fn written_owner(signature: Node, source: &str) -> Option<Box<str>> {
     if signature.kind() == "singleton_method" {
         let object = signature.child_by_field_name("object")?;
         return (object.kind() != "self")
-            .then(|| text(object, source))?
+            .then(|| word(object, source))?
             .map(Into::into);
     }
     let mut node = signature;
@@ -298,6 +309,7 @@ fn is_type(kind: &str) -> bool {
             | "namespace_definition"
             | "object_declaration"
             | "opaque_declaration"
+            | "singleton_class"
             | "record_declaration"
             | "struct_declaration"
             | "struct_specifier"
@@ -393,16 +405,18 @@ fn passes_value(node: Node, value: Node, source: &str) -> bool {
             condition != Some(value)
         }
         "binary" | "binary_expression" | "boolean_operator" => {
-            first_code_child(node).is_some_and(|left| {
-                let operator = source.get(left.end_byte()..value.start_byte());
-                matches!(
-                    operator.map(str::trim),
-                    Some("||" | "&&" | "??" | "?:" | "or" | "and")
-                )
+            // Dart and Kotlin have no field for the operator.
+            let operator = first_code_child(node).and_then(next_code_sibling);
+            operator.is_some_and(|operator| {
+                operator != value
+                    && matches!(
+                        &source[operator.byte_range()],
+                        "||" | "&&" | "??" | "?:" | "or" | "and"
+                    )
             })
         }
         // C++'s `+[]() {}` is a function pointer.
-        "unary_expression" => source[node.start_byte()..value.start_byte()].trim() == "+",
+        "unary_expression" => node.child(0).is_some_and(|operator| operator.kind() == "+"),
         _ => false,
     }
 }
@@ -513,7 +527,7 @@ fn type_of_this(path: &[Step], source: &str, mut levels: usize) -> Option<Box<st
     let mut rest = path;
     while let Some((step, outer)) = rest.split_last() {
         rest = outer;
-        if is_type(step.kind) {
+        if is_type(step.kind) && !is_transparent(step.node) {
             return (!is_namespace(step.node))
                 .then(|| type_name(step.node, outer, source))
                 .flatten();

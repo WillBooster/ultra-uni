@@ -238,8 +238,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.rb",
-            "module M\n  def self.run; end\nend\ndef Rules.decide; end\nH = { :save => ->(x) { x }, :'g h' => ->(x) { x }, load: ->(x) { x } }\n",
-            &[(Some("M"), Some("run")), (Some("Rules"), Some("decide")), (None, Some("save")), (None, Some("g h")), (None, Some("load")),],
+            "module M\n  def self.run; end\nend\ndef Rules.decide; end\nH = { :save => ->(x) { x }, :'g h' => ->(x) { x }, load: ->(x) { x } }\nmodule N\n  class << self\n    def f; self.g = -> {}; end\n  end\n  class << @@h\n    def i; end\n  end\n  class << j(1)\n    def k; end\n  end\nend\n",
+            &[(Some("M"), Some("run")), (Some("Rules"), Some("decide")), (None, Some("save")), (None, Some("g h")), (None, Some("load")), (Some("N"), Some("f")), (Some("N"), Some("g")), (Some("@@h"), Some("i")), (None, Some("k")),],
         ),
     ];
     for &(path, source, expected) in cases {
@@ -266,6 +266,8 @@ fn functions_get_their_names_through_the_expressions_that_pass_them_on() {
                 "f = c ? () => 1 : null;",
                 "f = c ? null : () => 1;",
                 "f = c ?? (() => 1);",
+                "f = c || /* d */ function () {};",
+                "f = c /* d */ ?? (() => 1);",
                 "f = <F>(() => 1);",
             ]
             .as_slice(),
@@ -278,6 +280,7 @@ fn functions_get_their_names_through_the_expressions_that_pass_them_on() {
                 "f = c ? () {} : null;",
                 "f = c ? null : () {};",
                 "f = c ?? () {};",
+                "f = c ?? /* d */ () {};",
                 "f = (() {}) as F;",
                 "b..f = c ? () {} : null;",
             ],
@@ -307,13 +310,19 @@ fn functions_get_their_names_through_the_expressions_that_pass_them_on() {
                 "$f = $c ? fn() => 1 : null;",
                 "$f = $c ?: fn() => 1;",
                 "$f = $c ?? (fn() => 1);",
+                "$f = $c ?? /* d */ fn() => 1;",
             ],
             "",
         ),
         (
             "a.kt",
             "fun g() { ",
-            &["f = c ?: { 1 }", "f = ({ 1 })", "f = { 1 } as F"],
+            &[
+                "f = c ?: { 1 }",
+                "f = c ?: /* d */ { 1 }",
+                "f = ({ 1 })",
+                "f = { 1 } as F",
+            ],
             " }",
         ),
         (
@@ -322,6 +331,7 @@ fn functions_get_their_names_through_the_expressions_that_pass_them_on() {
             &[
                 "f = c ? -> { 1 } : nil",
                 "f = c || -> { 1 }",
+                "f = c ||\n # d\n -> { 1 }",
                 "f = (-> { 1 })",
             ],
             "",
@@ -349,6 +359,7 @@ fn functions_get_their_names_through_the_expressions_that_pass_them_on() {
                 "f = (lambda: 1) if c else d",
                 "f = d if c else (lambda: 1)",
                 "f = c or (lambda: 1)",
+                "f = c or \\\n (lambda: 1)",
             ],
             "",
         ),
