@@ -2620,5 +2620,11 @@
     "repository": "https://github.com/LoopPerfect/satori",
     "commit": "16d3909c275a2b1b421b20431ce4ab6048d747c1",
     "path": "satori/include/handles.hpp"
+  },
+  {
+    "file": "filament-ShaderMinifier.cpp",
+    "repository": "https://github.com/google/filament",
+    "commit": "e617d5e7de692885c60b940c521f4a9c4eb25e39",
+    "path": "libs/filamat/src/ShaderMinifier.cpp"
   }
 ]

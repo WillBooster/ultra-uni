@@ -456,7 +456,7 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
         }
         _ => {}
     }
-    let target = ["name", "key", "property", "pattern", "left", "declarator"]
+    let mut target = ["name", "key", "property", "pattern", "left", "declarator"]
         .iter()
         .find_map(|field| holder.child_by_field_name(field))
         .or_else(|| {
@@ -469,6 +469,10 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
             .flatten()
         })
         .filter(|target| *target != value)?;
+    // C++'s `auto& a = [] {}` and `void (*a)() = [] {}`.
+    while let Some(declarator) = super::declarator(target) {
+        target = declarator;
+    }
     // Go's `f := func() {}` lists its targets.
     if target.kind() == "expression_list" {
         return match code_children(target)[..] {

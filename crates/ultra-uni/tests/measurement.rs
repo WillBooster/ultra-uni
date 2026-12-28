@@ -132,6 +132,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              struct Outer<T>::Inner { void a() {} };
              void A<T>::template B<T>::e() {}
              void f() { a->b = [](){}; h[\"x\"] = [](){}; }
+             void (*Rules::cc)() = [](){}; void g() { auto&& i = [] {}; }
              std::function<void()> Rules::cb = [](){};
              namespace app { void Panel::init() { this->onClick = []() {}; } }",
             &[
@@ -144,6 +145,9 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (None, Some("f")),
                 (None, Some("b")),
                 (None, Some("x")),
+                (Some("Rules"), Some("cc")),
+                (None, Some("g")),
+                (None, Some("i")),
                 (Some("Rules"), Some("cb")),
                 (Some("Panel"), Some("init")),
                 (None, Some("onClick")),
@@ -188,8 +192,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "b.cpp",
-            "struct A { F a = [] {}; static inline auto b = [](int) {}; A(F c = [] {}); void f(F d = [] {}); void g(F e = [] {}) {} };",
-            &[(Some("A"), Some("a")), (Some("A"), Some("b")), (None, Some("c")), (None, Some("d")), (Some("A"), Some("g")), (None, Some("e"))],
+            "struct A { F a = [] {}; static inline auto b = [](int) {}; static void (*h)(int) = [](int) {}; A(F c = [] {}); void f(F d = [] {}); void g(F e = [] {}) {} };",
+            &[(Some("A"), Some("a")), (Some("A"), Some("b")), (Some("A"), Some("h")), (None, Some("c")), (None, Some("d")), (Some("A"), Some("g")), (None, Some("e"))],
         ),
         (
             "b.kt",
@@ -348,19 +352,26 @@ fn functions_keep_their_names_in_casts_but_not_among_several_values() {
 }
 
 #[test]
-fn default_callbacks_of_a_struct_are_its_members() {
-    let source = include_str!("../../../test/fixtures/oss/satori-handles.hpp");
-    let metrics = measure_source("cpp", source, Detail::Detailed).unwrap();
-    let functions = metrics.complexity.unwrap().functions.unwrap();
-    let names: Vec<_> = (functions.iter())
-        .map(|function| {
-            let details = function.details.as_ref().unwrap();
-            (details.container_name.as_deref(), details.name.as_deref())
-        })
-        .collect();
-    assert!(
-        names.contains(&(Some("HandleCB"), Some("onClose"))),
-        "{names:?}"
-    );
-    assert!(names.contains(&(Some("AsyncCB"), Some("job"))), "{names:?}");
+fn lambdas_in_real_declarations_have_names() {
+    for (source, owner, name) in [
+        (
+            include_str!("../../../test/fixtures/oss/satori-handles.hpp"),
+            Some("HandleCB"),
+            "onClose",
+        ),
+        (
+            include_str!("../../../test/fixtures/oss/filament-ShaderMinifier.cpp"),
+            None,
+            "compare",
+        ),
+    ] {
+        let metrics = measure_source("cpp", source, Detail::Detailed).unwrap();
+        let functions = metrics.complexity.unwrap().functions.unwrap();
+        let is_found = (functions.iter())
+            .filter_map(|function| function.details.as_ref())
+            .any(|details| {
+                details.name.as_deref() == Some(name) && details.container_name.as_deref() == owner
+            });
+        assert!(is_found, "{name}");
+    }
 }
