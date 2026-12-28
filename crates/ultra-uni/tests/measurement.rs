@@ -202,7 +202,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "b.rb",
-            "class A\n  def f\n    self.a = -> {}\n    B::C.d.e = -> {}\n    g&.h = -> {}\n    i['x'] = -> {}\n    j = lambda { |a| a }\n    k.l = proc do 1 end\n    m = Proc.new { 1 }\n    n = o.map { 1 }\n  end\nend\n",
+            "class A\n  def f\n    self.a = -> {}\n    B::C.d.e = -> {}\n    g&.h = -> {}\n    i['x'] = -> {}\n    j = lambda { |a| a }\n    k.l = proc do 1 end\n    m = Proc.new() { 1 }\n    n = o.map { 1 }\n  end\nend\n",
             &[
                 (Some("A"), Some("f")),
                 (Some("A"), Some("a")),

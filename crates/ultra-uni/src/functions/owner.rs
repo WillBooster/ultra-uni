@@ -333,12 +333,7 @@ fn passes_outward(path: &[Step], index: usize, value: Node, source: &str) -> boo
                 && outer.is_some_and(|call| returns_argument(call, source))
         }
         "call_expression" => value.kind() == "arguments" && returns_argument(step.node, source),
-        // Ruby's `lambda { }`.
-        "call" => {
-            let call = step.node.start_byte()..value.start_byte();
-            matches!(value.kind(), "block" | "do_block")
-                && matches!(source[call].trim_end(), "lambda" | "proc" | "Proc.new")
-        }
+        "call" => matches!(value.kind(), "block" | "do_block") && returns_block(step.node, source),
         // Haskell's `f = \x -> x`.
         "match" => {
             step.node.child_by_field_name("expression") == Some(value)
@@ -364,6 +359,21 @@ fn returns_argument(call: Node, source: &str) -> bool {
                     "Object.freeze" | "Object.seal" | "Box::new" | "Rc::new" | "Arc::new"
                 )
         })
+}
+
+/// Whether the call is Ruby's `lambda { }`, `proc { }`, or `Proc.new { }`.
+fn returns_block(call: Node, source: &str) -> bool {
+    let part = |field: &str| {
+        call.child_by_field_name(field)
+            .map(|part| &source[part.byte_range()])
+    };
+    let has_arguments = (call.child_by_field_name("arguments"))
+        .is_some_and(|arguments| arguments.named_child_count() > 0);
+    !has_arguments
+        && matches!(
+            (part("receiver"), part("method")),
+            (None, Some("lambda" | "proc")) | (Some("Proc"), Some("new"))
+        )
 }
 
 /// Whether `node` can have the value of the expression `value` in it.

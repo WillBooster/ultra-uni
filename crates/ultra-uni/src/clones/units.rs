@@ -261,7 +261,9 @@ fn source_of_value(node: Node) -> Option<Node> {
     match node.kind() {
         "member_expression" | "field_expression" => node.child_by_field_name("object"),
         // PHP's `@include 'a.php'`.
-        "error_suppression_expression" | "parenthesized_expression" => first_code_child(node),
+        "error_suppression_expression" | "parenthesized_expression" | "await_expression" => {
+            first_code_child(node)
+        }
         _ => None,
     }
 }
@@ -270,7 +272,7 @@ fn is_require_call(node: Node, source: &str) -> bool {
     let function = (node.child_by_field_name("function"))
         .or_else(|| node.child_by_field_name("method"))
         .map(|function| &source[function.byte_range()]);
-    matches!(function, Some("require" | "require_relative"))
+    matches!(function, Some("import" | "require" | "require_relative"))
         && node.child_by_field_name("receiver").is_none()
         && node.child_by_field_name("arguments").is_some_and(|args| {
             args.named_child_count() == 1
