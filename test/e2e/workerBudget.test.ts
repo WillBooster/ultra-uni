@@ -101,7 +101,7 @@ test('many configurations of a short file leave the Worker memory for a long one
     const code = `int f(void) {\n${arms.join('')}#endif\nreturn -1;\n}\n#ifdef A\nint x;\n#else\nint y;\n#endif\n`;
     const table = `static const char table[] = {${'1,'.repeat(1800)}0};\n`;
     expect(await invoke('measure', 'c', code + table)).toMatchObject({ status: 200 });
-    expect(await invoke('measure', 'text', 'word '.repeat(7_700_000))).toMatchObject({ status: 200 });
+    expect(await invoke('measure', 'text', 'word '.repeat(7_800_000))).toMatchObject({ status: 200 });
   }));
 
 test('the Worker measures a long comment beside many configurations', async () => {

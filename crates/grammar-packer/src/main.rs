@@ -1,5 +1,5 @@
 //! Compresses the tables of each grammar in a linked module. `packed.rs` of `ultra-uni` unpacks
-//! them in place: the start of the memory of the tables holds the compressed bytes until then, and
+//! them in place: the end of the memory of the tables holds the compressed bytes until then, and
 //! the module has no bytes for the rest, so the memory layout stays the same.
 use std::{convert::Infallible, env, fs, io::Write, ops::Range};
 
@@ -12,6 +12,9 @@ use wasmparser::{
     CustomSectionReader, DataKind, DataSectionReader, KnownCustom, Linking, Operator, Parser,
     Payload, SymbolInfo,
 };
+
+#[path = "../../ultra-uni/src/packed/lzma.rs"]
+mod lzma;
 
 /// Smaller tables are not worth the time to unpack them.
 const MIN_LEN: usize = 4096;
@@ -44,16 +47,19 @@ fn main() {
         if memory.len() < MIN_LEN {
             continue;
         }
-        let packed = pack(bytes_at(&mut segments, memory.clone()));
+        let Some(packed) = pack(bytes_at(&mut segments, memory.clone())) else {
+            eprintln!("The tables of the grammar at {grammar} stay unpacked");
+            continue;
+        };
         words.extend([
             grammar,
             memory.start as u32,
             packed.len() as u32,
             memory.len() as u32,
         ]);
-        cut(&mut segments, memory.start + packed.len()..memory.end);
-        let start = memory.start;
-        bytes_at(&mut segments, start..start + packed.len()).copy_from_slice(&packed);
+        let start = memory.end - packed.len();
+        cut(&mut segments, memory.start..start);
+        bytes_at(&mut segments, start..memory.end).copy_from_slice(&packed);
         // The version is the first field of a grammar.
         let version = bytes_at(&mut segments, grammar as usize..grammar as usize + 4);
         let marked = u32::from_le_bytes(version.try_into().unwrap()) | PACKED_VERSION;
@@ -174,14 +180,19 @@ fn cut(segments: &mut Vec<Segment>, memory: Range<usize>) {
     segments.insert(index + 1, Segment { start, bytes });
 }
 
-fn pack(bytes: &[u8]) -> Vec<u8> {
+/// The stream of `bytes`, if it can be unpacked from the end of their memory.
+fn pack(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut options = LzmaOptions::with_preset(9);
     (options.lc, options.lp, options.pb) = (0, 1, 1);
     // The encoder allocates several times this size.
     options.dict_size = bytes.len().next_power_of_two() as u32;
     let mut writer = LzmaWriter::new_no_header(Vec::new(), &options, false).unwrap();
     writer.write_all(bytes).unwrap();
-    writer.finish().unwrap()
+    let packed = writer.finish().unwrap();
+    let mut memory = vec![0; bytes.len().checked_sub(packed.len())?];
+    memory.extend(&packed);
+    lzma::decode_in_place(&mut memory, packed.len());
+    (memory == bytes).then_some(packed)
 }
 
 impl Reencode for Packer {
