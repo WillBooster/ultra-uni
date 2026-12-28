@@ -61,18 +61,14 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              const views = Object.freeze({ link() {} });
              Rules.prototype[Symbol.iterator] = function () {};
              handlers[keys.save] = () => {};
-             Rules.prototype.init = function () { this.x = function () { this.y = () => {}; }; };
-             namespace N { function F() { this.go = function () {}; } }
+             namespace N { function F() {} }
              const onClick = useCallback(() => {}, []);
-             const prototype = { m() { this.x = () => 1; }, k: { n() {} } };
-             make().prototype = { o() {} };
-             class Socket { open() { this.ws = { a() {} }; this.ws.onclose = () => {}; this.b['c'].d = () => {}; this[e].f = () => {}; this.g!.h!.i = () => {}; (this.j as any).k = () => {}; } }
-             ws!.p = () => {}; state!.ws!.q = () => {}; (ws as any).r = () => {};",
+             make().ws = { o() {} };",
             &[
                 (Some("Rules"), Some("decide")),
                 (Some("Rules"), Some("check")),
  (Some("App"), Some("constructor")),
- (Some("App"), Some("on")), (Some("App.events"), Some("open")),
+ (None, Some("on")), (Some("this.events"), Some("open")),
  (None, None),
  (None, Some("off")),
                 (None, Some("load")),
@@ -80,35 +76,18 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (Some("api.admin"), Some("x")),
                 (None, None),
                 (None, Some("Row")),
-                (Some("exports"), Some("run")),
-                (Some("Rules"), Some("reset")),
-                (Some("Rules"), Some("clear")),
-                (Some("handlers"), Some("save")),
+                (None, Some("run")),
+                (None, Some("reset")),
+                (Some("Rules.prototype"), Some("clear")),
+                (None, Some("save")),
                 (None, None),
                 (None, Some("Cell")),
                 (None, None),
                 (None, None),
-                (None, Some("Page")), (None, Some("trunc")), (None, None), (Some("cases"), Some("edited in place")), (None, Some("link")), (Some("Rules"), Some("[Symbol.iterator]")), (None, None),
-                (Some("Rules"), Some("init")),
-                (Some("Rules"), Some("x")),
-                (Some("Rules"), Some("y")),
+                (None, Some("Page")), (None, Some("trunc")), (None, None), (Some("cases"), Some("edited in place")), (None, Some("link")), (None, Some("[Symbol.iterator]")), (None, None),
                 (Some("N"), Some("F")),
-                (None, Some("go")),
                 (None, Some("onClick")),
-                (Some("prototype"), Some("m")),
-                (Some("prototype"), Some("x")),
-                (Some("prototype.k"), Some("n")),
-                (Some("prototype"), Some("o")),
-                (Some("Socket"), Some("open")),
-                (Some("Socket.ws"), Some("a")),
-                (Some("Socket.ws"), Some("onclose")),
-                (Some("Socket.b.c"), Some("d")),
-                (None, Some("f")),
-                (Some("Socket.g.h"), Some("i")),
-                (Some("Socket.j"), Some("k")),
-                (Some("ws"), Some("p")),
-                (Some("state.ws"), Some("q")),
-                (Some("ws"), Some("r")),
+                (None, Some("o")),
             ],
         ),
         (
@@ -132,8 +111,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "class A { void f() { this.g = () -> {}; b.h = () -> {}; } Runnable i = (Runnable) () -> {}; }",
             &[
                 (Some("A"), Some("f")),
-                (Some("A"), Some("g")),
-                (Some("b"), Some("h")), (Some("A"), Some("i")),
+                (None, Some("g")),
+                (None, Some("h")), (Some("A"), Some("i")),
             ],
         ),
         (
@@ -142,7 +121,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             &[
                 (Some("Rules"), Some("decide")),
                 (None, Some("f")),
-                (Some("Rules"), Some("g")),
+                (None, Some("g")),
                 (Some("m"), Some("run")),
             ],
         ),
@@ -163,11 +142,11 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (Some("Outer::Inner"), Some("a")),
                 (Some("A::B"), Some("e")),
                 (None, Some("f")),
-                (Some("a"), Some("b")),
-                (Some("h"), Some("x")),
+                (None, Some("b")),
+                (None, Some("x")),
                 (Some("Rules"), Some("cb")),
                 (Some("Panel"), Some("init")),
-                (Some("Panel"), Some("onClick")),
+                (None, Some("onClick")),
             ],
         ),
         (
@@ -175,12 +154,12 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "class Rules { int Size { get { this.e = () => 1; return 1; } } int this[int i] { get => 1; } void Run() { this.a = () => 1; b.c = () => 1; d[\"x\"] = () => 1; } }",
             &[
                 (Some("Rules.Size"), Some("get")),
-                (Some("Rules"), Some("e")),
+                (None, Some("e")),
                 (Some("Rules.this"), Some("get")),
                 (Some("Rules"), Some("Run")),
-                (Some("Rules"), Some("a")),
-                (Some("b"), Some("c")),
-                (Some("d"), Some("x")),
+                (None, Some("a")),
+                (None, Some("c")),
+                (None, Some("x")),
             ],
         ),
         (
@@ -188,10 +167,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "class A { fun f() { this.a = { }; b.c = { }; b?.c = { }; d[\"x\"] = { } } }",
             &[
                 (Some("A"), Some("f")),
-                (Some("A"), Some("a")),
-                (Some("b"), Some("c")),
-                (Some("b"), Some("c")),
-                (Some("d"), Some("x")),
+                (None, Some("a")),
+                (None, Some("c")),
+                (None, Some("c")),
+                (None, Some("x")),
             ],
         ),
         (
@@ -206,21 +185,6 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "b.zig",
             "const a = .{ .b = struct { fn c() void {} } };",
             &[(Some("b"), Some("c"))],
-        ),
-        (
-            "c.kt",
-            "class A { fun f() { this.b!!.c = { 1 } } }",
-            &[(Some("A"), Some("f")), (Some("A.b"), Some("c"))],
-        ),
-        (
-            "B.cs",
-            "class A { void F() { this.b!.c = () => 1; } }",
-            &[(Some("A"), Some("F")), (Some("A.b"), Some("c"))],
-        ),
-        (
-            "c.dart",
-            "class A { void f() { this.b!.c = () {}; } }",
-            &[(Some("A"), Some("f")), (Some("A.b"), Some("c"))],
         ),
         (
             "b.cpp",
@@ -253,10 +217,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "module M\n  A = Struct.new(:a) do\n    def b; end\n  end\n  C = ::Class.new(D) { def e; self.f = -> {}; end }\n  g = h.new do\n    def i; end\n  end\nend\n",
             &[
                 (None, None),
-                (Some("A"), Some("b")),
+                (None, Some("b")),
                 (None, None),
-                (Some("C"), Some("e")),
-                (Some("C"), Some("f")),
+                (None, Some("e")),
+                (None, Some("f")),
                 (None, None),
                 (None, Some("i")),
             ],
@@ -266,14 +230,14 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "class A { void f() { this.a = () {}; b.c = () {}; b?.c = () {}; d['x'] = () {}; e..g = () {}..['h'] = () {}; T()?..i = () {}; run(j: k..l = () {}); } }",
             &[
                 (Some("A"), Some("f")),
-                (Some("A"), Some("a")),
-                (Some("b"), Some("c")),
-                (Some("b"), Some("c")),
-                (Some("d"), Some("x")),
-                (Some("e"), Some("g")),
-                (Some("e"), Some("h")),
+                (None, Some("a")),
+                (None, Some("c")),
+                (None, Some("c")),
+                (None, Some("x")),
+                (None, Some("g")),
+                (None, Some("h")),
                 (None, Some("i")),
-                (Some("k"), Some("l")),
+                (None, Some("l")),
             ],
         ),
         (
@@ -281,10 +245,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "<?php namespace App; class A { function f() { $this->a = fn() => 1; B::$c = fn() => 1; self::$d = fn() => 1; $e['x'] = fn() => 1; } } function g() {}",
             &[
                 (Some("A"), Some("f")),
-                (Some("A"), Some("a")),
-                (Some("B"), Some("$c")),
-                (Some("A"), Some("$d")),
-                (Some("$e"), Some("x")),
+                (None, Some("a")),
+                (None, Some("$c")),
+                (None, Some("$d")),
+                (None, Some("x")),
                 (None, Some("g")),
             ],
         ),
@@ -293,13 +257,13 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "class A\n  def f\n    self.a = -> {}\n    B::C.d.e = -> {}\n    g&.h = -> {}\n    i['x'] = -> {}\n    j = lambda { |a| a }\n    k.l = proc do 1 end\n    self.o.p = -> {}\n    m = proc() { 1 }\n    n = o.map { 1 }\n  end\nend\n",
             &[
                 (Some("A"), Some("f")),
-                (Some("A"), Some("a")),
-                (Some("B::C.d"), Some("e")),
-                (Some("g"), Some("h")),
-                (Some("i"), Some("x")),
+                (None, Some("a")),
+                (None, Some("e")),
+                (None, Some("h")),
+                (None, Some("x")),
                 (None, Some("j")),
-                (Some("k"), Some("l")),
-                (Some("A.o"), Some("p")),
+                (None, Some("l")),
+                (None, Some("p")),
                 (None, Some("m")),
                 (None, None),
             ],
@@ -309,7 +273,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "class Rules:\n    def decide(self): pass\nhandlers['save'] = lambda: 1\nf = (lambda: 1) if x else None\nitems.sort(key=lambda item: item)\n",
             &[
                 (Some("Rules"), Some("decide")),
-                (Some("handlers"), Some("save")), (None, None),
+                (None, Some("save")), (None, None),
                 (None, None),
             ],
         ),
@@ -321,7 +285,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         (
             "a.rb",
             "module M\n  def self.run; end\nend\ndef Rules.decide; end\nH = { :save => ->(x) { x }, :'g h' => ->(x) { x }, load: ->(x) { x } }\nmodule N\n  class << self\n    def f; self.g = -> {}; end\n  end\n  class << @@h\n    def i; end\n  end\n  class << j(1)\n    def k; end\n  end\nend\n",
-            &[(Some("M"), Some("run")), (Some("Rules"), Some("decide")), (None, Some("save")), (None, Some("g h")), (None, Some("load")), (Some("N"), Some("f")), (Some("N"), Some("g")), (Some("@@h"), Some("i")), (None, Some("k")),],
+            &[(Some("M"), Some("run")), (Some("Rules"), Some("decide")), (None, Some("save")), (None, Some("g h")), (None, Some("load")), (Some("N"), Some("f")), (None, Some("g")), (Some("@@h"), Some("i")), (None, Some("k")),],
         ),
     ];
     for &(path, source, expected) in cases {
@@ -399,31 +363,4 @@ fn default_callbacks_of_a_struct_are_its_members() {
         "{names:?}"
     );
     assert!(names.contains(&(Some("AsyncCB"), Some("job"))), "{names:?}");
-}
-
-#[test]
-fn deeply_nested_owners_do_not_overflow_the_stack() {
-    for (open, close, owner) in [
-        ("static { this.X = class { ", "}; }", "X"),
-        (
-            "static { this.X = { f() { this.y = class { ",
-            "}; } }; }",
-            "y",
-        ),
-        (
-            "f() { this.g = function () { this.h = class { ",
-            "}; }; }",
-            "h",
-        ),
-    ] {
-        let (open, close) = (open.repeat(3000), close.repeat(3000));
-        let source = format!("class A {{ {open} innermost() {{}} {close} }}");
-        let metrics = measure_source("javascript", &source, Detail::Detailed).unwrap();
-        let functions = metrics.complexity.unwrap().functions.unwrap();
-        let innermost = (functions.iter())
-            .filter_map(|function| function.details.as_ref())
-            .find(|details| details.name.as_deref() == Some("innermost"))
-            .unwrap();
-        assert_eq!(innermost.container_name.as_deref(), Some(owner));
-    }
 }
