@@ -210,7 +210,11 @@ impl<'a> Project<'a> {
             Union(items)
                 if self.options.strict
                     && ast.field(site.id, F::OptionalChain).is_none()
-                    && !self.short_circuits.borrow().contains(&site.at(callee))
+                    && !self
+                        .inferences
+                        .short_circuits
+                        .borrow()
+                        .contains(&site.at(callee))
                     && items.iter().any(|ty| matches!(ty, Atom("undefined")))
                     && items.iter().any(|ty| self.callable(ty).is_some()) =>
             {
@@ -243,7 +247,12 @@ impl<'a> Project<'a> {
     }
 
     fn call_issue(&self, site: Site) -> Option<Issue> {
-        self.call_signatures.borrow_mut().get_mut(&site)?.1.take()
+        self.inferences
+            .call_signatures
+            .borrow_mut()
+            .get_mut(&site)?
+            .1
+            .take()
     }
 
     pub(super) fn callable(&self, ty: &Type<'a>) -> Option<Site> {
@@ -328,11 +337,12 @@ impl<'a> Project<'a> {
     }
 
     pub(super) fn resolved_signature(&self, site: Site, function: Site) -> Site {
-        if let Some(&(signature, _)) = self.call_signatures.borrow().get(&site) {
+        if let Some(&(signature, _)) = self.inferences.call_signatures.borrow().get(&site) {
             return signature;
         }
         let (signature, issue) = self.select_signature(site, function);
-        self.call_signatures
+        self.inferences
+            .call_signatures
             .borrow_mut()
             .insert(site, (signature, issue));
         signature

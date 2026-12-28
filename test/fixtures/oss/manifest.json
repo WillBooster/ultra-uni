@@ -3550,5 +3550,29 @@
     "repository": "https://github.com/immerjs/immer",
     "commit": "06364d1444eb72619418154391762dc589c65890",
     "path": "src/plugins/mapset.ts"
+  },
+  {
+    "file": "ant-design-getScroll.ts",
+    "repository": "https://github.com/ant-design/ant-design",
+    "commit": "cd2c5c83dec2b1d48be8fc9074d086e127f03cb2",
+    "path": "components/_util/getScroll.ts"
+  },
+  {
+    "file": "storybook-canvas.ts",
+    "repository": "https://github.com/storybookjs/storybook",
+    "commit": "6d462d75cebc8b5cd281d6315a50a397437de03e",
+    "path": "code/core/src/measure/box-model/canvas.ts"
+  },
+  {
+    "file": "vscode-renameWidget.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "360f08fd407320cb295905e4e16ee7ca06da9b2f",
+    "path": "src/vs/editor/contrib/rename/browser/renameWidget.ts"
+  },
+  {
+    "file": "vscode-types.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "360f08fd407320cb295905e4e16ee7ca06da9b2f",
+    "path": "src/vs/base/common/types.ts"
   }
 ]

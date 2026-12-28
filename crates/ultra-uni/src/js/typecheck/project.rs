@@ -47,12 +47,8 @@ impl<'a> Project<'a> {
             members: members::Index::default(),
             depth: Cell::new(0),
             path_depth: Cell::new(0),
-            path_targets: RefCell::default(),
+            inferences: Inferences::default(),
             height: Cell::new(0),
-            short_circuits: RefCell::default(),
-            hierarchies: RefCell::default(),
-            member_lists: RefCell::default(),
-            call_signatures: RefCell::default(),
         };
         project.add_file("", COLLECTIONS.clone()?, false, false, None);
         if options.browser {

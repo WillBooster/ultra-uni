@@ -20,6 +20,10 @@ pub(in super::super) struct Outcome {
 }
 
 impl Outcome {
+    pub(super) fn is_before(&self, other: &Self) -> bool {
+        self.test < other.test
+    }
+
     /// The call that is a statement of its own, unlike the condition of an `if`.
     pub(super) fn call(&self) -> Option<Id> {
         self.is_call.then_some(self.test)

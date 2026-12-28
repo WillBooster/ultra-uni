@@ -3083,10 +3083,49 @@ take({ value: 1 });`,
     useError: { code: 'TS2345', start: { line: 4 } },
     absent: [['plugins/mapset.ts', 'TS2345']],
   },
+  {
+    name: 'a value that a getter asserts for the callee of a later call',
+    files: {
+      'src/vs/editor/contrib/rename/browser/renameWidget.ts': fixture('vscode-renameWidget.ts'),
+      'src/vs/base/common/types.ts': fixture('vscode-types.ts'),
+    },
+    use: `declare function assert(value: unknown): asserts value;
+class Box { value?: string; get text() { assert(this.value); return this.value; } }
+export const run = (box: Box) => { box.text.trim(); return box.text.length; };
+export const bad = (box: Box) => { box.text.trim(); return box.value.length; };`,
+    useError: { code: 'TS18048', start: { line: 4 } },
+    absent: [['src/vs/editor/contrib/rename/browser/renameWidget.ts', 'TS2532']],
+  },
+  {
+    name: 'a value that a function of a missing module can test or assert',
+    files: {
+      'components/_util/getScroll.ts': fixture('ant-design-getScroll.ts'),
+      'measure/box-model/canvas.ts': fixture('storybook-canvas.ts'),
+    },
+    use: `import { invariant, isText } from 'missing';
+export const tested = (value?: string | string[]) => (isText(value) ? value.trim() : 0);
+export const literal = (value: 'a' | { b: 1 }): 'a' | undefined => {
+  if (isText(value) && typeof value === 'string') return value;
+};
+export const listed = (value: string | string[]) => { if (!isText(value)) value = value ? [value] : []; return value[0].length; };
+export const rest = (value: { options?: { a?: 1; b?: 2 } }) => {
+  invariant(value.options);
+  const { a, ...others } = value.options ?? {};
+  return [a, others.b];
+};
+export const bad = (value?: string, other?: string) => { invariant(other); return value.length; };`,
+    useError: { code: 'TS18048', start: { line: 12 } },
+    absent: [
+      ['components/_util/getScroll.ts', 'TS18047'],
+      ['components/_util/getScroll.ts', 'TS2339'],
+      ['measure/box-model/canvas.ts', 'TS2345'],
+      ['measure/box-model/canvas.ts', 'TS2322'],
+    ],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };
-  expect(result['use.ts']).toMatchObject([useError]);
+  expect(result['use.ts']!.filter(({ code }) => code !== 'TS2307')).toMatchObject([useError]);
   for (const [file, text] of absent) {
     const messages = result[file]!.map(({ code, message }) => `${code} ${message}`);
     expect(messages.filter((message) => message.includes(text))).toEqual([]);

@@ -319,11 +319,15 @@ impl<'a> Project<'a> {
         {
             return parts[0].clone();
         }
+        let pattern = (ast.field(decl.id, F::Name)).or_else(|| ast.field(decl.id, F::Pattern));
+        let is_rest =
+            |id| ast.kind(id) == K::Rest && ast.first(id).is_some_and(|name| ast.text(name) == key);
+        if pattern.is_some_and(|pattern| ast.children(pattern).any(is_rest)) {
+            return Opaque;
+        }
         let (key, ty) = self.pattern_narrowing(site, decl, ty);
         let value = self.property(&ty, key).unwrap_or(Opaque);
-        if let Some(pattern) = ast
-            .field(decl.id, F::Name)
-            .or_else(|| ast.field(decl.id, F::Pattern))
+        if let Some(pattern) = pattern
             && ast.children(pattern).any(|child| {
                 ast.kind(child) == K::ObjectAssignPattern
                     && ast
@@ -401,7 +405,7 @@ impl<'a> Project<'a> {
             let member = self.property(&receiver, name).unwrap_or(Opaque);
             if self.options.strict && ty.can_be_null() && optional {
                 if !member.can_be_null() {
-                    self.short_circuits.borrow_mut().insert(site);
+                    self.inferences.short_circuits.borrow_mut().insert(site);
                 }
                 return member.optional();
             }

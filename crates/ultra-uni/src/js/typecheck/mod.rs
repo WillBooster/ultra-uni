@@ -150,6 +150,14 @@ struct Project<'a> {
     options: Options,
     members: members::Index<'a>,
     height: Cell<usize>,
+    inferences: Inferences<'a>,
+    depth: Cell<usize>,
+    path_depth: Cell<usize>,
+}
+
+/// What inference found out, besides the types of each file.
+#[derive(Default)]
+struct Inferences<'a> {
     short_circuits: RefCell<HashSet<Site>>,
     /// The declarations whose members a type has, and whether the members of each are optional.
     /// The key has whether they are those of the class itself.
@@ -157,8 +165,6 @@ struct Project<'a> {
     /// The members of a type and whether each is optional, with the keys of `hierarchies`.
     member_lists: RefCell<HashMap<(Site, bool), Rc<[(&'a str, bool)]>>>,
     call_signatures: RefCell<HashMap<Site, (Site, Option<Issue>)>>,
-    depth: Cell<usize>,
-    path_depth: Cell<usize>,
     path_targets: RefCell<HashMap<(Site, Meaning), Option<Site>>>,
 }
 

@@ -10,7 +10,12 @@ impl<'a> Project<'a> {
         class_value: bool,
         visit: &mut dyn FnMut(Site, bool) -> bool,
     ) -> bool {
-        let known = (self.hierarchies.borrow().get(&(site, class_value))).cloned();
+        let known = (self
+            .inferences
+            .hierarchies
+            .borrow()
+            .get(&(site, class_value)))
+        .cloned();
         if let Some(owners) = known {
             return owners.iter().all(|&(owner, partial)| visit(owner, partial));
         }
@@ -39,7 +44,7 @@ impl<'a> Project<'a> {
         }
         // Otherwise a base may still be inferred.
         if complete {
-            (self.hierarchies.borrow_mut()).insert((site, class_value), visited.into());
+            (self.inferences.hierarchies.borrow_mut()).insert((site, class_value), visited.into());
         }
         complete
     }

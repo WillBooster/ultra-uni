@@ -515,6 +515,7 @@ fn has_typeof(part: &Type, kind: &str) -> Option<bool> {
         | PromiseLike(_) => Some(kind == "object"),
         Function(_) => Some(kind == "function"),
         Atom(name) | Literal(name, _) if !part.unknown() => Some(*name == kind),
+        Intersection(parts) => parts.iter().find_map(|part| has_typeof(part, kind)),
         _ => None,
     }
 }

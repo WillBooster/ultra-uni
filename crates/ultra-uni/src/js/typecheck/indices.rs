@@ -10,7 +10,7 @@ impl<'a> Project<'a> {
         let object = self.field(site, F::Object)?;
         let receiver = self.infer(object);
         if ast.field(site.id, F::OptionalChain).is_none()
-            && !self.short_circuits.borrow().contains(&object)
+            && !self.inferences.short_circuits.borrow().contains(&object)
             && let Some(issue) = self.nullable_operand(object, &receiver)
         {
             return Some(issue);

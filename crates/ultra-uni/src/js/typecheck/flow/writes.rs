@@ -63,7 +63,7 @@ impl<'a> Project<'a> {
             return value;
         }
         let parts = value.choices().iter().map(|part| {
-            let is_object = matches!(part, Shape(_) | Applied(..) | Intersection(_));
+            let is_object = matches!(part, Shape(_) | Applied(..) | Intersection(_) | Tuple(_));
             let fits: Vec<_> = (declared.choices().iter())
                 .filter(|choice| is_object && !choice.absent() && self.compatible(part, choice))
                 .cloned()

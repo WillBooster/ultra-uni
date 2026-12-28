@@ -191,17 +191,20 @@ impl<'a> Project<'a> {
         resolve: impl FnOnce() -> Option<Site>,
     ) -> Option<Site> {
         let key = (site, meaning);
-        if let Some(&target) = self.path_targets.borrow().get(&key) {
+        if let Some(&target) = self.inferences.path_targets.borrow().get(&key) {
             return target;
         }
         if self.path_depth.get() >= 32 {
             return None;
         }
-        self.path_targets.borrow_mut().insert(key, None);
+        self.inferences.path_targets.borrow_mut().insert(key, None);
         self.path_depth.set(self.path_depth.get() + 1);
         let target = resolve();
         self.path_depth.set(self.path_depth.get() - 1);
-        self.path_targets.borrow_mut().insert(key, target);
+        self.inferences
+            .path_targets
+            .borrow_mut()
+            .insert(key, target);
         target
     }
 

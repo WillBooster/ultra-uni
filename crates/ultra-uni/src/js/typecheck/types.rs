@@ -269,7 +269,12 @@ impl<'a> Project<'a> {
     }
 
     fn members_for(&self, target: Site, class_value: bool) -> Option<Rc<[(&'a str, bool)]>> {
-        let known = (self.member_lists.borrow().get(&(target, class_value))).cloned();
+        let known = (self
+            .inferences
+            .member_lists
+            .borrow()
+            .get(&(target, class_value)))
+        .cloned();
         if known.is_some() {
             return known;
         }
@@ -294,14 +299,15 @@ impl<'a> Project<'a> {
         // Otherwise a base may still be inferred.
         complete.then(|| {
             let members: Rc<[_]> = members.into();
-            (self.member_lists.borrow_mut()).insert((target, class_value), members.clone());
+            (self.inferences.member_lists.borrow_mut())
+                .insert((target, class_value), members.clone());
             members
         })
     }
 
     pub(super) fn receiver(&self, site: Site, object: Site, ty: &Type<'a>) -> (Type<'a>, bool) {
         if self.ast(site).field(site.id, F::OptionalChain).is_some()
-            || self.short_circuits.borrow().contains(&object)
+            || self.inferences.short_circuits.borrow().contains(&object)
         {
             (ty.clone().without_null(), true)
         } else {
@@ -396,8 +402,10 @@ impl<'a> Project<'a> {
             }
         }
         if is_missing {
-            let is_shared = (options.iter())
-                .any(|option| self.is_object_literal(option) && nested(option).is_some());
+            let is_shared = (options.iter()).any(|option| {
+                option.has_unknown_part()
+                    || self.is_object_literal(option) && nested(option).is_some()
+            });
             if !is_shared {
                 return None;
             }

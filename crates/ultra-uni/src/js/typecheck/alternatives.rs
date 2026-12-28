@@ -29,6 +29,11 @@ impl<'a> Type<'a> {
         })
     }
 
+    /// Whether the type is an intersection that is compatible with everything because of one part.
+    pub(super) fn has_unknown_part(&self) -> bool {
+        matches!(self, Self::Intersection(parts) if parts.iter().any(Self::unknown))
+    }
+
     fn map_alternatives(self, project: impl Fn(Self) -> Self) -> Self {
         match self {
             Self::Union(items) => Self::union(items.iter().cloned().map(project)),

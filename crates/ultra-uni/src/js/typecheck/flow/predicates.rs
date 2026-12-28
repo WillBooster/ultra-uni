@@ -1,9 +1,8 @@
-use std::collections::HashSet;
-
+use super::super::{File, Inferences};
 use super::{
     Ast, F, Id, K, Meaning, Project, Site, Type,
     alternatives::narrow_union_parts,
-    conditions::{accesses, same_value},
+    conditions::{Outcome, accesses, same_value},
     filter,
 };
 use Type::*;
@@ -14,18 +13,20 @@ impl<'a> Project<'a> {
         let Some(callee) = ast.callee(test) else {
             return ty;
         };
-        if self.assertions.contains(&site.at(test))
-            && let Some(assertion) = self.assertion(site.at(callee))
-        {
-            return self.assertion_guard(site, test, assertion, ty);
+        let is_subject = |id| same_value(ast, id, site.id);
+        if self.assertions.contains(&site.at(test)) {
+            return self.asserted(site, test, callee, ty);
         }
         let ty = if truth && accesses(ast, callee, site.id) && optional_call(ast, test, callee) {
             ty.without_null()
         } else {
             ty
         };
-        let is_subject = |id| same_value(ast, id, site.id);
         if ast.args(test).iter().any(|&arg| is_subject(arg)) {
+            // Few predicates take more than the value that they test.
+            if ast.args(test).len() == 1 && self.is_from_missing_module(site.at(callee)) {
+                return undecided(ty);
+            }
             if self.is_global_method(site.at(callee), "Array", "isArray") {
                 return array_guard(ty, truth);
             }
@@ -46,6 +47,19 @@ impl<'a> Project<'a> {
             }
             _ => ty,
         }
+    }
+
+    fn asserted(&self, site: Site, call: Id, callee: Id, ty: Type<'a>) -> Type<'a> {
+        let ast = self.ast(site);
+        if let Some(assertion) = self.assertion(site.at(callee)) {
+            return self.assertion_guard(site, call, assertion, ty);
+        }
+        // The function of a missing module can assert the value or the condition that it gets.
+        let arguments = ast.args(call);
+        if (arguments.iter()).any(|&argument| same_value(ast, argument, site.id)) {
+            return undecided(ty);
+        }
+        (arguments.into_iter()).fold(ty, |ty, argument| self.assume(site, ty, argument, true))
     }
 
     fn assertion_guard(
@@ -114,7 +128,7 @@ impl<'a> Project<'a> {
         let is_related = |item: &&Type<'a>| {
             item.unknown()
                 || matches!(item, Atom("unknown"))
-                || has_unknown_part(item)
+                || item.has_unknown_part()
                 || self.derives_from(target, item)
                 || self.has_shape_of(item, target)
                 || self.has_shape_of(target, item)
@@ -133,25 +147,74 @@ impl<'a> Project<'a> {
     pub(in super::super) fn index_assertions(&mut self) {
         let has_any = (self.files.iter())
             .any(|file| (file.ast.nodes.iter()).any(|node| node.kind == K::Asserts));
-        let mut assertions = HashSet::new();
-        if has_any {
-            for (file, input) in self.files.iter().enumerate() {
-                let calls =
-                    (input.outcomes.values().flatten()).filter_map(|outcome| outcome.call());
-                assertions.extend(calls.map(|id| Site { file, id }).filter(|&call| {
-                    (self.ast(call).callee(call.id))
-                        .is_some_and(|callee| self.assertion(call.at(callee)).is_some())
-                }));
+        let calls: Vec<_> = self.files.iter_mut().map(take_calls).collect();
+        let mut found = Vec::new();
+        for (file, calls) in calls.into_iter().enumerate() {
+            let has_missing = self.has_missing_import(file);
+            if !has_any && !has_missing {
+                continue;
             }
-        }
-        for (file, input) in self.files.iter_mut().enumerate() {
-            for outcomes in input.outcomes.values_mut() {
-                outcomes.retain(|outcome| {
-                    (outcome.call()).is_none_or(|id| assertions.contains(&Site { file, id }))
+            for (list, outcome) in calls {
+                let Some(id) = outcome.call() else {
+                    continue;
+                };
+                let call = Site { file, id };
+                let can_assert = (self.ast(call).callee(id)).is_some_and(|callee| {
+                    let callee = call.at(callee);
+                    has_missing
+                        && has_testable_argument(self.ast(call), id)
+                        && self.is_from_missing_module(callee)
+                        || has_any && self.assertion(callee).is_some()
                 });
+                if can_assert {
+                    self.assertions.insert(call);
+                    found.push((file, list, outcome));
+                }
             }
         }
-        self.assertions = assertions;
+        for (file, list, outcome) in found {
+            let outcomes = self.files[file].outcomes.entry(list).or_default();
+            let index = outcomes.partition_point(|other| other.is_before(&outcome));
+            outcomes.insert(index, outcome);
+        }
+        // What was inferred so far lacks what the calls assert.
+        self.inferences = Inferences::default();
+        for file in &mut self.files {
+            file.types.take();
+        }
+    }
+
+    fn has_missing_import(&self, file: usize) -> bool {
+        let ast = &self.files[file].ast;
+        (ast.nodes.iter().enumerate())
+            .filter(|(_, node)| node.kind == K::ImportStatement)
+            .any(|(id, _)| self.lacks_module(Site { file, id }))
+    }
+
+    /// Whether no file declares the module of an import statement.
+    fn lacks_module(&self, import: Site) -> bool {
+        let ast = self.ast(import);
+        (ast.field(import.id, F::Source))
+            .and_then(|source| ast.plain_string(source))
+            .is_some_and(|specifier| self.module(import, specifier).is_none())
+    }
+
+    /// Whether the callee is an import, or a member of one, whose module is missing. Such a function
+    /// can be a predicate or an assertion.
+    fn is_from_missing_module(&self, callee: Site) -> bool {
+        let ast = self.ast(callee);
+        let object = |&id: &Id| ast.field(id, F::Object).map(|object| ast.peel(object));
+        let root = std::iter::successors(Some(ast.peel(callee.id)), object)
+            .take(16)
+            .last();
+        root.filter(|&id| ast.kind(id) == K::Ident)
+            .and_then(|id| self.declaration(callee.at(id)))
+            .is_some_and(|declaration| {
+                (self.ast(declaration)).is(
+                    declaration.id,
+                    &[K::ImportSpecifier, K::ImportClause, K::NamespaceImport],
+                ) && self.module_binding(declaration).is_none()
+            })
     }
 
     /// The parameter that a function asserts, or `None` for `this`, and the type if it asserts that
@@ -350,7 +413,7 @@ impl<'a> Project<'a> {
             (item, target),
             (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) if a == b
         );
-        if has_unknown_part(item)
+        if item.has_unknown_part()
             || self.has_unknown_base(item) && !is_same_declaration
             || self.is_other_kind(item, target)
         {
@@ -392,6 +455,45 @@ impl<'a> Project<'a> {
     }
 }
 
+/// Removes the outcomes of calls, each with the list of statements it is in.
+fn take_calls(file: &mut File) -> Vec<(Id, Outcome)> {
+    let mut calls = Vec::new();
+    for (&list, outcomes) in &mut file.outcomes {
+        calls.extend(
+            (outcomes.extract_if(.., |outcome| outcome.call().is_some())).map(|call| (list, call)),
+        );
+    }
+    calls
+}
+
+/// The alternatives of a value of which it is not known what a test says about them.
+fn undecided(ty: Type) -> Type {
+    Type::union((ty.choices().iter()).map(|item| {
+        if item.unknown() || matches!(item, Atom("unknown")) {
+            Opaque
+        } else {
+            with_part(item, &Opaque)
+        }
+    }))
+}
+
+/// Whether an argument is a value or a condition, unlike a text or a function.
+fn has_testable_argument(ast: &Ast, call: Id) -> bool {
+    (ast.args(call).iter()).any(|&argument| {
+        ast.is(
+            ast.peel(argument),
+            &[
+                K::Ident,
+                K::Member,
+                K::Subscript,
+                K::Unary,
+                K::Binary,
+                K::Call,
+            ],
+        )
+    })
+}
+
 /// `item & target`.
 fn with_part<'a>(item: &Type<'a>, target: &Type<'a>) -> Type<'a> {
     match item {
@@ -403,11 +505,6 @@ fn with_part<'a>(item: &Type<'a>, target: &Type<'a>) -> Type<'a> {
         }
         _ => Intersection([item.clone(), target.clone()].into()),
     }
-}
-
-/// Whether the type is an intersection that is compatible with everything because of one part.
-fn has_unknown_part(ty: &Type) -> bool {
-    matches!(ty, Intersection(parts) if parts.iter().any(Type::unknown))
 }
 
 /// The node of the kind in the return type of a function. A function type has no annotation
