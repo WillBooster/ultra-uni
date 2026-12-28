@@ -193,7 +193,11 @@ fn owner_around(path: &[Step], source: &str, levels: usize) -> Option<Box<str>> 
         {
             let bound = Bound::read(call.node, around, source)?;
             return bound.name.map(|name| joined(Some(name), &keys));
-        } else if is_object(step.kind) || step.category.function {
+        } else if is_object(step.kind)
+            || step.category.function
+            // C++ declares methods without a function around their parameters.
+            || step.kind.contains("parameter")
+        {
             return None;
         }
     }
@@ -560,6 +564,7 @@ fn receiver_name(
     };
     // `this.a.b` belongs to `a` of the type around it, as in `this.a = { b() {} }`.
     let mut keys = Vec::new();
+    let mut accesses = Vec::new();
     let mut root = object;
     loop {
         while let Some(value) = wrapped_value(root) {
@@ -569,6 +574,7 @@ fn receiver_name(
             break;
         };
         keys.push(key);
+        accesses.push(&source[inner.end_byte()..root.end_byte()]);
         root = inner;
     }
     if matches!(
@@ -581,8 +587,16 @@ fn receiver_name(
         let owner = type_of_this(path, source, levels)?;
         return Some(joined(Some(&owner), &keys));
     }
+    let mut name = word(root, source)?.to_owned();
+    for access in accesses.into_iter().rev() {
+        name.push_str(access);
+    }
     // The members of a prototype belong to its class.
-    word(object, source).map(|name| name.strip_suffix(".prototype").unwrap_or(name).into())
+    let name = name.strip_suffix(".prototype").unwrap_or(&name);
+    (name.chars().all(is_word_char))
+        .then(|| bounded(name))
+        .flatten()
+        .map(Into::into)
 }
 
 /// The type or the object that `this` is under `path`: the owner of the method around it.
@@ -647,9 +661,11 @@ fn is_word(node: Node, source: &str) -> bool {
     }
     node.kind() == "computed_property_name"
         || string_content(node).is_some()
-        || source[node.byte_range()]
-            .chars()
-            .all(|char| char.is_alphanumeric() || "_$#@-'\"./?!:>".contains(char))
+        || source[node.byte_range()].chars().all(is_word_char)
+}
+
+fn is_word_char(char: char) -> bool {
+    char.is_alphanumeric() || "_$#@-'\"./?!:>".contains(char)
 }
 
 fn word<'s>(node: Node, source: &'s str) -> Option<&'s str> {

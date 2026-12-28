@@ -66,7 +66,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              const onClick = useCallback(() => {}, []);
              const prototype = { m() { this.x = () => 1; }, k: { n() {} } };
              make().prototype = { o() {} };
-             class Socket { open() { this.ws = { a() {} }; this.ws.onclose = () => {}; this.b['c'].d = () => {}; this[e].f = () => {}; this.g!.h!.i = () => {}; (this.j as any).k = () => {}; } }",
+             class Socket { open() { this.ws = { a() {} }; this.ws.onclose = () => {}; this.b['c'].d = () => {}; this[e].f = () => {}; this.g!.h!.i = () => {}; (this.j as any).k = () => {}; } }
+             ws!.p = () => {}; state!.ws!.q = () => {}; (ws as any).r = () => {};",
             &[
                 (Some("Rules"), Some("decide")),
                 (Some("Rules"), Some("check")),
@@ -105,6 +106,9 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (None, Some("f")),
                 (Some("Socket.g.h"), Some("i")),
                 (Some("Socket.j"), Some("k")),
+                (Some("ws"), Some("p")),
+                (Some("state.ws"), Some("q")),
+                (Some("ws"), Some("r")),
             ],
         ),
         (
@@ -220,8 +224,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "b.cpp",
-            "struct A { F a = [] {}; static inline auto b = [](int) {}; };",
-            &[(Some("A"), Some("a")), (Some("A"), Some("b"))],
+            "struct A { F a = [] {}; static inline auto b = [](int) {}; A(F c = [] {}); void f(F d = [] {}); void g(F e = [] {}) {} };",
+            &[(Some("A"), Some("a")), (Some("A"), Some("b")), (None, Some("c")), (None, Some("d")), (Some("A"), Some("g")), (None, Some("e"))],
         ),
         (
             "b.kt",
