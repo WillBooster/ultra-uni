@@ -114,9 +114,9 @@ function applyOverrides(levels, overrides, categoryLevels, base) {
   for (const { plugins, rules } of overrides) {
     if (isPending && plugins && pluginSet(plugins).size < all.size) {
       isPending = false;
-      for (const [rule, category] of categories) {
-        if (isActive(rule, category, base) || (levels[rule] ?? 'off') !== 'off') continue;
-        levels[rule] = levelOf(rule, category, {}, categoryLevels, all);
+      const added = [...categories].filter(([rule, category]) => !isActive(rule, category, base));
+      for (const [rule, category] of added) {
+        if ((levels[rule] ?? 'off') === 'off') levels[rule] = levelOf(rule, category, {}, categoryLevels, all);
       }
     }
     const active = base && pluginSet([...base, ...(plugins ?? [])]);
