@@ -225,33 +225,46 @@ impl<'a> Project<'a> {
             .is_some_and(|specifier| self.module(import, specifier).is_none())
     }
 
-    /// Whether the callee comes from a missing module and has a name like `assertNever`, `assert.ok`
-    /// or `invariant`. Without its declaration, only the name tells it from functions that assert
-    /// nothing.
+    /// Whether the callee comes from a missing module and it, the import or the module has a name
+    /// like `assertNever`, `node:assert` or `tiny-invariant`. Without its declaration, only these
+    /// names tell it from functions that assert nothing.
     fn is_missing_assertion(&self, callee: Site) -> bool {
-        let name = self.text(callee).to_ascii_lowercase();
-        ["assert", "invariant"]
-            .iter()
-            .any(|word| name.contains(word))
-            && self.is_from_missing_module(callee)
+        let Some(import) = self.missing_import(callee) else {
+            return false;
+        };
+        let ast = self.ast(import);
+        let module = ast
+            .ancestors(import.id)
+            .find(|&id| ast.kind(id) == K::ImportStatement)
+            .and_then(|id| ast.field(id, F::Source));
+        [Some(callee.id), Some(import.id), module]
+            .into_iter()
+            .flatten()
+            .any(|id| {
+                let name = ast.text(id).to_ascii_lowercase();
+                name.contains("assert") || name.contains("invariant")
+            })
     }
 
     /// Whether the callee is an import, or a member of one, whose module is missing. Such a function
     /// can be a predicate.
     pub(super) fn is_from_missing_module(&self, callee: Site) -> bool {
+        self.missing_import(callee).is_some()
+    }
+
+    fn missing_import(&self, callee: Site) -> Option<Site> {
         let ast = self.ast(callee);
         let object = |&id: &Id| ast.field(id, F::Object).map(|object| ast.peel(object));
         let root = std::iter::successors(Some(ast.peel(callee.id)), object)
             .take(16)
-            .last();
-        root.filter(|&id| ast.kind(id) == K::Ident)
-            .and_then(|id| self.declaration(callee.at(id)))
-            .is_some_and(|declaration| {
-                (self.ast(declaration)).is(
-                    declaration.id,
-                    &[K::ImportSpecifier, K::ImportClause, K::NamespaceImport],
-                ) && self.module_binding(declaration).is_none()
-            })
+            .last()
+            .filter(|&id| ast.kind(id) == K::Ident)?;
+        self.declaration(callee.at(root)).filter(|&declaration| {
+            (self.ast(declaration)).is(
+                declaration.id,
+                &[K::ImportSpecifier, K::ImportClause, K::NamespaceImport],
+            ) && self.module_binding(declaration).is_none()
+        })
     }
 
     /// The parameter that a function asserts, or `None` for `this`, and the type if it asserts that

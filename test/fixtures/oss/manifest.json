@@ -3700,5 +3700,11 @@
     "repository": "https://github.com/react-component/slider",
     "commit": "fd1d685b77ba794bc8f24c3083a6a6a0be0de9de",
     "path": "src/hooks/useOffset.ts"
+  },
+  {
+    "file": "vscode-xtermTerminal.test.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "360f08fd407320cb295905e4e16ee7ca06da9b2f",
+    "path": "src/vs/workbench/contrib/terminal/test/browser/xterm/xtermTerminal.test.ts"
   }
 ]

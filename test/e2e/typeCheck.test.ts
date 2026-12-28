@@ -3286,6 +3286,18 @@ export function bad(mode = 'unit') { take(mode); }`,
     useError: { code: 'TS2345', start: { line: 6 } },
     absent: [['useOffset.ts', "Argument of type 'string' cannot be passed"]],
   },
+  {
+    name: 'a value after an assertion of a missing module under another name',
+    files: { 'xtermTerminal.ts': fixture('vscode-xtermTerminal.test.ts') },
+    use: `import { ok } from 'node:assert';
+import check from 'tiny-invariant';
+import { assert as test, log } from '../shared';
+type Item = { name: string } | undefined;
+export function f(a: Item, b: Item, c: Item) { ok(a); check(b); test(c); return a.name + b.name + c.name; }
+export function bad(item: Item) { log(item); return item.name; }`,
+    useError: { code: 'TS18048', start: { line: 6 } },
+    absent: [['xtermTerminal.ts', 'possibly']],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };
