@@ -18,7 +18,7 @@ All-in-one metrics, linter, and formatter for multiple languages, built for WebA
 
 Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and Next.js or vinext apps, both in server code and in client components. It loads its WebAssembly binary on import, so the functions need no setup call.
 
-The binary holds compressed parser tables for every grammar except the small one of JSP. The first call that parses with one of these grammars unpacks its tables, which takes about 25 ms for C or C++, 5 ms for C# or Haskell, and 1 to 4 ms for the others on a recent laptop. C++ and C# files with conditional directives such as `#if` also need the C grammar. Each WebAssembly instance unpacks a grammar once. A Node.js worker thread or a second installed copy of the package has its own instance, and a Cloudflare Worker replaces an instance that it interrupts.
+The binary holds compressed parser tables for almost every grammar. The first call that needs a grammar unpacks its tables, which takes from 1 ms to about 25 ms on a recent laptop, the longest for C and C++. Later calls that use the same WebAssembly instance skip this.
 
 In Cloudflare Workers the `workerd` entry point checks the memory needed to parse, analyze and format a file. When a check fails, the call throws an error with the message `Worker memory budget exceeded`. This also applies to `fix` and `typeCheck`. Treat it as a resource error and keep the original file. A later call on a smaller input can use the same Worker. Node.js, Bun and browser imports leave these checks disabled.
 
