@@ -120,19 +120,78 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.cpp",
-            "void ns::Rules::decide() {}\ntemplate <class T> void Outer<T>::Inner<T>::run() {}\nclass Rules { void run() {} };",
+            "void ns::Rules::decide() {}\ntemplate <class T> void Outer<T>::Inner<T>::run() {}\nclass Rules { void run() {} };
+             template <> struct fmt::formatter<Foo> { int parse() { return 1; } };
+             struct Outer<T>::Inner { void a() {} };
+             void A<T>::template B<T>::e() {}
+             void f() { a->b = [](){}; h[\"x\"] = [](){}; }
+             std::function<void()> Rules::cb = [](){};",
             &[
                 (Some("ns::Rules"), Some("decide")),
                 (Some("Outer::Inner"), Some("run")),
                 (Some("Rules"), Some("run")),
+                (Some("fmt::formatter"), Some("parse")),
+                (Some("Outer::Inner"), Some("a")),
+                (Some("A::B"), Some("e")),
+                (None, Some("f")),
+                (Some("a"), Some("b")),
+                (Some("h"), Some("x")),
+                (Some("Rules"), Some("cb")),
             ],
         ),
         (
             "A.cs",
-            "class Rules { int Size { get { return 1; } } void Run() { } }",
+            "class Rules { int Size { get { return 1; } } void Run() { this.a = () => 1; b.c = () => 1; d[\"x\"] = () => 1; } }",
             &[
                 (Some("Rules.Size"), Some("get")),
                 (Some("Rules"), Some("Run")),
+                (Some("Rules"), Some("a")),
+                (Some("b"), Some("c")),
+                (Some("d"), Some("x")),
+            ],
+        ),
+        (
+            "a.kt",
+            "class A { fun f() { this.a = { }; b.c = { }; b?.c = { }; d[\"x\"] = { } } }",
+            &[
+                (Some("A"), Some("f")),
+                (Some("A"), Some("a")),
+                (Some("b"), Some("c")),
+                (Some("b"), Some("c")),
+                (Some("d"), Some("x")),
+            ],
+        ),
+        (
+            "a.dart",
+            "class A { void f() { this.a = () {}; b.c = () {}; b?.c = () {}; d['x'] = () {}; } }",
+            &[
+                (Some("A"), Some("f")),
+                (Some("A"), Some("a")),
+                (Some("b"), Some("c")),
+                (Some("b"), Some("c")),
+                (Some("d"), Some("x")),
+            ],
+        ),
+        (
+            "b.php",
+            "<?php class A { function f() { $this->a = fn() => 1; B::$c = fn() => 1; self::$d = fn() => 1; $e['x'] = fn() => 1; } }",
+            &[
+                (Some("A"), Some("f")),
+                (Some("A"), Some("a")),
+                (Some("B"), Some("$c")),
+                (Some("A"), Some("$d")),
+                (Some("$e"), Some("x")),
+            ],
+        ),
+        (
+            "b.rb",
+            "class A\n  def f\n    self.a = -> {}\n    B::C.d.e = -> {}\n    g&.h = -> {}\n    i['x'] = -> {}\n  end\nend\n",
+            &[
+                (Some("A"), Some("f")),
+                (Some("A"), Some("a")),
+                (Some("B::C.d"), Some("e")),
+                (Some("g"), Some("h")),
+                (Some("i"), Some("x")),
             ],
         ),
         (

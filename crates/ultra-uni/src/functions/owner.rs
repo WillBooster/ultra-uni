@@ -34,22 +34,19 @@ pub fn name(
 /// The name that binds a function written as a value, as in `const load = () => {}`,
 /// `{ load: () => {} }`, and `exports.load = function () {}`.
 fn bound_name<'s>(node: Node, path: &[Step], source: &'s str) -> Option<&'s str> {
-    let name = target(node, path, source)?;
+    let target = target(node, path, source)?;
     // `a.b = f` calls the function `b`.
-    let parts = member(name);
-    if let Some((object, key)) = parts
-        && is_known_symbol(key, source)
-    {
+    let name = match member(target, source) {
         // Like the computed name of a method.
-        let name = source[object.end_byte()..name.end_byte()].trim_start();
-        return name.starts_with('[').then(|| bounded(name)).flatten();
-    }
-    let last = parts
-        .filter(|(_, key)| key.kind() != "member_expression")
-        .map(|(_, key)| key)
-        .or_else(|| name.child_by_field_name("name"))
-        .unwrap_or(name);
-    is_word(last, source).then(|| text(last, source)).flatten()
+        Some((object, key)) if is_known_symbol(key, source) => {
+            let name = source[object.end_byte()..target.end_byte()].trim_start();
+            return name.starts_with('[').then(|| bounded(name)).flatten();
+        }
+        Some((_, key)) => key,
+        None if target.kind() == "qualified_identifier" => unqualified(target).1,
+        None => target.child_by_field_name("name").unwrap_or(target),
+    };
+    is_word(name, source).then(|| text(name, source)).flatten()
 }
 
 fn target<'t>(node: Node<'t>, path: &[Step<'t>], source: &str) -> Option<Node<'t>> {
@@ -71,15 +68,20 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
     let binding = binding(function, path, source);
     if let Some((holder, value)) = binding
         && let Some(target) = binding_target(path[holder].node, value)
-        && let Some((object, key)) = member(target)
-        && (key.kind() != "member_expression" || is_known_symbol(key, source))
+        && target.kind() == "qualified_identifier"
+    {
+        return joined_scopes(&unqualified(target).0, source);
+    }
+    if let Some((holder, value)) = binding
+        && let Some(target) = binding_target(path[holder].node, value)
+        && let Some((object, _)) = member(target, source)
     {
         let owner = match text(object, source) {
             _ if is_module_slot(target, source) => None,
-            Some("this" | "self" | "$this") => type_of_this(&path[..holder], source),
-            _ => receiver(object, source),
+            Some("this" | "self" | "$this" | "static") => type_of_this(&path[..holder], source),
+            _ => receiver(object, source).map(Into::into),
         };
-        return owner.map(Into::into);
+        return owner;
     }
     // The keys between the function and the binding of the outermost object, innermost first.
     let mut keys: Vec<&str> = Vec::new();
@@ -108,7 +110,7 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
                 inner = node;
                 continue;
             }
-            return type_name(node, &path[..index], source).map(|name| joined(name, &keys));
+            return type_name(node, &path[..index], source).map(|name| joined(&name, &keys));
         }
         match step.kind {
             "object" => is_in_object = true,
@@ -135,14 +137,21 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
 
 /// What the declaration of a type is called, or `A` for `const A = class {}` and Zig's
 /// `const A = struct {};`.
-fn type_name<'s>(node: Node, path: &[Step], source: &'s str) -> Option<&'s str> {
+fn type_name(node: Node, path: &[Step], source: &str) -> Option<Box<str>> {
     let field = match node.kind() {
         "impl_item" => "type",
         "instance" => "head",
         _ => "name",
     };
-    let name = node.child_by_field_name(field);
-    name.map_or_else(|| bound_name(node, path, source), |name| text(name, source))
+    let Some(name) = node.child_by_field_name(field) else {
+        return bound_name(node, path, source).map(Into::into);
+    };
+    if name.kind() == "qualified_identifier" {
+        let (mut scopes, name) = unqualified(name);
+        scopes.push(name);
+        return joined_scopes(&scopes, source);
+    }
+    text(name, source).map(Into::into)
 }
 
 /// Whether the members belong to the scope around the namespace, as in C++'s `namespace { }`.
@@ -199,18 +208,25 @@ fn written_owner(signature: Node, source: &str) -> Option<Box<str>> {
     while let Some(declarator) = super::declarator(node) {
         node = declarator;
     }
-    if node.kind() != "qualified_identifier" {
-        return None;
-    }
+    joined_scopes(&unqualified(node).0, source)
+}
+
+/// The scopes and the name in C++'s `a::B<T>::c`.
+fn unqualified(mut name: Node) -> (Vec<Node>, Node) {
     let mut scopes = Vec::new();
-    while node.kind() == "qualified_identifier" {
-        if let Some(scope) = node.child_by_field_name("scope") {
-            scopes.push(text(scope, source)?);
-        }
-        node = node.child_by_field_name("name")?;
+    while name.kind() == "qualified_identifier"
+        && let Some(inner) = name.child_by_field_name("name")
+    {
+        scopes.extend(name.child_by_field_name("scope"));
+        name = inner;
     }
-    let owner = scopes.join("::");
-    (!owner.is_empty() && owner.len() <= MAX_NAME_BYTES).then(|| owner.into())
+    (scopes, name)
+}
+
+/// The members of `A<T>` belong to the same type whether they are written in it or outside.
+fn joined_scopes(scopes: &[Node], source: &str) -> Option<Box<str>> {
+    let scopes: Option<Vec<_>> = scopes.iter().map(|&scope| text(scope, source)).collect();
+    bounded(&scopes?.join("::")).map(Into::into)
 }
 
 fn is_type(kind: &str) -> bool {
@@ -357,29 +373,42 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
     Some(target)
 }
 
-/// The object and the fixed key of a target like `a.b` or `a['b']`.
-fn member<'t>(target: Node<'t>) -> Option<(Node<'t>, Node<'t>)> {
-    let [object, key] = [
-        ["object", "property"],
-        ["object", "attribute"],
-        ["object", "index"],
-        ["object", "field"],
-        ["object", "name"],
-        ["value", "subscript"],
-        ["value", "field"],
-        ["operand", "field"],
-        ["argument", "field"],
-        ["table", "field"],
-        ["expression", "name"],
-    ]
-    .into_iter()
-    .map(|fields| fields.map(|field| target.child_by_field_name(field)))
-    .find(|parts| parts.iter().all(Option::is_some))?;
-    let is_subscript = ["index", "subscript"]
-        .iter()
-        .any(|field| target.child_by_field_name(field) == key);
-    key.filter(|key| !is_subscript || matches!(key.kind(), "string" | "member_expression"))
-        .and_then(|key| Some((object?, key)))
+/// The object and the fixed key of a target like `a.b`, `a?.b`, `A::$b`, or `a['b']`. Grammars
+/// differ in their fields, and some have none for `this`, but not in the order.
+fn member<'t>(target: Node<'t>, source: &str) -> Option<(Node<'t>, Node<'t>)> {
+    let is_any = |words: &[&str]| words.iter().any(|word| target.kind().contains(word));
+    let is_subscript = is_any(&["subscript", "index_expression", "element_", "array_access"]);
+    let is_member = is_any(&[
+        "member_access",
+        "member_expression",
+        "field_access",
+        "field_expression",
+        "navigation_expression",
+        "property_access",
+        "selector_expression",
+    ]) || target.kind() == "attribute"
+        // Ruby's `a.b = c` calls a method of `a`.
+        || target.kind() == "call" && target.child_by_field_name("arguments").is_none();
+    if !is_subscript && !is_member {
+        return None;
+    }
+    let object = target.child(0)?;
+    let mut key = target
+        .named_children(&mut target.walk())
+        .filter(|child| !child.is_extra() && *child != object)
+        .last()?;
+    if is_subscript {
+        while matches!(
+            key.kind(),
+            "argument" | "bracketed_argument_list" | "subscript_argument_list"
+        ) {
+            key = first_code_child(key)?;
+        }
+        if string_content(key).is_none() && !is_known_symbol(key, source) {
+            return None;
+        }
+    }
+    Some((object, key))
 }
 
 /// Whether a key is one like `Symbol.iterator`.
@@ -399,7 +428,7 @@ fn receiver<'s>(object: Node, source: &'s str) -> Option<&'s str> {
 }
 
 /// The type whose method `path` leads into, if `this` still means its instance there.
-fn type_of_this<'s>(path: &[Step], source: &'s str) -> Option<&'s str> {
+fn type_of_this(path: &[Step], source: &str) -> Option<Box<str>> {
     let mut is_in_method = false;
     for (index, step) in path.iter().enumerate().rev() {
         if is_type(step.kind) {
@@ -433,7 +462,7 @@ fn is_word(node: Node, source: &str) -> bool {
         || string_content(node).is_some()
         || source[node.byte_range()]
             .chars()
-            .all(|char| char.is_alphanumeric() || "_$#@-'\"./?!".contains(char))
+            .all(|char| char.is_alphanumeric() || "_$#@-'\"./?!:>".contains(char))
 }
 
 /// The text of a name without type arguments and quotes.
@@ -441,7 +470,7 @@ fn text<'s>(node: Node, source: &'s str) -> Option<&'s str> {
     let node = match node.kind() {
         "generic_type" => node.child_by_field_name("type")?,
         "template_type" => node.child_by_field_name("name")?,
-        "literal_element" => return text(first_code_child(node)?, source),
+        "literal_element" | "dependent_name" => return text(first_code_child(node)?, source),
         _ => node,
     };
     let range = string_content(node).unwrap_or(node.byte_range());

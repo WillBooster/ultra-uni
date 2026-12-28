@@ -224,7 +224,7 @@ impl Dependency {
 /// Whether the statement or expression only loads modules, as in `const { a } = require('a').b`.
 fn requires(mut node: Node, source: &str) -> bool {
     // Generated chains can be too deep to recurse into.
-    while node.kind() == "member_expression"
+    while matches!(node.kind(), "member_expression" | "field_expression")
         && let Some(object) = node.child_by_field_name("object")
     {
         node = object;
@@ -232,6 +232,11 @@ fn requires(mut node: Node, source: &str) -> bool {
     match node.kind() {
         "lexical_declaration" | "variable_declaration" => {
             let mut cursor = node.walk();
+            // Zig has no declarator between the declaration and its value.
+            let value = node.named_children(&mut cursor).last();
+            if value.is_some_and(|value| requires(value, source)) {
+                return true;
+            }
             let mut parts = node.named_children(&mut cursor).peekable();
             parts.peek().is_some()
                 && parts.all(|part| {
@@ -246,6 +251,9 @@ fn requires(mut node: Node, source: &str) -> bool {
         | "include_once_expression"
         | "require_expression"
         | "require_once_expression" => true,
+        "builtin_function" => {
+            first_code_child(node).is_some_and(|name| &source[name.byte_range()] == "@import")
+        }
         "call_expression" | "call" => {
             let function = (node.child_by_field_name("function"))
                 .or_else(|| node.child_by_field_name("method"))
