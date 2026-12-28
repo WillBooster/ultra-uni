@@ -7,6 +7,7 @@ use std::cell::RefCell;
 use tree_sitter::{Language, Parser, Tree};
 
 use crate::language::{self, LanguageSpec};
+use crate::packed;
 use crate::syntax::SyntaxTree;
 
 thread_local! {
@@ -35,9 +36,7 @@ pub fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>
 fn read(grammar: &Language, source: &str) -> Result<Tree, String> {
     PARSER.with_borrow_mut(|parser| -> Result<Tree, String> {
         if parser.language().as_deref() != Some(grammar) {
-            parser
-                .set_language(grammar)
-                .map_err(|error| error.to_string())?;
+            packed::set_language(parser, grammar)?;
         }
         parser
             .parse(source)

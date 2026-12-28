@@ -43,3 +43,6 @@ wasm-bindgen = "=0.2.129"
 
 [build-dependencies]
 regex-automata = { version = "=0.4.19", default-features = false, features = ["dfa-build", "syntax", "unicode-bool"] }
+
+[dev-dependencies]
+lzma-rust2 = { version = "=0.26.1", default-features = false, features = ["encoder", "std"] }

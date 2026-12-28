@@ -22,10 +22,16 @@ execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'u
   cwd: rootDir,
   env: {
     ...process.env,
-    CARGO_PROFILE_RELEASE_OPT_LEVEL: 'z',
-    // Formatters recurse up to `MAX_DEPTH`, which the default stack of 1 MiB does not hold.
-    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
-      '-C link-arg=-zstack-size=4194304 -C link-arg=--import-memory -C llvm-args=-inline-threshold=80',
+    CARGO_PROFILE_RELEASE_OPT_LEVEL: '2',
+    // Formatters recurse up to `MAX_DEPTH`, which the default stack of 1 MiB does not hold. The
+    // relocations come with the symbols that `grammar-packer` needs. Cargo prefers this variable to
+    // the caller's `RUSTFLAGS`, which would replace the flags in any other place.
+    CARGO_ENCODED_RUSTFLAGS: [
+      '-Clink-arg=-zstack-size=3145728',
+      '-Clink-arg=--import-memory',
+      '-Clink-arg=--emit-relocs',
+      '-Cllvm-args=-inline-threshold=40',
+    ].join('\u001F'),
     AR_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigar'),
     CC_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigcc'),
     // The wasm libc headers expect `<stdint.h>` to define `size_t`, which clang's freestanding
@@ -36,15 +42,14 @@ execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'u
   stdio: 'inherit',
 });
 
+const linked = path.join(metadata.target_directory, target, 'release', 'ultra_uni.wasm');
+const compiled = path.join(metadata.target_directory, target, 'release', 'ultra_uni.packed.wasm');
+runTool('grammar-packer', linked, compiled);
 fs.rmSync(distDir, { force: true, recursive: true });
-const compiled = path.join(metadata.target_directory, target, 'release', 'ultra_uni.wasm');
 bind('web', distDir);
 const binary = path.join(distDir, 'ultra_uni_bg.wasm');
 const bindings = workerBindings();
-execFileSync('cargo', ['run', '--locked', '--release', '--package', 'worker-memory', '--', binary], {
-  cwd: rootDir,
-  stdio: 'inherit',
-});
+runTool('worker-memory', binary);
 for (const notice of ['typescript-LICENSE.txt', 'typescript-ThirdPartyNoticeText.txt']) {
   fs.copyFileSync(path.join(rootDir, 'test/fixtures/oss/LICENSES', notice), path.join(distDir, notice));
 }
@@ -187,6 +192,13 @@ function workerBindings() {
   } finally {
     fs.rmSync(directory, { recursive: true });
   }
+}
+
+function runTool(name, ...args) {
+  execFileSync('cargo', ['run', '--locked', '--release', '--package', name, '--', ...args], {
+    cwd: rootDir,
+    stdio: 'inherit',
+  });
 }
 
 function bind(mode, directory) {
