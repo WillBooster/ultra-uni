@@ -33,13 +33,8 @@ struct Views<'a> {
     room: usize,
 }
 
-/// How many nodes the trees of a file, as written and kept, may have in total, so that a Worker has
-/// memory left to parse another configuration.
-const KEPT_NODES: usize = 384 * 1024;
-
-/// How many bytes of a file take a node off [`KEPT_NODES`]. The copies of the text take less memory
-/// than a node with what is computed from it.
-const BYTES_PER_NODE: usize = 4;
+/// How many nodes the kept trees of a file may have in total.
+const KEPT_NODES: usize = 2 * 1024 * 1024;
 
 /// A conditional group inside a function body with at least two arms that configurations
 /// activate, counting the empty arm of a group without `#else`, so that the reader faces a branch.
@@ -86,7 +81,7 @@ pub fn complexity(
         mut selections,
         mut space,
     } = directives.coverage_of(&searched)?;
-    let mut views = Views::new(language, source, written, directives);
+    let mut views = Views::new(language, source, directives);
     let groups =
         groups_in_function_bodies(&mut views, &searched, &mut selections, &mut space, profile)?;
     let groups = branching_groups(groups, &selections, &mut space, language, profile)?;
@@ -193,20 +188,19 @@ fn dead_arms(
 }
 
 impl<'a> Views<'a> {
-    fn new(
-        language: &'a str,
-        source: &'a str,
-        written: Node,
-        directives: &'a Directives<'a>,
-    ) -> Self {
+    fn new(language: &'a str, source: &'a str, directives: &'a Directives<'a>) -> Self {
         Self {
             language,
             source,
             directives,
             kept: Vec::new(),
-            room: KEPT_NODES
-                .saturating_sub(written.descendant_count())
-                .saturating_sub(source.len() / BYTES_PER_NODE),
+            // A Worker never gives back memory that it once used, so that later calls would have
+            // less.
+            room: if crate::worker::has_budget() {
+                0
+            } else {
+                KEPT_NODES
+            },
         }
     }
 

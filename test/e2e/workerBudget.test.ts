@@ -95,15 +95,13 @@ test('the Worker measures a dense table that several configurations share', asyn
   });
 });
 
-test('the Worker measures a table beside a long embedded file', () =>
+test('many configurations of a short file leave the Worker memory for a long one', () =>
   withFreshWorker(async (invoke) => {
-    const file = `const char file[] =\n${`"${'QUJD'.repeat(250)}"\n`.repeat(17_000)};\n`;
-    const table = `static const char table[] = {${'1,'.repeat(60_000)}0};\n`;
-    const functions = ['A', 'B', 'C'].map((name) => conditionalFunction(name)).join('');
-    expect(await invoke('measure', 'c', file + functions + table)).toMatchObject({
-      status: 200,
-      body: { result: { functionCount: 3 } },
-    });
+    const arms = Array.from({ length: 151 }, (_, i) => `${i === 0 ? '#if' : '#elif'} X == ${i}\nreturn ${i};\n`);
+    const code = `int f(void) {\n${arms.join('')}#endif\nreturn -1;\n}\n#ifdef A\nint x;\n#else\nint y;\n#endif\n`;
+    const table = `static const char table[] = {${'1,'.repeat(1800)}0};\n`;
+    expect(await invoke('measure', 'c', code + table)).toMatchObject({ status: 200 });
+    expect(await invoke('measure', 'text', 'word '.repeat(7_800_000))).toMatchObject({ status: 200 });
   }));
 
 test('the Worker measures a long comment beside many configurations', async () => {
