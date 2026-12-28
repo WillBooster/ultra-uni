@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -18,7 +18,6 @@ const metadata = JSON.parse(
 );
 const languageCrate = metadata.packages.find((pkg) => pkg.name === 'tree-sitter-language');
 const linked = path.join(metadata.target_directory, target, 'release', 'ultra_uni.wasm');
-const linkerMap = `${linked}.map`;
 const compiled = path.join(metadata.target_directory, target, 'release', 'ultra_uni.packed.wasm');
 const wasmHeadersDir = path.join(path.dirname(languageCrate.manifest_path), 'wasm', 'include');
 
@@ -170,44 +169,56 @@ function workerBindings() {
 
 /** Builds the module and returns the path of its linker map. */
 function link() {
-  // Cargo can bring back a binary that it linked earlier, but not the map that the linker wrote.
-  for (const args of [[], ['clean', '--release', '--target', target, '--package', 'ultra-uni']]) {
-    if (args.length > 0) execFileSync('cargo', args, { cwd: rootDir, stdio: 'inherit' });
-    fs.rmSync(linkerMap, { force: true });
-    compile();
+  // Cargo can bring back a binary that it linked earlier, but not the map that the linker wrote. A
+  // path that it has not seen makes it link again.
+  for (const written of [`${linked}.map`, `${linked}.${randomUUID()}.map`]) {
+    fs.rmSync(written, { force: true });
+    compile(written);
     const digest = createHash('sha256').update(fs.readFileSync(linked)).digest('hex');
     const ownMap = `${linked}.${digest.slice(0, 16)}.map`;
-    if (fs.existsSync(linkerMap)) {
-      for (const old of fs.globSync(`${linked}.*.map`)) fs.rmSync(old);
-      fs.renameSync(linkerMap, ownMap);
+    if (fs.existsSync(written)) {
+      fs.renameSync(written, ownMap);
+      removeOldMaps(ownMap);
     }
     if (fs.existsSync(ownMap)) return ownMap;
   }
   throw new Error('The linker wrote no map');
 }
 
-function compile() {
-  execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'ultra-uni'], {
-    cwd: rootDir,
-    env: {
-      ...process.env,
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: '2',
-      // Formatters recurse up to `MAX_DEPTH`, which the default stack of 1 MiB does not hold.
-      CARGO_ENCODED_RUSTFLAGS: [
-        '-Clink-arg=-zstack-size=4194304',
-        '-Clink-arg=--import-memory',
-        `-Clink-arg=-Map=${linkerMap}`,
-        '-Cllvm-args=-inline-threshold=40',
-      ].join('\u001F'),
-      AR_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigar'),
-      CC_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigcc'),
-      // The wasm libc headers expect `<stdint.h>` to define `size_t`, which clang's freestanding
-      // `<stdint.h>` omits because C puts `size_t` in `<stddef.h>`.
-      CFLAGS_wasm32_unknown_unknown: '-include stddef.h',
-      WASM_HEADERS_DIR: wasmHeadersDir,
-    },
-    stdio: 'inherit',
-  });
+function compile(linkerMap) {
+  const mapArgument = `-Clink-arg=-Map=${linkerMap}`;
+  execFileSync(
+    'cargo',
+    ['rustc', '--release', '--target', target, '--package', 'ultra-uni', '--lib', '--', mapArgument],
+    {
+      cwd: rootDir,
+      env: {
+        ...process.env,
+        CARGO_PROFILE_RELEASE_OPT_LEVEL: '2',
+        // Formatters recurse up to `MAX_DEPTH`, which the default stack of 1 MiB does not hold.
+        CARGO_ENCODED_RUSTFLAGS: [
+          '-Clink-arg=-zstack-size=4194304',
+          '-Clink-arg=--import-memory',
+          '-Cllvm-args=-inline-threshold=40',
+        ].join('\u001F'),
+        AR_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigar'),
+        CC_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigcc'),
+        // The wasm libc headers expect `<stdint.h>` to define `size_t`, which clang's freestanding
+        // `<stdint.h>` omits because C puts `size_t` in `<stddef.h>`.
+        CFLAGS_wasm32_unknown_unknown: '-include stddef.h',
+        WASM_HEADERS_DIR: wasmHeadersDir,
+      },
+      stdio: 'inherit',
+    }
+  );
+}
+
+function removeOldMaps(current) {
+  const directory = path.dirname(linked);
+  for (const name of fs.readdirSync(directory)) {
+    const file = path.join(directory, name);
+    if (file.startsWith(`${linked}.`) && file.endsWith('.map') && file !== current) fs.rmSync(file);
+  }
 }
 
 function runTool(name, ...args) {
