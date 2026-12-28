@@ -121,7 +121,7 @@ impl<'a> Type<'a> {
     /// The type of a member that an intersection declares both ways.
     pub(super) fn meet(self, other: Self) -> Self {
         if self.unknown() || other.unknown() {
-            return self;
+            return self.meet_unknown(other);
         }
         if let (Self::Array(a), Self::Array(b)) = (&self, &other) {
             return Self::Array(Rc::new((**a).clone().meet((**b).clone())));
@@ -150,6 +150,22 @@ impl<'a> Type<'a> {
                 .filter(|part| !part.absent() || holds(&self, part) && holds(&other, part))
                 .cloned(),
         )
+    }
+
+    fn meet_unknown(self, other: Self) -> Self {
+        let (unknown, known) = if self.unknown() {
+            (self, other)
+        } else {
+            (other, self)
+        };
+        // Others, such as a type parameter, may still get a type.
+        let is_final = matches!(unknown, Self::Opaque);
+        // `{ a?: Unresolved } & { a: Unresolved }` has the member.
+        if is_final && (known.choices().iter()).any(|part| !part.absent() && !part.unknown()) {
+            known
+        } else {
+            unknown
+        }
     }
 
     pub(super) fn same_evidence(&self, other: &Self) -> bool {

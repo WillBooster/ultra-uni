@@ -376,7 +376,7 @@ impl<'a> Project<'a> {
         (function, first)
     }
 
-    fn overloads(&self, function: Site) -> Vec<Site> {
+    pub(super) fn overloads(&self, function: Site) -> Vec<Site> {
         if let Some(signatures) = self.member_signatures(function) {
             return signatures;
         }

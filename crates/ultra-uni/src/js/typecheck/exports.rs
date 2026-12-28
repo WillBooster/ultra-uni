@@ -202,16 +202,14 @@ impl<'a> Project<'a> {
                     let name = ast.text(ast.field(site.id, F::Name)?);
                     let statement = ast.ancestors(site.id).nth(1)?;
                     let Some(source) = ast.field(statement, F::Source) else {
-                        site = self.files[site.file].names.lookup(name, meaning)?;
+                        site = self.exported_name(site, name, meaning)?;
                         continue;
                     };
                     (self.module(site, ast.plain_string(source)?)?, name)
                 }
                 // `export default Name;`
                 K::Ident if ast.parent_kind(site.id) == K::ExportStatement => {
-                    site = self.files[site.file]
-                        .names
-                        .lookup(ast.text(site.id), meaning)?;
+                    site = self.exported_name(site, ast.text(site.id), meaning)?;
                     continue;
                 }
                 _ => return Some(site),
@@ -219,6 +217,14 @@ impl<'a> Project<'a> {
             site = (self.resolve_export(module, name, meaning, |_| None))?.declaration()?;
         }
         None
+    }
+
+    /// What a name in an export clause or behind `export default` stands for.
+    fn exported_name(&self, site: Site, name: &str, meaning: Meaning) -> Option<Site> {
+        // Export clauses declare nothing where they stand.
+        (self.enclosing_declaration(site, name, meaning))
+            .filter(|found| self.ast(*found).kind(found.id) != K::ExportSpecifier)
+            .or_else(|| self.files[site.file].names.lookup(name, meaning))
     }
 
     pub(super) fn forwarded(&self, site: Site) -> Option<Export<'a>> {

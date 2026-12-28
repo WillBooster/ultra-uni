@@ -397,7 +397,7 @@ impl<'a> Project<'a> {
 
     /// Whether an annotation says what type the value has, or `None` if that takes more than a look
     /// at what surrounds it.
-    fn has_expected_type(&self, site: Site) -> Option<bool> {
+    pub(super) fn has_expected_type(&self, site: Site) -> Option<bool> {
         let ast = self.ast(site);
         let mut value = site.id;
         let mut path = ast.near_ancestors(site.id);
@@ -429,16 +429,18 @@ impl<'a> Project<'a> {
     /// Whether `T` stands for `1` rather than `number` after a call with `1`. It does not where the
     /// result only contains `T`, as in `<T>(value: T): Signal<T>`.
     fn keeps_literals(&self, function: Site, parameter: Site) -> bool {
-        let ast = self.ast(parameter);
-        let is_open = !ast
-            .children(parameter.id)
-            .any(|id| ast.kind(id) == K::Constraint)
-            && ast.token(parameter.id, "const").is_none();
         let holds_parameter = |ty: &Type<'a>| matches!(ty, Parameter(id) if *id == parameter);
         let is_result = self.annotation(function).is_none_or(|annotation| {
             (self.infer(annotation).choices().iter()).any(holds_parameter)
         });
-        !is_open || is_result
+        !self.is_unbounded(parameter) || is_result
+    }
+
+    /// Whether the type parameter has neither a constraint nor `const`.
+    pub(super) fn is_unbounded(&self, parameter: Site) -> bool {
+        let ast = self.ast(parameter);
+        (ast.children(parameter.id)).all(|id| ast.kind(id) != K::Constraint)
+            && ast.token(parameter.id, "const").is_none()
     }
 
     /// The type of an argument without its literals, unless an annotation declares them.

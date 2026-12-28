@@ -1,4 +1,4 @@
-use super::{F, K, Project, Site, Type, flow::definitely_present};
+use super::{F, Id, K, Project, Site, Type, flow::definitely_present};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -113,10 +113,9 @@ impl<'a> Project<'a> {
         let items = ast.children(site.id).map(|item| site.at(item));
         if ast.kind(site.id) == K::Array
             && ast.first(site.id).is_some()
-            && self.writable_literal(site)
+            && self.widens_literals(site) != Some(false)
         {
-            let element =
-                Type::union(items.map(|item| self.mutable_initializer(item, self.infer(item), 0)));
+            let element = Type::union(items.map(|item| self.element_of_literal(site, item)));
             return Array(std::rc::Rc::new(element));
         }
         // The positions behind an optional or a rest element vary.
@@ -163,11 +162,12 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         let id = site.id;
         if ast.kind(id) == K::Pair
-            && self.writable_literal(site)
             && let Some(item) = self.field(site, F::Value)
         {
-            self.mutable_initializer(item, ty, 0)
-        } else if ast.is(id, &[K::Field, K::RequiredParam]) {
+            self.element_of_literal(site, item)
+        } else if ast.kind(id) == K::RequiredParam
+            || ast.kind(id) == K::Field && ast.token(id, "readonly").is_none()
+        {
             ty.wide()
         } else if ast.kind(id) == K::Declarator
             && ast
@@ -199,17 +199,61 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn writable_literal(&self, site: Site) -> bool {
+    /// The type that a value in the object or array literal around `part` gives it.
+    fn element_of_literal(&self, part: Site, value: Site) -> Type<'a> {
+        let ty = self.infer(value);
+        let widens = self.widens_literals(part);
+        if widens == Some(false) {
+            return ty;
+        }
+        let wide = self.mutable_initializer(value, ty.clone(), 0);
+        if widens.is_none() && !wide.same_evidence(&ty) {
+            return Opaque;
+        }
+        wide
+    }
+
+    /// Whether `1` in the object or array literal around `site` gives a `number`, or `None` if that
+    /// depends on what a call around it is for.
+    fn widens_literals(&self, site: Site) -> Option<bool> {
         let ast = self.ast(site);
+        let mut value = site.id;
         for owner in ast.near_ancestors(site.id) {
             match ast.kind(owner) {
-                K::Object | K::Pair | K::Array | K::Paren | K::Ternary => continue,
+                K::Object | K::Pair | K::Array | K::Paren | K::Ternary => value = owner,
                 K::Declarator | K::Field | K::RequiredParam => {
-                    return ast.field(owner, F::Type).is_none();
+                    return Some(ast.field(owner, F::Type).is_none());
                 }
-                _ => return false,
+                K::Call if self.takes_any_type(site.at(owner), value) => {
+                    return self.has_expected_type(site.at(owner)).map(|is| !is);
+                }
+                _ if ast.field_of(owner) == F::Arguments => {}
+                _ => break,
             }
         }
-        false
+        Some(self.has_expected_type(site) == Some(false))
+    }
+
+    /// Whether every overload has a parameter for `argument` whose type is a `T` without bounds that
+    /// the call does not give.
+    fn takes_any_type(&self, call: Site, argument: Id) -> bool {
+        let ast = self.ast(call);
+        if ast.children(call.id).any(|id| ast.kind(id) == K::TypeArgs) {
+            return false;
+        }
+        let Some(index) = ast.args(call.id).iter().position(|&id| id == argument) else {
+            return false;
+        };
+        let Some(Function(function)) = ast.callee(call.id).map(|id| self.infer(call.at(id))) else {
+            return false;
+        };
+        let mut parameters = (self.overloads(function).into_iter())
+            .filter_map(|overload| Some((overload, *self.parameters(overload).get(index)?)))
+            .peekable();
+        parameters.peek().is_some()
+            && parameters.all(|(overload, parameter)| {
+                matches!(self.infer(parameter), Parameter(key)
+                    if self.is_unbounded(key) && self.type_parameter_index(overload, key).is_some())
+            })
     }
 }

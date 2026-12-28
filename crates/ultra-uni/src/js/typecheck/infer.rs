@@ -178,10 +178,9 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         let id = site.id;
         match ast.kind(id) {
-            K::Str => ast
+            K::Str | K::Template => ast
                 .plain_string(id)
                 .map_or(Atom("string"), |text| Literal("string", text)),
-            K::Template => Atom("string"),
             K::Number if ast.text(id).ends_with('n') => Atom("bigint"),
             K::Number => Literal("number", ast.text(id)),
             K::True | K::False => Literal("boolean", ast.text(id)),

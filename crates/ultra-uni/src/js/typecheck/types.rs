@@ -604,8 +604,5 @@ fn number_value(text: &str) -> Option<f64> {
 }
 
 fn intersection_member<'a>(members: impl Iterator<Item = Type<'a>>) -> Option<Type<'a>> {
-    members.reduce(|found, member| match found {
-        Type::Opaque => member,
-        found => found.meet(member),
-    })
+    members.reduce(Type::meet)
 }

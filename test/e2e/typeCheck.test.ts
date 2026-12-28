@@ -2054,7 +2054,7 @@ export {};`,
     absent: [['culling/Culler.ts', 'TS18048']],
   },
   {
-    name: 'alternatives in an intersection and boolean options',
+    name: 'alternatives in an intersection, boolean options and keys from template literals',
     files: {
       'module-runner/runner.ts': fixture('vite-runner.ts'),
       'module-runner/evaluatedModules.ts': `export interface EvaluatedModuleNode { id: string; url: string; meta?: object }
@@ -2062,7 +2062,24 @@ export declare class EvaluatedModules {
   ensureModule(id: string, url: string): EvaluatedModuleNode;
   invalidateModule(module: EvaluatedModuleNode): void;
 }`,
-      'module-runner/types.ts': `export type ResolvedResult = ({ externalize: string; type: 'module' } | { code: string; invalidate: boolean }) & { url: string; id: string };
+      'module-runner/constants.ts': `export const ssrModuleExportsKey = \`__vite_ssr_exports__\`;
+export const ssrImportKey = \`__vite_ssr_import__\`;
+export const ssrDynamicImportKey = \`__vite_ssr_dynamic_import__\`;
+export const ssrExportAllKey = \`__vite_ssr_exportAll__\`;
+export const ssrExportNameKey = \`__vite_ssr_exportName__\`;
+export const ssrImportMetaKey = \`__vite_ssr_import_meta__\`;
+export const ssrRolldownRuntimeKey = \`__rolldown_runtime__\`;`,
+      'module-runner/types.ts': `import { ssrDynamicImportKey, ssrExportAllKey, ssrExportNameKey, ssrImportKey, ssrImportMetaKey, ssrModuleExportsKey, ssrRolldownRuntimeKey } from './constants';
+export interface ModuleRunnerContext {
+  [ssrModuleExportsKey]: Record<string, any>;
+  [ssrImportKey]: (id: string) => Promise<any>;
+  [ssrDynamicImportKey]: (id: string) => Promise<any>;
+  [ssrExportAllKey]: (obj: any) => void;
+  [ssrExportNameKey]: (name: string, getter: () => unknown) => void;
+  [ssrImportMetaKey]: object;
+  [ssrRolldownRuntimeKey]?: object;
+}
+export type ResolvedResult = ({ externalize: string; type: 'module' } | { code: string; invalidate: boolean }) & { url: string; id: string };
 export interface ModuleRunnerOptions { hmr?: boolean | { logger?: false | object; partialAccept?: boolean }; rolldownRuntime?: boolean }`,
     },
     use: `type Value = { url: string } & ({ text: string } | { size: number });
@@ -2225,6 +2242,61 @@ export const run = (item: Item & { type: 'text' }) => item.value;
 export const bad = (item: Item & { other: 1 }) => item.value;`,
     useError: { code: 'TS2339', start: { line: 3 } },
     absent: [['excalidraw/clipboard.ts', "'value'"]],
+  },
+  {
+    name: 'writes to an object that a call returns as it is',
+    files: {
+      'toast.svelte.ts': fixture('takeoverbench-toast.svelte.ts'),
+      'svelte.d.ts': 'declare function $state<T>(initial: T): T;\ndeclare function $state<T>(): T | undefined;',
+    },
+    use: `const state = $state({ kind: 'a', on: false });
+export const run = () => { state.kind = 'b'; state.on = true; };
+export const exact: { kind: 'a' } = $state({ kind: 'a' });
+export const bad = () => { state.on = 1; };`,
+    useError: { code: 'TS2322', start: { line: 4 } },
+    absent: [['toast.svelte.ts', 'TS2322']],
+  },
+  {
+    name: 'an interface that an ambient module exports together with a constant',
+    files: {
+      'src/rocksDb.ts': fixture('skandha-rocksDb.ts'),
+      'rocksdb.d.ts': `declare module '@farcaster/rocksdb' {
+  export interface RocksDB {
+    get(key: string, done: (error: Error | undefined, value: unknown) => void): void;
+    getMany(keys: string[], done: (error: Error | undefined, values: unknown[]) => void): void;
+    put(key: string, value: unknown, done: (error: Error | undefined) => void): void;
+    del(key: string, done: (error: Error | undefined) => void): void;
+    open(done: (error: Error | undefined) => void): void;
+    close(done: (error: Error | undefined) => void): void;
+  }
+  export namespace RocksDB { interface Constructor { new (path: string): RocksDB; (path: string): RocksDB } }
+  export const RocksDB: RocksDB.Constructor;
+  export default RocksDB;
+}`,
+    },
+    use: `import rocks from '@farcaster/rocksdb';
+export const run = (db: rocks) => db.close(() => {});
+export const bad = (db: rocks) => db.missing;`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['src/rocksDb.ts', "on type 'Constructor'"]],
+  },
+  {
+    name: 'an option of an unresolved type that an intersection makes required',
+    files: {
+      'core/QueryManager.ts': fixture('apollo-client-QueryManager.ts'),
+      'core/ApolloClient.d.ts': `import type { MutationFetchPolicy } from './watchQueryOptions.js';
+export declare namespace ApolloClient { interface MutateOptions<TData, TVariables, TCache> { fetchPolicy?: MutationFetchPolicy } }
+export declare class ApolloClient { version: string }`,
+      'core/watchQueryOptions.d.ts': `export type FetchPolicy = 'cache-first' | 'network-only' | 'cache-only' | 'no-cache' | 'standby';
+export type WatchQueryFetchPolicy = FetchPolicy | 'cache-and-network';
+export type MutationFetchPolicy = Extract<FetchPolicy, 'network-only' | 'no-cache'>;`,
+    },
+    use: `import type { MutationFetchPolicy } from './core/watchQueryOptions.js';
+type Options = { policy?: MutationFetchPolicy; name?: string };
+export const run = ({ policy }: Options & { policy: MutationFetchPolicy }): 'network-only' | 'no-cache' => policy;
+export const bad = ({ name }: Options & { policy: MutationFetchPolicy }): string => name;`,
+    useError: { code: 'TS2322', start: { line: 4 } },
+    absent: [['core/QueryManager.ts', "Argument of type 'any | undefined'"]],
   },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
