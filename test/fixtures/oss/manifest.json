@@ -3178,5 +3178,29 @@
     "repository": "https://github.com/angular/components",
     "commit": "af1a693b9851cb5351ef0d44152c0c51d44d2b5b",
     "path": "src/cdk/scrolling/virtual-scroll-viewport.ts"
+  },
+  {
+    "file": "videojs-controller.ts",
+    "repository": "https://github.com/videojs/video.js",
+    "commit": "5683a97edcde0e09a6ae05e3d1815c3b48f323c1",
+    "path": "packages/html/src/i18n/controller.ts"
+  },
+  {
+    "file": "videojs-create-i18n.ts",
+    "repository": "https://github.com/videojs/video.js",
+    "commit": "5683a97edcde0e09a6ae05e3d1815c3b48f323c1",
+    "path": "packages/html/src/i18n/create-i18n.ts"
+  },
+  {
+    "file": "drizzle-kit-utils.ts",
+    "repository": "https://github.com/drizzle-team/drizzle-orm",
+    "commit": "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d",
+    "path": "drizzle-kit/src/@types/utils.ts"
+  },
+  {
+    "file": "drizzle-kit-introspect-gel.ts",
+    "repository": "https://github.com/drizzle-team/drizzle-orm",
+    "commit": "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d",
+    "path": "drizzle-kit/src/introspect-gel.ts"
   }
 ]

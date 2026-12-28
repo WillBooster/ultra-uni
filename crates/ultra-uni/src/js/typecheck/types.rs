@@ -413,6 +413,27 @@ impl<'a> Project<'a> {
     }
 
     fn direct_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
+        (self.declared_property(ty, key)).or_else(|| self.augmented_property(ty, key))
+    }
+
+    /// A member that the project adds to the interface that all values of this kind have.
+    fn augmented_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
+        let kind = match ty {
+            Type::Atom("string") | Type::Literal("string", _) => "String",
+            Type::Atom("number") | Type::Literal("number", _) => "Number",
+            Type::Atom("boolean") | Type::Literal("boolean", _) => "Boolean",
+            Type::Atom("bigint") => "BigInt",
+            Type::Class(_) => "Function",
+            Type::Shape(_) | Type::Applied(..) => "Object",
+            _ => return None,
+        };
+        [kind, "Object"].iter().find_map(|&name| {
+            let &interface = self.globals.types.get(name)?;
+            self.member(interface, key, false)
+        })
+    }
+
+    fn declared_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
         use Type::*;
         match ty {
             Dictionary(value) => Some((**value).clone()),

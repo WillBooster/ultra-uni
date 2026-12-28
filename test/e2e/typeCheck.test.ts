@@ -2676,6 +2676,36 @@ export const bad = (key: 'a' | 'b'): 'a' => (key != 'a' ? key : 'a');`,
       ['virtual-scroll-viewport.ts', 'Cannot assign'],
     ],
   },
+  {
+    name: 'an alias of the type of a class',
+    files: {
+      'controller.ts': fixture('videojs-controller.ts'),
+      'create-i18n.ts': fixture('videojs-create-i18n.ts'),
+    },
+    use: `class Store { static size = 1; value = ''; }
+type Constructor = typeof Store;
+export const run = (store: Constructor = Store) => new store().value.length + store.size;
+export const bad: Constructor = new Store();`,
+    useError: { code: 'TS2322', start: { line: 4 } },
+    absent: [['create-i18n.ts', 'Cannot assign']],
+  },
+  {
+    name: 'members that a project adds to the interfaces of all values',
+    files: {
+      '@types/utils.ts': fixture('drizzle-kit-utils.ts'),
+      'introspect-gel.ts': fixture('drizzle-kit-introspect-gel.ts'),
+    },
+    use: `declare global {
+  interface Number { twice(): number }
+  interface Function { calls: number }
+  interface Object { should: { equal(value: unknown): void } }
+}
+class Item { size = 1; }
+new Item().should.equal(Item.calls + (2).twice());
+new Item().calls;`,
+    useError: { code: 'TS2339', start: { line: 8 } },
+    absent: [['introspect-gel.ts', 'does not exist on type']],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

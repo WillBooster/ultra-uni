@@ -30,9 +30,9 @@ impl<'a> Export<'a> {
     pub(super) fn infer_type(self, project: &Project<'a>) -> Type<'a> {
         match self {
             Self::Declaration(site) => {
-                project.infer(project.origin(site, Meaning::Type).unwrap_or(site))
+                project.named_type(project.origin(site, Meaning::Type).unwrap_or(site))
             }
-            Self::Member(value) => value,
+            Self::Member(value) => value.instance_shape(),
         }
     }
 }
@@ -173,8 +173,8 @@ impl<'a> Project<'a> {
         exports.lookup(name, meaning)
     }
 
-    /// What a type name, or the namespace before one, means if `decl` is an import.
-    pub(super) fn imported_reference(&self, site: Site, decl: Site) -> Option<Type<'a>> {
+    /// What a type name, or an imported namespace before one, stands for.
+    pub(super) fn type_reference(&self, site: Site, decl: Site) -> Option<Type<'a>> {
         let ast = self.ast(site);
         if ast.parent_kind(site.id) == K::NestedTypeId
             && let Some(namespace) = (self.origin(decl, Meaning::Namespace))
@@ -182,14 +182,26 @@ impl<'a> Project<'a> {
         {
             return Some(Type::Module(namespace));
         }
-        if ast.kind(site.id) != K::TypeId
-            || !(self.ast(decl)).is(decl.id, &[K::ImportSpecifier, K::ImportClause])
-        {
+        if ast.kind(site.id) != K::TypeId {
             return None;
+        }
+        if !(self.ast(decl)).is(decl.id, &[K::ImportSpecifier, K::ImportClause]) {
+            return Some(self.named_type(decl));
         }
         let (module, name) = self.imported(decl)?;
         let target = self.export(module, name, true);
         Some(target.map_or(Type::Opaque, |target| target.infer_type(self)))
+    }
+
+    /// What the name of a declaration stands for in a type position. The name of a class is the type
+    /// of its instances, but an alias of `typeof` a class is the type of the class.
+    pub(super) fn named_type(&self, declaration: Site) -> Type<'a> {
+        let ty = self.infer(declaration);
+        if self.ast(declaration).kind(declaration.id) == K::TypeAlias {
+            ty
+        } else {
+            ty.instance_shape()
+        }
     }
 
     /// The declaration behind the import and export specifiers that lead to it.

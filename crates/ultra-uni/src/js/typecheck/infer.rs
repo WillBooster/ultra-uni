@@ -41,12 +41,11 @@ impl<'a> Project<'a> {
     fn in_context(&self, site: Site, result: Type<'a>) -> Type<'a> {
         let ast = self.ast(site);
         if ast.is(site.id, &[K::TypeId, K::NestedTypeId]) {
-            let shape = result.instance_shape();
             // The arguments of a generic type say what its name stands for.
             if ast.parent_kind(site.id) == K::GenericType {
-                shape
+                result
             } else {
-                self.with_default_arguments(shape)
+                self.with_default_arguments(result)
             }
         } else if matches!(
             result,
@@ -270,7 +269,7 @@ impl<'a> Project<'a> {
 
     fn reference(&self, site: Site) -> Type<'a> {
         if let Some(decl) = self.declaration(site) {
-            if let Some(ty) = self.imported_reference(site, decl) {
+            if let Some(ty) = self.type_reference(site, decl) {
                 return ty;
             }
             let ast = self.ast(decl);
