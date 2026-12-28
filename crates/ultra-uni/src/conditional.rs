@@ -15,12 +15,26 @@ use crate::ncss;
 use crate::preprocessor::{ArmDirective, Conditional, Coverage, Directives, Selection, Space};
 use crate::tree::walk;
 
-/// One configuration of the file, parsed. Each view is dropped before the next is parsed, so a
-/// call holds one tree at a time.
+/// One configuration of the file, parsed.
 struct View<'a> {
     source: SourceView<'a>,
     tree: Tree,
 }
+
+/// Parses the configurations of one file. The trees that the search for groups parsed are kept, by
+/// the position of their configurations, to scan without parsing them again. The text of a view is as
+/// long as the file however few nodes it has, but quick to make again.
+struct Views<'a> {
+    language: &'a str,
+    source: &'a str,
+    directives: &'a Directives<'a>,
+    kept: Vec<Option<Tree>>,
+    /// How many more nodes the kept trees may have.
+    room: usize,
+}
+
+/// How many nodes the kept trees of a file may have in total.
+const KEPT_NODES: usize = 2 * 1024 * 1024;
 
 /// A conditional group inside a function body with at least two arms that configurations
 /// activate, counting the empty arm of a group without `#else`, so that the reader faces a branch.
@@ -67,21 +81,15 @@ pub fn complexity(
         mut selections,
         mut space,
     } = directives.coverage_of(&searched)?;
-    let parse = |selection: &Selection| View::parse(language, source, directives, selection);
-    let groups = groups_in_function_bodies(
-        directives,
-        &searched,
-        &mut selections,
-        &mut space,
-        &parse,
-        profile,
-    )?;
+    let mut views = Views::new(language, source, directives);
+    let groups =
+        groups_in_function_bodies(&mut views, &searched, &mut selections, &mut space, profile)?;
     let groups = branching_groups(groups, &selections, &mut space, language, profile)?;
     let arms = ArmDepth::new(&groups);
     let arm_depth = |offset: usize| arms.at(offset);
     let mut merged = Merged::new(detail);
-    for selection in &selections {
-        let view = parse(selection)?;
+    for (i, selection) in selections.iter().enumerate() {
+        let view = views.take(i, selection)?;
         let opened: Vec<_> = (groups.iter())
             .filter(|group| selection.active(group.arms[0].header))
             .collect();
@@ -179,21 +187,60 @@ fn dead_arms(
     )
 }
 
-impl<'a> View<'a> {
-    fn parse(
-        language: &str,
-        source: &'a str,
-        directives: &Directives,
-        selection: &Selection,
-    ) -> Result<Self, String> {
-        let source = crate::view(source, directives.excluded_with_directive_lines(selection))?;
-        let (_, tree) = crate::parse(language, source.code()).map_err(|_| crate::PARSE_FAILED)?;
-        Ok(Self {
+impl<'a> Views<'a> {
+    fn new(language: &'a str, source: &'a str, directives: &'a Directives<'a>) -> Self {
+        Self {
+            language,
+            source,
+            directives,
+            kept: Vec::new(),
+            // A Worker never gives back memory that it once used, so that later calls would have
+            // less.
+            room: if crate::worker::has_budget() {
+                0
+            } else {
+                KEPT_NODES
+            },
+        }
+    }
+
+    fn take(&mut self, configuration: usize, selection: &Selection) -> Result<View<'a>, String> {
+        match self.kept.get_mut(configuration).and_then(Option::take) {
+            Some(tree) => Ok(View {
+                source: self.text(selection)?,
+                tree,
+            }),
+            None => self.parse(selection),
+        }
+    }
+
+    fn keep(&mut self, configuration: usize, tree: Tree) {
+        if let Some(room) = self.room.checked_sub(tree.root_node().descendant_count()) {
+            self.room = room;
+            self.kept.resize_with(configuration, || None);
+            self.kept.push(Some(tree));
+        }
+    }
+
+    fn parse(&self, selection: &Selection) -> Result<View<'a>, String> {
+        let source = self.text(selection)?;
+        let (_, tree) =
+            crate::parse(self.language, source.code()).map_err(|_| crate::PARSE_FAILED)?;
+        Ok(View {
             source,
             tree: tree.ok_or(crate::PARSE_FAILED)?,
         })
     }
 
+    fn text(&self, selection: &Selection) -> Result<SourceView<'a>, String> {
+        crate::view(
+            self.source,
+            self.directives.excluded_with_directive_lines(selection),
+        )
+    }
+}
+
+impl View<'_> {
     fn code(&self) -> &str {
         self.source.code()
     }
@@ -272,27 +319,28 @@ fn first_code_token(root: Node, offset: usize) -> Option<Node> {
 
 /// The groups inside function bodies that may branch. The arms of those groups outside
 /// `searched` are searched for here, and the configurations that activate them join `selections`.
-fn groups_in_function_bodies<'s>(
-    directives: &Directives,
+fn groups_in_function_bodies(
+    views: &mut Views,
     searched: &[bool],
     selections: &mut Vec<Selection>,
     space: &mut Space,
-    parse: &dyn Fn(&Selection) -> Result<View<'s>, String>,
     profile: &Profile,
 ) -> Result<Vec<Conditional>, String> {
     let unsearched = |group: &Conditional| group.arms.iter().any(|arm| !searched[arm.header]);
-    let mut groups: Vec<_> = (directives.conditionals().into_iter())
+    let mut groups: Vec<_> = (views.directives.conditionals().into_iter())
         .filter(|group| unsearched(group) || Candidate::read(group.clone(), selections).is_some())
         .collect();
     let mut inside = vec![false; groups.len()];
     let mut tried = vec![false; searched.len()];
     let mut parsed = 0;
     while parsed < selections.len() {
-        for selection in &selections[parsed..] {
+        for (i, selection) in selections.iter().enumerate().skip(parsed) {
             if inside.iter().all(|&inside| inside) {
                 break;
             }
-            parse(selection)?.mark_inside(&groups, &mut inside, selection, profile);
+            let view = views.parse(selection)?;
+            view.mark_inside(&groups, &mut inside, selection, profile);
+            views.keep(i, view.tree);
         }
         parsed = selections.len();
         let arms = (groups.iter().zip(&inside))
