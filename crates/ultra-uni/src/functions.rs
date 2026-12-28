@@ -12,8 +12,6 @@ use crate::tree::first_code_child;
 
 mod owner;
 
-pub use owner::Surrounding;
-
 /// A function that a tree shows. `order` tells apart functions of one kind that end together,
 /// such as C#'s `x => y => x + y`, counting from the outermost.
 pub struct Function {
@@ -260,17 +258,15 @@ fn parameter_count(function: Node, name: Option<&str>, path: &[Step], source: &s
     }
     let assigned_value = function.kind() == "accessor_declaration"
         && matches!(name, Some("set" | "init" | "add" | "remove"));
-    let count = if matches!(
+    let list = if matches!(
         function.kind(),
         "compact_constructor_declaration" | "accessor_declaration"
     ) {
-        (path.len().checked_sub(1))
-            .and_then(|parent| Surrounding::of(&path[..parent], source))
-            .map_or(0, |owner| owner.parameters)
+        owner::shared_parameters(path, source)
     } else {
-        parameter_list(function).map_or(0, |list| list_slots(list, source))
+        parameter_list(function)
     };
-    count + u32::from(assigned_value)
+    list.map_or(0, |list| list_slots(list, source)) + u32::from(assigned_value)
 }
 
 fn list_slots(list: Node, source: &str) -> u32 {

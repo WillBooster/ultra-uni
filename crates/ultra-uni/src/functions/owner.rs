@@ -1,5 +1,7 @@
 //! What the code around a function calls it, and what the function is a member of.
 
+use std::cell::Cell;
+
 use tree_sitter::Node;
 
 use crate::metrics::Step;
@@ -8,11 +10,45 @@ use crate::tree::{code_children, first_code_child, wrapped_value};
 /// Longer names are computed keys or patterns, which can hold functions themselves.
 const MAX_NAME_BYTES: usize = 256;
 const MAX_KEYS: usize = 16;
+/// How many nodes and children of nodes the search for a name and an owner may read. Many functions
+/// can be in one node, so each would otherwise repeat what takes time in proportion to the file.
+const MAX_READS: usize = 4096;
 
 /// What a function is called and what it is a member of.
 pub struct Identity {
     pub name: Option<Box<str>>,
     pub container: Option<Box<str>>,
+}
+
+/// The source of a search, and how many reads it has left.
+struct Reader<'s> {
+    source: &'s str,
+    left: Cell<usize>,
+}
+
+impl<'s> Reader<'s> {
+    fn new(source: &'s str) -> Self {
+        Self {
+            source,
+            left: Cell::new(MAX_READS),
+        }
+    }
+
+    /// Takes the reads for the children of `node`, which every function here that looks at them
+    /// does first. `None` if too few are left, so that nothing is known about the node.
+    fn open<'t>(&self, node: Node<'t>) -> Option<Node<'t>> {
+        self.take(1 + node.child_count() as usize)?;
+        Some(node)
+    }
+
+    fn take(&self, reads: usize) -> Option<()> {
+        self.left.set(self.left.get().checked_sub(reads)?);
+        Some(())
+    }
+
+    fn text(&self, node: Node) -> &'s str {
+        &self.source[node.byte_range()]
+    }
 }
 
 impl Identity {
@@ -24,8 +60,8 @@ impl Identity {
         path: &[Step],
         source: &str,
     ) -> Self {
-        let before = path.last().and_then(|parent| parent.previous_named);
-        let bound = Bound::read(function, before, path, source);
+        let reader = &Reader::new(source);
+        let bound = Bound::read(function, path, reader);
         // The own name of a function expression is known only inside it, but every CommonJS module
         // assigns to `module.exports`.
         let is_module = bound.as_ref().is_some_and(|bound| bound.is_module);
@@ -46,73 +82,8 @@ impl Identity {
                 container: None,
             };
         }
-        let container = container(function, signature, bound.as_ref(), path, source);
+        let container = container(function, signature, bound.as_ref(), path, reader);
         Self { name, container }
-    }
-}
-
-/// What a node is to the functions in it. Many functions can be in one node, whose parts can come
-/// after many comments, so this is read once.
-pub struct Surrounding {
-    owner: Owner,
-    /// How many parameters the node declares, which are also those of its accessors and compact
-    /// constructors.
-    pub parameters: u32,
-}
-
-enum Owner {
-    /// The members belong to what is around the node.
-    Outer,
-    Type(Option<Box<str>>),
-    Property(Option<Box<str>>),
-    Object(Option<ObjectBinding>),
-}
-
-/// What an object is assigned to.
-struct ObjectBinding {
-    holder: usize,
-    name: Option<Box<str>>,
-    /// What [`Target::Member`] holds, if it is one.
-    member: Option<Option<Box<str>>>,
-}
-
-impl Surrounding {
-    /// What the last step of `path` is.
-    pub fn of<'p>(path: &'p [Step], source: &str) -> Option<&'p Self> {
-        let (step, outer) = path.split_last()?;
-        Some(step.surrounding.get_or_init(|| {
-            Box::new(Self {
-                owner: Owner::read(step, outer, source),
-                parameters: (step.node.child_by_field_name("parameters"))
-                    .map_or(0, |list| super::list_slots(list, source)),
-            })
-        }))
-    }
-}
-
-impl Owner {
-    fn read(step: &Step, outer: &[Step], source: &str) -> Self {
-        if is_type(step.kind) {
-            if is_transparent(step.node) {
-                return Self::Outer;
-            }
-            return Self::Type(type_name(step, outer, source));
-        }
-        if is_property(step.kind) {
-            return Self::Property(property_name(step.node, source).map(Into::into));
-        }
-        if step.kind != "object" {
-            return Self::Outer;
-        }
-        let bound = Bound::read(step.node, step.before, outer, source);
-        Self::Object(bound.map(|bound| ObjectBinding {
-            holder: bound.holder,
-            name: bound.name.map(Into::into),
-            member: match bound.target {
-                Target::Member(target) => Some(target.map(Into::into)),
-                _ => None,
-            },
-        }))
     }
 }
 
@@ -139,52 +110,54 @@ enum Target<'t, 's> {
 }
 
 impl<'t, 's> Bound<'t, 's> {
-    /// `before` is what [`Step::before`] is for `node`, whose ancestors are `path`.
-    fn read(
-        node: Node<'t>,
-        before: Option<Node<'t>>,
-        path: &[Step<'t>],
-        source: &'s str,
-    ) -> Option<Self> {
+    fn read(node: Node<'t>, path: &[Step<'t>], reader: &Reader<'s>) -> Option<Self> {
         // Kotlin and PHP put them where other declarations have the value.
         if is_accessor(node) {
             return None;
         }
-        let value = Value { node, before };
-        let (holder, value) = binding(value, path, source)?;
-        let target = binding_target(path[holder].node, value)?;
+        let (holder, value) = binding(node, path, reader)?;
+        let target = reader.open(binding_target(path[holder].node, value, reader)?)?;
         let mut kind = Target::Name;
         let name;
-        if let Some((object, key)) = member(target, source) {
-            kind = Target::Member(word(target, source));
-            if is_known_symbol(key, source) {
+        if let Some((object, key)) = member(target, reader) {
+            kind = Target::Member(word(target, reader));
+            if is_known_symbol(key, reader) {
                 // Like the computed name of a method.
-                let key = source[object.end_byte()..target.end_byte()].trim_start();
+                let key = reader.source[object.end_byte()..target.end_byte()].trim_start();
                 name = key.starts_with('[').then(|| bounded(key)).flatten();
             } else {
-                name = word(key, source);
+                name = word(key, reader);
             }
         } else if target.kind() == "cascade_selector" {
             // Dart's `a..b = f` and `a..['b'] = f`.
             kind = Target::Member(None);
             let is_subscript = target.child(0).is_some_and(|child| !child.is_named());
             name = first_code_child(target)
-                .filter(|key| !is_subscript || string_content(*key).is_some())
-                .and_then(|key| word(key, source));
+                .filter(|key| !is_subscript || string_content(*key, reader).is_some())
+                .and_then(|key| word(key, reader));
         } else if target.kind() == "qualified_identifier" {
-            let (scopes, key) = unqualified(target);
+            let (scopes, key) = unqualified(target, reader)?;
             kind = Target::Scopes(scopes);
-            name = word(key, source);
+            name = word(key, reader);
         } else {
-            name = word(target.child_by_field_name("name").unwrap_or(target), source);
+            name = word(target.child_by_field_name("name").unwrap_or(target), reader);
         }
         Some(Self {
             holder,
             name,
             target: kind,
-            is_module: &source[target.byte_range()] == "module.exports",
+            is_module: reader.text(target) == "module.exports",
         })
     }
+}
+
+/// The parameters that the node around the members of `path` declares for them: those of C#'s
+/// indexers and Java's records.
+pub fn shared_parameters<'t>(path: &[Step<'t>], source: &str) -> Option<Node<'t>> {
+    let reader = Reader::new(source);
+    let owner = path.get(path.len().checked_sub(2)?)?.node;
+    let list = reader.open(owner)?.child_by_field_name("parameters")?;
+    reader.open(list)
 }
 
 /// The type, module, or object that a function under `path` is a member of.
@@ -193,16 +166,16 @@ fn container(
     signature: Node,
     bound: Option<&Bound>,
     path: &[Step],
-    source: &str,
+    reader: &Reader,
 ) -> Option<Box<str>> {
-    if let Some(owner) = written_owner(signature, source) {
+    if let Some(owner) = written_owner(signature, reader) {
         return Some(owner);
     }
     let Some(bound) = bound else {
         return if is_accessor(function) {
-            property_of(path, source)
+            property_of(path, reader)
         } else {
-            owner_around(path, source)
+            owner_around(path, reader)
         };
     };
     match &bound.target {
@@ -212,31 +185,29 @@ fn container(
                 let class = around.iter().rposition(|step| is_type(step.kind))?;
                 around = &path[..=class];
             }
-            owner_around(around, source)
+            owner_around(around, reader)
         }
         Target::Member(_) => None,
-        Target::Scopes(scopes) => joined_scopes(scopes, source),
+        Target::Scopes(scopes) => joined_scopes(scopes, reader),
     }
 }
 
 /// The property that an accessor under `path` belongs to.
-fn property_of(path: &[Step], source: &str) -> Option<Box<str>> {
+fn property_of(path: &[Step], reader: &Reader) -> Option<Box<str>> {
     let holder = path.iter().rposition(|step| is_property(step.kind))?;
     let mut around = &path[..holder];
     if path[holder].kind == "property_promotion_parameter" {
         let constructor = around.iter().rposition(|step| step.category.function)?;
         around = &path[..constructor];
     }
-    let Owner::Property(Some(name)) = &Surrounding::of(&path[..=holder], source)?.owner else {
-        return None;
-    };
-    let owner = owner_around(around, source);
+    let name = property_name(reader.open(path[holder].node)?, reader)?;
+    let owner = owner_around(around, reader);
     Some(joined(owner.as_deref(), &[name]))
 }
 
 // code-gauge-allow functionCognitiveComplexity -- one step outward per kind of node, which share the path of keys
 /// What is around a function or a property under `path` that has it as a member.
-fn owner_around(path: &[Step], source: &str) -> Option<Box<str>> {
+fn owner_around(path: &[Step], reader: &Reader) -> Option<Box<str>> {
     // The keys between the function and its outermost owner, innermost first.
     let mut keys: Vec<&str> = Vec::new();
     let mut rest = path;
@@ -245,24 +216,23 @@ fn owner_around(path: &[Step], source: &str) -> Option<Box<str>> {
         if keys.len() > MAX_KEYS {
             return None;
         }
-        let around = rest;
+        reader.take(1)?;
         rest = outer;
-        if is_type(step.kind) || step.kind == "object" {
-            match &Surrounding::of(around, source)?.owner {
-                Owner::Type(name) => return name.as_deref().map(|name| joined(Some(name), &keys)),
-                Owner::Object(bound) => {
-                    let bound = bound.as_ref()?;
-                    rest = &outer[..bound.holder];
-                    if let Some(target) = &bound.member {
-                        return target.as_deref().map(|target| joined(Some(target), &keys));
-                    }
-                    keys.extend(bound.name.as_deref());
-                    let holder = outer[bound.holder].kind;
-                    if holder != "pair" && !holder.contains("field_definition") {
-                        return bound.name.as_ref().map(|_| joined(None, &keys));
-                    }
-                }
-                Owner::Outer | Owner::Property(_) => {}
+        if is_type(step.kind) {
+            let node = reader.open(step.node)?;
+            if !is_transparent(node) {
+                return type_name(node, outer, reader).map(|name| joined(Some(&name), &keys));
+            }
+        } else if step.kind == "object" {
+            let bound = Bound::read(step.node, outer, reader)?;
+            rest = &outer[..bound.holder];
+            if let Target::Member(target) = bound.target {
+                return target.map(|target| joined(Some(target), &keys));
+            }
+            keys.extend(bound.name);
+            let holder = outer[bound.holder].kind;
+            if holder != "pair" && !holder.contains("field_definition") {
+                return bound.name.map(|_| joined(None, &keys));
             }
         } else if is_object(step.kind)
             || step.category.function
@@ -277,8 +247,7 @@ fn owner_around(path: &[Step], source: &str) -> Option<Box<str>> {
 
 /// What the declaration of a type is called, or `A` for `const A = class {}` and Zig's
 /// `const A = struct {};`.
-fn type_name(step: &Step, path: &[Step], source: &str) -> Option<Box<str>> {
-    let node = step.node;
+fn type_name(node: Node, path: &[Step], reader: &Reader) -> Option<Box<str>> {
     let field = match node.kind() {
         "impl_item" => "type",
         "instance" => "head",
@@ -286,19 +255,17 @@ fn type_name(step: &Step, path: &[Step], source: &str) -> Option<Box<str>> {
         _ => "name",
     };
     let Some(name) = node.child_by_field_name(field) else {
-        return Bound::read(node, step.before, path, source)?
-            .name
-            .map(Into::into);
+        return Bound::read(node, path, reader)?.name.map(Into::into);
     };
     if name.kind() == "qualified_identifier" {
-        let (mut scopes, name) = unqualified(name);
+        let (mut scopes, name) = unqualified(name, reader)?;
         scopes.push(name);
-        return joined_scopes(&scopes, source);
+        return joined_scopes(&scopes, reader);
     }
     if node.kind() == "singleton_class" {
-        return word(name, source).map(Into::into);
+        return word(name, reader).map(Into::into);
     }
-    text(name, source).map(Into::into)
+    text(name, reader).map(Into::into)
 }
 
 /// Whether the members belong to what is around the node, as in C++'s `namespace { }` and Ruby's
@@ -336,25 +303,26 @@ fn is_property(kind: &str) -> bool {
     )
 }
 
-fn property_name<'s>(property: Node, source: &'s str) -> Option<&'s str> {
+fn property_name<'s>(property: Node, reader: &Reader<'s>) -> Option<&'s str> {
     if property.kind() == "indexer_declaration" {
         return Some("this");
     }
-    let name = declared_property(property)?;
+    let name = declared_property(property, reader)?;
     // PHP's `$a` is `$this->a` elsewhere.
-    text(name, source).map(|name| name.trim_start_matches('$'))
+    text(name, reader).map(|name| name.trim_start_matches('$'))
 }
 
 /// The name in the declaration of a property. Kotlin and PHP nest it, and what is written before it
 /// can look like a name.
-fn declared_property(property: Node) -> Option<Node> {
+fn declared_property<'t>(property: Node<'t>, reader: &Reader) -> Option<Node<'t>> {
     if let Some(name) = property.child_by_field_name("name") {
         return Some(name);
     }
     let parts = code_children(property);
-    let element = (parts.iter())
+    let element = (parts.into_iter())
         .find(|part| matches!(part.kind(), "variable_declaration" | "property_element"))?;
-    (element.child_by_field_name("name")).or_else(|| first_identifier(*element))
+    let element = reader.open(element)?;
+    (element.child_by_field_name("name")).or_else(|| first_identifier(element))
 }
 
 fn first_identifier(node: Node) -> Option<Node> {
@@ -371,7 +339,7 @@ fn joined<'s>(owner: Option<&'s str>, keys: &[&'s str]) -> Box<str> {
 
 /// The owner in the signature itself: C++'s `void Rules::decide()`, Go's `func (r *Rules)
 /// decide()`, and Ruby's `def Rules.decide`.
-fn written_owner(signature: Node, source: &str) -> Option<Box<str>> {
+fn written_owner(signature: Node, reader: &Reader) -> Option<Box<str>> {
     if let Some(receiver) = signature.child_by_field_name("receiver") {
         let parameter = first_code_child(receiver)?;
         let mut kind = parameter.child_by_field_name("type")?;
@@ -383,36 +351,36 @@ fn written_owner(signature: Node, source: &str) -> Option<Box<str>> {
                 .child_by_field_name("type")
                 .or_else(|| first_code_child(kind))?;
         }
-        return Some(text(kind, source)?.into());
+        return Some(text(kind, reader)?.into());
     }
     if signature.kind() == "singleton_method" {
         let object = signature.child_by_field_name("object")?;
         return (object.kind() != "self")
-            .then(|| word(object, source))?
+            .then(|| word(object, reader))?
             .map(Into::into);
     }
     let mut node = signature;
     while let Some(declarator) = super::declarator(node) {
         node = declarator;
     }
-    joined_scopes(&unqualified(node).0, source)
+    joined_scopes(&unqualified(node, reader)?.0, reader)
 }
 
 /// The scopes and the name in C++'s `a::B<T>::c`.
-fn unqualified(mut name: Node) -> (Vec<Node>, Node) {
+fn unqualified<'t>(mut name: Node<'t>, reader: &Reader) -> Option<(Vec<Node<'t>>, Node<'t>)> {
     let mut scopes = Vec::new();
     while name.kind() == "qualified_identifier"
-        && let Some(inner) = name.child_by_field_name("name")
+        && let Some(inner) = reader.open(name)?.child_by_field_name("name")
     {
         scopes.extend(name.child_by_field_name("scope"));
         name = inner;
     }
-    (scopes, name)
+    Some((scopes, name))
 }
 
 /// The members of `A<T>` belong to the same type whether they are written in it or outside.
-fn joined_scopes(scopes: &[Node], source: &str) -> Option<Box<str>> {
-    let scopes: Option<Vec<_>> = scopes.iter().map(|&scope| text(scope, source)).collect();
+fn joined_scopes(scopes: &[Node], reader: &Reader) -> Option<Box<str>> {
+    let scopes: Option<Vec<_>> = scopes.iter().map(|&scope| text(scope, reader)).collect();
     bounded(&scopes?.join("::")).map(Into::into)
 }
 
@@ -451,96 +419,89 @@ fn is_type(kind: &str) -> bool {
     )
 }
 
-/// An expression with what [`Step::before`] is for it.
-#[derive(Clone, Copy)]
-struct Value<'t> {
-    node: Node<'t>,
-    before: Option<Node<'t>>,
-}
-
-/// The nearest node of `path` that binds `value`, with the child of it that holds `value`.
-fn binding<'t>(
-    mut value: Value<'t>,
-    path: &[Step<'t>],
-    source: &str,
-) -> Option<(usize, Value<'t>)> {
+/// The nearest node of `path` that binds `node`, with the child of it that holds `node`.
+fn binding<'t>(node: Node<'t>, path: &[Step<'t>], reader: &Reader) -> Option<(usize, Node<'t>)> {
+    let mut value = node;
     for (index, step) in path.iter().enumerate().rev() {
-        if !passes_outward(path, index, value, source) {
+        reader.open(step.node)?;
+        if !passes_outward(path, index, value, reader) {
             let outer = index.checked_sub(1).map(|outer| path[outer].node);
             let is_argument = step.kind == "keyword_argument"
                 || step.kind == "pair" && outer.is_some_and(|args| args.kind() == "argument_list");
             return (!is_argument).then_some((index, value));
         }
-        value = Value {
-            node: step.node,
-            before: step.before,
-        };
+        value = step.node;
     }
     None
 }
 
 /// Whether what is around the node at `index` of `path` gets the value of the expression `value`.
-fn passes_outward(path: &[Step], index: usize, value: Value, source: &str) -> bool {
+fn passes_outward(path: &[Step], index: usize, value: Node, reader: &Reader) -> bool {
     let step = &path[index];
     let outer = index.checked_sub(1).map(|outer| path[outer].node);
-    let Value { node, before } = value;
     match step.kind {
-        "arguments" => before.is_none() && outer.is_some_and(|call| returns_argument(call, source)),
-        "call_expression" => node.kind() == "arguments" && returns_argument(step.node, source),
-        "call" => matches!(node.kind(), "block" | "do_block") && returns_block(step.node, source),
+        "arguments" => {
+            first_code_child(step.node) == Some(value)
+                && outer.is_some_and(|call| returns_argument(call, reader))
+        }
+        "call_expression" => value.kind() == "arguments" && returns_argument(step.node, reader),
+        "call" => matches!(value.kind(), "block" | "do_block") && returns_block(step.node, reader),
         // Haskell's `f = \x -> x`.
         "match" => {
-            step.node.child_by_field_name("expression") == Some(node)
+            step.node.child_by_field_name("expression") == Some(value)
                 && outer.is_some_and(|bind| bind.kind() == "bind")
         }
         "expression_list" | "literal_element" | "reference_expression" => true,
         // One of several possible values, as in `a || b`, does not have the name to itself.
-        _ => wrapped_value(step.node) == Some(node),
+        _ => wrapped_value(step.node) == Some(value),
     }
 }
 
 /// Whether the call is one of React's wrappers, whose result stands for their first argument.
-fn returns_argument(call: Node, source: &str) -> bool {
-    call.child_by_field_name("function")
-        .is_some_and(|function| {
-            matches!(
-                source[function.byte_range()].rsplit('.').next(),
-                Some("memo" | "forwardRef" | "useCallback")
-            )
+fn returns_argument(call: Node, reader: &Reader) -> bool {
+    let function = reader
+        .open(call)
+        .and_then(|call| call.child_by_field_name("function"));
+    function.is_some_and(|function| {
+        ["memo", "forwardRef", "useCallback"].iter().any(|wrapper| {
+            (reader.text(function).strip_suffix(wrapper))
+                .is_some_and(|object| object.is_empty() || object.ends_with('.'))
         })
+    })
 }
 
 /// Whether the call is Ruby's `lambda { }` or `proc { }`.
-fn returns_block(call: Node, source: &str) -> bool {
-    let has_arguments = (call.child_by_field_name("arguments"))
-        .is_some_and(|arguments| first_code_child(arguments).is_some());
+fn returns_block(call: Node, reader: &Reader) -> bool {
+    let has_arguments = (call.child_by_field_name("arguments")).is_some_and(|arguments| {
+        reader
+            .open(arguments)
+            .is_none_or(|it| first_code_child(it).is_some())
+    });
     !has_arguments
         && call.child_by_field_name("receiver").is_none()
         && (call.child_by_field_name("method"))
-            .is_some_and(|method| matches!(&source[method.byte_range()], "lambda" | "proc"))
+            .is_some_and(|method| matches!(reader.text(method), "lambda" | "proc"))
 }
 
 /// What `holder` gives the value `value` to.
-fn binding_target<'t>(holder: Node<'t>, value: Value<'t>) -> Option<Node<'t>> {
-    let Value {
-        node: value,
-        before,
-    } = value;
+fn binding_target<'t>(holder: Node<'t>, value: Node<'t>, reader: &Reader) -> Option<Node<'t>> {
     if holder.kind() == "cascade_section" {
         let parts = code_children(holder);
         return (parts.get(1).copied()).filter(|_| parts.last() == Some(&value));
     }
     if holder.kind() == "function_value_parameters" {
         // Kotlin writes `= {}` next to the parameter.
-        return before
+        return (code_children(holder).into_iter())
+            .take_while(|part| *part != value)
+            .last()
             .filter(|part| part.kind() == "parameter")
-            .and_then(first_identifier);
+            .and_then(|part| first_identifier(reader.open(part)?));
     }
     if !binds_value(holder, value) {
         return None;
     }
     match holder.kind() {
-        "property_declaration" => return declared_property(holder),
+        "property_declaration" => return declared_property(holder, reader),
         "class_parameter" => return first_identifier(holder),
         // Rust's `A { b: || 1 }`, whose grammar calls the name differently from Dart's and Zig's.
         "field_initializer" => {
@@ -554,7 +515,7 @@ fn binding_target<'t>(holder: Node<'t>, value: Value<'t>) -> Option<Node<'t>> {
                 .children_by_field_name("designator", &mut holder.walk())
                 .last()
                 .filter(|designator| designator.kind() == "field_designator")
-                .and_then(first_code_child);
+                .and_then(|designator| first_code_child(reader.open(designator)?));
         }
         _ => {}
     }
@@ -572,12 +533,12 @@ fn binding_target<'t>(holder: Node<'t>, value: Value<'t>) -> Option<Node<'t>> {
         })
         .filter(|target| *target != value)?;
     // C++'s `auto& a = [] {}` and `void (*a)() = [] {}`.
-    while let Some(declarator) = super::declarator(target) {
+    while let Some(declarator) = super::declarator(reader.open(target)?) {
         target = declarator;
     }
     // Go's `f := func() {}` lists its targets.
     if target.kind() == "expression_list" {
-        return match code_children(target)[..] {
+        return match code_children(reader.open(target)?)[..] {
             [target] => Some(target),
             _ => None,
         };
@@ -608,7 +569,7 @@ fn binds_value(holder: Node, value: Node) -> bool {
 
 /// The object and the fixed key of a target like `a.b`, `a?.b`, `A::$b`, or `a['b']`. Grammars
 /// differ in their fields, and some have none for `this`, but not in the order.
-fn member<'t>(target: Node<'t>, source: &str) -> Option<(Node<'t>, Node<'t>)> {
+fn member<'t>(target: Node<'t>, reader: &Reader) -> Option<(Node<'t>, Node<'t>)> {
     let is_any = |words: &[&str]| words.iter().any(|word| target.kind().contains(word));
     let is_subscript = is_any(&["subscript", "index_expression", "element_", "array_access"]);
     let is_member = is_any(&[
@@ -634,9 +595,9 @@ fn member<'t>(target: Node<'t>, source: &str) -> Option<(Node<'t>, Node<'t>)> {
             key.kind(),
             "argument" | "bracketed_argument_list" | "subscript_argument_list"
         ) {
-            key = first_code_child(key)?;
+            key = first_code_child(reader.open(key)?)?;
         }
-        if string_content(key).is_none() && !is_known_symbol(key, source) {
+        if string_content(key, reader).is_none() && !is_known_symbol(key, reader) {
             return None;
         }
     }
@@ -644,8 +605,8 @@ fn member<'t>(target: Node<'t>, source: &str) -> Option<(Node<'t>, Node<'t>)> {
 }
 
 /// Whether a key is one like `Symbol.iterator`.
-fn is_known_symbol(key: Node, source: &str) -> bool {
-    key.kind() == "member_expression" && source[key.byte_range()].starts_with("Symbol.")
+fn is_known_symbol(key: Node, reader: &Reader) -> bool {
+    key.kind() == "member_expression" && reader.text(key).starts_with("Symbol.")
 }
 
 fn is_object(kind: &str) -> bool {
@@ -656,35 +617,38 @@ fn is_object(kind: &str) -> bool {
 }
 
 /// Whether the node is a name or a key, and not a pattern.
-fn is_word(node: Node, source: &str) -> bool {
+fn is_word(node: Node, reader: &Reader) -> bool {
     if node.kind() == "literal_element" {
-        return first_code_child(node).is_some_and(|key| is_word(key, source));
+        return (reader.open(node).and_then(first_code_child))
+            .is_some_and(|key| is_word(key, reader));
     }
     node.kind() == "computed_property_name"
-        || string_content(node).is_some()
-        || source[node.byte_range()]
+        || string_content(node, reader).is_some()
+        || reader
+            .text(node)
             .chars()
+            .take(MAX_NAME_BYTES + 1)
             .all(|char| char.is_alphanumeric() || "_$#@-'\"./?!:>".contains(char))
 }
 
-fn word<'s>(node: Node, source: &'s str) -> Option<&'s str> {
-    is_word(node, source).then(|| text(node, source)).flatten()
+fn word<'s>(node: Node, reader: &Reader<'s>) -> Option<&'s str> {
+    is_word(node, reader).then(|| text(node, reader)).flatten()
 }
 
 /// The text of a name without type arguments and quotes.
-fn text<'s>(node: Node, source: &'s str) -> Option<&'s str> {
-    let node = match node.kind() {
+fn text<'s>(node: Node, reader: &Reader<'s>) -> Option<&'s str> {
+    let node = match reader.open(node)?.kind() {
         "generic_type" => node.child_by_field_name("type")?,
         "template_type" => node.child_by_field_name("name")?,
-        "literal_element" | "dependent_name" => return text(first_code_child(node)?, source),
+        "literal_element" | "dependent_name" => return text(first_code_child(node)?, reader),
         _ => node,
     };
-    let range = string_content(node).unwrap_or(node.byte_range());
-    bounded(&source[range])
+    let range = string_content(node, reader).unwrap_or(node.byte_range());
+    bounded(&reader.source[range])
 }
 
 /// What a string or symbol literal without interpolation spells.
-fn string_content(node: Node) -> Option<std::ops::Range<usize>> {
+fn string_content(node: Node, reader: &Reader) -> Option<std::ops::Range<usize>> {
     if node.kind() == "simple_symbol" {
         // Ruby's `:save`.
         return Some(node.start_byte() + 1..node.end_byte());
@@ -693,7 +657,7 @@ fn string_content(node: Node) -> Option<std::ops::Range<usize>> {
         return None;
     }
     let mut cursor = node.walk();
-    let mut parts = (node.named_children(&mut cursor))
+    let mut parts = (reader.open(node)?.named_children(&mut cursor))
         .filter(|part| !matches!(part.kind(), "string_start" | "string_end"));
     let first = parts.next()?;
     let is_text = |part: &Node| {

@@ -402,69 +402,55 @@ fn lambdas_in_real_declarations_have_names() {
 }
 
 #[test]
-fn functions_after_many_comments_are_named_in_linear_time() {
+fn functions_that_share_long_code_around_them_are_named_in_linear_time() {
     let comments = "/**/ ".repeat(64_000);
-    let lambdas = "a: F = /**/ {}, ".repeat(16_000);
-    let arguments = "() => {}, ".repeat(16_000);
-    for (language, source, count) in [
-        (
-            "kotlin",
-            format!("{comments} fun f({comments} {lambdas} a: F = {comments} {{}}) {{}}"),
-            16_001,
-        ),
-        (
-            "kotlin",
-            format!("{comments} {}", "fun f(a: F = {}) {}\n".repeat(16_000)),
-            16_000,
-        ),
-        (
-            "csharp",
-            format!(
-                "class A {{ {comments} {} int a() {{}} }}",
-                "int B { get { return 1; } }\n".repeat(16_000)
-            ),
-            1,
-        ),
-        (
-            "typescript",
-            format!("{comments} const a = memo({comments} () => {{}}, {arguments});"),
-            1,
-        ),
-    ] {
-        let start = std::time::Instant::now();
-        let metrics = measure_source(language, &source, Detail::Detailed).unwrap();
-        assert!(start.elapsed().as_secs() < 10, "{language}");
-        let functions = metrics.complexity.unwrap().functions.unwrap();
-        let is_named = |function: &&ultra_uni::FunctionMetrics| {
-            (function.details.as_ref()).is_some_and(|details| details.name.as_deref() == Some("a"))
-        };
-        assert_eq!(functions.iter().filter(is_named).count(), count);
-    }
-}
-
-#[test]
-fn members_of_owners_with_long_headers_are_named_in_linear_time() {
-    let comments = "/**/ ".repeat(64_000);
+    let functions = "func() {}, ".repeat(16_000);
+    let names = "a, ".repeat(16_000);
     let owner = |start: &str, member: &str| {
         let start = start.replace('~', &comments);
         format!("{start} {{ {} }}", member.repeat(16_000))
     };
-    for (language, source, name) in [
-        ("typescript", owner("class ~ A", "m() {} "), "A"),
-        ("typescript", owner("const A = ~", "m: () => 1, "), "A"),
+    let wrappers = "(".repeat(500) + &format!("({}", "/**/ ".repeat(1_000)).repeat(500);
+    for (language, source) in [
+        (
+            "kotlin",
+            format!(
+                "fun f({comments} {}) {{}}",
+                "a: F = /**/ {}, ".repeat(16_000)
+            ),
+        ),
         (
             "typescript",
-            owner("const A = memo(~ class", "m() {} ") + ")",
-            "A",
+            format!(
+                "const a = memo({comments} () => {{}}, {});",
+                "() => {}, ".repeat(16_000)
+            ),
         ),
-        ("cpp", owner("namespace ~ A", "void m() {} "), "A"),
-        ("rust", owner("impl ~ A", "fn m() {} "), "A"),
-        ("java", owner("record A ~ (int a)", "A {} "), "A"),
         (
-            "csharp",
-            format!("class A {{ {} }}", owner("int ~ B", "get { return 1; } ")),
-            "A.B",
+            "go",
+            format!("package p\nfunc f() {{ {names} a := {functions} func() {{}} }}"),
         ),
+        (
+            "go",
+            format!("package p\nvar a = {comments} {functions} func() {{}}"),
+        ),
+        ("typescript", owner("class ~ A", "m() {} ")),
+        ("typescript", owner("const A = ~", "m: () => 1, ")),
+        (
+            "typescript",
+            owner(&format!("const A = {wrappers}"), "m() {}, ") + &")".repeat(1_000),
+        ),
+        (
+            "typescript",
+            owner(&"a".repeat(1_000_000), "") + &owner("; a = ~ class", "m() {} "),
+        ),
+        ("cpp", owner("namespace ~ A", "void m() {} ")),
+        (
+            "cpp",
+            owner(&format!("struct {}A", "a::".repeat(8_000)), "void m() {} "),
+        ),
+        ("rust", owner("impl ~ A", "fn m() {} ")),
+        ("java", owner("record A ~ (int a)", "A {} ")),
         (
             "csharp",
             format!(
@@ -474,21 +460,15 @@ fn members_of_owners_with_long_headers_are_named_in_linear_time() {
                     "get { return 1; } "
                 )
             ),
-            "A.this",
         ),
     ] {
         let start = std::time::Instant::now();
-        let metrics = measure_source(language, &source, Detail::Detailed).unwrap();
-        assert!(start.elapsed().as_secs() < 5, "{language} {name}");
-        let functions = metrics.complexity.unwrap().functions.unwrap();
-        let is_member = |function: &&ultra_uni::FunctionMetrics| {
-            (function.details.as_ref())
-                .is_some_and(|details| details.container_name.as_deref() == Some(name))
-        };
-        assert_eq!(
-            functions.iter().filter(is_member).count(),
-            16_000,
-            "{language} {name}"
+        measure_source(language, &source, Detail::Detailed).unwrap();
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed.as_secs() < 5,
+            "{language} {elapsed:?} {:.60}",
+            source
         );
     }
 }

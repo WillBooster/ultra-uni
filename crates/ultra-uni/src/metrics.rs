@@ -1,6 +1,5 @@
 //! Finds what a syntax tree scores for complexity and size, node by node.
 
-use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -8,7 +7,7 @@ use tree_sitter::{Node, Tree, TreeCursor};
 
 use crate::cases::Labels;
 use crate::clones;
-use crate::functions::{self, Function, Surrounding};
+use crate::functions::{self, Function};
 use crate::language::{Category, Profile, TopLevel};
 use crate::merge::{Complexity, Merged, Totals};
 use crate::ncss;
@@ -135,13 +134,6 @@ pub struct Step<'t> {
     continues_chain: bool,
     /// The child last visited that is not an extra such as a comment.
     previous: Option<Node<'t>>,
-    /// The named sibling before the node that is not an extra. Asking the tree for it takes time in
-    /// proportion to all that comes before.
-    pub before: Option<Node<'t>>,
-    /// The named child last visited that is not an extra.
-    pub previous_named: Option<Node<'t>>,
-    /// What the node is to the functions in it, once one of them asked.
-    pub surrounding: OnceCell<Box<Surrounding>>,
     /// Whether text that the parser could not read comes after `previous`.
     pub follows_error: bool,
     /// The logical operator last visited, until its right operand is.
@@ -217,9 +209,6 @@ pub fn scan(
             inner: Nesting::default(),
             continues_chain: false,
             previous: None,
-            before: path.last().and_then(|parent| parent.previous_named),
-            previous_named: None,
-            surrounding: OnceCell::new(),
             follows_error: false,
             pending: None,
             joined: None,
@@ -242,9 +231,6 @@ pub fn scan(
 
 impl<'t> Step<'t> {
     fn observe_child(&mut self, child: &Step<'t>) {
-        if child.named && !child.extra {
-            self.previous_named = Some(child.node);
-        }
         if child.node.is_error() {
             self.follows_error = true;
         } else if !child.extra {
