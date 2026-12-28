@@ -141,19 +141,41 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("a.js", required),
         ("b.js", required),
     ]);
-    for copy in groups.iter().flat_map(|group| &group.copies) {
-        let dependencies = if copy.path == "install.py" {
-            [283, 288, 320, 325].as_slice()
-        } else {
-            &[8, 9, 10]
-        };
-        assert!(
-            !copy
-                .line_numbers
-                .iter()
-                .any(|line| dependencies.contains(line))
-        );
+    let copies = || groups.iter().flat_map(|group| &group.copies);
+    for (path, start, dependencies) in [
+        ("install.py", 279, [283, 288].as_slice()),
+        ("install.py", 316, &[320, 325]),
+        ("a.js", 6, &[8, 9, 10]),
+    ] {
+        let copy = copies()
+            .find(|copy| copy.path == path && copy.start.line <= start && copy.end.line > start + 9)
+            .unwrap();
+        assert!(copy.line_numbers.len() > 9);
+        for line in dependencies {
+            assert!(!copy.line_numbers.contains(line), "{path}:{line}");
+        }
     }
+}
+
+#[test]
+fn different_constants_do_not_match() {
+    let changed = TOTAL.replace("log.debug(sum)", "log.debug(true)");
+    let other = TOTAL.replace("log.debug(sum)", "log.debug(false)");
+    let groups = find(&[("a.ts", &changed), ("b.ts", &other)]);
+    let copy = &groups[0].copies[0];
+    // The line keeps its other tokens, so only their number tells.
+    assert_eq!(
+        copy.tokens,
+        find(&[("a.ts", &changed), ("b.ts", &changed)])[0].copies[0].tokens - 1
+    );
+}
+
+#[test]
+fn deep_chains_do_not_overflow_the_stack() {
+    let source = format!("const x = obj{};", ".a".repeat(30_000));
+    let read = || CloneSource::read("javascript", &source).map(drop);
+    let thread = std::thread::Builder::new().stack_size(1 << 20);
+    std::thread::scope(|scope| thread.spawn_scoped(scope, read).unwrap().join().unwrap()).unwrap();
 }
 
 #[test]

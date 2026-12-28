@@ -217,7 +217,13 @@ impl Dependency {
 }
 
 /// Whether the statement or expression only loads modules, as in `const { a } = require('a').b`.
-fn requires(node: Node, source: &str) -> bool {
+fn requires(mut node: Node, source: &str) -> bool {
+    // Generated chains can be too deep to recurse into.
+    while node.kind() == "member_expression"
+        && let Some(object) = node.child_by_field_name("object")
+    {
+        node = object;
+    }
     match node.kind() {
         "lexical_declaration" | "variable_declaration" => {
             let mut cursor = node.walk();
@@ -230,9 +236,6 @@ fn requires(node: Node, source: &str) -> bool {
         }
         "expression_statement" => {
             first_code_child(node).is_some_and(|expression| requires(expression, source))
-        }
-        "member_expression" => {
-            (node.child_by_field_name("object")).is_some_and(|object| requires(object, source))
         }
         "call_expression" | "call" => {
             let function = (node.child_by_field_name("function"))
@@ -330,6 +333,24 @@ impl Kind {
     }
 
     fn class(self, node: Node, text: &str) -> Class {
+        // Grammars variously parse these as keywords, literals, and identifiers.
+        if matches!(
+            text,
+            "true"
+                | "false"
+                | "True"
+                | "False"
+                | "TRUE"
+                | "FALSE"
+                | "null"
+                | "NULL"
+                | "nullptr"
+                | "nil"
+                | "None"
+                | "undefined"
+        ) {
+            return Class::Literal;
+        }
         if !node.is_named() {
             return Class::Fixed;
         }
