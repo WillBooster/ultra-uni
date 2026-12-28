@@ -17,3 +17,6 @@ opt-level = "s"
 
 [profile.release.package.willbooster-tree-sitter]
 opt-level = 2
+
+[profile.test.package.willbooster-tree-sitter]
+opt-level = 2

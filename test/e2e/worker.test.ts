@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 
-import { call, supportedLanguages } from '../helpers/worker';
+import { call, supportedLanguages, withFreshWorker } from '../helpers/worker';
 
 async function complexities(
   language: string,
@@ -807,7 +807,7 @@ test('counts a C++ constructor written as a function-try-block and scores direct
   });
 });
 
-test.each([
+test.concurrent.each([
   ['nlohmann-json-hedley.hpp', 'cpp'],
   ['nlohmann-json-json.hpp', 'cpp'],
   ['nlohmann-json-json_v3_10_5.hpp', 'cpp'],
@@ -820,14 +820,17 @@ test.each([
   ['sqlite-sqliteInt.h', 'c'],
 ] as const)(
   'analyzes compiler-detection-heavy OSS header %s within the work limit',
-  async (fixture, language) => {
-    const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', fixture), 'utf8');
-    for (const operation of ['measure', 'lint', 'format'] as const) {
-      const { status, body } = await call(operation, language, source);
-      expect({ fixture, operation, status, body }).toMatchObject({ status: 200, body: { result: expect.anything() } });
-    }
-  },
-  240_000
+  { timeout: 240_000 },
+  (fixture, language) =>
+    withFreshWorker(async (invoke) => {
+      const source = readFileSync(path.resolve(import.meta.dirname, '..', 'fixtures', 'oss', fixture), 'utf8');
+      for (const operation of ['measure', 'lint', 'format']) {
+        expect(await invoke(operation, language, source), operation).toMatchObject({
+          status: 200,
+          body: { result: expect.anything() },
+        });
+      }
+    })
 );
 
 test('excludes #error-only #else arms when independent components exist', async () => {
@@ -1759,8 +1762,8 @@ test('handles deeply nested code without breaking later calls', async () => {
   expect(body).toEqual({ result: { lines: { total: 1, code: 1, comment: 0, blank: 0 } } });
 });
 
-test('handles deeply chained and exponential conditional macros without crashing or stalling', async () => {
-  const terms = Array.from({ length: 900 }, () => '1').join('+');
+test('measures deeply chained conditional macro expressions', { timeout: 30_000 }, async () => {
+  const terms = '1+'.repeat(899) + '1';
   const deepLines = ['#ifdef C0', `#define M0 (${terms})`, '#endif'];
   for (let i = 1; i < 10; i += 1) {
     deepLines.push(`#ifdef C${i}`, `#define M${i} (M${i - 1}+${terms})`, '#endif');
@@ -1770,7 +1773,9 @@ test('handles deeply chained and exponential conditional macros without crashing
     status: 200,
     body: { result: { functionCount: 1 } },
   });
+});
 
+test('measures exponential conditional macro expansion', { timeout: 30_000 }, async () => {
   const dagLines = ['#ifdef C0', '#define M0 1', '#endif'];
   for (let i = 1; i <= 25; i += 1) {
     dagLines.push(`#ifdef C${i}`, `#define M${i} (M${i - 1}+M${i - 1})`, '#endif');
@@ -1780,42 +1785,50 @@ test('handles deeply chained and exponential conditional macros without crashing
     status: 200,
     body: { result: { functionCount: 1 } },
   });
+});
 
-  const elifs = [
+test('handles 8000 #elif arms', { timeout: 30_000 }, async () => {
+  await checkMacroRecovery([
     '#if defined(X0)',
     ...Array.from({ length: 8000 }, (_, i) => `#elif defined(X${i + 1})`),
     'int x;',
     '#endif\n',
-  ].join('\n');
-  const defines = [
+  ]);
+});
+
+test('handles 8000 conditional definitions of one macro', { timeout: 30_000 }, async () => {
+  await checkMacroRecovery([
     ...Array.from({ length: 8000 }, (_, i) => `#if defined(X${i})\n#define M 1\n#endif`),
     '#if M',
     'int x;',
     '#endif\n',
-  ].join('\n');
-  const nested = [
+  ]);
+});
+
+test('handles 10000 nested conditions around #error', { timeout: 30_000 }, async () => {
+  await checkMacroRecovery([
     ...Array.from({ length: 10_000 }, (_, i) => `#if defined(X${i})`),
     '#error boom',
-    ...Array.from({ length: 10_000 }, () => '#endif'),
-  ].join('\n');
-  const macroChain = [
+    '#endif\n'.repeat(10_000),
+  ]);
+});
+
+test.each(['value', 'defined'])('handles a chain of 8000 macro %s tests', { timeout: 30_000 }, async (mode) => {
+  const condition = (i: number): string => (mode === 'defined' ? `defined(M${i})` : `M${i}`);
+  await checkMacroRecovery([
     '#ifdef X0\n#define M0 1\n#endif',
-    ...Array.from({ length: 8000 }, (_, i) => `#if M${i}\n#define M${i + 1} 1\n#endif`),
-    '#if M8000\nint x;\n#endif\n',
-  ].join('\n');
-  const definedChain = [
-    '#ifdef X0\n#define M0 1\n#endif',
-    ...Array.from({ length: 8000 }, (_, i) => `#if defined(M${i})\n#define M${i + 1} 1\n#endif`),
-    '#if defined(M8000)\nint x;\n#endif\n',
-  ].join('\n');
-  for (const source of [elifs, defines, `${nested}\n`, macroChain, definedChain]) {
-    expect(await call('measure', 'c', source)).toMatchObject({ status: 200 });
-  }
+    ...Array.from({ length: 8000 }, (_, i) => `#if ${condition(i)}\n#define M${i + 1} 1\n#endif`),
+    `#if ${condition(8000)}\nint x;\n#endif\n`,
+  ]);
+});
+
+async function checkMacroRecovery(lines: string[]): Promise<void> {
+  expect(await call('measure', 'c', lines.join('\n'))).toMatchObject({ status: 200 });
   expect(await call('measure', 'c', '#ifdef A\nint f() { return 0; }\n#endif\n')).toMatchObject({
     status: 200,
     body: { result: { functionCount: 1 } },
   });
-}, 30_000);
+}
 
 test('rejects an unsupported language', async () => {
   expect(await call('measure', 'cobol', '')).toEqual({
