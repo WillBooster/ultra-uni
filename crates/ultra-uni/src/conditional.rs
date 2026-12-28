@@ -33,9 +33,13 @@ struct Views<'a> {
     room: usize,
 }
 
-/// How many nodes the trees of a file, as written and kept, may have in total, so that
-/// a Worker has memory left to parse another configuration.
+/// How many nodes the trees of a file, as written and kept, may have in total, so that a Worker has
+/// memory left to parse another configuration.
 const KEPT_NODES: usize = 384 * 1024;
+
+/// How many bytes of a file take a node off [`KEPT_NODES`]. The copies of the text take less memory
+/// than a node with what is computed from it.
+const BYTES_PER_NODE: usize = 4;
 
 /// A conditional group inside a function body with at least two arms that configurations
 /// activate, counting the empty arm of a group without `#else`, so that the reader faces a branch.
@@ -200,7 +204,9 @@ impl<'a> Views<'a> {
             source,
             directives,
             kept: Vec::new(),
-            room: KEPT_NODES.saturating_sub(written.descendant_count()),
+            room: KEPT_NODES
+                .saturating_sub(written.descendant_count())
+                .saturating_sub(source.len() / BYTES_PER_NODE),
         }
     }
 
