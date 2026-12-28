@@ -42,6 +42,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         (
             "a.ts",
             "class Rules { decide() {} check = () => 1 }
+             class App { constructor() { this.on = () => {}; run(function () { this.off = () => {}; }); } }
              const load = async () => {};
              const api = { admin: { load() {}, 'x': () => 1 } };
              items.map((item) => item);
@@ -57,6 +58,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             &[
                 (Some("Rules"), Some("decide")),
                 (Some("Rules"), Some("check")),
+ (Some("App"), Some("constructor")),
+ (Some("App"), Some("on")),
+ (None, None),
+ (None, Some("off")),
                 (None, Some("load")),
                 (Some("api.admin"), Some("load")),
                 (Some("api.admin"), Some("x")),
@@ -94,7 +99,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
             "class A { void f() { this.g = () -> {}; b.h = () -> {}; } }",
             &[
                 (Some("A"), Some("f")),
-                (None, Some("g")),
+                (Some("A"), Some("g")),
                 (Some("b"), Some("h")),
             ],
         ),
@@ -135,8 +140,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.hs",
-            "module A where\nrun = \\x -> x\ninstance Functor [] where\n  fmap f x = x\n",
-            &[(None, Some("run")), (Some("Functor []"), Some("fmap"))],
+            "module A where\nrun = \\x -> x\ninstance Functor [] where\n  fmap f x = x\ninstance Show T where\n  show = \\x -> x\n",
+            &[(None, Some("run")), (Some("Functor []"), Some("fmap")), (Some("Show T"), Some("show")),],
         ),
         (
             "a.rb",

@@ -29,11 +29,16 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
     if let Some(owner) = written_owner(signature, source) {
         return Some(owner);
     }
-    if let Some((holder, value)) = binding(function, path, source)
+    let binding = binding(function, path, source);
+    if let Some((holder, value)) = binding
         && let Some(target) = binding_target(path[holder].node, value)
         && let Some((object, _)) = member(target)
     {
-        return receiver(object, source).map(Into::into);
+        let owner = match text(object, source) {
+            Some("this" | "self" | "$this") => type_of_this(&path[..holder], source),
+            _ => receiver(object, source),
+        };
+        return owner.map(Into::into);
     }
     // The keys between the function and the binding of the outermost object, innermost first.
     let mut keys: Vec<&str> = Vec::new();
@@ -52,7 +57,9 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
             inner = node;
             continue;
         }
-        if step.category.function && !is_type(step.kind) {
+        // Haskell's `f = \x -> x` is no function around its lambda.
+        let binds = binding.is_some_and(|(holder, _)| holder == index);
+        if step.category.function && !is_type(step.kind) && !binds {
             return None;
         }
         if is_type(step.kind) {
@@ -64,7 +71,7 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
         }
         match step.kind {
             "object" => is_in_object = true,
-            "anonymous_class" | "object_creation_expression" | "object_literal" => return None,
+            kind if is_object(kind) => return None,
             "pair" if is_in_object => {
                 keys.push(text(node.child_by_field_name("key")?, source)?);
             }
@@ -293,6 +300,7 @@ fn member<'t>(target: Node<'t>) -> Option<(Node<'t>, Node<'t>)> {
         ["object", "attribute"],
         ["object", "index"],
         ["object", "field"],
+        ["object", "name"],
         ["value", "subscript"],
         ["value", "field"],
         ["operand", "field"],
@@ -315,11 +323,36 @@ fn without_prototype(name: &str) -> &str {
     name.strip_suffix(".prototype").unwrap_or(name)
 }
 
-/// What an object that receives a function is called. `this` names nothing.
+/// What an object that receives a function is called.
 fn receiver<'s>(object: Node, source: &'s str) -> Option<&'s str> {
     let name = text(object, source)?;
-    let name = without_prototype(name);
-    (is_word(object, source) && !matches!(name, "this" | "self")).then_some(name)
+    is_word(object, source).then(|| without_prototype(name))
+}
+
+/// The type whose method `path` leads into, if `this` still means its instance there.
+fn type_of_this<'s>(path: &[Step], source: &'s str) -> Option<&'s str> {
+    let mut is_in_method = false;
+    for (index, step) in path.iter().enumerate().rev() {
+        if is_type(step.kind) {
+            return type_name(step.node, &path[..index], source);
+        }
+        let keeps_this = ["arrow", "lambda", "closure", "anonymous_function"]
+            .iter()
+            .any(|word| step.kind.contains(word));
+        let is_method = step.category.function && !keeps_this;
+        if is_method && is_in_method || is_object(step.kind) {
+            return None;
+        }
+        is_in_method |= is_method;
+    }
+    None
+}
+
+fn is_object(kind: &str) -> bool {
+    matches!(
+        kind,
+        "object" | "anonymous_class" | "object_creation_expression" | "object_literal"
+    )
 }
 
 /// Whether the node is a name or a key, and not a pattern.
