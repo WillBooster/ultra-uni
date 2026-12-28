@@ -6,6 +6,9 @@
       "name": "ultra-uni",
       "dependencies": {
         "ignore": "7.0.17",
+        "jsonc-parser": "3.3.1",
+        "picomatch": "4.0.7",
+        "zod": "4.6.7",
       },
       "devDependencies": {
         "@tsconfig/bun": "1.0.12",
@@ -17,7 +20,6 @@
         "oxlint": "1.98.0",
         "oxlint-tsgolint": "7.1.2000",
         "vitest": "5.1.2",
-        "zod": "4.6.7",
       },
     },
   },

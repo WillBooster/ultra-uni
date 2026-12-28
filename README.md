@@ -126,9 +126,9 @@ Add `--cache` to `lint` or `format` to reuse clean single-file checks. The CLI m
 
 Use `--stdin-filepath` with any command to read standard input and infer the language from a virtual path. For example, when `.vscode` links to a shared directory, `lint .vscode/settings.json` uses the target directory's JSON dialect. Use `lint --stdin-filepath .vscode/settings.json < .vscode/settings.json` to request JSONC. Standard input mode never writes files.
 
-- `lint` runs single-file checks. The optional JSON configuration takes the same `rules` and `sourceType` as `lint`. For example, `{"rules":{"eqeqeq":"error","no-debugger":"off"}}` enables strict equality checks and disables debugger warnings. `--fix` edits files and reports the remaining findings. Use `--fix --unsafe` or `--fix-dangerously` to permit changes that can affect behavior.
+- `lint` runs single-file checks with the rules of the [configuration](#configuration-files). `--fix` edits files and reports the remaining findings. Use `--fix --unsafe` or `--fix-dangerously` to permit changes that can affect behavior.
 - `lint --json` prints an array of diagnostics with a `file` field and UTF-16 positions. For tools that read oxlint JSON, use `--format json` or `-f json`. This prints an object with `number_of_files` and `diagnostics`. Each diagnostic includes `filename`, `severity`, `message`, a code such as `eslint(no-unused-vars)` or `typescript(TS2322)`, and a primary `labels[0].span`. The span uses a zero-based UTF-8 byte offset and byte length, a one-based line and a one-based byte column. Rules specific to ultra-uni have codes such as `ultra-uni(syntax-error)`.
-- `lint --type-aware` also runs the project lint rules on the selected files after fixes. `--type-check` includes these rules and TypeScript errors. Use `--project-config <file>` for a JSON object of `checkProject` options. Pass all relevant sources, declaration files and package manifests under the working directory. The CLI does not load additional dependencies or infer settings from `tsconfig.json`. Project checks require files on disk.
+- `lint --type-aware` also runs the project lint rules on the selected files after fixes. `--type-check` includes these rules and TypeScript errors. Use `--project-config <file>` for a JSON object of `checkProject` options. The nearest `tsconfig.json`, from the working directory up to the repository root, and the files it extends set `strict`, `browser` (from `lib`), `moduleResolution`, `allowImportingTsExtensions` and `isolatedModules`. Turning off `noImplicitAny`, `strictNullChecks` or `strictPropertyInitialization` turns off `strict`, which covers all three. Settings that it leaves out keep the defaults of `checkProject`, and `--project-config` outranks it. Pass all relevant sources, declaration files and package manifests under the working directory. The CLI does not load declarations from `node_modules`, so `--type-check` reports TS2307 for imports of packages. Project checks require files on disk.
 - `lint --quiet` hides warnings. `--max-warnings N` counts them across all files even when hidden. `--deny-warnings` is equivalent to `--max-warnings 0`.
 - `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
 - `measure` prints JSON with the sums of the counts and complexity scores from `measureSummary`, the maximum nesting depth across files and a `directivesIgnored` array of file paths. An input failure suppresses the aggregate.
@@ -137,6 +137,22 @@ Use `--stdin-filepath` with any command to read standard input and infer the lan
 The CLI stages changes in the file's directory, checks the staged file's owner, group and mode and renames it into place. This requires a writable directory. It uses `cp -p` on Unix to copy file permissions, including ACLs where the platform supports them. On Windows the replacement can inherit directory permissions. The CLI refuses to split hard links. An error on one file does not undo changes to other files.
 
 Exit status 1 means lint errors, warnings above the selected limit, or formatting differences in check mode. Invalid input, failed operations and an unexpected empty file selection return 2. Successful commands return 0.
+
+#### Configuration files
+
+`lint` reads `.oxlintrc.json`, `.oxlintrc.jsonc` or `oxlint.config.ts`, and `format` reads `.oxfmtrc.json`, `.oxfmtrc.jsonc` or `oxfmt.config.ts`. Each file uses the nearest configuration between its directory and the repository root. Configurations in outer directories do not add to it. Two configurations of one tool in the same directory are an error, and so are unknown keys. As in oxlint and oxfmt, a `.ts` configuration is a program that runs when the CLI loads it. It requires Bun or Node.js 22.18 or newer.
+
+`ignorePatterns` also excludes explicit files. `overrides` apply in order to the files that match `files` and not `excludeFiles`. A pattern without a slash matches a file name in any directory.
+
+For `lint`, `--config <file>` replaces the search. The keys `extends`, `plugins`, `categories`, `rules` and `overrides` have the meaning that they have in oxlint.
+
+- A severity is `off` or `allow`, `warn` or `warning`, `error` or `deny`, or a number from 0 to 2. Rule names can have the prefix of their plugin, such as `eslint/eqeqeq` or `@typescript-eslint/no-explicit-any`.
+- Rules that the configuration does not mention keep the defaults of ultra-uni. `plugins` turns off the rules of unlisted plugins and turns on the correctness rules of listed ones. Without `plugins`, `rules` can enable any rule.
+- `options.denyWarnings` and `options.maxWarnings` count in the configuration of the working directory. The flags outrank them.
+- `sourceType` is an addition of ultra-uni and takes the same values as in `lint`.
+- Enabled rules that ultra-uni does not have do not fail the run, because a configuration for oxlint usually names some. The CLI counts them on standard error and names up to ten, together with rule options and other settings that it ignores. `--quiet` hides this note.
+
+For `format`, the configuration selects one of the two layouts. Script files use the `default` profile with `printWidth` 100, double quotes and `trailingComma` `all`, which are the defaults of oxfmt, and the `oxfmt` profile with `printWidth` 120, `singleQuote` and `trailingComma` `es5`. Any other layout, such as `semi: false` or `useTabs: true`, stops the command before it writes a file, because the result would contradict the configuration. Use `--profile` to choose a layout regardless. Other languages have one layout, for which the CLI checks only the options that affect every language. Options that sort or rewrite content, such as `sortImports`, are named on standard error and have no effect.
 
 ### Preprocessor configurations
 
@@ -391,7 +407,7 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 ### Formatting
 
-For standalone JavaScript, JSX, TypeScript and TSX, pass `{ profile: 'oxfmt' }` as the third argument to `format` or `formatWithDiagnostics`, or use `format --profile oxfmt`. This profile targets 120 columns, prefers single quotes where practical, uses double quotes for JSX attributes and adds trailing commas in ES5 positions. It preserves import order because changing evaluation order can change behavior. It does not read configuration files or sort package manifests. Expect some layout differences from oxfmt. Omit the option or select `default` for the layouts described below.
+For standalone JavaScript, JSX, TypeScript and TSX, pass `{ profile: 'oxfmt' }` as the third argument to `format` or `formatWithDiagnostics`, or use `format --profile oxfmt`. This profile targets 120 columns, prefers single quotes where practical, uses double quotes for JSX attributes and adds trailing commas in ES5 positions. It preserves import order because changing evaluation order can change behavior. It does not sort package manifests. The CLI can [select it from an oxfmt configuration](#configuration-files). Expect some layout differences from oxfmt. Omit the option or select `default` for the layouts described below.
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
 

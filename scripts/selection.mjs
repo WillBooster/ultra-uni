@@ -5,6 +5,7 @@ import path from 'node:path';
 import ignore from 'ignore';
 
 import { detectLanguage, supportedLanguages } from '../dist/node.js';
+import { ignored } from './configFiles.mjs';
 import { readSource } from './sourceFiles.mjs';
 
 const generated = new Set(['build', 'coverage', 'target', 'vendor', 'dist']);
@@ -49,6 +50,20 @@ export function collect(paths, command, flags) {
     if (languages.size === 0 || languages.has(language)) selected.set(file, language);
   }
   return { files: selected, skipped };
+}
+
+/** Adds the settings of each file and drops the files that a configuration ignores. */
+export async function configuredFiles(files, configs) {
+  const selected = [];
+  for (const [file, language] of files) {
+    const settings = await configs.settings(path.resolve(file));
+    if (settings !== ignored) selected.push({ file, language, settings });
+  }
+  return selected;
+}
+
+export function requireFiles(selected, flags) {
+  if (selected.length === 0 && !flags['no-error-on-unmatched-pattern']) throw new Error('No supported files selected');
 }
 
 function fileFilters(command, flags) {
@@ -137,7 +152,7 @@ function selectionRoot(target, directory) {
 }
 
 /** A lookup of the repository that contains a directory, which remembers the directories it has seen. */
-function repositoryRootOf() {
+export function repositoryRootOf() {
   const roots = new Map();
   return (directory) => repositoryRoot(directory, roots);
 }

@@ -1,0 +1,37 @@
+import { format, lint, lintAndFix } from '../dist/node.js';
+import { digest } from './cleanFiles.mjs';
+import { readSource, replaceFile } from './sourceFiles.mjs';
+
+/** Checks one file, writes its edits and returns what to print. */
+export function processFile({ file, language, options, cached, isStdin, readOnly }, mode) {
+  try {
+    const source = readSource(isStdin ? 0 : file);
+    if (readOnly) return { status: 0, code: source, findings: [] };
+    if (cached && digest(cached.prefix + source) === cached.fingerprint) {
+      return { status: 0, code: mode.returnsCode ? source : undefined, findings: [] };
+    }
+    const result =
+      mode.command === 'format' ? formatFile(language, source, options) : lintFile(language, source, options, mode);
+    if (result.code !== source && mode.writes) replaceFile(file, source, result.code);
+    return {
+      ...result,
+      code: mode.returnsCode ? result.code : undefined,
+      changed: result.code !== source,
+      fingerprint: cached && result.isClean ? digest(cached.prefix + result.code) : undefined,
+    };
+  } catch (error) {
+    return { status: 2, error: `${file}: ${error.message}` };
+  }
+}
+
+function formatFile(language, source, options) {
+  const code = format(language, source, options);
+  return { status: 0, code, isClean: code === source };
+}
+
+function lintFile(language, source, options, { writes, unsafe }) {
+  const { code, diagnostics } = writes
+    ? lintAndFix(language, source, { ...options, unsafe })
+    : { code: source, diagnostics: lint(language, source, options) };
+  return { status: 0, code, findings: diagnostics, isClean: diagnostics.length === 0 };
+}

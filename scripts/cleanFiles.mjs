@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
-export function cleanFiles(command, options) {
+export function cleanFiles(command) {
   const directory = path.resolve('.cache/ultra-uni');
   for (const dir of [path.dirname(directory), directory]) {
     mkdirSync(dir, { recursive: true });
@@ -11,23 +11,17 @@ export function cleanFiles(command, options) {
   const file = path.join(directory, `${command}.jsonl`);
   const entries = readEntries(file);
   const changes = [];
-  const settings = digest(JSON.stringify([command, options]));
-  const key = (name) => digest(settings + name);
-  const build = crypto
-    .createHash('sha256')
-    .update(readFileSync(new URL('../dist/ultra_uni_bg.wasm', import.meta.url)))
-    .update(readFileSync(new URL('cli.mjs', import.meta.url)))
-    .update(readFileSync(new URL(import.meta.url)))
-    .digest('hex');
-  const fingerprint = (id, language, source) => digest(build + id + language + '\0' + source);
+  const build = crypto.createHash('sha256').update(readFileSync(new URL('../dist/ultra_uni_bg.wasm', import.meta.url)));
+  for (const name of ['cleanFiles.mjs', 'fileTasks.mjs']) build.update(readFileSync(new URL(name, import.meta.url)));
+  const tool = build.digest('hex');
   return {
-    hit(name, language, source) {
-      const id = key(name);
-      return entries.has(id) && entries.get(id) === fingerprint(id, language, source);
+    /** A file is clean if the digest of `prefix` and its contents equals `fingerprint`. */
+    lookup(name, language, options) {
+      const id = digest(JSON.stringify([command, options]) + name);
+      return { id, prefix: `${tool}${id}${language}\0`, fingerprint: entries.get(id) };
     },
-    record(name, language, source) {
-      const id = key(name);
-      changes.push(JSON.stringify([id, fingerprint(id, language, source)]));
+    record(id, fingerprint) {
+      changes.push(JSON.stringify([id, fingerprint]));
     },
     save() {
       if (changes.length > 0) appendEntries(file, changes);
@@ -56,7 +50,7 @@ function checkFile(entry, file) {
   if (!entry.isFile() || entry.nlink !== 1) throw new Error(`${file}: Expected a regular cache file with one link`);
 }
 
-function digest(value) {
+export function digest(value) {
   return crypto.hash?.('sha256', value) ?? crypto.createHash('sha256').update(value).digest('hex');
 }
 

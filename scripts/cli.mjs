@@ -1,18 +1,16 @@
 #!/usr/bin/env node
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { parseArgs } from 'node:util';
 
-import ignore from 'ignore';
-
-import { checkProject, findClones, format, lint, lintAndFix, measureSummary, verifyFiles } from '../dist/node.js';
+import { findClones, format, measureSummary } from '../dist/node.js';
 import { cleanFiles } from './cleanFiles.mjs';
-import { lintOutput } from './lintOutput.mjs';
-import { collect, languageOf } from './selection.mjs';
-import { readSource, replaceFile } from './sourceFiles.mjs';
+import { formatConfigs } from './formatConfig.mjs';
+import { lintFiles } from './lintCommand.mjs';
+import { processFiles } from './parallelFiles.mjs';
+import { collect, configuredFiles, languageOf, repositoryRootOf, requireFiles } from './selection.mjs';
+import { readSource } from './sourceFiles.mjs';
 
 const usage = `Usage: ultra-uni <command> [options] <paths...>
-  lint     [--cache] [--config file.json] [--fix [--unsafe] | --fix-dangerously]
+  lint     [--cache] [--config file] [--fix [--unsafe] | --fix-dangerously]
            [--deny-warnings | --max-warnings N] [--quiet] [--json | --format json]
            [--type-aware] [--type-check] [--project-config file.json]
   format   [--cache] [--check | --write] [--profile default|oxfmt]
@@ -29,22 +27,27 @@ Named paths that are missing, unsupported or symbolic links are skipped with a n
 Automatic ignore files must be regular files. A linked ignore file stops the search.
 Use --cache to remember clean single-file checks under .cache/ultra-uni.
 
+lint reads the nearest .oxlintrc.json, .oxlintrc.jsonc or oxlint.config.ts, and format
+the nearest .oxfmtrc.json, .oxfmtrc.jsonc or oxfmt.config.ts. --config and --profile
+outrank them.
+
 --type-aware adds project lint rules. --type-check also reports type errors.
 Only selected JS, TS, TSX and package.json files under the current directory
-form the project. --project-config accepts checkProject options.
+form the project. The nearest tsconfig.json sets its options, and --project-config
+accepts checkProject options that outrank it.
 
 Use --stdin-filepath <path> instead of paths to read standard input.
 With standard input, format prints the result unless --check is set.
 With files, format checks unless --write is set.`;
 
 try {
-  process.exitCode = main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
   console.error(error.message);
   process.exitCode = 2;
 }
 
-function main([command, ...args]) {
+async function main([command, ...args]) {
   const flag = { type: 'boolean' };
   const string = { type: 'string' };
   const list = { ...string, multiple: true };
@@ -98,10 +101,16 @@ function main([command, ...args]) {
     stdin === undefined
       ? collect(positionals, command, values)
       : { files: new Map([[stdin, languageOf(stdin)]]), skipped: [] };
-  if (skipped.length > 0) console.error(`Skipped: ${skipped.join(', ')}`);
-  if (files.size === 0 && !values['no-error-on-unmatched-pattern']) throw new Error('No supported files selected');
-  const actions = { clones: compareFiles, format: formatFiles, lint: lintFiles, measure: measureFiles };
-  return run(actions[command](values, files), files, stdin !== undefined);
+  if (skipped.length > 0) warn(`Skipped: ${skipped.join(', ')}`);
+  if (command === 'format') return formatFiles(values, files);
+  if (command === 'lint') return lintFiles(values, files, warn);
+  requireFiles([...files], values);
+  return run(command === 'clones' ? compareFiles(values) : measureFiles(), files, stdin !== undefined);
+}
+
+/** Standard output holds only results, which other tools parse. */
+function warn(message) {
+  console.error(message);
 }
 
 function help() {
@@ -126,13 +135,14 @@ function run(action, files, stdin) {
   for (const [file, language] of files) {
     try {
       const source = readSource(stdin ? 0 : file);
-      status = Math.max(status, action.process(file, language, source));
+      action.process(file, language, source);
     } catch (error) {
       console.error(`${file}: ${error.message}`);
       status = 2;
     }
   }
-  return action.finish?.(status) ?? status;
+  action.finish(status);
+  return status;
 }
 
 function measureFiles() {
@@ -146,7 +156,6 @@ function measureFiles() {
       }
       totals.maxNestingDepth = Math.max(totals.maxNestingDepth, metrics.maxNestingDepth);
       if (metrics.directivesIgnored) directivesIgnored.push(file);
-      return 0;
     },
     finish(status) {
       if (!status) console.log(JSON.stringify({ ...totals, directivesIgnored }));
@@ -164,7 +173,6 @@ function compareFiles(flags) {
   return {
     process(file, _language, source) {
       sources[file] = source;
-      return 0;
     },
     finish(status) {
       if (!status) console.log(JSON.stringify(findClones(sources, options)));
@@ -179,126 +187,41 @@ function readInteger(flags, name) {
   return Number(value);
 }
 
-function formatFiles(flags) {
-  const options = flags.profile === undefined ? undefined : { profile: flags.profile };
-  if (options) format('text', '', options);
-  const cache = flags.cache ? cleanFiles('format', options) : undefined;
-  return {
-    process(file, language, source) {
-      if (cache?.hit(file, language, source)) return 0;
-      const formatted = format(language, source, options);
-      if (flags['stdin-filepath'] !== undefined && !flags.check) {
-        process.stdout.write(formatted);
-        return 0;
-      }
-      if (formatted === source) {
-        cache?.record(file, language, source);
-        return 0;
-      }
-      if (!flags.write) {
-        console.log(file);
-        return 1;
-      }
-      replaceFile(file, source, formatted);
-      console.log(file);
-      return 0;
-    },
-    finish() {
-      cache?.save();
-    },
-  };
-}
-
-function lintFiles(flags, files) {
-  const options = readConfig(flags.config);
-  if (options !== undefined) lint('text', '', options);
-  const project = lintProject(flags, files, options);
-  const output = lintOutput(flags, files.size);
-  const cache = flags.cache ? cleanFiles('lint', options) : undefined;
-  return {
-    process(file, language, source) {
-      if (project?.defer(file) || cache?.hit(file, language, source)) {
-        project?.add(file, source, []);
-        return 0;
-      }
-      const { code, diagnostics: findings } = flags.fix
-        ? lintAndFix(language, source, { ...options, unsafe: Boolean(flags.unsafe) })
-        : { code: source, diagnostics: lint(language, source, options) };
-      if (code !== source) replaceFile(file, source, code);
-      if (findings.length === 0) cache?.record(file, language, code);
-      if (project) project.add(file, code, findings);
-      else output.add(file, code, findings);
-      return 0;
-    },
-    finish(status) {
-      project?.report(output, status);
-      cache?.save();
-      return Math.max(status, output.finish());
-    },
-  };
-}
-
-function readConfig(file) {
-  return file === undefined ? undefined : JSON.parse(readFileSync(file, 'utf8'));
-}
-
-function lintProject(flags, files, lintOptions) {
-  const project = projectOptions(flags);
-  if (!project) return;
-  const sources = projectSources(files);
-  if (!sources) return;
-  const pending = new Map();
-  const shared = !flags.fix && !flags.cache;
-  const analyze = shared
-    ? (checks) => verifyFiles(sources, { lint: lintOptions, project: checks })
-    : (checks) => checks && checkProject(sources, checks);
-  return {
-    defer(file) {
-      return shared && Object.hasOwn(sources, file);
-    },
-    add(file, code, findings) {
-      if (Object.hasOwn(sources, file)) sources[file] = code;
-      pending.set(file, { findings, text: flags.format && findings.length > 0 ? code : undefined });
-    },
-    report(output, status) {
-      const result = analyze(status === 2 ? undefined : project);
-      for (const [file, { findings, text }] of pending) {
-        output.add(file, text ?? sources[file], combineDiagnostics(file, findings, result));
-      }
-    },
-  };
-}
-
-function projectOptions(flags) {
-  const config = flags['project-config'];
-  if (!flags['type-aware'] && !flags['type-check']) {
-    if (config !== undefined) throw new Error('--project-config requires --type-aware or --type-check');
-    return;
+async function formatFiles(flags, files) {
+  const explicit = flags.profile === undefined ? undefined : { profile: flags.profile };
+  if (explicit) format('text', '', explicit);
+  const cache = flags.cache ? cleanFiles('format') : undefined;
+  const isStdin = flags['stdin-filepath'] !== undefined;
+  const prints = isStdin && !flags.check;
+  const selected = await configuredFiles(files, formatConfigs(repositoryRootOf(), warn));
+  if (prints && selected.length === 0) {
+    process.stdout.write(readSource(0));
+    return 0;
   }
-  if (flags['stdin-filepath'] !== undefined) throw new Error('Project checks require file or directory paths');
-  const options = readConfig(config);
-  if (options !== undefined) checkProject({}, options);
-  return { ...options, typeCheck: Boolean(flags['type-check']) };
-}
-
-function combineDiagnostics(file, findings, result) {
-  const project = result?.lint[file] ?? [];
-  const types = result?.types[file] ?? [];
-  if (project.length === 0 && types.length === 0) return findings;
-  const combined = [...findings, ...project, ...types];
-  return combined.toSorted((a, b) => a.start.line - b.start.line || a.start.column - b.start.column);
-}
-
-function projectSources(files) {
-  const sources = Object.create(null);
-  let hasTypeScript = false;
-  for (const [file, language] of files) {
-    if (!['javascript', 'typescript', 'tsx'].includes(language) && path.basename(file) !== 'package.json') continue;
-    if (!ignore.isPathValid(file) || path.win32.parse(file).root || (path.sep === '/' && file.includes('\\'))) {
-      throw new Error(`${file}: Expected a project path under the current directory`);
-    }
-    hasTypeScript ||= language === 'typescript' || language === 'tsx';
-    sources[file] = '';
+  requireFiles(selected, flags);
+  const tasks = selected.map(({ file, language, settings }) => {
+    const options = explicit ?? settings?.(language);
+    return { file, language, options, isStdin, cached: cache?.lookup(file, language, options) };
+  });
+  const results = await processFiles(tasks, { command: 'format', writes: flags.write, returnsCode: prints });
+  for (const [index, { fingerprint }] of results.entries()) {
+    if (fingerprint) cache.record(tasks[index].cached.id, fingerprint);
   }
-  return hasTypeScript ? sources : undefined;
+  cache?.save();
+  return prints ? printFormatted(results) : listChanged(results, tasks, flags.write);
+}
+
+function printFormatted([result]) {
+  if (result.error) console.error(result.error);
+  else process.stdout.write(result.code);
+  return result.status;
+}
+
+function listChanged(results, tasks, writes) {
+  for (const [index, result] of results.entries()) {
+    if (result.error) console.error(result.error);
+    else if (result.changed) console.log(tasks[index].file);
+  }
+  if (results.some(({ error }) => error)) return 2;
+  return !writes && results.some(({ changed }) => changed) ? 1 : 0;
 }

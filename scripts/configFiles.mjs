@@ -1,0 +1,100 @@
+import { lstatSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import ignore from 'ignore';
+
+export const ignored = Symbol('ignored');
+
+/**
+ * Resolves the settings of each file from `explicit` or else from the nearest configuration file between the file's
+ * directory and its repository root. `load` turns a configuration into a function from a path to the settings.
+ */
+export function configResolver(names, explicit, rootOf, load) {
+  const loaded = new Map();
+  const loadOnce = (file) => {
+    if (!loaded.has(file)) loaded.set(file, readRules(file, load));
+    return loaded.get(file);
+  };
+  const find = nearestConfig(names, rootOf);
+  return {
+    /** The settings of a file, `undefined` without a configuration, or `ignored`. */
+    async settings(target) {
+      const file = explicit === undefined ? find(path.dirname(target)) : path.resolve(explicit);
+      if (file === undefined) return;
+      const { directory, ignores, resolve } = await loadOnce(file);
+      const relative = path.relative(directory, target).replaceAll(path.sep, '/');
+      if (ignore.isPathValid(relative) && ignores.ignores(relative)) return ignored;
+      return resolve(relative);
+    },
+    /** What `load` returned for the configuration of the working directory. */
+    async root() {
+      const file = explicit === undefined ? find(process.cwd()) : path.resolve(explicit);
+      return file === undefined ? undefined : loadOnce(file);
+    },
+  };
+}
+
+function nearestConfig(names, rootOf) {
+  const nearest = new Map();
+  return function find(directory) {
+    if (!nearest.has(directory)) {
+      const parent = path.dirname(directory);
+      const isRoot = parent === directory || rootOf(directory) === directory;
+      nearest.set(directory, configIn(directory, names) ?? (isRoot ? undefined : find(parent)));
+    }
+    return nearest.get(directory);
+  };
+}
+
+async function readRules(file, load) {
+  const loaded = await load(file);
+  return { ...loaded, directory: path.dirname(file), ignores: ignore().add(loaded.ignorePatterns ?? []) };
+}
+
+function configIn(directory, names) {
+  const found = names.filter((name) => lstatSync(path.join(directory, name), { throwIfNoEntry: false }));
+  if (found.length > 1) throw new Error(`${directory}: Keep one of ${found.join(' and ')}`);
+  return found.length === 0 ? undefined : path.join(directory, found[0]);
+}
+
+/** Reads JSON with comments, or the default export of a module, and checks its shape. */
+export async function readConfig(file, schema) {
+  if (/\.jsonc?$/u.test(file)) return checkShape(file, schema, await readJsonc(file));
+  const module = await import(pathToFileURL(file));
+  return checkShape(file, schema, module.default);
+}
+
+export async function readJsonc(file) {
+  const { parse, printParseErrorCode } = await import('jsonc-parser');
+  const errors = [];
+  const value = parse(readFileSync(file, 'utf8'), errors, { allowTrailingComma: true });
+  if (errors.length > 0) {
+    throw new Error(`${file}: ${printParseErrorCode(errors[0].error)} at offset ${errors[0].offset}`);
+  }
+  return value;
+}
+
+export function checkShape(file, schema, value) {
+  const result = schema.safeParse(value);
+  if (result.success) return result.data;
+  const problems = result.error.issues.map(
+    ({ path: keys, message }) => `${keys.join('.') || 'configuration'}: ${message}`
+  );
+  throw new Error(`${file}: ${problems.join('; ')}`);
+}
+
+/**
+ * Whether the globs of an override select a path relative to the configuration. As in oxlint and oxfmt, a glob without
+ * a slash matches the name of a file in any directory.
+ */
+export async function overrideMatcher({ files, excludeFiles }) {
+  const { default: picomatch } = await import('picomatch');
+  const matcher = (globs = []) => {
+    const matches = [globs].flat().map((glob) => picomatch(glob, { dot: true, basename: !glob.includes('/') }));
+    return (file) => matches.some((match) => match(file));
+  };
+  const isSelected = matcher(files);
+  const isExcluded = matcher(excludeFiles);
+  return (file) => isSelected(file) && !isExcluded(file);
+}

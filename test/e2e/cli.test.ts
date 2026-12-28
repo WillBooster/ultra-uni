@@ -14,6 +14,9 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
+import type { Rule } from '../../dist/index.js';
+import { rulesByCategory } from '../../scripts/lintRules.mjs';
+
 const root = path.resolve(import.meta.dirname, '../..');
 const cli = path.join(root, 'scripts/cli.mjs');
 let cwd: string;
@@ -537,4 +540,148 @@ test('lists copies across files and fails without a result when a file cannot be
   }
   writeFileSync(path.join(cwd, 'c.ts'), Buffer.from([0xff]));
   expect(run(['clones', '.'])).toMatchObject({ status: 2, stdout: '' });
+});
+
+test('applies the nearest oxlint configuration with its extends, overrides, prefixes and severities', () => {
+  mkdirSync(path.join(cwd, 'nested'));
+  const source = 'export const f = (x: any) => x == 1;\ndebugger;\n';
+  for (const name of ['app.ts', 'app.test.ts', 'skip.ts', 'nested/app.ts']) writeFileSync(path.join(cwd, name), source);
+  writeFileSync(
+    path.join(cwd, 'base.json'),
+    JSON.stringify({ rules: { 'eslint/eqeqeq': 'deny' }, ignorePatterns: ['app.test.ts'] })
+  );
+  writeFileSync(
+    path.join(cwd, '.oxlintrc.jsonc'),
+    `{
+      // Comments and trailing commas are valid here.
+      "extends": ["./base.json"],
+      "ignorePatterns": ["skip.ts"],
+      "rules": { "@typescript-eslint/no-explicit-any": 1, "no-debugger": ["error", {}], "no-alert": "error" },
+      "overrides": [{ "files": ["*.{test,spec}.ts"], "rules": { "typescript/no-explicit-any": "allow" } }],
+    }`
+  );
+  writeFileSync(path.join(cwd, 'nested/oxlint.config.ts'), "export default { categories: { correctness: 'off' } };\n");
+  const paths = ['app.ts', 'app.test.ts', 'skip.ts', 'nested/app.ts'];
+  const result = run(['lint', ...paths]);
+  expect(result.status).toBe(1);
+  expect(result.stdout.replaceAll(/ [A-Z][^\n]+/gu, '')).toBe(
+    `app.test.ts:1:32 error eqeqeq
+app.test.ts:2:1 error no-debugger
+app.ts:1:22 warning typescript/no-explicit-any
+app.ts:1:32 error eqeqeq
+app.ts:2:1 error no-debugger
+`
+  );
+  expect(result.stderr).toBe(
+    '.oxlintrc.jsonc: ultra-uni does not have 1 of the enabled rules (no-alert), ignores the options of no-debugger\n'
+  );
+  expect(run(['lint', '--quiet', 'nested/app.ts'])).toEqual({ status: 0, stdout: '', stderr: '' });
+  expect(run(['lint', '--config', 'base.json', 'nested/app.ts']).stdout).toContain('error eqeqeq');
+});
+
+test('turns off the rules of plugins that an oxlint configuration does not list', () => {
+  writeFileSync(path.join(cwd, 'app.jsx'), 'export const list = [1].map((x) => <b>{x}</b>);\n');
+  const config = path.join(cwd, '.oxlintrc.json');
+  writeFileSync(config, JSON.stringify({ plugins: ['react'] }));
+  expect(run(['lint', 'app.jsx']).stdout).toContain('warning react/jsx-key');
+  writeFileSync(config, JSON.stringify({ plugins: ['unicorn'], rules: { 'react/jsx-key': 'error' } }));
+  expect(run(['lint', 'app.jsx'])).toEqual({ status: 0, stdout: '', stderr: '' });
+});
+
+test('takes warning limits from the configuration unless a flag sets one and rejects a broken configuration', () => {
+  writeFileSync(path.join(cwd, 'app.ts'), 'debugger;\n');
+  const config = path.join(cwd, '.oxlintrc.json');
+  writeFileSync(config, JSON.stringify({ options: { denyWarnings: true } }));
+  expect(run(['lint', 'app.ts']).status).toBe(1);
+  expect(run(['lint', '--max-warnings', '1', 'app.ts']).status).toBe(0);
+  for (const broken of ['{"rule":{}}', '{"rules":{"no-debugger":"fatal"}}', '{"rules":']) {
+    writeFileSync(config, broken);
+    expect(run(['lint', 'app.ts'])).toMatchObject({ status: 2, stderr: expect.stringContaining('.oxlintrc.json: ') });
+  }
+});
+
+test('knows the oxlint category of every rule', () => {
+  type Listed = (typeof rulesByCategory)[keyof typeof rulesByCategory][number];
+  const isComplete: [Exclude<Rule, Listed>] extends [never] ? true : false = true;
+  expect(isComplete).toBe(true);
+  const { stdout } = spawnSync('bunx', ['oxlint', '--rules', '--format', 'json'], { cwd: root, encoding: 'utf8' });
+  const rules = JSON.parse(stdout) as { scope: string; value: string; category: string }[];
+  const { uncategorized: _, ...categories } = rulesByCategory;
+  const nameOf = ({ scope, value }: (typeof rules)[number]): string =>
+    scope === 'eslint' ? value : `${scope.replaceAll('_', '-')}/${value}`;
+  const expected = new Map(rules.map((rule) => [nameOf(rule), rule.category]));
+  for (const [category, names] of Object.entries(categories)) {
+    for (const name of names) expect([name, expected.get(name)]).toEqual([name, category]);
+  }
+});
+
+test('formats with the layout that an oxfmt configuration describes and refuses one that it cannot produce', () => {
+  const source = 'export const s = "text"\n';
+  for (const name of ['app.ts', 'other.ts', 'skip.ts', 'data.json']) {
+    writeFileSync(path.join(cwd, name), name === 'data.json' ? '{}\n' : source);
+  }
+  const config = path.join(cwd, '.oxfmtrc.json');
+  const layout = { printWidth: 120, singleQuote: true, trailingComma: 'es5' };
+  const other = { printWidth: 100, singleQuote: false, trailingComma: 'all' };
+  const shared = { ignorePatterns: ['skip.ts'], overrides: [{ files: ['other.ts'], options: other }] };
+  writeFileSync(config, JSON.stringify({ ...layout, ...shared, sortImports: true }));
+  expect(run(['format', '--write', '.'])).toMatchObject({
+    status: 0,
+    stderr: '.oxfmtrc.json: ultra-uni does not support sortImports\n',
+  });
+  const read = (name: string): string => readFileSync(path.join(cwd, name), 'utf8');
+  expect([read('app.ts'), read('other.ts'), read('skip.ts')]).toEqual([
+    "export const s = 'text';\n",
+    'export const s = "text";\n',
+    source,
+  ]);
+  expect(run(['format', '--stdin-filepath', 'skip.ts'], source).stdout).toBe(source);
+  writeFileSync(config, JSON.stringify({ ...layout, ...shared, semi: false }));
+  expect(run(['format', 'data.json']).status).toBe(0);
+  expect(run(['format', '--write', '.'])).toMatchObject({
+    status: 2,
+    stdout: '',
+    stderr: expect.stringContaining('semi false'),
+  });
+  expect(run(['format', '--profile', 'oxfmt', 'app.ts']).status).toBe(0);
+});
+
+test('reads the options of project checks from the nearest tsconfig.json and the files it extends', () => {
+  const base = path.join(cwd, 'node_modules/@org/base');
+  mkdirSync(base, { recursive: true });
+  mkdirSync(path.join(cwd, 'pkg'));
+  writeFileSync(path.join(base, 'tsconfig.json'), '{ "compilerOptions": { "strict": false, "module": "ESNext" } }');
+  writeFileSync(path.join(cwd, 'tsconfig.json'), '{ /* shared */ "extends": "@org/base", "compilerOptions": {}, }');
+  writeFileSync(path.join(cwd, 'pkg/package.json'), '{"type":"module"}');
+  writeFileSync(path.join(cwd, 'pkg/id.ts'), 'export function id(x) { return x; }\n');
+  writeFileSync(path.join(cwd, 'pkg/app.ts'), "import { id } from './id';\nid(1);\n");
+  const check = (args: string[] = []): string[] => {
+    const { stdout } = spawnSync('node', [cli, 'lint', '--type-check', '--json', '.', ...args], {
+      cwd: path.join(cwd, 'pkg'),
+      encoding: 'utf8',
+    });
+    return (JSON.parse(stdout) as { code?: string }[]).flatMap(({ code }) => code ?? []);
+  };
+  expect(check()).toEqual([]);
+  writeFileSync(path.join(cwd, 'strict.json'), '{"strict":true}');
+  expect(check(['--project-config', '../strict.json'])).toEqual(['TS7006']);
+  writeFileSync(path.join(cwd, 'pkg/tsconfig.json'), '{"compilerOptions":{"module":"NodeNext"}}');
+  expect(check()).toEqual(['TS2835', 'TS7006']);
+});
+
+test('keeps rule severities per file when project rules run', () => {
+  const source = 'export const load = async () => 1;\nload();\n';
+  for (const name of ['a.ts', 'b.ts', 'c.ts']) writeFileSync(path.join(cwd, name), source);
+  const rule = 'typescript/no-floating-promises';
+  const overrides = [
+    { files: ['b.ts'], rules: { [rule]: 'off' } },
+    { files: ['c.ts'], rules: { [rule]: 'error' } },
+  ];
+  writeFileSync(path.join(cwd, '.oxlintrc.json'), JSON.stringify({ overrides }));
+  const result = run(['lint', '--type-aware', '--json', '.']);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject([
+    { file: 'a.ts', rule, severity: 'warning' },
+    { file: 'c.ts', rule, severity: 'error' },
+  ]);
 });
