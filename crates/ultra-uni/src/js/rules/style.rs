@@ -1,5 +1,7 @@
+mod at;
 mod branches;
 mod jsx;
+mod methods;
 mod shape;
 mod text;
 mod values;
@@ -69,9 +71,13 @@ optional_rules! {
     join JOIN "unicorn/require-array-join-separator",
     digits DIGITS "unicorn/require-number-to-fixed-digits-argument",
     throw THROW "unicorn/throw-new-error",
+    param_names PARAM_NAMES "promise/param-names",
     index_check INDEX_CHECK "unicorn/consistent-existence-index-check",
     escapes ESCAPES "unicorn/escape-case",
     length LENGTH "unicorn/explicit-length-check",
+    new NEW "unicorn/new-for-builtins",
+    this_argument THIS_ARGUMENT "unicorn/no-array-method-this-argument",
+    reduce REDUCE "unicorn/no-array-reduce",
     await_member AWAIT_MEMBER "unicorn/no-await-expression-member",
     hex HEX "unicorn/no-hex-escape",
     lonely LONELY "unicorn/no-lonely-if",
@@ -79,8 +85,15 @@ optional_rules! {
     object_default OBJECT_DEFAULT "unicorn/no-object-as-default-parameter",
     undefined UNDEFINED "unicorn/no-useless-undefined",
     separators SEPARATORS "unicorn/numeric-separators-style",
+    at AT "unicorn/prefer-at",
+    code_point CODE_POINT "unicorn/prefer-code-point",
+    append APPEND "unicorn/prefer-dom-node-append",
     global_this GLOBAL_THIS "unicorn/prefer-global-this",
+    query QUERY "unicorn/prefer-query-selector",
+    spread SPREAD "unicorn/prefer-spread",
     raw RAW "unicorn/prefer-string-raw",
+    replace_all REPLACE_ALL "unicorn/prefer-string-replace-all",
+    clone CLONE "unicorn/prefer-structured-clone",
     ternary TERNARY "unicorn/prefer-ternary",
     top_level TOP_LEVEL "unicorn/prefer-top-level-await",
     type_error TYPE_ERROR "unicorn/prefer-type-error",
@@ -115,10 +128,12 @@ impl Selection {
             K::Number | K::Template | K::Regex => self.text(ctx, id),
             K::Call => {
                 self.call(ctx, id);
+                self.invocation(ctx, id);
                 if self.top_level {
                     branches::top_level_promise(ctx, id);
                 }
             }
+            K::New => self.construction(ctx, id),
             K::Ident => {
                 if self.numbers && ctx.global(id, "NaN") {
                     number(ctx, id, "NaN");
@@ -126,6 +141,7 @@ impl Selection {
                 self.value(ctx, id);
             }
             K::Member | K::Subscript => {
+                self.member(ctx, id);
                 self.value(ctx, id);
             }
             K::Null | K::Await | K::ShorthandProp => self.value(ctx, id),
