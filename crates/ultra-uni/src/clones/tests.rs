@@ -248,6 +248,7 @@ fn dependencies_do_not_count_wherever_they_are() {
 #[test]
 fn modules_that_forward_another_one_are_no_copies() {
     let forwarded = include_str!("../../../../test/fixtures/oss/visibilityjs-index.js");
+    let named = include_str!("../../../../test/fixtures/oss/express-express.js");
     let chosen = include_str!("../../../../test/fixtures/oss/react-eslint-plugin-react-hooks.js");
     let read = |path: &str, source| {
         let source = CloneSource::read("javascript", source).unwrap();
@@ -256,6 +257,8 @@ fn modules_that_forward_another_one_are_no_copies() {
     let sources = [
         read("forwarded/a.js", forwarded),
         read("forwarded/b.js", forwarded),
+        read("named/a.js", named),
+        read("named/b.js", named),
         read("chosen/a.js", chosen),
         read("chosen/b.js", chosen),
     ];
@@ -264,9 +267,23 @@ fn modules_that_forward_another_one_are_no_copies() {
         ..Default::default()
     };
     let groups = find_clones(&sources.into(), options).unwrap();
-    for copy in groups.iter().flat_map(|group| &group.copies) {
-        assert!(copy.path.starts_with("chosen/"));
-        assert!(!copy.line_numbers.contains(&13) && !copy.line_numbers.contains(&15));
+    let lines = |path: &str| -> Vec<u32> {
+        (groups.iter().flat_map(|group| &group.copies))
+            .filter(|copy| copy.path == path)
+            .flat_map(|copy| copy.line_numbers.iter().copied())
+            .collect()
+    };
+    assert!(lines("forwarded/a.js").is_empty());
+    for (path, compared, dependencies) in [
+        ("named/a.js", [77, 78], [18, 79]),
+        ("chosen/a.js", [12, 14], [13, 15]),
+    ] {
+        let lines = lines(path);
+        assert!(compared.iter().all(|line| lines.contains(line)), "{path}");
+        assert!(
+            !dependencies.iter().any(|line| lines.contains(line)),
+            "{path}"
+        );
     }
 }
 

@@ -231,7 +231,7 @@ impl Dependency {
 /// Whether the statement or expression only loads modules, as in `const { a } = require('a').b`.
 fn requires(mut node: Node, source: &str) -> bool {
     // Generated chains can be too deep to recurse into.
-    while let Some(inner) = source_of_value(node, source) {
+    while let Some(inner) = source_of_value(node) {
         node = inner;
     }
     match node.kind() {
@@ -262,16 +262,10 @@ fn requires(mut node: Node, source: &str) -> bool {
 }
 
 /// The module in an expression that only selects from it.
-fn source_of_value<'a>(node: Node<'a>, source: &str) -> Option<Node<'a>> {
+fn source_of_value(node: Node) -> Option<Node> {
     match node.kind() {
         "member_expression" | "field_expression" => node.child_by_field_name("object"),
-        // A variable that is loaded on its first use, or CommonJS's `export * from`.
-        "assignment_expression" => {
-            let is_binding = (node.child_by_field_name("left")).is_some_and(|target| {
-                target.kind() == "identifier" || &source[target.byte_range()] == "module.exports"
-            });
-            node.child_by_field_name("right").filter(|_| is_binding)
-        }
+        "assignment_expression" => node.child_by_field_name("right"),
         // PHP's `@include 'a.php'`.
         "error_suppression_expression" | "await_expression" => first_code_child(node),
         _ => wrapped_value(node),

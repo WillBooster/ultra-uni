@@ -2656,5 +2656,11 @@
     "repository": "https://github.com/rails/rails",
     "commit": "14df83ce7560d85379a129a37acb6b07e3f78cfb",
     "path": "activerecord/lib/active_record.rb"
+  },
+  {
+    "file": "express-express.js",
+    "repository": "https://github.com/expressjs/express",
+    "commit": "cd7d4397c398a3f3ecadeaf9ef6ac1377bd414c4",
+    "path": "lib/express.js"
   }
 ]

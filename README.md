@@ -183,7 +183,7 @@ A copy is a run of sibling statements, because that is what can move into a func
 - A variable matches another one if it stands for that one throughout the copy. Literals match only the same value. At least half of the names and literals must be spelled alike, so tables and lists of similar calls are not copies.
 - Edited, added and removed statements lower the similarity, which is the share of matching tokens in the larger copy. `minSimilarity` sets the least percentage. `lineNumbers` lists only lines with matching tokens.
 - `minTokens` sets the least number of matching tokens. Statements of one shape count once, so a long list of similar assignments does not reach it by repetition.
-- Imports and other dependency declarations do not count, because every module has to state its own. Those in the body of a Rust macro do, because it is compared as plain tokens. Reordered statements do not match.
+- Dependencies do not count, because every module has to state its own. These are the import, include, package and re-export declarations of each language, Rust's `mod a;`, and statements that only load modules with `import()`, `require`, `require_relative`, `autoload`, PHP's `include`, or Zig's `@import` and `@cImport`, wherever they store the module or a member of it. Everything else counts, such as `require('a')(b)` and the body of a Rust macro, which is compared as plain tokens. Reordered statements do not match.
 
 Code with conditional directives is compared as written.
 
