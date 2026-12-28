@@ -194,6 +194,8 @@ function cargo(command) {
     cwd: rootDir,
     env: {
       ...process.env,
+      // Overrides a directory of the caller, which may hold the native artifacts too.
+      CARGO_BUILD_BUILD_DIR: targetDir,
       CARGO_PROFILE_RELEASE_OPT_LEVEL: '2',
       // Formatters recurse up to `MAX_DEPTH`, which the default stack of 1 MiB does not hold.
       CARGO_ENCODED_RUSTFLAGS: [
