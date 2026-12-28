@@ -154,18 +154,24 @@ impl<'a> View<'a> {
     }
 
     /// The text of a code token, or nothing past the end. Brackets in the spelling for keyboards
-    /// without them have the usual one.
+    /// without them have the usual one, and a lone brace has [`LONE_BRACE`].
     pub fn text(&self, index: usize) -> &'a str {
-        if index >= self.len() {
+        let Some(&position) = self.code.get(index) else {
             return "";
-        }
-        match self.token(index).text(self.source) {
-            "{" | "}" | "<%" | "%>" if self.lone_braces.binary_search(&index).is_ok() => LONE_BRACE,
-            "<:" => "[",
-            ":>" => "]",
-            "<%" => "{",
-            "%>" => "}",
-            text => text,
+        };
+        let text = self.tokens[self.seen[position as usize] as usize].text(self.source);
+        // Most tokens are none of these, and this function takes much of the time of a layout.
+        match text.as_bytes() {
+            [b'{' | b'}'] | [b'<', b'%'] | [b'%', b'>']
+                if self.lone_braces.binary_search(&index).is_ok() =>
+            {
+                LONE_BRACE
+            }
+            [b'<', b':'] => "[",
+            [b':', b'>'] => "]",
+            [b'<', b'%'] => "{",
+            [b'%', b'>'] => "}",
+            _ => text,
         }
     }
 

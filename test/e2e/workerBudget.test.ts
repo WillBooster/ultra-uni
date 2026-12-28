@@ -85,6 +85,34 @@ test('the Worker bounds the metrics stack on long concatenations', async () => {
   });
 });
 
+test('the Worker measures a dense table that several configurations share', async () => {
+  const table = `static const char table[] = {${'1,'.repeat(125_000)}0};\n`;
+  expect(
+    await call('measure', 'c', ['A', 'B', 'C'].map((name) => conditionalFunction(name)).join('') + table)
+  ).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 3 } },
+  });
+});
+
+test('many configurations of a short file leave the Worker memory for a long one', () =>
+  withFreshWorker(async (invoke) => {
+    const arms = Array.from({ length: 151 }, (_, i) => `${i === 0 ? '#if' : '#elif'} X == ${i}\nreturn ${i};\n`);
+    const code = `int f(void) {\n${arms.join('')}#endif\nreturn -1;\n}\n#ifdef A\nint x;\n#else\nint y;\n#endif\n`;
+    const table = `static const char table[] = {${'1,'.repeat(1800)}0};\n`;
+    expect(await invoke('measure', 'c', code + table)).toMatchObject({ status: 200 });
+    expect(await invoke('measure', 'text', 'word '.repeat(7_800_000))).toMatchObject({ status: 200 });
+  }));
+
+test('the Worker measures a long comment beside many configurations', async () => {
+  const arms = Array.from({ length: 128 }, (_, i) => `${i === 0 ? '#if' : '#elif'} X == ${i}\nb${i}();\n`);
+  const code = `void f(void) {\n${arms.join('')}#endif\n}\n#ifdef A\nint x;\n#else\nint y;\n#endif\n`;
+  expect(await call('measure', 'c', `/*${' comment'.repeat(125_000)} */\n${code}`)).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 1 } },
+  });
+});
+
 test('the Worker recovers after a large dispatch table exhausts memory', async () => {
   const table = `const handlers=[${'()=>0,'.repeat(200_000)}];`;
   expect(await call('measure', 'javascript', table)).toEqual(overBudget);
@@ -192,6 +220,11 @@ const listMetrics = {
   functions: [{ ...complexity, ncss: 4, start: { line: 2, column: 1 }, end: { line: 2, column: 50 } }],
 };
 
+test('the Worker formats an initializer list with more than a million tokens', async () => {
+  const list = `int data[] = {${'0,'.repeat(800_000)}};\n`;
+  expect(await call('format', 'cpp', list)).toMatchObject({ status: 200 });
+});
+
 test('the Worker budgets C++ token layout without requiring a full parse', async () => {
   expect(await call('format', 'cpp', initializerList(400_000))).toEqual(overBudget);
   expect(await call('format', 'cpp', stressList)).toMatchObject({ status: 200 });
@@ -209,6 +242,10 @@ test('the Worker can measure a long initializer list after a larger request', { 
     body: { result: listMetrics },
   });
 });
+
+function conditionalFunction(name: string): string {
+  return `#if ${name}\nint f_${name}(int x) {\n#ifdef INNER_${name}\n  return 1;\n#endif\n  return x;\n}\n#endif\n`;
+}
 
 function initializerList(count: number): string {
   return `char data[] = {${'char(83),'.repeat(count)}};\n`;
