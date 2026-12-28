@@ -2379,6 +2379,19 @@ export const bad = (name?: string) => { if (!name) { warn('missing'); } return n
     useError: { code: 'TS18048', start: { line: 4 } },
     absent: [['stateUtils.ts', "Argument of type 'StateNode | undefined"]],
   },
+  {
+    name: 'a type named like the constant declared before it',
+    files: {
+      'template-transform.ts': fixture('lit-template-transform.ts'),
+      'ast-fragments.ts': fixture('lit-ast-fragments.ts'),
+    },
+    use: `const Kind = { A: 1, B: 2 } as const;
+type Kind = 1 | 2;
+export const run = (kind: Kind): number => kind;
+export const bad = (kind: Kind): string => kind;`,
+    useError: { code: 'TS2322', start: { line: 4 } },
+    absent: [['template-transform.ts', "to a parameter of type 'never'"]],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

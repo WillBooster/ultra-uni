@@ -304,6 +304,7 @@ impl<'a> Project<'a> {
                 K::ClassDecl | K::AbstractClassDecl | K::Enum => 1,
                 K::Namespace => 3,
                 K::Interface | K::TypeAlias if !type_name => 4,
+                K::Declarator if type_name => 4,
                 _ => 2,
             })
             .map(|decl| site.at(decl.node))
