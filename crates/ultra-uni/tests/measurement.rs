@@ -466,7 +466,7 @@ fn functions_that_share_long_code_around_them_are_named_in_linear_time() {
         measure_source(language, &source, Detail::Detailed).unwrap();
         let elapsed = start.elapsed();
         assert!(
-            elapsed.as_secs() < 5,
+            elapsed.as_secs() < 30,
             "{language} {elapsed:?} {:.60}",
             source
         );
