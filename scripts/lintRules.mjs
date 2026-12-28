@@ -1,5 +1,5 @@
 /** The rules of ultra-uni by the category that oxlint gives them, apart from those it does not have. */
-export const rulesByCategory = /** @type {const} */ ({
+export const rulesByCategory = {
   correctness: [
     'constructor-super',
     'for-direction',
@@ -138,7 +138,7 @@ export const rulesByCategory = /** @type {const} */ ({
     'trailing-whitespace',
     'unreachable-code',
   ],
-});
+};
 
 /** The rules of `checkProject`, which run only with --type-aware or --type-check. */
 export const projectRules = [

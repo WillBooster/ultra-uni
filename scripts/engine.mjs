@@ -8,4 +8,14 @@ export const wasmModule =
   workerData?.wasmModule ?? new WebAssembly.Module(readFileSync(new URL('../dist/ultra_uni_bg.wasm', import.meta.url)));
 initSync({ module: wasmModule });
 
-export * from '../dist/ultra_uni.js';
+export {
+  checkProject,
+  detectLanguage,
+  findClones,
+  format,
+  lint,
+  lintAndFix,
+  measureSummary,
+  supportedLanguages,
+  verifyFiles,
+} from '../dist/ultra_uni.js';

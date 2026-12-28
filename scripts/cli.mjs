@@ -28,8 +28,8 @@ Automatic ignore files must be regular files. A linked ignore file stops the sea
 Use --cache to remember clean single-file checks under .cache/ultra-uni.
 
 lint reads the nearest .oxlintrc.json, .oxlintrc.jsonc or oxlint.config.ts, and format
-the nearest .oxfmtrc.json, .oxfmtrc.jsonc or oxfmt.config.ts. --config and --profile
-outrank them.
+the nearest .oxfmtrc.json, .oxfmtrc.jsonc or oxfmt.config.ts, [fmt] in bunfig.toml and
+.editorconfig. --config and --profile outrank them.
 
 --type-aware adds project lint rules. --type-check also reports type errors.
 Only selected JS, TS, TSX and package.json files under the current directory

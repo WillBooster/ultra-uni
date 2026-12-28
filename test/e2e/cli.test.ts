@@ -14,7 +14,6 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
-import type { Rule } from '../../dist/index.js';
 import { rulesByCategory } from '../../scripts/lintRules.mjs';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -66,6 +65,19 @@ test('skips named paths that a hook lists but cannot check and reports unreadabl
     stderr: 'nul.ts: Unexpected NUL byte\n',
   });
   expect(readFileSync(path.join(cwd, 'app.ts'), 'utf8')).toBe('let x = 1;\n');
+});
+
+test('leaves a file alone that a deleted path reaches through a new directory link', () => {
+  mkdirSync(path.join(cwd, 'target/src'), { recursive: true });
+  for (const name of ['target/app.ts', 'target/src/app.ts']) writeFileSync(path.join(cwd, name), 'let x=1');
+  symlinkSync('target', path.join(cwd, 'old'));
+  const paths = ['old/app.ts', 'old/src/app.ts', path.join(cwd, 'old/app.ts')];
+  expect(run(['format', '--write', '--no-error-on-unmatched-pattern', '--', ...paths])).toEqual({
+    status: 0,
+    stdout: '',
+    stderr: `Skipped: ${paths.map((name) => `${name} (symbolic link)`).join(', ')}\n`,
+  });
+  expect(readFileSync(path.join(cwd, 'target/app.ts'), 'utf8')).toBe('let x=1');
 });
 
 test('named files respect the ignore files of tools but not those of Git', () => {
@@ -436,15 +448,6 @@ test('keeps parent directories for language detection when reporting relative pa
     status: 1,
     stdout: expect.stringContaining('syntax-error'),
   });
-  const rush = path.join(cwd, 'common/config');
-  mkdirSync(rush, { recursive: true });
-  symlinkSync(cwd, path.join(rush, 'rush'));
-  writeFileSync(path.join(cwd, 'tool.json'), '{\n// shared\n}\n');
-  const direct = run(['lint', 'tool.json']);
-  expect(direct.status).toBe(1);
-  expect(run(['lint', 'common/config/rush/tool.json'])).toEqual(direct);
-  expect(run(['lint', 'common/config/rush/tool.json', 'tool.json'])).toEqual(direct);
-  expect(run(['lint', '--stdin-filepath', 'common/config/rush/tool.json'], '{\n// shared\n}\n').status).toBe(0);
 });
 
 test('reports only remaining findings and never opts into unsafe edits through config', () => {
@@ -588,6 +591,32 @@ test('turns off the rules of plugins that an oxlint configuration does not list'
   expect(run(['lint', 'app.jsx'])).toEqual({ status: 0, stdout: '', stderr: '' });
 });
 
+test('keeps the plugins of an oxlint configuration in files whose override adds one', () => {
+  writeFileSync(path.join(cwd, 'app.tsx'), 'export const f = (x: any[]) => x.map((y) => <b>{y}</b>);\n');
+  writeFileSync(
+    path.join(cwd, '.oxlintrc.json'),
+    JSON.stringify({
+      plugins: ['typescript'],
+      rules: { 'typescript/no-explicit-any': 'error' },
+      overrides: [{ files: ['*.tsx'], plugins: ['react'] }],
+    })
+  );
+  const { stdout } = run(['lint', 'app.tsx']);
+  expect(stdout).toContain('error typescript/no-explicit-any');
+  expect(stdout).toContain('warning react/jsx-key');
+});
+
+test('matches the ignore patterns of a configuration with case and runs the project rules that it turns on', () => {
+  writeFileSync(path.join(cwd, 'a.ts'), 'export const load = async (): Promise<number> => 1;\nload();\n');
+  const config = { ignorePatterns: ['A.ts'], options: { typeAware: true, typeCheck: true } };
+  writeFileSync(path.join(cwd, '.oxlintrc.json'), JSON.stringify(config));
+  expect(run(['lint', 'a.ts'])).toMatchObject({
+    stdout: expect.stringContaining('typescript/no-floating-promises'),
+    stderr: '.oxlintrc.json: ultra-uni reports type errors only with --type-check\n',
+  });
+  expect(run(['lint', '--stdin-filepath', 'a.ts'], 'export {};\n').status).toBe(0);
+});
+
 test('takes warning limits from the configuration unless a flag sets one and rejects a broken configuration', () => {
   writeFileSync(path.join(cwd, 'app.ts'), 'debugger;\n');
   const config = path.join(cwd, '.oxlintrc.json');
@@ -600,10 +629,7 @@ test('takes warning limits from the configuration unless a flag sets one and rej
   }
 });
 
-test('knows the oxlint category of every rule', () => {
-  type Listed = (typeof rulesByCategory)[keyof typeof rulesByCategory][number];
-  const isComplete: [Exclude<Rule, Listed>] extends [never] ? true : false = true;
-  expect(isComplete).toBe(true);
+test('gives rules the categories of oxlint', () => {
   const { stdout } = spawnSync('bunx', ['oxlint', '--rules', '--format', 'json'], { cwd: root, encoding: 'utf8' });
   const rules = JSON.parse(stdout) as { scope: string; value: string; category: string }[];
   const { uncategorized: _, ...categories } = rulesByCategory;
@@ -646,11 +672,44 @@ test('formats with the layout that an oxfmt configuration describes and refuses 
   expect(run(['format', '--profile', 'oxfmt', 'app.ts']).status).toBe(0);
 });
 
+test('layers the layout of .editorconfig, oxfmt and bunfig.toml and applies it only to languages of oxfmt', () => {
+  const source = 'export const s = "text"\n';
+  for (const name of ['app.ts', 'skip.ts', 'main.go']) {
+    writeFileSync(path.join(cwd, name), name === 'main.go' ? 'package main\n' : source);
+  }
+  const write = (name: string, text: string): void => writeFileSync(path.join(cwd, name), text);
+  const app = ['format', '--stdin-filepath', 'app.ts'];
+  write('.editorconfig', '[*.ts]\nindent_style = tab\n[*.go]\nindent_style = tab\n');
+  expect(run(['format', '--write', 'app.ts'])).toMatchObject({
+    status: 2,
+    stderr: '.editorconfig: ultra-uni cannot format with useTabs true. Pass --profile to use one of its layouts\n',
+  });
+  expect(run(['format', 'main.go']).status).toBe(0);
+  write('.oxfmtrc.json', '{"useTabs":false,"singleQuote":true,"printWidth":80}');
+  expect(run(app, source)).toMatchObject({ status: 2, stderr: expect.stringContaining('printWidth 80') });
+  write(
+    'bunfig.toml',
+    '[fmt]\nflavor = "oxfmt"\nprintWidth = 120\ntrailingComma = "es5"\nthreads = 2\nignorePatterns = ["skip.ts"]\n'
+  );
+  const stderr = 'bunfig.toml: ultra-uni does not read fmt.threads\n';
+  expect(run(app, source)).toEqual({ status: 0, stdout: "export const s = 'text';\n", stderr });
+  expect(run(['format', '--no-error-on-unmatched-pattern', 'skip.ts'])).toEqual({ status: 0, stdout: '', stderr });
+  rmSync(path.join(cwd, '.oxfmtrc.json'));
+  write('.editorconfig', '');
+  write('bunfig.toml', '[fmt]\nsemi = true\n');
+  expect(run(app, source)).toMatchObject({ status: 2, stderr: expect.stringContaining('printWidth 80') });
+  write('bunfig.toml', '[install]\nexact = true\n');
+  expect(run(app, source)).toEqual({ status: 0, stdout: 'export const s = "text";\n', stderr: '' });
+});
+
 test('reads the options of project checks from the nearest tsconfig.json and the files it extends', () => {
   const base = path.join(cwd, 'node_modules/@org/base');
   mkdirSync(base, { recursive: true });
   mkdirSync(path.join(cwd, 'pkg'));
-  writeFileSync(path.join(base, 'tsconfig.json'), '{ "compilerOptions": { "strict": false, "module": "ESNext" } }');
+  writeFileSync(
+    path.join(base, 'tsconfig.json'),
+    '\uFEFF{ "compilerOptions": { "strict": false, "module": "ESNext" } }'
+  );
   writeFileSync(path.join(cwd, 'tsconfig.json'), '{ /* shared */ "extends": "@org/base", "compilerOptions": {}, }');
   writeFileSync(path.join(cwd, 'pkg/package.json'), '{"type":"module"}');
   writeFileSync(path.join(cwd, 'pkg/id.ts'), 'export function id(x) { return x; }\n');

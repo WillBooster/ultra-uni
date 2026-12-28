@@ -638,4 +638,13 @@ mod tests {
         let rules: Vec<&str> = known_rules().collect();
         assert_eq!(declared, rules);
     }
+
+    #[test]
+    fn gives_every_rule_a_category_in_the_cli() {
+        let categories = include_str!("../../../scripts/lintRules.mjs");
+        let missing: Vec<&str> = known_rules()
+            .filter(|rule| !categories.contains(&format!("'{rule}'")))
+            .collect();
+        assert_eq!(missing, Vec::<&str>::new());
+    }
 }

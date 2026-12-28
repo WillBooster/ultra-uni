@@ -9,6 +9,7 @@ const severities = new Map([
   ...['warn', 'warning', 1].map((name) => [name, 'warning']),
   ...['error', 'deny', 2].map((name) => [name, 'error']),
 ]);
+const defaultPlugins = ['oxc', 'typescript', 'unicorn'];
 const categories = new Map(
   Object.entries(rulesByCategory).flatMap(([category, rules]) => rules.map((rule) => [rule, category]))
 );
@@ -55,7 +56,7 @@ async function mergeLayers(config, file, ancestors) {
   }
   const layers = [...bases, config];
   const inherited = bases.flatMap((base) => base.plugins ?? []);
-  const own = config.plugins ?? (inherited.length > 0 ? ['oxc', 'typescript', 'unicorn'] : undefined);
+  const own = config.plugins ?? (inherited.length > 0 ? defaultPlugins : undefined);
   return {
     categories: Object.assign({}, ...layers.map((layer) => layer.categories)),
     rules: Object.assign({}, ...layers.map((layer) => normalizeRules(layer.rules))),
@@ -73,7 +74,7 @@ function settingsOf(config, layers) {
   let { plugins: enabled } = config;
   const rules = { ...config.rules };
   for (const { override } of layers) {
-    if (override.plugins) enabled = override.plugins;
+    if (override.plugins) enabled = [...(enabled ?? defaultPlugins), ...override.plugins];
     Object.assign(rules, normalizeRules(override.rules));
   }
   const active = enabled && new Set(enabled.map(normalizePlugin));
@@ -148,7 +149,9 @@ function reportGaps(file, config, note) {
   if (missing.size > 0) gaps.push(`does not have ${missing.size} of the enabled rules (${summarize(missing)})`);
   if (withOptions.size > 0) gaps.push(`ignores the options of ${summarize(withOptions)}`);
   if (config.jsPlugins.length > 0) gaps.push('does not load jsPlugins');
-  const unread = Object.keys(config.options).filter((name) => !['denyWarnings', 'maxWarnings'].includes(name));
+  if (config.options.typeCheck) gaps.push('reports type errors only with --type-check');
+  const read = new Set(['denyWarnings', 'maxWarnings', 'typeAware', 'typeCheck']);
+  const unread = Object.keys(config.options).filter((name) => !read.has(name));
   if (unread.length > 0) gaps.push(`does not read options.${unread.join(', options.')}`);
   if (gaps.length > 0) note(`${path.relative('.', file)}: ultra-uni ${gaps.join(', ')}`);
 }

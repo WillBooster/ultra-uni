@@ -12,11 +12,12 @@ import { readProjectConfig, tsconfigOptions } from './tsconfig.mjs';
 
 export async function lintFiles(flags, files, warn) {
   const rootOf = repositoryRootOf();
-  const checks = await projectOptions(flags, rootOf);
   const configs = lintConfigs(flags.config, rootOf, flags.quiet ? () => {} : warn);
+  const config = await configs.root();
+  const checks = await projectOptions(flags, rootOf, config?.options);
   const selected = await configuredFiles(files, configs);
   if (flags['stdin-filepath'] === undefined) requireFiles(selected, flags);
-  const output = lintOutput(withLimits(flags, await configs.root()), selected.length);
+  const output = lintOutput(withLimits(flags, config), selected.length);
   const project = checks && lintProject(flags, selected, checks);
   const cache = flags.cache ? cleanFiles('lint') : undefined;
   const tasks = selected.map(({ file, language, settings }) => ({
@@ -59,20 +60,22 @@ function withLimits(flags, config) {
   };
 }
 
-async function projectOptions(flags, rootOf) {
+async function projectOptions(flags, rootOf, configured = {}) {
   const config = flags['project-config'];
-  if (!flags['type-aware'] && !flags['type-check']) {
+  const isStdin = flags['stdin-filepath'] !== undefined;
+  const isRequested = Boolean(flags['type-aware'] || flags['type-check']);
+  if (isRequested && isStdin) throw new Error('Project checks require file or directory paths');
+  if (!isRequested && (isStdin || !(configured.typeAware || configured.typeCheck))) {
     if (config !== undefined) throw new Error('--project-config requires --type-aware or --type-check');
     return;
   }
-  if (flags['stdin-filepath'] !== undefined) throw new Error('Project checks require file or directory paths');
   const options = config === undefined ? undefined : readProjectConfig(config);
   if (options !== undefined) checkProject({}, options);
   return { ...(await tsconfigOptions(rootOf)), ...options, typeCheck: Boolean(flags['type-check']) };
 }
 
 function lintProject(flags, selected, checks) {
-  const sources = projectSources(selected);
+  const sources = projectSources(selected, Boolean(flags['type-aware'] || flags['type-check']));
   if (!sources) return;
   const members = selected.filter(({ file }) => Object.hasOwn(sources, file));
   // One analysis can serve both kinds of rules only if it runs on unedited files with one set of options.
@@ -104,12 +107,14 @@ function combineDiagnostics({ findings, settings }, project = [], types = [], ch
   return combined.toSorted((a, b) => a.start.line - b.start.line || a.start.column - b.start.column);
 }
 
-function projectSources(selected) {
+function projectSources(selected, isRequested) {
   const sources = Object.create(null);
   let hasTypeScript = false;
   for (const { file, language } of selected) {
     if (!['javascript', 'typescript', 'tsx'].includes(language) && path.basename(file) !== 'package.json') continue;
     if (!ignore.isPathValid(file) || path.win32.parse(file).root || (path.sep === '/' && file.includes('\\'))) {
+      // A configuration asks for the checks where they are possible. A flag asks for all of them.
+      if (!isRequested) continue;
       throw new Error(`${file}: Expected a project path under the current directory`);
     }
     hasTypeScript ||= language === 'typescript' || language === 'tsx';

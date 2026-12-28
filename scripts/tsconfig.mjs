@@ -1,24 +1,17 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-import { checkShape, readJsonc } from './configFiles.mjs';
+import { checkShape, findUpwards, readJsonc } from './configFiles.mjs';
 
 /** The options of `checkProject` that the nearest tsconfig.json sets. Those it leaves out keep their defaults. */
 export async function tsconfigOptions(rootOf) {
-  const file = findConfig(process.cwd(), rootOf);
+  const file = findUpwards('tsconfig.json', process.cwd(), (directory) => rootOf(directory) === directory);
   return file ? projectOptions(await readOptions(file)) : {};
 }
 
 /** Reads the options that a caller passes for `checkProject`, which validates them. */
 export function readProjectConfig(file) {
   return JSON.parse(readFileSync(file, 'utf8'));
-}
-
-function findConfig(directory, rootOf) {
-  const file = path.join(directory, 'tsconfig.json');
-  if (existsSync(file)) return file;
-  const parent = path.dirname(directory);
-  return parent === directory || rootOf(directory) === directory ? undefined : findConfig(parent, rootOf);
 }
 
 function projectOptions(options) {

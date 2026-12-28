@@ -1,4 +1,4 @@
-import { lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -49,7 +49,8 @@ function nearestConfig(names, rootOf) {
 
 async function readRules(file, load) {
   const loaded = await load(file);
-  return { ...loaded, directory: path.dirname(file), ignores: ignore().add(loaded.ignorePatterns ?? []) };
+  const ignores = ignore({ ignoreCase: false }).add(loaded.ignorePatterns ?? []);
+  return { ...loaded, directory: path.dirname(file), ignores };
 }
 
 function configIn(directory, names) {
@@ -68,11 +69,24 @@ export async function readConfig(file, schema) {
 export async function readJsonc(file) {
   const { parse, printParseErrorCode } = await import('jsonc-parser');
   const errors = [];
-  const value = parse(readFileSync(file, 'utf8'), errors, { allowTrailingComma: true });
+  const value = parse(readText(file), errors, { allowTrailingComma: true });
   if (errors.length > 0) {
     throw new Error(`${file}: ${printParseErrorCode(errors[0].error)} at offset ${errors[0].offset}`);
   }
   return value;
+}
+
+/** Editors on Windows can save a configuration with a byte order mark, which parsers reject. */
+export function readText(file) {
+  return readFileSync(file, 'utf8').replace(/^\uFEFF/u, '');
+}
+
+/** The nearest file with the name from the directory up to `isRoot`, among those that `accepts` allows. */
+export function findUpwards(name, directory, isRoot = () => false, accepts = () => true) {
+  const file = path.join(directory, name);
+  if (existsSync(file) && accepts(file)) return file;
+  const parent = path.dirname(directory);
+  return parent === directory || isRoot(directory) ? undefined : findUpwards(name, parent, isRoot, accepts);
 }
 
 export function checkShape(file, schema, value) {

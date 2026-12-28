@@ -107,7 +107,7 @@ function collectPath(input, filters, files, skipped) {
   const entry = entryAt(path.format(path.parse(input)));
   // Hooks pass every changed path, including deleted files, links and unknown types.
   if (!entry) return skipped.push(`${input} (not found)`);
-  if (entry.isSymbolicLink()) return skipped.push(`${input} (symbolic link)`);
+  if (entry.isSymbolicLink() || hasLinkedParent(input)) return skipped.push(`${input} (symbolic link)`);
   if (!entry.isDirectory() && (input.endsWith('/') || input.endsWith(path.sep))) {
     throw new Error(`${input}: Expected a directory`);
   }
@@ -124,6 +124,29 @@ function collectPath(input, filters, files, skipped) {
   } else {
     throw new Error(`${input}: Expected a regular file or directory`);
   }
+}
+
+/**
+ * Whether the path leads through a link in the project. Git lists the files of a directory that a link has replaced as
+ * deleted, though their paths lead to other files. A link that `..` leaves again only names a directory.
+ */
+function hasLinkedParent(input) {
+  const project = repositoryRootOf()(process.cwd()) ?? process.cwd();
+  let parent = path.isAbsolute(input) ? path.parse(input).root : process.cwd();
+  let isLinked = false;
+  const separator = path.sep === '/' ? '/' : /[/\\]/u;
+  for (const segment of input.slice(path.parse(input).root.length).split(separator)) {
+    const child = path.join(parent, segment);
+    if (segment === '..') isLinked = false;
+    else if (lstatSync(child).isSymbolicLink()) isLinked ||= isInside(parent, project);
+    parent = realpathSync.native(child);
+  }
+  return isLinked;
+}
+
+function isInside(directory, ancestor) {
+  const relative = path.relative(ancestor, directory);
+  return !relative || ignore.isPathValid(relative);
 }
 
 function entryAt(file) {
