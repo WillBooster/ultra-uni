@@ -251,13 +251,27 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
 
 #[test]
 fn deeply_nested_owners_do_not_overflow_the_stack() {
-    for (open, close) in [
-        ("static { this.X = class { ", "}; }"),
-        ("static { this.X = { f() { this.y = class { ", "}; } }; }"),
-        ("f() { this.g = function () { this.h = class { ", "}; }; }"),
+    for (open, close, owner) in [
+        ("static { this.X = class { ", "}; }", "X"),
+        (
+            "static { this.X = { f() { this.y = class { ",
+            "}; } }; }",
+            "y",
+        ),
+        (
+            "f() { this.g = function () { this.h = class { ",
+            "}; }; }",
+            "h",
+        ),
     ] {
-        let source = format!("class A {{ {}{} }}", open.repeat(3000), close.repeat(3000));
+        let (open, close) = (open.repeat(3000), close.repeat(3000));
+        let source = format!("class A {{ {open} innermost() {{}} {close} }}");
         let metrics = measure_source("javascript", &source, Detail::Detailed).unwrap();
-        assert!(metrics.complexity.unwrap().functions.is_some());
+        let functions = metrics.complexity.unwrap().functions.unwrap();
+        let innermost = (functions.iter())
+            .filter_map(|function| function.details.as_ref())
+            .find(|details| details.name.as_deref() == Some("innermost"))
+            .unwrap();
+        assert_eq!(innermost.container_name.as_deref(), Some(owner));
     }
 }
