@@ -105,17 +105,20 @@ bunx ultra-uni lint --config rules.json --fix src/app.ts
 bunx ultra-uni lint --type-aware --format=json src
 bunx ultra-uni format --check --language typescript --language tsx src
 bunx ultra-uni format --write src/app.ts
+git diff --name-only -z HEAD | xargs -0 bunx ultra-uni lint --fix --no-error-on-unmatched-pattern
 bunx ultra-uni format --profile oxfmt --write src/app.ts
 bunx ultra-uni format --stdin-filepath src/app.ts < src/app.ts
 bunx ultra-uni measure src/app.ts src/util.ts
 bunx ultra-uni clones src
 ```
 
-Supply files or directories. The shell expands wildcards. The CLI resolves parent directories and uses physical paths for language detection and deduplication. Input must be UTF-8 without NUL bytes. Explicit files must have a supported language and bypass automatic exclusions. A symbolic link as a path argument is an error.
+Supply files or directories. The shell expands wildcards. The CLI resolves parent directories and uses physical paths for language detection and deduplication. Input must be UTF-8 without NUL bytes. A file that breaks this rule, even one found by a directory search, is reported and makes the command return 2, while the other files are still processed.
+
+A hook can pass every changed path. The CLI skips named paths that do not exist, have an unsupported type or are symbolic links, and lists them on standard error so that a misspelled path stays visible. It never follows a link, because the edit would reach a file that the command did not name. If nothing is left to check, the command returns 2 unless you pass `--no-error-on-unmatched-pattern`. Explicit files bypass the automatic exclusions and `.gitignore`, but `.ultra-uniignore`, `.eslintignore` for lint and `.prettierignore` for format still exclude them.
 
 Directory searches skip symlinked inputs, nested Git repositories, unknown file types and common dependency, build, fixture, lock and minified files. They read `.gitignore` and `.ultra-uniignore`, plus `.eslintignore` for lint or `.prettierignore` for format. Each file applies to its directory and descendants. Searches include ancestor rules up to the repository root. These automatic ignore files must be regular files. A symlink in place of one stops the search before any edits, because skipping it could expose excluded files to writes.
 
-Use `--language <name>`, `--ignore-path <file>` and `--ignore-pattern <pattern>` to filter the selection, including explicit files. Each option can be repeated. Ignore patterns use Git syntax relative to the working directory, or the selected directory for paths outside it. User patterns are case-sensitive unless Git reports `core.ignoreCase=true` for the project. Use `--no-error-on-unmatched-pattern` to allow an empty selection. Missing paths still fail.
+Use `--language <name>`, `--ignore-path <file>` and `--ignore-pattern <pattern>` to filter the selection, including explicit files. Each option can be repeated. Ignore patterns use Git syntax relative to the working directory, or the selected directory for paths outside it. User patterns are case-sensitive unless Git reports `core.ignoreCase=true` for the project. Use `--no-error-on-unmatched-pattern` to allow an empty selection.
 
 The directory names `build`, `coverage`, `dist`, `target` and `vendor` are skipped during traversal with that exact capitalization, even when an ignore pattern re-includes them. For a source directory with one of these names, pass it explicitly. Ignore files still apply. An explicitly selected nested repository uses its own Git settings.
 

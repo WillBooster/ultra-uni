@@ -46,6 +46,34 @@ test('requires an explicit selection and refuses symlink arguments', () => {
   expect(run(['format', '--check', file]).status).toBe(0);
 });
 
+test('skips named paths that a hook lists but cannot check and reports unreadable files without stopping', () => {
+  writeFileSync(path.join(cwd, 'app.ts'), 'let x=1');
+  writeFileSync(path.join(cwd, 'settings.toml'), 'x = 1');
+  writeFileSync(path.join(cwd, 'nul.ts'), 'let x=1\0');
+  symlinkSync('app.ts', path.join(cwd, 'link.ts'));
+  const paths = ['gone.ts', 'app.ts/gone.ts', 'settings.toml', 'link.ts'];
+  const stderr =
+    'Skipped: gone.ts (not found), app.ts/gone.ts (not found), settings.toml (unsupported file type), link.ts (symbolic link)\n';
+  expect(run(['format', ...paths, 'app.ts'])).toEqual({ status: 1, stdout: 'app.ts\n', stderr });
+  expect(run(['format', ...paths]).status).toBe(2);
+  expect(run(['format', '--no-error-on-unmatched-pattern', ...paths])).toEqual({ status: 0, stdout: '', stderr });
+  expect(run(['format', '--write', 'app.ts', 'nul.ts'])).toEqual({
+    status: 2,
+    stdout: 'app.ts\n',
+    stderr: 'nul.ts: Unexpected NUL byte\n',
+  });
+  expect(readFileSync(path.join(cwd, 'app.ts'), 'utf8')).toBe('let x = 1;\n');
+});
+
+test('named files respect the ignore files of tools but not those of Git', () => {
+  mkdirSync(path.join(cwd, 'gen'));
+  for (const name of ['gen/a.ts', 'b.ts', 'c.ts']) writeFileSync(path.join(cwd, name), 'let x=1');
+  writeFileSync(path.join(cwd, '.prettierignore'), 'gen/\n');
+  writeFileSync(path.join(cwd, '.ultra-uniignore'), 'b.ts\n');
+  writeFileSync(path.join(cwd, '.gitignore'), 'c.ts\n');
+  expect(run(['format', '--write', 'gen/a.ts', 'b.ts', 'c.ts'])).toEqual({ status: 0, stdout: 'c.ts\n', stderr: '' });
+});
+
 test('resolves a parent link before traversing up to its sibling', () => {
   mkdirSync(path.join(cwd, 'packages/app'), { recursive: true });
   mkdirSync(path.join(cwd, 'packages/shared'));

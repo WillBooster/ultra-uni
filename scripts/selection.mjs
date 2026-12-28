@@ -1,0 +1,235 @@
+import { spawnSync } from 'node:child_process';
+import { lstatSync, readdirSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+
+import ignore from 'ignore';
+
+import { detectLanguage, supportedLanguages } from '../dist/node.js';
+import { readSource } from './sourceFiles.mjs';
+
+const generated = new Set(['build', 'coverage', 'target', 'vendor', 'dist']);
+const excluded = ignore().add(`.git/
+.hg/
+.svn/
+node_modules/
+.yarn/
+.venv/
+venv/
+.cache/
+.gradle/
+.next/
+.tmp/
+__generated__/
+__fixtures__/
+**/test/fixtures/
+**/tests/fixtures/
+test-fixtures/
+*.min.js
+*.min.mjs
+*.min.cjs
+*.min.css
+*.lock
+package-lock.json
+npm-shrinkwrap.json
+pnpm-lock.yaml`);
+
+export function collect(paths, command, flags) {
+  const files = new Map();
+  const skipped = [];
+  const languages = new Set(flags.language);
+  const supported = supportedLanguages();
+  for (const name of languages) {
+    if (!supported.includes(name)) throw new Error(`Unsupported language: ${name}`);
+  }
+  const filters = fileFilters(command, flags);
+  for (const input of paths) collectPath(input, filters, files, skipped);
+  const selected = new Map();
+  for (const file of [...files.keys()].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+    const language = files.get(file);
+    if (languages.size === 0 || languages.has(language)) selected.set(file, language);
+  }
+  return { files: selected, skipped };
+}
+
+function fileFilters(command, flags) {
+  const patterns = (flags['ignore-path'] ?? []).map(readSource);
+  for (const pattern of flags['ignore-pattern'] ?? []) patterns.push(pattern);
+  const names = ['.gitignore', '.ultra-uniignore'];
+  if (command === 'lint') names.push('.eslintignore');
+  if (command === 'format') names.push('.prettierignore');
+  const rootOf = repositoryRootOf();
+  const byRoot = new Map();
+  return (base, directory) => {
+    const root = rootOf(directory) ?? base;
+    if (!byRoot.has(root)) {
+      let ignoreCase;
+      // Asking Git takes longer than checking a small file, so ask only when there are rules to match.
+      const rulesOf = (sources) => {
+        if (sources.length === 0) return ignore();
+        ignoreCase ??= ignoresCase(root);
+        const rules = ignore({ ignoreCase });
+        for (const source of sources) rules.add(source);
+        return rules;
+      };
+      byRoot.set(root, { root, extra: rulesOf(patterns), names, rulesOf });
+    }
+    return { base, ...byRoot.get(root) };
+  };
+}
+
+function ignoresCase(root) {
+  const git = path.join(root, '.git');
+  if (!lstatSync(git, { throwIfNoEntry: false })) return false;
+  const result = spawnSync('git', ['--git-dir', git, 'config', '--bool', '--get', 'core.ignoreCase'], {
+    encoding: 'utf8',
+  });
+  return result.status === 0 && result.stdout.trim() === 'true';
+}
+
+function collectPath(input, filters, files, skipped) {
+  // A trailing separator makes lstat follow the final link. Resolving ".."
+  // lexically would instead inspect a different path after a linked parent.
+  const entry = entryAt(path.format(path.parse(input)));
+  // Hooks pass every changed path, including deleted files, links and unknown types.
+  if (!entry) return skipped.push(`${input} (not found)`);
+  if (entry.isSymbolicLink()) return skipped.push(`${input} (symbolic link)`);
+  if (!entry.isDirectory() && (input.endsWith('/') || input.endsWith(path.sep))) {
+    throw new Error(`${input}: Expected a directory`);
+  }
+  const target = realpathSync.native(input);
+  const base = selectionRoot(target, entry.isDirectory());
+  if (entry.isFile()) {
+    const language = detectLanguage(target);
+    if (!language) return skipped.push(`${input} (unsupported file type)`);
+    if (!isIgnoredByTools(target, filters(base, path.dirname(target)))) {
+      files.set(path.relative('.', target), language);
+    }
+  } else if (entry.isDirectory()) {
+    walk(target, { ...filters(base, target), start: target, files });
+  } else {
+    throw new Error(`${input}: Expected a regular file or directory`);
+  }
+}
+
+function entryAt(file) {
+  try {
+    return lstatSync(file, { throwIfNoEntry: false });
+  } catch (error) {
+    // A file has replaced a parent directory of a deleted path.
+    if (error.code === 'ENOTDIR') return;
+    throw error;
+  }
+}
+
+/** Git tracks files that `.gitignore` matches, so only the ignore files of tools exclude an explicit file. */
+function isIgnoredByTools(target, filters) {
+  const options = { ...filters, names: filters.names.filter((name) => name !== '.gitignore') };
+  const directory = path.dirname(target);
+  const parents = ancestorRules(directory, options, matchesRules);
+  return !parents || matchesRules(target, false, options, localRules(directory, options, parents));
+}
+
+function selectionRoot(target, directory) {
+  const cwd = process.cwd();
+  const relative = path.relative(cwd, target);
+  if (!relative || ignore.isPathValid(relative)) return cwd;
+  return directory ? target : path.dirname(target);
+}
+
+/** A lookup of the repository that contains a directory, which remembers the directories it has seen. */
+function repositoryRootOf() {
+  const roots = new Map();
+  return (directory) => repositoryRoot(directory, roots);
+}
+
+function repositoryRoot(directory, roots) {
+  if (roots.has(directory)) return roots.get(directory);
+  const parent = path.dirname(directory);
+  const marker = lstatSync(path.join(directory, '.git'), { throwIfNoEntry: false });
+  const root = marker ? directory : parent === directory ? undefined : repositoryRoot(parent, roots);
+  roots.set(directory, root);
+  return root;
+}
+
+function walk(directory, options, parents = ancestorRules(directory, options)) {
+  if (!parents) return;
+  const entries = readdirSync(directory, { withFileTypes: true });
+  if (directory !== options.start && entries.some((entry) => entry.name === '.git')) return;
+  const scopes = localRules(directory, options, parents);
+  for (const entry of entries) {
+    if (!isSourceEntry(entry)) continue;
+    const target = path.join(directory, entry.name);
+    if (isIgnored(target, entry.isDirectory(), options, scopes)) continue;
+    if (entry.isDirectory()) walk(target, options, scopes);
+    else {
+      const language = detectLanguage(target);
+      if (language) options.files.set(path.relative('.', target), language);
+    }
+  }
+}
+
+function isSourceEntry(entry) {
+  return entry.isFile() || (entry.isDirectory() && !generated.has(entry.name));
+}
+
+function ancestorRules(directory, options, isExcluded = isIgnored) {
+  let parent = options.root;
+  let scopes = [];
+  if (directory !== parent) {
+    for (const segment of path.relative(parent, directory).split(path.sep)) {
+      scopes = localRules(parent, options, scopes);
+      parent = path.join(parent, segment);
+      if (isExcluded(parent, true, options, scopes)) return;
+    }
+  }
+  return scopes;
+}
+
+function localRules(directory, { names, rulesOf }, scopes) {
+  const local = [];
+  for (const name of names) {
+    const file = path.join(directory, name);
+    const entry = lstatSync(file, { throwIfNoEntry: false });
+    if (!entry) continue;
+    if (!entry.isFile()) throw new Error(`${file}: Expected a regular ignore file`);
+    local.push({ directory, name, rules: rulesOf([readSource(file)]) });
+  }
+  for (const scope of scopes) local.push(descendantRules(directory, scope, rulesOf));
+  return local;
+}
+
+function descendantRules(directory, scope, rulesOf) {
+  const relative = path.relative(scope.directory, directory);
+  if (!scope.rules.test(`${relative}/`).ignored) return scope;
+  // ignore.test rechecks parents. A closer rule admitted this directory, so cancel
+  // its exclusion only in this branch, by depth to avoid interpolating glob characters.
+  const depth = relative.split(path.sep).length;
+  return { ...scope, rules: rulesOf([scope.rules, `!/${'*/'.repeat(depth)}`]) };
+}
+
+function isIgnored(target, directory, options, scopes) {
+  const suffix = directory ? '/' : '';
+  return (
+    excluded.ignores(path.relative(options.root, target) + suffix) || matchesRules(target, directory, options, scopes)
+  );
+}
+
+function matchesRules(target, directory, { base, extra }, scopes) {
+  const suffix = directory ? '/' : '';
+  const relative = path.relative(base, target);
+  if (ignore.isPathValid(relative) && extra.ignores(relative + suffix)) return true;
+  const included = new Set();
+  for (const scope of scopes) {
+    if (included.has(scope.name)) continue;
+    const result = scope.rules.test(path.relative(scope.directory, target) + suffix);
+    if (result.ignored) return true;
+    if (result.unignored) included.add(scope.name);
+  }
+  return false;
+}
+
+export function languageOf(file) {
+  const language = detectLanguage(file);
+  if (!language) throw new Error(`${file}: Unsupported file type`);
+  return language;
+}
