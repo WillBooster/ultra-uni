@@ -116,7 +116,7 @@ impl FunctionDetails {
     pub(crate) fn read(function: Node, name: Option<Node>, path: &[Step], source: &str) -> Self {
         let signature = signature_node(function).unwrap_or(function);
         let declared = signature_name(signature, name, source);
-        let parameter_count = parameter_count(signature, declared.as_deref(), source);
+        let parameter_count = parameter_count(signature, declared.as_deref(), path, source);
         let identity = owner::Identity::read(function, signature, declared, path, source);
         Self {
             name: identity.name,
@@ -228,7 +228,7 @@ fn display_name(mut name: Node, source: &str) -> Option<Box<str>> {
     Some(source[name.byte_range()].into())
 }
 
-fn parameter_count(function: Node, name: Option<&str>, source: &str) -> u32 {
+fn parameter_count(function: Node, name: Option<&str>, path: &[Step], source: &str) -> u32 {
     if function.kind() == "property_hook" {
         return u32::from(name.is_some_and(|hook| hook.eq_ignore_ascii_case("set")));
     }
@@ -258,7 +258,8 @@ fn parameter_count(function: Node, name: Option<&str>, source: &str) -> u32 {
     }
     let assigned_value = function.kind() == "accessor_declaration"
         && matches!(name, Some("set" | "init" | "add" | "remove"));
-    parameter_list(function).map_or(0, |list| list_slots(list, source)) + u32::from(assigned_value)
+    parameter_list(function, path).map_or(0, |list| list_slots(list, source))
+        + u32::from(assigned_value)
 }
 
 fn list_slots(list: Node, source: &str) -> u32 {
@@ -279,13 +280,13 @@ fn list_slots(list: Node, source: &str) -> u32 {
     count
 }
 
-fn parameter_list(function: Node) -> Option<Node> {
+fn parameter_list<'t>(function: Node<'t>, path: &[Step<'t>]) -> Option<Node<'t>> {
     if matches!(
         function.kind(),
         "compact_constructor_declaration" | "accessor_declaration"
     ) {
-        let owner = function.parent()?.parent()?;
-        return owner.child_by_field_name("parameters");
+        let owner = &path[path.len().checked_sub(2)?];
+        return owner.node.child_by_field_name("parameters");
     }
     if let Some(parameters) = function
         .children_by_field_name("parameters", &mut function.walk())

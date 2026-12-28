@@ -2,7 +2,7 @@
 
 use tree_sitter::Node;
 
-use crate::metrics::Step;
+use crate::metrics::{Step, before_child};
 use crate::tree::{code_children, first_code_child, wrapped_value};
 
 /// Longer names are computed keys or patterns, which can hold functions themselves.
@@ -79,7 +79,7 @@ impl<'t, 's> Bound<'t, 's> {
             return None;
         }
         let (holder, value) = binding(node, path, source)?;
-        let target = binding_target(path[holder].node, value)?;
+        let target = binding_target(path[holder].node, value, before_child(path, holder))?;
         let mut kind = Target::Name;
         let name;
         if let Some((object, key)) = member(target, source) {
@@ -392,7 +392,7 @@ fn passes_outward(path: &[Step], index: usize, value: Node, source: &str) -> boo
     let outer = index.checked_sub(1).map(|outer| path[outer].node);
     match step.kind {
         "arguments" => {
-            first_code_child(step.node) == Some(value)
+            before_child(path, index).is_none()
                 && outer.is_some_and(|call| returns_argument(call, source))
         }
         "call_expression" => value.kind() == "arguments" && returns_argument(step.node, source),
@@ -429,18 +429,19 @@ fn returns_block(call: Node, source: &str) -> bool {
             .is_some_and(|method| matches!(&source[method.byte_range()], "lambda" | "proc"))
 }
 
-/// What `holder` gives the value `value` to.
-fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
+/// What `holder` gives the value `value` to, where `before` is the child before the value.
+fn binding_target<'t>(
+    holder: Node<'t>,
+    value: Node<'t>,
+    before: Option<Node<'t>>,
+) -> Option<Node<'t>> {
     if holder.kind() == "cascade_section" {
         let parts = code_children(holder);
         return (parts.get(1).copied()).filter(|_| parts.last() == Some(&value));
     }
     if holder.kind() == "function_value_parameters" {
         // Kotlin writes `= {}` next to the parameter.
-        return std::iter::successors(value.prev_named_sibling(), Node::prev_named_sibling)
-            // Each step searches the list again, and comments may fill it.
-            .take(16)
-            .find(|part| !part.is_extra())
+        return before
             .filter(|part| part.kind() == "parameter")
             .and_then(first_identifier);
     }

@@ -134,6 +134,11 @@ pub struct Step<'t> {
     continues_chain: bool,
     /// The child last visited that is not an extra such as a comment.
     previous: Option<Node<'t>>,
+    /// The named sibling before the node that is not an extra. Asking the tree for it takes time in
+    /// proportion to all that comes before.
+    before: Option<Node<'t>>,
+    /// The named child last visited that is not an extra.
+    previous_named: Option<Node<'t>>,
     /// Whether text that the parser could not read comes after `previous`.
     pub follows_error: bool,
     /// The logical operator last visited, until its right operand is.
@@ -209,6 +214,8 @@ pub fn scan(
             inner: Nesting::default(),
             continues_chain: false,
             previous: None,
+            before: path.last().and_then(|parent| parent.previous_named),
+            previous_named: None,
             follows_error: false,
             pending: None,
             joined: None,
@@ -229,8 +236,20 @@ pub fn scan(
     scanner.found
 }
 
+/// What is before the child that leads to the node being visited, of the node at `index` of its
+/// ancestors `path`, like [`Step::before`].
+pub fn before_child<'t>(path: &[Step<'t>], index: usize) -> Option<Node<'t>> {
+    match path.get(index + 1) {
+        Some(child) => child.before,
+        None => path[index].previous_named,
+    }
+}
+
 impl<'t> Step<'t> {
     fn observe_child(&mut self, child: &Step<'t>) {
+        if child.named && !child.extra {
+            self.previous_named = Some(child.node);
+        }
         if child.node.is_error() {
             self.follows_error = true;
         } else if !child.extra {

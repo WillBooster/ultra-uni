@@ -396,16 +396,42 @@ fn lambdas_in_real_declarations_have_names() {
 }
 
 #[test]
-fn many_default_lambdas_are_named_in_linear_time() {
-    let parameters = "a: F = /**/ {}, ".repeat(16_000);
+fn functions_after_many_comments_are_named_in_linear_time() {
     let comments = "/**/ ".repeat(64_000);
-    let source = format!("fun f({parameters} b: F = {comments} {{}}) {{}}");
-    let start = std::time::Instant::now();
-    let metrics = measure_source("kotlin", &source, Detail::Detailed).unwrap();
-    assert!(start.elapsed().as_secs() < 10);
-    let functions = metrics.complexity.unwrap().functions.unwrap();
-    let is_named = |function: &&ultra_uni::FunctionMetrics| {
-        (function.details.as_ref()).is_some_and(|details| details.name.as_deref() == Some("a"))
-    };
-    assert_eq!(functions.iter().filter(is_named).count(), 16_000);
+    let lambdas = "a: F = /**/ {}, ".repeat(16_000);
+    let arguments = "() => {}, ".repeat(16_000);
+    for (language, source, count) in [
+        (
+            "kotlin",
+            format!("{comments} fun f({comments} {lambdas} a: F = {comments} {{}}) {{}}"),
+            16_001,
+        ),
+        (
+            "kotlin",
+            format!("{comments} {}", "fun f(a: F = {}) {}\n".repeat(16_000)),
+            16_000,
+        ),
+        (
+            "csharp",
+            format!(
+                "class A {{ {comments} {} int a() {{}} }}",
+                "int B { get { return 1; } }\n".repeat(16_000)
+            ),
+            1,
+        ),
+        (
+            "typescript",
+            format!("{comments} const a = memo({comments} () => {{}}, {arguments});"),
+            1,
+        ),
+    ] {
+        let start = std::time::Instant::now();
+        let metrics = measure_source(language, &source, Detail::Detailed).unwrap();
+        assert!(start.elapsed().as_secs() < 10, "{language}");
+        let functions = metrics.complexity.unwrap().functions.unwrap();
+        let is_named = |function: &&ultra_uni::FunctionMetrics| {
+            (function.details.as_ref()).is_some_and(|details| details.name.as_deref() == Some("a"))
+        };
+        assert_eq!(functions.iter().filter(is_named).count(), count);
+    }
 }
