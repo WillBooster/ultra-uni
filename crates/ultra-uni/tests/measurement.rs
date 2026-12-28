@@ -38,7 +38,7 @@ fn unsupported_languages_return_native_errors() {
 
 #[test]
 fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
-    let cases: &[(&str, &str, &[&str])] = &[
+    let cases: &[(&str, &str, &[(Option<&str>, Option<&str>)])] = &[
         (
             "a.ts",
             "class Rules { decide() {} check = () => 1 }
@@ -49,62 +49,90 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              exports.run = function () {};
              Rules.prototype.reset = function () {};
              handlers['save'] = () => {};
-             handlers[key] = () => {};",
+             handlers[key] = () => {};
+             const Cell = memo(() => null, (a, b) => a === b);
+             let onError = given || (() => null);
+             const Page = function Inner() {};",
             &[
-                "Rules.decide",
-                "Rules.check",
-                "load",
-                "api.admin.load",
-                "api.admin.x",
-                "?",
-                "Row",
-                "exports.run",
-                "Rules.reset",
-                "handlers.save",
-                "?",
+                (Some("Rules"), Some("decide")),
+                (Some("Rules"), Some("check")),
+                (None, Some("load")),
+                (Some("api.admin"), Some("load")),
+                (Some("api.admin"), Some("x")),
+                (None, None),
+                (None, Some("Row")),
+                (Some("exports"), Some("run")),
+                (Some("Rules"), Some("reset")),
+                (Some("handlers"), Some("save")),
+                (None, None),
+                (None, Some("Cell")),
+                (None, None),
+                (None, Some("onError")),
+                (None, Some("Page")),
             ],
         ),
         (
             "a.go",
             "package a\nfunc (r *Rules[T]) Decide() {}\nfunc Run() { f := func() {}; f() }",
-            &["Rules.Decide", "Run", "f"],
+            &[
+                (Some("Rules"), Some("Decide")),
+                (None, Some("Run")),
+                (None, Some("f")),
+            ],
         ),
         (
             "a.rs",
             "impl<T> Rules<T> { fn decide(&self) { let f = |x: u32| x; } }\nmod m { fn run() {} }",
-            &["Rules.decide", "f", "m.run"],
+            &[
+                (Some("Rules"), Some("decide")),
+                (None, Some("f")),
+                (Some("m"), Some("run")),
+            ],
         ),
         (
             "a.cpp",
             "void ns::Rules::decide() {}\nclass Rules { void run() {} };",
-            &["ns::Rules.decide", "Rules.run"],
+            &[
+                (Some("ns::Rules"), Some("decide")),
+                (Some("Rules"), Some("run")),
+            ],
         ),
         (
             "A.cs",
             "class Rules { int Size { get { return 1; } } void Run() { } }",
-            &["Rules.Size.get", "Rules.Run"],
+            &[
+                (Some("Rules.Size"), Some("get")),
+                (Some("Rules"), Some("Run")),
+            ],
         ),
         (
             "a.py",
-            "class Rules:\n    def decide(self): pass\nhandlers['save'] = lambda: 1\n",
-            &["Rules.decide", "handlers.save"],
+            "class Rules:\n    def decide(self): pass\nhandlers['save'] = lambda: 1\nitems.sort(key=lambda item: item)\n",
+            &[
+                (Some("Rules"), Some("decide")),
+                (Some("handlers"), Some("save")),
+                (None, None),
+            ],
+        ),
+        (
+            "a.hs",
+            "module A where\nrun = \\x -> x\n",
+            &[(None, Some("run"))],
         ),
         (
             "a.rb",
             "module M\n  def self.run; end\nend\ndef Rules.decide; end\n",
-            &["M.run", "Rules.decide"],
+            &[(Some("M"), Some("run")), (Some("Rules"), Some("decide"))],
         ),
     ];
     for &(path, source, expected) in cases {
         let language = detect_language(path).unwrap();
         let metrics = measure_source(&language, source, Detail::Detailed).unwrap();
         let functions = metrics.complexity.unwrap().functions.unwrap();
-        let names: Vec<String> = (functions.iter())
+        let names: Vec<_> = (functions.iter())
             .map(|function| {
                 let details = function.details.as_ref().unwrap();
-                let name = details.name.as_deref().unwrap_or("?");
-                (details.container_name.as_deref())
-                    .map_or(name.to_owned(), |owner| format!("{owner}.{name}"))
+                (details.container_name.as_deref(), details.name.as_deref())
             })
             .collect();
         assert_eq!(names, expected, "{path}");

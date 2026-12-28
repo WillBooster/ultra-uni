@@ -68,7 +68,7 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
             "pair" if is_in_object => {
                 keys.push(text(node.child_by_field_name("key")?, source)?);
             }
-            _ if is_in_object && !is_wrapper(step.kind) => {
+            _ if is_in_object && !passes_value(node, inner, source) => {
                 let target = binding_target(node, inner)?;
                 let name = text(target, source)?;
                 if matches!(step.kind, "variable_declarator" | "assignment_expression") {
@@ -202,13 +202,21 @@ fn is_type(kind: &str) -> bool {
 fn binding<'t>(node: Node<'t>, path: &[Step<'t>], source: &str) -> Option<(usize, Node<'t>)> {
     let mut value = node;
     for (index, step) in path.iter().enumerate().rev() {
-        let is_component =
-            step.kind == "arguments" && index > 0 && wraps_component(path[index - 1].node, source)
-                || step.kind == "call_expression"
-                    && value.kind() == "arguments"
-                    && wraps_component(step.node, source);
-        if !is_wrapper(step.kind) && !is_component {
-            return Some((index, value));
+        let outer = index.checked_sub(1).map(|outer| path[outer].node);
+        let is_component = step.kind == "arguments"
+            && first_code_child(step.node) == Some(value)
+            && outer.is_some_and(|call| wraps_component(call, source))
+            || step.kind == "call_expression"
+                && value.kind() == "arguments"
+                && wraps_component(step.node, source);
+        // Haskell's `f = \x -> x`.
+        let is_equation = step.kind == "match"
+            && step.node.child_by_field_name("expression") == Some(value)
+            && outer.is_some_and(|bind| bind.kind() == "bind");
+        if !passes_value(step.node, value, source) && !is_component && !is_equation {
+            let is_argument = step.kind == "keyword_argument"
+                || step.kind == "pair" && outer.is_some_and(|args| args.kind() == "argument_list");
+            return (!is_argument).then_some((index, value));
         }
         value = step.node;
     }
@@ -224,20 +232,30 @@ fn wraps_component(call: Node, source: &str) -> bool {
         })
 }
 
-/// Whether a node of `kind` has the value of the expression in it.
-fn is_wrapper(kind: &str) -> bool {
+/// Whether `node` can have the value of the expression `value` in it.
+fn passes_value(node: Node, value: Node, source: &str) -> bool {
+    let is_default = || {
+        node.child_by_field_name("right") == Some(value)
+            && (node.child_by_field_name("operator")).is_some_and(|operator| {
+                let operator = &source[operator.byte_range()];
+                matches!(operator, "||" | "&&" | "??" | "or" | "and")
+            })
+    };
     matches!(
-        kind,
+        node.kind(),
         "parenthesized_expression" | "as_expression" | "satisfies_expression" | "expression_list"
-    )
+    ) || is_default()
 }
 
 /// What `holder` gives the value `value` to.
 fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
     let holds = |field: &str| holder.child_by_field_name(field) == Some(value);
-    let is_value = ["value", "right", "initializer"]
-        .iter()
-        .any(|field| holds(field))
+    // Binary expressions have a right side too.
+    let assigns = holder.kind().contains("assign") || holder.kind() == "short_var_declaration";
+    let is_value = holds("value")
+        || holds("initializer")
+        || holds("right") && assigns
+        || holds("match") && holder.kind() == "bind"
         // C#, Kotlin, and Zig write the value as the last child.
         || matches!(
             holder.kind(),
