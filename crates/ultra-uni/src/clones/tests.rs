@@ -14,6 +14,10 @@ const TOTAL: &str = "export function total(items: Item[]) {
 ";
 
 fn find(files: &[(&str, &str)]) -> Vec<CloneGroup> {
+    find_with(files, CloneOptions::default())
+}
+
+fn find_with(files: &[(&str, &str)], options: CloneOptions) -> Vec<CloneGroup> {
     let sources: BTreeMap<_, _> = files
         .iter()
         .map(|&(path, source)| {
@@ -22,7 +26,7 @@ fn find(files: &[(&str, &str)]) -> Vec<CloneGroup> {
             (path.to_owned(), read)
         })
         .collect();
-    find_clones(&sources, CloneOptions::default()).unwrap()
+    find_clones(&sources, options).unwrap()
 }
 
 /// The path, the first and last line, and the matching lines of each copy.
@@ -85,6 +89,17 @@ fn code_of_one_shape_with_other_names_and_values_is_no_copy() {
             .collect()
     };
     assert!(find(&[("a.ts", &table("a")), ("b.ts", &table("b"))]).is_empty());
+
+    let count = |other: &str| {
+        let options = CloneOptions {
+            min_tokens: 5,
+            ..CloneOptions::default()
+        };
+        let first = "register('a0', a0Handler);\n";
+        find_with(&[("a.ts", first), ("b.ts", other)], options).len()
+    };
+    assert_eq!(count("register('a0', a0Handler);\n"), 1);
+    assert_eq!(count("register('b0', b0Handler);\n"), 0);
 }
 
 #[test]
@@ -187,7 +202,7 @@ fn dependencies_do_not_count_wherever_they_are() {
     let listed = include_str!("../../../../test/fixtures/oss/eri-tasks.rb");
     let modules = include_str!("../../../../test/fixtures/oss/serde-lib.rs");
     let attributed = include_str!("../../../../test/fixtures/oss/hono-vite.config.ts");
-    let computed = include_str!("../../../../test/fixtures/oss/paperclip-web_steps.rb");
+    let computed = include_str!("../../../../test/fixtures/oss/redmine-recurring-tasks-init.rb");
     let groups = find(&[
         ("install.py", nested),
         ("a.js", required),
@@ -245,7 +260,7 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("tasks/a.rb", 3, &[8]),
         ("a.rs", 200, &[175, 180, 260]),
         ("attributed/a.ts", 106, &[104, 105]),
-        ("computed/a.rb", 27, &[22, 23, 24, 25]),
+        ("computed/a.rb", 3, &[1]),
     ] {
         let copy = copies()
             .find(|copy| copy.path == path && copy.start.line <= start && copy.end.line > start + 9)
