@@ -110,3 +110,23 @@ impl Shape {
         }
     }
 }
+
+/// The expression in parentheses, a cast, or an assertion, which has the same value.
+pub fn wrapped_value(node: Node) -> Option<Node> {
+    match node.kind() {
+        // TypeScript's `<T>value`.
+        "type_assertion" => node.named_children(&mut node.walk()).last(),
+        "parenthesized_expression"
+        | "parenthesized_statements"
+        | "parens"
+        | "as_expression"
+        | "cast_expression"
+        | "named_cast_expression"
+        | "type_cast_expression"
+        | "non_null_expression"
+        | "satisfies_expression" => node
+            .child_by_field_name("value")
+            .or_else(|| first_code_child(node)),
+        _ => None,
+    }
+}

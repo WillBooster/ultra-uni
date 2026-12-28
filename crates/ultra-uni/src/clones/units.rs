@@ -9,7 +9,7 @@ use crate::language::Profile;
 use crate::lint::{LineIndex, Position};
 use crate::metrics::{self, ScanMode, Step};
 use crate::parse;
-use crate::tree::{KindCache, first_code_child, walk};
+use crate::tree::{KindCache, first_code_child, walk, wrapped_value};
 
 /// What `find_clones` needs of a file. It is independent of the source text and of other files,
 /// so files can be read in parallel.
@@ -267,10 +267,8 @@ fn source_of_value(node: Node) -> Option<Node> {
             node.child_by_field_name("right").filter(|_| is_variable)
         }
         // PHP's `@include 'a.php'`.
-        "error_suppression_expression" | "parenthesized_expression" | "await_expression" => {
-            first_code_child(node)
-        }
-        _ => None,
+        "error_suppression_expression" | "await_expression" => first_code_child(node),
+        _ => wrapped_value(node),
     }
 }
 

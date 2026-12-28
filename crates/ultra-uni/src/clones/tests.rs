@@ -137,6 +137,7 @@ fn dependencies_do_not_count_wherever_they_are() {
     let nested = include_str!("../../../../test/fixtures/oss/scons-install.py");
     let required = include_str!("../../../../test/fixtures/oss/webpack-syntax-core.js");
     let lazy = include_str!("../../../../test/fixtures/oss/node10-util.js");
+    let cast = include_str!("../../../../test/fixtures/oss/browser-extension-compat-data-api.ts");
     let awaited = include_str!("../../../../test/fixtures/oss/etherpad-migrateDirtyDBtoRealDB.ts");
     let conditional = include_str!("../../../../test/fixtures/oss/google-api-php-Curl.php");
     let suppressed = include_str!("../../../../test/fixtures/oss/kirby-shopify-index.php");
@@ -148,6 +149,8 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("b.js", required),
         ("lazy/a.js", lazy),
         ("lazy/b.js", lazy),
+        ("cast/a.ts", cast),
+        ("cast/b.ts", cast),
         ("a.ts", awaited),
         ("b.ts", awaited),
         ("a.php", conditional),
@@ -165,6 +168,7 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("install.py", 316, &[320, 325]),
         ("a.js", 6, &[8, 9, 10]),
         ("a.ts", 28, &[27]),
+        ("cast/a.ts", 46, &[47]),
         ("lazy/a.js", 1459, &[1460, 1461]),
         ("a.php", 24, &[25]),
         ("a/index.php", 12, &[3, 5, 7, 8, 9, 10]),

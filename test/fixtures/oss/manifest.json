@@ -2602,5 +2602,11 @@
     "repository": "https://github.com/andrewrk/sdl-zig-demo",
     "commit": "f749c39ab614d3a37f48d86283a92464cd112e38",
     "path": "src/main.zig"
+  },
+  {
+    "file": "browser-extension-compat-data-api.ts",
+    "repository": "https://github.com/cezaraugusto/browser-extension-compat-data",
+    "commit": "0f58b2affdc2125ff8cb7f140ecdbfaa5bb34a72",
+    "path": "src/api.ts"
   }
 ]

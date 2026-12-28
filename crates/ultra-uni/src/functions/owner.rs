@@ -3,7 +3,7 @@
 use tree_sitter::Node;
 
 use crate::metrics::Step;
-use crate::tree::first_code_child;
+use crate::tree::{first_code_child, wrapped_value};
 
 /// Longer names are computed keys or patterns, which can hold functions themselves.
 const MAX_NAME_BYTES: usize = 256;
@@ -378,20 +378,11 @@ fn returns_block(call: Node, source: &str) -> bool {
 
 /// Whether `node` can have the value of the expression `value` in it.
 fn passes_value(node: Node, value: Node, source: &str) -> bool {
+    if wrapped_value(node) == Some(value) {
+        return true;
+    }
     match node.kind() {
-        "parenthesized_expression"
-        | "parenthesized_statements"
-        | "parens"
-        | "as_expression"
-        | "cast_expression"
-        | "named_cast_expression"
-        | "type_cast_expression"
-        | "non_null_expression"
-        | "reference_expression"
-        | "satisfies_expression"
-        | "type_assertion"
-        | "expression_list"
-        | "literal_element" => true,
+        "reference_expression" | "expression_list" | "literal_element" => true,
         "ternary_expression" | "conditional_expression" | "conditional" => {
             let condition = if node.child_by_field_name("alternative").is_some() {
                 node.named_child(0)
