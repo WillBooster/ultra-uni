@@ -36,7 +36,7 @@ function run(
   runtime = 'node',
   directory = '.'
 ): { status: number | null; stdout: string; stderr: string } {
-  const options = { cwd: path.join(cwd, directory), input, encoding: 'utf8' } as const;
+  const options = { cwd: path.join(cwd, directory), input, encoding: 'utf8', timeout: 60_000 } as const;
   const { status, stdout, stderr } = spawnSync(runtime, [cli, ...args], options);
   return { status, stdout, stderr };
 }
@@ -1095,13 +1095,14 @@ test('gives a file the same type errors in every selection', () => {
   expect(outcomes.map(({ stdout }) => stdout.match(/TS\d+/gu))).toEqual(selections.map(() => ['TS2835']));
 });
 
-test('refuses a pipe in place of a configuration', () => {
+test.skipIf(process.platform === 'win32')('refuses a pipe in place of a configuration', () => {
   write('app.ts', 'debugger;\n');
+  write('.oxlintrc.json', { extends: ['./base.json'] });
   for (const { name, command } of [
-    { name: '.oxlintrc.json', command: 'lint' },
+    { name: 'base.json', command: 'lint' },
     { name: 'bunfig.toml', command: 'format' },
   ]) {
-    spawnSync('mkfifo', [path.join(cwd, name)]);
+    expect(spawnSync('mkfifo', [path.join(cwd, name)]).status).toBe(0);
     expect(run([command, 'app.ts'])).toMatchObject({
       status: 2,
       stderr: expect.stringContaining('Expected a regular configuration file'),
@@ -1127,6 +1128,7 @@ test('looks up an exported TypeScript preset like TypeScript', () => {
   };
   expect(status({ require: './index.cjs', types: './loose.json' })).toBe(0);
   expect(status({ node: './missing.json', default: './loose.json' })).toBe(0);
+  expect(status('./loose.js')).toBe(0);
   expect(status('./missing.json')).toBe(2);
 });
 

@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-import { checkShape, nearestConfig, readJsonc } from './configFiles.mjs';
+import { checkShape, nearestConfig, readJsonc, readText } from './configFiles.mjs';
 
 /** The conditions of package exports with which TypeScript looks up a configuration. */
 const conditions = new Set(['default', 'node', 'require', 'types']);
@@ -38,7 +38,7 @@ export function tsconfigs(rootOf) {
 
 /** Reads the options that a caller passes for `checkProject`, which validates them. */
 export function readProjectConfig(file) {
-  return JSON.parse(readFileSync(file, 'utf8'));
+  return JSON.parse(readText(file));
 }
 
 function projectOptions(options) {
@@ -163,7 +163,7 @@ function packageCandidates(base, file) {
     .join('/');
   return packageRoots(path.dirname(file)).flatMap((root) => {
     const manifestFile = path.join(root, name, 'package.json');
-    const manifest = existsSync(manifestFile) ? JSON.parse(readFileSync(manifestFile, 'utf8')) : {};
+    const manifest = existsSync(manifestFile) ? JSON.parse(readText(manifestFile)) : {};
     if (manifest.exports !== undefined && manifest.exports !== null) {
       const exported = exportedPreset(path.join(root, name), manifest.exports, `.${base.slice(name.length)}`);
       return exported === undefined ? [] : [exported];
@@ -202,8 +202,10 @@ function exportedPreset(directory, exported, subpath) {
 
 function existingPreset(directory, target, match) {
   if (typeof target === 'string') {
-    const file = path.join(directory, match.isDirectory ? target + match.rest : target.replaceAll('*', match.rest));
+    const named = path.join(directory, match.isDirectory ? target + match.rest : target.replaceAll('*', match.rest));
     if (match.isDirectory && match.rest && !target.endsWith('/')) return;
+    // TypeScript looks for the JSON file next to a script that a package exports.
+    const file = named.replace(/(?:\.js|(?:\.d)?\.ts)$/u, '.json');
     return target.startsWith('./') && file.endsWith('.json') && isFile(file) ? file : undefined;
   }
   const entries = Object.entries(target ?? {});
