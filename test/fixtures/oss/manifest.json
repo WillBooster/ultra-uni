@@ -3682,5 +3682,23 @@
     "repository": "https://github.com/apache/echarts",
     "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
     "path": "src/component/visualMap/VisualMapModel.ts"
+  },
+  {
+    "file": "clerk-note-utils.ts",
+    "repository": "https://github.com/electron/clerk",
+    "commit": "062c81b724a4b714eb6a2a85c4342cf6db65603f",
+    "path": "src/note-utils.ts"
+  },
+  {
+    "file": "clerk-constants.ts",
+    "repository": "https://github.com/electron/clerk",
+    "commit": "062c81b724a4b714eb6a2a85c4342cf6db65603f",
+    "path": "src/constants.ts"
+  },
+  {
+    "file": "rc-slider-useOffset.ts",
+    "repository": "https://github.com/react-component/slider",
+    "commit": "fd1d685b77ba794bc8f24c3083a6a6a0be0de9de",
+    "path": "src/hooks/useOffset.ts"
   }
 ]

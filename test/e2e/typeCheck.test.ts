@@ -3262,6 +3262,30 @@ export const bad = <T>(options?: T) => (options || {}).key;`,
     useError: { code: 'TS2339', start: { line: 2 } },
     absent: [['VisualMapModel.ts', "does not exist on type 'T | object'"]],
   },
+  {
+    name: 'other values where a constant of a module is the first one',
+    files: { 'note-utils.ts': fixture('clerk-note-utils.ts'), 'constants.ts': fixture('clerk-constants.ts') },
+    use: `import * as constants from './constants';
+declare function same<T>(value: T): T;
+export let text = constants.NO_NOTES_BODY; text = 'other';
+export let part = same('a'); part = 'b';
+export function f(name: string) { let mode = name || false; if (!mode) return ''; return mode.length; }
+export let wide = Math.random() > 1 ? 'a' : 'b'; wide = 'c'; wide = 1;`,
+    useError: { code: 'TS2322', start: { line: 6 } },
+    absent: [['note-utils.ts', "Cannot assign 'string'"]],
+  },
+  {
+    name: 'a default of a parameter whose type the context gives',
+    files: { 'useOffset.ts': fixture('rc-slider-useOffset.ts') },
+    use: `type Mode = 'unit' | 'dist';
+declare function take(mode: Mode): void;
+declare function on(callback: (mode?: Mode) => void): void;
+on((mode = 'unit') => take(mode));
+export const f: (mode?: Mode) => void = (mode = 'unit') => take(mode);
+export function bad(mode = 'unit') { take(mode); }`,
+    useError: { code: 'TS2345', start: { line: 6 } },
+    absent: [['useOffset.ts', "Argument of type 'string' cannot be passed"]],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

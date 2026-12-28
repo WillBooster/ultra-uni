@@ -161,11 +161,13 @@ impl<'a> Project<'a> {
         } else if ast.is(id, &[K::RequiredParam, K::OptionalParam])
             && let Some(target) = self.contextual_parameter(site)
         {
-            if ast.field(id, F::Value).is_some() {
+            return if ast.field(id, F::Value).is_some() {
                 target.without_null()
+            } else if ast.kind(id) == K::OptionalParam {
+                target.optional()
             } else {
                 target
-            }
+            };
         } else {
             value()
         };
@@ -233,7 +235,12 @@ impl<'a> Project<'a> {
         {
             return ty;
         }
-        Type::alternatives(ty.choices().iter().map(Type::wide))
+        let wide = Type::alternatives(ty.choices().iter().map(Type::wide));
+        // The value tells which alternatives a wider variable starts with.
+        if wide.choices().len() > 1 {
+            return Opaque;
+        }
+        wide
     }
 
     /// Finds the literal types of an expression, apart by whether they come from a literal or from a
@@ -278,7 +285,7 @@ impl<'a> Project<'a> {
             }
             // A `readonly` field without a type can have the literal type of its value.
             K::Member => match self.infer(self.field(site, F::Object)?) {
-                Class(_) => return None,
+                Class(_) | Module(_) => return None,
                 Shape(owner) if !self.is_object_literal(&Shape(owner)) => {
                     if self
                         .ast(owner)
@@ -290,13 +297,10 @@ impl<'a> Project<'a> {
                 }
                 _ => false,
             },
-            K::Call => match self.infer(self.field(site, F::Function)?) {
-                Function(function) => self.annotation(function).is_none(),
-                _ => return None,
-            },
             K::Unary => matches!(ast.operator(site.id), "-" | "+"),
             K::Str | K::Template | K::Number | K::True | K::False => true,
-            _ => false,
+            K::AsExpr | K::TypeAssertion => false,
+            _ => return None,
         };
         let literals = if is_fresh { fresh } else { declared };
         let ty = if ast.kind(site.id) == K::ShorthandProp {
