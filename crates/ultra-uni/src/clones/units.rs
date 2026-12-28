@@ -192,7 +192,8 @@ fn names_dependency(node: Node, source: &str) -> bool {
 enum Dependency {
     No,
     Always,
-    /// If it calls a function like CommonJS's `require` and does nothing else.
+    /// If it calls a function like CommonJS's `require`, or exports from another module, and does
+    /// nothing else.
     IfRequired,
 }
 
@@ -206,15 +207,20 @@ impl Dependency {
             | "extern_crate_declaration"
             | "using_directive"
             | "extern_alias_directive"
+            | "library_export"
+            | "part_directive"
+            | "part_of_directive"
             | "namespace_use_declaration" => Self::Always,
             // PHP's have a value, which `$config = require 'config.php';` uses.
             "include_expression"
             | "include_once_expression"
             | "require_expression"
             | "require_once_expression" => Self::No,
-            "lexical_declaration" | "variable_declaration" | "expression_statement" | "call" => {
-                Self::IfRequired
-            }
+            "lexical_declaration"
+            | "variable_declaration"
+            | "expression_statement"
+            | "call"
+            | "export_statement" => Self::IfRequired,
             _ if is_named => Self::Always,
             _ => Self::No,
         }
@@ -241,6 +247,7 @@ fn requires(mut node: Node, source: &str) -> bool {
         "expression_statement" => {
             first_code_child(node).is_some_and(|expression| requires(expression, source))
         }
+        "export_statement" => node.child_by_field_name("source").is_some(),
         "include_expression"
         | "include_once_expression"
         | "require_expression"
