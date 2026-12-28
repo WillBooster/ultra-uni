@@ -202,6 +202,11 @@ const listMetrics = {
   functions: [{ ...complexity, ncss: 4, start: { line: 2, column: 1 }, end: { line: 2, column: 50 } }],
 };
 
+test('the Worker formats an initializer list with more than a million tokens', async () => {
+  const list = `int data[] = {${'0,'.repeat(800_000)}};\n`;
+  expect(await call('format', 'cpp', list)).toMatchObject({ status: 200 });
+});
+
 test('the Worker budgets C++ token layout without requiring a full parse', async () => {
   expect(await call('format', 'cpp', initializerList(400_000))).toEqual(overBudget);
   expect(await call('format', 'cpp', stressList)).toMatchObject({ status: 200 });
