@@ -394,3 +394,17 @@ fn lambdas_in_real_declarations_have_names() {
         assert!(is_found, "{name}");
     }
 }
+
+#[test]
+fn many_default_lambdas_are_named_in_linear_time() {
+    let parameters = "a: F = {}, ".repeat(16_000);
+    let source = format!("fun f({parameters}) {{}}");
+    let start = std::time::Instant::now();
+    let metrics = measure_source("kotlin", &source, Detail::Detailed).unwrap();
+    assert!(start.elapsed().as_secs() < 10);
+    let functions = metrics.complexity.unwrap().functions.unwrap();
+    let is_named = |function: &&ultra_uni::FunctionMetrics| {
+        (function.details.as_ref()).is_some_and(|details| details.name.as_deref() == Some("a"))
+    };
+    assert_eq!(functions.iter().filter(is_named).count(), 16_000);
+}
