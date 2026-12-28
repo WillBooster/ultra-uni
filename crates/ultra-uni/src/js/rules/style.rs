@@ -2,6 +2,7 @@ mod branches;
 mod jsx;
 mod shape;
 mod text;
+mod values;
 
 use super::super::ast::{Ast, F, Id, K};
 use super::super::{Ctx, Fix};
@@ -68,10 +69,17 @@ optional_rules! {
     join JOIN "unicorn/require-array-join-separator",
     digits DIGITS "unicorn/require-number-to-fixed-digits-argument",
     throw THROW "unicorn/throw-new-error",
+    index_check INDEX_CHECK "unicorn/consistent-existence-index-check",
     escapes ESCAPES "unicorn/escape-case",
+    length LENGTH "unicorn/explicit-length-check",
+    await_member AWAIT_MEMBER "unicorn/no-await-expression-member",
     hex HEX "unicorn/no-hex-escape",
     lonely LONELY "unicorn/no-lonely-if",
+    null NULL "unicorn/no-null",
+    object_default OBJECT_DEFAULT "unicorn/no-object-as-default-parameter",
+    undefined UNDEFINED "unicorn/no-useless-undefined",
     separators SEPARATORS "unicorn/numeric-separators-style",
+    global_this GLOBAL_THIS "unicorn/prefer-global-this",
     raw RAW "unicorn/prefer-string-raw",
     ternary TERNARY "unicorn/prefer-ternary",
     top_level TOP_LEVEL "unicorn/prefer-top-level-await",
@@ -88,6 +96,7 @@ impl Selection {
                 if self.equality {
                     equality(ctx, id);
                 }
+                self.value(ctx, id);
             }
             K::Pair if self.shorthand => shorthand(ctx, id),
             K::JsxOpening | K::JsxSelfClosing => self.jsx(ctx, id),
@@ -114,7 +123,12 @@ impl Selection {
                 if self.numbers && ctx.global(id, "NaN") {
                     number(ctx, id, "NaN");
                 }
+                self.value(ctx, id);
             }
+            K::Member | K::Subscript => {
+                self.value(ctx, id);
+            }
+            K::Null | K::Await | K::ShorthandProp => self.value(ctx, id),
             K::If | K::Case | K::Default | K::Throw => self.branch(ctx, id),
             kind => self.check_declaration(ctx, id, kind),
         }
@@ -125,6 +139,9 @@ impl Selection {
             K::TypeAlias if self.interfaces => interface(ctx, id),
             K::Primitive if self.any && ctx.ast.text(id) == "any" => {
                 ctx.report(ANY, id, "Specify a type or use `unknown` instead of `any`");
+            }
+            _ if ctx.ast.is_function(id) => {
+                self.value(ctx, id);
             }
             _ => {}
         }
