@@ -49,6 +49,11 @@ pub(super) fn group(files: &[&CloneSource], paths: &[&str], pairs: Vec<Pair>) ->
     }
     let mut members: Vec<Copies> = members.into_values().collect();
     members.retain(|copies| copies.len() > 1);
+    for (run, tokens) in members.iter_mut().flatten() {
+        // An overlapping run that was not kept can match beyond this one.
+        let covered = files[run.file].tokens_in(&run.units);
+        tokens.retain(|token| covered.contains(token));
+    }
     drop_redundant(files, &mut members);
     let mut found: Vec<_> = (members.into_iter())
         .map(|copies| describe(files, paths, copies))

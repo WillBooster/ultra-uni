@@ -47,7 +47,7 @@ struct Link {
 }
 
 pub(super) fn find(files: &[&CloneSource], options: CloneOptions) -> Vec<Pair> {
-    let links = links(files);
+    let links = links(files, options.min_tokens);
     let mut pairs = Vec::new();
     for group in links.chunk_by(|a, b| a.files == b.files) {
         let (a, b) = group[0].files;
@@ -64,14 +64,17 @@ pub(super) fn find(files: &[&CloneSource], options: CloneOptions) -> Vec<Pair> {
 }
 
 /// The statements where equal seeds start, in ascending order.
-fn links(files: &[&CloneSource]) -> Vec<Link> {
+fn links(files: &[&CloneSource], min_tokens: u32) -> Vec<Link> {
+    // A longer seed would reach beyond the smallest copies.
+    let [text_tokens, shape_tokens] =
+        [TEXT_SEED_TOKENS, SHAPE_SEED_TOKENS].map(|tokens| tokens.min(min_tokens));
     let mut seeds: Vec<(u64, u32, u32)> = Vec::new();
     for (file, source) in files.iter().enumerate() {
         for (unit, _) in source.units.iter().enumerate() {
             seeds.extend(
                 [
-                    source.seed(unit, TEXT_SEED_TOKENS, true),
-                    source.seed(unit, SHAPE_SEED_TOKENS, false),
+                    source.seed(unit, text_tokens, true),
+                    source.seed(unit, shape_tokens, false),
                 ]
                 .into_iter()
                 .flatten()
@@ -122,8 +125,12 @@ impl CloneSource {
             .map_or(self.tokens.len() as u32, |unit| unit.tokens.start)
     }
 
+    pub(super) fn tokens_in(&self, units: &Range<u32>) -> Range<u32> {
+        self.offset(units.start)..self.offset(units.end)
+    }
+
     pub(super) fn size_of(&self, units: &Range<u32>) -> u32 {
-        self.offset(units.end) - self.offset(units.start)
+        self.tokens_in(units).len() as u32
     }
 }
 

@@ -105,6 +105,20 @@ fn similar_functions_in_a_row_are_one_group() {
 }
 
 #[test]
+fn a_copy_lists_only_lines_within_its_range() {
+    let source = include_str!("../../../../test/fixtures/oss/jni-sys-lib.rs");
+    let sources = BTreeMap::from([(
+        "lib.rs".to_owned(),
+        CloneSource::read("rust", source).unwrap(),
+    )]);
+    let groups = find_clones(&sources, CloneOptions::default()).unwrap();
+    for copy in groups.iter().flat_map(|group| &group.copies) {
+        let lines = copy.start.line..=copy.end.line;
+        assert!(copy.line_numbers.iter().all(|line| lines.contains(line)));
+    }
+}
+
+#[test]
 fn options_out_of_range_are_errors() {
     for (min_tokens, min_similarity) in [(0, 70), (50, 0), (50, 101)] {
         let options = CloneOptions {
