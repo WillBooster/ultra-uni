@@ -66,6 +66,14 @@ pub fn first_code_child(node: Node) -> Option<Node> {
         .find(|child| !child.is_extra())
 }
 
+/// The named children that are not extras.
+pub fn code_children(node: Node) -> Vec<Node> {
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .filter(|child| !child.is_extra())
+        .collect()
+}
+
 /// A preorder sequence with child counts identifies the whole ordered tree.
 /// Keeping this instead of a Tree lets us free its arena before reparsing.
 pub struct Structure(Vec<Shape>);
@@ -108,5 +116,25 @@ impl Shape {
             missing: node.is_missing(),
             has_error: node.has_error(),
         }
+    }
+}
+
+/// The expression in parentheses, a cast, or an assertion, which has the same value.
+pub fn wrapped_value(node: Node) -> Option<Node> {
+    match node.kind() {
+        // TypeScript's `<T>value`.
+        "type_assertion" => code_children(node).last().copied(),
+        "parenthesized_expression"
+        | "parenthesized_statements"
+        | "parens"
+        | "as_expression"
+        | "cast_expression"
+        | "named_cast_expression"
+        | "type_cast_expression"
+        | "non_null_expression"
+        | "satisfies_expression" => node
+            .child_by_field_name("value")
+            .or_else(|| first_code_child(node)),
+        _ => None,
     }
 }

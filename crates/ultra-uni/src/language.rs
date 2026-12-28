@@ -74,6 +74,8 @@ pub struct Profile {
     pub bare_bodies: &'static [&'static str],
     /// Children of `statement_lists` that are not statements.
     pub uncounted: &'static [&'static str],
+    /// Functions that load the module which their argument names.
+    pub loaders: &'static [&'static str],
 }
 
 #[derive(Clone, Copy)]
@@ -141,6 +143,7 @@ const BASE: Profile = Profile {
     statement_lists: &[],
     bare_bodies: &[],
     uncounted: &[],
+    loaders: &[],
 };
 
 pub type SyntaxParser = for<'s> fn(&'s str) -> SyntaxTree<'s>;
@@ -705,6 +708,7 @@ const JAVASCRIPT: Profile = Profile {
         "debugger_statement",
         "with_statement",
     ],
+    loaders: &["import", "require"],
     ..BASE
 };
 
@@ -953,6 +957,7 @@ const RUBY: Profile = Profile {
         "empty_statement",
     ],
     statements: &["elsif", "when", "in_clause", "ensure"],
+    loaders: &["autoload", "require", "require_relative"],
     ..BASE
 };
 

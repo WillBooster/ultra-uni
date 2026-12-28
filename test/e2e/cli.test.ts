@@ -478,3 +478,35 @@ test('keeps invalid input and does not emit partial totals', () => {
   expect(run(['measure', file, 'valid.ts'])).toMatchObject({ status: 2, stdout: '' });
   expect(run(['format', '--write', '--stdin-filepath', 'valid.ts']).status).toBe(2);
 });
+
+test('lists copies across files and fails without a result when a file cannot be read', () => {
+  const load = [
+    'export async function load(id: string) {',
+    '  const response = await fetch(`/api/items/${id}`);',
+    '  if (!response.ok) throw new Error(`Failed to load ${id}`);',
+    '  const item = await response.json();',
+    '  cache.set(id, item);',
+    '  return item;',
+    '}',
+    '',
+  ].join('\n');
+  writeFileSync(path.join(cwd, 'a.ts'), load);
+  writeFileSync(path.join(cwd, 'b.ts'), `const cache = new Map();\n${load}`);
+  const result = run(['clones', '.']);
+  expect(result).toMatchObject({ status: 0, stderr: '' });
+  expect(JSON.parse(result.stdout)).toEqual([
+    {
+      redundantLines: 7,
+      copies: [
+        expect.objectContaining({ path: 'a.ts', start: { line: 1, column: 8 }, lineNumbers: [1, 2, 3, 4, 5, 6, 7] }),
+        expect.objectContaining({ path: 'b.ts', end: { line: 8, column: 2 }, lineNumbers: [2, 3, 4, 5, 6, 7, 8] }),
+      ],
+    },
+  ]);
+  expect(run(['clones', '--min-tokens', '500', '.'])).toMatchObject({ status: 0, stdout: '[]\n' });
+  for (const value of ['0', '-1', 'x']) {
+    expect(run(['clones', `--min-tokens=${value}`, '.'])).toMatchObject({ status: 2, stdout: '' });
+  }
+  writeFileSync(path.join(cwd, 'c.ts'), Buffer.from([0xff]));
+  expect(run(['clones', '.'])).toMatchObject({ status: 2, stdout: '' });
+});

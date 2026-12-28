@@ -20,11 +20,15 @@ const manifest = z
   .parse(JSON.parse(readFileSync(path.join(OssDir, 'manifest.json'), 'utf8')));
 
 test('every OSS fixture is what its origin publishes', { timeout: 180_000 }, async () => {
+  const entries = manifest.values();
+  // GitHub answers some of several hundred simultaneous requests with 503.
   await Promise.all(
-    manifest.map(async (entry) => {
-      const published = await fetchPublishedFile(entry.repository, entry.commit, entry.path);
-      const kept = readFileSync(path.join(OssDir, entry.file));
-      expect(withLfLineEndings(kept).equals(withLfLineEndings(published)), entry.file).toBe(true);
+    Array.from({ length: 24 }, async () => {
+      for (const entry of entries) {
+        const published = await fetchPublishedFile(entry.repository, entry.commit, entry.path);
+        const kept = readFileSync(path.join(OssDir, entry.file));
+        expect(withLfLineEndings(kept).equals(withLfLineEndings(published)), entry.file).toBe(true);
+      }
     })
   );
 });
@@ -47,7 +51,7 @@ async function fetchPublishedFile(repository: string, commit: string, filePath: 
     if (Buffer.isBuffer(outcome)) return outcome;
     // A missing file is an answer; only an unreachable or overloaded host is worth another attempt.
     const retryable = outcome === 'unreachable' || outcome === 429 || outcome >= 500;
-    if (!retryable || attempt === 3) throw new Error(`${url}: ${outcome}`);
+    if (!retryable || attempt === 5) throw new Error(`${url}: ${outcome}`);
     await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
   }
 }

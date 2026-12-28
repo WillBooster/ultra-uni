@@ -6,6 +6,7 @@ use std::ops::Range;
 use tree_sitter::{Node, Tree, TreeCursor};
 
 use crate::cases::Labels;
+use crate::clones;
 use crate::functions::{self, Function};
 use crate::language::{Category, Profile, TopLevel};
 use crate::merge::{Complexity, Merged, Totals};
@@ -24,6 +25,8 @@ pub enum Detail {
 pub enum ScanMode {
     Single(Detail),
     Configuration(Detail),
+    /// A summary that also lists the statements.
+    Statements,
 }
 
 /// The written code that causes an increment, by its byte offsets, which every view of a file
@@ -87,6 +90,8 @@ pub struct Scan {
     /// For each token that `scan` was given, the syntactic nesting of the code that starts
     /// there: what the level owner of the outermost node starting at the token gives its children.
     pub levels: Vec<Nesting>,
+    /// What `clones` compares, in preorder.
+    pub statements: Option<Vec<clones::Statement>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -264,6 +269,7 @@ impl<'a> Scanner<'a> {
         let (detail, running) = match mode {
             ScanMode::Single(detail) => (detail, Some(Totals::new(detail, 0))),
             ScanMode::Configuration(detail) => (detail, None),
+            ScanMode::Statements => (Detail::Summary, Some(Totals::new(Detail::Summary, 0))),
         };
         let mut scanner = Self {
             source,
@@ -274,6 +280,7 @@ impl<'a> Scanner<'a> {
             orders: running.is_none().then(HashMap::new),
             found: Scan {
                 running,
+                statements: matches!(mode, ScanMode::Statements).then(Vec::new),
                 ..Scan::default()
             },
         };
@@ -335,6 +342,11 @@ impl<'a> Scanner<'a> {
             ncss: ncss::count(current, cursor, path, self.source, profile),
             ..Score::default()
         };
+        if let Some(statements) = &mut self.found.statements
+            && clones::is_unit(node, score.ncss > 0, self.source, profile)
+        {
+            statements.push(clones::Statement::read(node, path, statements.last()));
+        }
         let parent_kind = path.last().map(|parent| parent.kind);
         if is_at_top(path) && !current.extra && profile.top_level.runs(node, path[0].node) {
             self.record_top_level();
@@ -474,9 +486,14 @@ impl<'a> Scanner<'a> {
             kind: node.kind_id(),
             order,
             name_start: name.unwrap_or(node).start_byte(),
-            details: self
-                .detailed
-                .then(|| Box::new(functions::FunctionDetails::read(node, name, self.source))),
+            details: self.detailed.then(|| {
+                Box::new(functions::FunctionDetails::read(
+                    node,
+                    name,
+                    path,
+                    self.source,
+                ))
+            }),
             range: node.byte_range(),
             is_statement,
             place: levels::function_place(current, self.arm_depth),
