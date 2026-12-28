@@ -16,10 +16,6 @@ const LONE_BRACE: &str = "`";
 /// How deep brackets can nest. The parser and the printer recurse for each level.
 const MAX_NESTING: usize = 150;
 
-/// How many code tokens a file may have for their texts to be stored. A Worker needs the memory for
-/// the rest of the layout in files with more.
-const MAX_TEXTS: usize = 256 * 1024;
-
 /// What the angle brackets hold beside names, in [`View::template_end`].
 #[derive(Clone, Copy, Default)]
 struct Operators {
@@ -40,9 +36,6 @@ pub struct View<'a> {
     pub seen: Vec<u32>,
     /// The code tokens, as positions in `seen`.
     code: Vec<u32>,
-    /// The texts of the code tokens as [`View::text`] gives them, or nothing in a file with more
-    /// than [`MAX_TEXTS`].
-    texts: Vec<&'a str>,
     mates: Vec<u32>,
     /// Whether a semicolon is directly in the braces that this code token opens.
     has_statements: Vec<bool>,
@@ -75,21 +68,14 @@ impl<'a> View<'a> {
             depths: Vec::with_capacity(code.len()),
             seen,
             code,
-            texts: Vec::new(),
             deep: Vec::new(),
             lone_braces: Vec::new(),
         };
-        if view.len() <= MAX_TEXTS {
-            view.texts = (0..view.len()).map(|index| view.read_text(index)).collect();
-        }
         let mut open: Vec<usize> = Vec::new();
         for index in 0..view.len() {
             view.depths.push(open.len().min(255) as u8);
             if view.is_lone_brace(index, open.last()) {
                 view.lone_braces.push(index);
-                if let Some(text) = view.texts.get_mut(index) {
-                    *text = LONE_BRACE;
-                }
                 continue;
             }
             match view.text(index) {
@@ -170,18 +156,23 @@ impl<'a> View<'a> {
     /// The text of a code token, or nothing past the end. Brackets in the spelling for keyboards
     /// without them have the usual one, and a lone brace has [`LONE_BRACE`].
     pub fn text(&self, index: usize) -> &'a str {
-        match self.texts.get(index) {
-            Some(text) => text,
-            None if index < self.len() && self.texts.is_empty() => self.read_text(index),
-            None => "",
+        let Some(&position) = self.code.get(index) else {
+            return "";
+        };
+        let text = self.tokens[self.seen[position as usize] as usize].text(self.source);
+        // Most tokens are none of these, and this function takes much of the time of a layout.
+        match text.as_bytes() {
+            [b'{' | b'}'] | [b'<', b'%'] | [b'%', b'>']
+                if self.lone_braces.binary_search(&index).is_ok() =>
+            {
+                LONE_BRACE
+            }
+            [b'<', b':'] => "[",
+            [b':', b'>'] => "]",
+            [b'<', b'%'] => "{",
+            [b'%', b'>'] => "}",
+            _ => text,
         }
-    }
-
-    fn read_text(&self, index: usize) -> &'a str {
-        if self.lone_braces.binary_search(&index).is_ok() {
-            return LONE_BRACE;
-        }
-        usual_spelling(self.written(index))
     }
 
     pub fn written(&self, index: usize) -> &'a str {
@@ -540,18 +531,6 @@ impl<'a> View<'a> {
             || !matches!(self.kind(index), Kind::Number | Kind::Text)
                 && !(matches!(self.text(index), "=" | "-" | "!" | "~" | "+")
                     && self.touches_next(index - 1))
-    }
-}
-
-/// The text of a token, where brackets in the spelling for keyboards without them have the usual
-/// one.
-fn usual_spelling(text: &str) -> &str {
-    match text {
-        "<:" => "[",
-        ":>" => "]",
-        "<%" => "{",
-        "%>" => "}",
-        text => text,
     }
 }
 
