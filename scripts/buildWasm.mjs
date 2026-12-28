@@ -25,10 +25,10 @@ execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'u
   cwd: rootDir,
   env: {
     ...process.env,
-    CARGO_PROFILE_RELEASE_OPT_LEVEL: 'z',
+    CARGO_PROFILE_RELEASE_OPT_LEVEL: '2',
     // Formatters recurse up to `MAX_DEPTH`, which the default stack of 1 MiB does not hold.
     CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
-      `-C link-arg=-zstack-size=4194304 -C link-arg=--import-memory -C link-arg=-Map=${linkerMap} -C llvm-args=-inline-threshold=80`,
+      `-C link-arg=-zstack-size=4194304 -C link-arg=--import-memory -C link-arg=-Map=${linkerMap} -C llvm-args=-inline-threshold=40`,
     AR_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigar'),
     CC_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigcc'),
     // The wasm libc headers expect `<stdint.h>` to define `size_t`, which clang's freestanding
