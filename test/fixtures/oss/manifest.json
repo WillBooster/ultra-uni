@@ -3022,5 +3022,107 @@
     "repository": "https://github.com/apache/echarts",
     "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
     "path": "src/model/Model.ts"
+  },
+  {
+    "file": "xterm-InputHandler.ts",
+    "repository": "https://github.com/xtermjs/xterm.js",
+    "commit": "196f7bca6f8c60137c8ee7dbfdbb7859c5b2fe7b",
+    "path": "src/common/InputHandler.ts"
+  },
+  {
+    "file": "xterm-DomRendererRowFactory.ts",
+    "repository": "https://github.com/xtermjs/xterm.js",
+    "commit": "196f7bca6f8c60137c8ee7dbfdbb7859c5b2fe7b",
+    "path": "src/browser/renderer/dom/DomRendererRowFactory.ts"
+  },
+  {
+    "file": "formatjs-pluralrules-index.ts",
+    "repository": "https://github.com/formatjs/formatjs",
+    "commit": "3c9fa4d4e7982bfd5307811070ee56459ed8b928",
+    "path": "packages/intl-pluralrules/index.ts"
+  },
+  {
+    "file": "formatjs-pluralrules-should-polyfill.ts",
+    "repository": "https://github.com/formatjs/formatjs",
+    "commit": "3c9fa4d4e7982bfd5307811070ee56459ed8b928",
+    "path": "packages/intl-pluralrules/should-polyfill.ts"
+  },
+  {
+    "file": "supabase-js-PostgrestBuilder.ts",
+    "repository": "https://github.com/supabase/supabase-js",
+    "commit": "1da566e46d0b8ce442c17ae16b88c1afbb805cfb",
+    "path": "packages/core/postgrest-js/src/PostgrestBuilder.ts"
+  },
+  {
+    "file": "supabase-js-PostgrestError.ts",
+    "repository": "https://github.com/supabase/supabase-js",
+    "commit": "1da566e46d0b8ce442c17ae16b88c1afbb805cfb",
+    "path": "packages/core/postgrest-js/src/PostgrestError.ts"
+  },
+  {
+    "file": "react-spring-Interpolation.ts",
+    "repository": "https://github.com/pmndrs/react-spring",
+    "commit": "40c3ce882117b05f8f597e00026ba385d218bc04",
+    "path": "packages/core/src/Interpolation.ts"
+  },
+  {
+    "file": "react-spring-FrameValue.ts",
+    "repository": "https://github.com/pmndrs/react-spring",
+    "commit": "40c3ce882117b05f8f597e00026ba385d218bc04",
+    "path": "packages/core/src/FrameValue.ts"
+  },
+  {
+    "file": "pixi-filters-ColorGradientFilter.ts",
+    "repository": "https://github.com/pixijs/filters",
+    "commit": "bbad64db7384b166315612aa7babdf27afc891b0",
+    "path": "src/color-gradient/ColorGradientFilter.ts"
+  },
+  {
+    "file": "pyright-constructors.ts",
+    "repository": "https://github.com/microsoft/pyright",
+    "commit": "c952004ff3de3caeebb5d9a46666633f94545551",
+    "path": "packages/pyright-internal/src/analyzer/constructors.ts"
+  },
+  {
+    "file": "pyright-types.ts",
+    "repository": "https://github.com/microsoft/pyright",
+    "commit": "c952004ff3de3caeebb5d9a46666633f94545551",
+    "path": "packages/pyright-internal/src/analyzer/types.ts"
+  },
+  {
+    "file": "pyright-collectionInference.ts",
+    "repository": "https://github.com/microsoft/pyright",
+    "commit": "c952004ff3de3caeebb5d9a46666633f94545551",
+    "path": "packages/pyright-internal/src/analyzer/typeEvaluator/collectionInference.ts"
+  },
+  {
+    "file": "strapi-disable.ts",
+    "repository": "https://github.com/strapi/strapi",
+    "commit": "7e5b6ac8b3c1f835d63aec1e935b19ab56f21590",
+    "path": "packages/core/strapi/src/cli/commands/telemetry/disable.ts"
+  },
+  {
+    "file": "strapi-CreateLocale.tsx",
+    "repository": "https://github.com/strapi/strapi",
+    "commit": "7e5b6ac8b3c1f835d63aec1e935b19ab56f21590",
+    "path": "packages/plugins/i18n/admin/src/components/CreateLocale.tsx"
+  },
+  {
+    "file": "echarts-CustomView.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/chart/custom/CustomView.ts"
+  },
+  {
+    "file": "echarts-Interval.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/scale/Interval.ts"
+  },
+  {
+    "file": "echarts-Scale.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/scale/Scale.ts"
   }
 ]

@@ -98,7 +98,10 @@ impl<'a> Type<'a> {
         });
         let result = Self::union(distinct.inspect(|ty| {
             dynamic |= match ty {
-                Self::Union(parts) => parts.iter().all(|part| matches!(part, Self::Opaque)),
+                Self::Union(parts) => {
+                    parts.iter().any(|part| matches!(part, Self::Opaque))
+                        && (parts.iter()).all(|part| matches!(part, Self::Opaque) || part.absent())
+                }
                 Self::Opaque => true,
                 _ => false,
             };

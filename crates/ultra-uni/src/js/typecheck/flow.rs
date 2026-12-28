@@ -32,9 +32,10 @@ impl<'a> Project<'a> {
                     self.assigned_element(site, test).unwrap_or(ty)
                 }
                 K::Default => self.switch_default(site, test, ty),
-                K::If | K::Try | K::For | K::ForIn | K::While | K::Do => self
-                    .after_branch(site, test, ty, &declared, 0)
-                    .unwrap_or(Atom("never")),
+                K::ExpressionStatement | K::If | K::Try | K::For | K::ForIn | K::While | K::Do => {
+                    self.after_branch(site, test, ty, &declared, 0)
+                        .unwrap_or(Atom("never"))
+                }
                 _ => self.assume(site, ty, test, positive),
             };
         }
@@ -345,7 +346,7 @@ impl<'a> Project<'a> {
         } else {
             ty
         };
-        if loose {
+        if loose && !self.is_same_loosely(site, &ty, subject, literal) {
             return ty;
         }
         self.discriminant(site, ty, subject, literal, equal)
@@ -360,7 +361,7 @@ impl<'a> Project<'a> {
                     && (is_value_literal(ast, other)
                         || !loose && {
                             let other = self.infer(site.at(other));
-                            matches!(other, Opaque) || definitely_present(&other)
+                            matches!(other, Opaque | Atom("any")) || definitely_present(&other)
                         })
             })
     }

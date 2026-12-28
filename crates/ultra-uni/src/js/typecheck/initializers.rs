@@ -50,8 +50,7 @@ impl<'a> Project<'a> {
 
     pub(super) fn normalizes_to(&self, actual: &Type<'a>, target: &Type<'a>) -> bool {
         let Shape(literal) = actual else { return false };
-        self.ast(*literal).kind(literal.id) == K::Object
-            && self.accepts_literal(*literal, target, &mut 256)
+        self.is_object_literal(actual) && self.accepts_literal(*literal, target, &mut 256)
     }
 
     fn accepts_literal(&self, literal: Site, target: &Type<'a>, budget: &mut usize) -> bool {
@@ -165,9 +164,12 @@ impl<'a> Project<'a> {
             && let Some(item) = self.field(site, F::Value)
         {
             self.element_of_literal(site, item)
-        } else if ast.kind(id) == K::RequiredParam
-            || ast.kind(id) == K::Field && ast.token(id, "readonly").is_none()
+        } else if ast.kind(id) == K::Field
+            && ast.token(id, "readonly").is_none()
+            && let Some(initializer) = self.field(site, F::Value)
         {
+            self.mutable_initializer(initializer, ty, 0)
+        } else if ast.kind(id) == K::RequiredParam {
             ty.wide()
         } else if ast.kind(id) == K::Declarator
             && ast

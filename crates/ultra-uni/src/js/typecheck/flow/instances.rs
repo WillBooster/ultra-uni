@@ -54,7 +54,9 @@ impl<'a> Project<'a> {
     fn instance_of_unknown(&self, ty: Type<'a>, constructor: Site) -> Type<'a> {
         if self.standard_instance_test(constructor) {
             filter(ty, true, |part| primitive_value(part).then_some(false))
-        } else if (self.infer(constructor).choices().iter()).any(|part| matches!(part, Opaque)) {
+        } else if (self.infer(constructor).choices().iter())
+            .any(|part| matches!(part, Opaque | Atom("any")))
+        {
             Opaque
         } else {
             ty.without_null()

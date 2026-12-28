@@ -1,4 +1,4 @@
-use super::{F, K, Project, Site, Type, alternatives::narrow_union_parts, filter};
+use super::{F, Id, K, Project, Site, Type, alternatives::narrow_union_parts, filter};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -69,6 +69,21 @@ impl<'a> Project<'a> {
         }
     }
 
+    /// Whether `ty` is an interface or a class that extends `base`.
+    fn derives_from(&self, ty: &Type<'a>, base: &Type<'a>) -> bool {
+        let (Shape(owner) | Applied(owner, _), Shape(base) | Applied(base, _)) = (ty, base) else {
+            return false;
+        };
+        let (owner, base) = (
+            self.primary_interface(*owner),
+            self.primary_interface(*base),
+        );
+        owner != base
+            && !self.visit_hierarchy(owner, false, &mut |part, _| {
+                self.primary_interface(part) != base
+            })
+    }
+
     fn common_type(&self, item: &Type<'a>, target: &Type<'a>) -> Option<Type<'a>> {
         if matches!(item, Atom("unknown")) {
             return Some(target.clone());
@@ -77,7 +92,7 @@ impl<'a> Project<'a> {
             return Some(item.clone());
         }
         if item.unknown() {
-            let is_unresolved = matches!(item, Opaque) && self.is_any_object(target);
+            let is_unresolved = matches!(item, Opaque | Atom("any")) && self.is_any_object(target);
             return Some(if is_unresolved {
                 Opaque
             } else {
@@ -86,6 +101,9 @@ impl<'a> Project<'a> {
         }
         if matches!(item, Atom("null" | "undefined" | "void")) && !target.can_be_null() {
             return None;
+        }
+        if self.derives_from(target, item) {
+            return Some(target.clone());
         }
         if self.compatible(item, target) {
             return Some(item.clone());
@@ -103,5 +121,28 @@ impl<'a> Project<'a> {
             }
             _ => Some(Intersection([item.clone(), target.clone()].into())),
         }
+    }
+
+    /// Whether `==` between a property and a literal gives what `===` gives, as both have the same
+    /// primitive type.
+    pub(super) fn is_same_loosely(
+        &self,
+        site: Site,
+        ty: &Type<'a>,
+        subject: Id,
+        literal: Id,
+    ) -> bool {
+        let Some((key, (kind, _))) =
+            (self.guard_key(site, subject)).zip(self.singleton(site.at(literal)))
+        else {
+            return false;
+        };
+        (ty.choices().iter())
+            .filter_map(|part| self.property(part, key))
+            .all(|value| {
+                (value.choices().iter()).all(|part| {
+                    part.absent() || matches!(part, Atom(name) | Literal(name, _) if *name == kind)
+                })
+            })
     }
 }

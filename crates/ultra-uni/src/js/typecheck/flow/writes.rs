@@ -52,21 +52,23 @@ impl<'a> Project<'a> {
         declared.clone()
     }
 
-    /// The alternatives of `declared` that a value of the type `value` can be.
+    /// The alternatives of `declared` that a value of the type `value` can be. A part of it that
+    /// fits several is unknown, as `compatible` accepts what it cannot decide.
     fn assigned(&self, value: Type<'a>, declared: &Type<'a>) -> Type<'a> {
         if matches!(declared, Evolving) {
             return value;
         }
-        let parts = value.choices().iter().flat_map(|part| {
+        let parts = value.choices().iter().map(|part| {
             let is_object = matches!(part, Shape(_) | Applied(..) | Intersection(_));
             let fits: Vec<_> = (declared.choices().iter())
                 .filter(|choice| is_object && !choice.absent() && self.compatible(part, choice))
                 .cloned()
                 .collect();
-            if fits.is_empty() {
-                vec![part.clone()]
-            } else {
-                fits
+            match &fits[..] {
+                [] => part.clone(),
+                [only] => only.clone(),
+                _ if fits.iter().any(|choice| part.same_evidence(choice)) => part.clone(),
+                _ => Opaque,
             }
         });
         Type::alternatives(parts.collect::<Vec<_>>())

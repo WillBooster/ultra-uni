@@ -2448,6 +2448,154 @@ export const bad = (scale: (Line | Log) & Scale): Log => (isLog(scale) ? new Log
     useError: { code: 'TS2322', start: { line: 6 } },
     absent: [['coord/axisNiceTicks.ts', "to a parameter of type 'IntervalScale'"]],
   },
+  {
+    name: 'a value that every run of a loop tests again',
+    files: {
+      'InputHandler.ts': fixture('xterm-InputHandler.ts'),
+      'buffer/Types.ts': `export interface IBuffer { x: number; y: number; ybase: number; lines: { get(index: number): IBufferLine | undefined } }
+export interface IBufferLine { getWidth(index: number): number }`,
+    },
+    use: `interface Row { size: number }
+declare function get(): Row | undefined;
+export const run = (count: number) => {
+  let row = get();
+  if (!row) return 0;
+  for (let i = 0; i < count; i++) { row = get(); if (!row) return 0; if (i > 4) break; }
+  return row.size;
+};
+export const bad = (rows: string[]) => { let last: string | undefined; for (const row of rows) last = row; return last.length; };`,
+    useError: { code: 'TS18048', start: { line: 9 } },
+    absent: [['InputHandler.ts', "'bufferRow' is possibly"]],
+  },
+  {
+    name: 'a value assigned many statements before',
+    files: { 'DomRendererRowFactory.ts': fixture('xterm-DomRendererRowFactory.ts') },
+    use: `declare function get(): string | undefined;
+export const run = (value = get()) => { if (!value) { value = ''; } else { value = 'a'; } ${'get(); '.repeat(20)} return value.length; };
+export const bad = (value = get()) => { if (!value) { get(); } else { value = 'a'; } ${'get(); '.repeat(20)} return value.length; };`,
+    useError: { code: 'TS18048', start: { line: 3 } },
+    absent: [['DomRendererRowFactory.ts', "'HTMLSpanElement | undefined'"]],
+  },
+  {
+    name: 'members of a library namespace that a project adds types to',
+    files: {
+      'index.ts': fixture('formatjs-pluralrules-index.ts'),
+      'should-polyfill.ts': fixture('formatjs-pluralrules-should-polyfill.ts'),
+    },
+    use: `declare global { namespace Own { interface Item { size: number } } }
+export const run = (item: Own.Item) => Intl.PluralRules.supportedLocalesOf(['en']).length + item.size;
+export const bad = (item: Own.Item) => item.length;`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['should-polyfill.ts', "Property 'supportedLocalesOf'"]],
+  },
+  {
+    name: 'null beside a value of type any',
+    files: {
+      'PostgrestBuilder.ts': fixture('supabase-js-PostgrestBuilder.ts'),
+      'PostgrestError.ts': fixture('supabase-js-PostgrestError.ts'),
+      'cli/commands/telemetry/disable.ts': fixture('strapi-disable.ts'),
+      'utils/telemetry.ts': 'export const sendEvent = async (event: string, uuid: string, installId?: string) => {};',
+    },
+    use: `declare const data: any;
+declare function take(value: string): void;
+export const run = (is: boolean) => { take(is ? data.name : null); take(is ? data.get() : null); };
+export const bad = (is: boolean) => { take(is ? 'a' : null); };`,
+    useError: { code: 'TS2345', start: { line: 4 } },
+    absent: [
+      ['PostgrestBuilder.ts', "Argument of type 'any"],
+      ['cli/commands/telemetry/disable.ts', "Argument of type 'any"],
+    ],
+  },
+  {
+    name: 'discriminants compared with ==',
+    files: {
+      'Interpolation.ts': fixture('react-spring-Interpolation.ts'),
+      'FrameValue.ts': fixture('react-spring-FrameValue.ts'),
+    },
+    use: `type Event = { type: 'change'; idle: boolean } | { type: 'idle' };
+export const run = (event: Event) => (event.type == 'change' ? event.idle : event.type == 'idle');
+export const bad = (event: Event) => (event.type != 'change' ? event.idle : true);`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['Interpolation.ts', "Property 'idle' does not exist"]],
+  },
+  {
+    name: 'an assigned value that can be several alternatives',
+    files: {
+      'ColorGradientFilter.ts': fixture('pixi-filters-ColorGradientFilter.ts'),
+      'CssGradientParser.ts': `import type { ColorGradientFilterOptions } from './ColorGradientFilter';
+export declare function parseCssGradient(css: string): ColorGradientFilterOptions;`,
+    },
+    use: `interface Options { stops: number[]; alpha?: number }
+interface Css { css: string; alpha?: number }
+declare const parse: (css: string) => Options;
+export const run = (options: Options | Css) => {
+  if ('css' in options) { options = { ...parse(options.css), alpha: options.alpha }; } else { options = { ...options }; }
+  return options.stops;
+};
+export const bad = (options: Options | Css) => { options = { css: '' }; return options.stops; };`,
+    useError: { code: 'TS2339', start: { line: 8 } },
+    absent: [['ColorGradientFilter.ts', "on type 'ColorGradientFilterOptions"]],
+  },
+  {
+    name: 'the alternative that an assigned value is declared as, and interfaces that extend an alternative',
+    files: {
+      'constructors.ts': fixture('pyright-constructors.ts'),
+      'types.ts': fixture('pyright-types.ts'),
+      'typeUtils.ts': `import { ClassType, TupleTypeArg, Type, UnknownType } from './types';
+export declare function isTupleClass(type: ClassType): boolean;
+export declare function specializeTupleClass(type: ClassType, args: TupleTypeArg[]): ClassType;
+export interface InferenceContext { expectedType: Type }
+export declare function makeInferenceContext(type: undefined): undefined;
+export declare function makeInferenceContext(type: Type): InferenceContext;
+export declare function makeInferenceContext(type?: Type): InferenceContext | undefined;`,
+      'typeEvaluator/collectionInference.ts': fixture('pyright-collectionInference.ts'),
+    },
+    use: `enum Kind { None, Item }
+interface None { kind: Kind.None }
+interface Item { kind: Kind.Item; size: number }
+interface Named extends Item { name?: string }
+declare const isNamed: (value: None | Item) => value is Named;
+declare const make: () => Item;
+export const run = (value: None | Item) => { if (isNamed(value)) return value.name; value = make(); return value.size; };
+export const bad = (value: None | Item) => (isNamed(value) ? value.title : '');`,
+    useError: { code: 'TS2339', start: { line: 8 } },
+    absent: [
+      ['constructors.ts', "Argument of type 'UnboundType | ClassType"],
+      ['types.ts', "Property 'paramSpecAccess'"],
+      [
+        'typeEvaluator/collectionInference.ts',
+        "Argument of type 'undefined' cannot be passed to a parameter of type 'Inf",
+      ],
+    ],
+  },
+  {
+    name: 'properties that only some object literals of an array have',
+    files: { 'CreateLocale.tsx': fixture('strapi-CreateLocale.tsx') },
+    use: `const items = [{ name: 'a' }, { name: 'b', hint: 'c' }].map((item) => ({ ...item, hint: item.hint ?? '' }));
+export const run = items.length;
+export const bad = [{ name: 'a' }, { name: 'b', hint: 'c' }].map((item) => item.title);`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['CreateLocale.tsx', "on type 'object | object'"]],
+  },
+  {
+    name: 'a field with a const assertion and an assignment after &&',
+    files: {
+      'chart/CustomView.ts': fixture('echarts-CustomView.ts'),
+      'scale/Interval.ts': fixture('echarts-Interval.ts'),
+      'scale/Scale.ts': fixture('echarts-Scale.ts'),
+      'util/types.ts': "export type AxisScaleType = 'interval' | 'ordinal' | 'time' | 'log';",
+    },
+    use: `class Scale { type: 'log' | 'time' = 'log'; }
+class Log extends Scale { type = 'log' as const; }
+export const scale: Scale = new Log();
+export const run = (options: { size?: number }): number => { options.size == null && (options.size = 1); return options.size; };
+export const bad = (options: { size?: number }): number => { options.size == null || (options.size = 1); return options.size; };`,
+    useError: { code: 'TS2322', start: { line: 5 } },
+    absent: [
+      ['chart/CustomView.ts', "Argument of type 'number | undefined'"],
+      ['scale/Interval.ts', "to a parameter of type 'Scale'"],
+    ],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

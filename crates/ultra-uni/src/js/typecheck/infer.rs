@@ -253,7 +253,7 @@ impl<'a> Project<'a> {
             }
             K::ImportSpecifier | K::ImportClause | K::NamespaceImport => {
                 let Some((module, name)) = self.imported(site) else {
-                    return Opaque;
+                    return Atom("any");
                 };
                 if name == "*" {
                     Module(module)
@@ -395,6 +395,9 @@ impl<'a> Project<'a> {
             return Opaque;
         };
         let ty = self.infer(object);
+        if matches!(ty, Atom("any")) {
+            return ty;
+        }
         if let Some(name) = ast.property_name(site.id) {
             if name == "value"
                 && let Iteration(parts) = &ty

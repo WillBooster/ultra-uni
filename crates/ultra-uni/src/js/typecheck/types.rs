@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::{F, K, Meaning, Project, Site};
+use super::{F, K, Meaning, Project, Site, exports::Export};
 
 #[derive(Clone)]
 pub(super) enum Type<'a> {
@@ -310,13 +310,7 @@ impl<'a> Project<'a> {
         *budget -= 1;
         let mut nested = |ty: &Type<'a>| self.project_property(ty, key, depth + 1, budget);
         if let Type::Union(options) = ty {
-            let mut results = Vec::new();
-            for option in options.iter() {
-                if !matches!(option, Type::Atom("null" | "undefined")) {
-                    results.push(nested(option)?);
-                }
-            }
-            return Some(Type::union(results));
+            return self.union_property(options, &mut nested);
         }
         if let Type::Intersection(parts) = ty {
             return intersection_member(parts.iter().filter_map(&mut nested)).or_else(|| {
@@ -351,13 +345,71 @@ impl<'a> Project<'a> {
             return nested(&source);
         }
         if let Type::Module(module) = ty {
-            return self
-                .resolve_export(*module, key, Meaning::Value, |value| {
-                    nested(&self.infer(value))
-                })
-                .map(|binding| binding.infer(self));
+            return self.module_property(*module, key, &mut nested);
         }
         self.direct_property(ty, key)
+    }
+
+    fn union_property(
+        &self,
+        options: &[Type<'a>],
+        nested: &mut dyn FnMut(&Type<'a>) -> Option<Type<'a>>,
+    ) -> Option<Type<'a>> {
+        let mut results = Vec::new();
+        let mut is_missing = false;
+        for option in options.iter() {
+            if matches!(option, Type::Atom("null" | "undefined")) {
+                continue;
+            }
+            match nested(option) {
+                Some(result) => results.push(result),
+                // The literals of `[{ a: 1 }, { b: 1 }]` get each other's properties.
+                None if self.is_object_literal(option) => is_missing = true,
+                None => return None,
+            }
+        }
+        if is_missing {
+            let is_shared = (options.iter())
+                .any(|option| self.is_object_literal(option) && nested(option).is_some());
+            if !is_shared {
+                return None;
+            }
+            results.push(Type::Atom("undefined"));
+        }
+        Some(Type::union(results))
+    }
+
+    fn module_property(
+        &self,
+        module: Site,
+        key: &str,
+        nested: &mut dyn FnMut(&Type<'a>) -> Option<Type<'a>>,
+    ) -> Option<Type<'a>> {
+        let binding = self.resolve_export(module, key, Meaning::Value, |value| {
+            nested(&self.infer(value))
+        });
+        if self.extends_library(module) {
+            let is_type = |site: Site| self.ast(site).is(site.id, &[K::Interface, K::TypeAlias]);
+            return match binding {
+                Some(Export::Declaration(site)) if is_type(site) => Some(Type::Opaque),
+                Some(binding) => Some(binding.infer(self)),
+                None => Some(Type::Opaque),
+            };
+        }
+        binding.map(|binding| binding.infer(self))
+    }
+
+    pub(super) fn is_object_literal(&self, ty: &Type<'a>) -> bool {
+        matches!(ty, Type::Shape(site) if self.ast(*site).kind(site.id) == K::Object)
+    }
+
+    /// Whether the namespace adds to one of the library, such as `Intl`, whose members are not known.
+    fn extends_library(&self, module: Site) -> bool {
+        self.field(module, F::Name).is_some_and(|name| {
+            let name = self.text(name);
+            self.globals.namespaces.get(name) == Some(&module)
+                && super::diagnostics::is_builtin(name, self.options.browser)
+        })
     }
 
     fn direct_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {

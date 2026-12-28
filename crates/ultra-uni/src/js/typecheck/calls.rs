@@ -20,6 +20,9 @@ impl<'a> Project<'a> {
             return result;
         }
         let value = self.infer(site.at(callee));
+        if matches!(value, Atom("any")) {
+            return value;
+        }
         if ast.kind(site.id) == K::New {
             return self.instance(value, Some(site)).unwrap_or(Opaque);
         }
@@ -60,6 +63,9 @@ impl<'a> Project<'a> {
     }
 
     fn function_result(&self, site: Site, function: Site) -> Type<'a> {
+        if self.has_undecided_overload(site, function) {
+            return Opaque;
+        }
         let function = self.resolved_signature(site, function);
         if let Some(indexed) = self.indexed_result(function, site, function) {
             return indexed;
@@ -374,6 +380,23 @@ impl<'a> Project<'a> {
             problem.message = "No overload matches this call.".into();
         }
         (function, first)
+    }
+
+    /// Whether an argument without a known type leaves several overloads that return different types.
+    fn has_undecided_overload(&self, site: Site, function: Site) -> bool {
+        let args = self.ast(site).args(site.id);
+        let signatures = self.overloads(function);
+        let is_unknown = |arg| {
+            let ty = self.infer(site.at(arg));
+            (ty.choices().iter()).any(|part| matches!(part, Opaque))
+        };
+        if signatures.len() < 2 || !args.iter().any(|&arg| is_unknown(arg)) {
+            return false;
+        }
+        let mut results = (signatures.into_iter())
+            .filter(|&candidate| self.check_arguments(site, candidate, &args).is_none())
+            .map(|candidate| self.returns(candidate));
+        (results.next()).is_some_and(|first| results.any(|result| !result.same_evidence(&first)))
     }
 
     pub(super) fn overloads(&self, function: Site) -> Vec<Site> {

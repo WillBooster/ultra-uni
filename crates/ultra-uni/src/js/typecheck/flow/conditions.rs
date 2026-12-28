@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use super::super::File;
 use super::{Access, Ast, F, Id, K, Project, Site, Type};
-use crate::js::scope::{Scopes, Symbol};
+use crate::js::scope::{Ref, Scopes, Symbol};
 
 /// How many statements before a reference are searched.
 const MAX_DISTANCE: usize = 16;
@@ -172,26 +172,65 @@ fn previous_guards(
     false
 }
 
-/// The statements before `current` in its list, the nearest first. Far back, only the last one that
-/// assigns to the variable `id` matters.
+/// The statements before `current` in its list, the nearest first. Far back, only those that have
+/// the variable `id` in more than an expression that reads it.
 fn previous_statements(file: &File, current: Id, id: Id) -> impl Iterator<Item = Id> {
     let ast = &file.ast;
     let near =
         std::iter::successors(ast.previous(current), |&at| ast.previous(at)).take(MAX_DISTANCE);
-    let end = near.clone().last().unwrap_or(current);
-    let far =
-        last_write(file, id).filter(|&last| last < end && ast.parent(last) == ast.parent(current));
+    let end = near
+        .clone()
+        .last()
+        .filter(|&end| ast.previous(end).is_some());
+    let mut far: Vec<_> = end
+        .and_then(|end| {
+            let scopes = file.scopes.as_ref()?;
+            let symbol = &scopes.symbols[scopes.resolve(id)?];
+            let list = ast.parent(current)?;
+            let statement = move |usage: &Ref| {
+                let owner = std::iter::once(usage.id)
+                    .chain(ast.near_ancestors(usage.id))
+                    .find(|&owner| ast.parent(owner) == Some(list))?;
+                let is_read = usage.access == Access::Read
+                    && ast.is(owner, &[K::ExpressionStatement, K::LexicalDecl]);
+                (!is_read).then_some(owner)
+            };
+            Some(
+                (scopes.refs_of(symbol))
+                    .filter(|usage| usage.id < end)
+                    .filter_map(statement)
+                    .collect(),
+            )
+        })
+        .unwrap_or_default();
+    far.sort_unstable_by(|a, b| b.cmp(a));
+    far.dedup();
+    far.truncate(MAX_DISTANCE);
     near.chain(far)
 }
 
 /// Whether the type after the statement depends on what its parts do.
 fn tells_by_running(ast: &Ast, statement: Id, id: Id) -> bool {
+    if ast.kind(statement) == K::ExpressionStatement {
+        return conditional_write(ast, statement, id).is_some();
+    }
     ast.is(
         statement,
         &[K::If, K::Try, K::For, K::ForIn, K::While, K::Do],
     ) && (writes_to(ast, statement, id)
         || exit_test(ast, statement)
             .is_some_and(|test| ast.subtree(test).any(|part| accesses(ast, part, id))))
+}
+
+/// The parts of a statement like `test && (a = 1)`, and what the test is when `a` is assigned.
+fn conditional_write(ast: &Ast, statement: Id, id: Id) -> Option<(Id, Id, bool)> {
+    let expression = ast.peel(ast.first(statement)?);
+    if ast.kind(expression) != K::Binary || !matches!(ast.operator(expression), "&&" | "||") {
+        return None;
+    }
+    let write = ast.peel(ast.field(expression, F::Right)?);
+    let test = ast.field(expression, F::Left)?;
+    writes_binding(ast, write, id).then_some((test, write, ast.operator(expression) == "&&"))
 }
 
 /// Whether the node is an assignment like `a += 1`, but not `a ??= 1`.
@@ -358,6 +397,14 @@ impl<'a> Project<'a> {
             {
                 None
             }
+            K::ExpressionStatement
+                if let Some((test, write, truth)) = conditional_write(ast, stmt, site.id) =>
+            {
+                let [before, skipped] =
+                    [truth, !truth].map(|truth| self.after_test(site, test, &ty, declared, truth));
+                let written = self.after_write(site, write, before, declared);
+                Some(Type::alternatives([written, skipped]))
+            }
             _ if let Some(write) = direct_write(ast, stmt, site.id) => {
                 Some(self.after_write(site, write, ty, declared))
             }
@@ -365,11 +412,19 @@ impl<'a> Project<'a> {
                 if !writes_to(ast, stmt, site.id) {
                     return Some(self.after_loop(site, stmt, ty));
                 }
-                let any = self.during(site, stmt, &ty, declared);
-                let after = self.after_body(site, stmt, ty, any, declared, depth);
+                let after = self.after_writes(site, stmt, ty, declared);
                 Some(self.after_loop(site, stmt, after))
             }
         }
+    }
+
+    /// The type after a statement, such as a loop, whose writes depend on what it runs.
+    fn after_writes(&self, site: Site, stmt: Id, ty: Type<'a>, declared: &Type<'a>) -> Type<'a> {
+        let any = self.during(site, stmt, &ty, declared);
+        let adds = (any.choices().iter())
+            .any(|part| !ty.choices().iter().any(|old| old.same_evidence(part)));
+        // The statement can rule out again what an assignment in it adds.
+        if adds { Type::Opaque } else { ty }
     }
 
     /// What the reference can be at any time while the statement runs.
@@ -414,33 +469,6 @@ impl<'a> Project<'a> {
         }
     }
 
-    /// The type after the runs of a loop, of which `any` has every value that the statement gives.
-    fn after_body(
-        &self,
-        site: Site,
-        stmt: Id,
-        before: Type<'a>,
-        any: Type<'a>,
-        declared: &Type<'a>,
-        depth: usize,
-    ) -> Type<'a> {
-        let ast = self.ast(site);
-        let Some(body) = ast.field(stmt, F::Body).filter(|_| ast.is_loop(stmt)) else {
-            return any;
-        };
-        let is_written_outside = (ast.subtree(stmt))
-            .any(|id| !ast.contains(body, id) && writes_binding(ast, id, site.id));
-        let jumps = (ast.subtree(body)).any(|id| ast.is(id, &[K::Break, K::Continue]));
-        if is_written_outside || jumps {
-            return any;
-        }
-        match self.after_branch(site, body, any, declared, depth + 1) {
-            None => before,
-            Some(after) if ast.kind(stmt) == K::Do => after,
-            Some(after) => Type::alternatives([before, after]),
-        }
-    }
-
     fn after_loop(&self, site: Site, stmt: Id, ty: Type<'a>) -> Type<'a> {
         let ast = self.ast(site);
         match exit_test(ast, stmt) {
@@ -462,11 +490,7 @@ impl<'a> Project<'a> {
             return Some(declared.clone());
         };
         let branch = |field| {
-            let input = if writes_to(ast, test, site.id) {
-                declared.clone()
-            } else {
-                self.assume(site, ty.clone(), test, field == F::Consequence)
-            };
+            let input = self.after_test(site, test, &ty, declared, field == F::Consequence);
             match ast.field(stmt, field) {
                 Some(child) => self.after_branch(site, child, input, declared, depth + 1),
                 None => Some(input),
@@ -475,6 +499,21 @@ impl<'a> Project<'a> {
         match (branch(F::Consequence), branch(F::Alternative)) {
             (None, other) | (other, None) => other,
             (Some(yes), Some(no)) => Some(Type::alternatives([yes, no])),
+        }
+    }
+
+    fn after_test(
+        &self,
+        site: Site,
+        test: Id,
+        ty: &Type<'a>,
+        declared: &Type<'a>,
+        truth: bool,
+    ) -> Type<'a> {
+        if writes_to(self.ast(site), test, site.id) {
+            declared.clone()
+        } else {
+            self.assume(site, ty.clone(), test, truth)
         }
     }
 }
