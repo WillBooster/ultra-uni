@@ -169,12 +169,10 @@ fn owner_around(function: Node, path: &[Step], source: &str, levels: usize) -> O
             // The members of a class's prototype belong to the class.
             let is_prototype = receiver.is_some() && bound.name == Some("prototype");
             keys.extend(bound.name.filter(|_| !is_prototype));
-            if bound.receiver.is_some() {
-                return bound.name.map(|_| joined(receiver.as_deref(), &keys));
-            }
             let holder = outer[bound.holder].kind;
-            if holder != "pair" && !holder.contains("field_definition") {
-                return bound.name.map(|_| joined(None, &keys));
+            let is_member = holder == "pair" || holder.contains("field_definition");
+            if bound.receiver.is_some() || !is_member {
+                return bound.name.map(|_| joined(receiver.as_deref(), &keys));
             }
             rest = around;
         } else if is_object(step.kind) || step.category.function {
@@ -381,33 +379,42 @@ fn returns_block(call: Node, source: &str) -> bool {
 
 /// Whether `node` can have the value of the expression `value` in it.
 fn passes_value(node: Node, value: Node, source: &str) -> bool {
-    let is_default = || {
-        node.child_by_field_name("right") == Some(value)
-            && (node.child_by_field_name("operator")).is_some_and(|operator| {
-                let operator = &source[operator.byte_range()];
-                matches!(operator, "||" | "&&" | "??" | "or" | "and")
-            })
-    };
-    let is_branch = || {
-        // Python's grammar has no fields for `a if condition else b`.
-        let condition = (node.child_by_field_name("condition")).or_else(|| node.named_child(1));
-        matches!(
-            node.kind(),
-            "ternary_expression" | "conditional_expression" | "conditional"
-        ) && condition != Some(value)
-    };
-    matches!(
-        node.kind(),
+    match node.kind() {
         "parenthesized_expression"
-            | "as_expression"
-            | "cast_expression"
-            | "non_null_expression"
-            | "type_assertion"
-            | "satisfies_expression"
-            | "expression_list"
-            | "literal_element"
-    ) || is_default()
-        || is_branch()
+        | "parenthesized_statements"
+        | "parens"
+        | "as_expression"
+        | "cast_expression"
+        | "named_cast_expression"
+        | "type_cast_expression"
+        | "non_null_expression"
+        | "reference_expression"
+        | "satisfies_expression"
+        | "type_assertion"
+        | "expression_list"
+        | "literal_element" => true,
+        "ternary_expression" | "conditional_expression" | "conditional" => {
+            let condition = if node.child_by_field_name("alternative").is_some() {
+                node.named_child(0)
+            } else {
+                // Python's `a if condition else b`.
+                node.named_child(1)
+            };
+            condition != Some(value)
+        }
+        "binary" | "binary_expression" | "boolean_operator" => {
+            first_code_child(node).is_some_and(|left| {
+                let operator = source.get(left.end_byte()..value.start_byte());
+                matches!(
+                    operator.map(str::trim),
+                    Some("||" | "&&" | "??" | "?:" | "or" | "and")
+                )
+            })
+        }
+        // C++'s `+[]() {}` is a function pointer.
+        "unary_expression" => source[node.start_byte()..value.start_byte()].trim() == "+",
+        _ => false,
+    }
 }
 
 /// What `holder` gives the value `value` to.

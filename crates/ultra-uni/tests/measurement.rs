@@ -256,6 +256,118 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
 }
 
 #[test]
+fn functions_get_their_names_through_the_expressions_that_pass_them_on() {
+    for (path, start, bindings, end) in [
+        (
+            "a.ts",
+            "",
+            [
+                "f = c ? () => 1 : null;",
+                "f = c ? null : () => 1;",
+                "f = c ?? (() => 1);",
+                "f = <F>(() => 1);",
+            ]
+            .as_slice(),
+            "",
+        ),
+        (
+            "a.dart",
+            "void g() { ",
+            &[
+                "f = c ? () {} : null;",
+                "f = c ? null : () {};",
+                "f = c ?? () {};",
+                "f = (() {}) as F;",
+                "b..f = c ? () {} : null;",
+            ],
+            " }",
+        ),
+        (
+            "A.cs",
+            "class A { void G() { ",
+            &[
+                "f = c ? () => 1 : null;",
+                "f = c ?? (() => 1);",
+                "f = (F)(() => 1);",
+                "f = (() => 1) as F;",
+            ],
+            " } }",
+        ),
+        (
+            "A.java",
+            "class A { void g() { ",
+            &["f = c ? () -> 1 : null;", "f = c ? null : () -> 1;"],
+            " } }",
+        ),
+        (
+            "a.php",
+            "<?php ",
+            &[
+                "$f = $c ? fn() => 1 : null;",
+                "$f = $c ?: fn() => 1;",
+                "$f = $c ?? (fn() => 1);",
+            ],
+            "",
+        ),
+        (
+            "a.kt",
+            "fun g() { ",
+            &["f = c ?: { 1 }", "f = ({ 1 })", "f = { 1 } as F"],
+            " }",
+        ),
+        (
+            "a.rb",
+            "",
+            &[
+                "f = c ? -> { 1 } : nil",
+                "f = c || -> { 1 }",
+                "f = (-> { 1 })",
+            ],
+            "",
+        ),
+        (
+            "a.cpp",
+            "void g() { ",
+            &[
+                "f = c ? [](){} : d;",
+                "f = static_cast<F>([](){});",
+                "f = +[](){};",
+            ],
+            " }",
+        ),
+        (
+            "a.rs",
+            "fn g() { ",
+            &["let f = (|| 1) as F;", "let f = &|| 1;"],
+            " }",
+        ),
+        (
+            "a.py",
+            "",
+            &[
+                "f = (lambda: 1) if c else d",
+                "f = d if c else (lambda: 1)",
+                "f = c or (lambda: 1)",
+            ],
+            "",
+        ),
+    ] {
+        let language = detect_language(path).unwrap();
+        for binding in bindings {
+            let source = format!("{start}{binding}{end}\n");
+            let metrics = measure_source(&language, &source, Detail::Detailed).unwrap();
+            let functions = metrics.complexity.unwrap().functions.unwrap();
+            let last = functions.last().unwrap().details.as_ref().unwrap();
+            let name = last
+                .name
+                .as_deref()
+                .map(|name| name.trim_start_matches('$'));
+            assert_eq!(name, Some("f"), "{source}");
+        }
+    }
+}
+
+#[test]
 fn deeply_nested_owners_do_not_overflow_the_stack() {
     for (open, close, owner) in [
         ("static { this.X = class { ", "}; }", "X"),
