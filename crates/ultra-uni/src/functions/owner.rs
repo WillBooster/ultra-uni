@@ -9,17 +9,47 @@ use crate::tree::first_code_child;
 const MAX_NAME_BYTES: usize = 256;
 const MAX_KEYS: usize = 16;
 
+/// The name of a function: the one that code around it uses, or else the one it declares.
+pub fn name(
+    function: Node,
+    declared: Option<Box<str>>,
+    path: &[Step],
+    source: &str,
+) -> Option<Box<str>> {
+    // The own name of a function expression is known only inside it, but every CommonJS module
+    // assigns to `module.exports`.
+    let prefers_binding = matches!(
+        function.kind(),
+        "function_expression" | "generator_function"
+    ) && !target(function, path, source)
+        .is_some_and(|target| is_module_slot(target, source));
+    let bound = || bound_name(function, path, source).map(Into::into);
+    if prefers_binding {
+        bound().or(declared)
+    } else {
+        declared.or_else(bound)
+    }
+}
+
 /// The name that binds a function written as a value, as in `const load = () => {}`,
 /// `{ load: () => {} }`, and `exports.load = function () {}`.
-pub fn bound_name<'s>(node: Node, path: &[Step], source: &'s str) -> Option<&'s str> {
-    let (holder, value) = binding(node, path, source)?;
-    let name = binding_target(path[holder].node, value)?;
+fn bound_name<'s>(node: Node, path: &[Step], source: &'s str) -> Option<&'s str> {
+    let name = target(node, path, source)?;
     // `a.b = f` calls the function `b`.
     let last = member(name)
         .map(|(_, key)| key)
         .or_else(|| name.child_by_field_name("name"))
         .unwrap_or(name);
     is_word(last, source).then(|| text(last, source)).flatten()
+}
+
+fn target<'t>(node: Node<'t>, path: &[Step<'t>], source: &str) -> Option<Node<'t>> {
+    let (holder, value) = binding(node, path, source)?;
+    binding_target(path[holder].node, value)
+}
+
+fn is_module_slot(target: Node, source: &str) -> bool {
+    &source[target.byte_range()] == "module.exports"
 }
 
 // code-gauge-allow functionCognitiveComplexity -- one step outward per kind of node, which share the path of keys
@@ -35,6 +65,7 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
         && let Some((object, _)) = member(target)
     {
         let owner = match text(object, source) {
+            _ if is_module_slot(target, source) => None,
             Some("this" | "self" | "$this") => type_of_this(&path[..holder], source),
             _ => receiver(object, source),
         };
@@ -249,6 +280,14 @@ fn passes_value(node: Node, value: Node, source: &str) -> bool {
                 matches!(operator, "||" | "&&" | "??" | "or" | "and")
             })
     };
+    let is_branch = || {
+        // Python's grammar has no fields for `a if condition else b`.
+        let condition = (node.child_by_field_name("condition")).or_else(|| node.named_child(1));
+        matches!(
+            node.kind(),
+            "ternary_expression" | "conditional_expression" | "conditional"
+        ) && condition != Some(value)
+    };
     matches!(
         node.kind(),
         "parenthesized_expression"
@@ -257,6 +296,7 @@ fn passes_value(node: Node, value: Node, source: &str) -> bool {
             | "expression_list"
             | "literal_element"
     ) || is_default()
+        || is_branch()
 }
 
 /// What `holder` gives the value `value` to.
@@ -357,7 +397,11 @@ fn is_object(kind: &str) -> bool {
 
 /// Whether the node is a name or a key, and not a pattern.
 fn is_word(node: Node, source: &str) -> bool {
+    if node.kind() == "literal_element" {
+        return first_code_child(node).is_some_and(|key| is_word(key, source));
+    }
     node.kind() == "computed_property_name"
+        || string_content(node).is_some()
         || source[node.byte_range()]
             .chars()
             .all(|char| char.is_alphanumeric() || "_$#@-'\"./?!".contains(char))
@@ -370,16 +414,41 @@ fn text<'s>(node: Node, source: &'s str) -> Option<&'s str> {
         "template_type" => node.child_by_field_name("name")?,
         "literal_element" => return text(first_code_child(node)?, source),
         kind if kind.contains("string") => {
-            let mut cursor = node.walk();
-            let mut parts = (node.named_children(&mut cursor))
-                .filter(|part| !matches!(part.kind(), "string_start" | "string_end"));
-            match (parts.next(), parts.next()) {
-                (Some(content), None) => content,
-                _ => node,
-            }
+            let range = string_content(node).unwrap_or(node.byte_range());
+            return bounded(&source[range]);
         }
         _ => node,
     };
-    let text = &source[node.byte_range()];
-    (!text.is_empty() && text.len() <= MAX_NAME_BYTES).then_some(text)
+    bounded(&source[node.byte_range()])
+}
+
+/// What is between the quotes of a string literal without interpolation.
+fn string_content(node: Node) -> Option<std::ops::Range<usize>> {
+    if !node.kind().contains("string") {
+        return None;
+    }
+    let mut cursor = node.walk();
+    let mut parts = (node.named_children(&mut cursor))
+        .filter(|part| !matches!(part.kind(), "string_start" | "string_end"));
+    let first = parts.next()?;
+    let is_text = |part: &Node| {
+        ["content", "fragment", "escape"]
+            .iter()
+            .any(|word| part.kind().contains(word))
+    };
+    let mut end = first.end_byte();
+    if !is_text(&first) {
+        return None;
+    }
+    for part in parts {
+        if !is_text(&part) {
+            return None;
+        }
+        end = part.end_byte();
+    }
+    Some(first.start_byte()..end)
+}
+
+fn bounded(name: &str) -> Option<&str> {
+    (!name.is_empty() && name.len() <= MAX_NAME_BYTES).then_some(name)
 }

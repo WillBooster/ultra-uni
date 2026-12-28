@@ -54,7 +54,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              handlers[key] = () => {};
              const Cell = memo(() => null, (a, b) => a === b);
              let onError = given || (() => null);
-             const Page = function Inner() {};",
+             const Page = function Inner() {};
+             module.exports = Math.trunc || function trunc() {};
+             const log = debug ? () => 1 : noop;
+             const cases = { 'edited in place': () => 1 };",
             &[
                 (Some("Rules"), Some("decide")),
                 (Some("Rules"), Some("check")),
@@ -75,24 +78,24 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (None, Some("Cell")),
                 (None, None),
                 (None, Some("onError")),
-                (None, Some("Page")),
+                (None, Some("Page")), (None, Some("trunc")), (None, Some("log")), (Some("cases"), Some("edited in place")),
             ],
         ),
         (
             "a.go",
-            "package a\nfunc (r *Rules[T]) Decide() {}\nfunc Run() { f := func() {}; f() }\nvar c = Command{Go: func() {}}\nvar m = map[string]func(){\"x\": func() {}}",
+            "package a\nfunc (r *Rules[T]) Decide() {}\nfunc Run() { f := func() {}; f() }\nvar c = Command{Go: func() {}}\nvar m = map[string]func(){\"x y\": func() {}, `a.*`: func() {}}",
             &[
                 (Some("Rules"), Some("Decide")),
                 (None, Some("Run")),
                 (None, Some("f")),
                 (None, Some("Go")),
-                (None, Some("x")),
+                (None, Some("x y")), (None, Some("a.*")),
             ],
         ),
         (
             "a.php",
-            "<?php $a = ['Logs' => function () {}, function () {}];",
-            &[(None, Some("Logs")), (None, None)],
+            "<?php $a = ['a.*' => function () {}, function () {}];",
+            &[(None, Some("a.*")), (None, None)],
         ),
         (
             "A.java",
@@ -131,10 +134,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.py",
-            "class Rules:\n    def decide(self): pass\nhandlers['save'] = lambda: 1\nitems.sort(key=lambda item: item)\n",
+            "class Rules:\n    def decide(self): pass\nhandlers['save'] = lambda: 1\nf = (lambda: 1) if x else None\nitems.sort(key=lambda item: item)\n",
             &[
                 (Some("Rules"), Some("decide")),
-                (Some("handlers"), Some("save")),
+                (Some("handlers"), Some("save")), (None, Some("f")),
                 (None, None),
             ],
         ),

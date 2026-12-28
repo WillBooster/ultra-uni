@@ -117,17 +117,7 @@ impl FunctionDetails {
         let signature = signature_node(function).unwrap_or(function);
         let declared = signature_name(signature, name, source);
         let parameter_count = parameter_count(signature, declared.as_deref(), source);
-        let bound = || owner::bound_name(function, path, source).map(Into::into);
-        // The own name of a function expression is known only inside it.
-        let is_expression = matches!(
-            function.kind(),
-            "function_expression" | "generator_function"
-        );
-        let name = if is_expression {
-            bound().or(declared)
-        } else {
-            declared.or_else(bound)
-        };
+        let name = owner::name(function, declared, path, source);
         let container_name = (name.is_some())
             .then(|| owner::container(function, signature, path, source))
             .flatten();
