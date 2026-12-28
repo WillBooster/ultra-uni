@@ -1458,7 +1458,7 @@ const text: string = box.size;`,
   {
     name: 'no argument for a parameter that can be void',
     files: { 'utils.ts': fixture('trpc-ws-utils.ts'), 'wsConnection.ts': fixture('trpc-wsConnection.ts') },
-    use: 'const run = (value: number) => value;\nrun();',
+    use: 'function run<T>(value: T) { return value; }\nrun();',
     useError: { code: 'TS2554', start: { line: 2 } },
     absent: [['wsConnection.ts', 'Expected 1 arguments']],
   },
