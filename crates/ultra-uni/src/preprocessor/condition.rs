@@ -49,9 +49,7 @@ impl Environment {
 
     fn with_lazy(language: &str, lazy: bool) -> Result<Self, String> {
         let mut parser = Parser::new();
-        parser
-            .set_language(&tree_sitter_c::LANGUAGE.into())
-            .map_err(|e| e.to_string())?;
+        crate::packed::set_language(&mut parser, &tree_sitter_c::LANGUAGE.into())?;
         Ok(Self {
             solver: Solver::new().with_max_clauses(500_000),
             side: SideStore::new(lazy),
