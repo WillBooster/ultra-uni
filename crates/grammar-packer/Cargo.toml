@@ -1,0 +1,11 @@
+[package]
+name = "grammar-packer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+lzma-rust2 = { version = "=0.26.1", default-features = false, features = ["encoder", "std"] }
+wasm-encoder = { version = "=0.258.3", default-features = false, features = ["wasmparser", "std"] }
+wasmparser = { version = "=0.258.3", default-features = false, features = ["std"] }
