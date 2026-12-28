@@ -143,21 +143,9 @@ type Unavailable = Missing | Text
   expect(previous.body).toEqual({ result: combined.result.types });
 });
 
-test('reports only on the named files, with the declarations of the others', async () => {
-  const source = "import { load } from './load.js';\nload();\nexport const a: string = 1;";
-  const load = 'export const load = async () => 1;';
-  const { body } = await projectDiagnostics({ 'a.ts': source, 'b.ts': source, 'load.ts': load }, { only: ['a.ts'] });
-  expect(body).toMatchObject({
-    result: {
-      types: { 'a.ts': [{ code: 'TS2322' }], 'b.ts': [], 'load.ts': [] },
-      lint: { 'a.ts': [{ rule: 'typescript/no-floating-promises' }], 'b.ts': [], 'load.ts': [] },
-    },
-  });
-});
-
 test('rejects unknown rule and project options', async () => {
   const files = { 'a.ts': 'export const a=1' };
-  for (const options of [{ rules: { 'no-debugger': 'off' } }, { strictt: true }, { only: ['b.ts'] }]) {
+  for (const options of [{ rules: { 'no-debugger': 'off' } }, { strictt: true }]) {
     const response = await projectDiagnostics(files, options);
     expect(response.status).toBe(400);
   }

@@ -76,15 +76,19 @@ impl Project<'_> {
             return None;
         }
         let callback = site.at(function);
-        let missing_declaration = match ast.parent_kind(function) {
-            K::Args => self.untyped_argument(callback)?,
-            K::Return if self.returned_without_receiver(callback) => false,
-            _ => return None,
+        let missing = match ast.parent_kind(function) {
+            K::Args => self.unresolved_callback(callback),
+            K::Return => self.returned_without_receiver(callback),
+            _ => false,
         };
-        let message = "'this' implicitly has type 'any' because the function has no receiver type.";
-        Some(Issue {
-            missing_declaration,
-            ..issue(ast, site.id, 2683, message.into())
+        missing.then(|| {
+            issue(
+                ast,
+                site.id,
+                2683,
+                "'this' implicitly has type 'any' because the function has no receiver type."
+                    .into(),
+            )
         })
     }
 
@@ -105,9 +109,11 @@ impl Project<'_> {
         self.explicit_receiver(expected).is_none()
     }
 
-    /// Whether the function of a missing module gets the callback, or `None` if its parameters get
-    /// types.
-    pub(super) fn untyped_argument(&self, function: Site) -> Option<bool> {
+    pub(super) fn unresolved_callback(&self, function: Site) -> bool {
+        self.untyped_argument(function).unwrap_or(false)
+    }
+
+    fn untyped_argument(&self, function: Site) -> Option<bool> {
         let ast = self.ast(function);
         let args = ast.parent(function.id)?;
         if ast.kind(args) != K::Args {
@@ -124,15 +130,14 @@ impl Project<'_> {
             return Some(true);
         }
         if self.untyped_receiver(function.at(callee)) {
-            return Some(false);
+            return Some(true);
         }
         let target = self.callable(&self.infer(function.at(callee)))?;
         let target = self.resolved_signature(function.at(call), target);
         let index = ast.children(args).position(|id| id == function.id)?;
         let parameter = *self.parameters(target).get(index)?;
         let ty = self.first(self.field(parameter, F::Type)?)?;
-        (matches!(self.text(ty), "Function" | "any") && self.declaration(ty).is_none())
-            .then_some(false)
+        Some(matches!(self.text(ty), "Function" | "any") && self.declaration(ty).is_none())
     }
 
     fn untyped_receiver(&self, callee: Site) -> bool {

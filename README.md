@@ -150,7 +150,7 @@ For `lint`, `--config <file>` replaces the search. The keys `extends`, `plugins`
 
 - A severity is `off` or `allow`, `warn` or `warning`, `error` or `deny`, or a number from 0 to 2. Rule names can have the prefix of their plugin, such as `eslint/eqeqeq` or `@typescript-eslint/no-explicit-any`.
 - Rules that the configuration does not mention keep the defaults of ultra-uni. `plugins` turns off the rules of unlisted plugins and turns on the correctness rules of listed ones. As in oxlint, its default is `typescript`, `unicorn` and `oxc`, so `react` and `jsx-a11y` rules need an entry. The `plugins` of an override add to them, and its `rules` can only change rules of these plugins and its own.
-- `options.typeAware` and `options.typeCheck` in the configuration of the working directory turn on the project lint rules and the TypeScript errors, for the selected files under that directory. Unlike `--type-check`, the configuration also reads the other script files and package manifests that Git tracks in the repository, except in the directories that searches skip. A file therefore has the same errors in every selection, as long as Git tracks the files with the declarations that it needs. Select the others together with it. It leaves out the errors that a declaration outside these files can cause, such as one in `node_modules`: missing names and modules, and untyped parameters of callbacks. A note counts the files with such errors.
+- `options.typeAware` in the configuration of the working directory turns on the project lint rules for the selected files under that directory, like `--type-aware`. `options.typeCheck` has no effect, because most errors depend on declarations in `node_modules`, which the CLI does not read. Keep the TypeScript compiler for them, or pass `--type-check`.
 - `options.denyWarnings` and `options.maxWarnings` count in the configuration of the working directory and those it extends. The flags outrank them.
 - `sourceType` is an addition of ultra-uni and takes the same values as in `lint`.
 - Enabled rules that ultra-uni does not have do not fail the run, because a configuration for oxlint usually names some. The CLI counts them on standard error and names up to ten, together with rule options and other settings that it ignores, such as `env` and `globals`. `--quiet` hides this note.
@@ -304,7 +304,7 @@ This is a partial TypeScript checker. It checks assignments, return values, call
 
 ### Type-aware lint
 
-Use `checkProject` to get type errors and lint warnings from one project analysis. It accepts the files and options of `typeCheck`. To check changed files, pass the whole project and name them in `only`. The other files then have no results, which takes less time. The `types` map has the same results as `typeCheck` by default. Set `typeCheck: false` to skip type diagnostics and return empty arrays there. The CLI chooses this setting from `--type-check`. The `lint` map contains only the project rules below. Each map has an entry for every input path.
+Use `checkProject` to get type errors and lint warnings from one project analysis. It accepts the files and options of `typeCheck`. The `types` map has the same results as `typeCheck` by default. Set `typeCheck: false` to skip type diagnostics and return empty arrays there. The CLI chooses this setting from `--type-check`. The `lint` map contains only the project rules below. Each map has an entry for every input path.
 
 ```ts
 import { checkProject } from 'ultra-uni';

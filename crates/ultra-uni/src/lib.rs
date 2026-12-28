@@ -156,8 +156,6 @@ export interface TypeDiagnostic {
   message: string;
   start: Position;
   end: Position;
-  /** Set if the error can go away with a declaration that the project lacks, such as one from a package. */
-  missingDeclaration?: true;
 }
 
 export type ProjectRule =
@@ -169,8 +167,6 @@ export type ProjectRule =
 export interface ProjectOptions extends TypeCheckOptions {
   /** Set to false to run project lint without type diagnostics. */
   typeCheck?: boolean;
-  /** Report on these files and only read the others for what they declare. Defaults to all files. */
-  only?: string[];
   rules?: Partial<Record<ProjectRule, Severity | 'off'>>;
 }
 

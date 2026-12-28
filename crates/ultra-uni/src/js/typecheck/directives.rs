@@ -37,7 +37,6 @@ impl Project<'_> {
             code: 2578,
             range,
             message: "Unused '@ts-expect-error' directive.".into(),
-            missing_declaration: false,
         }));
     }
 

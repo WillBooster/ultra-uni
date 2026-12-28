@@ -622,25 +622,23 @@ impl<'a> Project<'a> {
         {
             return None;
         }
-        let mut missing_declaration = false;
         if ast.is(function, &[K::Function, K::Arrow]) {
-            missing_declaration = self.untyped_argument(site.at(function))?;
+            if !self.unresolved_callback(site.at(function)) {
+                return None;
+            }
             if ast.kind(pattern) == K::ObjectPattern {
                 pattern = ast
                     .children(pattern)
                     .find(|&id| ast.kind(id) == K::ShorthandPattern)?;
-                return Some(Issue {
-                    missing_declaration,
-                    ..issue(
-                        ast,
-                        pattern,
-                        7031,
-                        format!(
-                            "Binding element '{}' implicitly has type 'any'.",
-                            ast.text(pattern)
-                        ),
-                    )
-                });
+                return Some(issue(
+                    ast,
+                    pattern,
+                    7031,
+                    format!(
+                        "Binding element '{}' implicitly has type 'any'.",
+                        ast.text(pattern)
+                    ),
+                ));
             }
         } else if !ast.is(function, &[K::FunctionDecl, K::GeneratorDecl, K::Method])
             || ast.parent_kind(function) == K::Object
@@ -650,18 +648,15 @@ impl<'a> Project<'a> {
         if ast.kind(pattern) != K::Ident {
             return None;
         }
-        Some(Issue {
-            missing_declaration,
-            ..issue(
-                ast,
-                pattern,
-                7006,
-                format!(
-                    "Parameter '{}' implicitly has type 'any'.",
-                    ast.text(pattern)
-                ),
-            )
-        })
+        Some(issue(
+            ast,
+            pattern,
+            7006,
+            format!(
+                "Parameter '{}' implicitly has type 'any'.",
+                ast.text(pattern)
+            ),
+        ))
     }
 }
 
@@ -712,7 +707,6 @@ pub(super) fn issue(ast: &Ast, id: Id, code: u32, message: String) -> Issue {
         code,
         range: ast.range(id),
         message,
-        missing_declaration: matches!(code, 2304 | 2307 | 2503 | 2591 | 2834 | 2882 | 7017 | 7026),
     }
 }
 

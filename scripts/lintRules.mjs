@@ -140,7 +140,7 @@ export const rulesByCategory = {
   ],
 };
 
-/** The rules of `checkProject`, which run only with --type-aware or --type-check. */
+/** The rules of `checkProject`. */
 export const projectRules = [
   'typescript/await-thenable',
   'typescript/no-floating-promises',

@@ -117,11 +117,6 @@ pub struct Diagnostic {
     pub message: String,
     pub start: Position,
     pub end: Position,
-    #[serde(
-        rename = "missingDeclaration",
-        skip_serializing_if = "std::ops::Not::not"
-    )]
-    pub missing_declaration: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -185,8 +180,6 @@ struct Issue {
     code: u32,
     range: Range<usize>,
     message: String,
-    /// Whether a declaration that the project lacks can be the cause.
-    missing_declaration: bool,
 }
 
 /// Check the TypeScript files against each other and the declarations in the project.
@@ -194,20 +187,18 @@ pub fn check(
     files: &BTreeMap<String, String>,
     options: Options,
 ) -> Result<BTreeMap<String, Vec<Diagnostic>>, String> {
-    Project::load(files, options)?.diagnostics(files, |_| true)
+    Project::load(files, options)?.diagnostics(files)
 }
 
 impl Project<'_> {
     fn diagnostics(
         &self,
         files: &BTreeMap<String, String>,
-        is_reported: impl Fn(&String) -> bool,
     ) -> Result<BTreeMap<String, Vec<Diagnostic>>, String> {
         let mut results = BTreeMap::new();
         for (path, source) in files {
             let mut diagnostics = Vec::new();
-            if is_reported(path)
-                && let Some(&file) = self.paths.get(&project::normalize(path)?)
+            if let Some(&file) = self.paths.get(&project::normalize(path)?)
                 && (self.files[file].checked || !self.files[file].missing_expressions.is_empty())
             {
                 let input = &self.files[file];
@@ -220,7 +211,6 @@ impl Project<'_> {
                     code: 1109,
                     range: range.clone(),
                     message: "Expression expected.".into(),
-                    missing_declaration: false,
                 }));
                 let lines = LineIndex::new(source);
                 issues.sort_by_key(|issue| (issue.range.start, issue.range.end, issue.code));
@@ -232,7 +222,6 @@ impl Project<'_> {
                         message: issue.message,
                         start: lines.position(issue.range.start),
                         end: lines.position(issue.range.end),
-                        missing_declaration: issue.missing_declaration,
                     });
                 }
             }

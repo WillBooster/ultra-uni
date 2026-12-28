@@ -169,8 +169,8 @@ function packageCandidates(base, file) {
       return exported === undefined ? [] : [exported];
     }
     const isPreset = base === name && typeof manifest.tsconfig === 'string';
-    const preset = isPreset ? configCandidates(path.join(root, name, manifest.tsconfig)) : [];
-    return [...preset, ...configCandidates(path.join(root, base))];
+    const preset = isPreset ? configCandidates(besideScript(path.join(root, name, manifest.tsconfig))) : [];
+    return [...preset, ...configCandidates(besideScript(path.join(root, base)))];
   });
 }
 
@@ -204,8 +204,7 @@ function existingPreset(directory, target, match) {
   if (typeof target === 'string') {
     const named = path.join(directory, match.isDirectory ? target + match.rest : target.replaceAll('*', match.rest));
     if (match.isDirectory && match.rest && !target.endsWith('/')) return;
-    // TypeScript looks for the JSON file next to a script that a package exports.
-    const file = named.replace(/(?:\.js|(?:\.d)?\.ts)$/u, '.json');
+    const file = besideScript(named);
     return target.startsWith('./') && file.endsWith('.json') && isFile(file) ? file : undefined;
   }
   const entries = Object.entries(target ?? {});
@@ -214,6 +213,11 @@ function existingPreset(directory, target, match) {
     const found = existingPreset(directory, option, match);
     if (found !== undefined) return found;
   }
+}
+
+/** For a script in a package, TypeScript takes the JSON file next to it. */
+function besideScript(file) {
+  return file.replace(/(?:\.js|(?:\.d)?\.ts)$/u, '.json');
 }
 
 function packageRoots(directory) {

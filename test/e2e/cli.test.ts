@@ -1,6 +1,5 @@
 import { spawnSync } from 'node:child_process';
 import {
-  chmodSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -776,24 +775,20 @@ test('names the settings of an oxlint configuration that it does not read and re
   });
 });
 
-test('matches the ignore patterns of a configuration with case and runs the project checks that it turns on', () => {
+test('matches the ignore patterns of a configuration with case and runs the project rules that it turns on', () => {
   const source = 'export const load = async (): Promise<number> => 1;\nload();\nexport const n: number = "s";\n';
   writeFileSync(path.join(cwd, 'a.ts'), source);
   writeFileSync(path.join(cwd, 'b.ts'), `import { x } from 'external';\nx();\n${source}`);
   const config = { ignorePatterns: ['A.ts'], options: { typeAware: true, typeCheck: true } };
   writeFileSync(path.join(cwd, '.oxlintrc.json'), JSON.stringify(config));
   const result = run(['lint', '.']);
-  expect(result.status).toBe(1);
+  expect(result.status).toBe(0);
   expect(result.stdout.match(/^.* (?:TS\d+|typescript\S+)/gmu)).toEqual([
     'a.ts:2:1 warning typescript/no-floating-promises',
-    'a.ts:3:14 error TS2322',
     'b.ts:4:1 warning typescript/no-floating-promises',
-    'b.ts:5:14 error TS2322',
   ]);
-  expect(result.stderr).toBe(
-    'options.typeCheck: 1 of 2 files need declarations from outside the project, such as those of packages. Use --type-check to see the errors that this causes\n'
-  );
-  expect(run(['lint', '--type-check', 'b.ts']).stdout).toContain('b.ts:1:19 error TS2307');
+  expect(result.stderr).toBe('.oxlintrc.json: ultra-uni does not read options.typeCheck\n');
+  expect(run(['lint', '--type-check', 'a.ts']).stdout).toContain('a.ts:3:14 error TS2322');
   expect(run(['lint', '--stdin-filepath', 'a.ts'], 'export {};\n').status).toBe(0);
 });
 
@@ -1036,65 +1031,6 @@ function typeErrors(...args: string[]): string[] {
   return run(['lint', '--type-check', ...args]).stdout.match(/TS\d+/gu) ?? [];
 }
 
-test('checks changed files with the declarations of the other files of their TypeScript project', () => {
-  spawnSync('git', ['init', '-q'], { cwd });
-  write('.oxlintrc.json', { options: { typeCheck: true } });
-  write('tsconfig.json', { files: [], references: [{ path: 'app' }] });
-  write('app/tsconfig.json', {
-    compilerOptions: { strict: true, outDir: 'out' },
-    include: ['src'],
-    references: [{ path: '../base' }],
-  });
-  write('base/tsconfig.json', { compilerOptions: { strict: true } });
-  write('base/size.ts', 'export interface Size { width: number }\n');
-  write('app/src/global.d.ts', 'interface Window { analytics: { track(name: string): void } }\n');
-  write('app/src/out/broken.ts', 'export const broken: string = 1;\n');
-  write('app/out/old.d.ts', 'interface Window { analytics: number }\n');
-  write(
-    'app/src/app.ts',
-    `import type { Size } from '../../base/size';
-import { parse } from 'missing';
-window.analytics.track('open');
-export const size: Size = { width: '1' };
-export function identity(x) { return x; }
-parse((text) => text);
-declare function register(callback: Function): void;
-register((text) => text);
-parse(function () { return this; });
-register(function () { return this; });\n`
-  );
-  spawnSync('git', ['add', '-A'], { cwd });
-  const { status, stdout, stderr } = run(['lint', 'app/src/app.ts']);
-  expect({ status, codes: stdout.match(/app\.ts:\d+|TS\d+/gu) }).toEqual({
-    status: 1,
-    codes: ['app.ts:4', 'TS2322', 'app.ts:5', 'TS7006', 'app.ts:8', 'TS7006', 'app.ts:10', 'TS2683'],
-  });
-  expect(stderr).toContain('1 of 1 files need declarations');
-});
-
-test('gives a file the same type errors in every selection', () => {
-  spawnSync('git', ['init', '-q'], { cwd });
-  write('app/.oxlintrc.json', { options: { typeCheck: true } });
-  const paths = { '@/*': ['./src/*'] };
-  write('app/tsconfig.json', { compilerOptions: { module: 'nodenext', paths }, files: ['src/index.ts'] });
-  write('app/package.json', { type: 'module' });
-  write('types/global.d.ts', 'interface Window { theme: string }\n');
-  write('app/src/index.ts', "import '@/size.js';\nimport './app.js';\n");
-  write('app/src/size.ts', 'declare global { interface Window { size: number } }\nexport {};\n');
-  write('app/src/id.ts', 'export const id = 1;\n');
-  write('app/src/app.css', '');
-  write(
-    'app/src/app.ts',
-    "import './app.css';\nimport { id } from './id';\nexport const all = [window.theme, window.size, id];\n"
-  );
-  spawnSync('git', ['add', '-A'], { cwd });
-  mkdirSync(path.join(cwd, 'app/closed'), { mode: 0 });
-  const selections = [['src/app.ts'], ['--type-aware', 'src/app.ts'], ['src']];
-  const outcomes = selections.map((args) => run(['lint', ...args], '', 'bun', 'app'));
-  chmodSync(path.join(cwd, 'app/closed'), 0o700);
-  expect(outcomes.map(({ stdout }) => stdout.match(/TS\d+/gu))).toEqual(selections.map(() => ['TS2835']));
-});
-
 test.skipIf(process.platform === 'win32')('refuses a pipe in place of a configuration', () => {
   write('app.ts', 'debugger;\n');
   write('.oxlintrc.json', { extends: ['./base.json'] });
@@ -1130,6 +1066,10 @@ test('looks up an exported TypeScript preset like TypeScript', () => {
   expect(status({ node: './missing.json', default: './loose.json' })).toBe(0);
   expect(status('./loose.js')).toBe(0);
   expect(status('./missing.json')).toBe(2);
+  write('node_modules/preset/package.json', { tsconfig: './loose.js' });
+  write('node_modules/preset/loose.js', '');
+  write('tsconfig.json', { extends: ['preset', 'preset/loose.js'] });
+  expect(run(['lint', '--type-check', 'id.ts']).status).toBe(0);
 });
 
 test('gives options that a TypeScript configuration leaves out the defaults of TypeScript', () => {

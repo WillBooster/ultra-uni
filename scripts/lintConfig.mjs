@@ -187,7 +187,7 @@ function reportGaps(file, config, note) {
   if (missing.size > 0) gaps.push(`does not have ${missing.size} of the enabled rules (${summarize(missing)})`);
   if (withOptions.size > 0) gaps.push(`ignores the options of ${summarize(withOptions)}`);
   if (config.jsPlugins.length > 0) gaps.push('does not load jsPlugins');
-  const read = new Set(['denyWarnings', 'maxWarnings', 'typeAware', 'typeCheck']);
+  const read = new Set(['denyWarnings', 'maxWarnings', 'typeAware']);
   const unread = Object.keys(config.options).filter((name) => !read.has(name));
   const ignored = [...config.unread, ...unread.map((name) => `options.${name}`)];
   if (ignored.length > 0) gaps.push(`does not read ${ignored.join(', ')}`);
