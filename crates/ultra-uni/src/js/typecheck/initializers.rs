@@ -41,12 +41,17 @@ impl<'a> Project<'a> {
             return right;
         }
         let target = declared.clone().without_null();
-        if matches!(
-            target,
-            Shape(_) | Applied(_, _) | Intersection(_) | Dictionary(_)
-        ) && self.normalizes_to(&right, &target)
-            && !matches!(op, "&&" | "&&=")
-        {
+        let has_default = match &target {
+            Shape(_) | Applied(_, _) | Intersection(_) | Dictionary(_) => {
+                self.normalizes_to(&right, &target)
+            }
+            // `(options || {}).key` with a constrained `options` has the properties of the constraint.
+            Parameter(parameter) => {
+                self.is_empty_literal(&right) && self.constraint(*parameter).is_some()
+            }
+            _ => false,
+        };
+        if has_default && !matches!(op, "&&" | "&&=") {
             return target;
         }
         Type::alternatives([kept, right])
@@ -55,6 +60,11 @@ impl<'a> Project<'a> {
     pub(super) fn normalizes_to(&self, actual: &Type<'a>, target: &Type<'a>) -> bool {
         let Shape(literal) = actual else { return false };
         self.is_object_literal(actual) && self.accepts_literal(*literal, target, &mut 256)
+    }
+
+    fn is_empty_literal(&self, ty: &Type<'a>) -> bool {
+        matches!(ty, Shape(literal) if self.ast(*literal).first(literal.id).is_none())
+            && self.is_object_literal(ty)
     }
 
     fn accepts_literal(&self, literal: Site, target: &Type<'a>, budget: &mut usize) -> bool {

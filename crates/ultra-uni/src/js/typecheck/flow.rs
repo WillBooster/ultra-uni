@@ -84,6 +84,7 @@ impl<'a> Project<'a> {
             "==" | "===" | "!=" | "!==" | "instanceof" | "in" => self.refine(site, ty, test, truth),
             _ if ast.kind(test) == K::Case => self.case_type(site, test, ty),
             _ if ast.kind(test) == K::Call => self.call_guard(site, test, ty, truth),
+            _ if ast.kind(test) == K::Args => ty.without_null(),
             _ if writes::writes_binding(ast, test, site.id) => {
                 self.after_write(site, test, ty.clone(), &ty)
             }
@@ -139,7 +140,11 @@ impl<'a> Project<'a> {
             return ty;
         };
         let subject = ast.peel(subject);
-        if !accesses(ast, subject, site.id) && self.guard_key(site, subject).is_none() {
+        let value = match ast.operator(subject) {
+            "typeof" => ast.field(subject, F::Argument).unwrap_or(subject),
+            _ => subject,
+        };
+        if !accesses(ast, value, site.id) && self.guard_key(site, value).is_none() {
             return ty;
         }
         let mut choices = Vec::new();

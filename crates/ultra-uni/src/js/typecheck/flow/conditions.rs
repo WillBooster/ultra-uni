@@ -166,7 +166,13 @@ fn controlling_test(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id,
         let left = ast.field(parent, F::Left)?;
         return Some(guard(file, left, ast.operator(parent) == "&&", id));
     }
-    None
+    // An optional chain evaluates its arguments and indices only if it does not end early.
+    let chain = match ast.kind(parent) {
+        K::Args => ast.parent(parent)?,
+        K::Subscript if ast.field_of(current) == F::Index => parent,
+        _ => return None,
+    };
+    depends_on(ast, chain, id).then(|| guard(file, parent, true, id))
 }
 
 /// Whether the value or a test of the `switch` around the case writes to the reference.
@@ -429,15 +435,23 @@ impl<'a> Project<'a> {
         (calls.iter()).all(|&call| self.never_returns(read.at(call)))
     }
 
-    /// Whether the call is one of a function that is declared to return `never`.
+    /// Whether the call is one of a function that is declared to return `never`, or `process.exit()`
+    /// without the declarations of Node.js.
     fn never_returns(&self, call: Site) -> bool {
         let ast = self.ast(call);
         let Some(callee) = ast.callee(call.id) else {
             return false;
         };
         let name = ast.property_name(callee).unwrap_or(ast.text(callee));
-        self.never_names.contains(name)
-            && matches!(self.infer(call.at(callee)), Type::Function(function)
+        let is_missing_exit = name == "exit"
+            && ast.field(callee, F::Object).is_some_and(|object| {
+                ast.is_ident(object, "process")
+                    && (self.declaration(call.at(object)).is_none()
+                        || self.is_from_missing_module(call.at(object)))
+            });
+        is_missing_exit
+            || self.never_names.contains(name)
+                && matches!(self.infer(call.at(callee)), Type::Function(function)
                 if !self.ast(function).is(function.id, &[K::Arrow, K::Function])
                     && matches!(self.returns(function), Type::Atom("never")))
     }
@@ -576,6 +590,21 @@ pub(super) fn accesses(ast: &Ast, mut expr: Id, value: Id) -> bool {
         let Some(object) = (ast.field(expr, F::Object)).or_else(|| ast.callee(expr)) else {
             return false;
         };
+        expr = object;
+    }
+    false
+}
+
+/// Whether the expression is an optional chain that ends early if the value is missing.
+fn depends_on(ast: &Ast, mut expr: Id, value: Id) -> bool {
+    for _ in 0..16 {
+        let object = (ast.field(expr, F::Object)).or_else(|| ast.callee(expr));
+        let Some(object) = object.map(|object| ast.peel(object)) else {
+            return false;
+        };
+        if ast.field(expr, F::OptionalChain).is_some() && same_value(ast, object, value) {
+            return true;
+        }
         expr = object;
     }
     false

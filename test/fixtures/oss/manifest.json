@@ -3634,5 +3634,53 @@
     "repository": "https://github.com/vega/vega-lite",
     "commit": "64c38b5a350b63b0817b214baec57c5cc278156d",
     "path": "src/sort.ts"
+  },
+  {
+    "file": "vscode-hash.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "extensions/typescript-language-features/src/utils/hash.ts"
+  },
+  {
+    "file": "vscode-chatDailyUsage.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/workbench/contrib/chat/common/chatDailyUsage.ts"
+  },
+  {
+    "file": "vscode-ollamaProvider.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "extensions/copilot/src/extension/byok/vscode-node/ollamaProvider.ts"
+  },
+  {
+    "file": "typeorm-parse-args.ts",
+    "repository": "https://github.com/typeorm/typeorm",
+    "commit": "908d33f52c3d0f214fad71bb3e0f32da2401a20b",
+    "path": "packages/codemod/src/cli/parse-args.ts"
+  },
+  {
+    "file": "cypress-log.ts",
+    "repository": "https://github.com/cypress-io/cypress",
+    "commit": "73826ab183d0d620d788d2c100a0c6cfc8397c7b",
+    "path": "packages/driver/src/util/serialization/log.ts"
+  },
+  {
+    "file": "vega-lite-bin.ts",
+    "repository": "https://github.com/vega/vega-lite",
+    "commit": "64c38b5a350b63b0817b214baec57c5cc278156d",
+    "path": "src/bin.ts"
+  },
+  {
+    "file": "vega-lite-valueref.ts",
+    "repository": "https://github.com/vega/vega-lite",
+    "commit": "64c38b5a350b63b0817b214baec57c5cc278156d",
+    "path": "src/compile/mark/encode/valueref.ts"
+  },
+  {
+    "file": "echarts-VisualMapModel.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/component/visualMap/VisualMapModel.ts"
   }
 ]

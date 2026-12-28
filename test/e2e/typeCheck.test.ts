@@ -3190,10 +3190,82 @@ export const bad = (options: Options) => { if (!options.other) return; const { s
     useError: { code: 'TS2345', start: { line: 5 } },
     absent: [['channeldef.ts', "passed to a parameter of type 'string'"]],
   },
+  {
+    name: 'a value of a partly known type after a predicate',
+    files: {
+      'channeldef.ts': fixture('vega-lite-channeldef.ts'),
+      'bin.ts': fixture('vega-lite-bin.ts'),
+      'compile/mark/encode/valueref.ts': fixture('vega-lite-valueref.ts'),
+    },
+    use: `interface Text { text: string }
+declare function isText(value: unknown): value is Text;
+export const bad = (value: Text | number): number => (isText(value) ? value : 0);`,
+    useError: { code: 'TS2322', start: { line: 3 } },
+    absent: [['compile/mark/encode/valueref.ts', "cannot be passed to a parameter of type 'object'"]],
+  },
+  {
+    name: 'values that a function of a missing module gets without asserting anything',
+    files: { 'log.ts': fixture('cypress-log.ts') },
+    use: `import { log, setFlag } from 'missing';
+export function toggle(open: boolean) { setFlag(!open); const state = { open }; state.open = true; }
+export function f(x: { a: number }) {
+${'  log(x.a);\n'.repeat(34)}  const text: string = x.a;
+}`,
+    useError: { code: 'TS2322', start: { line: 38 } },
+    absent: [
+      ['log.ts', "Property 'serializationKey'"],
+      ['log.ts', "Property '$el'"],
+    ],
+  },
+  {
+    name: 'code after process.exit without the declarations of Node.js',
+    files: { 'parse-args.ts': fixture('typeorm-parse-args.ts') },
+    use: `import process from 'node:process';
+export function f(x?: string): string { if (!x) process.exit(1); return x; }
+export function bad(x?: string): string { if (!x) process.cwd(); return x; }`,
+    useError: { code: 'TS2322', start: { line: 3 } },
+    absent: [['parse-args.ts', "Cannot assign 'string | undefined' to 'string'"]],
+  },
+  {
+    name: 'the cases of a switch over the kind of an unknown value',
+    files: { 'hash.ts': fixture('vscode-hash.ts') },
+    use: `export function f(value: unknown): string | number { switch (typeof value) { case 'string': case 'number': return value; default: return 1; } }
+export function bad(value: unknown): string { switch (typeof value) { case 'string': case 'number': return value; default: return ''; } }`,
+    useError: { code: 'TS2322', start: { line: 2 } },
+    absent: [['hash.ts', "Argument of type 'unknown'"]],
+  },
+  {
+    name: 'an object whose optional member passed a test of its type',
+    files: { 'chatDailyUsage.ts': fixture('vscode-chatDailyUsage.ts') },
+    use: `interface Box { items?: string[] }
+declare function isMaybe(value: unknown): value is string[] | undefined;
+export const some = (box?: Box) => (Array.isArray(box?.items) ? box.items : []);
+export const bad = (box?: Box) => (isMaybe(box?.items) ? box.items : []);`,
+    useError: { code: 'TS18048', start: { line: 4 } },
+    absent: [['chatDailyUsage.ts', "'parsed' is possibly 'null'"]],
+  },
+  {
+    name: 'what an optional chain evaluates only for a present value',
+    files: { 'ollamaProvider.ts': fixture('vscode-ollamaProvider.ts') },
+    use: `interface Call { args: string[] }
+export const next = (call?: Call) => call?.args[call.args.indexOf('--out') + 1];
+export const rest = (call?: Call) => call?.args.slice(call.args.length - 1).map((text) => call.args.indexOf(text));
+export const bad = (other: Call, call?: Call) => other?.args.slice(call.args.length);`,
+    useError: { code: 'TS18048', start: { line: 4 } },
+    absent: [['ollamaProvider.ts', "'modelInfo.model_info' is possibly 'undefined'"]],
+  },
+  {
+    name: 'an empty default for a value of a type parameter',
+    files: { 'VisualMapModel.ts': fixture('echarts-VisualMapModel.ts') },
+    use: `export const key = <T extends { key?: number }>(options?: T) => (options || {}).key;
+export const bad = <T>(options?: T) => (options || {}).key;`,
+    useError: { code: 'TS2339', start: { line: 2 } },
+    absent: [['VisualMapModel.ts', "does not exist on type 'T | object'"]],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };
-  expect(result['use.ts']!.filter(({ code }) => code !== 'TS2307')).toMatchObject([useError]);
+  expect(result['use.ts']!.filter(({ code }) => !['TS2307', 'TS2591'].includes(code))).toMatchObject([useError]);
   for (const [file, text] of absent) {
     const messages = result[file]!.map(({ code, message }) => `${code} ${message}`);
     expect(messages.filter((message) => message.includes(text))).toEqual([]);

@@ -34,6 +34,13 @@ impl<'a> Project<'a> {
                 return Opaque;
             }
         }
+        let has_part = |&id: &Id| !is_subject(id) && accesses(ast, id, site.id);
+        if truth
+            && ast.args(test).first().is_some_and(has_part)
+            && self.excludes_missing(site.at(test), callee)
+        {
+            return ty.without_null();
+        }
         // Only a call that has the value can say what it is.
         if !(ast.args(test).into_iter())
             .chain(ast.field(callee, F::Object))
@@ -49,12 +56,21 @@ impl<'a> Project<'a> {
         }
     }
 
+    /// Whether the call is true only if its first argument is present.
+    fn excludes_missing(&self, call: Site, callee: Id) -> bool {
+        let callee = call.at(callee);
+        self.is_global_method(callee, "Array", "isArray")
+            || self.predicate(callee).is_some_and(|(index, target)| {
+                index == Some(0) && !target.unknown() && !target.can_be_null()
+            })
+    }
+
     fn asserted(&self, site: Site, call: Id, callee: Id, ty: Type<'a>) -> Type<'a> {
         let ast = self.ast(site);
         if let Some(assertion) = self.assertion(site.at(callee)) {
             return self.assertion_guard(site, call, assertion, ty);
         }
-        // The function of a missing module can assert the value or the condition that it gets.
+        // A missing assertion can be about the value or the condition that it gets.
         let arguments = ast.args(call);
         if (arguments.iter()).any(|&argument| same_value(ast, argument, site.id)) {
             return undecided(ty);
@@ -114,7 +130,10 @@ impl<'a> Project<'a> {
     }
 
     fn predicate_guard(&self, target: &Type<'a>, input: Type<'a>, truth: bool) -> Type<'a> {
-        if target.unknown() && !matches!(target, Atom(_)) {
+        if target.unknown() && !matches!(target, Atom(_))
+            || truth
+                && (self.is_open(target) || input.choices().iter().any(|item| self.is_open(item)))
+        {
             Opaque
         } else if truth {
             self.is_a(input, target)
@@ -123,12 +142,19 @@ impl<'a> Project<'a> {
         }
     }
 
+    fn is_open(&self, ty: &Type<'a>) -> bool {
+        match ty {
+            Atom(_) => false,
+            Union(parts) | Intersection(parts) => parts.iter().any(|part| self.is_open(part)),
+            _ => ty.unknown() || self.has_unknown_base(ty),
+        }
+    }
+
     /// What `ty` is if it is a `target`, too.
     pub(super) fn is_a(&self, ty: Type<'a>, target: &Type<'a>) -> Type<'a> {
         let is_related = |item: &&Type<'a>| {
             item.unknown()
                 || matches!(item, Atom("unknown"))
-                || item.has_unknown_part()
                 || self.derives_from(target, item)
                 || self.has_shape_of(item, target)
                 || self.has_shape_of(target, item)
@@ -163,7 +189,7 @@ impl<'a> Project<'a> {
                     let callee = call.at(callee);
                     has_missing
                         && has_testable_argument(self.ast(call), id)
-                        && self.is_from_missing_module(callee)
+                        && self.is_missing_assertion(callee)
                         || has_any && self.assertion(callee).is_some()
                 });
                 if can_assert {
@@ -199,9 +225,20 @@ impl<'a> Project<'a> {
             .is_some_and(|specifier| self.module(import, specifier).is_none())
     }
 
+    /// Whether the callee comes from a missing module and has a name like `assertNever`, `assert.ok`
+    /// or `invariant`. Without its declaration, only the name tells it from functions that assert
+    /// nothing.
+    fn is_missing_assertion(&self, callee: Site) -> bool {
+        let name = self.text(callee).to_ascii_lowercase();
+        ["assert", "invariant"]
+            .iter()
+            .any(|word| name.contains(word))
+            && self.is_from_missing_module(callee)
+    }
+
     /// Whether the callee is an import, or a member of one, whose module is missing. Such a function
-    /// can be a predicate or an assertion.
-    fn is_from_missing_module(&self, callee: Site) -> bool {
+    /// can be a predicate.
+    pub(super) fn is_from_missing_module(&self, callee: Site) -> bool {
         let ast = self.ast(callee);
         let object = |&id: &Id| ast.field(id, F::Object).map(|object| ast.peel(object));
         let root = std::iter::successors(Some(ast.peel(callee.id)), object)
@@ -355,7 +392,7 @@ impl<'a> Project<'a> {
             }
             _ => false,
         };
-        if lacks_index || self.is_other_kind(ty, base) || !self.compatible(ty, base) {
+        if lacks_index || !self.compatible(ty, base) {
             return false;
         }
         self.shared_members_count(ty, base)
@@ -408,16 +445,6 @@ impl<'a> Project<'a> {
         }
         if self.derives_from(target, item) {
             return Some(target.clone());
-        }
-        let is_same_declaration = matches!(
-            (item, target),
-            (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) if a == b
-        );
-        if item.has_unknown_part()
-            || self.has_unknown_base(item) && !is_same_declaration
-            || self.is_other_kind(item, target)
-        {
-            return Some(with_part(item, target));
         }
         match (
             self.has_shape_of(item, target),
