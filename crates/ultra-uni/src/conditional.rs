@@ -22,20 +22,19 @@ struct View<'a> {
 }
 
 /// Parses the configurations of one file. The views that the search for groups parsed are kept, by
-/// the position of their configurations, to scan without parsing them again. The trees of large
-/// files take much memory, so those are dropped.
+/// the position of their configurations, to scan without parsing them again.
 struct Views<'a> {
     language: &'a str,
     source: &'a str,
     directives: &'a Directives<'a>,
     kept: Vec<Option<View<'a>>>,
+    /// How many more nodes the kept trees may have.
     room: usize,
 }
 
-/// How many bytes of code the kept views may have in total, and the file whose size leaves room for
-/// them in a Worker. A tree takes about 14 bytes per byte of code.
-const KEPT_CODE: usize = 2 * 1024 * 1024;
-const KEPT_SOURCE: usize = 1024 * 1024;
+/// How many nodes the trees of a file, as written and in the kept views, may have in total, so that
+/// a Worker has memory left to parse another configuration.
+const KEPT_NODES: usize = 384 * 1024;
 
 /// A conditional group inside a function body with at least two arms that configurations
 /// activate, counting the empty arm of a group without `#else`, so that the reader faces a branch.
@@ -82,7 +81,7 @@ pub fn complexity(
         mut selections,
         mut space,
     } = directives.coverage_of(&searched)?;
-    let mut views = Views::new(language, source, directives);
+    let mut views = Views::new(language, source, written, directives);
     let groups =
         groups_in_function_bodies(&mut views, &searched, &mut selections, &mut space, profile)?;
     let groups = branching_groups(groups, &selections, &mut space, language, profile)?;
@@ -189,17 +188,18 @@ fn dead_arms(
 }
 
 impl<'a> Views<'a> {
-    fn new(language: &'a str, source: &'a str, directives: &'a Directives<'a>) -> Self {
+    fn new(
+        language: &'a str,
+        source: &'a str,
+        written: Node,
+        directives: &'a Directives<'a>,
+    ) -> Self {
         Self {
             language,
             source,
             directives,
             kept: Vec::new(),
-            room: if source.len() <= KEPT_SOURCE {
-                KEPT_CODE
-            } else {
-                0
-            },
+            room: KEPT_NODES.saturating_sub(written.descendant_count()),
         }
     }
 
@@ -211,7 +211,10 @@ impl<'a> Views<'a> {
     }
 
     fn keep(&mut self, configuration: usize, view: View<'a>) {
-        if let Some(room) = self.room.checked_sub(view.code().len()) {
+        if let Some(room) = self
+            .room
+            .checked_sub(view.tree.root_node().descendant_count())
+        {
             self.room = room;
             self.kept.resize_with(configuration, || None);
             self.kept.push(Some(view));

@@ -85,6 +85,16 @@ test('the Worker bounds the metrics stack on long concatenations', async () => {
   });
 });
 
+test('the Worker measures a dense table that several configurations share', async () => {
+  const table = `static const char table[] = {${'1,'.repeat(125_000)}0};\n`;
+  expect(
+    await call('measure', 'c', ['A', 'B', 'C'].map((name) => conditionalFunction(name)).join('') + table)
+  ).toMatchObject({
+    status: 200,
+    body: { result: { functionCount: 3 } },
+  });
+});
+
 test('the Worker recovers after a large dispatch table exhausts memory', async () => {
   const table = `const handlers=[${'()=>0,'.repeat(200_000)}];`;
   expect(await call('measure', 'javascript', table)).toEqual(overBudget);
@@ -209,6 +219,10 @@ test('the Worker can measure a long initializer list after a larger request', { 
     body: { result: listMetrics },
   });
 });
+
+function conditionalFunction(name: string): string {
+  return `#if ${name}\nint f_${name}(int x) {\n#ifdef INNER_${name}\n  return 1;\n#endif\n  return x;\n}\n#endif\n`;
+}
 
 function initializerList(count: number): string {
   return `char data[] = {${'char(83),'.repeat(count)}};\n`;
