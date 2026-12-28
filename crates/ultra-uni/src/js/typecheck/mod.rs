@@ -109,7 +109,7 @@ struct Exports<'a> {
 }
 
 /// What a name is used as, which decides among declarations that share it.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Meaning {
     Value,
     Type,
@@ -157,6 +157,7 @@ struct Project<'a> {
     call_signatures: RefCell<HashMap<Site, (Site, Option<Issue>)>>,
     depth: Cell<usize>,
     path_depth: Cell<usize>,
+    path_targets: RefCell<HashMap<(Site, Meaning), Option<Site>>>,
 }
 
 struct Inferred<'a> {

@@ -8,8 +8,9 @@ mod writes;
 use super::{Access, Ast, F, Id, K, Meaning, Project, Site, Type, infer::primitive};
 use Type::*;
 use alternatives::has_alternatives;
-pub(super) use conditions::{Outcome, exits, last_writes, never_names, outcomes, writes};
+pub(super) use conditions::{Outcome, exits, last_writes, never_names, outcomes};
 use conditions::{accesses, same_value};
+pub(super) use writes::writes;
 
 enum Guard<'a> {
     Check(Id, bool),
@@ -77,7 +78,7 @@ impl<'a> Project<'a> {
             "==" | "===" | "!=" | "!==" | "instanceof" | "in" => self.refine(site, ty, test, truth),
             _ if ast.kind(test) == K::Case => self.case_type(site, test, ty),
             _ if ast.kind(test) == K::Call => self.call_guard(site, test, ty, truth),
-            _ if conditions::writes_binding(ast, test, site.id) => {
+            _ if writes::writes_binding(ast, test, site.id) => {
                 self.after_write(site, test, ty.clone(), &ty)
             }
             _ if same_value(ast, test, site.id) => ty.when(truth),

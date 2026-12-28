@@ -3424,5 +3424,41 @@
     "repository": "https://github.com/microsoft/vscode-eslint",
     "commit": "5fa2b9680f219190587eb128fdd292e585f3d849",
     "path": "server/src/eslint.ts"
+  },
+  {
+    "file": "deno-std-channel.ts",
+    "repository": "https://github.com/denoland/std",
+    "commit": "e2aa1cc84730b1c855a022620521f93b663d7207",
+    "path": "async/channel.ts"
+  },
+  {
+    "file": "puppeteer-injected-util.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "61c42544a6f5a783d14f502ffea25fec96437cf3",
+    "path": "packages/puppeteer-core/src/injected/util.ts"
+  },
+  {
+    "file": "kactus-repositories-store.ts",
+    "repository": "https://github.com/kactus-io/kactus",
+    "commit": "24a8a9f9138775b60c14e28509e1d7ea91f559ae",
+    "path": "app/src/lib/stores/repositories-store.ts"
+  },
+  {
+    "file": "kactus-repositories-database.ts",
+    "repository": "https://github.com/kactus-io/kactus",
+    "commit": "24a8a9f9138775b60c14e28509e1d7ea91f559ae",
+    "path": "app/src/lib/databases/repositories-database.ts"
+  },
+  {
+    "file": "kactus-fatal-error.ts",
+    "repository": "https://github.com/kactus-io/kactus",
+    "commit": "24a8a9f9138775b60c14e28509e1d7ea91f559ae",
+    "path": "app/src/lib/fatal-error.ts"
+  },
+  {
+    "file": "kactus-repository.ts",
+    "repository": "https://github.com/kactus-io/kactus",
+    "commit": "24a8a9f9138775b60c14e28509e1d7ea91f559ae",
+    "path": "app/src/models/repository.ts"
   }
 ]

@@ -1,4 +1,8 @@
-use super::{F, Id, K, Project, Site, Type, definitely_present};
+use std::collections::HashMap;
+
+use super::{
+    super::File, Ast, F, Id, K, Project, Site, Type, conditions::same_reference, definitely_present,
+};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -73,4 +77,80 @@ impl<'a> Project<'a> {
         });
         Type::alternatives(parts.collect::<Vec<_>>())
     }
+}
+
+/// Where values are assigned to each name of a variable or member. Every name in a pattern counts.
+pub(in super::super) fn writes<'a>(ast: &Ast<'a>) -> HashMap<&'a str, Vec<Id>> {
+    let mut writes = HashMap::new();
+    for (id, node) in ast.nodes.iter().enumerate() {
+        let is_write = match node.kind {
+            K::Assign | K::AugAssign => true,
+            K::ForIn => !(["const", "let", "var"].iter()).any(|word| ast.token(id, word).is_some()),
+            _ => false,
+        };
+        let Some(left) = ast.field(id, F::Left).filter(|_| is_write) else {
+            continue;
+        };
+        let target = ast.peel(left);
+        let end = if ast.is(target, &[K::ObjectPattern, K::ArrayPattern]) {
+            ast.last(target)
+        } else {
+            target
+        };
+        for target in target..=end {
+            (writes.entry(name_of(ast, target)).or_insert_with(Vec::new)).push(target);
+        }
+    }
+    for targets in writes.values_mut() {
+        targets.sort_unstable();
+    }
+    writes
+}
+
+pub(super) fn name_of<'a>(ast: &Ast<'a>, reference: Id) -> &'a str {
+    let id = ast.peel(reference);
+    match ast.kind(id) {
+        K::Member | K::Subscript => ast.property_name(id).unwrap_or("[]"),
+        _ => ast.text(id),
+    }
+}
+
+pub(super) fn writes_binding(ast: &Ast, node: Id, id: Id) -> bool {
+    ast.is(node, &[K::Assign, K::AugAssign])
+        && ast
+            .field(node, F::Left)
+            .is_some_and(|left| same_reference(ast, left, id, false))
+}
+
+pub(super) fn writes_to(file: &File, statement: Id, id: Id) -> bool {
+    let ast = &file.ast;
+    let Some(writes) = file.writes.get(name_of(ast, id)) else {
+        return false;
+    };
+    let start = writes.partition_point(|&write| write < statement);
+    (writes[start..].iter())
+        .take_while(|&&write| write <= ast.last(statement))
+        .any(|&target| same_reference(ast, target, id, false))
+}
+
+/// Whether the statement writes to the reference or to an object that it goes through.
+pub(super) fn writes_any_part(file: &File, statement: Id, reference: Id) -> bool {
+    parts_of(&file.ast, reference).any(|part| writes_to(file, statement, part))
+}
+
+/// The reference and the objects that it goes through.
+pub(super) fn parts_of(ast: &Ast, reference: Id) -> impl Iterator<Item = Id> {
+    std::iter::successors(Some(ast.peel(reference)), |&id| {
+        ast.field(id, F::Object).map(|object| ast.peel(object))
+    })
+    .take(16)
+}
+
+/// Whether the expression writes to the reference before it reads it.
+pub(super) fn writes_before(file: &File, expression: Id, reference: Id) -> bool {
+    let ast = &file.ast;
+    (ast.subtree(expression))
+        .take_while(|&id| id < reference)
+        .filter(|&id| ast.is(id, &[K::Assign, K::AugAssign]) && !ast.contains(id, reference))
+        .any(|id| writes_any_part(file, id, reference))
 }

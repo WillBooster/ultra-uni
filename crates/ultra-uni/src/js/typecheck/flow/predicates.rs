@@ -51,7 +51,7 @@ impl<'a> Project<'a> {
         match (subject(ast, call, index), target) {
             (Some(value), None) => self.assume(site, ty, value, true),
             (Some(value), Some(target)) if same_value(ast, value, site.id) => {
-                self.is_a(ty, &target)
+                self.predicate_guard(&target, ty, true)
             }
             _ => ty,
         }

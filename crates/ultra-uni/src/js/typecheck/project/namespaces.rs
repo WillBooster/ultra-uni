@@ -87,6 +87,8 @@ impl<'a> Project<'a> {
         if primary == site || self.primary_interfaces.get(&site) == Some(&primary) {
             return;
         }
+        // What a path leads to can depend on the parts.
+        self.path_targets.get_mut().clear();
         let parts = self.augmentations.remove(&site).unwrap_or_default();
         let group = self.augmentations.entry(primary).or_default();
         for part in std::iter::once(site).chain(parts) {

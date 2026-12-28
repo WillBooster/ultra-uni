@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 
 use super::super::File;
+use super::writes::{name_of, parts_of, writes_any_part, writes_before, writes_binding, writes_to};
 use super::{Access, Ast, F, Id, K, Project, Site, Type};
 use crate::js::scope::{Ref, Scopes, Symbol};
 
@@ -101,6 +102,7 @@ fn stable_guards(
     file: &File,
     parent: Id,
     current: Id,
+    id: Id,
     is_certain: IsCertain,
     guards: &mut Vec<(Id, bool)>,
 ) {
@@ -110,7 +112,7 @@ fn stable_guards(
             (outcomes[..end].iter().rev())
                 .filter(|outcome| is_certain(outcome))
                 .take(32 - guards.len())
-                .map(|outcome| (outcome.test, outcome.truth)),
+                .map(|outcome| guard(file, outcome.test, outcome.truth, id)),
         );
     }
 }
@@ -128,8 +130,8 @@ fn controlling_test(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id,
     }
     if let Some(condition) = ast.field(parent, F::Condition) {
         return match ast.field_of(current) {
-            F::Consequence | F::Body => Some((condition, true)),
-            F::Alternative => Some((condition, false)),
+            F::Consequence | F::Body => Some(guard(file, condition, true, id)),
+            F::Alternative => Some(guard(file, condition, false, id)),
             // The body runs in between.
             F::Increment
                 if !ast
@@ -137,7 +139,7 @@ fn controlling_test(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id,
                     .is_some_and(|body| writes_any_part(file, body, id))
                     && !writes_before(file, current, id) =>
             {
-                Some((condition, true))
+                Some(guard(file, condition, true, id))
             }
             _ => None,
         };
@@ -146,9 +148,19 @@ fn controlling_test(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id,
         && ast.field_of(current) == F::Right
         && matches!(ast.operator(parent), "&&" | "||")
     {
-        return Some((ast.field(parent, F::Left)?, ast.operator(parent) == "&&"));
+        let left = ast.field(parent, F::Left)?;
+        return Some(guard(file, left, ast.operator(parent) == "&&", id));
     }
     None
+}
+
+/// The test as a guard, unless it writes to what it guards.
+fn guard(file: &File, test: Id, truth: bool, id: Id) -> (Id, bool) {
+    if writes_any_part(file, test, id) {
+        (UNKNOWN, true)
+    } else {
+        (test, truth)
+    }
 }
 
 fn previous_guards(
@@ -237,27 +249,6 @@ fn previous_statements(file: &File, current: Id, id: Id) -> impl Iterator<Item =
     far.sort_unstable_by(|a, b| b.cmp(a));
     far.dedup();
     near.chain(far)
-}
-
-/// The assignments to each name of a variable or member.
-pub(in super::super) fn writes<'a>(ast: &Ast<'a>) -> HashMap<&'a str, Vec<Id>> {
-    let mut writes = HashMap::new();
-    for (id, node) in ast.nodes.iter().enumerate() {
-        if matches!(node.kind, K::Assign | K::AugAssign)
-            && let Some(left) = ast.field(id, F::Left)
-        {
-            (writes.entry(name_of(ast, left)).or_insert_with(Vec::new)).push(id);
-        }
-    }
-    writes
-}
-
-fn name_of<'a>(ast: &Ast<'a>, reference: Id) -> &'a str {
-    let id = ast.peel(reference);
-    match ast.kind(id) {
-        K::Member | K::Subscript => ast.property_name(id).unwrap_or("[]"),
-        _ => ast.text(id),
-    }
 }
 
 /// Whether the statement decides what the reference is after it.
@@ -352,45 +343,6 @@ fn last_unconditional(
     write
 }
 
-pub(super) fn writes_binding(ast: &Ast, node: Id, id: Id) -> bool {
-    ast.is(node, &[K::Assign, K::AugAssign])
-        && ast
-            .field(node, F::Left)
-            .is_some_and(|left| same_reference(ast, left, id, false))
-}
-
-fn writes_to(file: &File, statement: Id, id: Id) -> bool {
-    let ast = &file.ast;
-    let Some(writes) = file.writes.get(name_of(ast, id)) else {
-        return false;
-    };
-    let start = writes.partition_point(|&write| write < statement);
-    (writes[start..].iter())
-        .take_while(|&&write| write <= ast.last(statement))
-        .any(|&write| writes_binding(ast, write, id))
-}
-
-/// Whether the statement writes to the reference or to an object that it goes through.
-fn writes_any_part(file: &File, statement: Id, reference: Id) -> bool {
-    parts_of(&file.ast, reference).any(|part| writes_to(file, statement, part))
-}
-
-/// The reference and the objects that it goes through.
-fn parts_of(ast: &Ast, reference: Id) -> impl Iterator<Item = Id> {
-    std::iter::successors(Some(ast.peel(reference)), |&id| {
-        ast.field(id, F::Object).map(|object| ast.peel(object))
-    })
-    .take(16)
-}
-
-/// Whether the expression writes to the reference before it reads it.
-fn writes_before(file: &File, expression: Id, reference: Id) -> bool {
-    let ast = &file.ast;
-    (ast.subtree(expression))
-        .take_while(|&id| id < reference)
-        .any(|id| !ast.contains(id, reference) && writes_any_part(file, id, reference))
-}
-
 impl<'a> Project<'a> {
     pub(super) fn conditions(&self, read: Site, stable: bool) -> Vec<(Id, bool)> {
         let file = &self.files[read.file];
@@ -409,7 +361,7 @@ impl<'a> Project<'a> {
             }
             if statement_list(ast.kind(parent)) {
                 if stable {
-                    stable_guards(file, parent, current, &is_certain, &mut guards);
+                    stable_guards(file, parent, current, id, &is_certain, &mut guards);
                 } else if previous_guards(file, current, id, &is_certain, &mut guards) {
                     break;
                 }
@@ -555,7 +507,11 @@ impl<'a> Project<'a> {
             return Some(declared.clone());
         };
         let branch = |field| {
-            let input = self.after_test(site, test, &ty, declared, field == F::Consequence);
+            let input = if writes_any_part(&self.files[site.file], test, site.id) {
+                Type::Opaque
+            } else {
+                self.assume(site, ty.clone(), test, field == F::Consequence)
+            };
             match ast.field(stmt, field) {
                 Some(child) => self.after_branch(site, child, input, declared, depth + 1),
                 None => Some(input),
@@ -564,21 +520,6 @@ impl<'a> Project<'a> {
         match (branch(F::Consequence), branch(F::Alternative)) {
             (None, other) | (other, None) => other,
             (Some(yes), Some(no)) => Some(Type::alternatives([yes, no])),
-        }
-    }
-
-    fn after_test(
-        &self,
-        site: Site,
-        test: Id,
-        ty: &Type<'a>,
-        declared: &Type<'a>,
-        truth: bool,
-    ) -> Type<'a> {
-        if writes_to(&self.files[site.file], test, site.id) {
-            declared.clone()
-        } else {
-            self.assume(site, ty.clone(), test, truth)
         }
     }
 }
@@ -600,7 +541,7 @@ pub(super) fn same_value(ast: &Ast, a: Id, b: Id) -> bool {
     same_reference(ast, a, b, true)
 }
 
-fn same_reference(ast: &Ast, mut a: Id, mut b: Id, ignore_casts: bool) -> bool {
+pub(super) fn same_reference(ast: &Ast, mut a: Id, mut b: Id, ignore_casts: bool) -> bool {
     let peel = |id| {
         if ignore_casts {
             ast.peel_types(id)

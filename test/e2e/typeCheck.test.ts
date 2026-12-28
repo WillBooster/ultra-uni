@@ -67,6 +67,22 @@ export const id = window`;
   });
 });
 
+test.each([
+  { form: 'a named import', source: "import { x } from './next'; export = x;" },
+  { form: 'a default import', source: "import x from './next'; export = x;" },
+  { form: 'an alias of a member', source: "import { x } from './next'; import y = x.y; export = y;" },
+])('ends for modules that export $form of each other', async ({ source }) => {
+  const files = {
+    'a.ts': source.replace('./next', './b'),
+    'b.ts': source.replace('./next', './a'),
+    'use.ts': "import { x } from './a'; import y from './b'; let z: x = y; const n: number = 'a';",
+  };
+  const project = await checkProject(files);
+  expect(project.body).toMatchObject({
+    result: { 'use.ts': expect.arrayContaining([expect.objectContaining({ code: 'TS2322' })]) },
+  });
+});
+
 test('retains UTF-16 ranges, observes TypeScript directives and accepts cyclic imports', async () => {
   const files = {
     'a.ts': `import {b} from './b.js'
@@ -2904,6 +2920,42 @@ export const run = (settings: Settings) => { if (hasLibrary(settings)) load(sett
 export const bad = (options: Options) => { load(options.size); };`,
     useError: { code: 'TS2345', start: { line: 6 } },
     absent: [['eslint.ts', 'TS2345']],
+  },
+  {
+    name: 'a value that a condition or a pattern assigns',
+    files: {
+      'async/channel.ts': fixture('deno-std-channel.ts'),
+      'injected/util.ts': fixture('puppeteer-injected-util.ts'),
+    },
+    use: `declare function next(): string | undefined;
+declare function get(): { a: string };
+export const loop = (a?: string) => { while ((a = next()) !== undefined) a.length; };
+export const left = (a?: string) => { if (!a && !(a = next())) return 0; return a.length; };
+export const pattern = (a?: string) => { ({ a } = get()); return a.length; };
+export const member = (o: { p?: string }) => { ({ a: o.p } = get()); return o.p.length; };
+export const each = (list: string[], a?: string) => { a = 'x'; for (a of list) a.length; return a.length; };
+export const parents = (node: Node) => { for (let n: Node | null = node; n; n = n.parentNode) n.nodeName; };
+export const bad = (a?: string, b?: string) => { if ((b = next())) return a.length; return b; };`,
+    useError: { code: 'TS18048', start: { line: 9 } },
+    absent: [
+      ['async/channel.ts', 'is possibly'],
+      ['injected/util.ts', 'is possibly'],
+    ],
+  },
+  {
+    name: 'an assertion of a type that depends on the argument',
+    files: {
+      'lib/stores/repositories-store.ts': fixture('kactus-repositories-store.ts'),
+      'lib/databases/repositories-database.ts': fixture('kactus-repositories-database.ts'),
+      'lib/fatal-error.ts': fixture('kactus-fatal-error.ts'),
+      'models/repository.ts': fixture('kactus-repository.ts'),
+    },
+    use: `declare function defined<T>(value: T): asserts value is NonNullable<T>;
+declare function some<T>(value: T | null | undefined): asserts value is T;
+export const run = (a?: string, b?: string) => { defined(a); some(b); return a.length + b.length; };
+export const bad = (a?: string, b?: string) => { defined(a); return a.length + b.length; };`,
+    useError: { code: 'TS18048', start: { line: 4 } },
+    absent: [['lib/stores/repositories-store.ts', 'TS2345']],
   },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });

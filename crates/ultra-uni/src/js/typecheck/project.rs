@@ -46,6 +46,7 @@ impl<'a> Project<'a> {
             members: members::Index::default(),
             depth: Cell::new(0),
             path_depth: Cell::new(0),
+            path_targets: RefCell::default(),
             height: Cell::new(0),
             short_circuits: RefCell::default(),
             hierarchies: RefCell::default(),

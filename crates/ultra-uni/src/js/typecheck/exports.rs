@@ -171,20 +171,37 @@ impl<'a> Project<'a> {
         match ast.kind(site.id) {
             K::ImportAlias => self.path(site.at(ast.children(site.id).last()?), meaning),
             K::Member => self.path(site, meaning),
-            K::ImportSpecifier | K::ImportClause => self.origin(site, meaning),
+            K::ImportSpecifier | K::ImportClause => {
+                self.resolve_once(site, meaning, || self.origin(site, meaning))
+            }
             K::Ident => None,
             _ => Some(site),
         }
     }
 
     fn path(&self, site: Site, meaning: Meaning) -> Option<Site> {
-        // Aliases can lead back to themselves.
-        if self.path_depth.get() >= 8 {
+        self.resolve_once(site, meaning, || self.resolve_path(site, meaning))
+    }
+
+    /// Aliases and imports can lead back to themselves, and then stand for nothing.
+    fn resolve_once(
+        &self,
+        site: Site,
+        meaning: Meaning,
+        resolve: impl FnOnce() -> Option<Site>,
+    ) -> Option<Site> {
+        let key = (site, meaning);
+        if let Some(&target) = self.path_targets.borrow().get(&key) {
+            return target;
+        }
+        if self.path_depth.get() >= 32 {
             return None;
         }
+        self.path_targets.borrow_mut().insert(key, None);
         self.path_depth.set(self.path_depth.get() + 1);
-        let target = self.resolve_path(site, meaning);
+        let target = resolve();
         self.path_depth.set(self.path_depth.get() - 1);
+        self.path_targets.borrow_mut().insert(key, target);
         target
     }
 
