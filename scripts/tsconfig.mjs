@@ -1,11 +1,10 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import { checkShape, nearestConfig, readJsonc } from './configFiles.mjs';
 
 /** The conditions of package exports with which TypeScript looks up a configuration. */
 const conditions = new Set(['default', 'node', 'require', 'types']);
-const packageDirectories = new Set(['bower_components', 'jspm_packages', 'node_modules']);
 
 export const strictParts = [
   'noImplicitAny',
@@ -18,7 +17,7 @@ export const strictParts = [
 /**
  * Finds the TypeScript configuration of a file. That is the nearest tsconfig.json or, if it does not include the file,
  * the one among its references that does. `optionsOf` gives the options of `checkProject` that it sets, where those that
- * it leaves out have the defaults of TypeScript. `programOf` lists the TypeScript files of it and its references.
+ * it leaves out have the defaults of TypeScript.
  */
 export function tsconfigs(rootOf) {
   const configs = new Map();
@@ -27,20 +26,12 @@ export function tsconfigs(rootOf) {
     return configs.get(file);
   };
   const find = nearestConfig(['tsconfig.json'], rootOf);
-  const configOf = async (target) => {
-    const file = find(path.dirname(target));
-    return file === undefined ? undefined : ((await including(file, target, read)) ?? read(file));
-  };
-  const listed = new Set();
   return {
     async optionsOf(target) {
-      const config = await configOf(target);
-      return config ? projectOptions(config.options) : {};
-    },
-    /** The files that no earlier call has listed. */
-    async programOf(target) {
-      const config = await configOf(target);
-      return config ? listProgram(config, read, listed) : [];
+      const file = find(path.dirname(target));
+      if (file === undefined) return {};
+      const config = (await including(file, target, read)) ?? (await read(file));
+      return projectOptions(config.options);
     },
   };
 }
@@ -67,16 +58,6 @@ function moduleResolution({ module, moduleResolution: resolution }) {
   return name.startsWith('node') && name !== 'node' && name !== 'node10' ? 'nodenext' : 'bundler';
 }
 
-async function listProgram(config, read, listed) {
-  if (listed.has(config)) return [];
-  listed.add(config);
-  const files = config.list();
-  for (const reference of referencedFiles(config).filter(isFile)) {
-    files.push(...(await listProgram(await read(reference), read, listed)));
-  }
-  return files;
-}
-
 /** The configuration that includes the target, among a file and those it references directly or indirectly. */
 async function including(file, target, read, seen = new Set()) {
   if (seen.has(file) || !isFile(file)) return;
@@ -101,51 +82,21 @@ async function readConfiguration(file) {
   const { compilerOptions = {}, files, include, exclude, references = [] } = await readLayers(file);
   const directory = path.dirname(file);
   const { default: picomatch } = await import('picomatch');
-  const matchersOf = ({ base, globs }, dot) => globs.map((glob) => pathMatcher(picomatch, base, glob, directory, dot));
-  const matcher = (paths, dot) => {
-    const matchers = matchersOf(paths, dot);
-    return (target) => matchers.some(({ matches }) => matches(target));
+  const matcher = ({ base, globs }, dot) => {
+    const matchers = globs.map((glob) => pathMatcher(picomatch, base, glob, directory, dot));
+    return (target) => matchers.some((matches) => matches(target));
   };
   const everything = files === undefined ? { base: directory, globs: ['**/*'] } : { base: directory, globs: [] };
   const isIncluded = matcher(include ?? everything, false);
   const outputs = [compilerOptions.outDir, compilerOptions.declarationDir].filter(Boolean);
   const isExcluded = matcher(exclude ?? { base: directory, globs: outputs }, true);
   const isListed = matcher(files ?? { base: directory, globs: [] }, true);
-  const includes = (target) => isListed(target) || (isIncluded(target) && !isExcluded(target));
   return {
     options: compilerOptions,
     directory,
     references,
-    includes,
-    list() {
-      const starts = [...matchersOf(include ?? everything, false), ...matchersOf(files ?? { globs: [] }, true)];
-      const found = new Set(starts.flatMap(({ start }) => listTypeScript(start, isExcluded)));
-      return [...found].filter(includes);
-    },
+    includes: (target) => isListed(target) || (isIncluded(target) && !isExcluded(target)),
   };
-}
-
-/** The TypeScript files at or below a path, without the directories that TypeScript never searches. */
-function listTypeScript(start, isExcluded) {
-  if (isTypeScript(start) && isFile(start)) return [start];
-  if (isExcluded(start)) return [];
-  let children;
-  try {
-    children = readdirSync(start, { withFileTypes: true });
-  } catch {
-    // Like TypeScript, takes a directory that it cannot read for an empty one.
-    return [];
-  }
-  return children.flatMap((child) => {
-    const target = path.join(start, child.name);
-    if (child.isFile()) return isTypeScript(target) ? [target] : [];
-    const isSearched = child.isDirectory() && !child.name.startsWith('.') && !packageDirectories.has(child.name);
-    return isSearched ? listTypeScript(target, isExcluded) : [];
-  });
-}
-
-export function isTypeScript(file) {
-  return /\.[cm]?tsx?$/u.test(file);
 }
 
 function pathMatcher(picomatch, base, glob, configDirectory, dot) {
@@ -162,11 +113,7 @@ function pathMatcher(picomatch, base, glob, configDirectory, dot) {
   const isDirectory = !/[*?]|\.[^./]+$/u.test(path.posix.basename(pattern));
   const options = { dot, nobrace: true, nobracket: true, noext: true, nonegate: true };
   const matches = picomatch(isDirectory ? [pattern, path.posix.join(pattern, '**/*')] : pattern, options);
-  return {
-    /** The path that every match is at or below. */
-    start: path.join(directory, isDirectory ? pattern : picomatch.scan(pattern).base),
-    matches: (target) => matches(path.relative(directory, target).replaceAll(path.sep, '/')),
-  };
+  return (target) => matches(path.relative(directory, target).replaceAll(path.sep, '/'));
 }
 
 /** Merges a configuration over those it extends. Its paths stay relative to the file that has them. */
@@ -234,22 +181,29 @@ function packageCandidates(base, file) {
 function exportedPreset(directory, exported, subpath) {
   const isMap = !Array.isArray(exported) && Object.keys(exported).some((key) => key.startsWith('.'));
   const targets = isMap && typeof exported === 'object' ? exported : { '.': exported };
+  if (Object.hasOwn(targets, subpath) && !/\*|\/$/u.test(subpath)) {
+    return existingPreset(directory, targets[subpath], { rest: '' });
+  }
   const matches = Object.keys(targets).flatMap((key) => {
-    if (key === subpath && !key.includes('*')) return [{ key, start: Infinity, rest: '' }];
-    const isDirectory = key.endsWith('/');
-    const [start, end = isDirectory ? '' : undefined] = key.split('*');
-    if (end === undefined || !subpath.startsWith(start) || !subpath.endsWith(end)) return [];
-    const rest = subpath.slice(start.length, subpath.length - end.length);
-    return rest && subpath.length > start.length + end.length ? [{ key, start: start.length, rest, isDirectory }] : [];
+    const star = key.indexOf('*');
+    const start = star === -1 ? key : key.slice(0, star);
+    const end = star === -1 ? '' : key.slice(star + 1);
+    const isPattern = star === -1 ? key.endsWith('/') : !end.includes('*');
+    if (!isPattern || !subpath.startsWith(start) || !subpath.endsWith(end)) return [];
+    // TypeScript counts the wildcard, so it outranks a directory of the same length.
+    const match = { rest: subpath.slice(start.length, subpath.length - end.length), isDirectory: star === -1 };
+    return [{ key, length: star === -1 ? key.length : star + 1, match }];
   });
-  // An exact key outranks patterns, and among these the longer start and then the longer key.
-  const [best] = matches.toSorted((a, b) => b.start - a.start || b.key.length - a.key.length);
-  return best && existingPreset(directory, targets[best.key], best);
+  const [best] = matches.toSorted(
+    (a, b) => b.length - a.length || a.match.isDirectory - b.match.isDirectory || b.key.length - a.key.length
+  );
+  return best && existingPreset(directory, targets[best.key], best.match);
 }
 
 function existingPreset(directory, target, match) {
   if (typeof target === 'string') {
     const file = path.join(directory, match.isDirectory ? target + match.rest : target.replaceAll('*', match.rest));
+    if (match.isDirectory && match.rest && !target.endsWith('/')) return;
     return target.startsWith('./') && file.endsWith('.json') && isFile(file) ? file : undefined;
   }
   const entries = Object.entries(target ?? {});
@@ -266,8 +220,13 @@ function packageRoots(directory) {
   return parent === directory ? [modules] : [modules, ...packageRoots(parent)];
 }
 
+/** Like TypeScript, takes a path that it cannot look up for a missing one. */
 function isFile(file) {
-  return Boolean(statSync(file, { throwIfNoEntry: false })?.isFile());
+  try {
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
 }
 
 async function tsconfigSchema() {

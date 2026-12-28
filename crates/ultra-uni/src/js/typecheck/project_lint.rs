@@ -20,6 +20,7 @@ const AWAIT: &str = "typescript/await-thenable";
 pub(crate) struct ProjectOptions {
     #[serde(rename = "typeCheck")]
     type_check: Option<bool>,
+    only: Option<HashSet<String>>,
     #[serde(flatten)]
     types: Options,
     #[serde(default)]
@@ -67,6 +68,11 @@ pub(crate) fn verify_project(
         options,
         results: &mut lint,
     });
+    let only = options.only.as_ref();
+    if let Some(path) = only.and_then(|only| only.iter().find(|&path| !files.contains_key(path))) {
+        return Err(format!("Expected a file of the project: {path}"));
+    }
+    let is_reported = |path: &String| only.is_none_or(|only| only.contains(path));
     let project = Project::load_with_lint(files, options.types, checks)?;
     let types = if options.type_check == Some(false) {
         files
@@ -74,13 +80,13 @@ pub(crate) fn verify_project(
             .map(|path| (path.clone(), Vec::new()))
             .collect()
     } else {
-        project.diagnostics(files)?
+        project.diagnostics(files, is_reported)?
     };
     for path in files.keys() {
         let findings = project
             .paths
             .get(&project::normalize(path)?)
-            .filter(|&&index| project.files[index].lintable)
+            .filter(|&&index| is_reported(path) && project.files[index].lintable)
             .map_or_else(Vec::new, |&file| project.findings(file, &options.rules));
         let combined = lint.entry(path.clone()).or_default();
         if !findings.is_empty() {

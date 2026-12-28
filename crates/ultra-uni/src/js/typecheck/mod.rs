@@ -194,18 +194,20 @@ pub fn check(
     files: &BTreeMap<String, String>,
     options: Options,
 ) -> Result<BTreeMap<String, Vec<Diagnostic>>, String> {
-    Project::load(files, options)?.diagnostics(files)
+    Project::load(files, options)?.diagnostics(files, |_| true)
 }
 
 impl Project<'_> {
     fn diagnostics(
         &self,
         files: &BTreeMap<String, String>,
+        is_reported: impl Fn(&String) -> bool,
     ) -> Result<BTreeMap<String, Vec<Diagnostic>>, String> {
         let mut results = BTreeMap::new();
         for (path, source) in files {
             let mut diagnostics = Vec::new();
-            if let Some(&file) = self.paths.get(&project::normalize(path)?)
+            if is_reported(path)
+                && let Some(&file) = self.paths.get(&project::normalize(path)?)
                 && (self.files[file].checked || !self.files[file].missing_expressions.is_empty())
             {
                 let input = &self.files[file];

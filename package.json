@@ -33,7 +33,6 @@
     "scripts/lintOutput.mjs",
     "scripts/lintRules.mjs",
     "scripts/parallelFiles.mjs",
-    "scripts/projectContext.mjs",
     "scripts/selection.mjs",
     "scripts/sourceFiles.mjs",
     "scripts/tsconfig.mjs",

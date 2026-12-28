@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -95,7 +95,13 @@ function globMatcher(picomatch, glob) {
 function configIn(directory, names) {
   const found = names.filter((name) => lstatSync(path.join(directory, name), { throwIfNoEntry: false }));
   if (found.length > 1) throw new Error(`${directory}: Keep one of ${found.join(' and ')}`);
-  return found.length === 0 ? undefined : path.join(directory, found[0]);
+  return found.length === 0 ? undefined : regularFile(path.join(directory, found[0]));
+}
+
+/** Rejects what a search finds but cannot read, such as a pipe, which would never end. */
+function regularFile(file) {
+  if (statSync(file).isFile()) return file;
+  throw new Error(`${file}: Expected a regular configuration file`);
 }
 
 /** Reads JSON with comments, or the default export of a module, and checks its shape. */
@@ -123,7 +129,7 @@ export function readText(file) {
 /** The nearest file with the name from the directory up to `isRoot`, among those that `accepts` allows. */
 export function findUpwards(name, directory, isRoot = () => false, accepts = () => true) {
   const file = path.join(directory, name);
-  if (existsSync(file) && accepts(file)) return file;
+  if (existsSync(file) && accepts(regularFile(file))) return file;
   const parent = path.dirname(directory);
   return parent === directory || isRoot(directory) ? undefined : findUpwards(name, parent, isRoot, accepts);
 }

@@ -1,15 +1,15 @@
+import { lstatSync } from 'node:fs';
 import path from 'node:path';
 
 import ignore from 'ignore';
 
 import { cleanFiles } from './cleanFiles.mjs';
-import { checkProject, verifyFiles } from './engine.mjs';
+import { checkProject, detectLanguage, verifyFiles } from './engine.mjs';
 import { lintConfigs } from './lintConfig.mjs';
 import { lintOutput } from './lintOutput.mjs';
 import { processFiles } from './parallelFiles.mjs';
-import { commonDirectory, projectContext } from './projectContext.mjs';
-import { configuredFiles, repositoryRootOf, requireFiles } from './selection.mjs';
-import { printError } from './sourceFiles.mjs';
+import { configuredFiles, repositoryRootOf, requireFiles, trackedFiles } from './selection.mjs';
+import { printError, readSource } from './sourceFiles.mjs';
 import { readProjectConfig, strictParts, tsconfigs } from './tsconfig.mjs';
 
 export async function lintFiles(flags, files, warn) {
@@ -89,7 +89,6 @@ function projectChecks(flags, rootOf, configured = {}) {
       ...explicit,
       typeCheck,
     }),
-    contextOf: (files) => projectContext(files, (file) => configs.programOf(path.resolve(file)), rootOf),
   };
 }
 
@@ -104,9 +103,9 @@ async function lintProject(flags, selected, checks) {
   if (!sources) return;
   const groups = await optionGroups(Object.keys(sources), checks);
   // `--type-check` reports what the selected files lack. Otherwise that must not look like an error of theirs.
-  const context = checks.reportsAllTypes ? undefined : await checks.contextOf(Object.keys(sources));
+  const context = checks.reportsAllTypes ? {} : unselectedSources(sources);
   const settings = new Set(selected.filter(({ file }) => file in sources).map((item) => item.settings?.lint));
-  const isAlone = !context || [...context.files.keys()].every((file) => path.basename(file) === 'package.json');
+  const isAlone = Object.keys(context).length === 0;
   // One analysis can serve both kinds of rules only if it runs on unedited files with one set of options.
   const isShared = !flags.fix && !flags.cache && settings.size === 1 && groups.length === 1 && isAlone;
   const run = isShared
@@ -137,30 +136,42 @@ async function optionGroups(files, checks) {
   return [...groups.values()];
 }
 
+/** The other files of the repository that project checks read, so that the selection does not change the results. */
+function unselectedSources(selected) {
+  const sources = Object.create(null);
+  for (const file of trackedFiles((name) => isProjectSource(name, detectLanguage(name)))) {
+    if (file in selected) continue;
+    try {
+      // Git can still list a file that a link or a pipe has replaced.
+      if (lstatSync(file).isFile()) sources[file] = readSource(file);
+    } catch {
+      // Its declarations stay missing, as if the repository did not have the file.
+    }
+  }
+  return sources;
+}
+
 /** Checks each group with its options. Every check sees all files, since those of one group can import others. */
 function checkGroups(sources, groups, run, context) {
-  const root = commonDirectory(process.cwd(), context?.files.keys() ?? []);
-  const keyOf = (file) => path.relative(root, path.resolve(file));
+  const directory = process.cwd();
+  // The checker needs a directory that contains all files.
+  const depth = Math.max(0, ...Object.keys(context).map((file) => file.split(path.sep).lastIndexOf('..') + 1));
+  const root = path.resolve(directory, '../'.repeat(depth));
+  const keyOf = (file) => path.relative(root, path.resolve(directory, file));
   const files = Object.fromEntries(
-    [...(context?.files ?? []), ...Object.entries(sources)].map(([file, source]) => [keyOf(file), source])
+    Object.entries({ ...context, ...sources }).map(([file, source]) => [keyOf(file), source])
   );
   const lint = {};
   const types = {};
-  for (const [index, { files: members, options }] of groups.entries()) {
-    const result = run(files, options);
-    if (index === 0 && options && context?.addImports({ files, types: allTypes(files, options, result) }, root)) {
-      return checkGroups(sources, groups, run, context);
-    }
+  for (const { files: members, options } of groups) {
+    const only = Object.keys(context).length > 0 ? members.map(keyOf) : undefined;
+    const result = run(files, options && { ...options, only });
     for (const file of members) {
       lint[file] = result.lint[keyOf(file)];
       types[file] = result.types[keyOf(file)] ?? [];
     }
   }
   return { lint, types };
-}
-
-function allTypes(files, options, result) {
-  return options.typeCheck ? result.types : checkProject(files, { ...options, typeCheck: true }).types;
 }
 
 /** Drops the type errors that declarations outside the project can cause, such as those in node_modules. */
@@ -189,7 +200,7 @@ function projectSources(selected, isRequested) {
   const sources = Object.create(null);
   let hasTypeScript = false;
   for (const { file, language } of selected) {
-    if (!['javascript', 'typescript', 'tsx'].includes(language) && path.basename(file) !== 'package.json') continue;
+    if (!isProjectSource(file, language)) continue;
     if (!isProjectPath(file)) {
       // A configuration asks for the checks where they are possible. A flag asks for all of them.
       if (!isRequested) continue;
@@ -199,6 +210,10 @@ function projectSources(selected, isRequested) {
     sources[file] = '';
   }
   return hasTypeScript ? sources : undefined;
+}
+
+function isProjectSource(file, language) {
+  return ['javascript', 'typescript', 'tsx'].includes(language) || path.basename(file) === 'package.json';
 }
 
 function isProjectPath(file) {

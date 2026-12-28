@@ -58,6 +58,26 @@ export function collect(paths, command, flags) {
   return { files: selected, skipped };
 }
 
+/** The files that Git tracks in the repository of the working directory, except those that searches always skip. */
+export function trackedFiles(accepts) {
+  const directory = realpathSync.native('.');
+  const root = repositoryRootOf()(directory);
+  if (root === undefined) return [];
+  const args = ['-C', root, 'ls-files', '-z', '--deduplicate'];
+  const { stdout } = spawnSync('git', args, { encoding: 'utf8', maxBuffer: Infinity });
+  return (stdout ?? '')
+    .split('\0')
+    .filter((file) => file && accepts(file) && !isGenerated(file) && !excluded.ignores(file))
+    .map((file) => path.relative(directory, path.join(root, file)));
+}
+
+function isGenerated(file) {
+  return path.posix
+    .dirname(file)
+    .split('/')
+    .some((name) => generated.has(name));
+}
+
 /** Adds the settings of each file and drops the files that a configuration ignores. */
 export async function configuredFiles(files, configs) {
   const selected = [];
@@ -144,8 +164,9 @@ function collectPath(input, filters, files, skipped) {
  * deleted, though their paths lead to other files. A link that `..` leaves again only names a directory.
  */
 function hasLinkedParent(input) {
-  const project = repositoryRootOf()(process.cwd()) ?? process.cwd();
-  return follow(process.cwd(), input, (parent) => isInside(parent, project)).linked.length > 0;
+  const directory = realpathSync.native('.');
+  const project = repositoryRootOf()(directory) ?? directory;
+  return follow(directory, input, (parent) => isInside(parent, project)).linked.length > 0;
 }
 
 /**
@@ -167,7 +188,8 @@ function follow(parent, target, counts) {
       parent = inner.parent;
       continue;
     }
-    parent = child;
+    // The file system can accept other spellings of a name, which comparisons of paths do not.
+    parent = realpathSync.native(child);
   }
   return { parent, linked };
 }

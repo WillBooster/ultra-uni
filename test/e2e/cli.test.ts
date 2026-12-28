@@ -715,7 +715,9 @@ test('resolves the rules of an override with the plugins of the configuration an
   write('app.jsx', 'export const list = [1].map((x) => <b>{x}</b>);\n');
   const outcome = (...overrides: object[]): string[] => {
     write('.oxlintrc.json', { overrides: overrides.map((override) => ({ files: ['*.jsx'], ...override })) });
-    return run(['lint', 'app.jsx']).stdout.match(/\w+ react\/jsx-key/gu) ?? [];
+    const { status, stdout } = run(['lint', 'app.jsx']);
+    expect(status).toBe(0);
+    return stdout.match(/\w+ react\/jsx-key/gu) ?? [];
   };
   const unicorn = { plugins: ['unicorn'], rules: { 'react/jsx-key': 'off' } };
   expect(outcome({ plugins: ['react'] }, unicorn)).toEqual(['warning react/jsx-key']);
@@ -1035,6 +1037,7 @@ function typeErrors(...args: string[]): string[] {
 }
 
 test('checks changed files with the declarations of the other files of their TypeScript project', () => {
+  spawnSync('git', ['init', '-q'], { cwd });
   write('.oxlintrc.json', { options: { typeCheck: true } });
   write('tsconfig.json', { files: [], references: [{ path: 'app' }] });
   write('app/tsconfig.json', {
@@ -1058,6 +1061,7 @@ parse((text) => text);
 declare function register(callback: Function): void;
 register((text) => text);\n`
   );
+  spawnSync('git', ['add', '-A'], { cwd });
   const { status, stdout, stderr } = run(['lint', 'app/src/app.ts']);
   expect({ status, codes: stdout.match(/app\.ts:\d+|TS\d+/gu) }).toEqual({
     status: 1,
@@ -1066,24 +1070,41 @@ register((text) => text);\n`
   expect(stderr).toContain('1 of 1 files need declarations');
 });
 
-test('reads what the files of a TypeScript project import and the directories above it', () => {
+test('gives a file the same type errors in every selection', () => {
+  spawnSync('git', ['init', '-q'], { cwd });
   write('app/.oxlintrc.json', { options: { typeCheck: true } });
-  write('app/tsconfig.json', {
-    compilerOptions: { module: 'nodenext' },
-    files: ['src/index.ts'],
-    include: ['../types', 'closed'],
-  });
+  const paths = { '@/*': ['./src/*'] };
+  write('app/tsconfig.json', { compilerOptions: { module: 'nodenext', paths }, files: ['src/index.ts'] });
   write('app/package.json', { type: 'module' });
   write('types/global.d.ts', 'interface Window { theme: string }\n');
-  write('app/src/index.ts', "import './setup/first.js';\nimport './app.js';\n");
-  write('app/src/setup/first.ts', "export * from './second.js';\n");
-  write('app/src/setup/second.ts', 'declare global { interface Window { size: number } }\nexport {};\n');
+  write('app/src/index.ts', "import '@/size.js';\nimport './app.js';\n");
+  write('app/src/size.ts', 'declare global { interface Window { size: number } }\nexport {};\n');
   write('app/src/id.ts', 'export const id = 1;\n');
-  write('app/src/app.ts', "import { id } from './id';\nexport const all = [window.theme, window.size, id];\n");
+  write('app/src/app.css', '');
+  write(
+    'app/src/app.ts',
+    "import './app.css';\nimport { id } from './id';\nexport const all = [window.theme, window.size, id];\n"
+  );
+  spawnSync('git', ['add', '-A'], { cwd });
   mkdirSync(path.join(cwd, 'app/closed'), { mode: 0 });
-  const outcomes = [[], ['--type-aware']].map((args) => run(['lint', ...args, 'src/app.ts'], '', 'node', 'app'));
+  const selections = [['src/app.ts'], ['--type-aware', 'src/app.ts'], ['src']];
+  const outcomes = selections.map((args) => run(['lint', ...args], '', 'bun', 'app'));
   chmodSync(path.join(cwd, 'app/closed'), 0o700);
-  expect(outcomes.map(({ stdout }) => stdout.match(/TS\d+/gu))).toEqual([['TS2835'], ['TS2835']]);
+  expect(outcomes.map(({ stdout }) => stdout.match(/TS\d+/gu))).toEqual(selections.map(() => ['TS2835']));
+});
+
+test('refuses a pipe in place of a configuration', () => {
+  write('app.ts', 'debugger;\n');
+  for (const { name, command } of [
+    { name: '.oxlintrc.json', command: 'lint' },
+    { name: 'bunfig.toml', command: 'format' },
+  ]) {
+    spawnSync('mkfifo', [path.join(cwd, name)]);
+    expect(run([command, 'app.ts'])).toMatchObject({
+      status: 2,
+      stderr: expect.stringContaining('Expected a regular configuration file'),
+    });
+  }
 });
 
 test('looks up an exported TypeScript preset like TypeScript', () => {
@@ -1096,7 +1117,8 @@ test('looks up an exported TypeScript preset like TypeScript', () => {
       '.': root,
       './configs/*': './strict/*.json',
       './configs/*se': { require: './index.cjs', default: ['./missing.json', './*se.json'] },
-      './directory/': './',
+      './directory/': './missing/',
+      './directory*': './*',
     };
     write('node_modules/preset/package.json', { exports, tsconfig: 'loose.json' });
     return run(['lint', '--type-check', 'id.ts']).status;

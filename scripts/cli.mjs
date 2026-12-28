@@ -33,8 +33,9 @@ the nearest .oxfmtrc.json, .oxfmtrc.jsonc or oxfmt.config.ts, [fmt] in bunfig.to
 .editorconfig. --config and --profile outrank them.
 
 --type-aware adds project lint rules. --type-check also reports type errors.
-Only selected JS, TS, TSX and package.json files under the current directory
-form the project. The tsconfig.json that includes a file sets its options, and
+They check the selected JS, TS and TSX files under the current directory.
+--type-check reads no other files. Without it, the checks also read the script
+files and package.json files that Git tracks. The tsconfig.json that includes a file sets its options, and
 --project-config accepts checkProject options that outrank it.
 
 Use --stdin-filepath <path> instead of paths to read standard input.
