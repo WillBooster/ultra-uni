@@ -2692,5 +2692,11 @@
     "repository": "https://github.com/riscv-software-src/riscv-isa-sim",
     "commit": "7d673bdd2582a39e39d128167c80d0e068124f5d",
     "path": "riscv/insns/vcompress_vm.h"
+  },
+  {
+    "file": "vitest-transformHead.ts",
+    "repository": "https://github.com/vitest-dev/vitest",
+    "commit": "93d427155b07b36b2b3d4cf7c2178002e184e7ad",
+    "path": "docs/.vitepress/scripts/transformHead.ts"
   }
 ]

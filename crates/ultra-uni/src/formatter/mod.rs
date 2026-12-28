@@ -1248,8 +1248,14 @@ impl<'a> Formatter<'a> {
 
     /// The blank lines in the source before `node` and its leading comments.
     pub fn blank_lines_before(&self, node: Node<'a>) -> usize {
-        self.newlines_before(self.start_with_comments(node))
-            .saturating_sub(1)
+        let start = self.start_with_comments(node);
+        let before = self.tree.source[..start].trim_end_matches([' ', '\t']);
+        // In a style without semicolons, `;(a)` has one at the start of its line.
+        let start = match before.strip_suffix(';') {
+            Some(line) if line.trim_end_matches([' ', '\t']).ends_with('\n') => line.len(),
+            _ => start,
+        };
+        self.newlines_before(start).saturating_sub(1)
     }
 
     /// Where `node` or the first of its leading comments starts.
