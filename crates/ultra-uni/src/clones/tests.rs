@@ -177,6 +177,7 @@ fn dependencies_do_not_count_wherever_they_are() {
     let runtime = include_str!("../../../../test/fixtures/oss/hono-jsx-runtime.ts");
     let cast = include_str!("../../../../test/fixtures/oss/browser-extension-compat-data-api.ts");
     let awaited = include_str!("../../../../test/fixtures/oss/etherpad-migrateDirtyDBtoRealDB.ts");
+    let interpolated = include_str!("../../../../test/fixtures/oss/nextjs-devlow-describe.ts");
     let conditional = include_str!("../../../../test/fixtures/oss/google-api-php-Curl.php");
     let suppressed = include_str!("../../../../test/fixtures/oss/kirby-shopify-index.php");
     let headers = include_str!("../../../../test/fixtures/oss/sdl-zig-demo-main.zig");
@@ -199,6 +200,8 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("cast/b.ts", cast),
         ("a.ts", awaited),
         ("b.ts", awaited),
+        ("interpolated/a.ts", interpolated),
+        ("interpolated/b.ts", interpolated),
         ("a.php", conditional),
         ("a/index.php", suppressed),
         ("b/index.php", suppressed),
@@ -226,6 +229,7 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("runtime/a.ts", 17, &[6, 7, 8]),
         ("chunk/a.tsx", 640, &[642, 643, 644]),
         ("lazy/a.js", 1459, &[1460, 1461]),
+        ("interpolated/a.ts", 33, &[30, 32]),
         ("a.php", 24, &[25]),
         ("a/index.php", 12, &[3, 5, 7, 8, 9, 10]),
         ("a/main.zig", 6, &[1, 2, 3, 4]),

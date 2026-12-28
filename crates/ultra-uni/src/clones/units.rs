@@ -277,10 +277,7 @@ fn is_require_call(node: Node, source: &str) -> bool {
         .or_else(|| node.child_by_field_name("method"))
         .map(|function| &source[function.byte_range()]);
     let is_loaded = |args: Node| match (function, &code_children(args)[..]) {
-        // A variable can hold the path, as in a loop over the files of a directory.
-        (Some("import" | "require" | "require_relative"), [path]) => {
-            matches!(path.kind(), "string" | "identifier")
-        }
+        (Some("import" | "require" | "require_relative"), [path]) => is_path(*path),
         // Ruby's `autoload :A, 'a'`. Active Support derives the path that is left out.
         (Some("autoload"), [name, path @ ..]) => {
             matches!(name.kind(), "simple_symbol" | "string")
@@ -291,6 +288,17 @@ fn is_require_call(node: Node, source: &str) -> bool {
     };
     node.child_by_field_name("receiver").is_none()
         && node.child_by_field_name("arguments").is_some_and(is_loaded)
+}
+
+/// Whether the argument is a path or a variable, as in a loop over the files of a directory.
+fn is_path(argument: Node) -> bool {
+    match argument.kind() {
+        "string" | "identifier" => true,
+        "template_string" => (code_children(argument).into_iter())
+            .filter(|part| part.kind() == "template_substitution")
+            .all(|part| first_code_child(part).is_some_and(|value| value.kind() == "identifier")),
+        _ => false,
+    }
 }
 
 /// The tokens of each statement outside the statements it holds.

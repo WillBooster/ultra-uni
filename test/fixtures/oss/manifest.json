@@ -2668,5 +2668,11 @@
     "repository": "https://github.com/etcd-io/etcd",
     "commit": "507c0de87bd5034e3de4ab76ebf96b54dae0cd52",
     "path": "tools/benchmark/cmd/stm.go"
+  },
+  {
+    "file": "nextjs-devlow-describe.ts",
+    "repository": "https://github.com/vercel/next.js",
+    "commit": "950609f96f694c5475d18cd2d72a0052ca04d4b9",
+    "path": "turbopack/packages/devlow-bench/src/describe.ts"
   }
 ]
