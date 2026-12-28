@@ -277,28 +277,16 @@ fn is_require_call(node: Node, source: &str) -> bool {
         .or_else(|| node.child_by_field_name("method"))
         .map(|function| &source[function.byte_range()]);
     let is_loaded = |args: Node| match (function, &code_children(args)[..]) {
-        (Some("import" | "require" | "require_relative"), [path]) => is_path(*path),
+        // The second argument of `import()` only tells how to load the module.
+        (Some("import"), _) | (Some("require" | "require_relative"), [_]) => true,
         // Ruby's `autoload :A, 'a'`. Active Support derives the path that is left out.
         (Some("autoload"), [name, path @ ..]) => {
-            matches!(name.kind(), "simple_symbol" | "string")
-                && matches!(path, [] | [_])
-                && path.iter().all(|path| path.kind() == "string")
+            matches!(name.kind(), "simple_symbol" | "string") && path.len() <= 1
         }
         _ => false,
     };
     node.child_by_field_name("receiver").is_none()
         && node.child_by_field_name("arguments").is_some_and(is_loaded)
-}
-
-/// Whether the argument is a path or a variable, as in a loop over the files of a directory.
-fn is_path(argument: Node) -> bool {
-    match argument.kind() {
-        "string" | "identifier" => true,
-        "template_string" => (code_children(argument).into_iter())
-            .filter(|part| part.kind() == "template_substitution")
-            .all(|part| first_code_child(part).is_some_and(|value| value.kind() == "identifier")),
-        _ => false,
-    }
 }
 
 /// The tokens of each statement outside the statements it holds.
@@ -312,7 +300,7 @@ fn owned_tokens(source: &str, root: Node, statements: &[Statement]) -> Vec<Vec<T
             (Kind::of(node.kind()), Dependency::of(node.kind()))
         });
         let is_dependency = dependency != Dependency::No && names_dependency(node, source);
-        if node.is_extra() && kind == Kind::Comment || is_dependency {
+        if node.is_named() && kind == Kind::Comment || is_dependency {
             return false;
         }
         if node.child_count() > 0 && !(kind == Kind::Text && is_plain(node)) {

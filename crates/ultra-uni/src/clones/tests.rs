@@ -186,6 +186,8 @@ fn dependencies_do_not_count_wherever_they_are() {
     let derived = include_str!("../../../../test/fixtures/oss/rails-active_record.rb");
     let listed = include_str!("../../../../test/fixtures/oss/eri-tasks.rb");
     let modules = include_str!("../../../../test/fixtures/oss/serde-lib.rs");
+    let attributed = include_str!("../../../../test/fixtures/oss/hono-vite.config.ts");
+    let computed = include_str!("../../../../test/fixtures/oss/paperclip-web_steps.rb");
     let groups = find(&[
         ("install.py", nested),
         ("a.js", required),
@@ -218,6 +220,10 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("a.rs", modules),
         ("b.rs", modules),
         ("b.php", conditional),
+        ("attributed/a.ts", attributed),
+        ("attributed/b.ts", attributed),
+        ("computed/a.rb", computed),
+        ("computed/b.rb", computed),
     ]);
     let copies = || groups.iter().flat_map(|group| &group.copies);
     for (path, start, dependencies) in [
@@ -238,6 +244,8 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("derived/a.rb", 200, &[47, 84, 85, 86, 87, 88, 89, 90, 91]),
         ("tasks/a.rb", 3, &[8]),
         ("a.rs", 200, &[175, 180, 260]),
+        ("attributed/a.ts", 106, &[104, 105]),
+        ("computed/a.rb", 27, &[22, 23, 24, 25]),
     ] {
         let copy = copies()
             .find(|copy| copy.path == path && copy.start.line <= start && copy.end.line > start + 9)
@@ -246,6 +254,18 @@ fn dependencies_do_not_count_wherever_they_are() {
         for line in dependencies {
             assert!(!copy.line_numbers.contains(line), "{path}:{line}");
         }
+    }
+}
+
+#[test]
+fn documentation_comments_do_not_count() {
+    let source = include_str!("../../../../test/fixtures/oss/arrayvec-array_string.rs");
+    let groups = find(&[("a.rs", source), ("b.rs", source)]);
+    let copies = groups.iter().flat_map(|group| &group.copies);
+    let lines: Vec<u32> = copies.flat_map(|copy| copy.line_numbers.clone()).collect();
+    assert!(lines.len() > 100);
+    for line in [45, 53, 54, 55] {
+        assert!(!lines.contains(&line), "{line}");
     }
 }
 

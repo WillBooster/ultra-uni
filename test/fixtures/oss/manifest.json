@@ -2674,5 +2674,17 @@
     "repository": "https://github.com/vercel/next.js",
     "commit": "950609f96f694c5475d18cd2d72a0052ca04d4b9",
     "path": "turbopack/packages/devlow-bench/src/describe.ts"
+  },
+  {
+    "file": "hono-vite.config.ts",
+    "repository": "https://github.com/honojs/hono",
+    "commit": "26084dbd0522fbd3dcaba550b8f345254e504e74",
+    "path": "vite.config.ts"
+  },
+  {
+    "file": "paperclip-web_steps.rb",
+    "repository": "https://github.com/thoughtbot/paperclip",
+    "commit": "c769382c9b7078f3d1620b50ec2a70e91ba62ec4",
+    "path": "features/step_definitions/web_steps.rb"
   }
 ]
