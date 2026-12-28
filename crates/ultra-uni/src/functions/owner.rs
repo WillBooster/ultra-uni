@@ -15,9 +15,9 @@ pub fn bound_name<'s>(node: Node, path: &[Step], source: &'s str) -> Option<&'s 
     let (holder, value) = binding(node, path, source)?;
     let name = binding_target(path[holder].node, value)?;
     // `a.b = f` calls the function `b`.
-    let last = ["property", "attribute", "field", "name"]
-        .iter()
-        .find_map(|field| name.child_by_field_name(field))
+    let last = member(name)
+        .map(|(_, key)| key)
+        .or_else(|| name.child_by_field_name("name"))
         .unwrap_or(name);
     is_word(last, source).then(|| text(last, source)).flatten()
 }
@@ -28,6 +28,12 @@ pub fn bound_name<'s>(node: Node, path: &[Step], source: &'s str) -> Option<&'s 
 pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -> Option<Box<str>> {
     if let Some(owner) = written_owner(signature, source) {
         return Some(owner);
+    }
+    if let Some((holder, value)) = binding(function, path, source)
+        && let Some(target) = binding_target(path[holder].node, value)
+        && let Some((object, _)) = member(target)
+    {
+        return receiver(object, source).map(Into::into);
     }
     // The keys between the function and the binding of the outermost object, innermost first.
     let mut keys: Vec<&str> = Vec::new();
@@ -254,6 +260,36 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
     Some(target)
 }
 
+/// The object and the fixed key of a target like `a.b` or `a['b']`.
+fn member<'t>(target: Node<'t>) -> Option<(Node<'t>, Node<'t>)> {
+    let [object, key] = [
+        ["object", "property"],
+        ["object", "attribute"],
+        ["object", "index"],
+        ["value", "subscript"],
+        ["operand", "field"],
+        ["argument", "field"],
+        ["table", "field"],
+        ["expression", "name"],
+    ]
+    .into_iter()
+    .map(|fields| fields.map(|field| target.child_by_field_name(field)))
+    .find(|parts| parts.iter().all(Option::is_some))?;
+    let is_subscript = ["index", "subscript"]
+        .iter()
+        .any(|field| target.child_by_field_name(field) == key);
+    key.filter(|key| !is_subscript || key.kind() == "string")
+        .and_then(|key| Some((object?, key)))
+}
+
+/// What an object that receives a function is called. A prototype belongs to its class, and
+/// `this` names nothing.
+fn receiver<'s>(object: Node, source: &'s str) -> Option<&'s str> {
+    let name = text(object, source)?;
+    let name = name.strip_suffix(".prototype").unwrap_or(name);
+    (is_word(object, source) && !matches!(name, "this" | "self")).then_some(name)
+}
+
 /// Whether the node is a name or a key, and not a pattern.
 fn is_word(node: Node, source: &str) -> bool {
     node.kind() == "computed_property_name"
@@ -267,7 +303,15 @@ fn text<'s>(node: Node, source: &'s str) -> Option<&'s str> {
     let node = match node.kind() {
         "generic_type" => node.child_by_field_name("type")?,
         "template_type" => node.child_by_field_name("name")?,
-        "string" if node.named_child_count() == 1 => first_code_child(node)?,
+        "string" => {
+            let mut cursor = node.walk();
+            let mut parts = (node.named_children(&mut cursor))
+                .filter(|part| !matches!(part.kind(), "string_start" | "string_end"));
+            match (parts.next(), parts.next()) {
+                (Some(content), None) => content,
+                _ => node,
+            }
+        }
         _ => node,
     };
     let text = &source[node.byte_range()];

@@ -46,7 +46,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              const api = { admin: { load() {}, 'x': () => 1 } };
              items.map((item) => item);
              const Row = React.memo(() => null);
-             exports.run = function () {};",
+             exports.run = function () {};
+             Rules.prototype.reset = function () {};
+             handlers['save'] = () => {};
+             handlers[key] = () => {};",
             &[
                 "Rules.decide",
                 "Rules.check",
@@ -55,7 +58,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 "api.admin.x",
                 "?",
                 "Row",
-                "run",
+                "exports.run",
+                "Rules.reset",
+                "handlers.save",
+                "?",
             ],
         ),
         (
@@ -80,8 +86,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.py",
-            "class Rules:\n    def decide(self): pass\n",
-            &["Rules.decide"],
+            "class Rules:\n    def decide(self): pass\nhandlers['save'] = lambda: 1\n",
+            &["Rules.decide", "handlers.save"],
         ),
         (
             "a.rb",
