@@ -294,6 +294,26 @@ impl<'a> Project<'a> {
         self.equal_guard(site, ty, subject, literal, equal, op.len() == 2)
     }
 
+    fn typeof_guard(&self, ty: Type<'a>, kind: &str, positive: bool) -> Type<'a> {
+        let narrowed = primitive(kind);
+        if !positive || matches!(narrowed, Opaque | Atom("object")) {
+            return filter(ty, positive, |part| has_typeof(part, kind));
+        }
+        // The members of an enum are strings or numbers.
+        let is_enum =
+            |part: &Type| matches!(part, Shape(site) if self.ast(*site).kind(site.id) == K::Enum);
+        let is_known = |part: &Type| has_typeof(part, kind).is_some() && !is_enum(part);
+        let choices = ty.choices();
+        if choices.iter().all(is_known)
+            && choices
+                .iter()
+                .any(|part| has_typeof(part, kind) == Some(true))
+        {
+            return filter(ty, true, |part| has_typeof(part, kind));
+        }
+        narrowed
+    }
+
     fn equal_guard(
         &self,
         site: Site,
@@ -309,7 +329,7 @@ impl<'a> Project<'a> {
             && let Some(kind) = ast.plain_string(literal)
         {
             if same_value(ast, value, site.id) {
-                return typeof_guard(ty, kind, equal);
+                return self.typeof_guard(ty, kind, equal);
             }
             return if equal && kind != "undefined" && accesses(ast, value, site.id) {
                 ty.without_null()
@@ -556,12 +576,8 @@ fn array_guard(ty: Type, truth: bool) -> Type {
     })
 }
 
-fn typeof_guard<'a>(ty: Type<'a>, kind: &str, positive: bool) -> Type<'a> {
-    let narrowed = primitive(kind);
-    if positive && !matches!(narrowed, Opaque | Atom("object")) {
-        return narrowed;
-    }
-    filter(ty, positive, |part| match part {
+fn has_typeof(part: &Type, kind: &str) -> Option<bool> {
+    match part {
         Atom("null")
         | Shape(_)
         | Applied(_, _)
@@ -572,7 +588,7 @@ fn typeof_guard<'a>(ty: Type<'a>, kind: &str, positive: bool) -> Type<'a> {
         Function(_) => Some(kind == "function"),
         Atom(name) | Literal(name, _) if !part.unknown() => Some(*name == kind),
         _ => None,
-    })
+    }
 }
 
 fn expand_boolean<'a>(

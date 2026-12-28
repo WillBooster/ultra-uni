@@ -2392,6 +2392,20 @@ export const bad = (kind: Kind): string => kind;`,
     useError: { code: 'TS2322', start: { line: 4 } },
     absent: [['template-transform.ts', "to a parameter of type 'never'"]],
   },
+  {
+    name: 'the literals that are left after typeof',
+    files: {
+      'messageReader.ts': fixture('vscode-jsonrpc-messageReader.ts'),
+      'ral.ts': fixture('vscode-jsonrpc-ral.ts'),
+    },
+    use: `type Name = 'a' | 'b';
+enum Kind { A = 'x' }
+export const run = (value: Name | { size: 1 }): Name => (typeof value === 'string' ? value : 'a');
+export const bad = (value: Name | Kind | { size: 1 }): number => (typeof value === 'string' ? value : 1);
+export const all = (value: unknown): string => (typeof value === 'string' ? value : '');`,
+    useError: { code: 'TS2322', start: { line: 4 } },
+    absent: [['messageReader.ts', "Cannot assign 'string"]],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };
