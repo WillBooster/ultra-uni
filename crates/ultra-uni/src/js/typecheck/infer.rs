@@ -18,26 +18,7 @@ impl<'a> Project<'a> {
         types.borrow_mut().insert(site.id, None);
         self.depth.set(depth + 1);
         let outer_height = self.height.replace(0);
-        let result = self.expression(site);
-        let ast = self.ast(site);
-        let result = if ast.is(site.id, &[K::TypeId, K::NestedTypeId]) {
-            result.instance_shape()
-        } else if matches!(
-            result,
-            Union(_)
-                | Shape(_)
-                | Applied(_, _)
-                | Dictionary(_)
-                | Evolving
-                | Atom("unknown" | "string")
-        ) && ast.is(
-            site.id,
-            &[K::Ident, K::ShorthandProp, K::Member, K::Subscript, K::This],
-        ) {
-            self.narrow(site, result)
-        } else {
-            result
-        };
+        let result = self.in_context(site, self.expression(site));
         self.depth.set(depth);
         // A shallow hit in the cache can still extend a very deep chain of owned types.
         let (result, height) = if self.height.get() >= 64 {
@@ -54,6 +35,36 @@ impl<'a> Project<'a> {
             }),
         );
         result
+    }
+
+    /// What a type name or a reference of type `result` stands for at this place.
+    fn in_context(&self, site: Site, result: Type<'a>) -> Type<'a> {
+        let ast = self.ast(site);
+        if ast.is(site.id, &[K::TypeId, K::NestedTypeId]) {
+            let shape = result.instance_shape();
+            // The arguments of a generic type say what its name stands for.
+            if ast.parent_kind(site.id) == K::GenericType {
+                shape
+            } else {
+                self.with_default_arguments(shape)
+            }
+        } else if matches!(
+            result,
+            Union(_)
+                | Intersection(_)
+                | Shape(_)
+                | Applied(_, _)
+                | Dictionary(_)
+                | Evolving
+                | Atom("unknown" | "string")
+        ) && ast.is(
+            site.id,
+            &[K::Ident, K::ShorthandProp, K::Member, K::Subscript, K::This],
+        ) {
+            self.narrow(site, result)
+        } else {
+            result
+        }
     }
 
     // code-gauge-allow functionNcss -- each syntax kind selects its inference rule in one table
@@ -110,7 +121,7 @@ impl<'a> Project<'a> {
             },
             K::Binary => self.binary(site),
             K::Call | K::New => self.call_result(site),
-            K::Await => first().awaited(),
+            K::Await => self.awaited(first()),
             K::This => self.this_type(site),
             _ => self.literal_or_declaration(site),
         }
@@ -192,6 +203,7 @@ impl<'a> Project<'a> {
             K::Object | K::Interface => Shape(site),
             K::Class | K::ClassDecl | K::AbstractClassDecl => Class(site),
             K::Namespace | K::Module => Module(site),
+            K::PropId if self.is_namespace(site) => Module(site),
             K::Method | K::MethodSig if ast.token(id, "get").is_some() => self.returns(site),
             K::Method | K::MethodSig if ast.token(id, "set").is_some() => self
                 .parameters(site)

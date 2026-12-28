@@ -2686,5 +2686,131 @@
     "repository": "https://github.com/TheAlgorithms/TypeScript",
     "commit": "19b4ced86c99815f142d4a46a028f55487b8038a",
     "path": "maths/test/primes.test.ts"
+  },
+  {
+    "file": "vue-vOn.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "79fb253e7fc416c8d38f2473cec57aa9527a74df",
+    "path": "packages/runtime-dom/src/directives/vOn.ts"
+  },
+  {
+    "file": "vue-TransitionGroup.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "79fb253e7fc416c8d38f2473cec57aa9527a74df",
+    "path": "packages/runtime-dom/src/components/TransitionGroup.ts"
+  },
+  {
+    "file": "excalidraw-textWysiwyg.tsx",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "65d0ecd9010eb5aaba3e504ca7c5bf851e36489e",
+    "path": "packages/excalidraw/wysiwyg/textWysiwyg.tsx"
+  },
+  {
+    "file": "Excalibur-transform-interpolation.ts",
+    "repository": "https://github.com/excaliburjs/Excalibur",
+    "commit": "8d6df1b463cdda35ba7e97396649a3988dc70fe8",
+    "path": "src/engine/graphics/transform-interpolation.ts"
+  },
+  {
+    "file": "angular-step-header.ts",
+    "repository": "https://github.com/angular/components",
+    "commit": "af1a693b9851cb5351ef0d44152c0c51d44d2b5b",
+    "path": "src/material/stepper/step-header.ts"
+  },
+  {
+    "file": "TypeScript-convertConstToLet.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "ccf3d3c5f9b4bc2883d700870ed2dac454050f1f",
+    "path": "src/services/codefixes/convertConstToLet.ts"
+  },
+  {
+    "file": "TypeScript-convertLiteralTypeToMappedType.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "ccf3d3c5f9b4bc2883d700870ed2dac454050f1f",
+    "path": "src/services/codefixes/convertLiteralTypeToMappedType.ts"
+  },
+  {
+    "file": "vscode-sourceControl.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "97b635a8255ca02a193f0b871d14739430fa1589",
+    "path": "extensions/git/src/sourceControl.ts"
+  },
+  {
+    "file": "vscode-askpass.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "97b635a8255ca02a193f0b871d14739430fa1589",
+    "path": "extensions/git/src/askpass.ts"
+  },
+  {
+    "file": "term-llm-shell-store.ts",
+    "repository": "https://github.com/term-llm/term-llm",
+    "commit": "721c9686607bf9bb97703061be88c7a424c90db4",
+    "path": "frontend/src/stores/shell-store.ts"
+  },
+  {
+    "file": "nuxt-builtins.ts",
+    "repository": "https://github.com/nuxt/nuxt",
+    "commit": "3a4fd0df57790d0c10627b56cc4d376752fb2a74",
+    "path": "packages/nuxt/src/core/builtins.ts"
+  },
+  {
+    "file": "shopify-theme-inspector-devtools.ts",
+    "repository": "https://github.com/Shopify/shopify-theme-inspector",
+    "commit": "6d108d891d9dc209950f14d5a18b7626c01d8fe9",
+    "path": "src/devtools.ts"
+  },
+  {
+    "file": "altcha-react.ts",
+    "repository": "https://github.com/altcha-org/altcha",
+    "commit": "a41951064e07f71f9a1829aeba57171d36ea0784",
+    "path": "src/types/react.ts"
+  },
+  {
+    "file": "playwright-bidiConnection.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "854ed017757ddb4c8f064fbc8360e1f6e2c8921e",
+    "path": "packages/playwright-core/src/server/bidi/bidiConnection.ts"
+  },
+  {
+    "file": "ngrx-edge-spec.ts",
+    "repository": "https://github.com/ngrx/platform",
+    "commit": "b9d40aef01008542c46920ec9f340b6a82d2316f",
+    "path": "modules/store/spec/edge.spec.ts"
+  },
+  {
+    "file": "xr-pointer.ts",
+    "repository": "https://github.com/pmndrs/xr",
+    "commit": "0e1acd868ca744032240db819d1e428bd1812901",
+    "path": "packages/pointer-events/src/pointer.ts"
+  },
+  {
+    "file": "Excalibur-rectangle.ts",
+    "repository": "https://github.com/excaliburjs/Excalibur",
+    "commit": "8d6df1b463cdda35ba7e97396649a3988dc70fe8",
+    "path": "src/engine/graphics/rectangle.ts"
+  },
+  {
+    "file": "playwright-testTree.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "854ed017757ddb4c8f064fbc8360e1f6e2c8921e",
+    "path": "packages/playwright/src/isomorphic/testTree.ts"
+  },
+  {
+    "file": "playwright-bidiPage.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "854ed017757ddb4c8f064fbc8360e1f6e2c8921e",
+    "path": "packages/playwright-core/src/server/bidi/bidiPage.ts"
+  },
+  {
+    "file": "ngrx-entity-effects.ts",
+    "repository": "https://github.com/ngrx/platform",
+    "commit": "b9d40aef01008542c46920ec9f340b6a82d2316f",
+    "path": "modules/data/src/effects/entity-effects.ts"
+  },
+  {
+    "file": "ngrx-store-spec.ts",
+    "repository": "https://github.com/ngrx/platform",
+    "commit": "b9d40aef01008542c46920ec9f340b6a82d2316f",
+    "path": "modules/store/spec/store.spec.ts"
   }
 ]

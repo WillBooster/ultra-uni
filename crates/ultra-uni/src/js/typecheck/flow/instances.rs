@@ -33,22 +33,28 @@ impl<'a> Project<'a> {
         if success {
             return target;
         }
-        if !self.standard_instance_test(constructor) {
-            return ty;
-        }
-        filter(ty, false, |part| match (part, &target) {
+        let is_target = |part: &Type<'a>| match (part, &target) {
             (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) => {
                 Some(self.primary_interface(*a) == self.primary_interface(*b))
             }
             _ => None,
-        })
+        };
+        if self.standard_instance_test(constructor) {
+            filter(ty, false, is_target)
+        } else if let Union(parts) = &ty
+            && parts.iter().any(|part| is_target(part) == Some(true))
+        {
+            Opaque
+        } else {
+            ty
+        }
     }
 
     /// `ty` after a test for a constructor whose instances have no known type.
     fn instance_of_unknown(&self, ty: Type<'a>, constructor: Site) -> Type<'a> {
         if self.standard_instance_test(constructor) {
             filter(ty, true, |part| primitive_value(part).then_some(false))
-        } else if matches!(self.infer(constructor), Opaque) {
+        } else if (self.infer(constructor).choices().iter()).any(|part| matches!(part, Opaque)) {
             Opaque
         } else {
             ty.without_null()
@@ -63,24 +69,32 @@ impl<'a> Project<'a> {
         {
             return true;
         }
-        let Class(class) = self.infer(constructor) else {
-            return false;
-        };
-        let ast = self.ast(class);
-        if ast
-            .children(class.id)
-            .any(|id| ast.extends_clause(id).is_some())
-        {
-            return false;
+        let mut constructor = constructor;
+        for _ in 0..32 {
+            let Class(class) = self.infer(constructor) else {
+                return false;
+            };
+            let ast = self.ast(class);
+            let is_customized = ast.field(class.id, F::Body).is_none_or(|body| {
+                ast.children(body).any(|item| {
+                    ast.token(item, "static").is_some()
+                        && ast
+                            .field(item, F::Name)
+                            .is_some_and(|key| ast.kind(key) == K::Computed)
+                })
+            });
+            if is_customized {
+                return false;
+            }
+            let Some(base) = (ast.children(class.id)).find_map(|id| ast.extends_clause(id)) else {
+                return true;
+            };
+            let Some(base) = ast.field(base, F::Value) else {
+                return false;
+            };
+            constructor = class.at(base);
         }
-        ast.field(class.id, F::Body).is_some_and(|body| {
-            !ast.children(body).any(|item| {
-                ast.token(item, "static").is_some()
-                    && ast
-                        .field(item, F::Name)
-                        .is_some_and(|key| ast.kind(key) == K::Computed)
-            })
-        })
+        false
     }
 
     fn standard_builtin_constructor(&self, constructor: Site) -> bool {

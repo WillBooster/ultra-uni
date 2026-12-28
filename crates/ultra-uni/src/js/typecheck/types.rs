@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::{F, K, Project, Site};
+use super::{F, K, Meaning, Project, Site};
 
 #[derive(Clone)]
 pub(super) enum Type<'a> {
@@ -34,20 +34,6 @@ impl<'a> Type<'a> {
     pub(super) fn instance_shape(self) -> Self {
         match self {
             Self::Class(site) => Self::Shape(site),
-            other => other,
-        }
-    }
-
-    pub(super) fn awaited(self) -> Self {
-        match self {
-            Self::Promise(item) | Self::PromiseLike(item) => (*item).clone(),
-            Self::Union(items) => Type::union(items.iter().map(|item| {
-                if let Self::Promise(inner) | Self::PromiseLike(inner) = item {
-                    (**inner).clone()
-                } else {
-                    item.clone()
-                }
-            })),
             other => other,
         }
     }
@@ -107,6 +93,45 @@ impl<'a> Type<'a> {
 }
 
 impl<'a> Project<'a> {
+    pub(super) fn awaited(&self, ty: Type<'a>) -> Type<'a> {
+        if let Type::Union(items) = &ty {
+            return Type::union(
+                items
+                    .iter()
+                    .map(|item| self.fulfilled(item, 0).unwrap_or_else(|| item.clone())),
+            );
+        }
+        self.fulfilled(&ty, 0).unwrap_or(ty)
+    }
+
+    /// What a promise or a type that extends one resolves to. `None` is a value that `await` gives
+    /// back.
+    fn fulfilled(&self, ty: &Type<'a>, depth: usize) -> Option<Type<'a>> {
+        let (owner, args) = match ty {
+            Type::Promise(item) | Type::PromiseLike(item) => return Some((**item).clone()),
+            Type::Shape(owner) => (*owner, &[][..]),
+            Type::Applied(owner, args) => (*owner, args.as_ref()),
+            _ => return None,
+        };
+        let ast = self.ast(owner);
+        let base = (depth < 16)
+            .then(|| {
+                (ast.children(owner.id))
+                    .filter(|&id| ast.kind(id) == K::ExtendsType)
+                    .flat_map(|clause| ast.children(clause))
+                    .find_map(|base| self.fulfilled(&self.infer(owner.at(base)), depth + 1))
+            })
+            .flatten();
+        if let Some(value) = base {
+            return Some(value.substitute(|key| {
+                self.type_parameter_index(owner, key)
+                    .and_then(|index| args.get(index).cloned())
+                    .unwrap_or(Type::Opaque)
+            }));
+        }
+        self.property(ty, "then").map(|_| Type::Opaque)
+    }
+
     pub(super) fn compatible(&self, actual: &Type<'a>, expected: &Type<'a>) -> bool {
         let mut budget = 1024;
         self.compare(actual, expected, 0, &mut budget)
@@ -152,6 +177,14 @@ impl<'a> Project<'a> {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| compare(x, y))
             }
             (Class(a), Class(b)) | (Shape(a), Shape(b)) | (Module(a), Module(b)) if a == b => true,
+            (Applied(a, x), Applied(b, y))
+                if a == b
+                    && x.len() == y.len()
+                    && (x.iter().zip(y.iter()))
+                        .all(|(x, y)| x.unknown() || y.unknown() || x.same_evidence(y)) =>
+            {
+                true
+            }
             (Generator(a), Generator(b)) => compare(&a[0], &b[0]) && compare(&a[1], &b[1]),
             (_, Shape(b) | Applied(b, _)) => self.matches_shape(actual, expected, *b, &mut compare),
             (_, Class(target)) => {
@@ -273,7 +306,9 @@ impl<'a> Project<'a> {
         }
         if let Type::Module(module) = ty {
             return self
-                .resolve_export(*module, key, false, |value| nested(&self.infer(value)))
+                .resolve_export(*module, key, Meaning::Value, |value| {
+                    nested(&self.infer(value))
+                })
                 .map(|binding| binding.infer(self));
         }
         self.direct_property(ty, key)
@@ -553,12 +588,12 @@ impl<'a> Project<'a> {
 }
 
 /// What a class has as a function.
-fn function_member<'a>(name: &str) -> Option<Type<'a>> {
+pub(super) fn function_member<'a>(name: &str) -> Option<Type<'a>> {
     match name {
         "name" => Some(Type::Atom("string")),
         "length" => Some(Type::Atom("number")),
         "apply" | "arguments" | "bind" | "call" | "caller" => Some(Type::Opaque),
-        _ => None,
+        _ => object_member(name).then_some(Type::Opaque),
     }
 }
 
@@ -644,12 +679,8 @@ fn number_value(text: &str) -> Option<f64> {
 }
 
 fn intersection_member<'a>(members: impl Iterator<Item = Type<'a>>) -> Option<Type<'a>> {
-    let mut fallback = None;
-    for member in members {
-        if !matches!(member, Type::Opaque) {
-            return Some(member);
-        }
-        fallback = Some(member)
-    }
-    fallback
+    members.reduce(|found, member| match found {
+        Type::Opaque => member,
+        found => found.meet(member),
+    })
 }

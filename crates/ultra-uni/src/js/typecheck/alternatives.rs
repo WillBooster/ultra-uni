@@ -114,7 +114,29 @@ impl<'a> Type<'a> {
         }
     }
 
-    fn same_evidence(&self, other: &Self) -> bool {
+    /// The type of a member that an intersection declares both ways.
+    pub(super) fn meet(self, other: Self) -> Self {
+        if self.unknown() || other.unknown() {
+            return self;
+        }
+        if let (Self::Array(a), Self::Array(b)) = (&self, &other) {
+            return Self::Array(Rc::new((**a).clone().meet((**b).clone())));
+        }
+        let holds =
+            |ty: &Self, part: &Self| ty.choices().iter().any(|item| item.same_evidence(part));
+        let mut others = (other.choices().iter())
+            .filter(|part| !part.absent())
+            .peekable();
+        let is_narrower = others.peek().is_some() && others.all(|part| holds(&self, part));
+        let values = if is_narrower { &other } else { &self };
+        Self::union(
+            (values.choices().iter())
+                .filter(|part| !part.absent() || holds(&self, part) && holds(&other, part))
+                .cloned(),
+        )
+    }
+
+    pub(super) fn same_evidence(&self, other: &Self) -> bool {
         use Type::*;
         match (self, other) {
             (Shape(a), Shape(b))

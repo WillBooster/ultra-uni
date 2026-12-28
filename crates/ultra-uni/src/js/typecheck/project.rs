@@ -1,9 +1,10 @@
-mod namespaces;
+pub(super) mod namespaces;
 
 use std::sync::LazyLock;
 
 use super::*;
-use crate::js::scope::pattern_names;
+use crate::js::scope::{Decl, pattern_names};
+use namespaces::{first_part, namespace_members};
 
 #[derive(Clone)]
 struct Parsed<'a> {
@@ -129,6 +130,8 @@ impl<'a> Project<'a> {
         } else {
             HashMap::new()
         };
+        let has_namespaces =
+            (ast.nodes.iter()).any(|node| matches!(node.kind, K::Namespace | K::Module));
         let mut input = File {
             path,
             types: RefCell::default(),
@@ -140,6 +143,7 @@ impl<'a> Project<'a> {
             lintable,
             esm,
             module: false,
+            has_namespaces,
             exports: Exports::default(),
             names: Exports::default(),
         };
@@ -209,7 +213,7 @@ impl<'a> Project<'a> {
         let mut interfaces = HashMap::new();
         for (id, node) in ast.nodes.iter().enumerate() {
             if matches!(node.kind, K::Interface | K::Namespace)
-                && let Some(name) = ast.field(id, F::Name)
+                && let Some(name) = first_part(ast, id).or_else(|| ast.field(id, F::Name))
                 && let Some(block) = ast
                     .ancestors(id)
                     .find(|&parent| !ast.is(parent, &[K::ExportStatement, K::Ambient]))
@@ -256,78 +260,57 @@ impl<'a> Project<'a> {
         self.extend_interface(primary, site);
     }
 
-    fn extend_interface(&mut self, primary: Site, site: Site) {
-        if primary == site || self.primary_interfaces.get(&site) == Some(&primary) {
-            return;
-        }
-        let parts = self.augmentations.remove(&site).unwrap_or_default();
-        let group = self.augmentations.entry(primary).or_default();
-        for part in std::iter::once(site).chain(parts) {
-            self.primary_interfaces.insert(part, primary);
-            group.push(part);
-        }
-    }
-
-    pub(super) fn primary_interface(&self, site: Site) -> Site {
-        self.primary_interfaces.get(&site).copied().unwrap_or(site)
-    }
-
-    pub(super) fn fragments(&self, site: Site) -> impl Iterator<Item = Site> + '_ {
-        let primary = self.primary_interface(site);
-        self.augmentations
-            .get(&primary)
-            .into_iter()
-            .flatten()
-            .rev()
-            .copied()
-            .chain(std::iter::once(primary))
-    }
-
     pub(super) fn declaration(&self, site: Site) -> Option<Site> {
         let file = &self.files[site.file];
         if let Some(scopes) = &file.scopes
             && let Some(symbol) = scopes.resolve(site.id)
         {
-            let decls = &scopes.symbols[symbol].decls;
-            let kind = |id| file.ast.kind(id);
-            let type_name = kind(site.id) == K::TypeId;
-            let namespace = file.ast.is(
-                file.ast.parent(site.id).unwrap_or(site.id),
-                &[K::NestedTypeId, K::NestedId],
-            );
-            return decls
-                .iter()
-                .min_by_key(|decl| match kind(decl.node) {
-                    K::Namespace if namespace => 0,
-                    K::ClassDecl | K::AbstractClassDecl | K::Enum => 1,
-                    K::Namespace => 3,
-                    K::Interface | K::TypeAlias if !type_name => 4,
-                    _ => 2,
-                })
-                .map(|decl| site.at(decl.node));
+            return self.preferred_declaration(site, &scopes.symbols[symbol].decls);
         }
         let name = self.text(site);
-        if file.scopes.is_none()
-            && let Some(target) = self.enclosing_declaration(site, name)
+        let meaning = if matches!(file.ast.parent_kind(site.id), K::NestedTypeId | K::NestedId) {
+            Meaning::Namespace
+        } else if file.ast.kind(site.id) == K::TypeId {
+            Meaning::Type
+        } else {
+            Meaning::Value
+        };
+        if (file.scopes.is_none() || file.has_namespaces)
+            && let Some(target) = self.enclosing_declaration(site, name, meaning)
         {
             return Some(target);
         }
-        let type_name = file.ast.kind(site.id) == K::TypeId;
-        let namespace = matches!(file.ast.parent_kind(site.id), K::NestedTypeId | K::NestedId);
         file.names
-            .reference(name, type_name, namespace)
-            .or_else(|| self.globals.reference(name, type_name, namespace))
+            .reference(name, meaning)
+            .or_else(|| self.globals.reference(name, meaning))
     }
 
-    fn enclosing_declaration(&self, site: Site, name: &str) -> Option<Site> {
+    /// The one of the declarations of a name that the reference `site` stands for.
+    fn preferred_declaration(&self, site: Site, declarations: &[Decl]) -> Option<Site> {
+        let ast = self.ast(site);
+        let type_name = ast.kind(site.id) == K::TypeId;
+        let namespace = matches!(ast.parent_kind(site.id), K::NestedTypeId | K::NestedId);
+        (declarations.iter())
+            .min_by_key(|decl| match ast.kind(decl.node) {
+                K::Namespace if namespace => 0,
+                K::ClassDecl | K::AbstractClassDecl | K::Enum => 1,
+                K::Namespace => 3,
+                K::Interface | K::TypeAlias if !type_name => 4,
+                _ => 2,
+            })
+            .map(|decl| site.at(decl.node))
+    }
+
+    pub(super) fn enclosing_declaration(
+        &self,
+        site: Site,
+        name: &str,
+        meaning: Meaning,
+    ) -> Option<Site> {
         let ast = self.ast(site);
         for owner in ast.near_ancestors(site.id) {
             if ast.is(owner, &[K::Namespace, K::Module])
-                && let Some(member) = self.ambient_member(
-                    site.at(owner),
-                    name,
-                    matches!(ast.parent_kind(site.id), K::NestedTypeId | K::NestedId),
-                )
+                && let Some(member) = self.namespace_declaration(site, owner, name, meaning)
             {
                 return Some(member);
             }
@@ -456,39 +439,35 @@ impl<'a> Project<'a> {
                 .children(block)
                 .flat_map(|id| declarations(ast, id))
                 .filter(|&(key, id)| key == owner && ast.kind(id) == K::Namespace)
-                .find_map(|(_, id)| self.ambient_member(site.at(id), name, false));
+                .find_map(|(_, id)| self.ambient_member(site.at(id), name, Meaning::Value));
         }
         let namespace = *names.namespaces.get(owner)?;
         self.fragments(namespace).find_map(|part| {
             let ast = self.ast(part);
-            let body = ast.field(part.id, F::Body)?;
-            ast.children(body)
-                .filter(|&id| ast.kind(id) == K::ExportStatement)
-                .flat_map(|id| declarations(ast, id))
-                .find_map(|(candidate, id)| {
-                    (candidate == name && !ast.is(id, &[K::Interface, K::TypeAlias]))
-                        .then_some(part.at(id))
+            namespace_members(ast, part.id)
+                .filter(|&(candidate, id)| {
+                    candidate == name && !ast.is(id, &[K::Interface, K::TypeAlias])
                 })
+                .map(|(_, id)| part.at(id))
+                .find(|&member| self.is_visible(member))
         })
     }
 }
 
 impl<'a> Exports<'a> {
-    fn reference(&self, name: &str, type_name: bool, namespace: bool) -> Option<Site> {
-        if namespace && let Some(owner) = self.namespaces.get(name) {
-            return Some(*owner);
+    /// The declaration that a reference finds. A value never is an interface or a type alias.
+    fn reference(&self, name: &str, meaning: Meaning) -> Option<Site> {
+        if meaning == Meaning::Value {
+            return self.values.get(name).copied();
         }
-        if type_name {
-            return self.lookup(name, true);
-        }
-        self.values.get(name).copied()
+        self.lookup(name, meaning)
     }
 
-    pub(super) fn lookup(&self, name: &str, type_name: bool) -> Option<Site> {
-        let (preferred, fallback) = if type_name {
-            (&self.types, &self.values)
-        } else {
-            (&self.values, &self.types)
+    pub(super) fn lookup(&self, name: &str, meaning: Meaning) -> Option<Site> {
+        let (preferred, fallback) = match meaning {
+            Meaning::Value => (&self.values, &self.types),
+            Meaning::Type => (&self.types, &self.values),
+            Meaning::Namespace => (&self.namespaces, &self.values),
         };
         preferred.get(name).or_else(|| fallback.get(name)).copied()
     }
@@ -683,7 +662,7 @@ pub(super) fn declarations<'a>(ast: &Ast<'a>, mut id: Id) -> Vec<(&'a str, Id)> 
         id = next;
     }
     let name = |id| {
-        let field = ast.field(id, F::Name)?;
+        let field = first_part(ast, id).or_else(|| ast.field(id, F::Name))?;
         let text = ast.plain_string(field).unwrap_or_else(|| ast.text(field));
         Some((text, id))
     };

@@ -1,4 +1,4 @@
-use super::{Access, Ast, F, Id, Issue, K, Project, Site, Type};
+use super::{Access, Ast, F, Id, Issue, K, Meaning, Project, Site, Type};
 use Type::*;
 
 struct Library {
@@ -123,7 +123,23 @@ impl<'a> Project<'a> {
         if is_builtin(name, self.options.browser) {
             return None;
         }
-        if access == Access::Namespace && self.globals.lookup(name, true).is_none() {
+        let is_namespace = access == Access::Namespace;
+        if self.files[site.file].has_namespaces
+            && self
+                .enclosing_declaration(
+                    site,
+                    name,
+                    if is_namespace {
+                        Meaning::Namespace
+                    } else {
+                        Meaning::Value
+                    },
+                )
+                .is_some()
+        {
+            return None;
+        }
+        if is_namespace && self.globals.lookup(name, Meaning::Type).is_none() {
             return Some(issue(
                 ast,
                 id,
@@ -410,8 +426,8 @@ impl<'a> Project<'a> {
             target = types[1].clone();
         }
         if ast.token(function.id, "async").is_some() {
-            target = target.awaited();
-            let actual = self.infer(value).awaited();
+            target = self.awaited(target);
+            let actual = self.awaited(self.infer(value));
             if self.compatible(&actual, &target) {
                 return self.extra_property(value, &target);
             }

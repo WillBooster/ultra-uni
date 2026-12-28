@@ -3,7 +3,7 @@ mod discriminants;
 mod instances;
 mod predicates;
 
-use super::{Access, Ast, F, Id, K, Project, Site, Type, infer::primitive};
+use super::{Access, Ast, F, Id, K, Project, Site, Type, exports::Export, infer::primitive};
 use Type::*;
 use conditions::{accesses, conditions, same_value};
 pub(super) use conditions::{exit_tests, exits};
@@ -164,9 +164,7 @@ impl<'a> Project<'a> {
             return filter(ty, false, |part| literal_matches(part, &labels));
         }
         if let Some(key) = self.guard_key(site, subject) {
-            return filter(ty, false, |part| {
-                literal_matches(&self.property(part, key)?, &labels)
-            });
+            return self.narrow_by_key(ty, key, &labels, false);
         }
         ty
     }
@@ -216,14 +214,46 @@ impl<'a> Project<'a> {
         else {
             return ty;
         };
-        if ast.property_name(callee) == Some("isArray")
-            && ast.field(callee, F::Object).is_some_and(|id| {
-                ast.is_ident(id, "Array") && self.declaration(site.at(id)).is_none()
-            })
-        {
+        if self.is_array_test(site.at(callee)) {
             return array_guard(ty, truth);
         }
         self.predicate_guard(site.at(callee), index, ty, truth)
+    }
+
+    /// Whether the callee is `Array.isArray` or a name for it.
+    fn is_array_test(&self, mut callee: Site) -> bool {
+        for _ in 0..16 {
+            let ast = self.ast(callee);
+            if ast.property_name(callee.id) == Some("isArray") {
+                return self.field(callee, F::Object).is_some_and(|object| {
+                    ast.is_ident(ast.peel(object.id), "Array") && self.declaration(object).is_none()
+                });
+            }
+            let next = match ast.kind(callee.id) {
+                K::Ident => self.declaration(callee),
+                K::ImportSpecifier | K::ImportClause => (self.imported(callee))
+                    .and_then(|(module, name)| self.exported(module, name)?.declaration()),
+                K::ExportSpecifier => self.forwarded(callee).and_then(Export::declaration),
+                // `const isArray: typeof Array.isArray`
+                K::Declarator if let Some(annotation) = self.field(callee, F::Type) => (self
+                    .first(annotation))
+                .filter(|query| ast.kind(query.id) == K::TypeQuery)
+                .and_then(|query| self.first(query)),
+                K::Declarator
+                    if ast
+                        .parent(callee.id)
+                        .is_some_and(|id| ast.token(id, "const").is_some()) =>
+                {
+                    self.field(callee, F::Value)
+                }
+                _ => None,
+            };
+            let Some(next) = next else {
+                return false;
+            };
+            callee = next;
+        }
+        false
     }
 
     fn after_write(&self, site: Site, test: Id, ty: Type<'a>, declared: &Type<'a>) -> Type<'a> {
@@ -355,7 +385,10 @@ impl<'a> Project<'a> {
             .any(|(tested, other)| {
                 accesses(ast, tested, site.id)
                     && (is_value_literal(ast, other)
-                        || !loose && definitely_present(&self.infer(site.at(other))))
+                        || !loose && {
+                            let other = self.infer(site.at(other));
+                            matches!(other, Opaque) || definitely_present(&other)
+                        })
             })
     }
 
@@ -379,23 +412,58 @@ impl<'a> Project<'a> {
             };
         }
         if let Some(key) = self.guard_key(site, subject) {
-            let mut is_uncertain = false;
-            let narrowed = Type::union(ty.choices().iter().filter_map(|part| {
-                let property = self.property(part, key);
-                is_uncertain |= property.as_ref().is_some_and(Type::unknown);
-                let matches = property.and_then(|ty| literal_matches(&ty, &[(kind, value)]));
-                matches
-                    .is_none_or(|matches| matches == equal)
-                    .then(|| part.clone())
-            }));
-            // Members of an alternative that may not be left would be reported as missing.
-            return if is_uncertain && matches!(ty, Type::Union(_)) {
-                Opaque
-            } else {
-                narrowed
-            };
+            return self.narrow_by_key(ty, key, &[(kind, value)], equal);
         }
         ty
+    }
+
+    /// The alternatives of `ty` whose property `key` is one of `values`, or is none of them.
+    fn narrow_by_key(
+        &self,
+        ty: Type<'a>,
+        key: &str,
+        values: &[(&'static str, &'a str)],
+        equal: bool,
+    ) -> Type<'a> {
+        let mut is_uncertain = false;
+        let narrowed = Type::union(ty.choices().iter().filter_map(|part| {
+            let property = self.property(part, key);
+            is_uncertain |= property.as_ref().is_some_and(Type::unknown);
+            match property.and_then(|ty| literal_matches(&ty, values)) {
+                Some(matches) => (matches == equal).then(|| part.clone()),
+                None => Some(self.narrow_union_parts(part, key, values, equal)),
+            }
+        }));
+        // Members of an alternative that may not be left would be reported as missing.
+        if is_uncertain && matches!(ty, Type::Union(_)) {
+            Opaque
+        } else {
+            narrowed
+        }
+    }
+
+    /// Narrows `B | C` in `A & (B | C)`.
+    fn narrow_union_parts(
+        &self,
+        ty: &Type<'a>,
+        key: &str,
+        values: &[(&'static str, &'a str)],
+        equal: bool,
+    ) -> Type<'a> {
+        let Intersection(parts) = ty else {
+            return ty.clone();
+        };
+        Intersection(
+            (parts.iter())
+                .map(|part| match part {
+                    Type::Union(_) if self.property(part, key).is_some() => {
+                        self.narrow_by_key(part.clone(), key, values, equal)
+                    }
+                    Intersection(_) => self.narrow_union_parts(part, key, values, equal),
+                    _ => part.clone(),
+                })
+                .collect(),
+        )
     }
 
     fn singleton(&self, site: Site) -> Option<(&'static str, &'a str)> {
@@ -423,7 +491,7 @@ fn optional_call(ast: &Ast, test: Id, callee: Id) -> bool {
             .any(|id| ast.field(id, F::OptionalChain).is_some())
 }
 
-fn definitely_present(ty: &Type) -> bool {
+pub(super) fn definitely_present(ty: &Type) -> bool {
     match ty {
         Type::Union(items) => items.iter().all(definitely_present),
         Type::Literal(..) | Type::Atom("number" | "bigint" | "string" | "boolean") => true,

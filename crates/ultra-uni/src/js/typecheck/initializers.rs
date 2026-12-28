@@ -1,4 +1,4 @@
-use super::{F, K, Project, Site, Type};
+use super::{F, K, Project, Site, Type, flow::definitely_present};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -26,6 +26,9 @@ impl<'a> Project<'a> {
         declared: &Type<'a>,
     ) -> Type<'a> {
         if self.options.strict && op == "||" && left.truth() == Some(true) {
+            return left;
+        }
+        if self.options.strict && op == "??" && definitely_present(&left) {
             return left;
         }
         let kept = match op {
@@ -117,10 +120,11 @@ impl<'a> Project<'a> {
             return Array(std::rc::Rc::new(element));
         }
         // The positions behind an optional or a rest element vary.
-        if ast
-            .children(site.id)
-            .any(|item| ast.is(item, &[K::OptionalType, K::RestType]))
-        {
+        if ast.children(site.id).any(|item| {
+            ast.is(item, &[K::OptionalType, K::RestType, K::OptionalParam])
+                || ast.kind(item) == K::RequiredParam
+                    && ast.children(item).any(|name| ast.kind(name) == K::Rest)
+        }) {
             return Array(std::rc::Rc::new(Opaque));
         }
         Tuple(items.map(|item| self.infer(item)).collect())
@@ -182,7 +186,7 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn mutable_initializer(&self, site: Site, ty: Type<'a>, depth: usize) -> Type<'a> {
+    pub(super) fn mutable_initializer(&self, site: Site, ty: Type<'a>, depth: usize) -> Type<'a> {
         let ast = self.ast(site);
         let id = ast.peel(site.id);
         match ast.kind(id) {

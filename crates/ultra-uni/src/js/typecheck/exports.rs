@@ -1,4 +1,4 @@
-use super::{Exports, F, File, HashSet, K, Project, Site, Type, project::declarations};
+use super::{Exports, F, File, HashSet, K, Meaning, Project, Site, Type, project::declarations};
 
 pub(super) struct Assignment {
     value: Site,
@@ -73,21 +73,28 @@ impl<'a> Project<'a> {
     }
 
     pub(super) fn export(&self, module: Site, name: &str, type_name: bool) -> Option<Export<'a>> {
-        self.resolve_export(module, name, type_name, |value| {
+        let meaning = if type_name {
+            Meaning::Type
+        } else {
+            Meaning::Value
+        };
+        self.resolve_export(module, name, meaning, |value| {
             self.property(&self.infer(value), name)
         })
     }
 
+    // code-gauge-allow functionCognitiveComplexity -- one search over all that a module exports
     pub(super) fn resolve_export(
         &self,
         module: Site,
         name: &str,
-        type_name: bool,
+        meaning: Meaning,
         mut project: impl FnMut(Site) -> Option<Type<'a>>,
     ) -> Option<Export<'a>> {
         let mut pending = vec![module];
         let mut visited = HashSet::new();
         let mut values = Vec::new();
+        let mut files = Vec::new();
         while let Some(item) = pending.pop() {
             if !visited.insert(item) {
                 continue;
@@ -103,17 +110,25 @@ impl<'a> Project<'a> {
                     K::Namespace | K::Module | K::NamespaceImport | K::ImportRequire => {
                         pending.extend(self.module_binding(value))
                     }
-                    _ if !type_name => values.push(value),
+                    _ if meaning == Meaning::Value => values.push(value),
                     _ => {}
                 }
             }
-            if let Some(declaration) = self.direct_export(item, name, type_name, &mut pending) {
+            if item.id == 0 {
+                files.push(item);
+            }
+            if let Some(declaration) = self.direct_export(item, name, meaning, &mut pending) {
                 return Some(Export::Declaration(declaration));
             }
         }
-        values
-            .into_iter()
-            .find_map(|value| project(value).map(Export::Member))
+        let member = (values.into_iter()).find_map(|value| project(value).map(Export::Member));
+        // An augmentation can only add to what the module exports by itself.
+        member.or_else(|| {
+            files.into_iter().find_map(|file| {
+                self.ambient_member(file, name, meaning)
+                    .map(Export::Declaration)
+            })
+        })
     }
 
     fn assigned_value(&self, value: Site) -> Site {
@@ -128,11 +143,11 @@ impl<'a> Project<'a> {
         &self,
         module: Site,
         name: &str,
-        type_name: bool,
+        meaning: Meaning,
         pending: &mut Vec<Site>,
     ) -> Option<Site> {
         if module.id != 0 {
-            return self.ambient_member(module, name, false);
+            return self.ambient_member(module, name, meaning);
         }
         let exports = &self.files[module.file].exports;
         if name != "default" {
@@ -144,7 +159,7 @@ impl<'a> Project<'a> {
                     .filter_map(|spec| self.module(module, spec)),
             );
         }
-        (exports.lookup(name, type_name)).or_else(|| self.ambient_member(module, name, false))
+        exports.lookup(name, meaning)
     }
 
     pub(super) fn forwarded(&self, site: Site) -> Option<Export<'a>> {
@@ -163,6 +178,7 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         let statement = match ast.kind(site.id) {
             K::Namespace | K::Module => return Some(site),
+            K::PropId if self.is_namespace(site) => return Some(site),
             K::ImportType | K::ImportRequire => site.id,
             K::NamespaceExport => ast.parent(site.id)?,
             K::NamespaceImport | K::ImportSpecifier | K::ImportClause => ast

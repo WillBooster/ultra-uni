@@ -1,6 +1,9 @@
 use std::{cell::Cell, rc::Rc};
 
-use super::{Ast, F, HashMap, Id, K, Project, RefCell, Site, Type, project::declarations};
+use super::{
+    Ast, F, HashMap, Id, K, Meaning, Project, RefCell, Site, Type,
+    project::namespaces::namespace_members,
+};
 
 #[derive(Default)]
 pub(super) struct Index<'a> {
@@ -50,12 +53,35 @@ impl<'a> Project<'a> {
                 Member::Dynamic(id) => self.dynamic_match(site.at(id), key, &mut incomplete),
             });
         match found {
-            Some(Member::Named(_, id) | Member::Dynamic(id)) => Some(self.member_type(site.at(id))),
+            Some(Member::Named(_, id) | Member::Dynamic(id)) => {
+                let member = site.at(id);
+                Some(if self.is_unannotated_getter(member) {
+                    self.annotated_setter(site, key, class_value)
+                        .unwrap_or_else(|| self.infer(member))
+                } else {
+                    self.member_type(member)
+                })
+            }
             Some(Member::Parameter(_, id)) => Some(self.infer(site.at(id))),
             None => setter
                 .map(|id| self.infer(site.at(id)))
                 .or(incomplete.then_some(Type::Opaque)),
         }
+    }
+
+    fn is_unannotated_getter(&self, member: Site) -> bool {
+        let ast = self.ast(member);
+        ast.is(member.id, &[K::Method, K::MethodSig])
+            && ast.token(member.id, "get").is_some()
+            && self.annotation(member).is_none()
+    }
+
+    /// The type that the setter gives a property whose getter has no annotation.
+    fn annotated_setter(&self, owner: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
+        let setter = self.own_setter(owner, key, class_value).flatten()?;
+        let value = *self.parameters(setter).first()?;
+        self.field(value, F::Type)
+            .map(|annotation| self.infer(annotation))
     }
 
     /// The setter that a write to a member of `owner` calls. `Some(None)` is a member without one,
@@ -100,11 +126,25 @@ impl<'a> Project<'a> {
         self.member_name(member) == Some(key)
     }
 
-    pub(super) fn ambient_member(&self, module: Site, name: &str, qualified: bool) -> Option<Site> {
+    /// The member that code in the body `part` sees.
+    pub(super) fn local_member(&self, part: Site, name: &str, meaning: Meaning) -> Option<Site> {
+        match self.fragment_member(part, name, meaning, true) {
+            (found, true) => found,
+            (found, false) => self.ambient_member(part, name, meaning).or(found),
+        }
+    }
+
+    /// The member that the parts of a namespace or module share.
+    pub(super) fn ambient_member(
+        &self,
+        module: Site,
+        name: &str,
+        meaning: Meaning,
+    ) -> Option<Site> {
         let mut other = None;
         // Fragments come last to first, and the first one names the member they share.
         for part in self.fragments(module).collect::<Vec<_>>().into_iter().rev() {
-            match self.fragment_member(part, name, qualified) {
+            match self.fragment_member(part, name, meaning, false) {
                 (found, true) => return found,
                 (found, false) => other = other.or(found),
             }
@@ -112,25 +152,36 @@ impl<'a> Project<'a> {
         other
     }
 
-    /// A member of one namespace body, and whether it is a namespace as `qualified` asks.
-    fn fragment_member(&self, part: Site, name: &str, qualified: bool) -> (Option<Site>, bool) {
+    /// A member of one namespace body, and whether it has the meaning.
+    fn fragment_member(
+        &self,
+        part: Site,
+        name: &str,
+        meaning: Meaning,
+        is_local: bool,
+    ) -> (Option<Site>, bool) {
         let ast = self.ast(part);
-        let Some(body) = ast.field(part.id, F::Body) else {
-            return (None, false);
-        };
-        let members = ast
-            .children(body)
-            .flat_map(|id| declarations(ast, id))
-            .map(|(name, id)| Member::Named(name, id));
+        let members = namespace_members(ast, part.id).map(|(name, id)| Member::Named(name, id));
         let mut result = None;
         let exact = self
             .members
             .find(part, Group::Namespace, members, |member| {
                 if let Member::Named(candidate, id) = member
                     && candidate == name
+                    && (is_local || self.is_visible(part.at(id)))
                 {
                     result = Some(part.at(id));
-                    return (ast.kind(id) == K::Namespace) == qualified;
+                    let is_namespace = self.is_namespace(part.at(id));
+                    return match meaning {
+                        Meaning::Namespace => is_namespace,
+                        Meaning::Type => {
+                            !is_namespace
+                                && !ast.is(id, &[K::Declarator, K::FunctionSig, K::FunctionDecl])
+                        }
+                        Meaning::Value => {
+                            !is_namespace && !ast.is(id, &[K::Interface, K::TypeAlias])
+                        }
+                    };
                 }
                 false
             });

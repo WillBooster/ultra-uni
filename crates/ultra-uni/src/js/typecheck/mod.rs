@@ -106,6 +106,14 @@ struct Exports<'a> {
     stars: Vec<&'a str>,
 }
 
+/// What a name is used as, which decides among declarations that share it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Meaning {
+    Value,
+    Type,
+    Namespace,
+}
+
 struct File<'a> {
     path: &'a str,
     // None marks an inference in progress. References back to it cannot prove a mismatch.
@@ -116,6 +124,7 @@ struct File<'a> {
     exports: Exports<'a>,
     names: Exports<'a>,
     module: bool,
+    has_namespaces: bool,
     checked: bool,
     lintable: bool,
     exit_tests: HashMap<Id, Vec<Id>>,

@@ -53,7 +53,12 @@ impl<'a> Project<'a> {
         }
         *budget -= 1;
         match ty {
-            Shape(decl) => Applied(decl, args.to_vec().into()),
+            Shape(decl) => Applied(
+                decl,
+                self.complete_arguments(decl, args)
+                    .unwrap_or_else(|| args.to_vec())
+                    .into(),
+            ),
             Intersection(parts) => Intersection(
                 parts
                     .iter()
@@ -70,6 +75,32 @@ impl<'a> Project<'a> {
                 .unwrap_or(Opaque),
             _ => ty,
         }
+    }
+
+    /// The type that the name of a generic type stands for without arguments.
+    pub(super) fn with_default_arguments(&self, ty: Type<'a>) -> Type<'a> {
+        match ty {
+            Shape(decl) => match self.complete_arguments(decl, &[]) {
+                Some(args) if !args.is_empty() => Applied(decl, args.into()),
+                _ => ty,
+            },
+            _ => ty,
+        }
+    }
+
+    /// The arguments followed by the defaults of the other type parameters, if all have one.
+    fn complete_arguments(&self, declaration: Site, args: &[Type<'a>]) -> Option<Vec<Type<'a>>> {
+        let mut complete = args.to_vec();
+        for parameter in self.type_parameters(declaration).skip(args.len()) {
+            let default = self.first(self.field(parameter, F::Value)?)?;
+            let ty = self.infer(default).substitute(|key| {
+                self.type_parameter_index(declaration, key)
+                    .and_then(|index| complete.get(index).cloned())
+                    .unwrap_or(Opaque)
+            });
+            complete.push(ty);
+        }
+        Some(complete)
     }
 
     fn alias_argument(&self, param: Site, args: &[Type<'a>]) -> Option<Type<'a>> {
@@ -156,7 +187,7 @@ impl<'a> Project<'a> {
             resolved
         };
         if value.unknown()
-            || matches!(&value,Union(items)|Tuple(items) if items.iter().any(Type::unknown))
+            || matches!(&value, Union(items) | Tuple(items) | Intersection(items) if items.iter().any(Type::unknown))
         {
             return None;
         }
@@ -338,15 +369,32 @@ impl<'a> Project<'a> {
             .into_iter()
             .zip(ast.args(call.id))
             .find_map(|(parameter, arg)| {
-                self.inferred_argument(self.infer(parameter), self.infer(call.at(arg)), key)
-            })
-            .map_or(Opaque, |ty| {
-                if self.keeps_literals(function, key) {
-                    ty
+                let argument = call.at(arg);
+                let value = self.infer(argument);
+                let value = if self.keeps_literals(function, key) || self.has_expected_type(call) {
+                    value
                 } else {
-                    ty.wide()
-                }
+                    self.widened_argument(argument, value)
+                };
+                self.inferred_argument(self.infer(parameter), value, key)
             })
+            .unwrap_or(Opaque)
+    }
+
+    /// Whether what surrounds the call can say which literals its result holds.
+    fn has_expected_type(&self, call: Site) -> bool {
+        let ast = self.ast(call);
+        let mut value = call.id;
+        for owner in ast.near_ancestors(call.id) {
+            match ast.kind(owner) {
+                K::Paren | K::Ternary | K::NonNull => value = owner,
+                K::Declarator | K::Field => return ast.field(owner, F::Type).is_some(),
+                K::ExpressionStatement => return false,
+                K::Member | K::Subscript => return ast.field(owner, F::Object) != Some(value),
+                _ => return true,
+            }
+        }
+        true
     }
 
     /// Whether `T` stands for `1` rather than `number` after a call with `1`. It does not where the
@@ -362,6 +410,25 @@ impl<'a> Project<'a> {
             (self.infer(annotation).choices().iter()).any(holds_parameter)
         });
         !is_open || is_result
+    }
+
+    /// The type of an argument without its literals, unless an annotation declares them.
+    fn widened_argument(&self, argument: Site, ty: Type<'a>) -> Type<'a> {
+        let ast = self.ast(argument);
+        let id = ast.peel(argument.id);
+        if ast.is(id, &[K::Ident, K::Member, K::Subscript, K::Call]) {
+            let is_declared = self.declaration(argument.at(id)).is_none_or(|declaration| {
+                self.ast(declaration).kind(declaration.id) != K::Declarator
+                    || self.field(declaration, F::Type).is_some()
+            });
+            if is_declared {
+                return ty;
+            }
+        }
+        match ty {
+            Tuple(items) => Array(Rc::new(Type::union(items.iter().map(Type::wide)))),
+            ty => self.mutable_initializer(argument, ty, 0),
+        }
     }
 
     fn inferred_argument(
@@ -427,16 +494,21 @@ impl<'a> Project<'a> {
         if declaration.file != parameter.file {
             return None;
         }
+        self.type_parameters(declaration)
+            .position(|item| item == parameter)
+    }
+
+    fn type_parameters(&self, declaration: Site) -> impl Iterator<Item = Site> + use<'_, 'a> {
         let ast = self.ast(declaration);
-        let mut id = declaration.id;
-        if ast.parent_kind(id) == K::TypeAlias {
-            id = ast.parent(id)?;
-        }
-        let parameters = ast
-            .children(id)
-            .find(|&child| ast.kind(child) == K::TypeParams)?;
-        ast.children(parameters)
-            .position(|item| item == parameter.id)
+        let owner = match ast.parent(declaration.id) {
+            Some(alias) if ast.kind(alias) == K::TypeAlias => alias,
+            _ => declaration.id,
+        };
+        (ast.children(owner))
+            .find(|&child| ast.kind(child) == K::TypeParams)
+            .into_iter()
+            .flat_map(move |parameters| ast.children(parameters))
+            .map(move |id| declaration.at(id))
     }
 }
 

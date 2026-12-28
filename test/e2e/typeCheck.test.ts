@@ -1495,6 +1495,376 @@ export interface Observable<T, E> { subscribe(observer?: Partial<Observer<T, E>>
     useError: { code: 'TS2345', start: { line: 2 } },
     absent: [['test/primes.ts', 'TS2345']],
   },
+  {
+    name: 'a test that a constant or an import holds',
+    files: {
+      'directives/vOn.ts': fixture('vue-vOn.ts'),
+      'node_modules/@vue/shared/index.d.ts': `export declare const isArray: typeof Array.isArray;
+export declare function hyphenate(text: string): string;`,
+      'node_modules/@vue/runtime-core/index.d.ts': `export interface ComponentInternalInstance { appContext: { config: object } }
+export type LegacyConfig = { keyCodes?: Record<string, number | number[]> };
+export declare enum DeprecationTypes { CONFIG_KEY_CODES, V_ON_KEYCODE_MODIFIER }
+export declare const compatUtils: any;
+export type Directive<A, B, C> = object;
+export declare function getCurrentInstance(): ComponentInternalInstance | null;`,
+    },
+    use: `const isArray = Array.isArray;
+export const run = (value: number | number[]) => !isArray(value) && value.length;`,
+    useError: { code: 'TS2339', start: { line: 2 } },
+    absent: [['directives/vOn.ts', "'some'"]],
+  },
+  {
+    name: 'a loop variable that its condition narrows',
+    files: {
+      'components/TransitionGroup.ts': fixture('vue-TransitionGroup.ts'),
+      'node_modules/@vue/runtime-core/index.d.ts': `export interface VNode { el: object | null; key: string | null; type: unknown }
+export interface ComponentInternalInstance { parent: ComponentInternalInstance | null; vnode: VNode; subTree: VNode }`,
+    },
+    use: `interface Item { next: Item | null }
+export const run = (item: Item | null) => {
+  for (let part = item; part; part = part.next) {}
+  return item.next;
+};`,
+    useError: { code: 'TS18047', start: { line: 4 } },
+    absent: [['components/TransitionGroup.ts', "'group'"]],
+  },
+  {
+    name: 'an instance of a constructor from another window',
+    files: { 'textWysiwyg.tsx': fixture('excalidraw-textWysiwyg.tsx') },
+    use: 'export const run = (target: EventTarget, view: Window) => {\n  target.classList;\n};',
+    useError: { code: 'TS2339', start: { line: 2 } },
+    absent: [
+      ['textWysiwyg.tsx', "'classList'"],
+      ['textWysiwyg.tsx', "'closest'"],
+      ['textWysiwyg.tsx', "'target' is possibly"],
+    ],
+  },
+  {
+    name: 'the type of a setter where the getter has none',
+    files: {
+      'graphics/transform-interpolation.ts': fixture('Excalibur-transform-interpolation.ts'),
+      'math/transform.ts': `export class Vector { x = 0; scale(by: number): Vector { return this; } add(other: Vector): Vector { return this; } clone(): Vector { return this; } }
+class VectorView extends Vector { view = 1; }
+export class Transform {
+  private view = new VectorView();
+  parent: Transform | null = null;
+  rotation = 0;
+  globalRotation = 0;
+  get pos() { return this.view; }
+  set pos(value: Vector) {}
+  get scale() { return this.view; }
+  set scale(value: Vector) {}
+  get globalPos() { return this.view; }
+  set globalPos(value: Vector) {}
+  get globalScale() { return this.view; }
+  set globalScale(value: Vector) {}
+  clone(): Transform { return this; }
+  setTransform(pos: Vector, rotation: number, scale: Vector) {}
+}`,
+    },
+    use: "import { Transform } from './math/transform';\nnew Transform().pos = 1;",
+    useError: { code: 'TS2322', start: { line: 2 } },
+    absent: [['graphics/transform-interpolation.ts', 'TS2322']],
+  },
+  {
+    name: 'a class with an unknown base in an instanceof test',
+    files: {
+      'stepper/step-header.ts': fixture('angular-step-header.ts'),
+      'stepper/step-label.ts': `import { CdkStepLabel } from '@angular/cdk/stepper';
+@Directive({ selector: '[matStepLabel]' })
+export class MatStepLabel extends CdkStepLabel {}
+declare const Directive: (options: object) => ClassDecorator;`,
+      'node_modules/@angular/cdk/stepper.d.ts': `export declare class CdkStepLabel { template: object }
+export declare class CdkStepHeader { _elementRef: any }
+export type StepState = string;`,
+    },
+    use: `import { MatStepLabel } from './stepper/step-label';
+export const run = (label: MatStepLabel | string): string => label;`,
+    useError: { code: 'TS2322', start: { line: 2 } },
+    absent: [['stepper/step-header.ts', 'TS2322']],
+  },
+  {
+    name: 'interfaces of one name that parts of a namespace keep to themselves',
+    files: {
+      'codefixes/convertConstToLet.ts': fixture('TypeScript-convertConstToLet.ts'),
+      'codefixes/convertLiteralTypeToMappedType.ts': fixture('TypeScript-convertLiteralTypeToMappedType.ts'),
+    },
+    use: `namespace ts.codefix {
+  export interface Fix { id: string }
+}
+namespace ts.codefix {
+  export const fix: Fix = { id: 1 };
+}`,
+    useError: { code: 'TS2322', start: { line: 5 } },
+    absent: [
+      ['codefixes/convertConstToLet.ts', 'TS2339'],
+      ['codefixes/convertConstToLet.ts', 'TS2322'],
+      ['codefixes/convertConstToLet.ts', 'TS2741'],
+      ['codefixes/convertLiteralTypeToMappedType.ts', 'TS2339'],
+      ['codefixes/convertLiteralTypeToMappedType.ts', 'TS2322'],
+      ['codefixes/convertLiteralTypeToMappedType.ts', 'TS2353'],
+    ],
+  },
+  {
+    name: 'overloads that another part of a namespace adds',
+    files: {
+      'sourceControl.ts': fixture('vscode-sourceControl.ts'),
+      'vscode.d.ts': `declare module 'vscode' {
+  export class Uri { static file(path: string): Uri }
+  export namespace scm { export function createSourceControl(id: string, label: string, rootUri?: Uri): any; }
+}`,
+      'vscode.proposed.d.ts': `declare module 'vscode' {
+  export namespace scm { export function createSourceControl(id: string, label: string, rootUri?: Uri, iconPath?: any, parent?: any): any; }
+}`,
+    },
+    use: "import { scm } from 'vscode';\nscm.createSourceControl(1, 'a');",
+    useError: { code: 'TS2769', start: { line: 2 } },
+    absent: [
+      ['sourceControl.ts', 'TS2554'],
+      ['sourceControl.ts', 'TS2769'],
+    ],
+  },
+  {
+    name: 'what a type that extends a promise resolves to',
+    files: {
+      'askpass.ts': fixture('vscode-askpass.ts'),
+      'vscode.d.ts': `interface Thenable<T> extends PromiseLike<T> {}
+declare module 'vscode' {
+  export interface InputBoxOptions { password?: boolean }
+  export namespace window {
+    export function showInputBox(options?: InputBoxOptions): Thenable<string | undefined>;
+    export function showQuickPick(items: string[], options?: object): Thenable<string | undefined>;
+  }
+}`,
+    },
+    use: `import { window } from 'vscode';
+export const run = async (): Promise<string> => {
+  return await window.showInputBox();
+};`,
+    useError: { code: 'TS2322', start: { line: 3 } },
+    absent: [['askpass.ts', 'TS2322']],
+  },
+  {
+    name: 'a literal that the expected type of a generic call allows',
+    files: {
+      'stores/shell-store.ts': fixture('term-llm-shell-store.ts'),
+      'node_modules/@preact/signals/index.d.ts': `export interface Signal<T = any> { value: T; peek(): T }
+export declare function signal<T>(value: T): Signal<T>;`,
+    },
+    use: "import { signal } from '@preact/signals';\nexport const count = signal(1);\ncount.value = 'a';",
+    useError: { code: 'TS2322', start: { line: 3 } },
+    absent: [['stores/shell-store.ts', "'Signal'"]],
+  },
+  {
+    name: 'labelled tuples with optional elements',
+    files: { 'core/builtins.ts': fixture('nuxt-builtins.ts') },
+    use: "const pair: [name: string, size: number] = ['a', 'b'];",
+    useError: { code: 'TS2322', start: { line: 1 } },
+    absent: [
+      ['core/builtins.ts', "to 'array'"],
+      ['core/builtins.ts', 'TS2322'],
+    ],
+  },
+  {
+    name: 'parts of a dotted namespace',
+    files: {
+      'devtools.ts': fixture('shopify-theme-inspector-devtools.ts'),
+      'node_modules/@types/chrome/index.d.ts': `declare namespace chrome {
+  export namespace devtools.inspectedWindow { export function eval(code: string, done: (result: any) => void): void }
+}
+declare namespace chrome {
+  export namespace devtools.panels { export function create(title: string, icon: string, page: string): void }
+  export namespace devtools.network { export const onNavigated: { addListener(run: () => void): void } }
+}`,
+    },
+    use: "chrome.devtools.panels.create('a', 'b', 'c');\nchrome.devtools.panels.missing;",
+    useError: { code: 'TS2339', start: { line: 2 } },
+    absent: [
+      ['devtools.ts', "'chrome"],
+      ['devtools.ts', "'devtools'"],
+      ['devtools.ts', "'panels'"],
+      ['devtools.ts', "'inspectedWindow'"],
+      ['devtools.ts', "'create'"],
+      ['devtools.ts', "'network'"],
+      ['devtools.ts', "'eval'"],
+    ],
+  },
+  {
+    name: 'members that an augmentation adds to a nested namespace',
+    files: {
+      'types/react.ts': fixture('altcha-react.ts'),
+      'types/index.d.ts': `export interface WidgetAttributes { challenge?: string }
+export interface CSSVariables { color?: string }`,
+      'node_modules/react/index.d.ts': `export = React;
+export as namespace React;
+declare namespace React {
+  interface Ref<T> { current: T }
+  interface CSSProperties {}
+  interface HTMLAttributes<T> {}
+  namespace JSX { interface IntrinsicElements { div: object } }
+}`,
+    },
+    use: `import type * as React from 'react';
+export const run = (all: React.JSX.IntrinsicElements) => [all.div, all['altcha-widget']];
+export const no = (all: React.JSX.IntrinsicElements) => all.span;`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['use.ts', "'div'"]],
+  },
+  {
+    name: 'a discriminant of a union inside an intersection',
+    files: {
+      'bidi/bidiConnection.ts': fixture('playwright-bidiConnection.ts'),
+      'bidi/third_party/bidiProtocol.d.ts': `type Realm = { method: 'script.realmCreated'; params: { realm: string; type: 'window'; context: string } | { realm: string; type: 'dedicated-worker'; owners: [string] } };
+type Destroyed = { method: 'script.realmDestroyed'; params: { realm: string } };
+type Log = { method: 'log.entryAdded' | 'script.message'; params: { source?: { realm: string; context?: string } } };
+interface Extensible { [key: string]: any }
+export type Event = { type: 'event' } & (Realm | Destroyed | Log) & Extensible;
+export type Message = Event | ({ type: 'success' | 'error' } & Extensible);`,
+      'transport.d.ts': `export type ProtocolRequest = any;
+export type ProtocolResponse = any;
+export type ConnectionTransport = any;`,
+    },
+    use: `import type { Event } from './bidi/third_party/bidiProtocol';
+export const run = (event: Event) => {
+  if (event.method === 'script.realmDestroyed') event.params.source;
+};`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [
+      ['bidi/bidiConnection.ts', 'TS2339'],
+      ['bidi/bidiConnection.ts', 'TS2345'],
+    ],
+  },
+  {
+    name: 'an argument for an intersection with a conditional type',
+    files: {
+      'store/spec/edge.spec.ts': fixture('ngrx-edge-spec.ts'),
+      'store/spec/fixtures/edge_todos.ts': 'export const todos = 1;\nexport const todoCount = 1;',
+      'store/index.ts': `export interface Action<Type extends string = string> { type: Type }
+type ActionCreator<T extends string = string, C extends Function = Function> = C & Action<T>;
+type Check<T> = T extends ActionCreator ? 'no creator' : unknown;
+export interface EffectRef { destroy(): void }
+export declare class Store<T = object> {
+  dispatch<V extends Action>(action: V & Check<V>): void;
+  dispatch<V extends () => Action>(run: V & Check<V>, config?: { injector: object }): EffectRef;
+  pipe(select: unknown): { subscribe(run: (value: any) => void): void };
+}
+export declare const StoreModule: any;
+export declare function select(name: string): unknown;`,
+    },
+    use: `import type { Store } from './store';
+export const run = (store: Store) => {
+  store.dispatch({ type: 'a' });
+  store.missing();
+};`,
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [
+      ['store/spec/edge.spec.ts', 'TS2769'],
+      ['store/spec/edge.spec.ts', 'TS2345'],
+    ],
+  },
+  {
+    name: 'static members of an augmented class behind export *',
+    files: {
+      'pointer.ts': fixture('xr-pointer.ts'),
+      'node_modules/@types/three/index.d.ts': "export * from './src/Three.js';",
+      'node_modules/@types/three/src/Three.d.ts': `export class Object3D { id: number }
+export class PerspectiveCamera extends Object3D {}
+export class OrthographicCamera extends Object3D {}`,
+    },
+    use: "import { Object3D } from 'three';\nconst id: string = new Object3D().id;",
+    useError: { code: 'TS2322', start: { line: 2 } },
+    absent: [['pointer.ts', "'prototype'"]],
+  },
+  {
+    name: 'a member that one part of an intersection requires',
+    files: {
+      'graphics/rectangle.ts': fixture('Excalibur-rectangle.ts'),
+      'graphics/raster.ts': `export interface RasterOptions { width?: number; height?: number; color?: string }
+export abstract class Raster {
+  constructor(options?: RasterOptions) {}
+  width = 0;
+  height = 0;
+  color?: string;
+  strokeColor?: string;
+  rasterize() {}
+  cloneGraphicOptions(): object { return {}; }
+  cloneRasterOptions(): RasterOptions { return {}; }
+}`,
+    },
+    use: `export const run = (size: { width?: number } & { height?: number }) => {
+  const width: number = size.width;
+};`,
+    useError: { code: 'TS2322', start: { line: 2 } },
+    absent: [['graphics/rectangle.ts', 'TS2322']],
+  },
+  {
+    name: 'items of the arrays in an intersection',
+    files: { 'isomorphic/testTree.ts': fixture('playwright-testTree.ts') },
+    use: `import type { TreeItem } from './isomorphic/testTree';
+export const run = (item: TreeItem) => {
+  if (item.kind === 'case') item.missing;
+};`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [
+      ['isomorphic/testTree.ts', "'project'"],
+      ['isomorphic/testTree.ts', "'test'"],
+    ],
+  },
+  {
+    name: '?? after a string',
+    files: {
+      'bidi/bidiPage.ts': fixture('playwright-bidiPage.ts'),
+      'bidi/bidiBrowser.d.ts':
+        'export declare class BidiBrowserContext { _browser: { downloadCreated(page: object, uuid: string, url: string, name?: string, file?: string): void; downloadFinished(uuid: string, error?: string): void } }',
+      'bidi/third_party/bidiProtocol.d.ts': `export namespace BrowsingContext {
+  type Info = { context: string; navigation: string | null; url: string };
+  export type DownloadWillBeginParams = { download: string; suggestedFilename: string } & Info;
+  export type DownloadEndParams = ({ status: 'canceled'; download: string } & Info) | ({ status: 'complete'; download: string } & Info);
+}`,
+    },
+    use: 'export const run = (a: string | null, b: string | null): string => {\n  return a ?? b;\n};',
+    useError: { code: 'TS2322', start: { line: 2 } },
+    absent: [['bidi/bidiPage.ts', 'string | ']],
+  },
+  {
+    name: 'a default type argument',
+    files: {
+      'effects/entity-effects.ts': fixture('ngrx-entity-effects.ts'),
+      'actions/entity-action.ts': `interface Payload<P = any> { entityName: string; entityOp: number; httpOptions?: object; data?: P }
+export interface EntityAction<P = any> { type: string; payload: Payload<P> }`,
+      'dataservices/entity-data.service.ts': `interface Service<T> {
+  getAll(options?: object): any;
+  getById(id: any, options?: object): any;
+  getWithQuery(params: object | string, options?: object): any;
+  add(entity: T, options?: object): any;
+  delete(id: number | string, options?: object): any;
+  update(update: object, options?: object): any;
+}
+export declare class EntityDataService { getService(name: string): Service<any> }`,
+    },
+    use: `import type { EntityAction } from './actions/entity-action';
+export const run = (action: EntityAction<string>): number => action.payload.entityName;`,
+    useError: { code: 'TS2322', start: { line: 2 } },
+    absent: [['effects/entity-effects.ts', 'TS2345']],
+  },
+  {
+    name: 'an overload whose constraint the argument meets',
+    files: {
+      'store/spec/store.spec.ts': fixture('ngrx-store-spec.ts'),
+      'store/index.ts': `export interface Action<Type extends string = string> { type: Type }
+export interface EffectRef { destroy(): void }
+export declare class Store<T = object> {
+  dispatch<V extends Action>(action: V): void;
+  dispatch<V extends () => Action>(run: V, config?: { injector: object }): EffectRef;
+}`,
+    },
+    use: `import type { Store } from './store';
+export const run = (store: Store) => {
+  store.dispatch({ type: 'a' }).destroy();
+};`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['store/spec/store.spec.ts', "'destroy'"]],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

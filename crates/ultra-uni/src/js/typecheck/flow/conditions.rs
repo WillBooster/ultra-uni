@@ -16,7 +16,7 @@ pub(super) fn conditions(file: &File, id: Id, stable: bool) -> Vec<(Id, bool)> {
                 break;
             }
         }
-        if let Some(guard) = controlling_test(ast, parent, current) {
+        if let Some(guard) = controlling_test(ast, parent, current, id) {
             guards.push(guard);
         }
         current = parent;
@@ -91,7 +91,7 @@ fn stable_guards(file: &File, parent: Id, current: Id, guards: &mut Vec<(Id, boo
     }
 }
 
-fn controlling_test(ast: &Ast, parent: Id, current: Id) -> Option<(Id, bool)> {
+fn controlling_test(ast: &Ast, parent: Id, current: Id, id: Id) -> Option<(Id, bool)> {
     if ast.is(parent, &[K::Case, K::Default]) && ast.field_of(current) != F::Value {
         return Some((parent, true));
     }
@@ -105,6 +105,15 @@ fn controlling_test(ast: &Ast, parent: Id, current: Id) -> Option<(Id, bool)> {
         return match ast.field_of(current) {
             F::Consequence | F::Body => Some((condition, true)),
             F::Alternative => Some((condition, false)),
+            // The body runs in between.
+            F::Increment
+                if !ast
+                    .field(parent, F::Body)
+                    .is_some_and(|body| writes_any_part(ast, body, id))
+                    && !writes_before(ast, current, id) =>
+            {
+                Some((condition, true))
+            }
             _ => None,
         };
     }
@@ -192,6 +201,20 @@ pub(super) fn writes_binding(ast: &Ast, node: Id, id: Id) -> bool {
 fn writes_to(ast: &Ast, statement: Id, id: Id) -> bool {
     ast.subtree(statement)
         .any(|node| writes_binding(ast, node, id))
+}
+
+/// Whether the statement writes to the reference or to an object that it goes through.
+fn writes_any_part(ast: &Ast, statement: Id, reference: Id) -> bool {
+    std::iter::successors(Some(reference), |&id| ast.field(ast.peel(id), F::Object))
+        .take(16)
+        .any(|part| writes_to(ast, statement, part))
+}
+
+/// Whether the expression writes to the reference before it reads it.
+fn writes_before(ast: &Ast, expression: Id, reference: Id) -> bool {
+    (ast.subtree(expression))
+        .take_while(|&id| id < reference)
+        .any(|id| !ast.contains(id, reference) && writes_any_part(ast, id, reference))
 }
 
 impl<'a> Project<'a> {

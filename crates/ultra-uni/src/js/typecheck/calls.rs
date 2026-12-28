@@ -1,4 +1,9 @@
-use super::{F, Issue, K, Project, Site, Type, diagnostics::issue};
+use super::{
+    F, Issue, K, Project, Site, Type,
+    diagnostics::issue,
+    project::namespaces::{body_owner, namespace_members},
+    types::function_member,
+};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -324,9 +329,14 @@ impl<'a> Project<'a> {
         let mut first = None;
         let mut first_viable = None;
         let mut viable = 0;
+        let mut is_certain = true;
         let signatures = self.overloads(function);
         for &candidate in &signatures {
             let Some(problem) = self.check_arguments(site, candidate, &args) else {
+                if signatures.len() > 1 && self.breaks_constraint(site, candidate, &args) {
+                    is_certain = false;
+                    continue;
+                }
                 return (candidate, None);
             };
             if problem.code == 2554 {
@@ -335,6 +345,9 @@ impl<'a> Project<'a> {
                 viable += 1;
                 first_viable.get_or_insert(problem);
             }
+        }
+        if !is_certain {
+            return (function, None);
         }
         let mut first = first_viable.or(first);
         if signatures.len() > 1
@@ -347,12 +360,52 @@ impl<'a> Project<'a> {
         (function, first)
     }
 
-    // code-gauge-allow functionNcss -- keep both directions of one overload search together
     fn overloads(&self, function: Site) -> Vec<Site> {
-        let ast = self.ast(function);
         if let Some(signatures) = self.member_signatures(function) {
             return signatures;
         }
+        let parts = self.shared_functions(function);
+        if parts.is_empty() {
+            return self.adjacent_overloads(function);
+        }
+        (parts.into_iter())
+            .flat_map(|part| self.adjacent_overloads(part))
+            .collect()
+    }
+
+    /// The first function of the name in each part of the namespace around it that has one, if the
+    /// namespace has several parts.
+    fn shared_functions(&self, function: Site) -> Vec<Site> {
+        let ast = self.ast(function);
+        let owner = (ast.ancestors(function.id))
+            .find(|&id| !ast.is(id, &[K::ExportStatement, K::Ambient, K::Block]))
+            .filter(|&id| ast.is(id, &[K::Namespace, K::Module]));
+        let (Some(owner), Some(name)) = (owner, self.field(function, F::Name)) else {
+            return Vec::new();
+        };
+        if !self.is_visible(function) {
+            return Vec::new();
+        }
+        let mut parts: Vec<_> = (self.fragments(function.at(body_owner(ast, owner)))).collect();
+        if parts.len() == 1 {
+            return Vec::new();
+        }
+        parts.reverse();
+        (parts.into_iter())
+            .filter_map(|part| {
+                let ast = self.ast(part);
+                namespace_members(ast, part.id)
+                    .filter(|&(key, id)| {
+                        key == self.text(name) && ast.is(id, &[K::FunctionSig, K::FunctionDecl])
+                    })
+                    .map(|(_, id)| part.at(id))
+                    .find(|&member| self.is_visible(member))
+            })
+            .collect()
+    }
+
+    fn adjacent_overloads(&self, function: Site) -> Vec<Site> {
+        let ast = self.ast(function);
         if !ast.is(
             function.id,
             &[K::FunctionSig, K::FunctionDecl, K::MethodSig, K::Method],
@@ -485,6 +538,36 @@ impl<'a> Project<'a> {
             }
         }
         None
+    }
+
+    /// Whether an argument is no value of the constraint on the type parameter that takes it.
+    fn breaks_constraint(&self, site: Site, function: Site, args: &[usize]) -> bool {
+        let params = self.parameters(function);
+        params.iter().zip(args).any(|(&param, &arg)| {
+            let expected = self.infer(param);
+            let parts = match &expected {
+                Intersection(parts) => parts.as_ref(),
+                ty => std::slice::from_ref(ty),
+            };
+            parts.iter().any(|part| {
+                matches!(part, Parameter(key) if self
+                    .constraint(*key)
+                    .is_some_and(|bound| !self.meets_constraint(site.at(arg), &bound)))
+            })
+        })
+    }
+
+    fn meets_constraint(&self, argument: Site, bound: &Type<'a>) -> bool {
+        let ast = self.ast(argument);
+        // The members that a function may lack are only known where nothing can be added to it.
+        if ast.is(ast.peel(argument.id), &[K::Arrow, K::Function])
+            && let Shape(owner) | Applied(owner, _) = bound
+            && let Some(members) = self.structural_members(*owner)
+        {
+            return (members.iter())
+                .all(|&(name, optional)| optional || function_member(name).is_some());
+        }
+        self.compatible(&self.infer(argument), bound)
     }
 
     fn minimum_arguments(
