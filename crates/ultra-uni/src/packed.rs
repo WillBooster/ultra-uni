@@ -146,16 +146,6 @@ impl Input<'_> {
 }
 
 fn decode(packed: &[u8], output: &mut [u8]) {
-    let mut is_match = [[HALF; POSITIONS]; STATES];
-    let mut is_repeat = [HALF; STATES];
-    let mut is_older = [[HALF; STATES]; 3];
-    let mut is_long = [[HALF; POSITIONS]; STATES];
-    let mut slots = [[HALF; 64]; 4];
-    let mut special = [HALF; 128];
-    let mut align = [HALF; 16];
-    let mut lengths = Lengths::NEW;
-    let mut repeat_lengths = Lengths::NEW;
-    let mut literals = [[HALF; LITERAL]; 2];
     // The first byte is always zero.
     let (code, rest) = packed[1..].split_at(4);
     let mut input = Input {
@@ -165,92 +155,122 @@ fn decode(packed: &[u8], output: &mut [u8]) {
             .iter()
             .fold(0, |code, &byte| code << 8 | u32::from(byte)),
     };
-    let mut distances = [1usize; 4];
-    let mut state = 0;
+    let mut decoder = Decoder::new();
     let mut at = 0;
     while at < output.len() {
         let position = at % POSITIONS;
-        if input.bit(&mut is_match[state][position]) == 0 {
-            let literal = &mut literals[position];
-            let mut symbol = 1;
-            if state >= 7 {
-                let mut matched = usize::from(output[at - distances[0]]);
-                while symbol < 0x100 {
-                    matched <<= 1;
-                    let expected = matched & 0x100;
-                    let bit = input.bit(&mut literal[0x100 + expected + symbol]);
-                    symbol = symbol << 1 | bit;
-                    if expected >> 8 != bit {
-                        break;
-                    }
-                }
-            }
-            while symbol < 0x100 {
-                symbol = symbol << 1 | input.bit(&mut literal[symbol]);
-            }
-            output[at] = symbol as u8;
+        if input.bit(&mut decoder.is_match[decoder.state][position]) == 0 {
+            let copied = (decoder.state >= 7).then(|| output[at - decoder.distances[0]]);
+            output[at] = decoder.literal(&mut input, position, copied);
             at += 1;
-            state = match state {
-                0..4 => 0,
-                4..10 => state - 3,
-                _ => state - 6,
-            };
             continue;
         }
-        let after_literal = state < 7;
-        let length = if input.bit(&mut is_repeat[state]) == 0 {
-            let length = lengths.read(&mut input, position);
-            distances.rotate_right(1);
-            distances[0] = 1 + distance(
-                &mut input,
-                &mut slots[length.min(3)],
-                &mut special,
-                &mut align,
-            );
-            state = if after_literal { 7 } else { 10 };
-            length
-        } else {
-            let mut older = 0;
-            if input.bit(&mut is_older[0][state]) == 0 {
-                if input.bit(&mut is_long[state][position]) == 0 {
-                    output[at] = output[at - distances[0]];
-                    at += 1;
-                    state = if after_literal { 9 } else { 11 };
-                    continue;
-                }
-            } else {
-                older = 1;
-                while older < 3 && input.bit(&mut is_older[older][state]) == 1 {
-                    older += 1;
-                }
-            }
-            distances[..=older].rotate_right(1);
-            state = if after_literal { 8 } else { 11 };
-            repeat_lengths.read(&mut input, position)
-        } + MATCH_MIN;
-        for _ in 0..length {
-            output[at] = output[at - distances[0]];
+        for _ in 0..decoder.copy_length(&mut input, position) {
+            output[at] = output[at - decoder.distances[0]];
             at += 1;
         }
     }
 }
 
-fn distance(
-    input: &mut Input,
-    slots: &mut [u16; 64],
-    special: &mut [u16; 128],
-    align: &mut [u16; 16],
-) -> usize {
-    let slot = input.tree(slots);
-    if slot < 4 {
-        return slot;
+struct Decoder {
+    is_match: [[u16; POSITIONS]; STATES],
+    is_repeat: [u16; STATES],
+    is_older: [[u16; STATES]; 3],
+    is_long: [[u16; POSITIONS]; STATES],
+    slots: [[u16; 64]; 4],
+    special: [u16; 128],
+    align: [u16; 16],
+    lengths: Lengths,
+    repeat_lengths: Lengths,
+    literals: [[u16; LITERAL]; POSITIONS],
+    /// The distances of the last copies, the newest first.
+    distances: [usize; 4],
+    /// What came last. Those below 7 end with a literal.
+    state: usize,
+}
+
+impl Decoder {
+    fn new() -> Self {
+        Self {
+            is_match: [[HALF; POSITIONS]; STATES],
+            is_repeat: [HALF; STATES],
+            is_older: [[HALF; STATES]; 3],
+            is_long: [[HALF; POSITIONS]; STATES],
+            slots: [[HALF; 64]; 4],
+            special: [HALF; 128],
+            align: [HALF; 16],
+            lengths: Lengths::NEW,
+            repeat_lengths: Lengths::NEW,
+            literals: [[HALF; LITERAL]; POSITIONS],
+            distances: [1; 4],
+            state: 0,
+        }
     }
-    let bits = slot / 2 - 1;
-    let base = (2 | slot & 1) << bits;
-    if slot < 14 {
-        return base + input.reverse_tree(&mut special[base - slot..], bits);
+
+    /// `copied` is the byte that one more byte of the last copy would have given.
+    fn literal(&mut self, input: &mut Input, position: usize, copied: Option<u8>) -> u8 {
+        let literal = &mut self.literals[position];
+        let mut symbol = 1;
+        if let Some(copied) = copied {
+            let mut copied = usize::from(copied);
+            while symbol < 0x100 {
+                copied <<= 1;
+                let expected = copied & 0x100;
+                let bit = input.bit(&mut literal[0x100 + expected + symbol]);
+                symbol = symbol << 1 | bit;
+                if expected >> 8 != bit {
+                    break;
+                }
+            }
+        }
+        while symbol < 0x100 {
+            symbol = symbol << 1 | input.bit(&mut literal[symbol]);
+        }
+        self.state = match self.state {
+            0..4 => 0,
+            4..10 => self.state - 3,
+            _ => self.state - 6,
+        };
+        symbol as u8
     }
-    base + (input.direct(bits as u32 - 4) << 4) + input.reverse_tree(align, 4)
+
+    /// The number of bytes to copy from the first of `distances`, which it updates.
+    fn copy_length(&mut self, input: &mut Input, position: usize) -> usize {
+        let state = self.state;
+        let after = |literal, copy| if state < 7 { literal } else { copy };
+        if input.bit(&mut self.is_repeat[state]) == 0 {
+            let length = self.lengths.read(input, position);
+            self.distances.rotate_right(1);
+            self.distances[0] = 1 + self.distance(input, length);
+            self.state = after(7, 10);
+            return length + MATCH_MIN;
+        }
+        if input.bit(&mut self.is_older[0][state]) == 1 {
+            let mut older = 1;
+            while older < 3 && input.bit(&mut self.is_older[older][state]) == 1 {
+                older += 1;
+            }
+            self.distances[..=older].rotate_right(1);
+        } else if input.bit(&mut self.is_long[state][position]) == 0 {
+            self.state = after(9, 11);
+            return 1;
+        }
+        self.state = after(8, 11);
+        self.repeat_lengths.read(input, position) + MATCH_MIN
+    }
+
+    fn distance(&mut self, input: &mut Input, length: usize) -> usize {
+        let slot = input.tree(&mut self.slots[length.min(3)]);
+        if slot < 4 {
+            return slot;
+        }
+        let bits = slot / 2 - 1;
+        let base = (2 | slot & 1) << bits;
+        if slot < 14 {
+            return base + input.reverse_tree(&mut self.special[base - slot..], bits);
+        }
+        base + (input.direct(bits as u32 - 4) << 4) + input.reverse_tree(&mut self.align, 4)
+    }
 }
 
 #[cfg(test)]
