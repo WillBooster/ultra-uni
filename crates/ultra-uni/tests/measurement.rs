@@ -35,3 +35,72 @@ fn unsupported_languages_return_native_errors() {
         );
     }
 }
+
+#[test]
+fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
+    let cases: &[(&str, &str, &[&str])] = &[
+        (
+            "a.ts",
+            "class Rules { decide() {} check = () => 1 }
+             const load = async () => {};
+             const api = { admin: { load() {}, 'x': () => 1 } };
+             items.map((item) => item);
+             const Row = React.memo(() => null);
+             exports.run = function () {};",
+            &[
+                "Rules.decide",
+                "Rules.check",
+                "load",
+                "api.admin.load",
+                "api.admin.x",
+                "?",
+                "Row",
+                "run",
+            ],
+        ),
+        (
+            "a.go",
+            "package a\nfunc (r *Rules[T]) Decide() {}\nfunc Run() { f := func() {}; f() }",
+            &["Rules.Decide", "Run", "f"],
+        ),
+        (
+            "a.rs",
+            "impl<T> Rules<T> { fn decide(&self) { let f = |x: u32| x; } }\nmod m { fn run() {} }",
+            &["Rules.decide", "f", "m.run"],
+        ),
+        (
+            "a.cpp",
+            "void ns::Rules::decide() {}\nclass Rules { void run() {} };",
+            &["ns::Rules.decide", "Rules.run"],
+        ),
+        (
+            "A.cs",
+            "class Rules { int Size { get { return 1; } } void Run() { } }",
+            &["Rules.Size.get", "Rules.Run"],
+        ),
+        (
+            "a.py",
+            "class Rules:\n    def decide(self): pass\n",
+            &["Rules.decide"],
+        ),
+        (
+            "a.rb",
+            "module M\n  def self.run; end\nend\ndef Rules.decide; end\n",
+            &["M.run", "Rules.decide"],
+        ),
+    ];
+    for &(path, source, expected) in cases {
+        let language = detect_language(path).unwrap();
+        let metrics = measure_source(&language, source, Detail::Detailed).unwrap();
+        let functions = metrics.complexity.unwrap().functions.unwrap();
+        let names: Vec<String> = (functions.iter())
+            .map(|function| {
+                let details = function.details.as_ref().unwrap();
+                let name = details.name.as_deref().unwrap_or("?");
+                (details.container_name.as_deref())
+                    .map_or(name.to_owned(), |owner| format!("{owner}.{name}"))
+            })
+            .collect();
+        assert_eq!(names, expected, "{path}");
+    }
+}

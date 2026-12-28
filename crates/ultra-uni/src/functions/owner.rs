@@ -1,0 +1,275 @@
+//! What the code around a function calls it, and what the function is a member of.
+
+use tree_sitter::Node;
+
+use crate::metrics::Step;
+use crate::tree::first_code_child;
+
+/// Longer names are computed keys or patterns, which can hold functions themselves.
+const MAX_NAME_BYTES: usize = 256;
+const MAX_KEYS: usize = 16;
+
+/// The name that binds a function written as a value, as in `const load = () => {}`,
+/// `{ load: () => {} }`, and `exports.load = function () {}`.
+pub fn bound_name<'s>(node: Node, path: &[Step], source: &'s str) -> Option<&'s str> {
+    let (holder, value) = binding(node, path, source)?;
+    let name = binding_target(path[holder].node, value)?;
+    // `a.b = f` calls the function `b`.
+    let last = ["property", "attribute", "field", "name"]
+        .iter()
+        .find_map(|field| name.child_by_field_name(field))
+        .unwrap_or(name);
+    is_word(last, source).then(|| text(last, source)).flatten()
+}
+
+// code-gauge-allow functionCognitiveComplexity -- one step outward per kind of node, which share the path of keys
+// code-gauge-allow functionNcss -- as above
+/// The type, module, or object that a function named by `signature` is a member of.
+pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -> Option<Box<str>> {
+    if let Some(owner) = written_owner(signature, source) {
+        return Some(owner);
+    }
+    // The keys between the function and the binding of the outermost object, innermost first.
+    let mut keys: Vec<&str> = Vec::new();
+    let mut is_in_object = false;
+    let mut inner = function;
+    for (index, step) in path.iter().enumerate().rev() {
+        let node = step.node;
+        // Each function in deeply nested objects would otherwise repeat the whole path.
+        if keys.len() > MAX_KEYS {
+            return None;
+        }
+        if is_accessor(function) && is_property(step.kind) {
+            // An indexer has no name.
+            let name = node.child_by_field_name("name");
+            keys.push(name.map_or(Some("this"), |name| text(name, source))?);
+            inner = node;
+            continue;
+        }
+        if step.category.function && !is_type(step.kind) {
+            return None;
+        }
+        if is_type(step.kind) {
+            if is_unnamed_namespace(node) {
+                inner = node;
+                continue;
+            }
+            return type_name(node, &path[..index], source).map(|name| joined(name, &keys));
+        }
+        match step.kind {
+            "object" => is_in_object = true,
+            "anonymous_class" | "object_creation_expression" | "object_literal" => return None,
+            "pair" if is_in_object => {
+                keys.push(text(node.child_by_field_name("key")?, source)?);
+            }
+            _ if is_in_object && !is_wrapper(step.kind) => {
+                let target = binding_target(node, inner)?;
+                let name = text(target, source)?;
+                if matches!(step.kind, "variable_declarator" | "assignment_expression") {
+                    return Some(joined(name, &keys));
+                }
+                // The field of a class.
+                keys.push(name);
+                is_in_object = false;
+            }
+            _ => {}
+        }
+        inner = node;
+    }
+    None
+}
+
+/// What the declaration of a type is called, or `A` for `const A = class {}` and Zig's
+/// `const A = struct {};`.
+fn type_name<'s>(node: Node, path: &[Step], source: &'s str) -> Option<&'s str> {
+    let name = if node.kind() == "impl_item" {
+        node.child_by_field_name("type")
+    } else {
+        node.child_by_field_name("name")
+    };
+    name.map_or_else(|| bound_name(node, path, source), |name| text(name, source))
+}
+
+/// Whether the members belong to the scope around the namespace, as in C++'s `namespace { }`.
+fn is_unnamed_namespace(node: Node) -> bool {
+    node.kind() == "namespace_definition" && node.child_by_field_name("name").is_none()
+}
+
+fn is_accessor(function: Node) -> bool {
+    matches!(
+        function.kind(),
+        "accessor_declaration" | "getter" | "setter" | "property_hook"
+    )
+}
+
+fn is_property(kind: &str) -> bool {
+    matches!(
+        kind,
+        "property_declaration" | "indexer_declaration" | "event_declaration"
+    )
+}
+
+fn joined(owner: &str, keys: &[&str]) -> Box<str> {
+    let mut name = owner.to_owned();
+    for key in keys.iter().rev() {
+        name.push('.');
+        name.push_str(key);
+    }
+    name.into()
+}
+
+/// The owner in the signature itself: C++'s `void Rules::decide()`, Go's `func (r *Rules)
+/// decide()`, and Ruby's `def Rules.decide`.
+fn written_owner(signature: Node, source: &str) -> Option<Box<str>> {
+    if let Some(receiver) = signature.child_by_field_name("receiver") {
+        let parameter = first_code_child(receiver)?;
+        let mut kind = parameter.child_by_field_name("type")?;
+        while matches!(
+            kind.kind(),
+            "pointer_type" | "generic_type" | "parenthesized_type"
+        ) {
+            kind = kind
+                .child_by_field_name("type")
+                .or_else(|| first_code_child(kind))?;
+        }
+        return Some(text(kind, source)?.into());
+    }
+    if signature.kind() == "singleton_method" {
+        let object = signature.child_by_field_name("object")?;
+        return (object.kind() != "self")
+            .then(|| text(object, source))?
+            .map(Into::into);
+    }
+    let mut node = signature;
+    while let Some(declarator) = super::declarator(node) {
+        node = declarator;
+    }
+    if node.kind() != "qualified_identifier" {
+        return None;
+    }
+    let start = node.start_byte();
+    while node.kind() == "qualified_identifier" {
+        node = node.child_by_field_name("name")?;
+    }
+    let owner = source[start..node.start_byte()]
+        .trim_end()
+        .strip_suffix("::")?
+        .trim_end();
+    (!owner.is_empty() && owner.len() <= MAX_NAME_BYTES).then(|| owner.into())
+}
+
+fn is_type(kind: &str) -> bool {
+    matches!(
+        kind,
+        "abstract_class_declaration"
+            | "annotation_type_declaration"
+            | "class"
+            | "class_declaration"
+            | "class_definition"
+            | "class_specifier"
+            | "enum_declaration"
+            | "enum_item"
+            | "extension_declaration"
+            | "extension_type_declaration"
+            | "impl_item"
+            | "instance"
+            | "interface_declaration"
+            | "internal_module"
+            | "mixin_declaration"
+            | "mod_item"
+            | "module"
+            | "namespace_declaration"
+            | "namespace_definition"
+            | "object_declaration"
+            | "opaque_declaration"
+            | "record_declaration"
+            | "struct_declaration"
+            | "struct_specifier"
+            | "trait_declaration"
+            | "trait_item"
+            | "union_declaration"
+            | "union_specifier"
+    )
+}
+
+/// The nearest node of `path` that binds `node`, with the child of it that holds `node`.
+fn binding<'t>(node: Node<'t>, path: &[Step<'t>], source: &str) -> Option<(usize, Node<'t>)> {
+    let mut value = node;
+    for (index, step) in path.iter().enumerate().rev() {
+        let is_component =
+            step.kind == "arguments" && index > 0 && wraps_component(path[index - 1].node, source)
+                || step.kind == "call_expression"
+                    && value.kind() == "arguments"
+                    && wraps_component(step.node, source);
+        if !is_wrapper(step.kind) && !is_component {
+            return Some((index, value));
+        }
+        value = step.node;
+    }
+    None
+}
+
+/// Whether the call is React's `memo` or `forwardRef`, whose result is the component it is given.
+fn wraps_component(call: Node, source: &str) -> bool {
+    call.child_by_field_name("function")
+        .is_some_and(|function| {
+            let name = source[function.byte_range()].rsplit('.').next();
+            matches!(name, Some("memo" | "forwardRef"))
+        })
+}
+
+/// Whether a node of `kind` has the value of the expression in it.
+fn is_wrapper(kind: &str) -> bool {
+    matches!(
+        kind,
+        "parenthesized_expression" | "as_expression" | "satisfies_expression" | "expression_list"
+    )
+}
+
+/// What `holder` gives the value `value` to.
+fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
+    let holds = |field: &str| holder.child_by_field_name(field) == Some(value);
+    let is_value = ["value", "right", "initializer"]
+        .iter()
+        .any(|field| holds(field))
+        // C#, Kotlin, and Zig write the value as the last child.
+        || matches!(
+            holder.kind(),
+            "variable_declarator" | "property_declaration" | "variable_declaration"
+        ) && holder.named_children(&mut holder.walk()).last() == Some(value);
+    if !is_value {
+        return None;
+    }
+    let target = ["name", "key", "property", "pattern", "left", "declarator"]
+        .iter()
+        .find_map(|field| holder.child_by_field_name(field))
+        .or_else(|| first_code_child(holder))
+        .filter(|target| *target != value)?;
+    // Go's `f := func() {}` lists its targets, and Kotlin's `val f = {}` declares one.
+    if matches!(target.kind(), "expression_list" | "variable_declaration") {
+        return (target.named_child_count() == 1)
+            .then(|| first_code_child(target))
+            .flatten();
+    }
+    Some(target)
+}
+
+/// Whether the node is a name or a key, and not a pattern.
+fn is_word(node: Node, source: &str) -> bool {
+    node.kind() == "computed_property_name"
+        || source[node.byte_range()]
+            .chars()
+            .all(|char| char.is_alphanumeric() || "_$#@-'\"./?!".contains(char))
+}
+
+/// The text of a name without type arguments and quotes.
+fn text<'s>(node: Node, source: &'s str) -> Option<&'s str> {
+    let node = match node.kind() {
+        "generic_type" => node.child_by_field_name("type")?,
+        "template_type" => node.child_by_field_name("name")?,
+        "string" if node.named_child_count() == 1 => first_code_child(node)?,
+        _ => node,
+    };
+    let text = &source[node.byte_range()];
+    (!text.is_empty() && text.len() <= MAX_NAME_BYTES).then_some(text)
+}

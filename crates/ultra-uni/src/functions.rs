@@ -7,8 +7,10 @@ use tree_sitter::Node;
 
 use crate::language::Profile;
 use crate::lint::Position;
-use crate::metrics::Nesting;
+use crate::metrics::{Nesting, Step};
 use crate::tree::first_code_child;
+
+mod owner;
 
 /// A function that a tree shows. `order` tells apart functions of one kind that end together,
 /// such as C#'s `x => y => x + y`, counting from the outermost.
@@ -96,6 +98,8 @@ pub fn declared_name(function: Node) -> Option<Node> {
 pub struct FunctionDetails {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub container_name: Option<Box<str>>,
     pub node_type: Box<str>,
     pub parameter_count: u32,
     pub cognitive_contributions: Vec<Contribution>,
@@ -109,12 +113,17 @@ pub struct Contribution {
 }
 
 impl FunctionDetails {
-    pub(crate) fn read(function: Node, name: Option<Node>, source: &str) -> Self {
+    pub(crate) fn read(function: Node, name: Option<Node>, path: &[Step], source: &str) -> Self {
         let signature = signature_node(function).unwrap_or(function);
-        let name = signature_name(signature, name, source);
-        let parameter_count = parameter_count(signature, name.as_deref(), source);
+        let declared = signature_name(signature, name, source);
+        let parameter_count = parameter_count(signature, declared.as_deref(), source);
+        let name = declared.or_else(|| owner::bound_name(function, path, source).map(Into::into));
+        let container_name = (name.is_some())
+            .then(|| owner::container(function, signature, path, source))
+            .flatten();
         Self {
             name,
+            container_name,
             node_type: function.kind().into(),
             parameter_count,
             cognitive_contributions: Vec::new(),
