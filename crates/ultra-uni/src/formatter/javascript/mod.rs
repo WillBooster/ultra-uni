@@ -1,5 +1,7 @@
 //! JavaScript, JSX, TypeScript, and TSX.
 
+// code-gauge-allow-file fileNcss -- one arm per kind of node
+
 mod assignments;
 mod calls;
 mod classes;
@@ -11,6 +13,7 @@ mod lists;
 mod literals;
 mod modules;
 mod operators;
+mod oxfmt;
 mod parentheses;
 mod statements;
 mod types;
@@ -20,7 +23,7 @@ use std::borrow::Cow;
 use self::{
     comments::{is_bracketed_list, prints_dangling_comments},
     lists::{Grouping, List, empty_list, list},
-    literals::{canonical_key, canonical_number, canonical_string},
+    literals::{canonical_key, canonical_number, canonical_string, without_zeros},
 };
 use super::{
     CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, Preserved,
@@ -70,6 +73,22 @@ pub fn wrapped_expression(program: Node) -> Option<Node> {
     child(statement, "value")?.code_children().next()
 }
 
+impl JavaScript {
+    /// Whether the safety check compares the parentheses `node`.
+    fn keeps(&self, node: Node) -> bool {
+        match self.profile {
+            Profile::Default => parentheses::is_kept(node),
+            Profile::Oxfmt => parentheses::oxfmt_keeps(node),
+        }
+    }
+
+    /// The same for parentheses around a type.
+    fn keeps_around_type(&self, node: Node) -> bool {
+        types::keeps_parentheses(node)
+            && (self.profile == Profile::Default || types::oxfmt_keeps(node))
+    }
+}
+
 impl LanguageFormatter for JavaScript {
     fn profile(&self) -> Profile {
         self.profile
@@ -108,7 +127,8 @@ impl LanguageFormatter for JavaScript {
             }
         }
         if parentheses::adds(node)
-            || self.profile == Profile::Oxfmt && parentheses::oxfmt_adds(node)
+            || self.profile == Profile::Oxfmt
+                && (parentheses::oxfmt_adds(node) || types::oxfmt_adds(node))
         {
             doc = parentheses::wrap(f, node, doc);
         }
@@ -142,7 +162,7 @@ impl LanguageFormatter for JavaScript {
     }
 
     fn place_comment<'a>(&self, context: &CommentContext<'a>) -> Option<Placement<'a>> {
-        comments::place(context)
+        comments::place(context, self.profile)
     }
 
     // code-gauge-allow functionNcss -- one arm per normalization
@@ -161,13 +181,13 @@ impl LanguageFormatter for JavaScript {
             "empty_statement" if is_removable(node) => Normalized::Skip,
             "," if !is_hole(node) => Normalized::Skip,
             "(" | ")" if parent_kind == "parenthesized_expression" => {
-                skip_if(parent.is_some_and(|parent| !parentheses::is_kept(parent)))
+                skip_if(parent.is_some_and(|parent| !self.keeps(parent)))
             }
-            "parenthesized_expression" if !parentheses::is_kept(node) => Normalized::Unwrap,
+            "parenthesized_expression" if !self.keeps(node) => Normalized::Unwrap,
             "(" | ")" if parent_kind == "parenthesized_type" => {
-                skip_if(parent.is_some_and(|parent| !types::keeps_parentheses(parent)))
+                skip_if(parent.is_some_and(|parent| !self.keeps_around_type(parent)))
             }
-            "parenthesized_type" if !types::keeps_parentheses(node) => Normalized::Unwrap,
+            "parenthesized_type" if !self.keeps_around_type(node) => Normalized::Unwrap,
             // A union or intersection may start with its operator.
             "|" | "&" if parent.is_some_and(types::is_single_operand) => Normalized::Skip,
             "union_type" | "intersection_type" if types::is_single_operand(node) => {
@@ -188,10 +208,13 @@ impl LanguageFormatter for JavaScript {
                 None => Normalized::Keep,
             },
             "string" | "property_identifier" if literals::is_key(node) => {
-                Normalized::Text(canonical_key(node, '"'))
+                Normalized::Text(canonical_key(node, '"', self.profile))
+            }
+            "regex_flags" if self.profile == Profile::Oxfmt => {
+                Normalized::Text(Cow::Owned(literals::sorted_flags(node.text())))
             }
             "string" => Normalized::Text(canonical_string(node, '"')),
-            "number" => Normalized::Text(canonical_number(node.text())),
+            "number" => Normalized::Text(without_zeros(canonical_number(node.text()))),
             // `a, (b, c)` is `a, b, c`.
             "sequence_expression"
                 if parentheses::context(node)
@@ -439,7 +462,8 @@ fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         }
         "template_string" | "template_literal_type" => expressions::template(f, node),
         "template_substitution" | "template_type" => expressions::substitution(f, node),
-        "number" => f.text(canonical_number(node.text())),
+        "number" => literals::number(f, node),
+        "mapped_type_clause" => types::mapped_clause(f, node),
 
         "jsx_element" | "jsx_self_closing_element" => jsx::element(f, node),
         "jsx_opening_element" => jsx::opening_element(f, node),
@@ -461,7 +485,8 @@ fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         "array_type" | "optional_type" | "lookup_type" => joined(f, node),
 
         _ if node.first_child().is_none() => f.literal(node.text()),
-        "regex" | "optional_chain" => f.text(node.text()),
+        "regex" => literals::regex(f, node),
+        "optional_chain" => f.text(node.text()),
         _ => pieces(f, node),
     }
 }

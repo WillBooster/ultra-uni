@@ -1,6 +1,8 @@
 //! Which parentheses around expressions are printed.
 
-use super::{child, has_token, is_field, lists};
+// code-gauge-allow-file fileNcss -- one table of rules that refer to each other
+
+use super::{child, has_token, is_field, lists, oxfmt};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -54,6 +56,13 @@ pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 /// Puts `doc`, the printed form of `node`, in parentheses.
 pub fn wrap<'a>(f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> Doc {
+    if f.oxfmt() {
+        return if oxfmt::indents_in_parentheses(innermost(node)) {
+            lists::parenthesized(f, doc)
+        } else {
+            f.concat([f.text("("), doc, f.text(")")])
+        };
+    }
     let hugs = matches!(
         innermost(node).kind(),
         "function_expression"
@@ -66,27 +75,96 @@ pub fn wrap<'a>(f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> Doc {
             | "assignment_expression"
             | "augmented_assignment_expression"
     );
-    let is_operand = node.parent().is_some_and(|parent| {
-        parent.kind() == "binary_expression" || f.oxfmt() && parent.kind() == "spread_element"
-    });
+    let is_operand = node
+        .parent()
+        .is_some_and(|parent| parent.kind() == "binary_expression");
     if !is_operand && !hugs {
         return lists::parenthesized(f, doc);
     }
     f.concat([f.text("("), doc, f.text(")")])
 }
 
+/// Whether the `oxfmt` profile puts `node` in parentheses although it may have none in the source.
 pub fn oxfmt_adds(node: Node) -> bool {
+    if node.parent().is_none_or(|parent| !is_ordinary(parent)) && oxfmt_marks(node) {
+        return !has_cast_comment(node);
+    }
     let await_value = node.kind() == "await_expression";
-    if !(await_value || node.kind() == "binary_expression" && operator(node) == "??") {
+    let is_spread_value = matches!(node.kind(), "yield_expression" | "type_assertion");
+    let is_element = super::jsx::is_element(node);
+    let is_choice = is_type_operation(node.kind())
+        || node.kind() == "binary_expression" && operator(node) == "??";
+    if !(await_value || is_choice || is_spread_value || is_element) {
         return false;
     }
     let operand = outermost(node);
     !has_cast_comment(operand)
         && operand.parent().is_some_and(|parent| match parent.kind() {
-            "ternary_expression" => !await_value || is_field(operand, "condition"),
-            "as_expression" | "satisfies_expression" | "spread_element" => await_value,
+            "ternary_expression" => is_choice || await_value && is_field(operand, "condition"),
+            "spread_element" => await_value || is_spread_value,
+            "as_expression" | "satisfies_expression" => await_value || is_element,
             _ => false,
         })
+}
+
+/// Whether the `oxfmt` profile has parentheses around `node`, an assignment or a sequence, only to
+/// show that it is not a mistake.
+fn oxfmt_marks(node: Node) -> bool {
+    let is_sequence = node.kind() == "sequence_expression";
+    let is_assignment = matches!(
+        node.kind(),
+        "assignment_expression" | "augmented_assignment_expression"
+    );
+    if !is_sequence && !is_assignment {
+        return false;
+    }
+    let operand = outermost(node);
+    operand.parent().is_some_and(|parent| match parent.kind() {
+        "expression_statement" => is_sequence,
+        "for_statement" | "for_clause" => is_assignment && is_field(operand, "condition"),
+        "sequence_expression" => {
+            let outer = outermost(parent);
+            is_assignment
+                && !outer
+                    .parent()
+                    .is_some_and(|owner| matches!(owner.kind(), "for_statement" | "for_clause"))
+        }
+        "for_in_statement" | "for_in_clause" => is_field(operand, "right"),
+        kind => delimits_value(kind),
+    })
+}
+
+/// Whether what a `kind` of node has around its value keeps any expression apart from the others.
+fn delimits_value(kind: &str) -> bool {
+    matches!(
+        kind,
+        "parenthesized_expression"
+            | "ternary_expression"
+            | "arrow_function"
+            | "subscript_expression"
+            | "return_statement"
+            | "throw_statement"
+            | "arguments"
+            | "array"
+            | "pair"
+            | "variable_declarator"
+            | "assignment_pattern"
+            | "object_assignment_pattern"
+            | "field_definition"
+            | "required_parameter"
+            | "optional_parameter"
+            | "enum_assignment"
+            | "computed_property_name"
+            | "template_substitution"
+            | "yield_expression"
+            | "jsx_expression"
+            | "export_statement"
+    )
+}
+
+/// Whether the safety check compares the parentheses `node` in the output of the `oxfmt` profile.
+pub fn oxfmt_keeps(node: Node) -> bool {
+    is_kept(node) && !(is_ordinary(node) && oxfmt_marks(innermost(node)))
 }
 
 /// Whether `node`, which has no parentheses in the source, gets them.
@@ -184,7 +262,7 @@ fn innermost(mut node: Node) -> Node {
 }
 
 /// The last of the parentheses around `node`, or `node`.
-fn outermost(mut node: Node) -> Node {
+pub fn outermost(mut node: Node) -> Node {
     while let Some(parent) = node.parent().filter(|parent| is_ordinary(*parent)) {
         node = parent;
     }
@@ -265,29 +343,9 @@ fn need(node: Node) -> Parentheses {
         "assignment_expression"
         | "augmented_assignment_expression"
         | "sequence_expression"
-        | "template_substitution"
         | "for_statement"
-        | "for_clause"
-        | "parenthesized_expression"
-        | "ternary_expression"
-        | "arrow_function"
-        | "subscript_expression"
-        | "return_statement"
-        | "throw_statement"
-        | "arguments"
-        | "array"
-        | "pair"
-        | "variable_declarator"
-        | "assignment_pattern"
-        | "object_assignment_pattern"
-        | "field_definition"
-        | "required_parameter"
-        | "optional_parameter"
-        | "enum_assignment"
-        | "computed_property_name"
-        | "yield_expression"
-        | "jsx_expression"
-        | "export_statement" => kept(states_intent),
+        | "for_clause" => kept(states_intent),
+        kind if delimits_value(kind) => kept(states_intent),
         _ => keep(is_parenthesized),
     }
 }

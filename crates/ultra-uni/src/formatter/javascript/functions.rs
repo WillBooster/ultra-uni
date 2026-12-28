@@ -2,7 +2,7 @@
 
 use super::{
     Grouping, List, bare, child, expressions::is_multiline_template, has_comments, has_token,
-    is_field, join_pieces, optional, unparenthesized,
+    is_field, join_pieces, optional, oxfmt, unparenthesized,
 };
 use crate::{
     formatter::{Doc, Formatter},
@@ -13,9 +13,8 @@ use crate::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ArrowPlace {
     Plain,
-    /// It starts on the line of the call that it is the last argument of, so its parameters must
-    /// not break.
-    LastArgument,
+    /// It is the argument that starts on the line of its call, so its parameters must not break.
+    Hugged,
 }
 
 pub fn function<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -78,7 +77,7 @@ pub fn signature<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
         } else {
             type_parameters
         },
-        before_result(f, parameters, arrow, result),
+        before_result(f, node, [parameters, arrow, result]),
     ])
 }
 
@@ -101,13 +100,62 @@ pub fn has_broken_parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     .any(is_broken)
 }
 
-fn before_result(f: &Formatter, parameters: Doc, arrow: Doc, result: Doc) -> Doc {
-    let parameters = if f.forces_break(result) && !f.oxfmt() {
-        f.group(parameters)
+/// Whether the lines of the result of a function break before its parameters.
+fn breaks_result_first<'a>(f: &Formatter<'a>, function: Node<'a>, result: Doc) -> bool {
+    if !f.oxfmt() {
+        return f.forces_break(result);
+    }
+    let count = |field: &str| child(function, field).map_or(0, |it| it.code_children().count());
+    let has_plain_type_parameters = count("type_parameters") < 2
+        && child(function, "type_parameters")
+            .and_then(|parameters| parameters.code_children().next())
+            .is_none_or(|only| {
+                child(only, "constraint").is_none() && child(only, "value").is_none()
+            });
+    let returns_object = result_type(function).is_some_and(|it| it.kind() == "object_type");
+    has_plain_type_parameters
+        && count("parameters") == 1
+        && (returns_object || f.forces_break(result))
+}
+
+fn before_result<'a>(
+    f: &Formatter<'a>,
+    function: Node<'a>,
+    [parameters, arrow, result]: [Doc; 3],
+) -> Doc {
+    let below = f.group(f.concat([parameters, arrow, result]));
+    let beside = f.group(f.concat([f.group(parameters), arrow, result]));
+    if breaks_result_first(f, function, result) {
+        return beside;
+    }
+    let has_one_parameter = child(function, "parameters")
+        .is_some_and(|parameters| parameters.code_children().count() == 1);
+    if f.oxfmt() && has_one_parameter && result_type(function).is_some_and(wraps_object) {
+        // Once the lines of the object break, oxfmt keeps the parameters on theirs.
+        return f.if_fits_below(f.concat([f.text(")"), arrow, result]), below, beside);
+    }
+    below
+}
+
+fn result_type(function: Node) -> Option<Node> {
+    let result = child(function, "return_type")?;
+    if result.kind() == "type_annotation" {
+        result.code_children().next()
     } else {
-        parameters
-    };
-    f.group(f.concat([parameters, arrow, result]))
+        Some(result)
+    }
+}
+
+/// Whether `node` is a type like `Promise<{ a: b }>`.
+fn wraps_object(node: Node) -> bool {
+    node.kind() == "generic_type"
+        && child(node, "type_arguments").is_some_and(|arguments| {
+            let mut arguments = arguments.code_children();
+            arguments
+                .next()
+                .is_some_and(|only| only.kind() == "object_type" || wraps_object(only))
+                && arguments.next().is_none()
+        })
 }
 
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -115,12 +163,23 @@ pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if hugs_parameter(f, &parameters) {
         return flat_parameters(f, node);
     }
+    if f.oxfmt()
+        && !parameters.is_empty()
+        && node
+            .parent()
+            .is_some_and(|function| oxfmt::is_in_test_call(f, function))
+    {
+        let parameters = parameters.iter().map(|parameter| f.node(*parameter));
+        let parameters = f.join(f.text(", "), parameters);
+        return f.concat([f.text("("), parameters, f.text(")")]);
+    }
     // Such parameters are fields of the class.
     let declares_fields = parameters.len() > 1
         && parameters.iter().any(|parameter| {
             parameter
                 .code_children()
                 .any(|child| child.kind() == "accessibility_modifier")
+                || f.oxfmt() && oxfmt::has_modifier(*parameter)
         });
     super::list(
         f,
@@ -173,6 +232,9 @@ fn hugs_parameter<'a>(f: &Formatter<'a>, parameters: &[Node<'a>]) -> bool {
     {
         return false;
     }
+    if f.oxfmt() {
+        return oxfmt::hugs_parameter(f, *parameter);
+    }
     let pattern = child(*parameter, "pattern").unwrap_or(*parameter);
     let annotation = child(*parameter, "type").and_then(|it| it.code_children().next());
     let is_object_type = annotation.is_some_and(|it| it.kind() == "object_type");
@@ -203,10 +265,35 @@ pub fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         parts.extend([f.node(decorator), f.line()]);
     }
     parts.push(join_pieces(f, before));
+    let is_hugged_alone = f.oxfmt()
+        && node
+            .parent()
+            .is_some_and(|list| list.code_children().count() == 1)
+        && oxfmt::hugs_parameter(f, node);
+    if f.oxfmt() && !is_hugged_alone {
+        // A broken value must not break the pattern before it.
+        parts = vec![f.group(f.concat(parts))];
+    }
     if let Some(value) = child(node, "value") {
         parts.extend([f.text(" = "), f.node(value)]);
     }
-    f.group(f.concat(parts))
+    let content = f.concat(parts);
+    if is_hugged_alone {
+        content
+    } else {
+        f.group(content)
+    }
+}
+
+/// Whether all of `parameters` are names without types.
+pub fn are_names(parameters: Node) -> bool {
+    parameters.code_children().all(|parameter| {
+        parameter.kind() == "identifier"
+            || parameter.kind() == "required_parameter"
+                && parameter
+                    .code_children()
+                    .all(|part| part.kind() == "identifier")
+    })
 }
 
 /// The name in a parameter list that only holds a name, which an arrow function can have without
@@ -236,7 +323,10 @@ pub fn bare_parameter(parameters: Node) -> Option<Node> {
 
 // code-gauge-allow functionNcss -- the parts of one layout
 pub fn arrow<'a>(f: &Formatter<'a>, node: Node<'a>, place: ArrowPlace) -> Doc {
-    let is_flat = place == ArrowPlace::LastArgument;
+    if f.oxfmt() {
+        return oxfmt::arrow(f, node, place);
+    }
+    let is_flat = place == ArrowPlace::Hugged;
     let mut heads = vec![arrow_head(f, node, is_flat)];
     let mut last = node;
     while let Some(body) = child(last, "body") {
@@ -274,9 +364,7 @@ pub fn arrow<'a>(f: &Formatter<'a>, node: Node<'a>, place: ArrowPlace) -> Doc {
         doc
     };
     let below = f.indent(f.concat([f.line(), doc]));
-    let end = if is_flat && f.oxfmt() {
-        f.soft_line()
-    } else if is_flat {
+    let end = if is_flat {
         f.concat([f.if_break(f.text(","), f.empty()), f.soft_line()])
     } else {
         f.empty()
@@ -322,7 +410,7 @@ fn arrow_head<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
                 trailing_separator: true,
                 grouping: Grouping::Outer,
             };
-            before_result(f, super::list(f, &list), f.empty(), f.empty())
+            f.group(super::list(f, &list))
         }
         None => signature(f, node, is_flat),
     };

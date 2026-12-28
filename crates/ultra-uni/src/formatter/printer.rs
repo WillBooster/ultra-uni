@@ -191,13 +191,13 @@ impl Printer<'_> {
                 head,
                 with_rest,
                 below,
-                ..
-            } if self.fits_below(head, command.indentation, with_rest)
-                && !self.fits_at(self.column + 1, head, command.indentation, with_rest) =>
-            {
-                below
-            }
-            &Part::MoveBelow { otherwise, .. } => otherwise,
+                otherwise,
+            } => self.move_below(command.indentation, head, with_rest, [below, otherwise]),
+            &Part::IfFitsBelow {
+                head,
+                below,
+                otherwise,
+            } => self.choose_below(head, command.indentation, [below, otherwise]),
             &Part::Flat(content) => {
                 inner.mode = Mode::Flat;
                 self.remeasures = false;
@@ -523,6 +523,36 @@ impl Printer<'_> {
         command.mode == Mode::Flat && !self.remeasures || self.fits(&[flat], true, must_be_flat)
     }
 
+    fn move_below(
+        &self,
+        indentation: Indentation,
+        head: Doc,
+        with_rest: bool,
+        [below, otherwise]: [Doc; 2],
+    ) -> Doc {
+        if self.fits_below(head, indentation, with_rest)
+            && !self.fits_at(self.column + 1, head, indentation, with_rest)
+        {
+            below
+        } else {
+            otherwise
+        }
+    }
+
+    fn choose_below(
+        &self,
+        head: Doc,
+        indentation: Indentation,
+        [below, otherwise]: [Doc; 2],
+    ) -> Doc {
+        let column = indentation.levels * self.indent.width() + indentation.align;
+        if self.fits_at(column, head, indentation, true) {
+            below
+        } else {
+            otherwise
+        }
+    }
+
     fn fits_below(&self, content: Doc, indentation: Indentation, with_rest: bool) -> bool {
         let column = (indentation.levels + 1) * self.indent.width() + indentation.align;
         self.fits_at(column, content, indentation, with_rest)
@@ -687,6 +717,7 @@ impl Printer<'_> {
             | Part::WrapIfFits { content, .. }
             | Part::NextLineIfFits { content, .. }
             | Part::MoveBelow { below: content, .. }
+            | Part::IfFitsBelow { below: content, .. }
             | Part::Indent(content)
             | Part::Align(_, content)
             | Part::AlignHere(content)

@@ -1,6 +1,8 @@
 //! Unary, binary, and conditional operators.
 
-use super::{bare, child, has_comments, is_field, join_pieces, lists, optional, parentheses};
+use super::{
+    bare, child, has_comments, is_field, join_pieces, lists, optional, oxfmt, parentheses,
+};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -45,6 +47,9 @@ pub fn sequence<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if f.oxfmt() {
+        return oxfmt::binary(f, node);
+    }
     let mut parts = binary_parts(f, node);
     if !indents_itself(f, node) {
         return f.group(f.concat(parts));
@@ -66,6 +71,9 @@ pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 /// A binary operation whose lines break together with those around it.
 pub fn operands<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if f.oxfmt() {
+        return oxfmt::operands(f, node);
+    }
     f.concat(binary_parts(f, node))
 }
 
@@ -151,8 +159,11 @@ fn binary_parts<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Doc> {
 /// Whether the right side of a logical operation can start at the end of the line, as in
 /// `options || {`.
 fn hugs_right<'a>(f: &Formatter<'a>, node: Node<'a>, right: Node<'a>) -> bool {
-    if !is_logical(node) || super::starts_with_comment_line(f, right) {
+    if !is_logical(node) {
         return false;
+    }
+    if super::starts_with_comment_line(f, right) {
+        return f.oxfmt() && super::jsx::is_element(oxfmt::core(f, right));
     }
     let right = bare(f, right);
     match right.kind() {
@@ -172,6 +183,15 @@ pub fn is_breakable_binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
         && !child(node, "right").is_some_and(|right| hugs_right(f, node, right))
 }
 
+/// Whether a conditional `node` starts with an object, as in `{}.a ? b : c`.
+pub fn starts_with_object(node: Node) -> bool {
+    node.first_answer(
+        "starts_with_object",
+        |node| node.code_children().next(),
+        |node| (node.kind() == "object").then_some(true),
+    )
+}
+
 /// Whether `node` is `a && b ? c : d`.
 pub fn has_breakable_condition<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     node.kind() == "ternary_expression"
@@ -189,6 +209,9 @@ pub fn has_breakable_condition<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
 ///   : "large";
 /// ```
 pub fn conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if f.oxfmt() && !has_many_cases(f, node) {
+        return oxfmt::conditional(f, node);
+    }
     let doc = ungrouped_conditional(f, node, |case| condition(f, case));
     if !is_consequence(node) {
         return f.group(doc);
@@ -199,6 +222,19 @@ pub fn conditional<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         doc,
         f.if_break(f.empty(), f.text(")")),
     ]))
+}
+
+/// Whether each case with the indentation of the one before it would make the size of the output grow
+/// quadratically.
+fn has_many_cases<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    let next = |case: &Node<'a>| {
+        child(*case, "alternative")
+            .map(|alternative| bare(f, alternative))
+            .filter(|next| next.kind() == node.kind())
+    };
+    std::iter::successors(Some(node), next)
+        .nth(f.rules.line_width() / 6)
+        .is_some()
 }
 
 // code-gauge-allow functionNcss -- the layouts of one kind of node, from the simplest
@@ -234,26 +270,21 @@ fn ungrouped_conditional<'a>(
     let alternative = super::optional(f, child(last, "alternative"));
     // The `? ` before a nested condition already indents it.
     let indents_results = !is_consequence(node) || f.has_comment_line_before(node);
-    // Limit the indentation of long chains. Otherwise their output size grows quadratically.
-    if cases.len() == 1 || f.oxfmt() && cases.len() <= f.rules.line_width() / 6 {
-        let mut right = f.align(2, alternative);
-        for case in cases.into_iter().rev() {
-            let results = f.concat([
-                f.line(),
-                f.text("? "),
-                f.align(2, optional(f, child(case, "consequence"))),
-                f.line(),
-                f.text(": "),
-                right,
-            ]);
-            let results = if indents_results || case.index() != node.index() {
-                f.indent(results)
-            } else {
-                results
-            };
-            right = f.concat([test(case), results]);
-        }
-        return right;
+    if let [case] = cases[..] {
+        let results = f.concat([
+            f.line(),
+            f.text("? "),
+            f.align(2, optional(f, child(case, "consequence"))),
+            f.line(),
+            f.text(": "),
+            f.align(2, alternative),
+        ]);
+        let results = if indents_results {
+            f.indent(results)
+        } else {
+            results
+        };
+        return f.concat([test(case), results]);
     }
     let mut parts = Vec::new();
     for (index, case) in cases.into_iter().enumerate() {

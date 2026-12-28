@@ -2,7 +2,7 @@
 
 use super::{
     Grouping, bare, child, expressions, functions, functions::ArrowPlace, has_comments, has_token,
-    jsx, lists, optional,
+    jsx, lists, optional, oxfmt,
 };
 use crate::{
     formatter::{Doc, Formatter},
@@ -22,7 +22,11 @@ pub fn new_expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     ])
 }
 
+// code-gauge-allow functionNcss -- the layouts of one kind of node, from the simplest
 pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if f.oxfmt() {
+        return oxfmt::arguments(f, node);
+    }
     let arguments: Vec<Node> = node.code_children().collect();
     let is_import = node
         .parent()
@@ -52,9 +56,7 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             let is_last = index + 1 == arguments.len();
             match argument.kind() {
                 "function_expression" => functions::function_with(f, argument, true),
-                "arrow_function" if is_last => {
-                    functions::arrow(f, argument, ArrowPlace::LastArgument)
-                }
+                "arrow_function" if is_last => functions::arrow(f, argument, ArrowPlace::Hugged),
                 _ => f.node(argument),
             }
         });
@@ -71,7 +73,8 @@ pub fn arguments<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if let [only] = arguments[..]
         && !has_comments(f, only)
         && (is_module_name(only)
-            || is_template(bare(f, only)) && expressions::is_multiline_template(bare(f, only)))
+            || expressions::is_template(bare(f, only))
+                && expressions::is_multiline_template(bare(f, only)))
     {
         return f.concat([f.text("("), f.node(only), f.text(")")]);
     }
@@ -116,7 +119,7 @@ fn hug<'a>(
         return broken;
     }
     let content = match value.kind() {
-        "arrow_function" => functions::arrow(f, value, ArrowPlace::LastArgument),
+        "arrow_function" => functions::arrow(f, value, ArrowPlace::Hugged),
         "function_expression" | "generator_function" => functions::function_with(f, value, true),
         _ => f.node(hugged),
     };
@@ -263,24 +266,15 @@ fn is_titled_block<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> bool {
                 && f.is_within(f.node(parameters), max_width)
         },
     );
-    (title.kind() == "string" || is_template(*title))
+    (title.kind() == "string" || expressions::is_template(*title))
         && is_function
         && has_short_parameters
         && !has_comments(f, *title)
         && !has_comments(f, *block)
 }
 
-fn is_template(node: Node) -> bool {
-    node.kind() == "template_string" || is_tagged_template(node)
-}
-
-fn is_tagged_template(node: Node) -> bool {
-    node.kind() == "call_expression"
-        && child(node, "arguments").is_some_and(|arguments| arguments.kind() == "template_string")
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum LinkKind {
+pub enum LinkKind {
     Member,
     /// `[a]`, which belongs to what is before it, because at the start of a line it reads as an array.
     Index,
@@ -289,13 +283,13 @@ enum LinkKind {
 }
 
 /// One `.a`, `[a]`, `!`, or `(a)` of a chain.
-struct Link<'a> {
-    kind: LinkKind,
-    node: Node<'a>,
+pub struct Link<'a> {
+    pub kind: LinkKind,
+    pub node: Node<'a>,
     /// The comments on lines before the link.
-    comments: Option<Doc>,
-    doc: Doc,
-    ends_line: bool,
+    pub comments: Option<Doc>,
+    pub doc: Doc,
+    pub ends_line: bool,
 }
 
 impl Link<'_> {
@@ -307,7 +301,10 @@ impl Link<'_> {
 // code-gauge-allow functionNcss -- the layouts of one kind of node, from the simplest
 // code-gauge-allow functionCognitiveComplexity -- the layouts of one kind of node, from the simplest
 pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let (head, links) = links(f, node);
+    if f.oxfmt() {
+        return oxfmt::chain(f, node);
+    }
+    let (head, links) = chain_links(f, node, usize::MAX);
     let head_doc = f.node(head);
     let call_count = links
         .iter()
@@ -432,19 +429,27 @@ fn propagate_break(f: &Formatter, state: Doc, chosen: Doc) -> Doc {
     }
 }
 
-/// What a chain starts with, and its links from left to right.
+/// The last `limit` links of a chain from left to right, and what is before them.
 // code-gauge-allow functionNcss -- one arm per kind of link
 // code-gauge-allow functionCognitiveComplexity -- one arm per kind of link
-fn links<'a>(f: &Formatter<'a>, node: Node<'a>) -> (Node<'a>, Vec<Link<'a>>) {
+pub fn chain_links<'a>(
+    f: &Formatter<'a>,
+    node: Node<'a>,
+    limit: usize,
+) -> (Node<'a>, Vec<Link<'a>>) {
     let mut links = Vec::new();
     let mut current = node;
-    loop {
+    while links.len() < limit {
         let chain = if child(current, "optional_chain").is_some() {
             f.text("?.")
         } else {
             f.empty()
         };
         let mut comments = None;
+        // The profile takes a template with its tag for a value, not for a call.
+        if f.oxfmt() && current.index() != node.index() && expressions::is_template(current) {
+            break;
+        }
         let (kind, next, doc) = match current.kind() {
             "call_expression" => (
                 LinkKind::Call,
@@ -475,7 +480,8 @@ fn links<'a>(f: &Formatter<'a>, node: Node<'a>) -> (Node<'a>, Vec<Link<'a>>) {
                     break;
                 };
                 let (open, close) = (f.text("["), f.text("]"));
-                let index = if matches!(bare(f, index).kind(), "number" | "string") {
+                let index_kind = bare(f, index).kind();
+                let index = if index_kind == "number" || index_kind == "string" && !f.oxfmt() {
                     f.concat([open, f.node(index), close])
                 } else {
                     f.group(lists::bracketed(f, open, f.node(index), close))
@@ -518,7 +524,7 @@ fn links<'a>(f: &Formatter<'a>, node: Node<'a>) -> (Node<'a>, Vec<Link<'a>>) {
     (current, links)
 }
 
-fn call_link<'a>(f: &Formatter<'a>, call: Node<'a>, chain: Doc) -> Doc {
+pub fn call_link<'a>(f: &Formatter<'a>, call: Node<'a>, chain: Doc) -> Doc {
     let types = optional(f, child(call, "type_arguments"));
     let arguments = optional(f, child(call, "arguments"));
     let types_first = child(call, "optional_chain")
@@ -660,6 +666,7 @@ pub fn has_call<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
 }
 
 /// Whether the only places to break in a chain are inside nearly empty parentheses.
+// code-gauge-allow duplicateLines -- the profiles stop at different links
 pub fn is_poorly_breakable<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     let mut call_count = 0;
     let mut current = node;
@@ -667,17 +674,7 @@ pub fn is_poorly_breakable<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
         let next = match current.kind() {
             "call_expression" => {
                 call_count += 1;
-                let Some(arguments) = child(current, "arguments") else {
-                    return false;
-                };
-                let mut values = arguments.code_children();
-                let is_short = match (values.next(), values.next()) {
-                    (None, _) => true,
-                    (Some(only), None) => is_short(f, only) && !has_comments(f, only),
-                    _ => false,
-                };
-                if !is_short
-                    || f.has_dangling_comments(arguments)
+                if !has_only_short_arguments(f, current)
                     || child(current, "type_arguments").is_some()
                 {
                     return false;
@@ -696,6 +693,27 @@ pub fn is_poorly_breakable<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     (1..=2).contains(&call_count) && matches!(current.kind(), "identifier" | "this")
 }
 
+/// Whether `call` has at most one argument, whose lines cannot break.
+pub fn has_only_short_arguments<'a>(f: &Formatter<'a>, call: Node<'a>) -> bool {
+    child(call, "arguments").is_some_and(|arguments| {
+        let mut values = arguments.code_children();
+        let is_short = match (values.next(), values.next()) {
+            (None, _) => true,
+            (Some(only), None) => is_short(f, only) && !has_comments(f, only),
+            _ => false,
+        };
+        is_short && !f.has_dangling_comments(arguments)
+    })
+}
+
 fn is_short<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    expressions::is_atom(node) && f.is_within(f.node(node), f.rules.line_width() / 4)
+    let width = f.rules.line_width() / 4;
+    let is_short_call = || {
+        node.kind() == "call_expression"
+            && !has_arguments(node)
+            && child(node, "function").is_some_and(|function| {
+                function.kind() == "identifier" && f.is_within(f.node(function), width - 2)
+            })
+    };
+    expressions::is_atom(node) && f.is_within(f.node(node), width) || f.oxfmt() && is_short_call()
 }

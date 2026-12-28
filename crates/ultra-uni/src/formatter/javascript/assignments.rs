@@ -1,6 +1,6 @@
 //! Where a line breaks between a name and its value.
 
-use super::{bare, child, has_comments, is_field, operators, pieces};
+use super::{bare, child, has_comments, is_field, operators, oxfmt, pieces};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -55,7 +55,7 @@ pub fn assignment_expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         f.concat([f.node(target), f.space(), f.text(operator), f.space()])
     });
     let left = f.concat(targets.chain([f.node(last)]).collect::<Vec<_>>());
-    assign(f, left, &format!(" {operator}"), value, false)
+    assign(f, node, left, &format!(" {operator}"), value)
 }
 
 pub fn declarator<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -67,7 +67,7 @@ pub fn declarator<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .take_while(|child| child.kind() != "=")
         .filter(|child| !child.is_extra());
     let left = super::join_pieces(f, before);
-    assign(f, left, " =", value, false)
+    assign(f, node, left, " =", value)
 }
 
 /// `a = 1` in a pattern, a parameter list, or an enum.
@@ -87,8 +87,7 @@ pub fn pair<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if node.kind() == "pair_pattern" {
         return f.concat([f.node(key), f.text(": "), f.node(value)]);
     }
-    let has_short_key = f.is_within(f.node(key), 3);
-    assign(f, f.node(key), ":", value, has_short_key)
+    assign(f, node, f.node(key), ":", value)
 }
 
 pub fn type_alias<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -100,24 +99,34 @@ pub fn type_alias<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .take_while(|child| child.kind() != "=")
         .filter(|child| !child.is_extra());
     let left = super::join_pieces(f, before);
-    f.concat([assign(f, left, " =", value, false), f.text(";")])
+    f.concat([assign(f, node, left, " =", value), f.text(";")])
 }
 
-/// `left`, `operator`, and `right`, the value on the same line if it can start there.
-pub fn assign<'a>(
+/// `left`, `operator`, and `right`, the parts of `owner`, the value on the same line if it can start
+/// there.
+fn assign<'a>(
     f: &Formatter<'a>,
-    left: Doc,
+    owner: Node<'a>,
+    target: Doc,
     operator: &str,
     right: Node<'a>,
-    has_short_left: bool,
 ) -> Doc {
     let value = f.node(right);
-    let left = f.concat([f.group(left), f.text(operator.to_owned())]);
+    let left = f.concat([f.group(target), f.text(operator.to_owned())]);
     if super::starts_with_comment_line(f, right) {
         let below = f.indent(f.concat([f.hard_line(), value]));
         return f.group(f.concat([left, below]));
     }
-    let parts = match layout(f, right, has_short_left) {
+    let is_short_key = |width| owner.kind() == "pair" && f.is_within(target, width);
+    if f.oxfmt() {
+        let target = oxfmt::Target {
+            owner,
+            doc: target,
+            is_short: is_short_key(4),
+        };
+        return oxfmt::assign(f, &target, operator, right);
+    }
+    let parts = match layout(f, right, is_short_key(3)) {
         Layout::Inline => [left, f.space(), value],
         Layout::Below => {
             let below = f.indent(f.concat([f.line(), value]));
@@ -137,7 +146,7 @@ pub fn assign<'a>(
 fn layout<'a>(f: &Formatter<'a>, right: Node<'a>, has_short_left: bool) -> Layout {
     let value = bare(f, right);
     // A text that is as long as a line does not fit on the next one either.
-    if (value.kind() == "template_string" || value.kind() == "string" && !f.oxfmt())
+    if matches!(value.kind(), "template_string" | "string")
         && !f.is_within(f.node(value), f.rules.line_width() - 4)
     {
         return Layout::Inline;
@@ -209,7 +218,7 @@ pub fn field<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .filter(|child| !child.is_extra() && !is_field(*child, "decorator"));
     let left = super::join_pieces(f, before);
     match child(node, "value") {
-        Some(value) => assign(f, left, " =", value, false),
+        Some(value) => assign(f, node, left, " =", value),
         None => left,
     }
 }

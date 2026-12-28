@@ -1,6 +1,6 @@
 //! Object, array, and template literals, and the types that look like them.
 
-use super::{Grouping, List, bare, child, is_field, list, lists};
+use super::{Grouping, List, bare, child, is_field, list, lists, oxfmt};
 use crate::{
     formatter::{Doc, Formatter, LINE_WIDTH},
     syntax::Node,
@@ -27,7 +27,7 @@ pub fn object<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             separator: if is_type { ";" } else { "," },
             edge: f.line(),
             trailing_separator: !ends_with_rest,
-            grouping: object_grouping(node, &members, f.oxfmt()),
+            grouping: object_grouping(f, node, &members),
         },
     )
 }
@@ -35,13 +35,24 @@ pub fn object<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// The widest object that stays on one line: half of the line. Wider ones hide their structure.
 const OBJECT_WIDTH: usize = LINE_WIDTH / 2;
 
-fn object_grouping(node: Node, members: &[Node], oxfmt: bool) -> Grouping {
-    if oxfmt && matches!(node.kind(), "object" | "object_type") {
-        return Grouping::broken_if(
+// code-gauge-allow functionCognitiveComplexity -- one block per profile
+fn object_grouping<'a>(f: &Formatter<'a>, node: Node<'a>, members: &[Node]) -> Grouping {
+    if f.oxfmt() && node.kind() != "interface_body" {
+        let is_broken = if node.kind() == "object_pattern" {
+            oxfmt::has_nested_pattern(node)
+        } else {
             members
                 .first()
-                .is_some_and(|member| node.source()[node.start()..member.start()].contains('\n')),
-        );
+                .is_some_and(|member| node.source()[node.start()..member.start()].contains('\n'))
+        };
+        return if node.kind() != "object"
+            && oxfmt::shares_lines(f, node)
+            && (node.kind() == "object_type" || !is_broken)
+        {
+            Grouping::Outer
+        } else {
+            Grouping::broken_if(is_broken)
+        };
     }
     if is_typed_pattern(node) {
         return Grouping::Outer;
@@ -143,6 +154,10 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if elements.len() > 1
         && !f.has_dangling_comments(node)
         && elements.iter().all(|element| is_number(*element))
+        && !(f.oxfmt()
+            && elements
+                .last()
+                .is_some_and(|last| f.has_trailing_comments(*last)))
     {
         return numbers(f, &elements);
     }
@@ -183,7 +198,17 @@ pub fn is_number(node: Node) -> bool {
 }
 
 /// As many numbers on each line as fit.
+// code-gauge-allow functionCognitiveComplexity -- one loop whose separators depend on the comments beside them
 fn numbers<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Doc {
+    let breaks_after = |doc: Doc, element: Node<'a>| {
+        if f.oxfmt() {
+            f.trailing(element)
+                .iter()
+                .any(|(comment, _)| !f.rules.is_block_comment(comment.text()))
+        } else {
+            f.forces_break(doc)
+        }
+    };
     let id = f.group_id();
     let mut parts = Vec::new();
     for (index, &element) in elements.iter().enumerate() {
@@ -193,12 +218,18 @@ fn numbers<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Doc {
         } else {
             f.text(",")
         };
-        let number = f.concat([f.node(element), comma]);
+        let number = if f.oxfmt() && f.has_comment_line_before(element) {
+            // The comment must not count as a part of the line that the number starts.
+            parts.extend([f.leading_comments(element), f.empty()]);
+            f.concat([f.node_without_leading_comments(element), comma])
+        } else {
+            f.concat([f.node(element), comma])
+        };
         parts.push(number);
         if let Some(&next) = elements.get(index + 1) {
             parts.push(if f.blank_lines_before(next) > 0 {
                 f.concat([f.hard_line(), f.hard_line()])
-            } else if f.forces_break(number) || f.has_comment_line_before(next) {
+            } else if breaks_after(number, element) || f.has_comment_line_before(next) {
                 f.hard_line()
             } else {
                 f.line()
@@ -227,7 +258,15 @@ fn array_with_holes<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut parts = Vec::new();
     let mut after_element = false;
     let mut needs_line = false;
-    for child in node.children().filter(|child| !child.is_extra()) {
+    let mut children: Vec<Node> = node.children().filter(|child| !child.is_extra()).collect();
+    if f.oxfmt()
+        && let [.., last, comma, _] = children[..]
+        && comma.kind() == ","
+        && last.is_named()
+    {
+        children.remove(children.len() - 2);
+    }
+    for child in children {
         match child.kind() {
             "[" | "]" => {}
             "," => {
@@ -255,8 +294,16 @@ fn array_with_holes<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     ))
 }
 
-fn is_substitution(node: &Node) -> bool {
+pub fn is_substitution(node: &Node) -> bool {
     matches!(node.kind(), "template_substitution" | "template_type")
+}
+
+/// Whether `node` is a template, tagged or not.
+pub fn is_template(node: Node) -> bool {
+    node.kind() == "template_string"
+        || node.kind() == "call_expression"
+            && child(node, "arguments")
+                .is_some_and(|arguments| arguments.kind() == "template_string")
 }
 
 /// Whether the text of a template, tagged or not, has a line break outside its expressions.
@@ -274,6 +321,9 @@ pub fn is_multiline_template(node: Node) -> bool {
 /// Template text may contain another language. Only substitutions can be laid out,
 /// including breaks required by statements and comments within them.
 pub fn template<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if f.oxfmt() {
+        return oxfmt::template(f, node);
+    }
     let source = node.text();
     let mut parts = Vec::new();
     let mut end = node.start();
@@ -305,13 +355,12 @@ pub fn template<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 pub fn substitution<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if f.oxfmt() {
+        return oxfmt::substitution(f, node);
+    }
     let contents = node.code_children().map(|child| f.node(child));
     let contents = f.concat(contents.collect::<Vec<_>>());
-    let flat = if f.oxfmt() {
-        !node.text().contains('\n') && !f.forces_break(contents)
-    } else {
-        f.is_within(contents, LINE_WIDTH)
-    };
+    let flat = f.is_within(contents, LINE_WIDTH);
     f.concat([
         f.text("${"),
         if flat { f.flat(contents) } else { contents },

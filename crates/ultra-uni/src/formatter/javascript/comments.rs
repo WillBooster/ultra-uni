@@ -2,7 +2,7 @@
 
 use super::{child, is_field, is_removable, parentheses, without_dropped};
 use crate::{
-    formatter::{CommentContext, Placement, default_placement},
+    formatter::{CommentContext, Placement, Profile, default_placement},
     layout::{is_about_next_line, is_about_same_line},
     syntax::Node,
 };
@@ -14,7 +14,7 @@ pub(super) fn directive(comment: Node) -> Option<bool> {
 
 /// The place of a comment that the default placement would put badly. Comments on parentheses that
 /// are not printed go to what is in them.
-pub fn place<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
+pub fn place<'a>(context: &CommentContext<'a>, profile: Profile) -> Option<Placement<'a>> {
     let kind = context.enclosing.kind();
     let is_list = matches!(kind, "union_type" | "intersection_type");
     // The nodes of a list nest, but only its operands are printed.
@@ -37,7 +37,37 @@ pub fn place<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
             .map(|node| operand(node, |node| node.code_children().next())),
         ..*context
     };
+    if profile == Profile::Oxfmt
+        && let Some(placement) = place_as_oxfmt(&context)
+    {
+        return Some(placement);
+    }
     Some(place_specially(&context).unwrap_or_else(|| default_placement(&context)))
+}
+
+fn place_as_oxfmt<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
+    let kind = context.enclosing.kind();
+    // Below the last statement of a case, a comment is beside `case`.
+    if context.starts_line && context.following.is_none() {
+        let case = match kind {
+            "switch_case" | "switch_default" => Some(context.enclosing),
+            "switch_body" => context.preceding,
+            _ => None,
+        };
+        return case
+            .filter(|case| child(*case, "body").is_some())
+            .map(Placement::Trailing);
+    }
+    let following = context.following?;
+    let is_body = is_field(following, "body") || is_field(following, "consequence");
+    let is_controlled = is_body
+        && matches!(
+            kind,
+            "if_statement" | "for_statement" | "for_in_statement" | "while_statement"
+        )
+        && !is_controlled_body(context.enclosing, following);
+    (is_controlled && !context.precedes_token && is_line_comment(context.comment))
+        .then_some(Placement::Leading(following))
 }
 
 // code-gauge-allow functionNcss -- one arm per kind of parent

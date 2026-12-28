@@ -62,18 +62,51 @@ fn declaration<'a>(
         parts.extend([f.space(), body]);
         return f.concat(parts);
     };
-    if extends_one_generic(heritage) && !f.has_comment_line_before(heritage) {
+    let hugs = if f.oxfmt() {
+        extends_one_name(heritage)
+    } else {
+        extends_one_generic(heritage)
+    };
+    if hugs && !f.has_comment_line_before(heritage) {
         // The brackets of its arguments give lines to break.
         parts.extend([f.space(), f.node(heritage), f.space(), body]);
         return f.concat(parts);
     }
+    let keeps_brace = f.oxfmt()
+        && (heritage.kind() == "extends_type_clause"
+            || child(node, "body").is_some_and(|body| body.code_children().next().is_none()));
     let id = f.group_id();
     parts.push(f.indent(f.concat([f.line(), f.node(heritage)])));
     f.concat([
         f.group_with_id(id, f.concat(parts)),
-        f.if_group_breaks(id, f.hard_line(), f.space()),
+        if keeps_brace {
+            f.space()
+        } else {
+            f.if_group_breaks(id, f.hard_line(), f.space())
+        },
         body,
     ])
+}
+
+/// Whether `heritage` is one type that is not a member of another one without arguments.
+fn extends_one_name(heritage: Node) -> bool {
+    let mut bases = Vec::new();
+    let mut has_arguments = false;
+    let mut waiting = vec![heritage];
+    while let Some(clause) = waiting.pop() {
+        for part in clause.code_children() {
+            if part.kind().ends_with("_clause") {
+                waiting.push(part);
+            } else if part.kind() == "type_arguments" {
+                has_arguments = true;
+            } else {
+                bases.push(part);
+            }
+        }
+    }
+    matches!(bases[..], [only] if heritage.kind() == "extends_type_clause"
+        || has_arguments
+        || !matches!(only.kind(), "member_expression" | "nested_type_identifier"))
 }
 
 /// Whether `heritage` is one type with arguments, such as `extends Base<A>`.
@@ -110,6 +143,10 @@ pub fn heritage<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     }
     let types = match types[..] {
         [only] => only,
+        _ if f.oxfmt() && node.kind() == "extends_type_clause" => {
+            let types = f.join(f.concat([f.text(","), f.line()]), types);
+            return f.group(f.concat([f.text(keyword), f.indent(f.concat([f.line(), types]))]));
+        }
         _ => {
             let separator = f.concat([f.text(","), f.line()]);
             f.align(2, f.group(f.join(separator, types)))
@@ -153,11 +190,22 @@ pub fn is_decorated(node: Node) -> bool {
     node.children().any(|child| is_field(child, "decorator"))
 }
 
-/// Each decorator on its own line.
+/// Each decorator on its own line. The `oxfmt` profile leaves those of a member on its line.
 pub fn decorators<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let is_beside_name = f.oxfmt()
+        && matches!(node.kind(), "field_definition" | "method_definition")
+        && node
+            .children()
+            .find(|child| !child.is_extra() && !is_field(*child, "decorator"))
+            .is_some_and(|name| !node.source()[node.start()..name.start()].contains('\n'));
+    let separator = if is_beside_name {
+        f.space()
+    } else {
+        f.hard_line()
+    };
     let decorators = node
         .code_children()
         .filter(|child| is_field(*child, "decorator"))
-        .map(|decorator| f.concat([f.node(decorator), f.hard_line()]));
+        .map(|decorator| f.concat([f.node(decorator), separator]));
     f.concat(decorators.collect::<Vec<_>>())
 }

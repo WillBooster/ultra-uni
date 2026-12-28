@@ -5,7 +5,7 @@
 //! space beside a tag. Writing it as `{" "}` would allow that, but would give the element another
 //! child, which a component that takes a string rejects.
 
-use super::{bare, child, has_comments, lists, optional, parentheses};
+use super::{bare, child, has_comments, lists, optional, oxfmt, parentheses};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -150,6 +150,9 @@ pub fn element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if !takes_parentheses(f, node) {
         return doc;
     }
+    if f.oxfmt() && oxfmt::is_mapped_element(node) {
+        return f.broken_group(lists::parenthesized_if_broken(f, doc));
+    }
     f.group(lists::parenthesized_if_broken(f, doc))
 }
 
@@ -196,6 +199,7 @@ fn element_with_children<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     });
     if let (Some(only), None) = (nodes.next(), nodes.next())
         && !has_text
+        && (!f.oxfmt() || items.len() == 1)
         && only.kind() == "jsx_expression"
         && !has_comments(f, only)
         && only
@@ -307,6 +311,9 @@ fn children_in_lines<'a>(f: &Formatter<'a>, items: &[Item<'a>], contents: &[Doc]
         if let Some(previous) = previous {
             match separator(f, previous, item, spaces, line_breaks) {
                 Some(separator) => {
+                    if f.oxfmt() && matches!(previous, Item::Node(node) if is_space(*node)) {
+                        overhang(f, &mut piece);
+                    }
                     parts.extend([f.concat(std::mem::take(&mut piece)), separator]);
                 }
                 None => piece.push(f.text(spaces)),
@@ -315,8 +322,18 @@ fn children_in_lines<'a>(f: &Formatter<'a>, items: &[Item<'a>], contents: &[Doc]
         piece.push(*content);
         previous = Some(item);
     }
+    if f.oxfmt() && matches!(previous, Some(Item::Node(node)) if is_space(*node)) {
+        overhang(f, &mut piece);
+    }
     parts.push(f.concat(piece));
     parts
+}
+
+/// Leaves the `{" "}` that ends the line of `piece` out of the width of that line.
+fn overhang(f: &Formatter, piece: &mut [Doc]) {
+    if let [.., _, space] = piece {
+        *space = f.line_suffix(*space);
+    }
 }
 
 /// Where the line can break between two items.
@@ -339,6 +356,11 @@ fn separator<'a>(
         _ if !spaces.is_empty() => None,
         (_, Item::Node(node)) if is_space(*node) => None,
         (Item::Node(node), _) if is_space(*node) => Some(own_line),
+        (Item::Word(word), _) | (_, Item::Word(word))
+            if f.oxfmt() && line_breaks > 0 && word.chars().nth(1).is_none() =>
+        {
+            Some(f.soft_line())
+        }
         (Item::Node(_), Item::Node(_)) => Some(own_line),
         _ if line_breaks > 0 => Some(own_line),
         _ => (!holds_together(previous, next)).then(|| f.soft_line()),
@@ -373,7 +395,8 @@ pub fn opening_element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         && !has_comments(f, only)
         && only.code_children().last().is_some_and(|value| {
             value.kind() == "string" && !value.text().contains('\n')
-                || value.kind() == "jsx_expression"
+                || !f.oxfmt()
+                    && value.kind() == "jsx_expression"
                     && value.code_children().next().is_some_and(|value| {
                         let value = bare(f, value);
                         value.kind() == "template_string"
@@ -417,6 +440,9 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .parent()
         .is_some_and(|parent| parent.kind() == "jsx_element");
     let core = bare(f, value);
+    if f.oxfmt() && is_space(node) {
+        return f.concat([f.text("{"), doc, f.text("}")]);
+    }
     let hugs = !has_comments(f, value)
         && match core.kind() {
             "object"
@@ -428,7 +454,7 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             | "await_expression"
             | "spread_element" => true,
             "ternary_expression" | "binary_expression" => is_child,
-            _ => is_element(core),
+            _ => is_element(core) && !f.oxfmt(),
         };
     if hugs {
         return f.group(f.concat([f.text("{"), doc, f.line_suffix_boundary(), f.text("}")]));

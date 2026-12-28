@@ -1,7 +1,7 @@
 //! TypeScript types.
 
 use super::{
-    Grouping, List, bare, child, functions, has_comments, has_token, is_field, list, lists,
+    Grouping, List, bare, child, functions, has_comments, has_token, is_field, list, lists, oxfmt,
 };
 use crate::{
     formatter::{Doc, Formatter},
@@ -37,10 +37,13 @@ fn operands<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Node<'a>> {
 
 /// Whether a union is an object that may be missing, whose braces stay on the line.
 pub fn hugs_union<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    is_optional_object(&operands(f, node))
+    is_optional_object(f, &operands(f, node))
 }
 
-fn is_optional_object(operands: &[Node]) -> bool {
+fn is_optional_object(f: &Formatter, operands: &[Node]) -> bool {
+    if f.oxfmt() {
+        return oxfmt::is_optional_object(operands);
+    }
     let mut others = operands
         .iter()
         .filter(|operand| !matches!(operand.text(), "null" | "undefined" | "void"));
@@ -50,12 +53,13 @@ fn is_optional_object(operands: &[Node]) -> bool {
         && others.next().is_none()
 }
 
+// code-gauge-allow functionCognitiveComplexity -- the layouts of one kind of node, from the simplest
 pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let operands = operands(f, node);
     if let [only] = operands[..] {
         return f.node(only);
     }
-    if is_optional_object(&operands) {
+    if is_optional_object(f, &operands) {
         return f.join(
             f.text(" | "),
             operands.iter().map(|operand| f.node(*operand)),
@@ -67,6 +71,10 @@ pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let bar = if index == 0 {
             f.if_break(f.text("| "), f.empty())
         } else {
+            if f.oxfmt() && f.has_comment_line_before(operand) && f.blank_lines_before(operand) > 0
+            {
+                parts.push(f.hard_line());
+            }
             parts.push(f.line());
             f.text("| ")
         };
@@ -93,11 +101,15 @@ pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 fn place_union<'a>(f: &Formatter<'a>, node: Node<'a>, content: Doc) -> Doc {
-    let mut parent = node.parent();
-    while let Some(dropped) = parent.filter(|parent| super::is_dropped(*parent)) {
-        parent = dropped.parent();
+    let mut outer = node;
+    while let Some(dropped) = outer
+        .parent()
+        .filter(|parent| super::is_dropped(*parent) || f.oxfmt() && oxfmt_drops(*parent))
+    {
+        outer = dropped;
     }
-    let parent_kind = parent.map_or("", Node::kind);
+    let parent_kind = outer.parent().map_or("", Node::kind);
+    let is_result = matches!(outer.field_name(), Some("consequence" | "alternative"));
     // These print the line break before the union and its indentation.
     let is_placed = matches!(
         parent_kind,
@@ -106,10 +118,14 @@ fn place_union<'a>(f: &Formatter<'a>, node: Node<'a>, content: Doc) -> Doc {
             | "parenthesized_type"
             | "tuple_type"
             | "type_arguments"
-    ) || f.has_leading_comments(node);
+    ) && !(f.oxfmt() && is_result)
+        || f.has_leading_comments(node);
     if is_placed {
         // A type alias breaks all lines of a union together with the one after `=`.
-        return if parent_kind == "type_alias_declaration" {
+        // So do the parentheses of the profile.
+        return if parent_kind == "type_alias_declaration"
+            || f.oxfmt() && parent_kind == "parenthesized_type"
+        {
             content
         } else {
             f.group(content)
@@ -137,7 +153,8 @@ pub fn intersection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let is_object = |operand: Node| operand.kind() == "object_type";
     let mut parts = Vec::new();
     let mut previous: Option<Node> = None;
-    for operand in operands {
+    let mut is_indented = false;
+    for (index, operand) in operands.into_iter().enumerate() {
         let doc = f.node(operand);
         match previous {
             None => parts.push(doc),
@@ -145,7 +162,11 @@ pub fn intersection<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 parts.push(f.indent(f.concat([f.text(" &"), f.hard_line(), doc])));
             }
             Some(previous) if is_object(previous) || is_object(operand) => {
-                parts.extend([f.text(" & "), doc]);
+                if is_object(previous) != is_object(operand) {
+                    is_indented = f.oxfmt() && index > 1;
+                }
+                parts.push(f.text(" & "));
+                parts.push(if is_indented { f.indent(doc) } else { doc });
             }
             Some(_) => {
                 parts.push(f.indent(f.concat([f.text(" &"), f.line(), doc])));
@@ -209,6 +230,59 @@ pub fn keeps_parentheses(node: Node) -> bool {
         && !(stands_alone && inner.kind() != "infer_type")
 }
 
+/// Whether the `oxfmt` profile leaves out the parentheses `node` that the default one keeps.
+pub fn oxfmt_drops(node: Node) -> bool {
+    if node.kind() != "parenthesized_type" {
+        return false;
+    }
+    let (Some(inner), Some(parent)) = (
+        node.code_children().next().map(operand),
+        outermost(node).parent(),
+    ) else {
+        return false;
+    };
+    let is_function = matches!(inner.kind(), "function_type" | "constructor_type");
+    let is_operation = matches!(
+        inner.kind(),
+        "union_type" | "intersection_type" | "type_query" | "index_type_query"
+    );
+    match parent.kind() {
+        "as_expression"
+        | "satisfies_expression"
+        | "default_type"
+        | "constraint"
+        | "type_predicate" => is_function || is_operation,
+        "conditional_type" => is_operation,
+        _ => false,
+    }
+}
+
+/// Whether the `oxfmt` profile has parentheses around `node` that the source does not have.
+pub fn oxfmt_adds(node: Node) -> bool {
+    is_queried_owner(node)
+        && node
+            .parent()
+            .is_some_and(|parent| parent.kind() != "parenthesized_type")
+}
+
+/// Whether the safety check compares the parentheses `node` in the output of the `oxfmt` profile.
+pub fn oxfmt_keeps(node: Node) -> bool {
+    !oxfmt_drops(node) && !node.code_children().next().is_some_and(is_queried_owner)
+}
+
+/// Whether `node` is the `typeof a` of `(typeof a)[]` or `(typeof a)[b]`.
+fn is_queried_owner(node: Node) -> bool {
+    let outer = outermost(node);
+    node.kind() == "type_query"
+        && outer.parent().is_some_and(|parent| {
+            matches!(parent.kind(), "array_type" | "lookup_type")
+                && parent
+                    .code_children()
+                    .next()
+                    .is_some_and(|owner| owner.start() == outer.start())
+        })
+}
+
 /// Whether `node` is `(a & b)` in `(a & b) | c`, whose parentheses are printed whether or not the
 /// source has them.
 fn is_intersection_in_union(node: Node) -> bool {
@@ -242,16 +316,39 @@ fn outermost(mut node: Node) -> Node {
     node
 }
 
+/// `K in T` between the brackets of a mapped type.
+pub fn mapped_clause<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let clause = super::pieces(f, node);
+    if f.oxfmt() {
+        f.group(lists::bracketed(f, f.empty(), clause, f.empty()))
+    } else {
+        clause
+    }
+}
+
 pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let Some(inner) = node.code_children().next() else {
         return f.text(node.text());
     };
     let doc = f.node(inner);
-    if !prints_parentheses(node) {
+    if !prints_parentheses(node) || f.oxfmt() && oxfmt_drops(node) {
         return doc;
     }
     let core = super::without_dropped(inner);
-    wrap(f, doc, core.kind() == "union_type" || has_comments(f, core))
+    let is_checked = f.oxfmt()
+        && core.kind() == "conditional_type"
+        && outermost(node).parent().is_some_and(|parent| {
+            parent.kind() == "conditional_type"
+                && !matches!(
+                    outermost(node).field_name(),
+                    Some("consequence" | "alternative")
+                )
+        });
+    wrap(
+        f,
+        doc,
+        core.kind() == "union_type" || is_checked || has_comments(f, core),
+    )
 }
 
 fn wrap(f: &Formatter, doc: Doc, break_around: bool) -> Doc {
@@ -318,16 +415,17 @@ pub fn type_parameters<'a>(f: &Formatter<'a>, node: Node<'a>, tsx: bool) -> Doc 
     angle_brackets(f, node, &parameters, true)
 }
 
-// code-gauge-allow duplicateLines -- angle brackets have their own separators and grouping in a type argument list
 fn angle_brackets<'a>(
     f: &Formatter<'a>,
     node: Node<'a>,
     items: &[Node<'a>],
     trailing_separator: bool,
 ) -> Doc {
-    if let [only] = items
-        && !has_comments(f, *only)
-        && matches!(
+    let stays_on_line = |only: Node<'a>| {
+        if f.oxfmt() && node.kind() == "type_arguments" {
+            return oxfmt::hugs_type_argument(f, node, only);
+        }
+        matches!(
             only.kind(),
             "object_type"
                 | "predefined_type"
@@ -337,6 +435,10 @@ fn angle_brackets<'a>(
                 | "array_type"
                 | "this_type"
         )
+    };
+    if let [only] = items
+        && !has_comments(f, *only)
+        && stays_on_line(*only)
     {
         return f.concat([f.text("<"), f.node(*only), f.text(">")]);
     }

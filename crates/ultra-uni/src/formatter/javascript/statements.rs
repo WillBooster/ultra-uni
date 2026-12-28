@@ -2,6 +2,7 @@
 
 use super::{
     bare, child, empty_list, has_comments, is_field, is_removable, lists, operators, optional,
+    oxfmt,
 };
 use crate::{
     formatter::{Doc, Formatter},
@@ -21,6 +22,17 @@ fn has_statements(node: Node) -> bool {
 }
 
 pub fn block<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if f.oxfmt() && !has_statements(node) && f.has_dangling_comments(node) {
+        return f.concat([
+            f.text("{"),
+            f.indent(f.concat([f.hard_line(), f.dangling_comments(node)])),
+            f.hard_line(),
+            f.text("}"),
+        ]);
+    }
+    if f.oxfmt() && !has_statements(node) && keeps_line_break(node) {
+        return f.concat([f.text("{"), f.hard_line(), f.text("}")]);
+    }
     if !has_statements(node) {
         return empty_list(f, node, "{", "}");
     }
@@ -30,6 +42,19 @@ pub fn block<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         f.hard_line(),
         f.text("}"),
     ])
+}
+
+/// Whether the braces of an empty `block` are on two lines in the `oxfmt` profile.
+fn keeps_line_break(block: Node) -> bool {
+    block.parent().is_some_and(|parent| match parent.kind() {
+        "if_statement" | "else_clause" | "try_statement" | "finally_clause"
+        | "labeled_statement" | "for_in_statement" | "with_statement" | "program"
+        | "statement_block" | "switch_case" | "switch_default" => true,
+        "catch_clause" => parent
+            .parent()
+            .is_some_and(|statement| child(statement, "finalizer").is_some()),
+        _ => false,
+    })
 }
 
 pub fn expression_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -307,7 +332,9 @@ pub fn return_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     };
     let doc = f.node(value);
     let content = bare(f, value);
-    let content = if super::starts_with_comment_line(f, value) {
+    let content = if super::starts_with_comment_line(f, value)
+        || f.oxfmt() && oxfmt::has_comment_line_in_chain(f, value)
+    {
         f.concat([
             f.text("("),
             f.indent(f.concat([f.hard_line(), doc])),
@@ -315,10 +342,11 @@ pub fn return_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             f.text(")"),
         ])
     } else if operators::is_breakable_binary(f, content)
+        || f.oxfmt() && content.kind() == "binary_expression"
         || operators::uses_conditional_table(f, content)
     {
         f.group(lists::parenthesized_if_broken(f, doc))
-    } else if operators::has_breakable_condition(f, content) {
+    } else if operators::has_breakable_condition(f, content) && !f.oxfmt() {
         operators::returned_conditional(f, content, doc)
     } else {
         doc

@@ -2694,9 +2694,135 @@
     "path": "riscv/insns/vcompress_vm.h"
   },
   {
+    "file": "mantine-axe.tsx",
+    "repository": "https://github.com/mantinedev/mantine",
+    "commit": "2717c120819926c11af923db24509859b1385909",
+    "path": "packages/@mantine-tests/core/src/axe.tsx"
+  },
+  {
+    "file": "mantine-EmojiPickerSearch.tsx",
+    "repository": "https://github.com/mantinedev/mantine",
+    "commit": "2717c120819926c11af923db24509859b1385909",
+    "path": "packages/@mantine/emoji/src/components/EmojiPicker/EmojiPickerSearch.tsx"
+  },
+  {
+    "file": "mantine-styles-api.types.ts",
+    "repository": "https://github.com/mantinedev/mantine",
+    "commit": "2717c120819926c11af923db24509859b1385909",
+    "path": "packages/@mantine/core/src/core/styles-api/styles-api.types.ts"
+  },
+  {
+    "file": "mantine-filter-tree-data-test.tsx",
+    "repository": "https://github.com/mantinedev/mantine",
+    "commit": "2717c120819926c11af923db24509859b1385909",
+    "path": "packages/@mantine/core/src/components/Tree/filter-tree-data/filter-tree-data.test.tsx"
+  },
+  {
+    "file": "shadcn-ui-get-package-manager.ts",
+    "repository": "https://github.com/shadcn-ui/ui",
+    "commit": "42c55c5e1be513ae0229df1a328816b6bd116e62",
+    "path": "packages/registry/src/get-package-manager.ts"
+  },
+  {
+    "file": "trpc-supported-by.tsx",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "www/src/components/sponsors/supported-by.tsx"
+  },
+  {
+    "file": "trpc-og-cards.ts",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "www/build/og-cards.ts"
+  },
+  {
     "file": "vitest-transformHead.ts",
     "repository": "https://github.com/vitest-dev/vitest",
     "commit": "93d427155b07b36b2b3d4cf7c2178002e184e7ad",
     "path": "docs/.vitepress/scripts/transformHead.ts"
+  },
+  {
+    "file": "katex-fontMetrics.ts",
+    "repository": "https://github.com/KaTeX/KaTeX",
+    "commit": "f74b146e3c211b0f72601324686a35d61eda5a6d",
+    "path": "src/fontMetrics.ts"
+  },
+  {
+    "file": "anthropic-sdk-error.ts",
+    "repository": "https://github.com/anthropics/anthropic-sdk-typescript",
+    "commit": "36669d1d1fb1e2fc17c687b97b3cf6291d5ee919",
+    "path": "src/core/error.ts"
+  },
+  {
+    "file": "better-auth-type.ts",
+    "repository": "https://github.com/better-auth/better-auth",
+    "commit": "7c1e9f9e669d0637004d2711d5866a10ab3d9916",
+    "path": "packages/core/src/db/type.ts"
+  },
+  {
+    "file": "playwright-installSkills.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "3ae26f3659364a552f5f6b19a11ebd6f21593d9c",
+    "path": "packages/playwright-core/src/tools/utils/installSkills.ts"
+  },
+  {
+    "file": "playwright-browserServerImpl.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "3ae26f3659364a552f5f6b19a11ebd6f21593d9c",
+    "path": "packages/playwright-core/src/browserServerImpl.ts"
+  },
+  {
+    "file": "playwright-config-utils.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "3ae26f3659364a552f5f6b19a11ebd6f21593d9c",
+    "path": "tests/config/utils.ts"
+  },
+  {
+    "file": "playwright-stringUtils.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "3ae26f3659364a552f5f6b19a11ebd6f21593d9c",
+    "path": "packages/isomorphic/stringUtils.ts"
+  },
+  {
+    "file": "playwright-socksProxy.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "3ae26f3659364a552f5f6b19a11ebd6f21593d9c",
+    "path": "packages/utils/socksProxy.ts"
+  },
+  {
+    "file": "playwright-page-strict-spec.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "3ae26f3659364a552f5f6b19a11ebd6f21593d9c",
+    "path": "tests/page/page-strict.spec.ts"
+  },
+  {
+    "file": "eslint-no-unreachable-loop.js",
+    "repository": "https://github.com/eslint/eslint",
+    "commit": "078fa24453f3279203644ed070223da54a0d968b",
+    "path": "lib/rules/no-unreachable-loop.js"
+  },
+  {
+    "file": "eslint-update-rule-type-headers.js",
+    "repository": "https://github.com/eslint/eslint",
+    "commit": "078fa24453f3279203644ed070223da54a0d968b",
+    "path": "tools/update-rule-type-headers.js"
+  },
+  {
+    "file": "docusaurus-mdx-loader-options.ts",
+    "repository": "https://github.com/facebook/docusaurus",
+    "commit": "a6c9d9316f02af063c25d68faa5e2ef0789d12ba",
+    "path": "packages/docusaurus-mdx-loader/src/options.ts"
+  },
+  {
+    "file": "trpc-requestManager.ts",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "packages/client/src/links/wsLink/wsClient/requestManager.ts"
+  },
+  {
+    "file": "playwright-react-17.production.min.js",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "3ae26f3659364a552f5f6b19a11ebd6f21593d9c",
+    "path": "tests/assets/react/react@17.0.2.production.min.js"
   }
 ]

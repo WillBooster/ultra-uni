@@ -96,6 +96,11 @@ pub(super) enum Part<'a> {
         wrapped: Doc,
         next_line: Doc,
     },
+    IfFitsBelow {
+        head: Doc,
+        below: Doc,
+        otherwise: Doc,
+    },
     MoveBelow {
         head: Doc,
         with_rest: bool,
@@ -198,6 +203,27 @@ impl<'a> Docs<'a> {
         self.breaks.borrow()[doc.0 as usize]
     }
 
+    /// Whether `doc` has a place to break a line.
+    pub fn has_line(&self, doc: Doc) -> bool {
+        let (parts, lists) = (self.parts.borrow(), self.lists.borrow());
+        let mut stack = vec![doc];
+        while let Some(doc) = stack.pop() {
+            match &parts[doc.0 as usize] {
+                Part::Line | Part::SoftLine | Part::HardLine { .. } => return true,
+                &(Part::Concat(slice, _) | Part::Fill(slice) | Part::Conditional(slice)) => {
+                    stack.extend(slice.docs(&lists));
+                }
+                &(Part::Group { content, .. }
+                | Part::Comment(_, content)
+                | Part::Indent(content)
+                | Part::Align(_, content)
+                | Part::IndentIfBreak(_, content)) => stack.push(content),
+                _ => {}
+            }
+        }
+        false
+    }
+
     /// Whether `doc` has no forced break and takes at most `width` columns on one line.
     // code-gauge-allow functionNcss -- one loop over a stack with one arm per kind of part
     pub fn is_within(&self, doc: Doc, width: usize) -> bool {
@@ -227,6 +253,7 @@ impl<'a> Docs<'a> {
                 | Part::WrapIfFits { content, .. }
                 | Part::NextLineIfFits { content, .. }
                 | Part::MoveBelow { below: content, .. }
+                | Part::IfFitsBelow { below: content, .. }
                 | Part::Indent(content)
                 | Part::Align(_, content)
                 | Part::AlignHere(content)
@@ -464,6 +491,16 @@ impl<'a> Docs<'a> {
         let part = Part::MoveBelow {
             head,
             with_rest,
+            below,
+            otherwise,
+        };
+        self.add(part, self.forces_break(below))
+    }
+
+    /// Prints `below` if `head` and what follows it fit on a line without further indentation.
+    pub fn if_fits_below(&self, head: Doc, below: Doc, otherwise: Doc) -> Doc {
+        let part = Part::IfFitsBelow {
+            head,
             below,
             otherwise,
         };

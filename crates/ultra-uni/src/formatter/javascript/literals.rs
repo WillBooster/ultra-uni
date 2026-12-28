@@ -2,24 +2,29 @@
 
 use std::borrow::Cow;
 
-use super::{is_field, is_string_statement};
+use super::{child, is_field, is_string_statement};
 use crate::{
-    formatter::{Doc, Formatter, quotes::preferred_quotes, requote},
+    formatter::{Doc, Formatter, Profile, quotes::preferred_quotes, requote},
     syntax::Node,
 };
 
 pub fn string<'a>(f: &Formatter<'a>, node: Node<'a>, in_attribute: bool) -> Doc {
     let preferred = if f.oxfmt() { '\'' } else { '"' };
     if is_key(node) {
-        let key = canonical_key(node, preferred);
+        let key = canonical_key(node, preferred, f.rules.profile());
         if !in_attribute || !key.ends_with(['"', '\'']) {
             return f.text(key);
         }
     }
     if in_attribute {
-        f.literal(requote(node.text(), '\''))
+        return f.literal(requote(node.text(), '\''));
+    }
+    let string = canonical_string(node, preferred);
+    // oxfmt only looks at escapes where it changes the quotes.
+    if f.oxfmt() && string.get(..1) == node.text().get(..1) {
+        f.literal(node.text())
     } else {
-        f.literal(canonical_string(node, preferred))
+        f.literal(string)
     }
 }
 
@@ -65,21 +70,46 @@ pub fn is_key(node: Node) -> bool {
 }
 
 /// A property name without the quotes that it does not need.
-pub fn canonical_key(node: Node<'_>, preferred: char) -> Cow<'_, str> {
+pub fn canonical_key(node: Node<'_>, preferred: char, profile: Profile) -> Cow<'_, str> {
     let text = node.text();
     if node.kind() != "string" || text.len() < 2 {
         return Cow::Borrowed(text);
     }
     let name = &text[1..text.len() - 1];
-    let is_part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$');
+    let is_letter = |c: char| c.is_ascii() || profile == Profile::Oxfmt;
+    let is_part = |c: char| c.is_alphanumeric() && is_letter(c) || matches!(c, '_' | '$');
     // `new()` in a type is a constructor.
-    if name.starts_with(|c: char| is_part(c) && !c.is_ascii_digit())
+    if name.starts_with(|c: char| is_part(c) && !c.is_numeric())
         && name.chars().all(is_part)
         && name != "new"
     {
         return Cow::Borrowed(name);
     }
     canonical_string(node, preferred)
+}
+
+pub fn regex<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    if !f.oxfmt() {
+        return f.text(node.text());
+    }
+    let flags = child(node, "flags").map_or("", Node::text);
+    let pattern = node.text().strip_suffix(flags).unwrap_or(node.text());
+    f.concat([f.text(pattern), f.text(sorted_flags(flags))])
+}
+
+pub fn sorted_flags(flags: &str) -> String {
+    let mut flags: Vec<char> = flags.chars().collect();
+    flags.sort_unstable();
+    flags.into_iter().collect()
+}
+
+pub fn number<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+    let number = canonical_number(node.text());
+    f.text(if f.oxfmt() {
+        without_zeros(number)
+    } else {
+        number
+    })
 }
 
 /// A number in lower case with a digit on each side of its point, or without the point.
@@ -112,4 +142,19 @@ pub fn canonical_number(text: &str) -> Cow<'_, str> {
     } else {
         Cow::Owned(formatted)
     }
+}
+
+/// `1.50` as `1.5`, and `1.00` as `1.0`.
+pub fn without_zeros(number: Cow<'_, str>) -> Cow<'_, str> {
+    let Some((whole, rest)) = number.split_once('.') else {
+        return number;
+    };
+    let end = rest.find('e').unwrap_or(rest.len());
+    let (fraction, exponent) = rest.split_at(end);
+    let first = fraction.len().min(1);
+    let kept = first + fraction[first..].trim_end_matches('0').len();
+    if kept == fraction.len() {
+        return number;
+    }
+    Cow::Owned(format!("{whole}.{}{exponent}", &fraction[..kept]))
 }
