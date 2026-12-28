@@ -1,4 +1,5 @@
 use super::{F, K, Project, Site, Type};
+use crate::js::{Ast, Id};
 use Type::*;
 use std::rc::Rc;
 
@@ -371,30 +372,58 @@ impl<'a> Project<'a> {
             .find_map(|(parameter, arg)| {
                 let argument = call.at(arg);
                 let value = self.infer(argument);
-                let value = if self.keeps_literals(function, key) || self.has_expected_type(call) {
+                let value = if self.keeps_literals(function, key) {
                     value
                 } else {
-                    self.widened_argument(argument, value)
+                    self.expected_argument(call, argument, value)
                 };
                 self.inferred_argument(self.infer(parameter), value, key)
             })
             .unwrap_or(Opaque)
     }
 
-    /// Whether what surrounds the call can say which literals its result holds.
-    fn has_expected_type(&self, call: Site) -> bool {
-        let ast = self.ast(call);
-        let mut value = call.id;
-        for owner in ast.near_ancestors(call.id) {
-            match ast.kind(owner) {
-                K::Paren | K::Ternary | K::NonNull => value = owner,
-                K::Declarator | K::Field => return ast.field(owner, F::Type).is_some(),
-                K::ExpressionStatement => return false,
-                K::Member | K::Subscript => return ast.field(owner, F::Object) != Some(value),
-                _ => return true,
-            }
+    /// The type of an argument, without its literals unless what surrounds the call expects them.
+    fn expected_argument(&self, call: Site, argument: Site, value: Type<'a>) -> Type<'a> {
+        let widened = self.widened_argument(argument, value.clone());
+        if widened.same_evidence(&value) {
+            return value;
         }
-        true
+        match self.has_expected_type(call) {
+            Some(true) => value,
+            Some(false) => widened,
+            None => Opaque,
+        }
+    }
+
+    /// Whether an annotation says what type the value has, or `None` if that takes more than a look
+    /// at what surrounds it.
+    fn has_expected_type(&self, site: Site) -> Option<bool> {
+        let ast = self.ast(site);
+        let mut value = site.id;
+        let mut path = ast.near_ancestors(site.id);
+        while let Some(owner) = path.next() {
+            let mut function = ast.is_function(owner).then_some(owner);
+            if function.is_none() {
+                match expectation(ast, owner, value) {
+                    Expectation::Outer => {}
+                    Expectation::Known(answer) => return Some(answer),
+                    Expectation::Unknown => return None,
+                    Expectation::Result => function = path.find(|&id| ast.is_function(id)),
+                }
+            }
+            if let Some(function) = function {
+                if self.annotation(site.at(function)).is_some() {
+                    return Some(true);
+                }
+                if ast.is(function, &[K::FunctionDecl, K::GeneratorDecl])
+                    || ast.parent_kind(function) == K::ClassBody
+                {
+                    return Some(false);
+                }
+            }
+            value = function.unwrap_or(owner);
+        }
+        None
     }
 
     /// Whether `T` stands for `1` rather than `number` after a call with `1`. It does not where the
@@ -541,5 +570,35 @@ impl<'a> Type<'a> {
             Generator(args) => Generator(Rc::new([resolve(&args[0]), resolve(&args[1])])),
             _ => self.clone(),
         }
+    }
+}
+
+/// What a node says about the type that is expected of a value in it.
+enum Expectation {
+    /// The same as what surrounds the node.
+    Outer,
+    /// The value is what the function around it returns.
+    Result,
+    Known(bool),
+    Unknown,
+}
+
+fn expectation(ast: &Ast, owner: Id, value: Id) -> Expectation {
+    match ast.kind(owner) {
+        K::Paren | K::Ternary | K::NonNull | K::Await | K::Object | K::Pair | K::Array => {
+            Expectation::Outer
+        }
+        K::Return => Expectation::Result,
+        K::Declarator | K::Field => Expectation::Known(ast.field(owner, F::Type).is_some()),
+        K::RequiredParam | K::OptionalParam if ast.field(owner, F::Type).is_some() => {
+            Expectation::Known(true)
+        }
+        K::AsExpr | K::Satisfies | K::TypeAssertion => Expectation::Known(true),
+        K::ExpressionStatement | K::ExportStatement => Expectation::Known(false),
+        K::Member | K::Subscript if ast.field(owner, F::Object) == Some(value) => {
+            Expectation::Known(false)
+        }
+        K::Call if ast.callee(owner) == Some(value) => Expectation::Known(false),
+        _ => Expectation::Unknown,
     }
 }

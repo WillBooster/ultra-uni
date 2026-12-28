@@ -26,7 +26,12 @@ interface Window { count: number }`,
   expect(body).toMatchObject({
     result: {
       'app.ts': [
-        { code: 'TS2322', severity: 'error', start: { line: 5, column: 7 }, end: { line: 5, column: 12 } },
+        {
+          code: 'TS2322',
+          severity: 'error',
+          start: { line: 5, column: 7 },
+          end: { line: 5, column: 12 },
+        },
         { code: 'TS2345', start: { line: 7, column: 6 } },
         { code: 'TS2339', start: { line: 8, column: 11 } },
       ],
@@ -91,7 +96,10 @@ test.each(['/app.ts', String.raw`\\server\app.ts`, String.raw`D:\app.ts`, 'C:app
 );
 
 test('rejects lossy project keys and preserves valid Unicode paths', async () => {
-  const ambiguous = await checkProject({ '\uD800.ts': 'let n: string = 1', '\uD801.ts': 'let n: number = 1' });
+  const ambiguous = await checkProject({
+    '\uD800.ts': 'let n: string = 1',
+    '\uD801.ts': 'let n: number = 1',
+  });
   expect(ambiguous.status).toBe(400);
   const invalid = await checkProject({ '\uDC00.ts': '' });
   expect(invalid.status).toBe(400);
@@ -100,7 +108,10 @@ test('rejects lossy project keys and preserves valid Unicode paths', async () =>
 });
 
 test('rejects ambiguous paths instead of combining their declarations', async () => {
-  const response = await checkProject({ 'folder/../a.ts': 'export const a=1', 'a.ts': 'export const a=2' });
+  const response = await checkProject({
+    'folder/../a.ts': 'export const a=1',
+    'a.ts': 'export const a=2',
+  });
   expect(response.status).toBe(400);
   expect(response.body).toMatchObject({ error: expect.stringContaining('a.ts') });
 });
@@ -223,7 +234,11 @@ const projects: RegressionProject[] = [
   { file: 'konva-Node.ts', absent: { TS2339: [566, 567, 568, 569, 2185, 2186] } },
   {
     file: 'src/shapes/Text.ts',
-    paths: { 'src/shapes/Text.ts': 'konva-Text.ts', 'src/Shape.ts': 'konva-Shape.ts', 'src/Node.ts': 'konva-Node.ts' },
+    paths: {
+      'src/shapes/Text.ts': 'konva-Text.ts',
+      'src/Shape.ts': 'konva-Shape.ts',
+      'src/Node.ts': 'konva-Node.ts',
+    },
     absent: { TS2339: [201, 202, 203, 204] },
   },
   { file: 'reselect-createSelectorCreator.ts', absent: { TS2304: [58, 89, 320] } },
@@ -246,7 +261,10 @@ const projects: RegressionProject[] = [
   { file: 'mermaid-pre-push.ts', absent: { TS2322: [456, 459, 468, 132] } },
   { file: 'quill-clipboard.ts', absent: { TS2322: [547], TS2304: [128, 557, 581, 611] } },
   { file: 'playwright-registry.ts', absent: { TS2322: [1366, 1384] } },
-  { file: 'playwright-teleReceiver.ts', absent: { TS18048: [337, 277, 281], TS2345: [348], TS2339: [830] } },
+  {
+    file: 'playwright-teleReceiver.ts',
+    absent: { TS18048: [337, 277, 281], TS2345: [348], TS2339: [830] },
+  },
   { file: 'yaml-tags.ts', absent: { TS2741: [74], TS18048: [119, 121, 125] } },
   { file: 'yaml-lexer.ts', absent: { TS2345: [250, 341] } },
   { file: 'yaml-Document.ts', absent: { TS2339: [138, 139], TS2322: [104] } },
@@ -268,7 +286,10 @@ const projects: RegressionProject[] = [
   { file: 'vinext-hybrid-client-route-owner-direct.ts', absent: { TS18047: [143] } },
   { file: 'opencode-region.tsx', absent: { TS18047: [123, 129] } },
   { file: 'babel-asyncIterator.ts', absent: { TS2322: [68], TS2304: [83] } },
-  { file: 'rxjs-observable-polyfill.ts', absent: { TS2554: [974], TS2339: [873, 885, 906, 916, 1248] } },
+  {
+    file: 'rxjs-observable-polyfill.ts',
+    absent: { TS2554: [974], TS2339: [873, 885, 906, 916, 1248] },
+  },
   { file: 'tauri-dialog.ts', absent: { TS2339: [483, 513, 550] } },
   { file: 'xstate-devTools.ts', absent: { TS2304: [22, 23] } },
   { file: 'immer-immerClass.ts', absent: { TS2454: [156] } },
@@ -327,7 +348,10 @@ const projects: RegressionProject[] = [
   { file: 'zod-from-json-schema.ts', absent: { TS2339: [908] } },
   {
     file: 'src/parse/cst-stringify.ts',
-    paths: { 'src/parse/cst-stringify.ts': 'yaml-cst-stringify.ts', 'src/parse/cst.ts': 'yaml-cst.ts' },
+    paths: {
+      'src/parse/cst-stringify.ts': 'yaml-cst-stringify.ts',
+      'src/parse/cst.ts': 'yaml-cst.ts',
+    },
     absent: { TS2339: [16, 37] },
   },
   {
@@ -337,7 +361,10 @@ const projects: RegressionProject[] = [
   },
   {
     file: 'src/compose/resolve-props.ts',
-    paths: { 'src/compose/resolve-props.ts': 'yaml-resolve-props.ts', 'src/parse/cst.ts': 'yaml-cst.ts' },
+    paths: {
+      'src/compose/resolve-props.ts': 'yaml-resolve-props.ts',
+      'src/parse/cst.ts': 'yaml-cst.ts',
+    },
     absent: { TS18048: [55] },
   },
   {
@@ -347,7 +374,10 @@ const projects: RegressionProject[] = [
   },
   {
     file: 'dependencies.ts',
-    paths: { 'dependencies.ts': 'playwright-dependencies.ts', 'index.ts': 'playwright-registry.ts' },
+    paths: {
+      'dependencies.ts': 'playwright-dependencies.ts',
+      'index.ts': 'playwright-registry.ts',
+    },
     absent: { TS2307: [29] },
   },
   {
@@ -375,7 +405,10 @@ const projects: RegressionProject[] = [
   },
   {
     file: 'ChatMessage.tsx',
-    paths: { 'ChatMessage.tsx': 'excalidraw-ChatMessage.tsx', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    paths: {
+      'ChatMessage.tsx': 'excalidraw-ChatMessage.tsx',
+      'lib.es5.d.ts': 'typescript-es5.d.ts',
+    },
     absent: { TS2554: [62] },
   },
   {
@@ -417,7 +450,11 @@ const projects: RegressionProject[] = [
   },
   {
     file: 'schemas.ts',
-    paths: { 'schemas.ts': 'zod-schemas.ts', 'util.ts': 'zod-util.ts', 'lib.es5.d.ts': 'typescript-es5.d.ts' },
+    paths: {
+      'schemas.ts': 'zod-schemas.ts',
+      'util.ts': 'zod-util.ts',
+      'lib.es5.d.ts': 'typescript-es5.d.ts',
+    },
     absent: { TS2345: [2196] },
   },
   {
@@ -531,7 +568,9 @@ test.each([
       'consumer.ts': consumer,
     };
     const { body } = await checkProject(files, { moduleResolution: 'bundler' });
-    expect(body).toMatchObject({ result: { 'consumer.ts': [{ code: 'TS2322', start: { line: 2, column: 7 } }] } });
+    expect(body).toMatchObject({
+      result: { 'consumer.ts': [{ code: 'TS2322', start: { line: 2, column: 7 } }] },
+    });
     for (const line of lines) {
       expect(body).toMatchObject({
         result: {
@@ -562,7 +601,9 @@ root.parent.noMember;`,
     export = ts`,
   };
   const { body } = await checkProject(files, { moduleResolution: 'bundler' });
-  expect(body).toMatchObject({ result: { 'src/consumer.ts': [{ code: 'TS2339', start: { line: 3, column: 13 } }] } });
+  expect(body).toMatchObject({
+    result: { 'src/consumer.ts': [{ code: 'TS2339', start: { line: 3, column: 13 } }] },
+  });
   for (const [code, line] of [
     ['TS2305', 3],
     ['TS2339', 45],
@@ -767,7 +808,10 @@ async function use() {
         expect.objectContaining({ start: expect.objectContaining({ line: 19 }) }),
       ]),
       'src/jsx/intrinsic-element/components.ts': expect.not.arrayContaining([
-        expect.objectContaining({ code: 'TS2345', start: expect.objectContaining({ line: 117 }) }),
+        expect.objectContaining({
+          code: 'TS2345',
+          start: expect.objectContaining({ line: 117 }),
+        }),
       ]),
       'probe.ts': [
         { code: 'TS2322', start: { line: 6 } },
@@ -983,7 +1027,9 @@ test.each(['js', 'ts'])('points a missing expression at the following token in %
   const file = 'syntax.' + extension;
   const { body } = await checkProject({ [file]: 'const item = /* placeholder */\n  ;' });
   expect(body).toMatchObject({
-    result: { [file]: [{ code: 'TS1109', start: { line: 2, column: 3 }, end: { line: 2, column: 4 } }] },
+    result: {
+      [file]: [{ code: 'TS1109', start: { line: 2, column: 3 }, end: { line: 2, column: 4 } }],
+    },
   });
 });
 
@@ -1001,7 +1047,10 @@ test('requires constructors to initialize fields typed through a namespace expor
     result: {
       'menu.ts': expect.arrayContaining(
         [5, 6, 7].map((line) =>
-          expect.objectContaining({ code: 'TS2564', start: expect.objectContaining({ line, column: 5 }) })
+          expect.objectContaining({
+            code: 'TS2564',
+            start: expect.objectContaining({ line, column: 5 }),
+          })
         )
       ),
     },
@@ -1014,8 +1063,14 @@ test('reports untyped callback bindings when an imported function is unavailable
   expect(body).toMatchObject({
     result: {
       'ui.tsx': expect.arrayContaining([
-        expect.objectContaining({ code: 'TS7031', start: expect.objectContaining({ line: 16, column: 84 }) }),
-        expect.objectContaining({ code: 'TS7006', start: expect.objectContaining({ line: 16, column: 106 }) }),
+        expect.objectContaining({
+          code: 'TS7031',
+          start: expect.objectContaining({ line: 16, column: 84 }),
+        }),
+        expect.objectContaining({
+          code: 'TS7006',
+          start: expect.objectContaining({ line: 16, column: 106 }),
+        }),
       ]),
     },
   });
@@ -1045,9 +1100,14 @@ test.each([true, false])('checks false branches of boolean discriminants with st
   const source = fixture('zod-schemas.ts');
   const { body } = await checkProject({ 'schemas.ts': source }, { strict, moduleResolution: 'bundler' });
   for (const line of [2880, 2902, 2962]) {
-    const expected = expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) });
+    const expected = expect.objectContaining({
+      code: 'TS2339',
+      start: expect.objectContaining({ line }),
+    });
     expect(body).toMatchObject({
-      result: { 'schemas.ts': strict ? expect.not.arrayContaining([expected]) : expect.arrayContaining([expected]) },
+      result: {
+        'schemas.ts': strict ? expect.not.arrayContaining([expected]) : expect.arrayContaining([expected]),
+      },
     });
   }
 });
@@ -1060,11 +1120,19 @@ test.each([true, false])('checks symbol-keyed function fallbacks with strict=%s'
   };
   const { body } = await checkProject(files, { strict, moduleResolution: 'bundler' });
   for (const line of [168, 275]) {
-    const mismatch = expect.objectContaining({ code: 'TS2322', start: expect.objectContaining({ line }) });
-    expect(body).toMatchObject({ result: { 'src/jsx/dom/render.ts': expect.not.arrayContaining([mismatch]) } });
+    const mismatch = expect.objectContaining({
+      code: 'TS2322',
+      start: expect.objectContaining({ line }),
+    });
+    expect(body).toMatchObject({
+      result: { 'src/jsx/dom/render.ts': expect.not.arrayContaining([mismatch]) },
+    });
   }
   for (const line of [355, 357]) {
-    const member = expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) });
+    const member = expect.objectContaining({
+      code: 'TS2339',
+      start: expect.objectContaining({ line }),
+    });
     expect(body).toMatchObject({
       result: {
         'src/jsx/dom/render.ts': strict ? expect.not.arrayContaining([member]) : expect.arrayContaining([member]),
@@ -1096,9 +1164,13 @@ test('checks implicit declarations, nullable physics objects and merged namespac
       'game.ts': expect.arrayContaining(lines('TS7008', 77)),
     },
   });
-  expect(body).toMatchObject({ result: { 'game.ts': expect.not.arrayContaining(lines('TS7006', 83)) } });
+  expect(body).toMatchObject({
+    result: { 'game.ts': expect.not.arrayContaining(lines('TS7006', 83)) },
+  });
   for (const item of lines('TS2339', 222, 223, 234, 241, 274, 275, 286, 293)) {
-    expect(body).toMatchObject({ result: { 'PlayerController.ts': expect.not.arrayContaining([item]) } });
+    expect(body).toMatchObject({
+      result: { 'PlayerController.ts': expect.not.arrayContaining([item]) },
+    });
   }
 });
 
@@ -1197,7 +1269,9 @@ test('private names of different classes do not share an inherited field', async
     'replay-subject.ts': fixture('rxjs-replay-subject.ts'),
     'per-subscription-subject-base.ts': fixture('rxjs-per-subscription-subject-base.ts'),
   });
-  expect(body).toMatchObject({ result: { 'replay-subject.ts': expect.not.arrayContaining(lines('TS2612', 13)) } });
+  expect(body).toMatchObject({
+    result: { 'replay-subject.ts': expect.not.arrayContaining(lines('TS2612', 13)) },
+  });
 });
 
 test('checks calls to the resolver of an untyped Promise inside nested callbacks', async () => {
@@ -1242,7 +1316,9 @@ test('an assignment inside a condition only narrows the assigned name', async ()
     'differenceInCalendarDays/index.ts': 'export declare function differenceInCalendarDays(a:unknown,b:unknown):number',
   });
   for (const member of lines('TS2339', 175, 178, 181, 184)) {
-    expect(body).toMatchObject({ result: { 'intlFormatDistance/index.ts': expect.not.arrayContaining([member]) } });
+    expect(body).toMatchObject({
+      result: { 'intlFormatDistance/index.ts': expect.not.arrayContaining([member]) },
+    });
   }
 });
 
@@ -1288,9 +1364,15 @@ test('checks resolved side-effect imports under an explicit extension policy', a
     'preact_hooks_client.ts': fixture('fresh-preact_hooks_client.ts'),
     'partials.ts': fixture('fresh-partials.ts'),
   };
-  const { body } = await checkProject(files, { allowImportingTsExtensions: false, moduleResolution: 'bundler' });
+  const { body } = await checkProject(files, {
+    allowImportingTsExtensions: false,
+    moduleResolution: 'bundler',
+  });
   for (const line of [1, 2, 3]) {
-    const banned = expect.objectContaining({ code: 'TS5097', start: expect.objectContaining({ line, column: 8 }) });
+    const banned = expect.objectContaining({
+      code: 'TS5097',
+      start: expect.objectContaining({ line, column: 8 }),
+    });
     expect(body).toMatchObject({ result: { 'mod.ts': expect.arrayContaining([banned]) } });
   }
 });
@@ -1302,7 +1384,11 @@ test.each([true, false])(
       'ImageNode.tsx': fixture('lexical-ImageNode.tsx'),
       'ImageComponent.tsx': fixture('lexical-ImageComponent.tsx'),
     };
-    const { body } = await checkProject(files, { allowImportingTsExtensions, jsx: false, moduleResolution: 'bundler' });
+    const { body } = await checkProject(files, {
+      allowImportingTsExtensions,
+      jsx: false,
+      moduleResolution: 'bundler',
+    });
     const missing = expect.objectContaining({
       code: 'TS6142',
       start: expect.objectContaining({ line: 60, column: 48 }),
@@ -1447,7 +1533,10 @@ const text: string = box.size;`,
   },
   {
     name: 'tuples with optional and rest elements',
-    files: { 'platform.ts': fixture('zeta-platform.ts'), 'sparklines.ts': fixture('AirAutomatica-sparklines.ts') },
+    files: {
+      'platform.ts': fixture('zeta-platform.ts'),
+      'sparklines.ts': fixture('AirAutomatica-sparklines.ts'),
+    },
     use: "const pair: [string, number] = ['a', 'b'];",
     useError: { code: 'TS2322', start: { line: 1 } },
     absent: [
@@ -1457,7 +1546,10 @@ const text: string = box.size;`,
   },
   {
     name: 'no argument for a parameter that can be void',
-    files: { 'utils.ts': fixture('trpc-ws-utils.ts'), 'wsConnection.ts': fixture('trpc-wsConnection.ts') },
+    files: {
+      'utils.ts': fixture('trpc-ws-utils.ts'),
+      'wsConnection.ts': fixture('trpc-wsConnection.ts'),
+    },
     use: 'function run<T>(value: T) { return value; }\nrun();',
     useError: { code: 'TS2554', start: { line: 2 } },
     absent: [['wsConnection.ts', 'Expected 1 arguments']],
@@ -1490,7 +1582,10 @@ export interface Observable<T, E> { subscribe(observer?: Partial<Observer<T, E>>
   },
   {
     name: 'void after a test for undefined',
-    files: { 'primes.ts': fixture('algorithmsTS-primes.ts'), 'test/primes.ts': fixture('algorithmsTS-primes-test.ts') },
+    files: {
+      'primes.ts': fixture('algorithmsTS-primes.ts'),
+      'test/primes.ts': fixture('algorithmsTS-primes-test.ts'),
+    },
     use: "import { isPrime } from './primes';\nisPrime('a');",
     useError: { code: 'TS2345', start: { line: 2 } },
     absent: [['test/primes.ts', 'TS2345']],
@@ -1878,6 +1973,39 @@ export const run = (store: Store) => {
     absent: [
       ['polyfill.ts', 'TS2339'],
       ['use.ts', 'searchByString'],
+    ],
+  },
+  {
+    name: 'a guarded value for the union that the guard names',
+    files: {
+      'helpers.ts': fixture('signia-helpers.ts'),
+      'types.ts': `interface Children { isEmpty: boolean; add(child: Child): boolean; remove(child: Child): boolean }
+export interface Signal<T> { value: T; lastChangedEpoch: number; children: Children; __unsafe__getWithoutCapture(): T }
+interface Parents { parents: Signal<any>[]; parentEpochs: number[] }
+export type Child = (Parents & { schedule(): void }) | (Parents & { compute(): void });`,
+    },
+    use: "import { attach } from './helpers';\nimport type { Child, Signal } from './types';\nexport const run = (signal: Signal<1>, child: Child) => {\n  attach(signal, child);\n  attach(signal, signal);\n};",
+    useError: { code: 'TS2345', start: { line: 5 } },
+    absent: [['helpers.ts', 'TS2345']],
+  },
+  {
+    name: 'signals in objects, overloads that are ambient, and interfaces that inherit a call signature',
+    files: {
+      'new-job.component.ts': fixture('skia-buildbot-new-job.component.ts'),
+      'node_modules/@angular/core/index.d.ts': `declare const SIGNAL: unique symbol;
+export declare type Signal<T> = (() => T) & { [SIGNAL]: unknown };
+export declare interface WritableSignal<T> extends Signal<T> { set(value: T): void }
+export declare function signal<T>(initialValue: T): WritableSignal<T>;
+export declare class HostAttributeToken { constructor(name: string) }
+export declare function inject<T>(token: abstract new (...args: any[]) => T): T;
+export declare function inject(token: HostAttributeToken, options: { optional: true }): string | null;`,
+    },
+    use: "import { signal, type Signal } from '@angular/core';\nconst state = { isOpen: signal(false) };\nstate.isOpen.set(true);\nexport const names: Signal<string[]> = signal(['a']);\nstate.isOpen.set('yes');",
+    useError: { code: 'TS2345', start: { line: 5 } },
+    absent: [
+      ['new-job.component.ts', 'TS2345'],
+      ['new-job.component.ts', 'TS2339'],
+      ['new-job.component.ts', 'TS2554'],
     ],
   },
 ])('accepts $name', async ({ files, use, useError, absent }) => {

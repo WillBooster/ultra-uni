@@ -2818,5 +2818,17 @@
     "repository": "https://github.com/NarHakobyan/awesome-nest-boilerplate",
     "commit": "8686be8d34aadc46c3d953233b7be7faddbead92",
     "path": "src/boilerplate.polyfill.ts"
+  },
+  {
+    "file": "signia-helpers.ts",
+    "repository": "https://github.com/tldraw/signia",
+    "commit": "b55c1ec1349dc0bcd61520b59ac1f15b6f02bfd6",
+    "path": "packages/signia/src/helpers.ts"
+  },
+  {
+    "file": "skia-buildbot-new-job.component.ts",
+    "repository": "https://github.com/google/skia-buildbot",
+    "commit": "074c33b91d573ffa6455e6a305ebfc5993c50b2d",
+    "path": "pinpoint/webui/app/new-job/new-job.component.ts"
   }
 ]

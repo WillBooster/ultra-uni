@@ -162,6 +162,13 @@ impl<'a> Project<'a> {
             (Atom("null" | "undefined"), _) if !self.options.strict => true,
             (Atom("undefined"), Atom("void")) => true,
             (Union(types), _) => types.iter().all(|a| compare(a, expected)),
+            // `A & (B | C)` is a `B | C`, but may be neither a `B` nor a `C`.
+            (Intersection(parts), Union(_))
+                if (parts.iter())
+                    .any(|part| matches!(part, Union(_)) && compare(part, expected)) =>
+            {
+                true
+            }
             (_, Union(types)) => types.iter().any(|b| compare(actual, b)),
             (_, Intersection(types)) => types.iter().all(|b| compare(actual, b)),
             (Intersection(types), _) => types.iter().any(|a| compare(a, expected)),
@@ -191,7 +198,7 @@ impl<'a> Project<'a> {
                 self.constructor_compatible(actual, *target, &mut compare)
                     && self.matches_shape(actual, expected, *target, &mut compare)
             }
-            (_, Function(_)) => self.callable(actual).is_some(),
+            (_, Function(_)) => self.can_be_called(actual, 0),
             (Window, Window) => true,
             (_, Atom("object")) => !matches!(
                 actual,

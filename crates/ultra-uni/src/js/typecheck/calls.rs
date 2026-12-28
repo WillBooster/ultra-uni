@@ -250,6 +250,25 @@ impl<'a> Project<'a> {
         }
     }
 
+    /// Whether values of the type can be called, also where only a base says so, as in
+    /// `interface Setter<T> extends Getter<T> {}` with `type Getter<T> = () => T`.
+    pub(super) fn can_be_called(&self, ty: &Type<'a>, depth: usize) -> bool {
+        if depth > 16 || ty.unknown() || self.callable(ty).is_some() {
+            return true;
+        }
+        match ty {
+            Intersection(parts) => parts.iter().any(|part| self.can_be_called(part, depth + 1)),
+            Shape(owner) | Applied(owner, _) => {
+                let ast = self.ast(*owner);
+                (ast.children(owner.id))
+                    .filter(|&id| ast.kind(id) == K::ExtendsType)
+                    .flat_map(|clause| ast.children(clause))
+                    .any(|base| self.can_be_called(&self.infer(owner.at(base)), depth + 1))
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn constructor_compatible(
         &self,
         value: &Type<'a>,
@@ -415,17 +434,16 @@ impl<'a> Project<'a> {
         let Some(name) = ast.field(function.id, F::Name) else {
             return vec![function];
         };
-        let outer = if ast.parent_kind(function.id) == K::ExportStatement {
-            ast.parent(function.id).unwrap_or(function.id)
-        } else {
-            function.id
-        };
+        const WRAPPERS: [K; 2] = [K::ExportStatement, K::Ambient];
+        let outer = (ast.ancestors(function.id))
+            .take_while(|&id| ast.is(id, &WRAPPERS))
+            .last()
+            .unwrap_or(function.id);
         let signature = |index| {
-            let id = if ast.kind(index) == K::ExportStatement {
-                ast.first(index)?
-            } else {
-                index
-            };
+            let mut id = index;
+            while ast.is(id, &WRAPPERS) {
+                id = ast.first(id)?;
+            }
             (ast.is(id, &[K::MethodSig, K::FunctionSig])
                 && ast.token(id, "static").is_some() == ast.token(function.id, "static").is_some()
                 && ast
