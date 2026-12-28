@@ -4,8 +4,8 @@ import path from 'node:path';
 
 import ignore from 'ignore';
 
-import { detectLanguage, supportedLanguages } from '../dist/node.js';
 import { ignored } from './configFiles.mjs';
+import { detectLanguage, supportedLanguages } from './engine.mjs';
 import { readSource } from './sourceFiles.mjs';
 
 const generated = new Set(['build', 'coverage', 'target', 'vendor', 'dist']);

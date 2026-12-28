@@ -1,8 +1,11 @@
-import { format, lint, lintAndFix } from '../dist/node.js';
 import { digest } from './cleanFiles.mjs';
+import { format, lint, lintAndFix } from './engine.mjs';
 import { readSource, replaceFile } from './sourceFiles.mjs';
 
-/** Checks one file, writes its edits and returns what to print. */
+/**
+ * Checks one file and writes its edits. Worker threads call this too, so it returns what to print instead of printing
+ * in the order the threads finish.
+ */
 export function processFile({ file, language, options, cached, isStdin, readOnly }, mode) {
   try {
     const source = readSource(isStdin ? 0 : file);

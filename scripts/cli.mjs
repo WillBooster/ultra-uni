@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 
-import { findClones, format, measureSummary } from '../dist/node.js';
 import { cleanFiles } from './cleanFiles.mjs';
+import { findClones, format, measureSummary } from './engine.mjs';
 import { formatConfigs } from './formatConfig.mjs';
 import { lintFiles } from './lintCommand.mjs';
 import { processFiles } from './parallelFiles.mjs';

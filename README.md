@@ -134,6 +134,8 @@ Use `--stdin-filepath` with any command to read standard input and infer the lan
 - `measure` prints JSON with the sums of the counts and complexity scores from `measureSummary`, the maximum nesting depth across files and a `directivesIgnored` array of file paths. An input failure suppresses the aggregate.
 - `clones` prints the result of [`findClones`](#copied-code) as JSON. `--min-tokens` and `--min-similarity` set its options. An input failure suppresses the result.
 
+Runs of `lint` and `format` that take longer than starting a thread share the files among up to eight threads. The order of the output and the exit status do not depend on the threads.
+
 The CLI stages changes in the file's directory, checks the staged file's owner, group and mode and renames it into place. This requires a writable directory. It uses `cp -p` on Unix to copy file permissions, including ACLs where the platform supports them. On Windows the replacement can inherit directory permissions. The CLI refuses to split hard links. An error on one file does not undo changes to other files.
 
 Exit status 1 means lint errors, warnings above the selected limit, or formatting differences in check mode. Invalid input, failed operations and an unexpected empty file selection return 2. Successful commands return 0.

@@ -407,11 +407,11 @@ function runWithCachedInputs(args: string[]): { status: number | null; stderr: s
     import { pathToFileURL } from 'node:url';
     registerHooks({
       load(url, context, next) {
-        if (!url.endsWith('/dist/node.js')) return next(url, context);
+        if (!url.endsWith('/scripts/engine.mjs')) return next(url, context);
         return {
           shortCircuit: true,
           format: 'module',
-          source: "export * from './node.js?real'; export function format() { throw Error('cache miss') } export { format as lint }",
+          source: "export * from './engine.mjs?real'; export function format() { throw Error('cache miss') } export { format as lint }",
         };
       },
     });
@@ -684,4 +684,24 @@ test('keeps rule severities per file when project rules run', () => {
     { file: 'a.ts', rule, severity: 'warning' },
     { file: 'c.ts', rule, severity: 'error' },
   ]);
+});
+
+test.each(['node', 'bun'])('gives the same ordered results when %s threads share the work', (runtime) => {
+  const body = 'export function pick(a,b){if(!!a){return [a,b].map((x)=>({x,y:a}))}\nreturn b}\n';
+  const names = Array.from({ length: 24 }, (_, index) => `file${String(index).padStart(2, '0')}.ts`);
+  // The sizes differ so that later files finish before earlier ones.
+  for (const [index, name] of names.entries()) {
+    const copies = Array.from({ length: 40 + ((index * 7) % 24) * 10 }, (_, copy) => body.replace('pick', `f${copy}`));
+    writeFileSync(path.join(cwd, name), copies.join(''));
+  }
+  writeFileSync(path.join(cwd, 'file05.ts'), Buffer.from([0xff]));
+  const valid = names.filter((name) => name !== 'file05.ts');
+  const linted = run(['lint', '.', '--fix'], '', runtime);
+  expect(linted).toEqual({ status: 2, stdout: '', stderr: expect.stringMatching(/^file05\.ts: [^\n]+\n$/u) });
+  const formatted = run(['format', '--write', '.'], '', runtime);
+  expect(formatted).toMatchObject({ status: 2, stdout: valid.map((name) => `${name}\n`).join('') });
+  for (const name of valid) {
+    expect(readFileSync(path.join(cwd, name), 'utf8')).toMatch(/^export function f0\(a, b\) \{\n {2}if \(a\) \{\n/u);
+  }
+  expect(run(['format', ...valid], '', runtime)).toEqual({ status: 0, stdout: '', stderr: '' });
 });

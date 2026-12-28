@@ -2,8 +2,8 @@ import path from 'node:path';
 
 import ignore from 'ignore';
 
-import { checkProject, verifyFiles } from '../dist/node.js';
 import { cleanFiles } from './cleanFiles.mjs';
+import { checkProject, verifyFiles } from './engine.mjs';
 import { lintConfigs } from './lintConfig.mjs';
 import { lintOutput } from './lintOutput.mjs';
 import { processFiles } from './parallelFiles.mjs';
