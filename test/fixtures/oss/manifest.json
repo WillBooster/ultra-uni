@@ -3496,5 +3496,47 @@
     "repository": "https://github.com/BabylonJS/Babylon.js",
     "commit": "ea1ab84b0eb4a77bae12667019db57cb296ea991",
     "path": "packages/dev/core/src/LibDeclarations/browser.d.ts"
+  },
+  {
+    "file": "mongodb-connection.ts",
+    "repository": "https://github.com/mongodb/node-mongodb-native",
+    "commit": "be07ddc540a0cfd8d46d0d5949ddd33a9db4d637",
+    "path": "src/cmap/connection.ts"
+  },
+  {
+    "file": "mongodb-responses.ts",
+    "repository": "https://github.com/mongodb/node-mongodb-native",
+    "commit": "be07ddc540a0cfd8d46d0d5949ddd33a9db4d637",
+    "path": "src/cmap/wire_protocol/responses.ts"
+  },
+  {
+    "file": "mongodb-sessions.ts",
+    "repository": "https://github.com/mongodb/node-mongodb-native",
+    "commit": "be07ddc540a0cfd8d46d0d5949ddd33a9db4d637",
+    "path": "src/sessions.ts"
+  },
+  {
+    "file": "langium-domain-model-naming.ts",
+    "repository": "https://github.com/eclipse-langium/langium",
+    "commit": "f056216da69b7307bf61feb34454bacc2450d18f",
+    "path": "examples/domainmodel/src/language-server/domain-model-naming.ts"
+  },
+  {
+    "file": "langium-ast.ts",
+    "repository": "https://github.com/eclipse-langium/langium",
+    "commit": "f056216da69b7307bf61feb34454bacc2450d18f",
+    "path": "examples/domainmodel/src/language-server/generated/ast.ts"
+  },
+  {
+    "file": "Excalibur-framebuffer.ts",
+    "repository": "https://github.com/excaliburjs/Excalibur",
+    "commit": "8d6df1b463cdda35ba7e97396649a3988dc70fe8",
+    "path": "src/engine/graphics/context/framebuffer.ts"
+  },
+  {
+    "file": "Excalibur-gpu-particle-renderer.ts",
+    "repository": "https://github.com/excaliburjs/Excalibur",
+    "commit": "8d6df1b463cdda35ba7e97396649a3988dc70fe8",
+    "path": "src/engine/particles/gpu-particle-renderer.ts"
   }
 ]

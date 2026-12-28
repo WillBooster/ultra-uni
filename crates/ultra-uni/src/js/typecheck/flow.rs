@@ -31,7 +31,13 @@ impl<'a> Project<'a> {
             ty = match ast.kind(test) {
                 _ if test == conditions::UNKNOWN => Opaque,
                 K::ForIn if ast.contains(test, site.id) => {
-                    self.assigned_element(site, test).unwrap_or(ty)
+                    self.assigned_element(site, test).unwrap_or_else(|| {
+                        if conditions::header_writes(&self.files[site.file], test, site.id) {
+                            Opaque
+                        } else {
+                            ty
+                        }
+                    })
                 }
                 K::Default => self.switch_default(site, test, ty),
                 _ if conditions::is_statement(ast, test) => self

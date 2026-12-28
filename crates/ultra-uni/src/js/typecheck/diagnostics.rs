@@ -143,7 +143,7 @@ impl<'a> Project<'a> {
         }
         let type_name = self.globals.types.contains_key(name)
             || name == "object"
-            || libraries(self.options.browser).any(|lib| lib.types.binary_search(&name).is_ok());
+            || is_library_type(name, self.options.browser);
         if type_name && meaning != Meaning::Value {
             return None;
         }
@@ -757,6 +757,10 @@ fn meaning_of(access: Access) -> Meaning {
 pub(super) fn is_builtin(name: &str, browser: bool) -> bool {
     matches!(name, "globalThis" | "arguments" | "undefined")
         || libraries(browser).any(|lib| lib.values.binary_search(&name).is_ok())
+}
+
+pub(super) fn is_library_type(name: &str, browser: bool) -> bool {
+    libraries(browser).any(|lib| lib.types.binary_search(&name).is_ok())
 }
 
 fn libraries(browser: bool) -> impl Iterator<Item = &'static Library> {

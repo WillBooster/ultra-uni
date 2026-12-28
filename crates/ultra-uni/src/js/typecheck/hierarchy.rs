@@ -1,4 +1,7 @@
-use super::{F, K, Project, Site, Type};
+use super::{
+    F, K, Project, Site, Type,
+    diagnostics::{is_builtin, is_library_type},
+};
 
 impl<'a> Project<'a> {
     pub(super) fn visit_hierarchy(
@@ -49,6 +52,21 @@ impl<'a> Project<'a> {
             std::sync::LazyLock::new(|| include_str!("browser-complete.txt").lines().collect());
         self.field(owner, F::Name)
             .is_some_and(|name| COMPLETE.binary_search(&self.text(name)).is_ok())
+    }
+
+    /// Whether the interface adds to one of the standard library whose declaration is not here.
+    pub(super) fn adds_to_library(&self, owner: Site) -> bool {
+        if self.ast(owner).kind(owner.id) != K::Interface {
+            return false;
+        }
+        let primary = self.primary_interface(owner);
+        let browser = self.options.browser;
+        let Some(name) = self.field(owner, F::Name).map(|name| self.text(name)) else {
+            return false;
+        };
+        !self.files[primary.file].path.is_empty()
+            && self.globals.types.get(name) == Some(&primary)
+            && (is_library_type(name, browser) || is_builtin(name, browser))
     }
 
     fn add_bases(

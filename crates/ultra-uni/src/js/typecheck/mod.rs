@@ -145,6 +145,8 @@ struct Project<'a> {
     ambient: BTreeMap<&'a str, Site>,
     module_augmentations: Vec<(&'a str, Site)>,
     never_names: HashSet<&'a str>,
+    /// The statements that call a function which asserts something about a value.
+    assertions: HashSet<Site>,
     options: Options,
     members: members::Index<'a>,
     height: Cell<usize>,

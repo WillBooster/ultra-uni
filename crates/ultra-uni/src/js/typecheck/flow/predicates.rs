@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use super::{
     Ast, F, Id, K, Meaning, Project, Site, Type,
     alternatives::narrow_union_parts,
@@ -12,7 +14,9 @@ impl<'a> Project<'a> {
         let Some(callee) = ast.callee(test) else {
             return ty;
         };
-        if truth && let Some(assertion) = self.assertion(site.at(callee)) {
+        if self.assertions.contains(&site.at(test))
+            && let Some(assertion) = self.assertion(site.at(callee))
+        {
             return self.assertion_guard(site, test, assertion, ty);
         }
         let ty = if truth && accesses(ast, callee, site.id) && optional_call(ast, test, callee) {
@@ -124,16 +128,36 @@ impl<'a> Project<'a> {
         )
     }
 
-    /// Whether the call is one of a function that is declared as `asserts value`.
-    pub(super) fn is_assertion(&self, call: Site) -> bool {
-        (self.ast(call).callee(call.id))
-            .is_some_and(|callee| self.assertion(call.at(callee)).is_some())
+    /// Finds the calls that assert something before any type is narrowed. Otherwise the type of each
+    /// callee would depend on the calls before it.
+    pub(in super::super) fn index_assertions(&mut self) {
+        let has_any = (self.files.iter())
+            .any(|file| (file.ast.nodes.iter()).any(|node| node.kind == K::Asserts));
+        let mut assertions = HashSet::new();
+        if has_any {
+            for (file, input) in self.files.iter().enumerate() {
+                let calls =
+                    (input.outcomes.values().flatten()).filter_map(|outcome| outcome.call());
+                assertions.extend(calls.map(|id| Site { file, id }).filter(|&call| {
+                    (self.ast(call).callee(call.id))
+                        .is_some_and(|callee| self.assertion(call.at(callee)).is_some())
+                }));
+            }
+        }
+        for (file, input) in self.files.iter_mut().enumerate() {
+            for outcomes in input.outcomes.values_mut() {
+                outcomes.retain(|outcome| {
+                    (outcome.call()).is_none_or(|id| assertions.contains(&Site { file, id }))
+                });
+            }
+        }
+        self.assertions = assertions;
     }
 
     /// The parameter that a function asserts, or `None` for `this`, and the type if it asserts that
     /// the value is one.
     pub(super) fn assertion(&self, callee: Site) -> Option<(Option<usize>, Option<Type<'a>>)> {
-        let Function(function) = self.infer(callee).without_null() else {
+        let Function(function) = self.explicit_type(callee, 0)?.without_null() else {
             return None;
         };
         let ast = self.ast(function);
@@ -144,6 +168,28 @@ impl<'a> Project<'a> {
             return Some((index, Some(target)));
         }
         Some((self.predicate_subject(function, asserted)?, None))
+    }
+
+    /// The type of a callee if each name in it has a declared type, as assertions require.
+    fn explicit_type(&self, callee: Site, depth: usize) -> Option<Type<'a>> {
+        let ast = self.ast(callee);
+        let id = ast.peel(callee.id);
+        match ast.kind(id) {
+            K::This => Some(self.expression(callee.at(id))),
+            K::Ident => {
+                let declaration = self.declaration(callee.at(id))?;
+                let is_inferred = (self.ast(declaration)).is(
+                    declaration.id,
+                    &[K::Declarator, K::RequiredParam, K::OptionalParam, K::ForIn],
+                ) && self.field(declaration, F::Type).is_none();
+                (!is_inferred).then(|| self.expression(callee.at(id)))
+            }
+            K::Member if depth < 16 => {
+                let object = self.explicit_type(callee.at(ast.field(id, F::Object)?), depth + 1)?;
+                self.property(&object.without_null(), ast.property_name(id)?)
+            }
+            _ => None,
+        }
     }
 
     /// The parameter that a function tests, or `None` for `this`, and what it is if that succeeds.
@@ -200,6 +246,7 @@ impl<'a> Project<'a> {
             }
             (_, Atom("null" | "undefined" | "void")) if !target.can_be_null() => Some(false),
             _ if item.unknown() => None,
+            _ if item.is_primitive() && self.has_unknown_base(target) => Some(false),
             _ => Some(self.compatible(item, target)),
         });
         Type::union(
@@ -245,7 +292,8 @@ impl<'a> Project<'a> {
             }
             _ => false,
         };
-        if lacks_index || !self.compatible(ty, base) {
+        let is_other_kind = ty.is_primitive() && self.has_unknown_base(base);
+        if lacks_index || is_other_kind || !self.compatible(ty, base) {
             return false;
         }
         self.shared_members_count(ty, base)
@@ -263,12 +311,8 @@ impl<'a> Project<'a> {
             _ => None,
         };
         let expected = members(base)?;
-        let is_primitive = matches!(
-            ty,
-            Atom("string" | "number" | "boolean" | "bigint" | "symbol") | Literal(..)
-        );
         // Such a value is compatible with an object of options, but is none.
-        if is_primitive && expected.iter().all(|(_, is_optional)| *is_optional) {
+        if ty.is_primitive() && expected.iter().all(|(_, is_optional)| *is_optional) {
             return Some((0, expected.len()));
         }
         let own = members(ty)?;
@@ -292,7 +336,10 @@ impl<'a> Project<'a> {
             (item, target),
             (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) if a == b
         );
-        if has_unknown_part(item) || self.has_unknown_base(item) && !is_same_declaration {
+        if has_unknown_part(item)
+            || self.has_unknown_base(item) && !is_same_declaration
+            || item.is_primitive() && self.has_unknown_base(target)
+        {
             return Some(with_part(item, target));
         }
         match (

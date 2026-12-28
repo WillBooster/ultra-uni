@@ -3015,6 +3015,48 @@ export const bad = (data: string | Uint8Array) => (ownBuffer.isView(data) ? read
     useError: { code: 'TS2345', start: { line: 4 } },
     absent: [['loaders/glTFValidation.ts', 'TS2345']],
   },
+  {
+    name: 'a value that the header of a loop or a switch assigns',
+    files: {
+      'cmap/connection.ts': fixture('mongodb-connection.ts'),
+      'cmap/wire_protocol/responses.ts': fixture('mongodb-responses.ts'),
+      'sessions.ts': fixture('mongodb-sessions.ts'),
+    },
+    use: `declare function next(): string | undefined;
+export const pattern = (a?: string) => { for ([a] of [['x']]) a.length; };
+export const member = (o: { a?: string }) => { for (o.a of ['x']) o.a.length; };
+export const choice = (a?: string) => { switch ((a = next())) { case undefined: return 0; default: return a.length; } };
+export const bad = (a?: string, b?: string) => { for (b of ['x']) a.length; };`,
+    useError: { code: 'TS18048', start: { line: 5 } },
+    absent: [['cmap/connection.ts', "'document' is possibly"]],
+  },
+  {
+    name: 'a type predicate that tells a primitive value from a type with an unknown base',
+    files: {
+      'domain-model-naming.ts': fixture('langium-domain-model-naming.ts'),
+      'generated/ast.ts': fixture('langium-ast.ts'),
+    },
+    use: `type Constructor = new (...args: any[]) => { base: number };
+declare function mix<T extends Constructor>(base: T): T & (new (...args: any[]) => { mixed(): void });
+class View extends mix(class { base = 1; }) { own = 1; }
+declare function isView(value: unknown): value is View;
+export const run = (view: View | string) => (isView(view) ? view.own : view.length);
+export const bad = (view: View | string) => (isView(view) ? 0 : view.own);`,
+    useError: { code: 'TS2339', start: { line: 6 } },
+    absent: [['domain-model-naming.ts', 'TS2339']],
+  },
+  {
+    name: 'a standard type to which the project adds a member',
+    files: {
+      'graphics/context/framebuffer.ts': fixture('Excalibur-framebuffer.ts'),
+      'particles/gpu-particle-renderer.ts': fixture('Excalibur-gpu-particle-renderer.ts'),
+    },
+    use: `declare global { interface Map<K, V> { own: V } interface OwnStore { size: number } }
+export const run = (map: Map<string, number>) => map.get('a');
+export const bad = (store: OwnStore) => store.get('a');`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['particles/gpu-particle-renderer.ts', "on type 'WebGL2RenderingContext'"]],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };
@@ -3032,6 +3074,12 @@ test.each([
   const source = `interface Item { next: Item | null }\nexport const run = (item: Item | null) => {\n  ${loop}\n};`;
   const { body } = await checkProject({ 'use.ts': source }, { strict: true });
   expect(body).toMatchObject({ result: { 'use.ts': [{ code: 'TS18047', start: { line: 3 } }] } });
+});
+
+test('a value keeps its type after many method calls', async () => {
+  const source = `${'console.log(1);\n'.repeat(40)}const x = { a: 1 };\nexport const n: string = x.a;`;
+  const { body } = await checkProject({ 'use.ts': source }, { strict: true });
+  expect(body).toMatchObject({ result: { 'use.ts': [{ code: 'TS2322', start: { line: 42 } }] } });
 });
 
 /** 17 layers of interfaces, each of which extends all interfaces of the one before. */

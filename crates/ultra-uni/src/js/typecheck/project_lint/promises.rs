@@ -208,15 +208,7 @@ fn promise(ty: &Type) -> bool {
 }
 
 fn non_thenable(ty: &Type) -> bool {
-    matches!(
-        ty,
-        Type::Atom(
-            "number" | "string" | "boolean" | "bigint" | "symbol" | "null" | "undefined" | "void"
-        ) | Type::Literal(_, _)
-            | Type::Tuple(_)
-            | Type::Array(_)
-            | Type::Function(_)
-    )
+    ty.is_primitive() || matches!(ty, Type::Tuple(_) | Type::Array(_) | Type::Function(_))
 }
 
 #[cfg(test)]

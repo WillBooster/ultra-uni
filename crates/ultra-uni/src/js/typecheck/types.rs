@@ -1,6 +1,8 @@
 use std::rc::Rc;
 
-use super::{F, K, Meaning, Project, Site, alternatives::flat_parts, exports::Export};
+use super::{
+    F, K, Meaning, Project, Site, alternatives::flat_parts, exports::Export, members::object_member,
+};
 
 #[derive(Clone)]
 pub(super) enum Type<'a> {
@@ -43,6 +45,23 @@ impl<'a> Type<'a> {
             Self::Literal(kind, _) => Self::Atom(kind),
             _ => self.clone(),
         }
+    }
+
+    pub(super) fn is_primitive(&self) -> bool {
+        matches!(
+            self,
+            Self::Literal(..)
+                | Self::Atom(
+                    "number"
+                        | "string"
+                        | "bigint"
+                        | "boolean"
+                        | "symbol"
+                        | "null"
+                        | "undefined"
+                        | "void"
+                )
+        )
     }
 
     pub(super) fn unknown(&self) -> bool {
@@ -209,19 +228,7 @@ impl<'a> Project<'a> {
             }
             (_, Function(_)) => self.can_be_called(actual),
             (Window, Window) => true,
-            (_, Atom("object")) => !matches!(
-                actual,
-                Atom(
-                    "number"
-                        | "string"
-                        | "bigint"
-                        | "boolean"
-                        | "symbol"
-                        | "void"
-                        | "null"
-                        | "undefined"
-                ) | Literal(_, _)
-            ),
+            (_, Atom("object")) => !actual.is_primitive(),
             _ => false,
         }
     }
@@ -233,6 +240,9 @@ impl<'a> Project<'a> {
         b: Site,
         compare: &mut impl FnMut(&Type<'a>, &Type<'a>) -> bool,
     ) -> bool {
+        if self.adds_to_library(b) && !actual.is_primitive() {
+            return true;
+        }
         let Some(members) = self.members_for(b, matches!(expected, Type::Class(_))) else {
             return true;
         };
@@ -440,7 +450,7 @@ impl<'a> Project<'a> {
         };
         [kind, "Object"].iter().find_map(|&name| {
             let &interface = self.globals.types.get(name)?;
-            self.member(interface, key, false)
+            self.find_member(interface, key, false).0
         })
     }
 
@@ -533,24 +543,6 @@ impl<'a> Project<'a> {
         found.map(|setter| self.infer(setter))
     }
 
-    fn member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
-        let mut found = None;
-        let complete = self.visit_hierarchy(site, class_value, &mut |owner, partial| {
-            let static_members = class_value
-                && self
-                    .ast(owner)
-                    .is(owner.id, &[K::Class, K::ClassDecl, K::AbstractClassDecl]);
-            found = if class_value && let Some(member) = self.merged_value(owner, key) {
-                Some(self.infer(member))
-            } else {
-                self.own_member(owner, key, static_members)
-                    .map(|value| if partial { value.optional() } else { value })
-            };
-            found.is_none()
-        });
-        found.or_else(|| (!complete || object_member(key)).then_some(Type::Opaque))
-    }
-
     pub(super) fn member_type(&self, site: Site) -> Type<'a> {
         let ty = self.infer(site);
         if self.ast(site).token(site.id, "?").is_some() {
@@ -604,19 +596,6 @@ pub(super) fn function_member<'a>(name: &str) -> Option<Type<'a>> {
         "apply" | "arguments" | "bind" | "call" | "caller" => Some(Type::Opaque),
         _ => object_member(name).then_some(Type::Opaque),
     }
-}
-
-fn object_member(name: &str) -> bool {
-    matches!(
-        name,
-        "valueOf"
-            | "toString"
-            | "toLocaleString"
-            | "constructor"
-            | "hasOwnProperty"
-            | "isPrototypeOf"
-            | "propertyIsEnumerable"
-    )
 }
 
 fn primitive_method(kind: &str, name: &str) -> bool {

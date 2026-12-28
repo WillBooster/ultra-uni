@@ -42,6 +42,7 @@ impl<'a> Project<'a> {
             ambient: BTreeMap::new(),
             module_augmentations: Vec::new(),
             never_names: HashSet::new(),
+            assertions: HashSet::new(),
             options,
             members: members::Index::default(),
             depth: Cell::new(0),
@@ -85,6 +86,7 @@ impl<'a> Project<'a> {
             project.add_file(path, parsed, checked, esm, scopes);
         }
         project.join_fragments();
+        project.index_assertions();
         Ok(project)
     }
 

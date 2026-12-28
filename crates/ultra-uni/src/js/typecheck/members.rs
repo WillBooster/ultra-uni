@@ -33,6 +33,37 @@ enum Member<'a> {
 }
 
 impl<'a> Project<'a> {
+    pub(super) fn member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
+        let (found, complete) = self.find_member(site, key, class_value);
+        found.or_else(|| (!complete || object_member(key)).then_some(Type::Opaque))
+    }
+
+    /// The member, and whether all members are known if there is none.
+    pub(super) fn find_member(
+        &self,
+        site: Site,
+        key: &str,
+        class_value: bool,
+    ) -> (Option<Type<'a>>, bool) {
+        let mut found = None;
+        let mut adds_to_library = false;
+        let complete = self.visit_hierarchy(site, class_value, &mut |owner, partial| {
+            adds_to_library |= self.adds_to_library(owner);
+            let static_members = class_value
+                && self
+                    .ast(owner)
+                    .is(owner.id, &[K::Class, K::ClassDecl, K::AbstractClassDecl]);
+            found = if class_value && let Some(member) = self.merged_value(owner, key) {
+                Some(self.infer(member))
+            } else {
+                self.own_member(owner, key, static_members)
+                    .map(|value| if partial { value.optional() } else { value })
+            };
+            found.is_none()
+        });
+        (found, complete && !adds_to_library)
+    }
+
     pub(super) fn own_member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
         if class_value && key == "prototype" {
             return Some(Type::Shape(site));
@@ -385,4 +416,17 @@ fn accepts_index(ast: &Ast, member: Id, key: &str) -> bool {
     !ast.children(member)
         .any(|child| ast.kind(child) == K::Primitive && ast.text(child) == "number")
         || key.parse::<f64>().is_ok()
+}
+
+pub(super) fn object_member(name: &str) -> bool {
+    matches!(
+        name,
+        "valueOf"
+            | "toString"
+            | "toLocaleString"
+            | "constructor"
+            | "hasOwnProperty"
+            | "isPrototypeOf"
+            | "propertyIsEnumerable"
+    )
 }

@@ -16,6 +16,14 @@ pub(in super::super) struct Outcome {
     test: Id,
     truth: bool,
     calls: Vec<Id>,
+    is_call: bool,
+}
+
+impl Outcome {
+    /// The call that is a statement of its own, unlike the condition of an `if`.
+    pub(super) fn call(&self) -> Option<Id> {
+        self.is_call.then_some(self.test)
+    }
 }
 
 /// Tells whether an outcome is certain.
@@ -119,14 +127,17 @@ fn stable_guards(
 
 fn controlling_test(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id, bool)> {
     let ast = &file.ast;
-    if ast.is(parent, &[K::Case, K::Default]) && ast.field_of(current) != F::Value {
-        return Some((parent, true));
+    if ast.is(parent, &[K::Case, K::Default]) {
+        if switch_writes(file, parent, id) {
+            return Some((UNKNOWN, true));
+        }
+        return (ast.field_of(current) != F::Value).then_some((parent, true));
     }
-    if ast.kind(parent) == K::ForIn
-        && ast.field_of(current) == F::Body
-        && ast.token(parent, "of").is_some()
-    {
-        return Some((parent, true));
+    if ast.kind(parent) == K::ForIn && ast.field_of(current) == F::Body {
+        if ast.token(parent, "of").is_some() {
+            return Some((parent, true));
+        }
+        return header_writes(file, parent, id).then_some((UNKNOWN, true));
     }
     if let Some(condition) = ast.field(parent, F::Condition) {
         return match ast.field_of(current) {
@@ -152,6 +163,28 @@ fn controlling_test(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id,
         return Some(guard(file, left, ast.operator(parent) == "&&", id));
     }
     None
+}
+
+/// Whether the value or a test of the `switch` around the case writes to the reference.
+fn switch_writes(file: &File, case: Id, id: Id) -> bool {
+    let ast = &file.ast;
+    let Some((body, switch)) = ast
+        .parent(case)
+        .and_then(|body| Some((body, ast.parent(body)?)))
+    else {
+        return false;
+    };
+    (ast.field(switch, F::Value)).is_some_and(|value| writes_any_part(file, value, id))
+        || writes_any_part(file, body, id)
+            && (ast
+                .children(body)
+                .filter_map(|case| ast.field(case, F::Value)))
+            .any(|test| writes_any_part(file, test, id))
+}
+
+/// Whether the loop assigns each value to the reference or to a part of it.
+pub(super) fn header_writes(file: &File, loop_id: Id, id: Id) -> bool {
+    (file.ast.field(loop_id, F::Left)).is_some_and(|left| writes_any_part(file, left, id))
 }
 
 /// The test as a guard, unless it writes to what it guards.
@@ -191,7 +224,9 @@ fn previous_guards(
             return true;
         } else if tells_by_running(file, statement, id) {
             guards.push((statement, true));
-        } else if let Some(outcome) = outcome(ast, statement).filter(is_certain) {
+        } else if let Some(outcome) =
+            outcome_of(file, statement).filter(|outcome| is_certain(outcome))
+        {
             guards.push((outcome.test, outcome.truth));
         }
     }
@@ -200,6 +235,12 @@ fn previous_guards(
         return true;
     }
     false
+}
+
+fn outcome_of<'f>(file: &'f File, statement: Id) -> Option<&'f Outcome> {
+    let outcomes = file.outcomes.get(&file.ast.parent(statement)?)?;
+    let index = outcomes.partition_point(|outcome| outcome.test < statement);
+    (outcomes.get(index)).filter(|outcome| file.ast.contains(statement, outcome.test))
 }
 
 /// The statements before `current` in its list, the nearest first. Far back, only those that have
@@ -377,10 +418,9 @@ impl<'a> Project<'a> {
     /// Whether what follows the outcome runs only with its test decided.
     fn is_certain(&self, read: Site, outcome: &Outcome) -> bool {
         let ast = self.ast(read);
-        let Outcome { test, calls, .. } = outcome;
-        if ast.parent_kind(*test) == K::ExpressionStatement {
-            return self.is_assertion(read.at(*test))
-                && ast.subtree(*test).any(|part| accesses(ast, part, read.id));
+        let Outcome { calls, .. } = outcome;
+        if let Some(call) = outcome.call() {
+            return ast.subtree(call).any(|part| accesses(ast, part, read.id));
         }
         (calls.iter()).all(|&call| self.never_returns(read.at(call)))
     }
@@ -429,7 +469,7 @@ impl<'a> Project<'a> {
             }
             K::ExpressionStatement
                 if let Some(call) = call_of(ast, stmt)
-                    && self.is_assertion(site.at(call)) =>
+                    && self.assertions.contains(&site.at(call)) =>
             {
                 Some(self.assume(site, ty, call, true))
             }
@@ -592,6 +632,7 @@ fn outcome(ast: &Ast, statement: Id) -> Option<Outcome> {
             test,
             truth: true,
             calls: Vec::new(),
+            is_call: true,
         });
     }
     let test = ast.field(statement, F::Condition)?;
@@ -599,7 +640,12 @@ fn outcome(ast: &Ast, statement: Id) -> Option<Outcome> {
         .into_iter()
         .find_map(|(field, truth)| {
             let calls = leaving_calls(ast, ast.field(statement, field)?, 0)?;
-            Some(Outcome { test, truth, calls })
+            Some(Outcome {
+                test,
+                truth,
+                calls,
+                is_call: false,
+            })
         })
 }
 

@@ -53,7 +53,7 @@ impl<'a> Project<'a> {
     /// `ty` after a test for a constructor whose instances have no known type.
     fn instance_of_unknown(&self, ty: Type<'a>, constructor: Site) -> Type<'a> {
         if self.standard_instance_test(constructor) {
-            filter(ty, true, |part| primitive_value(part).then_some(false))
+            filter(ty, true, |part| part.is_primitive().then_some(false))
         } else if (self.infer(constructor).choices().iter())
             .any(|part| matches!(part, Opaque | Atom("any")))
         {
@@ -157,24 +157,7 @@ fn native_promise(part: &Type) -> Option<bool> {
     };
     parts.iter().find_map(|ty| match ty {
         Promise(_) => Some(true),
-        _ if primitive_value(ty) => Some(false),
+        _ if ty.is_primitive() => Some(false),
         _ => None,
     })
-}
-
-fn primitive_value(part: &Type) -> bool {
-    matches!(
-        part,
-        Literal(..)
-            | Atom(
-                "number"
-                    | "string"
-                    | "bigint"
-                    | "boolean"
-                    | "symbol"
-                    | "null"
-                    | "undefined"
-                    | "void"
-            )
-    )
 }
