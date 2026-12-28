@@ -123,7 +123,73 @@ impl<'a> Project<'a> {
             *incomplete = true;
             return false;
         }
+        if self.has_index_key(member) {
+            *incomplete = true;
+            return false;
+        }
         self.member_name(member) == Some(key)
+    }
+
+    /// Whether the member is written like `{ [key]: value }` with a key that is only known when the
+    /// code runs, which gives the object an index signature.
+    fn has_index_key(&self, member: Site) -> bool {
+        let ast = self.ast(member);
+        if ast.parent_kind(member.id) != K::Object {
+            return false;
+        }
+        let Some(key) = (ast.field(member.id, F::Key))
+            .or_else(|| ast.field(member.id, F::Name))
+            .filter(|&key| ast.kind(key) == K::Computed)
+            .and_then(|key| ast.first(key))
+            .map(|key| member.at(ast.peel(key)))
+        else {
+            return false;
+        };
+        if self.symbol_binding(key).is_some() {
+            return false;
+        }
+        if let Some(object) = self.field(key, F::Object) {
+            // `Symbol.iterator` and members of enums are known.
+            let is_enum = |site| self.ast(site).kind(site.id) == K::Enum;
+            if self.text(object) == "Symbol"
+                || (self.declaration(object))
+                    .and_then(|declaration| self.origin(declaration, Meaning::Value))
+                    .is_some_and(is_enum)
+            {
+                return false;
+            }
+        }
+        !matches!(self.infer(key), Type::Literal(..) | Type::Atom("symbol"))
+    }
+
+    /// Whether the value is an object literal that may have the member only through a key that is
+    /// known when the code runs. Such an object can be read, but it is not known to have the member.
+    pub(super) fn only_computed(&self, value: &Type<'a>, key: &str) -> bool {
+        let Type::Shape(owner) = value else {
+            return false;
+        };
+        let ast = self.ast(*owner);
+        if ast.kind(owner.id) != K::Object {
+            return false;
+        }
+        let mut has_index = false;
+        for id in ast.children(owner.id) {
+            let member = owner.at(id);
+            if ast.kind(id) == K::Spread {
+                return false;
+            }
+            if self.has_index_key(member) {
+                let key = (ast.field(id, F::Key).or_else(|| ast.field(id, F::Name)))
+                    .and_then(|key| ast.first(key));
+                if key.is_none_or(|key| self.infer(owner.at(key)).unknown()) {
+                    return false;
+                }
+                has_index = true;
+            } else if self.member_name(member) == Some(key) {
+                return false;
+            }
+        }
+        has_index
     }
 
     /// The member that code in the body `part` sees.

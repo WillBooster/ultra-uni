@@ -1669,7 +1669,7 @@ export class Transform {
 @Directive({ selector: '[matStepLabel]' })
 export class MatStepLabel extends CdkStepLabel {}
 declare const Directive: (options: object) => ClassDecorator;`,
-      'node_modules/@angular/cdk/stepper.d.ts': `export declare class CdkStepLabel { template: object }
+      'node_modules/@angular/cdk/stepper.d.ts': `export declare const CdkStepLabel: any;
 export declare class CdkStepHeader { _elementRef: any }
 export type StepState = string;`,
     },
@@ -1748,7 +1748,7 @@ export declare function signal<T>(value: T): Signal<T>;`,
     },
     use: "import { signal } from '@preact/signals';\nexport const count = signal(1);\ncount.value = 'a';",
     useError: { code: 'TS2322', start: { line: 3 } },
-    absent: [['stores/shell-store.ts', "'Signal'"]],
+    absent: [['stores/shell-store.ts', 'TS2322']],
   },
   {
     name: 'labelled tuples with optional elements',
@@ -2007,6 +2007,112 @@ export declare function inject(token: HostAttributeToken, options: { optional: t
       ['new-job.component.ts', 'TS2339'],
       ['new-job.component.ts', 'TS2554'],
     ],
+  },
+  {
+    name: 'a type and a namespace of one name that a namespace exports again',
+    files: {
+      'threads/threads.ts': fixture('openai-node-threads.ts'),
+      'threads/runs/runs.ts': `export interface Run { id: string; thread_id: string }
+export namespace Run { export interface LastError { code: string } }
+export declare class Runs { constructor(client: any); poll(id: string, params: object, options?: object): Promise<Run> }`,
+    },
+    use: "import type { Threads } from './threads/threads';\nimport type { Run } from './threads/runs/runs';\nexport const run = (value: Threads.Run, error: Run.LastError) => [value.id, error.code];\nexport const bad = (value: Threads.Run) => value.code;",
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [['threads/threads.ts', "The awaited return type 'Run'"]],
+  },
+  {
+    name: 'the own members of a class whose interface extends another',
+    files: {
+      'culling/Culler.ts': fixture('pixijs-Culler.ts'),
+      'scene/container/Container.ts': `export interface Container extends PixiMixins.Container {}
+export class Container {
+  children: Container[] = [];
+}`,
+      'scene/SceneMixins.d.ts': `declare global {
+  namespace PixiMixins {
+    interface Container extends Target { cullable: boolean }
+  }
+}
+interface Target { readonly children?: ReadonlyArray<Target>; label?: string }
+export {};`,
+    },
+    use: "import type { Container } from './scene/container/Container';\nexport const run = (value: Container) => value.children.length;\nexport const bad = (value: Container) => value.label.length;",
+    useError: { code: 'TS18048', start: { line: 3 } },
+    absent: [['culling/Culler.ts', 'TS18048']],
+  },
+  {
+    name: 'alternatives in an intersection and boolean options',
+    files: {
+      'module-runner/runner.ts': fixture('vite-runner.ts'),
+      'module-runner/evaluatedModules.ts': `export interface EvaluatedModuleNode { id: string; url: string; meta?: object }
+export declare class EvaluatedModules {
+  ensureModule(id: string, url: string): EvaluatedModuleNode;
+  invalidateModule(module: EvaluatedModuleNode): void;
+}`,
+      'module-runner/types.ts': `export type ResolvedResult = ({ externalize: string; type: 'module' } | { code: string; invalidate: boolean }) & { url: string; id: string };
+export interface ModuleRunnerOptions { hmr?: boolean | { logger?: false | object; partialAccept?: boolean }; rolldownRuntime?: boolean }`,
+    },
+    use: `type Value = { url: string } & ({ text: string } | { size: number });
+export const run = (value: Value) => ('text' in value ? value.text.trim() : value.size.toFixed());
+export const bad = (value: Value) => ('text' in value ? value.size : 0);`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [
+      ['module-runner/runner.ts', 'TS2322'],
+      ['module-runner/runner.ts', 'TS2345'],
+      ['module-runner/runner.ts', "'externalize'"],
+      ['module-runner/runner.ts', "'logger'"],
+    ],
+  },
+  {
+    name: 'a test for a member that a symbol names',
+    files: {
+      'common/QueryHandler.ts': fixture('puppeteer-QueryHandler.ts'),
+      'api/ElementHandleSymbol.ts': "export const _isElementHandle = Symbol('_isElementHandle');",
+      'api/ElementHandle.ts': `import { _isElementHandle } from './ElementHandleSymbol.js';
+import type { Frame } from './Frame.js';
+export declare abstract class ElementHandle<T> { readonly [_isElementHandle]: true; get frame(): Frame; move(): ElementHandle<T> }`,
+      'api/Frame.ts': 'export declare abstract class Frame { isolatedRealm(): any; }',
+    },
+    use: `const key = Symbol('key');
+class A { readonly [key] = 1; a = 1 }
+class B { b = 1 }
+export const run = (value: A | B) => (key in value ? 1 : value.b);
+export const bad = (value: A | B) => value.b;`,
+    useError: { code: 'TS2339', start: { line: 5 } },
+    absent: [
+      ['common/QueryHandler.ts', 'TS2322'],
+      ['common/QueryHandler.ts', "'frame'"],
+    ],
+  },
+  {
+    name: 'a comparison with void 0 and an object that two assignments take',
+    files: {
+      'inmemory/policies.ts': fixture('apollo-client-policies.ts'),
+      'core/types/common.ts': `export interface FieldSpecifier { typename?: string; fieldName: string; field?: object; args?: Record<string, any>; variables?: Record<string, any> }`,
+    },
+    use: "export const run = (value?: string) => (value !== void 0 ? value.trim() : '');\nexport const bad = (value?: string | null) => (value !== void 0 ? value.trim() : '');",
+    useError: { code: 'TS18047', start: { line: 2 } },
+    absent: [
+      ['inmemory/policies.ts', "to 'Record | null'"],
+      ['inmemory/policies.ts', 'TS2339'],
+    ],
+  },
+  {
+    name: 'members of an object whose key is computed',
+    files: {
+      'styled-system/utility.ts': fixture('chakra-ui-utility.ts'),
+      'styled-system/types.ts': `type ThemeFn = (token: (path: string) => any) => Dict | undefined;
+type Dict<T = any> = Record<string, T>;
+export interface UtilityPropertyConfig { values?: string[] | { type: string } | ThemeFn }
+export type UtilityConfig = { [property: string]: UtilityPropertyConfig };
+export interface TokenDictionary { getCategoryValues(category: string): Dict | undefined }`,
+      'utils/index.ts': `export type Dict<T = any> = Record<string, T>;
+export declare const isString: (value: any) => value is string;
+export declare const isFunction: (value: any) => value is Function;`,
+    },
+    use: "export const run = (key: string) => ({ [key]: 1 }).size;\nexport const bad = () => ({ ['key']: 1 }).size;",
+    useError: { code: 'TS2339', start: { line: 2 } },
+    absent: [['styled-system/utility.ts', "'type'"]],
   },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });

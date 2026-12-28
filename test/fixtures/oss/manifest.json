@@ -2830,5 +2830,41 @@
     "repository": "https://github.com/google/skia-buildbot",
     "commit": "074c33b91d573ffa6455e6a305ebfc5993c50b2d",
     "path": "pinpoint/webui/app/new-job/new-job.component.ts"
+  },
+  {
+    "file": "openai-node-threads.ts",
+    "repository": "https://github.com/openai/openai-node",
+    "commit": "cfaf336ad1288a2bd5f656a32d595926f117fa05",
+    "path": "src/resources/beta/threads/threads.ts"
+  },
+  {
+    "file": "pixijs-Culler.ts",
+    "repository": "https://github.com/pixijs/pixijs",
+    "commit": "faa85b9db4656c4cfcca7ad21a2d0049b18ff85b",
+    "path": "src/culling/Culler.ts"
+  },
+  {
+    "file": "vite-runner.ts",
+    "repository": "https://github.com/vitejs/vite",
+    "commit": "744c1c3c6a98234674b51a081467c4c17e16337f",
+    "path": "packages/vite/src/module-runner/runner.ts"
+  },
+  {
+    "file": "puppeteer-QueryHandler.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "149e5da8c8d8dc38434c86284fe7d41fe8ee5d5c",
+    "path": "packages/puppeteer-core/src/common/QueryHandler.ts"
+  },
+  {
+    "file": "apollo-client-policies.ts",
+    "repository": "https://github.com/apollographql/apollo-client",
+    "commit": "6da69fa5053832fdc507536c07cc535510efb6bf",
+    "path": "src/cache/inmemory/policies.ts"
+  },
+  {
+    "file": "chakra-ui-utility.ts",
+    "repository": "https://github.com/chakra-ui/chakra-ui",
+    "commit": "189c4191324df4536ab618e826e82f5453950de0",
+    "path": "packages/react/src/styled-system/utility.ts"
   }
 ]

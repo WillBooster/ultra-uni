@@ -56,7 +56,7 @@ impl<'a> Project<'a> {
                 | Applied(_, _)
                 | Dictionary(_)
                 | Evolving
-                | Atom("unknown" | "string")
+                | Atom("unknown" | "string" | "boolean")
         ) && ast.is(
             site.id,
             &[K::Ident, K::ShorthandProp, K::Member, K::Subscript, K::This],
@@ -248,7 +248,7 @@ impl<'a> Project<'a> {
                 {
                     return self
                         .export(module, ast.text(key), true)
-                        .map_or(Opaque, |site| site.infer(self));
+                        .map_or(Opaque, |target| target.infer_type(self));
                 }
                 self.property(&ty, ast.text(key)).unwrap_or(Opaque)
             }
@@ -270,13 +270,8 @@ impl<'a> Project<'a> {
 
     fn reference(&self, site: Site) -> Type<'a> {
         if let Some(decl) = self.declaration(site) {
-            if self.ast(site).kind(site.id) == K::TypeId
-                && self.ast(decl).kind(decl.id) == K::ImportSpecifier
-                && let Some((module, name)) = self.imported(decl)
-            {
-                return self
-                    .export(module, name, true)
-                    .map_or(Opaque, |target| target.infer(self));
+            if let Some(ty) = self.imported_reference(site, decl) {
+                return ty;
             }
             let ast = self.ast(decl);
             if ast.kind(decl.id) == K::ForIn && ast.token(decl.id, "of").is_some() {

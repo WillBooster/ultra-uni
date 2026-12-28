@@ -1,3 +1,4 @@
+mod alternatives;
 mod conditions;
 mod discriminants;
 mod instances;
@@ -5,6 +6,7 @@ mod predicates;
 
 use super::{Access, Ast, F, Id, K, Meaning, Project, Site, Type, infer::primitive};
 use Type::*;
+use alternatives::has_alternatives;
 use conditions::{accesses, conditions, same_value};
 pub(super) use conditions::{exit_tests, exits};
 
@@ -80,7 +82,7 @@ impl<'a> Project<'a> {
                 if !truth && !self.options.strict {
                     return value;
                 }
-                filter(value, truth, |part| self.property(part, key)?.truth())
+                self.narrow_by(value, key, truth, &|property| property.truth())
             }
             _ if truth && accesses(ast, test, site.id) => ty.without_null(),
             _ => ty,
@@ -266,7 +268,14 @@ impl<'a> Project<'a> {
         }
         if ast.kind(test) == K::Assign && self.compatible(&rhs, declared) {
             let target = declared.clone().without_null();
-            if ast.kind(ast.peel(right)) == K::Object {
+            // `a = b = {}` gives both what the literal is.
+            let value = std::iter::successors(Some(ast.peel(right)), |&id| {
+                (ast.kind(id) == K::Assign)
+                    .then(|| ast.field(id, F::Right))
+                    .flatten()
+                    .map(|id| ast.peel(id))
+            });
+            if value.take(16).any(|id| ast.kind(id) == K::Object) {
                 if matches!(
                     target,
                     Shape(_) | Applied(_, _) | Intersection(_) | Dictionary(_)
@@ -295,11 +304,13 @@ impl<'a> Project<'a> {
             return ty;
         };
         let equal = truth != matches!(op, "!=" | "!==");
-        if op == "in"
-            && same_value(ast, right, site.id)
-            && let Some(key) = ast.plain_string(left)
-        {
-            return self.in_guard(ty, key, equal);
+        if op == "in" && same_value(ast, right, site.id) {
+            return match self.singleton(site.at(ast.peel(left))) {
+                Some(("string", key)) => self.in_guard(ty, key, equal),
+                // Which alternatives have the key is not looked up.
+                _ if has_alternatives(&ty) => Opaque,
+                _ => ty,
+            };
         }
         if op == "instanceof" {
             return self.instance_guard(site, ty, (ast.peel(left), ast.peel(right)), equal);
@@ -308,35 +319,13 @@ impl<'a> Project<'a> {
         let (subject, literal) = if is_value_literal(ast, left)
             || same_value(ast, right, site.id)
             || ast.kind(left) == K::Null
-            || ast.is_ident(left, "undefined")
+            || is_undefined(ast, left)
         {
             (right, left)
         } else {
             (left, right)
         };
         self.equal_guard(site, ty, subject, literal, equal, op.len() == 2)
-    }
-
-    fn in_guard(&self, ty: Type<'a>, key: &'a str, truth: bool) -> Type<'a> {
-        let declared = |part: &Type<'a>| {
-            self.property(part, key)
-                .map_or(Some(false), |value| (!value.unknown()).then_some(true))
-        };
-        if truth
-            && ty
-                .choices()
-                .iter()
-                .all(|part| declared(part) == Some(false))
-        {
-            let mut parts = match ty {
-                Intersection(parts) if parts.len() >= 128 => return Opaque,
-                Intersection(parts) => parts.to_vec(),
-                other => vec![other],
-            };
-            parts.push(UnknownProperty(key));
-            return Intersection(parts.into());
-        }
-        filter(ty, truth, declared)
     }
 
     fn equal_guard(
@@ -362,7 +351,7 @@ impl<'a> Project<'a> {
                 ty
             };
         }
-        if ast.kind(literal) == K::Null || ast.is_ident(literal, "undefined") {
+        if ast.kind(literal) == K::Null || is_undefined(ast, literal) {
             return null_guard(ast, site.id, ty, (subject, literal), equal, loose);
         }
         let ty = if equal && self.compared_to_value(site, subject, literal, loose) {
@@ -406,6 +395,11 @@ impl<'a> Project<'a> {
             return if equal {
                 Literal(kind, value)
             } else {
+                let ty = if kind == "boolean" {
+                    split_boolean(&ty)
+                } else {
+                    ty
+                };
                 filter(ty, false, |part| literal_matches(part, &[(kind, value)]))
             };
         }
@@ -415,55 +409,8 @@ impl<'a> Project<'a> {
         ty
     }
 
-    /// The alternatives of `ty` whose property `key` is one of `values`, or is none of them.
-    fn narrow_by_key(
-        &self,
-        ty: Type<'a>,
-        key: &str,
-        values: &[(&'static str, &'a str)],
-        equal: bool,
-    ) -> Type<'a> {
-        let mut is_uncertain = false;
-        let narrowed = Type::union(ty.choices().iter().filter_map(|part| {
-            let property = self.property(part, key);
-            is_uncertain |= property.as_ref().is_some_and(Type::unknown);
-            match property.and_then(|ty| literal_matches(&ty, values)) {
-                Some(matches) => (matches == equal).then(|| part.clone()),
-                None => Some(self.narrow_union_parts(part, key, values, equal)),
-            }
-        }));
-        // Members of an alternative that may not be left would be reported as missing.
-        if is_uncertain && matches!(ty, Type::Union(_)) {
-            Opaque
-        } else {
-            narrowed
-        }
-    }
-
-    /// Narrows `B | C` in `A & (B | C)`.
-    fn narrow_union_parts(
-        &self,
-        ty: &Type<'a>,
-        key: &str,
-        values: &[(&'static str, &'a str)],
-        equal: bool,
-    ) -> Type<'a> {
-        let Intersection(parts) = ty else {
-            return ty.clone();
-        };
-        Intersection(
-            (parts.iter())
-                .map(|part| match part {
-                    Type::Union(_) if self.property(part, key).is_some() => {
-                        self.narrow_by_key(part.clone(), key, values, equal)
-                    }
-                    Intersection(_) => self.narrow_union_parts(part, key, values, equal),
-                    _ => part.clone(),
-                })
-                .collect(),
-        )
-    }
-
+    /// The alternatives of `ty` for whose property `key` the test `check` gives `positive`, or may
+    /// give it.
     fn singleton(&self, site: Site) -> Option<(&'static str, &'a str)> {
         let ast = self.ast(site);
         if ast.kind(site.id) != K::Ident {
@@ -495,6 +442,20 @@ pub(super) fn definitely_present(ty: &Type) -> bool {
         Type::Literal(..) | Type::Atom("number" | "bigint" | "string" | "boolean") => true,
         other => other.truth() == Some(true),
     }
+}
+
+fn is_undefined(ast: &Ast, id: Id) -> bool {
+    let is_literal = |value| is_value_literal(ast, ast.peel(value));
+    ast.is_ident(id, "undefined")
+        || ast.operator(id) == "void" && ast.field(id, F::Argument).is_some_and(is_literal)
+}
+
+/// `boolean` as the two values that it stands for.
+fn split_boolean<'a>(ty: &Type<'a>) -> Type<'a> {
+    Type::union(ty.choices().iter().flat_map(|part| match part {
+        Atom("boolean") => vec![Literal("boolean", "true"), Literal("boolean", "false")],
+        _ => vec![part.clone()],
+    }))
 }
 
 fn is_value_literal(ast: &Ast, id: Id) -> bool {
@@ -572,12 +533,12 @@ fn null_guard<'a>(
         return filter(ty, equal, |part| {
             Some(match part {
                 Atom("null") => loose || ast.kind(literal) == K::Null,
-                Atom("undefined" | "void") => loose || ast.is_ident(literal, "undefined"),
+                Atom("undefined" | "void") => loose || is_undefined(ast, literal),
                 _ => false,
             })
         });
     }
-    if !equal && (loose || ast.is_ident(literal, "undefined")) && accesses(ast, subject, id) {
+    if !equal && (loose || is_undefined(ast, literal)) && accesses(ast, subject, id) {
         ty.without_null()
     } else {
         ty

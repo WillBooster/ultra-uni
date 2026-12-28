@@ -24,6 +24,17 @@ impl<'a> Export<'a> {
             Self::Member(value) => value,
         }
     }
+
+    /// The type that the exported name stands for in a type position. Specifiers forward all that
+    /// has the name, for example an interface together with a namespace.
+    pub(super) fn infer_type(self, project: &Project<'a>) -> Type<'a> {
+        match self {
+            Self::Declaration(site) => {
+                project.infer(project.origin(site, Meaning::Type).unwrap_or(site))
+            }
+            Self::Member(value) => value,
+        }
+    }
 }
 
 impl<'a> Project<'a> {
@@ -162,6 +173,25 @@ impl<'a> Project<'a> {
         exports.lookup(name, meaning)
     }
 
+    /// What a type name, or the namespace before one, means if `decl` is an import.
+    pub(super) fn imported_reference(&self, site: Site, decl: Site) -> Option<Type<'a>> {
+        let ast = self.ast(site);
+        if ast.parent_kind(site.id) == K::NestedTypeId
+            && let Some(namespace) = (self.origin(decl, Meaning::Namespace))
+                .filter(|&origin| origin != decl && self.is_namespace(origin))
+        {
+            return Some(Type::Module(namespace));
+        }
+        if ast.kind(site.id) != K::TypeId
+            || !(self.ast(decl)).is(decl.id, &[K::ImportSpecifier, K::ImportClause])
+        {
+            return None;
+        }
+        let (module, name) = self.imported(decl)?;
+        let target = self.export(module, name, true);
+        Some(target.map_or(Type::Opaque, |target| target.infer_type(self)))
+    }
+
     /// The declaration behind the import and export specifiers that lead to it.
     pub(super) fn origin(&self, mut site: Site, meaning: Meaning) -> Option<Site> {
         for _ in 0..16 {
@@ -176,6 +206,13 @@ impl<'a> Project<'a> {
                         continue;
                     };
                     (self.module(site, ast.plain_string(source)?)?, name)
+                }
+                // `export default Name;`
+                K::Ident if ast.parent_kind(site.id) == K::ExportStatement => {
+                    site = self.files[site.file]
+                        .names
+                        .lookup(ast.text(site.id), meaning)?;
+                    continue;
                 }
                 _ => return Some(site),
             };

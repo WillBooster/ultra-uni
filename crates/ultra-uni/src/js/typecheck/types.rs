@@ -230,6 +230,7 @@ impl<'a> Project<'a> {
         members
             .into_iter()
             .all(|(key, optional)| match self.property(actual, key) {
+                Some(_) if self.only_computed(actual, key) => optional,
                 Some(value) => compare(
                     &value,
                     &self.property(expected, key).unwrap_or(Type::Opaque),
@@ -441,19 +442,21 @@ impl<'a> Project<'a> {
             if visited.contains(&(owner, partial)) {
                 continue;
             }
-            if visited.len() == 256 || !visit(owner, partial) {
-                return false;
-            }
-            visited.push((owner, partial));
+            // The bases come after all parts of the declaration, whose members hide theirs.
+            let mut parts = vec![owner];
             if !class_value {
-                if let Some(primary) = self.primary_interfaces.get(&owner) {
-                    pending.push((*primary, partial));
-                } else if let Some(extra) = self.augmentations.get(&owner) {
-                    pending.extend(extra.iter().map(|item| (*item, partial)));
-                }
+                parts.extend(self.fragments(owner).filter(|&part| part != owner));
             }
-            complete &= self.complete_owner(owner);
-            complete &= self.add_bases(owner, &mut pending, class_value, partial);
+            for &part in &parts {
+                if visited.len() == 256 || !visit(part, partial) {
+                    return false;
+                }
+                visited.push((part, partial));
+                complete &= self.complete_owner(part);
+            }
+            for &part in parts.iter().rev() {
+                complete &= self.add_bases(part, &mut pending, class_value, partial);
+            }
         }
         complete
     }
