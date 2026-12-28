@@ -48,6 +48,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
              const Row = React.memo(() => null);
              exports.run = function () {};
              Rules.prototype.reset = function () {};
+             Rules.prototype = { clear() {} };
              handlers['save'] = () => {};
              handlers[key] = () => {};
              const Cell = memo(() => null, (a, b) => a === b);
@@ -63,6 +64,7 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
                 (None, Some("Row")),
                 (Some("exports"), Some("run")),
                 (Some("Rules"), Some("reset")),
+                (Some("Rules"), Some("clear")),
                 (Some("handlers"), Some("save")),
                 (None, None),
                 (None, Some("Cell")),
@@ -73,11 +75,27 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.go",
-            "package a\nfunc (r *Rules[T]) Decide() {}\nfunc Run() { f := func() {}; f() }",
+            "package a\nfunc (r *Rules[T]) Decide() {}\nfunc Run() { f := func() {}; f() }\nvar c = Command{Go: func() {}}\nvar m = map[string]func(){\"x\": func() {}}",
             &[
                 (Some("Rules"), Some("Decide")),
                 (None, Some("Run")),
                 (None, Some("f")),
+                (None, Some("Go")),
+                (None, Some("x")),
+            ],
+        ),
+        (
+            "a.php",
+            "<?php $a = ['Logs' => function () {}, function () {}];",
+            &[(None, Some("Logs")), (None, None)],
+        ),
+        (
+            "A.java",
+            "class A { void f() { this.g = () -> {}; b.h = () -> {}; } }",
+            &[
+                (Some("A"), Some("f")),
+                (None, Some("g")),
+                (Some("b"), Some("h")),
             ],
         ),
         (
@@ -91,9 +109,10 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.cpp",
-            "void ns::Rules::decide() {}\nclass Rules { void run() {} };",
+            "void ns::Rules::decide() {}\ntemplate <class T> void Outer<T>::Inner<T>::run() {}\nclass Rules { void run() {} };",
             &[
                 (Some("ns::Rules"), Some("decide")),
+                (Some("Outer::Inner"), Some("run")),
                 (Some("Rules"), Some("run")),
             ],
         ),
@@ -116,8 +135,8 @@ fn functions_have_the_names_and_owners_that_the_code_around_them_gives() {
         ),
         (
             "a.hs",
-            "module A where\nrun = \\x -> x\n",
-            &[(None, Some("run"))],
+            "module A where\nrun = \\x -> x\ninstance Functor [] where\n  fmap f x = x\n",
+            &[(None, Some("run")), (Some("Functor []"), Some("fmap"))],
         ),
         (
             "a.rb",

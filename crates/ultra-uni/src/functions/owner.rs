@@ -72,7 +72,7 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
                 let target = binding_target(node, inner)?;
                 let name = text(target, source)?;
                 if matches!(step.kind, "variable_declarator" | "assignment_expression") {
-                    return Some(joined(name, &keys));
+                    return Some(joined(without_prototype(name), &keys));
                 }
                 // The field of a class.
                 keys.push(name);
@@ -88,11 +88,12 @@ pub fn container(function: Node, signature: Node, path: &[Step], source: &str) -
 /// What the declaration of a type is called, or `A` for `const A = class {}` and Zig's
 /// `const A = struct {};`.
 fn type_name<'s>(node: Node, path: &[Step], source: &'s str) -> Option<&'s str> {
-    let name = if node.kind() == "impl_item" {
-        node.child_by_field_name("type")
-    } else {
-        node.child_by_field_name("name")
+    let field = match node.kind() {
+        "impl_item" => "type",
+        "instance" => "head",
+        _ => "name",
     };
+    let name = node.child_by_field_name(field);
     name.map_or_else(|| bound_name(node, path, source), |name| text(name, source))
 }
 
@@ -153,14 +154,14 @@ fn written_owner(signature: Node, source: &str) -> Option<Box<str>> {
     if node.kind() != "qualified_identifier" {
         return None;
     }
-    let start = node.start_byte();
+    let mut scopes = Vec::new();
     while node.kind() == "qualified_identifier" {
+        if let Some(scope) = node.child_by_field_name("scope") {
+            scopes.push(text(scope, source)?);
+        }
         node = node.child_by_field_name("name")?;
     }
-    let owner = source[start..node.start_byte()]
-        .trim_end()
-        .strip_suffix("::")?
-        .trim_end();
+    let owner = scopes.join("::");
     (!owner.is_empty() && owner.len() <= MAX_NAME_BYTES).then(|| owner.into())
 }
 
@@ -243,7 +244,11 @@ fn passes_value(node: Node, value: Node, source: &str) -> bool {
     };
     matches!(
         node.kind(),
-        "parenthesized_expression" | "as_expression" | "satisfies_expression" | "expression_list"
+        "parenthesized_expression"
+            | "as_expression"
+            | "satisfies_expression"
+            | "expression_list"
+            | "literal_element"
     ) || is_default()
 }
 
@@ -256,10 +261,13 @@ fn binding_target<'t>(holder: Node<'t>, value: Node<'t>) -> Option<Node<'t>> {
         || holds("initializer")
         || holds("right") && assigns
         || holds("match") && holder.kind() == "bind"
-        // C#, Kotlin, and Zig write the value as the last child.
+        // C#, Kotlin, PHP, and Zig write the value as the last child.
         || matches!(
             holder.kind(),
-            "variable_declarator" | "property_declaration" | "variable_declaration"
+            "array_element_initializer"
+                | "variable_declarator"
+                | "property_declaration"
+                | "variable_declaration"
         ) && holder.named_children(&mut holder.walk()).last() == Some(value);
     if !is_value {
         return None;
@@ -284,7 +292,9 @@ fn member<'t>(target: Node<'t>) -> Option<(Node<'t>, Node<'t>)> {
         ["object", "property"],
         ["object", "attribute"],
         ["object", "index"],
+        ["object", "field"],
         ["value", "subscript"],
+        ["value", "field"],
         ["operand", "field"],
         ["argument", "field"],
         ["table", "field"],
@@ -300,11 +310,15 @@ fn member<'t>(target: Node<'t>) -> Option<(Node<'t>, Node<'t>)> {
         .and_then(|key| Some((object?, key)))
 }
 
-/// What an object that receives a function is called. A prototype belongs to its class, and
-/// `this` names nothing.
+/// A prototype belongs to its class.
+fn without_prototype(name: &str) -> &str {
+    name.strip_suffix(".prototype").unwrap_or(name)
+}
+
+/// What an object that receives a function is called. `this` names nothing.
 fn receiver<'s>(object: Node, source: &'s str) -> Option<&'s str> {
     let name = text(object, source)?;
-    let name = name.strip_suffix(".prototype").unwrap_or(name);
+    let name = without_prototype(name);
     (is_word(object, source) && !matches!(name, "this" | "self")).then_some(name)
 }
 
@@ -321,7 +335,8 @@ fn text<'s>(node: Node, source: &'s str) -> Option<&'s str> {
     let node = match node.kind() {
         "generic_type" => node.child_by_field_name("type")?,
         "template_type" => node.child_by_field_name("name")?,
-        "string" => {
+        "literal_element" => return text(first_code_child(node)?, source),
+        kind if kind.contains("string") => {
             let mut cursor = node.walk();
             let mut parts = (node.named_children(&mut cursor))
                 .filter(|part| !matches!(part.kind(), "string_start" | "string_end"));
