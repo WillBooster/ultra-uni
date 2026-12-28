@@ -224,10 +224,15 @@ impl Dependency {
 /// Whether the statement or expression only loads modules, as in `const { a } = require('a').b`.
 fn requires(mut node: Node, source: &str) -> bool {
     // Generated chains can be too deep to recurse into.
-    while matches!(node.kind(), "member_expression" | "field_expression")
-        && let Some(object) = node.child_by_field_name("object")
-    {
-        node = object;
+    loop {
+        let inner = match node.kind() {
+            "member_expression" | "field_expression" => node.child_by_field_name("object"),
+            // PHP's `@include 'a.php'`.
+            "error_suppression_expression" | "parenthesized_expression" => first_code_child(node),
+            _ => None,
+        };
+        let Some(inner) = inner else { break };
+        node = inner;
     }
     match node.kind() {
         "lexical_declaration" | "variable_declaration" => {
@@ -254,19 +259,21 @@ fn requires(mut node: Node, source: &str) -> bool {
         "builtin_function" => {
             first_code_child(node).is_some_and(|name| &source[name.byte_range()] == "@import")
         }
-        "call_expression" | "call" => {
-            let function = (node.child_by_field_name("function"))
-                .or_else(|| node.child_by_field_name("method"))
-                .map(|function| &source[function.byte_range()]);
-            matches!(function, Some("require" | "require_relative"))
-                && node.child_by_field_name("receiver").is_none()
-                && node.child_by_field_name("arguments").is_some_and(|args| {
-                    args.named_child_count() == 1
-                        && first_code_child(args).is_some_and(|name| name.kind() == "string")
-                })
-        }
+        "call_expression" | "call" => is_require_call(node, source),
         _ => false,
     }
+}
+
+fn is_require_call(node: Node, source: &str) -> bool {
+    let function = (node.child_by_field_name("function"))
+        .or_else(|| node.child_by_field_name("method"))
+        .map(|function| &source[function.byte_range()]);
+    matches!(function, Some("require" | "require_relative"))
+        && node.child_by_field_name("receiver").is_none()
+        && node.child_by_field_name("arguments").is_some_and(|args| {
+            args.named_child_count() == 1
+                && first_code_child(args).is_some_and(|name| name.kind() == "string")
+        })
 }
 
 /// The tokens of each statement outside the statements it holds.

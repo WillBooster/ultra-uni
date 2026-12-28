@@ -2590,5 +2590,11 @@
     "repository": "https://github.com/googleapis/google-api-php-client",
     "commit": "400f250a30ae1dd4c4a0a4f750fe973fc70e6311",
     "path": "src/Google/IO/Curl.php"
+  },
+  {
+    "file": "kirby-shopify-index.php",
+    "repository": "https://github.com/tristantbg/kirby-shopify",
+    "commit": "b7d09da4394174a9b89f2d76747c78b8ba48c3ae",
+    "path": "index.php"
   }
 ]

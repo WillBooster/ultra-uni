@@ -137,12 +137,15 @@ fn dependencies_do_not_count_wherever_they_are() {
     let nested = include_str!("../../../../test/fixtures/oss/scons-install.py");
     let required = include_str!("../../../../test/fixtures/oss/webpack-syntax-core.js");
     let conditional = include_str!("../../../../test/fixtures/oss/google-api-php-Curl.php");
+    let suppressed = include_str!("../../../../test/fixtures/oss/kirby-shopify-index.php");
     let builtin = include_str!("../../../../test/fixtures/oss/zig-encoder.zig");
     let groups = find(&[
         ("install.py", nested),
         ("a.js", required),
         ("b.js", required),
         ("a.php", conditional),
+        ("a/index.php", suppressed),
+        ("b/index.php", suppressed),
         ("a.zig", builtin),
         ("b.zig", builtin),
         ("b.php", conditional),
@@ -153,6 +156,7 @@ fn dependencies_do_not_count_wherever_they_are() {
         ("install.py", 316, &[320, 325]),
         ("a.js", 6, &[8, 9, 10]),
         ("a.php", 24, &[25]),
+        ("a/index.php", 12, &[3, 5, 7, 8, 9, 10]),
         ("a.zig", 38, &[38, 40, 41, 42, 43]),
     ] {
         let copy = copies()
@@ -187,7 +191,7 @@ fn deep_chains_do_not_overflow_the_stack() {
 }
 
 #[test]
-fn a_long_copy_with_many_edits_is_aligned_once() {
+fn a_long_copy_with_many_edits_is_one_pair() {
     let file = |edit: &str| -> String {
         (0..4000)
             .map(|index| {
