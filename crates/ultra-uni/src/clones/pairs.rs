@@ -408,10 +408,10 @@ impl Comparison<'_> {
         }
     }
 
-    /// The indexes of the matches with the same units around them.
+    /// The indexes of the matches in the same lists of statements.
     fn siblings(&self, aligned: &[Aligned]) -> Vec<Vec<usize>> {
         let mut siblings: Vec<_> = (aligned.iter().enumerate())
-            .map(|(index, found)| (self.parents(found.units), index))
+            .map(|(index, found)| (self.lists(found.units), index))
             .collect();
         siblings.sort_unstable();
         siblings
@@ -420,10 +420,10 @@ impl Comparison<'_> {
             .collect()
     }
 
-    fn parents(&self, (a, b): Match) -> [Option<u32>; 2] {
+    fn lists(&self, (a, b): Match) -> [u32; 2] {
         [
-            self.files[0].units[a as usize].parent,
-            self.files[1].units[b as usize].parent,
+            self.files[0].units[a as usize].list,
+            self.files[1].units[b as usize].list,
         ]
     }
 

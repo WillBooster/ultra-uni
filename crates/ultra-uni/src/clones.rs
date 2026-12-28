@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::lint::Position;
 
 pub use units::CloneSource;
-pub(crate) use units::is_unit;
+pub(crate) use units::{Statement, is_unit};
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]

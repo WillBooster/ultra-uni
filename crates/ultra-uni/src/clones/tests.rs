@@ -112,7 +112,10 @@ fn a_copy_lists_only_lines_within_its_range() {
         CloneSource::read("rust", source).unwrap(),
     )]);
     let groups = find_clones(&sources, CloneOptions::default()).unwrap();
-    for copy in groups.iter().flat_map(|group| &group.copies) {
+    let copies = || groups.iter().flat_map(|group| &group.copies);
+    // The matches of this copy were joined from overlapping runs.
+    assert!(copies().any(|copy| copy.start.line == 200 && copy.line_numbers.contains(&293)));
+    for copy in copies() {
         let lines = copy.start.line..=copy.end.line;
         assert!(copy.line_numbers.iter().all(|line| lines.contains(line)));
     }
@@ -178,6 +181,16 @@ fn a_long_copy_with_many_edits_is_aligned_once() {
         .iter()
         .filter(|pair| pair.runs[0].file != pair.runs[1].file);
     assert_eq!(across.count(), 1);
+}
+
+#[test]
+fn a_copy_does_not_leave_the_block_it_starts_in() {
+    let source = include_str!("../../../../test/fixtures/oss/chaipcr-experiments_controller.rb");
+    let groups = find(&[("a.rb", source)]);
+    let copies = groups.iter().flat_map(|group| &group.copies);
+    // The statements of a `begin` on line 1274, whose `rescue` is on line 1291.
+    let copy = copies.clone().find(|copy| copy.start.line == 1279).unwrap();
+    assert_eq!(copy.end.line, 1285);
 }
 
 #[test]

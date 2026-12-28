@@ -1,12 +1,13 @@
 //! The statements of a file and their tokens, normalized for comparison.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use tree_sitter::Node;
 
 use crate::language::Profile;
 use crate::lint::{LineIndex, Position};
-use crate::metrics::{self, ScanMode};
+use crate::metrics::{self, ScanMode, Step};
 use crate::parse;
 use crate::tree::{KindCache, first_code_child, walk};
 
@@ -22,8 +23,8 @@ pub struct CloneSource {
 pub(super) struct Unit {
     pub start: Position,
     pub end: Position,
-    /// The unit around it in the same file.
-    pub parent: Option<u32>,
+    /// Identifies the list of statements it is in among those of the file.
+    pub list: u32,
     /// The index after the last unit it holds.
     pub subtree_end: u32,
     pub tokens: Range<u32>,
@@ -31,6 +32,58 @@ pub(super) struct Unit {
     pub shape: u64,
     /// Identifies the tokens apart from literals.
     pub text: u64,
+}
+
+/// A statement as a scan of the syntax tree finds it.
+pub struct Statement {
+    range: Range<usize>,
+    /// The node that lists it with its siblings.
+    list: usize,
+}
+
+impl Statement {
+    /// `previous` is the statement found before.
+    pub fn read(node: Node, path: &[Step], previous: Option<&Self>) -> Self {
+        /// Real code wraps a statement in a few nodes at most, and every statement looks.
+        const MAX_WRAPPERS: usize = 8;
+        let range = node.byte_range();
+        // `export` and decorators wrap a statement that is still a sibling of those around them.
+        let wraps_only_this = |step: &Step| {
+            let outer = step.node.byte_range();
+            is_wrapper(step.kind)
+                && outer.end == range.end
+                && previous.is_none_or(|earlier| {
+                    let earlier = &earlier.range;
+                    let contains = earlier.start <= outer.start && outer.end <= earlier.end;
+                    contains || earlier.start < outer.start
+                })
+        };
+        // Ruby lists the clauses of a block after its statements.
+        let list = if matches!(node.kind(), "rescue" | "ensure" | "else") {
+            node
+        } else {
+            (path.iter().rev())
+                .take(MAX_WRAPPERS)
+                .find(|step| !wraps_only_this(step))
+                .or(path.first())
+                .map_or(node, |step| step.node)
+        };
+        let list = list.id();
+        Self { range, list }
+    }
+}
+
+/// Whether a node of `kind` can hold a statement without being a block, unlike an `else`.
+fn is_wrapper(kind: &str) -> bool {
+    kind.ends_with("_declaration")
+        || matches!(
+            kind,
+            "class_member"
+                | "decorated_definition"
+                | "export_statement"
+                | "global_statement"
+                | "labeled_statement"
+        )
 }
 
 pub(super) struct Token {
@@ -67,8 +120,9 @@ impl CloneSource {
         let owned = owned_tokens(source, root, &statements);
         let lines = LineIndex::new(source);
         let mut open: Vec<u32> = Vec::new();
+        let mut lists = HashMap::new();
         let mut read = Self::default();
-        for (range, tokens) in statements.into_iter().zip(owned) {
+        for (Statement { range, list }, tokens) in statements.into_iter().zip(owned) {
             let index = read.units.len() as u32;
             let end = lines.position(range.end);
             while let Some(&last) = open.last()
@@ -77,13 +131,15 @@ impl CloneSource {
                 read.units[last as usize].subtree_end = index;
                 open.pop();
             }
+            let count = lists.len() as u32;
+            let list = *lists.entry((open.last().copied(), list)).or_insert(count);
             let start = read.tokens.len() as u32;
             let (shape, text) = fingerprints(&tokens);
             read.tokens.extend(tokens);
             read.units.push(Unit {
                 start: lines.position(range.start),
                 end,
-                parent: open.last().copied(),
+                list,
                 subtree_end: index + 1,
                 tokens: start..read.tokens.len() as u32,
                 shape,
@@ -194,7 +250,7 @@ fn requires(node: Node, source: &str) -> bool {
 }
 
 /// The tokens of each statement outside the statements it holds.
-fn owned_tokens(source: &str, root: Node, statements: &[Range<usize>]) -> Vec<Vec<Token>> {
+fn owned_tokens(source: &str, root: Node, statements: &[Statement]) -> Vec<Vec<Token>> {
     let mut owned: Vec<Vec<Token>> = statements.iter().map(|_| Vec::new()).collect();
     let mut open: Vec<usize> = Vec::new();
     let mut next = 0;
@@ -212,14 +268,14 @@ fn owned_tokens(source: &str, root: Node, statements: &[Range<usize>]) -> Vec<Ve
         }
         let range = node.byte_range();
         let close = |open: &mut Vec<usize>, start: usize| {
-            let count = (open.iter()).rposition(|&unit| statements[unit].end > start);
+            let count = (open.iter()).rposition(|&unit| statements[unit].range.end > start);
             open.truncate(count.map_or(0, |last| last + 1));
         };
         while let Some(statement) = statements
             .get(next)
-            .filter(|statement| statement.start <= range.start)
+            .filter(|statement| statement.range.start <= range.start)
         {
-            close(&mut open, statement.start);
+            close(&mut open, statement.range.start);
             open.push(next);
             next += 1;
         }

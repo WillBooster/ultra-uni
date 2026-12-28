@@ -91,7 +91,7 @@ pub struct Scan {
     /// there: what the level owner of the outermost node starting at the token gives its children.
     pub levels: Vec<Nesting>,
     /// What `clones` compares, in preorder.
-    pub statements: Option<Vec<Range<usize>>>,
+    pub statements: Option<Vec<clones::Statement>>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -345,7 +345,7 @@ impl<'a> Scanner<'a> {
         if let Some(statements) = &mut self.found.statements
             && clones::is_unit(node, score.ncss > 0, self.source)
         {
-            statements.push(node.byte_range());
+            statements.push(clones::Statement::read(node, path, statements.last()));
         }
         let parent_kind = path.last().map(|parent| parent.kind);
         if is_at_top(path) && !current.extra && profile.top_level.runs(node, path[0].node) {
