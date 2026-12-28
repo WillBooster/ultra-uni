@@ -16,7 +16,11 @@ impl<'a> Project<'a> {
             ty.choices()
                 .iter()
                 .filter_map(|part| match self.property(part, key) {
-                    Some(value) => (truth || value.unknown()).then(|| part.clone()),
+                    Some(value) => {
+                        let can_miss =
+                            || (self.is_optional_member(part, key)).unwrap_or(value.unknown());
+                        (truth || can_miss()).then(|| part.clone())
+                    }
                     None if self.mentions(part, key) => Some(narrow_union_parts(part, &|part| {
                         if self.mentions(&part, key) {
                             self.in_guard(part, key, truth)
@@ -27,6 +31,15 @@ impl<'a> Project<'a> {
                     None => (!truth).then(|| part.clone()),
                 }),
         )
+    }
+
+    /// Whether the member that the type declares by the name `key` is optional.
+    fn is_optional_member(&self, ty: &Type<'a>, key: &str) -> Option<bool> {
+        let (Shape(owner) | Applied(owner, _)) = ty else {
+            return None;
+        };
+        let members = self.structural_members(*owner)?;
+        (members.iter().find(|(name, _)| *name == key)).map(|&(_, optional)| optional)
     }
 
     /// Whether any alternative of the type has the property.

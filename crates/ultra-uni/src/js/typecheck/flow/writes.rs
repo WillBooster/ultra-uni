@@ -16,7 +16,7 @@ impl<'a> Project<'a> {
         let rhs = self.infer(site.at(right));
         let op = ast.operator(test);
         if matches!(op, "??=" | "||=" | "&&=") {
-            return self.logical_result(op, ty, rhs, declared);
+            return self.logical_result(op, ty, self.assigned(rhs, declared), declared);
         }
         if ast.kind(test) == K::Assign && self.compatible(&rhs, declared) {
             if !matches!(declared, Union(_) | Evolving | Atom("boolean"))

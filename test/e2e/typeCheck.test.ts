@@ -2596,6 +2596,65 @@ export const bad = (options: { size?: number }): number => { options.size == nul
       ['scale/Interval.ts', "to a parameter of type 'Scale'"],
     ],
   },
+  {
+    name: 'a member of an intersection after ??=',
+    files: {
+      'index.ts': fixture('elysia-index.ts'),
+      'types.ts': `export type AnyLocalHook = {
+  [Key in 'body' | 'cookie' | 'headers' | 'params' | 'query' | 'response' | 'standaloneValidator' | 'tags' | 'type' | 'webSocket' | 'websocket']?: any;
+} & {
+  config?: { cookie?: object };
+  detail?: { tags?: string[] };
+};`,
+    },
+    use: `type Options = { size?: number } & { name: string };
+export const run = (options?: Options) => { options ??= { name: 'a' }; return options.size; };
+export const bad = (options?: Options) => { options ??= { name: 'a' }; return options.missing; };`,
+    useError: { code: 'TS2339', start: { line: 3 } },
+    absent: [['index.ts', "on type 'intersection | object'"]],
+  },
+  {
+    name: 'a conditional type that depends on a type parameter of a function',
+    files: {
+      'nodes/LexicalElementNode.ts': fixture('lexical-LexicalElementNode.ts'),
+      'LexicalDOMSlot.ts': fixture('lexical-LexicalDOMSlot.ts'),
+      'LexicalNode.ts': 'export class LexicalNode { key = ""; }',
+      'LexicalUtils.ts': `import type { DOMSlot, ElementDOMSlot } from './LexicalDOMSlot';
+import type { LexicalNode } from './LexicalNode';
+import type { ElementNode } from './nodes/LexicalElementNode';
+type DOMSlotForNode<N extends LexicalNode> = N extends ElementNode ? ElementDOMSlot<HTMLElement> : DOMSlot<HTMLElement>;
+export declare function $getDOMSlot<N extends LexicalNode>(node: N, dom: HTMLElement, editor?: unknown): DOMSlotForNode<N>;`,
+    },
+    use: `class Leaf { size = 1; }
+class Group extends Leaf { children = [1]; }
+type For<T extends Leaf> = T extends Group ? { all: number[] } : { one: number };
+declare const get: <T extends Leaf>(node: T) => For<T>;
+export const run = (group: Group) => get(group).all;
+export const bad = (value: For<Leaf>) => value.all;`,
+    useError: { code: 'TS2339', start: { line: 6 } },
+    absent: [['nodes/LexicalElementNode.ts', "on type 'DOMSlot'"]],
+  },
+  {
+    name: 'computed keys made of constants, and `in` with members of unknown types',
+    files: {
+      'internal/core.ts': fixture('effect-core.ts'),
+      'ui/internal/story.ts': fixture('effect-story.ts'),
+      'ui/testing/Steps.ts': fixture('effect-Steps.ts'),
+    },
+    use: `const prefix = 'a';
+const key = \`\${prefix}/key\` as const;
+declare const make: (options: { [key]: () => number; size: number }) => void;
+make({ [key]: () => 1, size: 1 });
+type Value<T> = T extends string ? 1 : 2;
+type Load<T> = { value: Value<T> } | { error: Value<T> };
+export const run = <T,>(load: Load<T>) => ('value' in load ? load.value : load.error);
+make({ size: 1 });`,
+    useError: { code: 'TS2345', start: { line: 8 } },
+    absent: [
+      ['internal/core.ts', "Argument of type 'object'"],
+      ['ui/internal/story.ts', "Property 'error' does not exist"],
+    ],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

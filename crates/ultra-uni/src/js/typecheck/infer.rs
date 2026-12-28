@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::{F, Inferred, K, Project, Site, Type};
+use super::{Ast, F, Id, Inferred, K, Project, Site, Type};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -92,6 +92,7 @@ impl<'a> Project<'a> {
             | K::Paren
             | K::TypeQuery
             | K::Satisfies => first(),
+            K::AsExpr if is_constant_template(ast, id) => Opaque,
             K::AsExpr | K::Sequence | K::Assign => last(),
             K::TypeAssertion => self
                 .first(site)
@@ -550,4 +551,12 @@ fn numeric_result(op: &str, left: Type, right: Type) -> Type<'static> {
         (Atom("bigint"), Atom("bigint")) if op != ">>>" => Atom("bigint"),
         _ => Opaque,
     }
+}
+
+/// Whether it is `a${b}` with a const assertion, whose literal type is not worked out.
+fn is_constant_template(ast: &Ast, assertion: Id) -> bool {
+    ast.children(assertion).count() == 1
+        && ast.first(assertion).is_some_and(|value| {
+            ast.kind(value) == K::Template && ast.plain_string(value).is_none()
+        })
 }

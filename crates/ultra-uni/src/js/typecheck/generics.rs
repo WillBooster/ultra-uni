@@ -165,6 +165,10 @@ impl<'a> Project<'a> {
             .find(|&id| ast.kind(id) == K::TypeAlias)?);
         let subject = self.field(test, F::Left)?;
         let left = self.infer(subject);
+        // What a type parameter of a function stands for decides, not its constraint.
+        if matches!(self.bind_alias(alias, &left, args), Parameter(_)) {
+            return None;
+        }
         let checked = self.conditional_operand(alias, &left, args)?;
         let parameter = match left {
             Parameter(key) if ast.kind(subject.id) == K::TypeId => {
