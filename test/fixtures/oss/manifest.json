@@ -3160,5 +3160,23 @@
     "repository": "https://github.com/Effect-TS/effect",
     "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
     "path": "packages/effect/src/ui/testing/Steps.ts"
+  },
+  {
+    "file": "angular-animation_timeline_builder.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/animations/browser/src/dsl/animation_timeline_builder.ts"
+  },
+  {
+    "file": "angular-animation_ast.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/animations/browser/src/dsl/animation_ast.ts"
+  },
+  {
+    "file": "angular-components-virtual-scroll-viewport.ts",
+    "repository": "https://github.com/angular/components",
+    "commit": "af1a693b9851cb5351ef0d44152c0c51d44d2b5b",
+    "path": "src/cdk/scrolling/virtual-scroll-viewport.ts"
   }
 ]

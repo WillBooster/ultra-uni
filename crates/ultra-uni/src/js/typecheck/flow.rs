@@ -346,9 +346,6 @@ impl<'a> Project<'a> {
         } else {
             ty
         };
-        if loose && !self.is_same_loosely(site, &ty, subject, literal) {
-            return ty;
-        }
         self.discriminant(site, ty, subject, literal, equal)
     }
 

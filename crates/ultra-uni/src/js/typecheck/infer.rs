@@ -123,7 +123,6 @@ impl<'a> Project<'a> {
             K::Binary => self.binary(site),
             K::Call | K::New => self.call_result(site),
             K::Await => self.awaited(first()),
-            K::This => self.this_type(site),
             _ => self.literal_or_declaration(site),
         }
     }
@@ -186,6 +185,7 @@ impl<'a> Project<'a> {
             K::Number => Literal("number", ast.text(id)),
             K::True | K::False => Literal("boolean", ast.text(id)),
             K::Null => Atom("null"),
+            K::This => self.this_type(site),
             K::Primitive => primitive(ast.text(id)),
             _ => self.declaration_type(site),
         }

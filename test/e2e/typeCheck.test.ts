@@ -2655,6 +2655,27 @@ make({ size: 1 });`,
       ['ui/internal/story.ts', "Property 'error' does not exist"],
     ],
   },
+  {
+    name: '`==` with a member of an enum and with a string',
+    files: {
+      'browser/src/dsl/animation_timeline_builder.ts': fixture('angular-animation_timeline_builder.ts'),
+      'browser/src/dsl/animation_ast.ts': fixture('angular-animation_ast.ts'),
+      'src/animations.ts': `export enum AnimationMetadataType { State = 0, Transition = 1, Sequence = 2, Group = 3, Animate = 4, Keyframes = 5, Style = 6, Trigger = 7, Reference = 8, AnimateChild = 9, AnimateRef = 10, Query = 11, Stagger = 12 }
+export type AnimateTimings = { duration: number; delay: number; easing: string | null };
+export interface AnimationOptions { delay?: number | string; params?: { [name: string]: any } }`,
+      'virtual-scroll-viewport.ts': fixture('angular-components-virtual-scroll-viewport.ts'),
+    },
+    use: `enum Kind { A, B }
+type Item = { kind: Kind.A; a: number } | { kind: Kind.B; b: number };
+export const run = (item: Item) => (item.kind == Kind.A ? item.a : item.b);
+export const only = (key: 'a' | 'b'): 'a' => (key == 'a' ? key : 'a');
+export const bad = (key: 'a' | 'b'): 'a' => (key != 'a' ? key : 'a');`,
+    useError: { code: 'TS2322', start: { line: 5 } },
+    absent: [
+      ['browser/src/dsl/animation_timeline_builder.ts', 'StyleAst | KeyframesAst'],
+      ['virtual-scroll-viewport.ts', 'Cannot assign'],
+    ],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

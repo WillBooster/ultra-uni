@@ -1,4 +1,4 @@
-use super::{F, Id, K, Project, Site, Type, alternatives::narrow_union_parts, filter};
+use super::{F, K, Project, Site, Type, alternatives::narrow_union_parts, filter};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -121,28 +121,5 @@ impl<'a> Project<'a> {
             }
             _ => Some(Intersection([item.clone(), target.clone()].into())),
         }
-    }
-
-    /// Whether `==` between a property and a literal gives what `===` gives, as both have the same
-    /// primitive type.
-    pub(super) fn is_same_loosely(
-        &self,
-        site: Site,
-        ty: &Type<'a>,
-        subject: Id,
-        literal: Id,
-    ) -> bool {
-        let Some((key, (kind, _))) =
-            (self.guard_key(site, subject)).zip(self.singleton(site.at(literal)))
-        else {
-            return false;
-        };
-        (ty.choices().iter())
-            .filter_map(|part| self.property(part, key))
-            .all(|value| {
-                (value.choices().iter()).all(|part| {
-                    part.absent() || matches!(part, Atom(name) | Literal(name, _) if *name == kind)
-                })
-            })
     }
 }
