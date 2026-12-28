@@ -144,7 +144,11 @@ export function checkShape(file, schema, value) {
 export async function overrideMatcher({ files, excludeFiles }) {
   const { default: picomatch } = await import('picomatch');
   const matcher = (globs = []) => {
-    const matches = [globs].flat().map((glob) => globMatcher(picomatch, glob.includes('/') ? glob : `**/${glob}`));
+    const matches = [globs].flat().map((glob) => {
+      if (!glob.includes('/')) return globMatcher(picomatch, `**/${glob}`);
+      const matches = globMatcher(picomatch, glob.replace(/^!/u, ''));
+      return glob.startsWith('!') ? (file) => !matches(file) : matches;
+    });
     return (file) => matches.some((match) => match(file));
   };
   const isSelected = matcher(files);

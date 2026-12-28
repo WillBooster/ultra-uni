@@ -622,16 +622,15 @@ impl<'a> Project<'a> {
         {
             return None;
         }
+        let mut missing_declaration = false;
         if ast.is(function, &[K::Function, K::Arrow]) {
-            if !self.unresolved_callback(site.at(function)) {
-                return None;
-            }
+            missing_declaration = self.untyped_argument(site.at(function))?;
             if ast.kind(pattern) == K::ObjectPattern {
                 pattern = ast
                     .children(pattern)
                     .find(|&id| ast.kind(id) == K::ShorthandPattern)?;
                 return Some(Issue {
-                    missing_declaration: true,
+                    missing_declaration,
                     ..issue(
                         ast,
                         pattern,
@@ -652,8 +651,7 @@ impl<'a> Project<'a> {
             return None;
         }
         Some(Issue {
-            // The function that takes a callback gives its parameters their types.
-            missing_declaration: ast.is(function, &[K::Function, K::Arrow]),
+            missing_declaration,
             ..issue(
                 ast,
                 pattern,

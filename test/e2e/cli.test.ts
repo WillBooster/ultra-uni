@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -103,7 +104,7 @@ test('leaves a submodule alone whose recorded commit changed but checks another 
   const git = (...args: string[]): void => {
     expect(spawnSync('git', args, { cwd }).status).toBe(0);
   };
-  git('init', '-q');
+  git('init', '-q', '--object-format=sha1');
   for (const name of ['third', 'clone']) {
     git('init', '-q', name);
     writeFileSync(path.join(cwd, name, 'app.ts'), 'let x=1');
@@ -121,19 +122,25 @@ test('checks the named files beside links, pipes and lock files that it leaves a
     write(name, 'let x=1');
   }
   write('rules', 'a.ts\n');
-  write('pnpm-lock.yaml', "a: {node: '>=12'}\n");
-  write('package-lock.json', '{ "a": 1 }');
+  const locks = ['pnpm-lock.yaml', 'package-lock.json', 'composer.lock', 'Pipfile.lock', 'bun.lock'];
+  for (const name of locks) write(name, '{ "a": 1 }');
   mkdirSync(path.join(cwd, 'project/.git'), { recursive: true });
   symlinkSync('../rules', path.join(cwd, 'project/.prettierignore'));
   symlinkSync('../external/first', path.join(cwd, 'project/outside'));
   symlinkSync('../second', path.join(cwd, 'external/first/hop'));
+  // The target of this link leads through another link.
+  symlinkSync('../external/first/hop/sub', path.join(cwd, 'project/inner'));
   write('project/a.ts', 'let x=1');
-  const paths = ['../pnpm-lock.yaml', '../package-lock.json', 'outside/hop/sub/../app.ts', 'a.ts'];
+  const links = ['outside/hop/sub/../app.ts', 'inner/../app.ts'];
+  const paths = [...locks.map((name) => `../${name}`), ...links, 'a.ts'];
   expect(run(['format', ...paths], '', 'node', 'project')).toEqual({
     status: 1,
     stdout: 'a.ts\n',
-    stderr: `Skipped: ../pnpm-lock.yaml (lock file), ../package-lock.json (lock file), outside/hop/sub/../app.ts \
-(symbolic link), .prettierignore (symbolic link, so its patterns do not apply)\n`,
+    stderr: `Skipped: ${[
+      ...locks.map((name) => `../${name} (lock file)`),
+      ...links.map((name) => `${name} (symbolic link)`),
+      '.prettierignore (symbolic link, so its patterns do not apply)',
+    ].join(', ')}\n`,
   });
   expect(run(['format', '.'], '', 'node', 'project').status).toBe(2);
 });
@@ -738,9 +745,16 @@ test('takes parentheses and negated classes in the patterns of a configuration l
     overrides: [
       { files: ['app/(main)/**'], rules: { 'no-debugger': 'off' } },
       { files: ['[!b].ts'], excludeFiles: ['app/**'], rules: { 'no-debugger': 'error' } },
+      { files: ['!{app,src}/**'], rules: { 'no-debugger': 'error' } },
+      { files: ['!b.ts'], rules: { 'no-debugger': 'off' } },
     ],
   });
-  expect(run(['lint', '.']).stdout.match(/^\S+ \w+/gmu)).toEqual(['app/main/a.ts:1:1 warning', 'src/a.ts:1:1 error']);
+  write('tools/b.ts', 'debugger;\n');
+  expect(run(['lint', '.']).stdout.match(/^\S+ \w+/gmu)).toEqual([
+    'app/main/a.ts:1:1 warning',
+    'src/a.ts:1:1 error',
+    'tools/b.ts:1:1 error',
+  ]);
 });
 
 test('names the settings of an oxlint configuration that it does not read and reads the module extension mts', () => {
@@ -1040,23 +1054,50 @@ import { parse } from 'missing';
 window.analytics.track('open');
 export const size: Size = { width: '1' };
 export function identity(x) { return x; }
-parse((text) => text);\n`
+parse((text) => text);
+declare function register(callback: Function): void;
+register((text) => text);\n`
   );
   const { status, stdout, stderr } = run(['lint', 'app/src/app.ts']);
   expect({ status, codes: stdout.match(/app\.ts:\d+|TS\d+/gu) }).toEqual({
     status: 1,
-    codes: ['app.ts:4', 'TS2322', 'app.ts:5', 'TS7006'],
+    codes: ['app.ts:4', 'TS2322', 'app.ts:5', 'TS7006', 'app.ts:8', 'TS7006'],
   });
   expect(stderr).toContain('1 of 1 files need declarations');
 });
 
+test('reads what the files of a TypeScript project import and the directories above it', () => {
+  write('app/.oxlintrc.json', { options: { typeCheck: true } });
+  write('app/tsconfig.json', {
+    compilerOptions: { module: 'nodenext' },
+    files: ['src/index.ts'],
+    include: ['../types', 'closed'],
+  });
+  write('app/package.json', { type: 'module' });
+  write('types/global.d.ts', 'interface Window { theme: string }\n');
+  write('app/src/index.ts', "import './setup/first.js';\nimport './app.js';\n");
+  write('app/src/setup/first.ts', "export * from './second.js';\n");
+  write('app/src/setup/second.ts', 'declare global { interface Window { size: number } }\nexport {};\n');
+  write('app/src/id.ts', 'export const id = 1;\n');
+  write('app/src/app.ts', "import { id } from './id';\nexport const all = [window.theme, window.size, id];\n");
+  mkdirSync(path.join(cwd, 'app/closed'), { mode: 0 });
+  const outcomes = [[], ['--type-aware']].map((args) => run(['lint', ...args, 'src/app.ts'], '', 'node', 'app'));
+  chmodSync(path.join(cwd, 'app/closed'), 0o700);
+  expect(outcomes.map(({ stdout }) => stdout.match(/TS\d+/gu))).toEqual([['TS2835'], ['TS2835']]);
+});
+
 test('looks up an exported TypeScript preset like TypeScript', () => {
   write('id.ts', 'export function id(x) { return x; }\n');
-  write('tsconfig.json', { extends: ['preset', 'preset/configs/loose'] });
+  write('tsconfig.json', { extends: ['preset', 'preset/configs/loose', 'preset/directory/loose.json'] });
   write('node_modules/preset/loose.json', { compilerOptions: { noImplicitAny: false } });
   write('node_modules/preset/index.cjs', '');
   const status = (root: unknown): number | null => {
-    const exports = { '.': root, './configs/*': { require: './index.cjs', default: ['./missing.json', './*.json'] } };
+    const exports = {
+      '.': root,
+      './configs/*': './strict/*.json',
+      './configs/*se': { require: './index.cjs', default: ['./missing.json', './*se.json'] },
+      './directory/': './',
+    };
     write('node_modules/preset/package.json', { exports, tsconfig: 'loose.json' });
     return run(['lint', '--type-check', 'id.ts']).status;
   };

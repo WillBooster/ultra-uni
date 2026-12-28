@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
 import ignore from 'ignore';
@@ -35,7 +35,7 @@ package-lock.json
 npm-shrinkwrap.json
 pnpm-lock.yaml`);
 /** Files that package managers write and formatters leave alone even if they are named. */
-const lockFiles = new Set(['bun.lock', 'package-lock.json', 'pnpm-lock.yaml']);
+const lockFiles = new Set(['bun.lock', 'composer.lock', 'package-lock.json', 'Pipfile.lock', 'pnpm-lock.yaml']);
 
 export function collect(paths, command, flags) {
   const files = new Map();
@@ -145,20 +145,31 @@ function collectPath(input, filters, files, skipped) {
  */
 function hasLinkedParent(input) {
   const project = repositoryRootOf()(process.cwd()) ?? process.cwd();
-  let parent = path.isAbsolute(input) ? path.parse(input).root : process.cwd();
-  // The directories that the links on the way stand for, except those that `..` has left.
+  return follow(process.cwd(), input, (parent) => isInside(parent, project)).linked.length > 0;
+}
+
+/**
+ * Follows a path from a directory. `linked` has the directories that the links on the way stand for, except those that
+ * `..` has left. A link counts if `counts` accepts its directory or if it is reached through a link that counts.
+ */
+function follow(parent, target, counts) {
   let linked = [];
+  if (path.isAbsolute(target)) parent = path.parse(path.resolve(target)).root;
   const separator = path.sep === '/' ? '/' : /[/\\]/u;
-  for (const segment of input.slice(path.parse(input).root.length).split(separator)) {
+  for (const segment of target.slice(path.parse(target).root.length).split(separator)) {
     const child = path.join(parent, segment);
-    const target = realpathSync.native(child);
-    if (segment === '..') linked = linked.filter((directory) => isInside(target, directory));
-    else if (lstatSync(child).isSymbolicLink() && (linked.length > 0 || isInside(parent, project))) {
-      linked.push(target);
+    if (segment === '..') {
+      linked = linked.filter((directory) => isInside(child, directory));
+    } else if (lstatSync(child).isSymbolicLink()) {
+      const isCounted = linked.length > 0 || counts(parent);
+      const inner = follow(parent, readlinkSync(child), isCounted ? () => true : counts);
+      linked.push(...inner.linked, ...(isCounted ? [inner.parent] : []));
+      parent = inner.parent;
+      continue;
     }
-    parent = target;
+    parent = child;
   }
-  return linked.length > 0;
+  return { parent, linked };
 }
 
 function isInside(directory, ancestor) {

@@ -7,8 +7,9 @@ import { checkProject, verifyFiles } from './engine.mjs';
 import { lintConfigs } from './lintConfig.mjs';
 import { lintOutput } from './lintOutput.mjs';
 import { processFiles } from './parallelFiles.mjs';
+import { commonDirectory, projectContext } from './projectContext.mjs';
 import { configuredFiles, repositoryRootOf, requireFiles } from './selection.mjs';
-import { printError, readSource } from './sourceFiles.mjs';
+import { printError } from './sourceFiles.mjs';
 import { readProjectConfig, strictParts, tsconfigs } from './tsconfig.mjs';
 
 export async function lintFiles(flags, files, warn) {
@@ -88,7 +89,7 @@ function projectChecks(flags, rootOf, configured = {}) {
       ...explicit,
       typeCheck,
     }),
-    programOf: (file) => configs.programOf(path.resolve(file)),
+    contextOf: (files) => projectContext(files, (file) => configs.programOf(path.resolve(file)), rootOf),
   };
 }
 
@@ -102,42 +103,26 @@ async function lintProject(flags, selected, checks) {
   const sources = projectSources(selected, checks.isRequested);
   if (!sources) return;
   const groups = await optionGroups(Object.keys(sources), checks);
-  const context = checks.isRequested ? {} : await contextOf(sources, checks);
-  const options = new Set(selected.filter(({ file }) => file in sources).map(({ settings }) => settings?.lint));
+  // `--type-check` reports what the selected files lack. Otherwise that must not look like an error of theirs.
+  const context = checks.reportsAllTypes ? undefined : await checks.contextOf(Object.keys(sources));
+  const settings = new Set(selected.filter(({ file }) => file in sources).map((item) => item.settings?.lint));
+  const isAlone = !context || [...context.files.keys()].every((file) => path.basename(file) === 'package.json');
   // One analysis can serve both kinds of rules only if it runs on unedited files with one set of options.
-  const isShared =
-    !flags.fix && !flags.cache && options.size === 1 && groups.length === 1 && Object.keys(context).length === 0;
-  const check = (project) =>
-    isShared
-      ? verifyFiles(sources, { lint: [...options][0], project: project[0]?.options })
-      : checkGroups({ ...context, ...sources }, project);
+  const isShared = !flags.fix && !flags.cache && settings.size === 1 && groups.length === 1 && isAlone;
+  const run = isShared
+    ? (files, project) => verifyFiles(files, { lint: [...settings][0], project })
+    : (files, project) => (project ? checkProject(files, project) : { lint: {}, types: {} });
   return {
     isShared: (file) => isShared && file in sources,
     analyze(checked, status, warn) {
       for (const { file, code } of checked) if (file in sources) sources[file] = code;
-      const { lint, types } = check(status === 2 ? [] : groups);
+      // What a file that failed declares would look missing, so nothing is said about the project.
+      const active = status === 2 ? [{ files: Object.keys(sources) }] : groups;
+      const { lint, types } = checkGroups(sources, active, run, context);
       if (!checks.reportsAllTypes) dropDependentTypes(types, warn);
       return (item) => combineDiagnostics(item, lint[item.file], types[item.file], checks);
     },
   };
-}
-
-/**
- * Reads the other files of the TypeScript projects to which the selected files belong, since those can declare what the
- * selected ones use. Files that the engine cannot take leave their declarations missing.
- */
-async function contextOf(sources, { programOf }) {
-  const context = {};
-  for (const selected of Object.keys(sources)) {
-    for (const target of await programOf(selected)) {
-      const file = path.relative('.', target);
-      if (file in sources || !isProjectPath(file)) continue;
-      try {
-        context[file] = readSource(target);
-      } catch {}
-    }
-  }
-  return context;
 }
 
 /** Groups the files whose TypeScript configurations give the same options. */
@@ -153,17 +138,29 @@ async function optionGroups(files, checks) {
 }
 
 /** Checks each group with its options. Every check sees all files, since those of one group can import others. */
-function checkGroups(sources, groups) {
+function checkGroups(sources, groups, run, context) {
+  const root = commonDirectory(process.cwd(), context?.files.keys() ?? []);
+  const keyOf = (file) => path.relative(root, path.resolve(file));
+  const files = Object.fromEntries(
+    [...(context?.files ?? []), ...Object.entries(sources)].map(([file, source]) => [keyOf(file), source])
+  );
   const lint = {};
   const types = {};
-  for (const { files, options } of groups) {
-    const result = checkProject(sources, options);
-    for (const file of files) {
-      lint[file] = result.lint[file];
-      types[file] = result.types[file];
+  for (const [index, { files: members, options }] of groups.entries()) {
+    const result = run(files, options);
+    if (index === 0 && options && context?.addImports({ files, types: allTypes(files, options, result) }, root)) {
+      return checkGroups(sources, groups, run, context);
+    }
+    for (const file of members) {
+      lint[file] = result.lint[keyOf(file)];
+      types[file] = result.types[keyOf(file)] ?? [];
     }
   }
   return { lint, types };
+}
+
+function allTypes(files, options, result) {
+  return options.typeCheck ? result.types : checkProject(files, { ...options, typeCheck: true }).types;
 }
 
 /** Drops the type errors that declarations outside the project can cause, such as those in node_modules. */

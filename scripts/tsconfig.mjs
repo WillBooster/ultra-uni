@@ -127,10 +127,16 @@ async function readConfiguration(file) {
 
 /** The TypeScript files at or below a path, without the directories that TypeScript never searches. */
 function listTypeScript(start, isExcluded) {
-  const entry = statSync(start, { throwIfNoEntry: false });
-  if (entry?.isFile()) return isTypeScript(start) ? [start] : [];
-  if (!entry?.isDirectory() || isExcluded(start)) return [];
-  return readdirSync(start, { withFileTypes: true }).flatMap((child) => {
+  if (isTypeScript(start) && isFile(start)) return [start];
+  if (isExcluded(start)) return [];
+  let children;
+  try {
+    children = readdirSync(start, { withFileTypes: true });
+  } catch {
+    // Like TypeScript, takes a directory that it cannot read for an empty one.
+    return [];
+  }
+  return children.flatMap((child) => {
     const target = path.join(start, child.name);
     if (child.isFile()) return isTypeScript(target) ? [target] : [];
     const isSearched = child.isDirectory() && !child.name.startsWith('.') && !packageDirectories.has(child.name);
@@ -138,7 +144,7 @@ function listTypeScript(start, isExcluded) {
   });
 }
 
-function isTypeScript(file) {
+export function isTypeScript(file) {
   return /\.[cm]?tsx?$/u.test(file);
 }
 
@@ -229,27 +235,27 @@ function exportedPreset(directory, exported, subpath) {
   const isMap = !Array.isArray(exported) && Object.keys(exported).some((key) => key.startsWith('.'));
   const targets = isMap && typeof exported === 'object' ? exported : { '.': exported };
   const matches = Object.keys(targets).flatMap((key) => {
-    const [start, end] = key.split('*');
-    if (end === undefined) return key === subpath ? [{ key, rest: '' }] : [];
-    const isMatch = subpath.length > start.length + end.length && subpath.startsWith(start) && subpath.endsWith(end);
-    return isMatch
-      ? [{ key, length: start.length, rest: subpath.slice(start.length, subpath.length - end.length) }]
-      : [];
+    if (key === subpath && !key.includes('*')) return [{ key, start: Infinity, rest: '' }];
+    const isDirectory = key.endsWith('/');
+    const [start, end = isDirectory ? '' : undefined] = key.split('*');
+    if (end === undefined || !subpath.startsWith(start) || !subpath.endsWith(end)) return [];
+    const rest = subpath.slice(start.length, subpath.length - end.length);
+    return rest && subpath.length > start.length + end.length ? [{ key, start: start.length, rest, isDirectory }] : [];
   });
-  // An exact key outranks patterns, and a pattern with a longer start outranks the others.
-  const best = matches.toSorted((a, b) => (b.length ?? Infinity) - (a.length ?? Infinity))[0];
-  return best && existingPreset(directory, targets[best.key], best.rest);
+  // An exact key outranks patterns, and among these the longer start and then the longer key.
+  const [best] = matches.toSorted((a, b) => b.start - a.start || b.key.length - a.key.length);
+  return best && existingPreset(directory, targets[best.key], best);
 }
 
-function existingPreset(directory, target, rest) {
+function existingPreset(directory, target, match) {
   if (typeof target === 'string') {
-    const file = path.join(directory, target.replaceAll('*', rest));
+    const file = path.join(directory, match.isDirectory ? target + match.rest : target.replaceAll('*', match.rest));
     return target.startsWith('./') && file.endsWith('.json') && isFile(file) ? file : undefined;
   }
   const entries = Object.entries(target ?? {});
   const applicable = Array.isArray(target) ? entries : entries.filter(([condition]) => conditions.has(condition));
   for (const [, option] of applicable) {
-    const found = existingPreset(directory, option, rest);
+    const found = existingPreset(directory, option, match);
     if (found !== undefined) return found;
   }
 }

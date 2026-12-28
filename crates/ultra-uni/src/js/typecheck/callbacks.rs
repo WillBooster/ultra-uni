@@ -110,10 +110,12 @@ impl Project<'_> {
     }
 
     pub(super) fn unresolved_callback(&self, function: Site) -> bool {
-        self.untyped_argument(function).unwrap_or(false)
+        self.untyped_argument(function).is_some()
     }
 
-    fn untyped_argument(&self, function: Site) -> Option<bool> {
+    /// Whether the function of a missing module gets the callback, or `None` if its parameters get
+    /// types.
+    pub(super) fn untyped_argument(&self, function: Site) -> Option<bool> {
         let ast = self.ast(function);
         let args = ast.parent(function.id)?;
         if ast.kind(args) != K::Args {
@@ -130,14 +132,15 @@ impl Project<'_> {
             return Some(true);
         }
         if self.untyped_receiver(function.at(callee)) {
-            return Some(true);
+            return Some(false);
         }
         let target = self.callable(&self.infer(function.at(callee)))?;
         let target = self.resolved_signature(function.at(call), target);
         let index = ast.children(args).position(|id| id == function.id)?;
         let parameter = *self.parameters(target).get(index)?;
         let ty = self.first(self.field(parameter, F::Type)?)?;
-        Some(matches!(self.text(ty), "Function" | "any") && self.declaration(ty).is_none())
+        (matches!(self.text(ty), "Function" | "any") && self.declaration(ty).is_none())
+            .then_some(false)
     }
 
     fn untyped_receiver(&self, callee: Site) -> bool {
