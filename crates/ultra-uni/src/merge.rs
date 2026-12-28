@@ -317,6 +317,7 @@ impl Merged {
                 if name_start < representative.name_start {
                     representative.name_start = name_start;
                     current.name = other.name;
+                    current.container_name = other.container_name;
                 }
             }
         }

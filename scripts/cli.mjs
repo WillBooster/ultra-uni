@@ -21,6 +21,7 @@ import ignore from 'ignore';
 import {
   checkProject,
   detectLanguage,
+  findClones,
   format,
   lint,
   lintAndFix,
@@ -37,6 +38,8 @@ const usage = `Usage: ultra-uni <command> [options] <paths...>
            [--type-aware] [--type-check] [--project-config file.json]
   format   [--cache] [--check | --write] [--profile default|oxfmt]
   measure  Print aggregate complexity metrics as JSON
+  clones   [--min-tokens N] [--min-similarity N]
+           Print groups of copied code as JSON, the most redundant lines first
 
 Pass files or directories. Directory searches skip nested Git repositories,
 dependencies, build outputs, lockfiles, test fixtures, symlinks and ignored paths.
@@ -112,6 +115,7 @@ function main([command, ...args]) {
     ],
     ['format', { cache: flag, check: flag, write: flag, profile: string }],
     ['measure', {}],
+    ['clones', { 'min-tokens': string, 'min-similarity': string }],
   ]);
   if (command === '--help' || command === '-h') return help();
   if (!commands.has(command)) throw new Error(usage);
@@ -138,9 +142,8 @@ function main([command, ...args]) {
   const stdin = values['stdin-filepath'];
   const files = stdin === undefined ? collect(positionals, command, values) : new Map([[stdin, languageOf(stdin)]]);
   if (files.size === 0 && !values['no-error-on-unmatched-pattern']) throw new Error('No supported files selected');
-  const action =
-    command === 'measure' ? measureFiles() : command === 'format' ? formatFiles(values) : lintFiles(values, files);
-  return run(action, files, stdin !== undefined);
+  const actions = { clones: compareFiles, format: formatFiles, lint: lintFiles, measure: measureFiles };
+  return run(actions[command](values, files), files, stdin !== undefined);
 }
 
 function help() {
@@ -191,6 +194,31 @@ function measureFiles() {
       if (!status) console.log(JSON.stringify({ ...totals, directivesIgnored }));
     },
   };
+}
+
+function compareFiles(flags) {
+  const options = {
+    minTokens: readInteger(flags, 'min-tokens'),
+    minSimilarity: readInteger(flags, 'min-similarity'),
+  };
+  findClones({}, options);
+  const sources = Object.create(null);
+  return {
+    process(file, _language, source) {
+      sources[file] = source;
+      return 0;
+    },
+    finish(status) {
+      if (!status) console.log(JSON.stringify(findClones(sources, options)));
+    },
+  };
+}
+
+function readInteger(flags, name) {
+  const value = flags[name];
+  if (value === undefined) return;
+  if (!/^\d+$/.test(value)) throw new Error(`--${name} requires a non-negative integer`);
+  return Number(value);
 }
 
 function formatFiles(flags) {
