@@ -80,12 +80,16 @@ mod pages {
         });
     }
 
+    pub(super) fn is_enabled() -> bool {
+        NEXT.load(Relaxed) != 0
+    }
+
     pub(super) fn reserve_project(bytes: usize) -> bool {
-        NEXT.load(Relaxed) == 0 || reserve_worker_input(bytes)
+        !is_enabled() || reserve_worker_input(bytes)
     }
 
     pub(super) fn available() -> usize {
-        if NEXT.load(Relaxed) == 0 {
+        if !is_enabled() {
             return usize::MAX;
         }
         ROOM.load(Relaxed).saturating_sub(physical_bytes())
@@ -100,6 +104,14 @@ pub fn caught(error: JsValue) -> JsValue {
     #[cfg(target_arch = "wasm32")]
     pages::record_return(&error);
     error
+}
+
+/// Whether the memory is that of a Worker.
+pub fn has_budget() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    return pages::is_enabled();
+    #[cfg(not(target_arch = "wasm32"))]
+    false
 }
 
 pub fn project_input(bytes: usize) -> Result<(), JsError> {
