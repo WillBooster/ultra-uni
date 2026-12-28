@@ -358,11 +358,16 @@ export type Rule =
   | 'unicorn/require-array-join-separator'
   | 'unicorn/require-number-to-fixed-digits-argument'
   | 'unicorn/throw-new-error'
+  | 'unicorn/escape-case'
+  | 'unicorn/no-hex-escape'
   | 'unicorn/no-lonely-if'
+  | 'unicorn/numeric-separators-style'
+  | 'unicorn/prefer-string-raw'
   | 'unicorn/prefer-ternary'
   | 'unicorn/prefer-top-level-await'
   | 'unicorn/prefer-type-error'
-  | 'unicorn/switch-case-braces';
+  | 'unicorn/switch-case-braces'
+  | 'unicorn/text-encoding-identifier-case';
 "#;
 
 #[wasm_bindgen(js_name = supportedLanguages, unchecked_return_type = "Language[]")]

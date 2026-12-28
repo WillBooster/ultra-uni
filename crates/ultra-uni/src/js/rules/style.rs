@@ -1,6 +1,7 @@
 mod branches;
 mod jsx;
 mod shape;
+mod text;
 
 use super::super::ast::{Ast, F, Id, K};
 use super::super::{Ctx, Fix};
@@ -67,11 +68,16 @@ optional_rules! {
     join JOIN "unicorn/require-array-join-separator",
     digits DIGITS "unicorn/require-number-to-fixed-digits-argument",
     throw THROW "unicorn/throw-new-error",
+    escapes ESCAPES "unicorn/escape-case",
+    hex HEX "unicorn/no-hex-escape",
     lonely LONELY "unicorn/no-lonely-if",
+    separators SEPARATORS "unicorn/numeric-separators-style",
+    raw RAW "unicorn/prefer-string-raw",
     ternary TERNARY "unicorn/prefer-ternary",
     top_level TOP_LEVEL "unicorn/prefer-top-level-await",
     type_error TYPE_ERROR "unicorn/prefer-type-error",
     braces BRACES "unicorn/switch-case-braces",
+    encoding ENCODING "unicorn/text-encoding-identifier-case",
 }
 
 impl Selection {
@@ -89,12 +95,15 @@ impl Selection {
                 if self.comment {
                     jsx::comment(ctx, id);
                 }
+                self.text(ctx, id);
             }
             K::Str => {
                 if self.protocol {
                     protocol(ctx, id);
                 }
+                self.text(ctx, id);
             }
+            K::Number | K::Template | K::Regex => self.text(ctx, id),
             K::Call => {
                 self.call(ctx, id);
                 if self.top_level {
