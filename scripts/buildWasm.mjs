@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -17,14 +16,30 @@ const metadata = JSON.parse(
   })
 );
 const languageCrate = metadata.packages.find((pkg) => pkg.name === 'tree-sitter-language');
-// A directory of its own lets `link` clean the package without its native artifacts.
-const targetDir = path.join(metadata.target_directory, 'wasm');
-const linked = path.join(targetDir, target, 'release', 'ultra_uni.wasm');
-const linkerMap = `${linked}.map`;
-const compiled = path.join(targetDir, target, 'release', 'ultra_uni.packed.wasm');
 const wasmHeadersDir = path.join(path.dirname(languageCrate.manifest_path), 'wasm', 'include');
 
-runTool('grammar-packer', linked, link(), compiled);
+execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'ultra-uni'], {
+  cwd: rootDir,
+  env: {
+    ...process.env,
+    CARGO_PROFILE_RELEASE_OPT_LEVEL: '2',
+    // Formatters recurse up to `MAX_DEPTH`, which the default stack of 1 MiB does not hold. The
+    // relocations come with the symbols that `grammar-packer` needs.
+    CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS:
+      '-C link-arg=-zstack-size=4194304 -C link-arg=--import-memory -C link-arg=--emit-relocs -C llvm-args=-inline-threshold=40',
+    AR_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigar'),
+    CC_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigcc'),
+    // The wasm libc headers expect `<stdint.h>` to define `size_t`, which clang's freestanding
+    // `<stdint.h>` omits because C puts `size_t` in `<stddef.h>`.
+    CFLAGS_wasm32_unknown_unknown: '-include stddef.h',
+    WASM_HEADERS_DIR: wasmHeadersDir,
+  },
+  stdio: 'inherit',
+});
+
+const linked = path.join(metadata.target_directory, target, 'release', 'ultra_uni.wasm');
+const compiled = path.join(metadata.target_directory, target, 'release', 'ultra_uni.packed.wasm');
+runTool('grammar-packer', linked, compiled);
 fs.rmSync(distDir, { force: true, recursive: true });
 bind('web', distDir);
 const binary = path.join(distDir, 'ultra_uni_bg.wasm');
@@ -167,59 +182,6 @@ function workerBindings() {
     return fs.readFileSync(path.join(directory, 'ultra_uni.js'), 'utf8');
   } finally {
     fs.rmSync(directory, { recursive: true });
-  }
-}
-
-/** Builds the module and returns the path of its linker map. */
-function link() {
-  // Cargo can bring back a binary that it linked earlier, but not the map that the linker wrote.
-  for (const isClean of [false, true]) {
-    if (isClean) cargo('clean');
-    fs.rmSync(linkerMap, { force: true });
-    cargo('build');
-    const digest = createHash('sha256').update(fs.readFileSync(linked)).digest('hex');
-    const ownMap = `${linked}.${digest.slice(0, 16)}.map`;
-    if (fs.existsSync(linkerMap)) {
-      fs.renameSync(linkerMap, ownMap);
-      removeOldMaps(ownMap);
-    }
-    if (fs.existsSync(ownMap)) return ownMap;
-  }
-  throw new Error('The linker wrote no map');
-}
-
-function cargo(command) {
-  const args = ['--release', '--target', target, '--target-dir', targetDir, '--package', 'ultra-uni'];
-  execFileSync('cargo', [command, ...args], {
-    cwd: rootDir,
-    env: {
-      ...process.env,
-      // Overrides a directory of the caller, which may hold the native artifacts too.
-      CARGO_BUILD_BUILD_DIR: targetDir,
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: '2',
-      // Formatters recurse up to `MAX_DEPTH`, which the default stack of 1 MiB does not hold.
-      CARGO_ENCODED_RUSTFLAGS: [
-        '-Clink-arg=-zstack-size=4194304',
-        '-Clink-arg=--import-memory',
-        `-Clink-arg=-Map=${linkerMap}`,
-        '-Cllvm-args=-inline-threshold=40',
-      ].join('\u001F'),
-      AR_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigar'),
-      CC_wasm32_unknown_unknown: path.join(rootDir, 'scripts', 'zigcc'),
-      // The wasm libc headers expect `<stdint.h>` to define `size_t`, which clang's freestanding
-      // `<stdint.h>` omits because C puts `size_t` in `<stddef.h>`.
-      CFLAGS_wasm32_unknown_unknown: '-include stddef.h',
-      WASM_HEADERS_DIR: wasmHeadersDir,
-    },
-    stdio: 'inherit',
-  });
-}
-
-function removeOldMaps(current) {
-  const directory = path.dirname(linked);
-  for (const name of fs.readdirSync(directory)) {
-    const file = path.join(directory, name);
-    if (file.startsWith(`${linked}.`) && file.endsWith('.map') && file !== current) fs.rmSync(file);
   }
 }
 

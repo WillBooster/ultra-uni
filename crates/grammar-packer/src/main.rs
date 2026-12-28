@@ -8,7 +8,10 @@ use wasm_encoder::{
     DataSection, Module,
     reencode::{Error, Reencode},
 };
-use wasmparser::{DataKind, DataSectionReader, Operator, Parser, Payload};
+use wasmparser::{
+    CustomSectionReader, DataKind, DataSectionReader, KnownCustom, Linking, Operator, Parser,
+    Payload, SymbolInfo,
+};
 
 /// Smaller tables are not worth the time to unpack them.
 const MIN_LEN: usize = 4096;
@@ -32,10 +35,10 @@ struct Packer {
 }
 
 fn main() {
-    let [input, map, output] = [1, 2, 3].map(|i| env::args_os().nth(i).expect("three paths"));
+    let [input, output] = [1, 2].map(|i| env::args_os().nth(i).expect("two paths"));
     let input = fs::read(input).unwrap();
-    let (entries, tables) = read_map(&fs::read_to_string(map).unwrap());
     let mut segments = read_segments(&input);
+    let (entries, tables) = find_tables(&read_symbols(&input, &segments));
     let mut words = Vec::new();
     for Tables { grammar, memory } in tables {
         if memory.len() < MIN_LEN {
@@ -56,7 +59,7 @@ fn main() {
         let marked = u32::from_le_bytes(version.try_into().unwrap()) | PACKED_VERSION;
         version.copy_from_slice(&marked.to_le_bytes());
     }
-    assert!(!words.is_empty(), "no grammars in the linker map");
+    assert!(!words.is_empty(), "no grammars in the module");
     assert!(words.len() <= 4 * MAX_ENTRIES, "too many grammars");
     let words: Vec<u8> = words.into_iter().flat_map(u32::to_le_bytes).collect();
     bytes_at(&mut segments, entries..entries + words.len()).copy_from_slice(&words);
@@ -68,48 +71,61 @@ fn main() {
     fs::write(output, module.finish()).unwrap();
 }
 
-/// The address of `PACKED_GRAMMARS` and the tables of each grammar, which the linker places
-/// together after the grammar itself. Lines have an address, an offset, and a size in hexadecimal,
-/// and then `path:(section)` or a symbol.
-fn read_map(map: &str) -> (usize, Vec<Tables>) {
-    let mut entries = None;
-    let mut tables: Vec<(&str, Tables)> = Vec::new();
-    for line in map.lines() {
-        let mut name = line;
-        let [address, _, size] = [(); 3].map(|()| {
-            let (field, rest) = name.trim_start().split_once(' ').unwrap_or_default();
-            name = rest.trim_start();
-            field
-        });
-        let (Ok(address), Ok(size)) = (
-            usize::from_str_radix(address, 16),
-            usize::from_str_radix(size, 16),
-        ) else {
+/// The memory of each named datum in the order of the addresses. A module has these symbols if it is
+/// linked with `--emit-relocs`.
+fn read_symbols<'a>(module: &'a [u8], segments: &[Segment]) -> Vec<(&'a str, Range<usize>)> {
+    let mut symbols = Vec::new();
+    for payload in Parser::new(0).parse_all(module) {
+        let Payload::CustomSection(section) = payload.unwrap() else {
             continue;
         };
-        if name == "PACKED_GRAMMARS" {
-            entries = Some(address);
-        }
-        let Some((object, section)) = name.split_once(":(.rodata.") else {
+        let KnownCustom::Linking(linking) = section.as_known() else {
             continue;
         };
-        if section.starts_with("tree_sitter_") && section.ends_with(".language)") {
-            let end = address + size;
-            let grammar = address as u32;
-            let memory = end..end;
-            tables.push((object, Tables { grammar, memory }));
-        } else if section.starts_with("ts_")
-            && let Some((_, tables)) = tables.last_mut().filter(|(last, _)| *last == object)
-        {
-            if tables.memory.is_empty() {
-                tables.memory.start = address;
+        for subsection in linking {
+            let Linking::SymbolTable(table) = subsection.unwrap() else {
+                continue;
+            };
+            for symbol in table {
+                let SymbolInfo::Data {
+                    name,
+                    symbol: Some(datum),
+                    ..
+                } = symbol.unwrap()
+                else {
+                    continue;
+                };
+                // Symbols of discarded data and of the linker itself have no segment.
+                if let Some(segment) = segments.get(datum.index as usize) {
+                    let start = segment.start + datum.offset as usize;
+                    symbols.push((name, start..start + datum.size as usize));
+                }
             }
-            assert!(address >= tables.memory.start, "tables are in order");
-            tables.memory.end = address + size;
         }
     }
-    let tables = tables.into_iter().map(|(_, tables)| tables).collect();
-    (entries.expect("PACKED_GRAMMARS in the linker map"), tables)
+    symbols.sort_by_key(|(_, memory)| memory.start);
+    symbols
+}
+
+/// The address of `PACKED_GRAMMARS` and the tables of each grammar, which the linker places
+/// together after the grammar itself.
+fn find_tables(symbols: &[(&str, Range<usize>)]) -> (usize, Vec<Tables>) {
+    let (_, entries) = (symbols.iter())
+        .find(|(name, _)| *name == "PACKED_GRAMMARS")
+        .expect("the symbol PACKED_GRAMMARS");
+    let tables = (symbols.iter().enumerate())
+        .filter(|(_, (name, _))| name.starts_with("tree_sitter_") && name.ends_with(".language"))
+        .filter_map(|(index, (_, grammar))| {
+            let mut tables = (symbols[index + 1..].iter())
+                .map_while(|(name, memory)| name.starts_with("ts_").then_some(memory));
+            let first = tables.next()?;
+            Some(Tables {
+                grammar: grammar.start as u32,
+                memory: first.start..tables.last().unwrap_or(first).end,
+            })
+        })
+        .collect();
+    (entries.start, tables)
 }
 
 fn read_segments(module: &[u8]) -> Vec<Segment> {
@@ -170,6 +186,18 @@ fn pack(bytes: &[u8]) -> Vec<u8> {
 
 impl Reencode for Packer {
     type Error = Infallible;
+
+    fn parse_custom_section(
+        &mut self,
+        module: &mut Module,
+        section: CustomSectionReader<'_>,
+    ) -> Result<(), Error<Self::Error>> {
+        // These describe the module as it was linked.
+        if section.name() == "linking" || section.name().starts_with("reloc.") {
+            return Ok(());
+        }
+        wasm_encoder::reencode::utils::parse_custom_section(self, module, section)
+    }
 
     fn data_count(&mut self, _count: u32) -> Result<u32, Error<Self::Error>> {
         Ok(self.segments.len() as u32)

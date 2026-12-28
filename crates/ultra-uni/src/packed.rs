@@ -35,7 +35,7 @@ fn unpack(grammar: &Language) {
         return;
     };
     let [start, packed, len] = [1, 2, 3].map(|field| entry[field].load(Relaxed) as usize);
-    // SAFETY: the packer took this range from the linker map. Only this grammar refers to it, and
+    // SAFETY: the packer took this range from the linker's symbols. Only this grammar refers to it, and
     // nothing reads the tables of a grammar before its first parse.
     let tables = unsafe { std::slice::from_raw_parts_mut(start as *mut u8, len) };
     let input = tables[..packed].to_vec();
