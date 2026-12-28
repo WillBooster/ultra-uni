@@ -52,6 +52,7 @@ for (const notice of ['typescript-LICENSE.txt', 'typescript-ThirdPartyNoticeText
 const operations = [
   'checkProject',
   'detectLanguage',
+  'findClones',
   'fix',
   'format',
   'formatWithDiagnostics',
@@ -142,6 +143,9 @@ for (const [fileName, setup] of Object.entries(entryPoints)) {
 fs.writeFileSync(
   path.join(distDir, 'index.d.ts'),
   `${exports}export type {
+  CloneCopy,
+  CloneGroup,
+  CloneOptions,
   CognitiveContribution,
   DetailedFunctionMetrics,
   DetailedMetrics,

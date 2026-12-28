@@ -1,4 +1,5 @@
 mod cases;
+pub mod clones;
 mod conditional;
 mod csharp;
 mod detect;
@@ -36,6 +37,7 @@ use serde::Serialize;
 use tree_sitter::{SourceView, Tree};
 use wasm_bindgen::prelude::*;
 
+use crate::clones::CloneSource;
 use crate::language::{LANGUAGE_IDS, LanguageSpec};
 use crate::preprocessor::Recovery;
 
@@ -82,8 +84,13 @@ export interface DetailedMetrics extends Metrics {
 }
 
 export interface DetailedFunctionMetrics extends FunctionMetrics {
-  /** The declared name when available. Anonymous functions have no inferred name. */
+  /** The declared name, or the name of the variable, field, or key that a function written as a value is bound to. */
   name?: string;
+  /**
+   * The type, module, or object that a function with a name is a member of, read from the syntax alone. A member of an
+   * object literal has the path to the object, such as `api.admin` for `const api = { admin: { load() {} } }`.
+   */
+  containerName?: string;
   nodeType: string;
   /** Explicit input slots, excluding syntactic receivers. */
   parameterCount: number;
@@ -188,6 +195,30 @@ export interface FixOptions extends LintOptions {
 export interface FormatOptions {
   /** For standalone JS, JSX, TS and TSX, 'oxfmt' targets 120 columns, single quotes and ES5 trailing commas. */
   profile?: 'default' | 'oxfmt';
+}
+
+export interface CloneOptions {
+  /** The least number of matching tokens in a copy, where statements of one shape count once. Defaults to 50. */
+  minTokens?: number;
+  /** The least percentage of the tokens of the larger copy that must match, from 1 to 100. Defaults to 70. */
+  minSimilarity?: number;
+}
+
+export interface CloneGroup {
+  /** The matching lines of every copy but the largest. */
+  redundantLines: number;
+  /** In the order of their paths, then of their positions. */
+  copies: CloneCopy[];
+}
+
+export interface CloneCopy {
+  path: string;
+  start: Position;
+  end: Position;
+  /** The tokens that match another copy. */
+  tokens: number;
+  /** The one-based lines of these tokens in ascending order. */
+  lineNumbers: number[];
 }
 
 export interface EditResult {
@@ -483,6 +514,25 @@ pub fn verify_files(
     let files = project_files(&files, true)?;
     let options = read_options(&options)?;
     to_js(&verify::run(files, options)?).map_err(Into::into)
+}
+
+/// Finds copied code within and across files, with the most redundant lines first. Copies can
+/// rename variables and edit statements. Files of languages without complexity metrics have none.
+#[wasm_bindgen(js_name = findClones, unchecked_return_type = "CloneGroup[]")]
+pub fn find_clones(
+    #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "CloneOptions")] options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let files = project_files(&files, false)?;
+    let options = read_options(&options)?;
+    let sources = (files.into_iter())
+        .filter_map(|(path, source)| {
+            let language = detect::detect(&path)?;
+            Some(CloneSource::read(language, &source).map(|read| (path, read)))
+        })
+        .collect::<Result<_, _>>()
+        .map_err(js_error)?;
+    to_js(&clones::find_clones(&sources, options).map_err(js_error)?).map_err(Into::into)
 }
 
 fn project_files(

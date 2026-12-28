@@ -7,8 +7,10 @@ use tree_sitter::Node;
 
 use crate::language::Profile;
 use crate::lint::Position;
-use crate::metrics::Nesting;
+use crate::metrics::{Nesting, Step};
 use crate::tree::first_code_child;
+
+mod owner;
 
 /// A function that a tree shows. `order` tells apart functions of one kind that end together,
 /// such as C#'s `x => y => x + y`, counting from the outermost.
@@ -96,6 +98,8 @@ pub fn declared_name(function: Node) -> Option<Node> {
 pub struct FunctionDetails {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<Box<str>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub container_name: Option<Box<str>>,
     pub node_type: Box<str>,
     pub parameter_count: u32,
     pub cognitive_contributions: Vec<Contribution>,
@@ -109,12 +113,14 @@ pub struct Contribution {
 }
 
 impl FunctionDetails {
-    pub(crate) fn read(function: Node, name: Option<Node>, source: &str) -> Self {
+    pub(crate) fn read(function: Node, name: Option<Node>, path: &[Step], source: &str) -> Self {
         let signature = signature_node(function).unwrap_or(function);
-        let name = signature_name(signature, name, source);
-        let parameter_count = parameter_count(signature, name.as_deref(), source);
+        let declared = signature_name(signature, name, source);
+        let parameter_count = parameter_count(signature, declared.as_deref(), path, source);
+        let identity = owner::Identity::read(function, signature, declared, path, source);
         Self {
-            name,
+            name: identity.name,
+            container_name: identity.container,
             node_type: function.kind().into(),
             parameter_count,
             cognitive_contributions: Vec::new(),
@@ -143,6 +149,8 @@ fn signature_name(signature: Node, name: Option<Node>, source: &str) -> Option<B
                 .find(|part| part.kind() == "name")?;
             return display_name(hook, source);
         }
+        "getter" if name.is_none() => return Some("get".into()),
+        "setter" if name.is_none() => return Some("set".into()),
         "operator_declaration" | "operator_signature" => {
             let operator = signature.child_by_field_name("operator")?;
             return Some(format!("operator {}", &source[operator.byte_range()]).into());
@@ -220,7 +228,7 @@ fn display_name(mut name: Node, source: &str) -> Option<Box<str>> {
     Some(source[name.byte_range()].into())
 }
 
-fn parameter_count(function: Node, name: Option<&str>, source: &str) -> u32 {
+fn parameter_count(function: Node, name: Option<&str>, path: &[Step], source: &str) -> u32 {
     if function.kind() == "property_hook" {
         return u32::from(name.is_some_and(|hook| hook.eq_ignore_ascii_case("set")));
     }
@@ -250,7 +258,15 @@ fn parameter_count(function: Node, name: Option<&str>, source: &str) -> u32 {
     }
     let assigned_value = function.kind() == "accessor_declaration"
         && matches!(name, Some("set" | "init" | "add" | "remove"));
-    parameter_list(function).map_or(0, |list| list_slots(list, source)) + u32::from(assigned_value)
+    let list = if matches!(
+        function.kind(),
+        "compact_constructor_declaration" | "accessor_declaration"
+    ) {
+        owner::shared_parameters(path, source)
+    } else {
+        parameter_list(function)
+    };
+    list.map_or(0, |list| list_slots(list, source)) + u32::from(assigned_value)
 }
 
 fn list_slots(list: Node, source: &str) -> u32 {
@@ -272,13 +288,6 @@ fn list_slots(list: Node, source: &str) -> u32 {
 }
 
 fn parameter_list(function: Node) -> Option<Node> {
-    if matches!(
-        function.kind(),
-        "compact_constructor_declaration" | "accessor_declaration"
-    ) {
-        let owner = function.parent()?.parent()?;
-        return owner.child_by_field_name("parameters");
-    }
     if let Some(parameters) = function
         .children_by_field_name("parameters", &mut function.walk())
         .find(|part| part.kind() != "type_parameters")

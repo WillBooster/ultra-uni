@@ -280,7 +280,7 @@ test.each(Object.entries(equivalentPrograms))(
   }
 );
 
-test('detailed measurement retains nested functions without inferring names', async () => {
+test('detailed measurement names a function after its variable and leaves its result anonymous', async () => {
   const source = '// α\nconst outer = x => y => x && y;\n';
   const detailed = await call('measureDetailed', 'javascript', source);
   expect(detailed).toMatchObject({
@@ -290,13 +290,19 @@ test('detailed measurement retains nested functions without inferring names', as
         bytes: Buffer.byteLength(source),
         codeLineNumbers: [2],
         functions: [
-          { nodeType: 'arrow_function', parameterCount: 1, cognitiveComplexity: 1, cyclomaticComplexity: 1 },
+          {
+            name: 'outer',
+            nodeType: 'arrow_function',
+            parameterCount: 1,
+            cognitiveComplexity: 1,
+            cyclomaticComplexity: 1,
+          },
           { nodeType: 'arrow_function', parameterCount: 1, cognitiveComplexity: 1, cyclomaticComplexity: 2 },
         ],
       },
     },
   });
-  expect(detailed.body).not.toHaveProperty('result.functions.0.name');
+  expect(detailed.body).not.toHaveProperty('result.functions.1.name');
 });
 
 test('a language without complexity contributes zero to a summary', async () => {

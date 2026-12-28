@@ -106,6 +106,7 @@ bunx ultra-uni format --write src/app.ts
 bunx ultra-uni format --profile oxfmt --write src/app.ts
 bunx ultra-uni format --stdin-filepath src/app.ts < src/app.ts
 bunx ultra-uni measure src/app.ts src/util.ts
+bunx ultra-uni clones src
 ```
 
 Supply files or directories. The shell expands wildcards. The CLI resolves parent directories and uses physical paths for language detection and deduplication. Input must be UTF-8 without NUL bytes. Explicit files must have a supported language and bypass automatic exclusions. A symbolic link as a path argument is an error.
@@ -126,6 +127,7 @@ Use `--stdin-filepath` with any command to read standard input and infer the lan
 - `lint --quiet` hides warnings. `--max-warnings N` counts them across all files even when hidden. `--deny-warnings` is equivalent to `--max-warnings 0`.
 - `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
 - `measure` prints JSON with the sums of the counts and complexity scores from `measureSummary`, the maximum nesting depth across files and a `directivesIgnored` array of file paths. An input failure suppresses the aggregate.
+- `clones` prints the result of [`findClones`](#copied-code) as JSON. `--min-tokens` and `--min-similarity` set its options. An input failure suppresses the result.
 
 The CLI stages changes in the file's directory, checks the staged file's owner, group and mode and renames it into place. This requires a writable directory. It uses `cp -p` on Unix to copy file permissions, including ACLs where the platform supports them. On Windows the replacement can inherit directory permissions. The CLI refuses to split hard links. An error on one file does not undo changes to other files.
 
@@ -149,7 +151,7 @@ For C and C++, `format` tries the search when brackets do not balance in one of 
 
 Use `measure(language, source)` for line counts and per-function results. For a project total, `measureSummary(language, source)` skips those details and returns `functionCount`, `cyclomaticComplexity`, `cognitiveComplexity`, `ncss` and `maxNestingDepth`. It sets `directivesIgnored` under the same conditions as `measure`. Languages without complexity metrics contribute zero to every field.
 
-Use `measureDetailed(language, source)` for per-function limits and line attribution. It adds the UTF-8 length in `bytes` and the one-based `codeLineNumbers` in source order. Each function includes its grammar `nodeType`, its declared `name` when available and its `parameterCount`. Anonymous functions have no inferred name. A destructured argument counts once, grouped Go parameters count once per name, and an explicit Ruby block parameter counts once. Syntactic receivers such as TypeScript's `this` count zero. When conditional signatures share a body, the result uses the earliest name and largest parameter count among the analyzed views.
+Use `measureDetailed(language, source)` for per-function limits and line attribution. It adds the UTF-8 length in `bytes` and the one-based `codeLineNumbers` in source order. Each function includes its grammar `nodeType`, its `name` when available and its `parameterCount`. A function written as a value takes the name of the variable, field or key that binds it, also through parentheses, casts and React's `memo`, `forwardRef` and `useCallback`. Any other argument, and a function that is one of several possible values as in `a || (() => {})`, has only the name that it declares itself, if any. A function that declares a name keeps it when it is assigned to `module.exports`, so `module.exports = function load() {}` is `load`. A named function also has a `containerName` if it is a member of a type, module or object. It is `Rules` for Go's `func (r *Rules) decide()`, `api.admin` for `const api = { admin: { load() {} } }`, and `admin` for `return { admin: { load() {} } }`. A function assigned to a member, as in `exports.run = () => {}`, has no `containerName`, and the methods of an object assigned to one have the target as written if it is a plain path such as `module.exports`, and otherwise none. A package or namespace that a file declares for all that follows, as in Go or with PHP's `namespace App;`, is not reported. A destructured argument counts once, grouped Go parameters count once per name, and an explicit Ruby block parameter counts once. Syntactic receivers such as TypeScript's `this` count zero. When conditional signatures share a body, the result uses the earliest name and largest parameter count among the analyzed views.
 
 Computed method names such as `[Symbol.iterator]` retain their written brackets. A computed key over 256 UTF-8 bytes is omitted because it can contain nested function bodies.
 
@@ -164,6 +166,30 @@ let metrics = measure_source("python", "def f(x): return x + 1", Detail::Detaile
 let complexity = metrics.complexity.unwrap();
 assert_eq!(complexity.function_count, 1);
 ```
+
+#### Copied code
+
+Use `findClones(files, options)` to find copied code within and across files. It takes a map of paths to contents and ignores files of languages without complexity metrics. The groups with the most `redundantLines` come first. These are the matching lines of every copy but the largest, which a shared function could replace.
+
+```ts
+import { findClones } from 'ultra-uni';
+
+const [group] = findClones({ 'a.ts': first, 'b.ts': second }, { minTokens: 50, minSimilarity: 70 });
+// group.copies[0] => { path: 'a.ts', start, end, tokens: 61, lineNumbers: [1, 2, 3, 5, 6] }
+```
+
+A copy is a run of sibling statements or of sibling JSX elements, because that is what can move into a function or a component. Two of them are copies when their tokens match in order as follows.
+
+- A variable matches another one if it stands for that one throughout the copy. Literals match only the same spelling, so `16` does not match `0x10`. At least half of the names and literals must be spelled alike, so tables and lists of similar calls are not copies.
+- Edited, added and removed statements lower the similarity, which is the share of matching tokens in the larger copy. `minSimilarity` sets the least percentage. `lineNumbers` lists only lines with matching tokens.
+- `minTokens` sets the least number of matching tokens. Statements of one shape count once, so a long list of similar assignments does not reach it by repetition.
+- Dependencies do not count, because every module has to state its own. These are the import, include, package and re-export declarations of each language, Rust's `mod a;`, and statements that only load modules with `import()`, `require`, `require_relative`, `autoload`, PHP's `include`, or Zig's `@import` and `@cImport`, however they write its path and wherever they store the module or a member of it. Everything else counts, such as `require('a')(b)` and the body of a Rust macro, which is compared as plain tokens. Reordered statements do not match.
+
+Code with conditional directives is compared as written.
+
+Rust callers can use the `clones` module. `CloneSource::read` handles one file and can run in parallel, and `find_clones` compares the results.
+
+#### Definitions
 
 - `lines`: a line is `blank` if it holds only whitespace, `comment` if all its tokens belong to comments, and `code` otherwise.
 - `functions`: one entry per function in source order: its half-open range and the metrics below. Functions, methods, constructors, property accessors, and lambdas count when they have a body, as do every Ruby block, every Haskell binding at the top level or in a class or instance (one written directly as a lambda, without parentheses or a type annotation, is only that lambda, with its range), and every Zig test. `cognitiveComplexity` and `ncss` include the functions nested inside, with their code one nesting level deeper, while `cyclomaticComplexity` and `maxNestingDepth` describe the function's own control flow.
