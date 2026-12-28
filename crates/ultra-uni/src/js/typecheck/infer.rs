@@ -212,7 +212,8 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         let id = site.id;
         match ast.kind(id) {
-            K::Ident | K::TypeId | K::ShorthandProp => self.reference(site),
+            K::Ident | K::TypeId => self.reference(site),
+            K::ShorthandProp => self.shorthand_property(site),
             K::ImportType | K::ImportRequire | K::NamespaceExport => {
                 self.module_binding(site).map_or(Opaque, Module)
             }
@@ -252,7 +253,7 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn reference(&self, site: Site) -> Type<'a> {
+    pub(super) fn reference(&self, site: Site) -> Type<'a> {
         if let Some(decl) = self.declaration(site) {
             if let Some(ty) = self.type_reference(site, decl) {
                 return ty;
@@ -310,31 +311,23 @@ impl<'a> Project<'a> {
     }
 
     fn destructure(&self, site: Site, decl: Site, ty: Type<'a>) -> Type<'a> {
-        let ast = self.ast(decl);
-        let key = self.text(site);
         if self.options.strict
-            && key == "value"
+            && self.text(site) == "value"
             && let Iteration(parts) = &ty
             && self.has_yielded_value(site, decl)
         {
             return parts[0].clone();
         }
-        let pattern = (ast.field(decl.id, F::Name)).or_else(|| ast.field(decl.id, F::Pattern));
-        let is_rest =
-            |id| ast.kind(id) == K::Rest && ast.first(id).is_some_and(|name| ast.text(name) == key);
-        if pattern.is_some_and(|pattern| ast.children(pattern).any(is_rest)) {
+        let Some((key, has_default)) = self.bound_key(site, decl) else {
+            return Opaque;
+        };
+        if self.tests_member(decl, key) {
             return Opaque;
         }
-        let (key, ty) = self.pattern_narrowing(site, decl, ty);
-        let value = self.property(&ty, key).unwrap_or(Opaque);
-        if let Some(pattern) = pattern
-            && ast.children(pattern).any(|child| {
-                ast.kind(child) == K::ObjectAssignPattern
-                    && ast
-                        .field(child, F::Left)
-                        .is_some_and(|id| ast.text(id) == key)
-            })
-            && let Union(items) = &value
+        let object = self.pattern_narrowing(site, decl, ty);
+        let value = self.property(&object, key).unwrap_or(Opaque);
+        if let Union(items) = &value
+            && has_default
         {
             return Type::union(
                 items
@@ -343,7 +336,7 @@ impl<'a> Project<'a> {
                     .cloned(),
             );
         }
-        return value;
+        value
     }
 
     fn has_yielded_value(&self, site: Site, decl: Site) -> bool {

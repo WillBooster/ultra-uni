@@ -1,4 +1,4 @@
-use super::{F, Id, K, Project, Site, Type, flow::definitely_present};
+use super::{F, Id, K, Meaning, Project, Site, Type, flow::definitely_present};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -36,6 +36,10 @@ impl<'a> Project<'a> {
             "||" | "||=" => left.when(true),
             _ => left.without_null(),
         };
+        // Without null checks, `length && list[0]` is not taken to be `0`.
+        if !self.options.strict && matches!(op, "&&" | "&&=") {
+            return right;
+        }
         let target = declared.clone().without_null();
         if matches!(
             target,
@@ -110,12 +114,19 @@ impl<'a> Project<'a> {
     pub(super) fn array_literal(&self, site: Site) -> Type<'a> {
         let ast = self.ast(site);
         let items = ast.children(site.id).map(|item| site.at(item));
-        if ast.kind(site.id) == K::Array
-            && ast.first(site.id).is_some()
-            && self.widens_literals(site) != Some(false)
-        {
-            let element = Type::union(items.map(|item| self.element_of_literal(site, item)));
-            return Array(std::rc::Rc::new(element));
+        let is_empty = ast.first(site.id).is_none();
+        if ast.kind(site.id) == K::Array && !(is_empty && self.options.strict) {
+            match self.widens_literals(site) {
+                Some(true) if is_empty => return Array(std::rc::Rc::new(Opaque)),
+                Some(true) => {
+                    let element =
+                        Type::union(items.map(|item| self.element_of_literal(site, item)));
+                    return Array(std::rc::Rc::new(element));
+                }
+                // A call can expect a tuple.
+                None => return Opaque,
+                Some(false) => {}
+            }
         }
         // The positions behind an optional or a rest element vary.
         if ast.children(site.id).any(|item| {
@@ -168,9 +179,12 @@ impl<'a> Project<'a> {
             && ast.token(id, "readonly").is_none()
             && let Some(initializer) = self.field(site, F::Value)
         {
-            self.mutable_initializer(initializer, ty, 0)
+            self.mutable_initializer(initializer, ty)
         } else if ast.kind(id) == K::RequiredParam {
-            ty.wide()
+            match self.field(site, F::Value) {
+                Some(value) => self.mutable_initializer(value, ty),
+                None => ty,
+            }
         } else if ast.kind(id) == K::Declarator
             && ast
                 .parent(id)
@@ -187,33 +201,123 @@ impl<'a> Project<'a> {
             if ast.kind(literal) == K::Array && ast.first(literal).is_none() {
                 return Array(std::rc::Rc::new(Opaque));
             }
-            self.mutable_initializer(initializer, ty, 0)
+            self.mutable_initializer(initializer, ty)
         } else {
             ty
         }
     }
 
-    pub(super) fn mutable_initializer(&self, site: Site, ty: Type<'a>, depth: usize) -> Type<'a> {
-        let ast = self.ast(site);
-        let id = ast.peel(site.id);
-        match ast.kind(id) {
-            K::AsExpr | K::TypeAssertion => ty,
-            K::Ternary if depth < 32 => Type::alternatives(ast.children(id).skip(1).map(|item| {
-                let branch = site.at(item);
-                self.mutable_initializer(branch, self.infer(branch), depth + 1)
-            })),
-            _ => ty.wide(),
+    /// The type of a variable that can be assigned to and starts with the value. `ty` is that of the
+    /// value.
+    pub(super) fn mutable_initializer(&self, value: Site, ty: Type<'a>) -> Type<'a> {
+        if !ty.choices().iter().any(|item| matches!(item, Literal(..))) {
+            return ty;
         }
+        let (mut fresh, mut declared) = (Vec::new(), Vec::new());
+        if (self.collect_literals(value, &mut fresh, &mut declared, 0)).is_none() {
+            return Opaque;
+        }
+        if fresh
+            .iter()
+            .all(|item| (declared.iter()).any(|other: &Type| other.same_evidence(item)))
+        {
+            return ty;
+        }
+        Type::alternatives(ty.choices().iter().map(Type::wide))
+    }
+
+    /// Finds the literal types of an expression, apart by whether they come from a literal or from a
+    /// declaration, and gives `None` if that is not known. Only the former are widened.
+    fn collect_literals(
+        &self,
+        site: Site,
+        fresh: &mut Vec<Type<'a>>,
+        declared: &mut Vec<Type<'a>>,
+        depth: usize,
+    ) -> Option<()> {
+        if depth >= 16 {
+            return None;
+        }
+        let ast = self.ast(site);
+        let site = site.at(ast.peel(site.id));
+        let mut add_parts = |parts: Vec<Option<Site>>| {
+            (parts.into_iter())
+                .try_for_each(|part| self.collect_literals(part?, fresh, declared, depth + 1))
+        };
+        let is_fresh = match ast.kind(site.id) {
+            K::Ternary => {
+                let branches = ast.children(site.id).skip(1);
+                return add_parts(branches.map(|part| Some(site.at(part))).collect());
+            }
+            K::Binary if matches!(ast.operator(site.id), "||" | "&&" | "??") => {
+                return add_parts(vec![self.field(site, F::Left), self.field(site, F::Right)]);
+            }
+            K::Ident | K::ShorthandProp => {
+                let declaration = self.origin(self.declaration(site)?, Meaning::Value)?;
+                let owner = self.ast(declaration);
+                let is_const = |id| owner.token(id, "const").is_some();
+                let is_inferred = owner.kind(declaration.id) == K::Declarator
+                    && owner.parent(declaration.id).is_some_and(is_const)
+                    && self.field(declaration, F::Type).is_none()
+                    && (owner.field(declaration.id, F::Name))
+                        .is_some_and(|name| owner.kind(name) == K::Ident);
+                if is_inferred {
+                    return add_parts(vec![self.field(declaration, F::Value)]);
+                }
+                false
+            }
+            // A `readonly` field without a type can have the literal type of its value.
+            K::Member => match self.infer(self.field(site, F::Object)?) {
+                Class(_) => return None,
+                Shape(owner) if !self.is_object_literal(&Shape(owner)) => {
+                    if self
+                        .ast(owner)
+                        .is(owner.id, &[K::Class, K::ClassDecl, K::AbstractClassDecl])
+                    {
+                        return None;
+                    }
+                    false
+                }
+                _ => false,
+            },
+            K::Call => match self.infer(self.field(site, F::Function)?) {
+                Function(function) => self.annotation(function).is_none(),
+                _ => return None,
+            },
+            K::Unary => matches!(ast.operator(site.id), "-" | "+"),
+            K::Str | K::Template | K::Number | K::True | K::False => true,
+            _ => false,
+        };
+        let literals = if is_fresh { fresh } else { declared };
+        let ty = if ast.kind(site.id) == K::ShorthandProp {
+            self.reference(site)
+        } else {
+            self.infer(site)
+        };
+        literals.extend(
+            (ty.choices().iter())
+                .filter(|item| matches!(item, Literal(..)))
+                .cloned(),
+        );
+        Some(())
     }
 
     /// The type that a value in the object or array literal around `part` gives it.
     fn element_of_literal(&self, part: Site, value: Site) -> Type<'a> {
-        let ty = self.infer(value);
+        self.widened_part(part, value, self.infer(value))
+    }
+
+    /// The type of the shorthand property `site` of an object.
+    pub(super) fn shorthand_property(&self, site: Site) -> Type<'a> {
+        self.widened_part(site, site, self.reference(site))
+    }
+
+    fn widened_part(&self, part: Site, value: Site, ty: Type<'a>) -> Type<'a> {
         let widens = self.widens_literals(part);
         if widens == Some(false) {
             return ty;
         }
-        let wide = self.mutable_initializer(value, ty.clone(), 0);
+        let wide = self.mutable_initializer(value, ty.clone());
         if widens.is_none() && !wide.same_evidence(&ty) {
             return Opaque;
         }

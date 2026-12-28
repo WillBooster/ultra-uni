@@ -3574,5 +3574,65 @@
     "repository": "https://github.com/microsoft/vscode",
     "commit": "360f08fd407320cb295905e4e16ee7ca06da9b2f",
     "path": "src/vs/base/common/types.ts"
+  },
+  {
+    "file": "ant-design-x-filter-search.tsx",
+    "repository": "https://github.com/ant-design/x",
+    "commit": "a68136307c78a5a41ede9c071cdc53bc6ff2fefb",
+    "path": "packages/x/docs/x-card/demo/A2UI_v0.8/filter-search.tsx"
+  },
+  {
+    "file": "umbrella-sample.ts",
+    "repository": "https://github.com/thi-ng/umbrella",
+    "commit": "1f497cb5a45f603756ee1da5976dd4cd17c7f351",
+    "path": "packages/pixel/src/sample.ts"
+  },
+  {
+    "file": "umbrella-float.ts",
+    "repository": "https://github.com/thi-ng/umbrella",
+    "commit": "1f497cb5a45f603756ee1da5976dd4cd17c7f351",
+    "path": "packages/pixel/src/float.ts"
+  },
+  {
+    "file": "kepler-color-palettes.ts",
+    "repository": "https://github.com/keplergl/kepler.gl",
+    "commit": "811ed8031c1be9c7e1cdfb10ec0afcafc61f5156",
+    "path": "src/constants/src/color-palettes.ts"
+  },
+  {
+    "file": "chartjs-element.line.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "331f94f47e0c9b17ecc52a627e8e4eb1a7e65be5",
+    "path": "src/elements/element.line.ts"
+  },
+  {
+    "file": "chartjs-element.point.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "331f94f47e0c9b17ecc52a627e8e4eb1a7e65be5",
+    "path": "src/elements/element.point.ts"
+  },
+  {
+    "file": "chartjs-core.element.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "331f94f47e0c9b17ecc52a627e8e4eb1a7e65be5",
+    "path": "src/core/core.element.ts"
+  },
+  {
+    "file": "playcanvas-picker-gradient.ts",
+    "repository": "https://github.com/playcanvas/editor",
+    "commit": "08d8f683b6919eeb5ffe27bdf78bf83d969fa814",
+    "path": "src/editor/pickers/picker-gradient.ts"
+  },
+  {
+    "file": "vega-lite-channeldef.ts",
+    "repository": "https://github.com/vega/vega-lite",
+    "commit": "64c38b5a350b63b0817b214baec57c5cc278156d",
+    "path": "src/channeldef.ts"
+  },
+  {
+    "file": "vega-lite-sort.ts",
+    "repository": "https://github.com/vega/vega-lite",
+    "commit": "64c38b5a350b63b0817b214baec57c5cc278156d",
+    "path": "src/sort.ts"
   }
 ]

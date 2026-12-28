@@ -1206,6 +1206,25 @@ test('keeps the possibly missing value of a variable that a string extends', asy
   expect(body).toMatchObject({ result: { 'server.ts': expect.arrayContaining(lines('TS18048', 1175)) } });
 });
 
+test('gives values the types that they have without null checks', async () => {
+  const files = {
+    'elements/element.line.ts': fixture('chartjs-element.line.ts'),
+    'elements/element.point.ts': fixture('chartjs-element.point.ts'),
+    'core/core.element.ts': fixture('chartjs-core.element.ts'),
+    'picker-gradient.ts': fixture('playcanvas-picker-gradient.ts'),
+    'use.ts': `const state = { list: [] }; state.list = [1, 2];
+const take = (list = []) => list; take([1]);
+export const last = (list: string[]): string => list.length && list[0];
+export const bad = (list: string[]): string => list.length;`,
+  };
+  const { body } = await checkProject(files, { browser: true, moduleResolution: 'bundler', strict: false });
+  const { result } = body as { result: Record<string, { code: string; start: { line: number } }[]> };
+  const errors = Object.values(result)
+    .flat()
+    .filter(({ code }) => code === 'TS2322' || code === 'TS2345');
+  expect(errors).toMatchObject([{ code: 'TS2322', start: { line: 4 } }]);
+});
+
 test('checks optional style values and callbacks, array removal and ShadowRoot guards', async () => {
   const files = {
     'panzoom.ts': fixture('panzoom-panzoom.ts'),
@@ -3121,6 +3140,55 @@ export const bad = (value?: string, other?: string) => { invariant(other); retur
       ['measure/box-model/canvas.ts', 'TS2345'],
       ['measure/box-model/canvas.ts', 'TS2322'],
     ],
+  },
+  {
+    name: 'an array that a generic call around it can take as a tuple',
+    files: { 'filter-search.tsx': fixture('ant-design-x-filter-search.tsx') },
+    use: `declare function load<T>(key: string, fallback: T): T;
+declare function take(range: [number, number]): void;
+let range: [number, number];
+range = load('range', [0, 100]);
+take(load('range', [0, 1]));
+const either = load('range', [0, 1]) || [1, 2];
+export const bad = (list: number[]) => { take(list); return [range, either]; };`,
+    useError: { code: 'TS2345', start: { line: 7 } },
+    absent: [['filter-search.tsx', 'TS2322']],
+  },
+  {
+    name: 'a variable in a nested pattern with the name of a property around it',
+    files: { 'sample.ts': fixture('umbrella-sample.ts'), 'float.ts': fixture('umbrella-float.ts') },
+    use: `interface Grid { data: number[]; stride: [number, number]; limit?: number }
+export const run = ({ data, stride: [stride, row] }: Grid) => data.slice(1 * stride, 2 + stride + row);
+export const named = ({ data: { length: data }, limit: end = 1, stride: [stride] }: Grid) => data * stride + end.toFixed();
+export const bad = ({ data, limit: end }: Grid) => end.toFixed() + data;`,
+    useError: { code: 'TS18048', start: { line: 4 } },
+    absent: [['sample.ts', 'TS2363']],
+  },
+  {
+    name: 'a literal type that a declaration and not a literal gives',
+    files: { 'color-palettes.ts': fixture('kepler-color-palettes.ts') },
+    use: `const TYPES: { A: 'a'; B: 'b' } = { A: 'a', B: 'b' };
+const fixed = 'a' as const; const inferred = 'a'; const states = { inferred };
+declare function take(options: { type: 'a' | 'b' }): void; declare function takeText(text: 'a'): void;
+class Named { static readonly first = 'a'; }
+[{ type: TYPES.A }].map((options) => take(options)); [fixed, fixed].forEach((text) => takeText(text));
+let state = states.inferred; state = 'z'; let first = Named.first; first = 'z';
+export const pick = (type: 'a' | 'b') => { const options = { type }; take(options); return [state, first]; };
+let kept = fixed; kept = 'z';
+export const bad = kept;`,
+    useError: { code: 'TS2322', start: { line: 8 } },
+    absent: [['color-palettes.ts', 'TS2345']],
+  },
+  {
+    name: 'a property that is tested before a pattern takes it out',
+    files: { 'channeldef.ts': fixture('vega-lite-channeldef.ts'), 'sort.ts': fixture('vega-lite-sort.ts') },
+    use: `interface Options { sort?: string | number[] | null; other?: string }
+declare function take(text: string): void;
+export const run = (options: Options) => { if (typeof options.sort === 'string') { const { sort } = options; take(sort); } };
+export const early = (options: Options) => { if (!options.other) return; const { other } = options; take(other); };
+export const bad = (options: Options) => { if (!options.other) return; const { sort } = options; take(sort); };`,
+    useError: { code: 'TS2345', start: { line: 5 } },
+    absent: [['channeldef.ts', "passed to a parameter of type 'string'"]],
   },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });

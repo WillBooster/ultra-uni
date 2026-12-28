@@ -450,19 +450,11 @@ impl<'a> Project<'a> {
     /// The type of an argument without its literals, unless an annotation declares them.
     fn widened_argument(&self, argument: Site, ty: Type<'a>) -> Type<'a> {
         let ast = self.ast(argument);
-        let id = ast.peel(argument.id);
-        if ast.is(id, &[K::Ident, K::Member, K::Subscript, K::Call]) {
-            let is_declared = self.declaration(argument.at(id)).is_none_or(|declaration| {
-                self.ast(declaration).kind(declaration.id) != K::Declarator
-                    || self.field(declaration, F::Type).is_some()
-            });
-            if is_declared {
-                return ty;
-            }
-        }
         match ty {
-            Tuple(items) => Array(Rc::new(Type::union(items.iter().map(Type::wide)))),
-            ty => self.mutable_initializer(argument, ty, 0),
+            Tuple(items) if ast.kind(ast.peel(argument.id)) == K::Array => {
+                Array(Rc::new(Type::union(items.iter().map(Type::wide))))
+            }
+            ty => self.mutable_initializer(argument, ty),
         }
     }
 
