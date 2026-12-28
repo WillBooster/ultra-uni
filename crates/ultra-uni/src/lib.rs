@@ -156,6 +156,8 @@ export interface TypeDiagnostic {
   message: string;
   start: Position;
   end: Position;
+  /** Set if the error can go away with a declaration that the project lacks, such as one from a package. */
+  missingDeclaration?: true;
 }
 
 export type ProjectRule =

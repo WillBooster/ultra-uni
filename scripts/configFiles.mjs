@@ -77,10 +77,19 @@ function ignoreRule(picomatch, pattern) {
   const inDirectories = text.endsWith('/');
   const glob = inDirectories ? text.slice(0, -1) : text;
   const anchored = glob.includes('/') ? glob.replace(/^\//u, '') : `**/${glob}`;
-  // `src/**` is about what `src` contains, not about `src`. Parentheses stand for themselves, and `./` matches nothing.
-  const source = anchored.replace(/\/\*\*$/u, '/**/*').replaceAll(/(?<!\\)[()]/gu, String.raw`\$&`);
+  // `src/**` is about what `src` contains, not about `src`. A pattern with `./` matches nothing.
+  const matches = globMatcher(picomatch, anchored.replace(/\/\*\*$/u, '/**/*'));
+  return { inDirectories, isIgnored, matches: (relative) => !glob.startsWith('./') && matches(relative) };
+}
+
+/** Compiles a glob of oxlint and oxfmt, where parentheses stand for themselves and `!` also negates a class. */
+function globMatcher(picomatch, glob) {
+  const source = glob.replaceAll(
+    /\\.|[()]|\[!/gsu,
+    (part) => ({ '(': String.raw`\(`, ')': String.raw`\)`, '[!': '[^' })[part] ?? part
+  );
   const regex = picomatch.makeRe(source, { dot: true, literalBrackets: false, noext: true, nonegate: true });
-  return { inDirectories, isIgnored, matches: (relative) => !glob.startsWith('./') && regex.test(relative) };
+  return (relative) => regex.test(relative);
 }
 
 function configIn(directory, names) {
@@ -135,7 +144,7 @@ export function checkShape(file, schema, value) {
 export async function overrideMatcher({ files, excludeFiles }) {
   const { default: picomatch } = await import('picomatch');
   const matcher = (globs = []) => {
-    const matches = [globs].flat().map((glob) => picomatch(glob, { dot: true, basename: !glob.includes('/') }));
+    const matches = [globs].flat().map((glob) => globMatcher(picomatch, glob.includes('/') ? glob : `**/${glob}`));
     return (file) => matches.some((match) => match(file));
   };
   const isSelected = matcher(files);

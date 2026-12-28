@@ -18,7 +18,7 @@ export function processFile({ file, language, options, cached, isStdin, readOnly
     if (result.code !== source && mode.writes) replaceFile(file, source, result.code);
     return {
       ...result,
-      code: mode.returnsCode ? result.code : undefined,
+      code: mode.returnsCode || (mode.locatesFindings && result.findings.length > 0) ? result.code : undefined,
       changed: result.code !== source,
       fingerprint: cached && result.isClean ? digest(cached.prefix + result.code) : undefined,
     };

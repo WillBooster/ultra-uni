@@ -29,8 +29,14 @@ afterEach(() => {
   rmSync(cwd, { recursive: true, force: true });
 });
 
-function run(args: string[], input = '', runtime = 'node'): { status: number | null; stdout: string; stderr: string } {
-  const { status, stdout, stderr } = spawnSync(runtime, [cli, ...args], { cwd, input, encoding: 'utf8' });
+function run(
+  args: string[],
+  input = '',
+  runtime = 'node',
+  directory = '.'
+): { status: number | null; stdout: string; stderr: string } {
+  const options = { cwd: path.join(cwd, directory), input, encoding: 'utf8' } as const;
+  const { status, stdout, stderr } = spawnSync(runtime, [cli, ...args], options);
   return { status, stdout, stderr };
 }
 
@@ -95,21 +101,50 @@ test('leaves a file alone that a deleted path reaches through a new directory li
 test('leaves a submodule alone whose recorded commit changed but checks another nested repository', () => {
   rmSync(path.join(cwd, '.git'), { recursive: true });
   const git = (...args: string[]): void => {
-    const identity = ['-c', 'user.name=test', '-c', 'user.email=test@example.com', '-c', 'core.hooksPath=/dev/null'];
-    expect(spawnSync('git', [...identity, ...args], { cwd }).status).toBe(0);
+    expect(spawnSync('git', args, { cwd }).status).toBe(0);
   };
   git('init', '-q');
   for (const name of ['third', 'clone']) {
     git('init', '-q', name);
     writeFileSync(path.join(cwd, name, 'app.ts'), 'let x=1');
-    git('-C', name, 'add', '.');
-    git('-C', name, 'commit', '-q', '-m', 'test: add a file');
   }
-  git('add', 'third');
+  git('update-index', '--add', '--cacheinfo', `160000,${'1'.repeat(40)},third`);
   expect(run(['format', 'third', 'clone'])).toEqual({
     status: 1,
     stdout: 'clone/app.ts\n',
     stderr: 'Skipped: third (submodule)\n',
+  });
+});
+
+test('checks the named files beside links, pipes and lock files that it leaves alone', () => {
+  for (const name of ['a.ts', 'external/first/app.ts', 'external/second/sub/b.ts', 'external/second/app.ts']) {
+    write(name, 'let x=1');
+  }
+  write('rules', 'a.ts\n');
+  write('pnpm-lock.yaml', "a: {node: '>=12'}\n");
+  write('package-lock.json', '{ "a": 1 }');
+  mkdirSync(path.join(cwd, 'project/.git'), { recursive: true });
+  symlinkSync('../rules', path.join(cwd, 'project/.prettierignore'));
+  symlinkSync('../external/first', path.join(cwd, 'project/outside'));
+  symlinkSync('../second', path.join(cwd, 'external/first/hop'));
+  write('project/a.ts', 'let x=1');
+  const paths = ['../pnpm-lock.yaml', '../package-lock.json', 'outside/hop/sub/../app.ts', 'a.ts'];
+  expect(run(['format', ...paths], '', 'node', 'project')).toEqual({
+    status: 1,
+    stdout: 'a.ts\n',
+    stderr: `Skipped: ../pnpm-lock.yaml (lock file), ../package-lock.json (lock file), outside/hop/sub/../app.ts \
+(symbolic link), .prettierignore (symbolic link, so its patterns do not apply)\n`,
+  });
+  expect(run(['format', '.'], '', 'node', 'project').status).toBe(2);
+});
+
+test.skipIf(process.platform === 'win32')('skips a pipe that has replaced a changed file', () => {
+  expect(spawnSync('mkfifo', [path.join(cwd, 'pipe.ts')]).status).toBe(0);
+  write('app.ts', 'let x=1');
+  expect(run(['format', 'pipe.ts', 'app.ts'])).toEqual({
+    status: 1,
+    stdout: 'app.ts\n',
+    stderr: 'Skipped: pipe.ts (unsupported file type)\n',
   });
 });
 
@@ -677,7 +712,8 @@ test('resolves the rules of an override with the plugins of the configuration an
   };
   const unicorn = { plugins: ['unicorn'], rules: { 'react/jsx-key': 'off' } };
   expect(outcome({ plugins: ['react'] }, unicorn)).toEqual(['warning react/jsx-key']);
-  expect(outcome({ rules: { 'react/jsx-key': 'error' } }, { plugins: ['unicorn'] })).toEqual([]);
+  expect(outcome({ rules: { 'react/jsx-key': 'error' } })).toEqual([]);
+  expect(outcome({ rules: { 'no-console': 'off', 'prefer-const': 'error' } })).toEqual([]);
   expect(outcome({ plugins: ['react'] }, { plugins: ['react'], rules: { 'react/jsx-key': 'off' } })).toEqual([]);
 });
 
@@ -693,6 +729,18 @@ test('checks what an ignore pattern takes back from an ignored directory', () =>
   expect(filesChecked('lib', '!lib/keep', 'src/')).toEqual(['a.ts', 'lib/keep/a.ts']);
   expect(filesChecked('!src/**', '**/*')).toEqual([]);
   expect(filesChecked('#a.ts', 'src', '!(x)', 'lib/{a,b}.ts')).toEqual(['a.ts', 'lib/keep/a.ts', 'src/(x)/a.ts']);
+});
+
+test('takes parentheses and negated classes in the patterns of a configuration literally', () => {
+  for (const name of ['app/(main)/a.ts', 'app/main/a.ts', 'src/a.ts', 'src/b.ts']) write(name, 'debugger;\n');
+  write('.oxlintrc.json', {
+    ignorePatterns: ['src/[!a]*'],
+    overrides: [
+      { files: ['app/(main)/**'], rules: { 'no-debugger': 'off' } },
+      { files: ['[!b].ts'], excludeFiles: ['app/**'], rules: { 'no-debugger': 'error' } },
+    ],
+  });
+  expect(run(['lint', '.']).stdout.match(/^\S+ \w+/gmu)).toEqual(['app/main/a.ts:1:1 warning', 'src/a.ts:1:1 error']);
 });
 
 test('names the settings of an oxlint configuration that it does not read and reads the module extension mts', () => {
@@ -727,7 +775,7 @@ test('matches the ignore patterns of a configuration with case and runs the proj
     'b.ts:5:14 error TS2322',
   ]);
   expect(result.stderr).toBe(
-    'options.typeCheck: 1 of 2 files need declarations that are not among the selected files. Use --type-check to see the errors that this causes\n'
+    'options.typeCheck: 1 of 2 files need declarations from outside the project, such as those of packages. Use --type-check to see the errors that this causes\n'
   );
   expect(run(['lint', '--type-check', 'b.ts']).stdout).toContain('b.ts:1:19 error TS2307');
   expect(run(['lint', '--stdin-filepath', 'a.ts'], 'export {};\n').status).toBe(0);
@@ -832,6 +880,8 @@ test('reads the indentation of .editorconfig like oxfmt', () => {
   expect(status('indent_size = 2\ntab_width = 4\n')).toBe(2);
   expect(status('indent_size = 4\ntab_width = 2\n')).toBe(0);
   expect(status('indent_style = space\nindent_size = 2\ntab_width = 4\n')).toBe(0);
+  write('.oxfmtrc.json', { useTabs: false });
+  expect(status('indent_size = 4\ntab_width = 2\n')).toBe(2);
 });
 
 test('leaves a file as written if an option of oxfmt that applies to its language asks for another layout', () => {
@@ -969,6 +1019,51 @@ test('checks each file with the options of the TypeScript configuration that inc
 function typeErrors(...args: string[]): string[] {
   return run(['lint', '--type-check', ...args]).stdout.match(/TS\d+/gu) ?? [];
 }
+
+test('checks changed files with the declarations of the other files of their TypeScript project', () => {
+  write('.oxlintrc.json', { options: { typeCheck: true } });
+  write('tsconfig.json', { files: [], references: [{ path: 'app' }] });
+  write('app/tsconfig.json', {
+    compilerOptions: { strict: true, outDir: 'out' },
+    include: ['src'],
+    references: [{ path: '../base' }],
+  });
+  write('base/tsconfig.json', { compilerOptions: { strict: true } });
+  write('base/size.ts', 'export interface Size { width: number }\n');
+  write('app/src/global.d.ts', 'interface Window { analytics: { track(name: string): void } }\n');
+  write('app/src/out/broken.ts', 'export const broken: string = 1;\n');
+  write('app/out/old.d.ts', 'interface Window { analytics: number }\n');
+  write(
+    'app/src/app.ts',
+    `import type { Size } from '../../base/size';
+import { parse } from 'missing';
+window.analytics.track('open');
+export const size: Size = { width: '1' };
+export function identity(x) { return x; }
+parse((text) => text);\n`
+  );
+  const { status, stdout, stderr } = run(['lint', 'app/src/app.ts']);
+  expect({ status, codes: stdout.match(/app\.ts:\d+|TS\d+/gu) }).toEqual({
+    status: 1,
+    codes: ['app.ts:4', 'TS2322', 'app.ts:5', 'TS7006'],
+  });
+  expect(stderr).toContain('1 of 1 files need declarations');
+});
+
+test('looks up an exported TypeScript preset like TypeScript', () => {
+  write('id.ts', 'export function id(x) { return x; }\n');
+  write('tsconfig.json', { extends: ['preset', 'preset/configs/loose'] });
+  write('node_modules/preset/loose.json', { compilerOptions: { noImplicitAny: false } });
+  write('node_modules/preset/index.cjs', '');
+  const status = (root: unknown): number | null => {
+    const exports = { '.': root, './configs/*': { require: './index.cjs', default: ['./missing.json', './*.json'] } };
+    write('node_modules/preset/package.json', { exports, tsconfig: 'loose.json' });
+    return run(['lint', '--type-check', 'id.ts']).status;
+  };
+  expect(status({ require: './index.cjs', types: './loose.json' })).toBe(0);
+  expect(status({ node: './missing.json', default: './loose.json' })).toBe(0);
+  expect(status('./missing.json')).toBe(2);
+});
 
 test('gives options that a TypeScript configuration leaves out the defaults of TypeScript', () => {
   write('package.json', { type: 'module' });

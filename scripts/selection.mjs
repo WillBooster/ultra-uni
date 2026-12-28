@@ -34,6 +34,8 @@ test-fixtures/
 package-lock.json
 npm-shrinkwrap.json
 pnpm-lock.yaml`);
+/** Files that package managers write and formatters leave alone even if they are named. */
+const lockFiles = new Set(['bun.lock', 'package-lock.json', 'pnpm-lock.yaml']);
 
 export function collect(paths, command, flags) {
   const files = new Map();
@@ -43,8 +45,11 @@ export function collect(paths, command, flags) {
   for (const name of languages) {
     if (!supported.includes(name)) throw new Error(`Unsupported language: ${name}`);
   }
-  const filters = fileFilters(command, flags);
-  for (const input of paths) collectPath(input, filters, files, skipped);
+  const filters = fileFilters(command, flags, skipped);
+  for (const input of paths) {
+    if (command === 'format' && lockFiles.has(path.basename(input))) skipped.push(`${input} (lock file)`);
+    else collectPath(input, filters, files, skipped);
+  }
   const selected = new Map();
   for (const file of [...files.keys()].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     const language = files.get(file);
@@ -67,7 +72,7 @@ export function requireFiles(selected, flags) {
   if (selected.length === 0 && !flags['no-error-on-unmatched-pattern']) throw new Error('No supported files selected');
 }
 
-function fileFilters(command, flags) {
+function fileFilters(command, flags, skipped) {
   const patterns = (flags['ignore-path'] ?? []).map(readSource);
   for (const pattern of flags['ignore-pattern'] ?? []) patterns.push(pattern);
   const names = ['.gitignore', '.ultra-uniignore'];
@@ -75,6 +80,11 @@ function fileFilters(command, flags) {
   if (command === 'format') names.push('.prettierignore');
   const rootOf = repositoryRootOf();
   const byRoot = new Map();
+  const linked = new Set();
+  const skipLink = (file) => {
+    if (!linked.has(file)) skipped.push(`${path.relative('.', file)} (symbolic link, so its patterns do not apply)`);
+    linked.add(file);
+  };
   return (base, directory) => {
     const root = rootOf(directory) ?? base;
     if (!byRoot.has(root)) {
@@ -87,7 +97,7 @@ function fileFilters(command, flags) {
         for (const source of sources) rules.add(source);
         return rules;
       };
-      byRoot.set(root, { root, extra: rulesOf(patterns), names, rulesOf });
+      byRoot.set(root, { root, extra: rulesOf(patterns), names, rulesOf, skipLink });
     }
     return { base, ...byRoot.get(root) };
   };
@@ -117,16 +127,15 @@ function collectPath(input, filters, files, skipped) {
   const target = realpathSync.native(input);
   if (entry.isDirectory() && isSubmodule(target)) return skipped.push(`${input} (submodule)`);
   const base = selectionRoot(target, entry.isDirectory());
-  if (entry.isFile()) {
-    const language = detectLanguage(target);
+  if (entry.isDirectory()) {
+    walk(target, { ...filters(base, target), start: target, files });
+  } else {
+    // A name can also stand for a socket or a pipe, which must not be read.
+    const language = entry.isFile() ? detectLanguage(target) : undefined;
     if (!language) return skipped.push(`${input} (unsupported file type)`);
     if (!isIgnoredByTools(target, filters(base, path.dirname(target)))) {
       files.set(path.relative('.', target), language);
     }
-  } else if (entry.isDirectory()) {
-    walk(target, { ...filters(base, target), start: target, files });
-  } else {
-    throw new Error(`${input}: Expected a regular file or directory`);
   }
 }
 
@@ -144,7 +153,9 @@ function hasLinkedParent(input) {
     const child = path.join(parent, segment);
     const target = realpathSync.native(child);
     if (segment === '..') linked = linked.filter((directory) => isInside(target, directory));
-    else if (lstatSync(child).isSymbolicLink() && isInside(parent, project)) linked.push(target);
+    else if (lstatSync(child).isSymbolicLink() && (linked.length > 0 || isInside(parent, project))) {
+      linked.push(target);
+    }
     parent = target;
   }
   return linked.length > 0;
@@ -179,7 +190,7 @@ function isSubmodule(directory) {
 
 /** Git tracks files that `.gitignore` matches, so only the ignore files of tools exclude an explicit file. */
 function isIgnoredByTools(target, filters) {
-  const options = { ...filters, names: filters.names.filter((name) => name !== '.gitignore') };
+  const options = { ...filters, names: filters.names.filter((name) => name !== '.gitignore'), isNamed: true };
   const directory = path.dirname(target);
   const parents = ancestorRules(directory, options, matchesRules);
   return !parents || matchesRules(target, false, options, localRules(directory, options, parents));
@@ -241,12 +252,16 @@ function ancestorRules(directory, options, isExcluded = isIgnored) {
   return scopes;
 }
 
-function localRules(directory, { names, rulesOf }, scopes) {
+function localRules(directory, { names, rulesOf, skipLink, isNamed }, scopes) {
   const local = [];
   for (const name of names) {
     const file = path.join(directory, name);
     const entry = lstatSync(file, { throwIfNoEntry: false });
     if (!entry) continue;
+    if (isNamed && entry.isSymbolicLink()) {
+      skipLink(file);
+      continue;
+    }
     if (!entry.isFile()) throw new Error(`${file}: Expected a regular ignore file`);
     local.push({ directory, name, rules: rulesOf([readSource(file)]) });
   }

@@ -80,9 +80,7 @@ function unreadSettings({ env, globals, settings, overrides = [], unread = [] })
 }
 
 function settingsOf(config, layers) {
-  const lists = [config, ...config.overrides].filter(({ plugins }) => plugins);
-  // Without any list of plugins, rules can turn on those of every plugin.
-  const base = lists.length > 0 ? pluginSet(config.plugins ?? defaultPlugins) : undefined;
+  const base = pluginSet(config.plugins ?? defaultPlugins);
   const levels = {};
   for (const [rule, category] of categories) {
     const level = levelOf(rule, category, config.rules, config.categories, base);
@@ -109,8 +107,8 @@ function settingsOf(config, layers) {
  * all added plugins. The rules of an override can only be those of the configuration's plugins and its own.
  */
 function applyOverrides(levels, overrides, categoryLevels, base) {
-  const all = base && pluginSet([...base, ...overrides.flatMap(({ plugins }) => plugins ?? [])]);
-  let isPending = Boolean(all && all.size > base.size);
+  const all = pluginSet([...base, ...overrides.flatMap(({ plugins }) => plugins ?? [])]);
+  let isPending = all.size > base.size;
   for (const { plugins, rules } of overrides) {
     if (isPending && plugins && pluginSet(plugins).size < all.size) {
       isPending = false;
@@ -119,9 +117,10 @@ function applyOverrides(levels, overrides, categoryLevels, base) {
         if ((levels[rule] ?? 'off') === 'off') levels[rule] = levelOf(rule, category, {}, categoryLevels, all);
       }
     }
-    const active = base && pluginSet([...base, ...(plugins ?? [])]);
+    const active = pluginSet([...base, ...(plugins ?? [])]);
     for (const [rule, value] of Object.entries(normalizeRules(rules))) {
-      if (isActive(rule, categories.get(rule), active)) levels[rule] = severities.get(severityOf(value));
+      if (categories.has(rule) && isActive(rule, categories.get(rule), active))
+        levels[rule] = severities.get(severityOf(value));
     }
   }
 }
@@ -139,16 +138,13 @@ function levelOf(rule, category, rules, categoryLevels, active) {
   if (!isActive(rule, category, active)) return 'off';
   if (rules[rule] !== undefined) return severities.get(severityOf(rules[rule]));
   const level = categoryLevels[category];
-  // Without a list of plugins, a category covers those that oxlint enables by default.
-  const isOptional = ['react', 'jsx-a11y'].includes(plugin);
-  if (isOptional && !active) return;
   if (level !== undefined) return severities.get(level);
-  return isOptional && category === 'correctness' ? 'warning' : undefined;
+  return ['react', 'jsx-a11y'].includes(plugin) && category === 'correctness' ? 'warning' : undefined;
 }
 
-function isActive(rule, category, plugins) {
+function isActive(rule, category, active) {
   const plugin = pluginOf(rule);
-  return category === 'uncategorized' || plugin === 'eslint' || !plugins || plugins.has(plugin);
+  return category === 'uncategorized' || plugin === 'eslint' || active.has(plugin);
 }
 
 function severityOf(value) {

@@ -630,15 +630,18 @@ impl<'a> Project<'a> {
                 pattern = ast
                     .children(pattern)
                     .find(|&id| ast.kind(id) == K::ShorthandPattern)?;
-                return Some(issue(
-                    ast,
-                    pattern,
-                    7031,
-                    format!(
-                        "Binding element '{}' implicitly has type 'any'.",
-                        ast.text(pattern)
-                    ),
-                ));
+                return Some(Issue {
+                    missing_declaration: true,
+                    ..issue(
+                        ast,
+                        pattern,
+                        7031,
+                        format!(
+                            "Binding element '{}' implicitly has type 'any'.",
+                            ast.text(pattern)
+                        ),
+                    )
+                });
             }
         } else if !ast.is(function, &[K::FunctionDecl, K::GeneratorDecl, K::Method])
             || ast.parent_kind(function) == K::Object
@@ -648,15 +651,19 @@ impl<'a> Project<'a> {
         if ast.kind(pattern) != K::Ident {
             return None;
         }
-        Some(issue(
-            ast,
-            pattern,
-            7006,
-            format!(
-                "Parameter '{}' implicitly has type 'any'.",
-                ast.text(pattern)
-            ),
-        ))
+        Some(Issue {
+            // The function that takes a callback gives its parameters their types.
+            missing_declaration: ast.is(function, &[K::Function, K::Arrow]),
+            ..issue(
+                ast,
+                pattern,
+                7006,
+                format!(
+                    "Parameter '{}' implicitly has type 'any'.",
+                    ast.text(pattern)
+                ),
+            )
+        })
     }
 }
 
@@ -707,6 +714,7 @@ pub(super) fn issue(ast: &Ast, id: Id, code: u32, message: String) -> Issue {
         code,
         range: ast.range(id),
         message,
+        missing_declaration: matches!(code, 2304 | 2307 | 2503 | 2591 | 2834 | 2882 | 7017 | 7026),
     }
 }
 

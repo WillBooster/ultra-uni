@@ -220,7 +220,9 @@ async function formatFiles(flags, files) {
 function noteConflicts(layouts) {
   const groups = new Map();
   for (const layout of layouts) {
-    if (layout.conflict) groups.set(layout.conflict, [...(groups.get(layout.conflict) ?? []), layout]);
+    if (!layout.conflict) continue;
+    if (!groups.has(layout.conflict)) groups.set(layout.conflict, []);
+    groups.get(layout.conflict).push(layout);
   }
   for (const [conflict, files] of groups) {
     const languages = [...new Set(files.map(({ language }) => language))].join(', ');

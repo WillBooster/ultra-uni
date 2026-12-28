@@ -8,11 +8,8 @@ import { lintConfigs } from './lintConfig.mjs';
 import { lintOutput } from './lintOutput.mjs';
 import { processFiles } from './parallelFiles.mjs';
 import { configuredFiles, repositoryRootOf, requireFiles } from './selection.mjs';
-import { printError } from './sourceFiles.mjs';
+import { printError, readSource } from './sourceFiles.mjs';
 import { readProjectConfig, strictParts, tsconfigs } from './tsconfig.mjs';
-
-/** The codes of names, modules and JSX elements whose declarations are not among the checked files. */
-const missingDeclaration = new Set(['TS2304', 'TS2307', 'TS2503', 'TS2591', 'TS2834', 'TS2882', 'TS7017', 'TS7026']);
 
 export async function lintFiles(flags, files, warn) {
   const rootOf = repositoryRootOf();
@@ -36,7 +33,8 @@ export async function lintFiles(flags, files, warn) {
     command: 'lint',
     writes: flags.fix,
     unsafe: Boolean(flags.unsafe),
-    returnsCode: Boolean(project || flags.format),
+    returnsCode: Boolean(project),
+    locatesFindings: Boolean(flags.format),
   };
   const results = await processFiles(tasks, mode);
   let status = 0;
@@ -80,16 +78,17 @@ function projectChecks(flags, rootOf, configured = {}) {
   const explicit = config === undefined ? undefined : readProjectConfig(config);
   if (explicit !== undefined) checkProject({}, explicit);
   const typeCheck = Boolean(flags['type-check'] || configured.typeCheck);
-  const optionsOf = tsconfigs(rootOf);
+  const configs = tsconfigs(rootOf);
   return {
     isRequested,
     reportsAllTypes: Boolean(flags['type-check']),
     rules: explicit?.rules,
     optionsOf: async (file) => ({
-      ...inherited(await optionsOf(path.resolve(file)), explicit),
+      ...inherited(await configs.optionsOf(path.resolve(file)), explicit),
       ...explicit,
       typeCheck,
     }),
+    programOf: (file) => configs.programOf(path.resolve(file)),
   };
 }
 
@@ -103,13 +102,15 @@ async function lintProject(flags, selected, checks) {
   const sources = projectSources(selected, checks.isRequested);
   if (!sources) return;
   const groups = await optionGroups(Object.keys(sources), checks);
+  const context = checks.isRequested ? {} : await contextOf(sources, checks);
   const options = new Set(selected.filter(({ file }) => file in sources).map(({ settings }) => settings?.lint));
   // One analysis can serve both kinds of rules only if it runs on unedited files with one set of options.
-  const isShared = !flags.fix && !flags.cache && options.size === 1 && groups.length === 1;
+  const isShared =
+    !flags.fix && !flags.cache && options.size === 1 && groups.length === 1 && Object.keys(context).length === 0;
   const check = (project) =>
     isShared
       ? verifyFiles(sources, { lint: [...options][0], project: project[0]?.options })
-      : checkGroups(sources, project);
+      : checkGroups({ ...context, ...sources }, project);
   return {
     isShared: (file) => isShared && file in sources,
     analyze(checked, status, warn) {
@@ -119,6 +120,24 @@ async function lintProject(flags, selected, checks) {
       return (item) => combineDiagnostics(item, lint[item.file], types[item.file], checks);
     },
   };
+}
+
+/**
+ * Reads the other files of the TypeScript projects to which the selected files belong, since those can declare what the
+ * selected ones use. Files that the engine cannot take leave their declarations missing.
+ */
+async function contextOf(sources, { programOf }) {
+  const context = {};
+  for (const selected of Object.keys(sources)) {
+    for (const target of await programOf(selected)) {
+      const file = path.relative('.', target);
+      if (file in sources || !isProjectPath(file)) continue;
+      try {
+        context[file] = readSource(target);
+      } catch {}
+    }
+  }
+  return context;
 }
 
 /** Groups the files whose TypeScript configurations give the same options. */
@@ -147,18 +166,13 @@ function checkGroups(sources, groups) {
   return { lint, types };
 }
 
-/**
- * Drops the type errors that can come from declarations outside the selected files, such as those in node_modules. Code
- * that gets its types from there looks untyped without them, which the codes from 7000 on report.
- */
+/** Drops the type errors that declarations outside the project can cause, such as those in node_modules. */
 function dropDependentTypes(types, warn) {
-  const incomplete = Object.keys(types).filter((file) => types[file].some(({ code }) => missingDeclaration.has(code)));
-  for (const file of incomplete) {
-    types[file] = types[file].filter(({ code }) => !missingDeclaration.has(code) && !/^TS7\d{3}$/u.test(code));
-  }
+  const incomplete = Object.keys(types).filter((file) => types[file].some((issue) => issue.missingDeclaration));
+  for (const file of incomplete) types[file] = types[file].filter((issue) => !issue.missingDeclaration);
   if (incomplete.length > 0) {
     warn(
-      `options.typeCheck: ${incomplete.length} of ${Object.keys(types).length} files need declarations that are not among the selected files. Use --type-check to see the errors that this causes`
+      `options.typeCheck: ${incomplete.length} of ${Object.keys(types).length} files need declarations from outside the project, such as those of packages. Use --type-check to see the errors that this causes`
     );
   }
 }
@@ -179,7 +193,7 @@ function projectSources(selected, isRequested) {
   let hasTypeScript = false;
   for (const { file, language } of selected) {
     if (!['javascript', 'typescript', 'tsx'].includes(language) && path.basename(file) !== 'package.json') continue;
-    if (!ignore.isPathValid(file) || path.win32.parse(file).root || (path.sep === '/' && file.includes('\\'))) {
+    if (!isProjectPath(file)) {
       // A configuration asks for the checks where they are possible. A flag asks for all of them.
       if (!isRequested) continue;
       throw new Error(`${file}: Expected a project path under the current directory`);
@@ -188,4 +202,8 @@ function projectSources(selected, isRequested) {
     sources[file] = '';
   }
   return hasTypeScript ? sources : undefined;
+}
+
+function isProjectPath(file) {
+  return ignore.isPathValid(file) && !path.win32.parse(file).root && !(path.sep === '/' && file.includes('\\'));
 }

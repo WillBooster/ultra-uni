@@ -92,7 +92,8 @@ export function formatConfigs(rootOf, note) {
       const shared = await section?.settings(target);
       if (own === ignored || shared === ignored) return ignored;
       editorconfig ??= await editorconfigOptions(cwd);
-      const layers = [shared?.options.editorconfig === false ? undefined : editorconfig(target), own, shared];
+      const { useTabs } = { ...own?.options, ...shared?.options };
+      const layers = [shared?.options.editorconfig === false ? undefined : editorconfig(target, useTabs), own, shared];
       // An empty `[fmt]` section still means the defaults of `bun fmt`.
       const sources = layers.filter((layer) => layer && (layer === shared || Object.keys(layer.options).length > 0));
       if (sources.length === 0) return;
@@ -151,15 +152,16 @@ async function editorconfigOptions(cwd) {
   const { parseFromFilesSync } = await import('editorconfig');
   const files = [{ name, contents: Buffer.from(readText(name)) }];
   const parsing = { cache: new Map(), unset: true };
-  return (target) => ({ file: name, options: layoutOf(parseFromFilesSync(target, files, parsing)) });
+  return (target, useTabs) => ({ file: name, options: layoutOf(parseFromFilesSync(target, files, parsing), useTabs) });
 }
 
-function layoutOf(properties) {
+function layoutOf(properties, configuredTabs) {
   const { indent_size: size, indent_style: style, tab_width: tab } = properties;
+  const useTabs = configuredTabs ?? { tab: true, space: false }[style];
   // Like oxfmt, uses `indent_size` only if spaces are asked for.
-  const width = style === 'space' && size !== 'tab' ? (size ?? tab) : (tab ?? size);
+  const width = useTabs === false && size !== 'tab' ? (size ?? tab) : (tab ?? size);
   const options = {
-    useTabs: { tab: true, space: false }[style],
+    useTabs,
     tabWidth: numberOf(width),
     printWidth: numberOf(properties.max_line_length),
     singleQuote: { single: true, double: false }[properties.quote_type],

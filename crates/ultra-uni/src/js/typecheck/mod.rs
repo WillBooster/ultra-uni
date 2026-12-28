@@ -117,6 +117,11 @@ pub struct Diagnostic {
     pub message: String,
     pub start: Position,
     pub end: Position,
+    #[serde(
+        rename = "missingDeclaration",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub missing_declaration: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -180,6 +185,8 @@ struct Issue {
     code: u32,
     range: Range<usize>,
     message: String,
+    /// Whether a declaration that the project lacks can be the cause.
+    missing_declaration: bool,
 }
 
 /// Check the TypeScript files against each other and the declarations in the project.
@@ -211,6 +218,7 @@ impl Project<'_> {
                     code: 1109,
                     range: range.clone(),
                     message: "Expression expected.".into(),
+                    missing_declaration: false,
                 }));
                 let lines = LineIndex::new(source);
                 issues.sort_by_key(|issue| (issue.range.start, issue.range.end, issue.code));
@@ -222,6 +230,7 @@ impl Project<'_> {
                         message: issue.message,
                         start: lines.position(issue.range.start),
                         end: lines.position(issue.range.end),
+                        missing_declaration: issue.missing_declaration,
                     });
                 }
             }

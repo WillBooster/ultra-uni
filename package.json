@@ -69,7 +69,6 @@
     "ignore": "7.0.17",
     "jsonc-parser": "3.3.1",
     "picomatch": "4.0.7",
-    "resolve.exports": "2.0.4",
     "smol-toml": "1.9.1",
     "zod": "4.6.7"
   },
