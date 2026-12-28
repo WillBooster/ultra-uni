@@ -14,6 +14,8 @@ use wasmparser::{DataKind, DataSectionReader, Operator, Parser, Payload};
 const MIN_LEN: usize = 4096;
 /// The entry is four 32-bit words, and `packed.rs` has room for this many.
 const MAX_ENTRIES: usize = 32;
+/// `PACKED_VERSION` of `packed.rs`.
+const PACKED_VERSION: u32 = 1 << 31;
 
 struct Tables {
     grammar: u32,
@@ -49,6 +51,10 @@ fn main() {
         cut(&mut segments, memory.start + packed.len()..memory.end);
         let start = memory.start;
         bytes_at(&mut segments, start..start + packed.len()).copy_from_slice(&packed);
+        // The version is the first field of a grammar.
+        let version = bytes_at(&mut segments, grammar as usize..grammar as usize + 4);
+        let marked = u32::from_le_bytes(version.try_into().unwrap()) | PACKED_VERSION;
+        version.copy_from_slice(&marked.to_le_bytes());
     }
     assert!(!words.is_empty(), "no grammars in the linker map");
     assert!(words.len() <= 4 * MAX_ENTRIES, "too many grammars");

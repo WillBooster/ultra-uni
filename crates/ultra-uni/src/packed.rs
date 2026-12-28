@@ -15,8 +15,10 @@ type Entry = [AtomicU32; 4];
 #[unsafe(no_mangle)]
 static PACKED_GRAMMARS: [Entry; 32] = [const { [const { AtomicU32::new(u32::MAX) }; 4] }; 32];
 
-/// Every parser must get its language here, because a parser that reads packed tables may never
-/// return.
+/// `grammar-packer` sets this bit in the ABI version of a grammar with packed tables, because a
+/// parser that reads them may never return. `Parser::set_language` alone fails with that version.
+const PACKED_VERSION: u32 = 1 << 31;
+
 pub fn set_language(parser: &mut Parser, grammar: &Language) -> Result<(), String> {
     unpack(grammar);
     parser
@@ -38,6 +40,9 @@ fn unpack(grammar: &Language) {
     let tables = unsafe { std::slice::from_raw_parts_mut(start as *mut u8, len) };
     let input = tables[..packed].to_vec();
     decode(&input, tables);
+    // SAFETY: the version is the first field of a grammar, and the linker keeps it in memory that
+    // a module can write.
+    unsafe { *(address as usize as *mut u32) &= !PACKED_VERSION };
     entry[0].store(u32::MAX, Relaxed);
 }
 

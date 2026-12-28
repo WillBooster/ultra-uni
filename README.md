@@ -18,6 +18,8 @@ All-in-one metrics, linter, and formatter for multiple languages, built for WebA
 
 Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and Next.js or vinext apps, both in server code and in client components. It loads its WebAssembly binary on import, so the functions need no setup call.
 
+The binary holds compressed parser tables, which the first call for a language unpacks. This takes about 25 ms for C or C++, 5 ms for C# or Haskell, and 1 to 4 ms for the others on a recent laptop. Later calls in the same process or Worker skip it.
+
 In Cloudflare Workers the `workerd` entry point checks the memory needed to parse, analyze and format a file. When a check fails, the call throws an error with the message `Worker memory budget exceeded`. This also applies to `fix` and `typeCheck`. Treat it as a resource error and keep the original file. A later call on a smaller input can use the same Worker. Node.js, Bun and browser imports leave these checks disabled.
 
 The Worker limits Wasm memory to 110 MiB. Every growth request checks that limit. An operation that would exceed it stops before allocating more pages. The Worker discards the interrupted instance and clears the memory for a new instance of the same compiled module. Calls are synchronous. A nested call from a callback such as an option's `toJSON` is rejected.
