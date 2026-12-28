@@ -130,6 +130,7 @@ struct File<'a> {
     checked: bool,
     lintable: bool,
     exit_tests: HashMap<Id, Vec<Id>>,
+    last_writes: HashMap<usize, Id>,
     esm: bool,
 }
 

@@ -19,7 +19,9 @@ impl<'a> Project<'a> {
             return self.logical_result(op, ty, rhs, declared);
         }
         if ast.kind(test) == K::Assign && self.compatible(&rhs, declared) {
-            if !matches!(declared, Union(_) | Evolving | Atom("boolean")) {
+            if !matches!(declared, Union(_) | Evolving | Atom("boolean"))
+                && !rhs.choices().iter().any(Type::unknown)
+            {
                 return declared.clone();
             }
             let target = declared.clone().without_null();
@@ -50,7 +52,7 @@ impl<'a> Project<'a> {
 
     /// The alternatives of `declared` that a value of the type `value` can be.
     fn assigned(&self, value: Type<'a>, declared: &Type<'a>) -> Type<'a> {
-        if matches!(declared, Evolving) || value.choices().iter().any(Type::unknown) {
+        if matches!(declared, Evolving) {
             return value;
         }
         let parts = value.choices().iter().flat_map(|part| {

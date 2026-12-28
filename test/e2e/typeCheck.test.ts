@@ -2298,6 +2298,44 @@ export const bad = ({ name }: Options & { policy: MutationFetchPolicy }): string
     useError: { code: 'TS2322', start: { line: 4 } },
     absent: [['core/QueryManager.ts', "Argument of type 'any | undefined'"]],
   },
+  {
+    name: 'variables that a call of an unknown type fills',
+    files: {
+      'core/QueryManager.ts': fixture('apollo-client-QueryManager.ts'),
+      'local-state/LocalState.ts': fixture('apollo-client-LocalState.ts'),
+    },
+    use: `declare const load: any;
+declare function store(value: object): void;
+export const run = () => { let value: unknown; value = load(); if (value == null) return; store(value); };
+export const bad = (value: unknown) => store(value);`,
+    useError: { code: 'TS2345', start: { line: 4 } },
+    absent: [
+      ['core/QueryManager.ts', "'entry.observable'"],
+      ['local-state/LocalState.ts', "Argument of type 'unknown"],
+    ],
+  },
+  {
+    name: 'alternatives whose discriminant is optional',
+    files: { 'FillGradient.ts': fixture('pixijs-FillGradient.ts') },
+    use: `type Line = { kind?: 'line'; length: number };
+type Circle = { kind?: 'circle'; radius: number };
+export const run = (shape: Line | Circle) => (shape.kind === 'circle' ? shape.radius : 0);
+export const bad = (shape: Line | Circle) => (shape.kind === 'circle' ? 0 : shape.length);`,
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [['FillGradient.ts', "Property 'outerCenter' does not exist"]],
+  },
+  {
+    name: 'a function that is created after the last assignment to a variable',
+    files: { 'store.ts': fixture('xstate-store.ts') },
+    use: `export const run = (all: Map<string, Set<number>>) => {
+  let set = all.get('a');
+  if (!set) { set = new Set(); all.set('a', set); }
+  return () => set.size;
+};
+export const bad = (set?: Set<number>) => { set = new Set(); const size = () => set.size; set = undefined; return size; };`,
+    useError: { code: 'TS18048', start: { line: 6 } },
+    absent: [['store.ts', "'eventListeners' is possibly"]],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

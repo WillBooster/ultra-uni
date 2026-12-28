@@ -1,18 +1,22 @@
+use std::collections::HashMap;
+
 use super::super::File;
 use super::{Access, Ast, F, Id, K, Project, Site, Type};
+use crate::js::scope::{Scopes, Symbol};
 
 pub(super) fn conditions(file: &File, id: Id, stable: bool) -> Vec<(Id, bool)> {
     let ast = &file.ast;
     let mut guards = Vec::new();
     let mut current = id;
     for parent in ast.near_ancestors(id) {
-        if ast.is_function(parent) && !stable || guards.len() >= 32 {
+        if ast.is_function(parent) && !stable && !keeps_type(file, id, parent) || guards.len() >= 32
+        {
             break;
         }
         if statement_list(ast.kind(parent)) {
             if stable {
                 stable_guards(file, parent, current, &mut guards);
-            } else if previous_guards(ast, current, id, &mut guards) {
+            } else if previous_guards(file, current, id, &mut guards) {
                 break;
             }
         }
@@ -21,57 +25,75 @@ pub(super) fn conditions(file: &File, id: Id, stable: bool) -> Vec<(Id, bool)> {
         }
         current = parent;
     }
-    if !stable
-        && let Some(write) = stable_assignment(file, id)
-        && !guards.iter().any(|&(guard, _)| guard == write)
-    {
-        guards.push((write, true))
-    }
     guards
 }
 
-fn stable_assignment(file: &File, read: Id) -> Option<Id> {
+/// Whether `id` is a variable that nothing assigns to once `function`, which is around it, exists.
+fn keeps_type(file: &File, id: Id, function: Id) -> bool {
     let ast = &file.ast;
-    if ast.kind(read) != K::Ident {
-        return None;
-    }
-    let scopes = file.scopes.as_ref()?;
-    let symbol = &scopes.symbols[scopes.resolve(read)?];
-    if symbol.decls.len() != 1
-        || ast.kind(symbol.decls[0].node) != K::OptionalParam
-        || symbol.refs.len() > 256
-    {
-        return None;
-    }
-    let mut writes = scopes
-        .refs_of(symbol)
-        .filter(|r| matches!(r.access, Access::Write | Access::ReadWrite));
-    let left = writes.next()?.id;
-    if writes.next().is_some() {
-        return None;
-    }
-    let write = ast.parent(left)?;
-    let statement = ast.parent(write)?;
-    if ast.kind(statement) != K::ExpressionStatement
-        || ast.kind(write) != K::Assign
-        || ast.field(write, F::Left) != Some(left)
-        || ast.last(statement) >= read
-    {
-        return None;
-    }
-    let block = ast.parent(statement)?;
-    if !statement_list(ast.kind(block)) {
-        return None;
-    }
-    for owner in ast.near_ancestors(read) {
-        if owner == block {
-            return Some(write);
-        }
-        if ast.is(owner, &[K::FunctionDecl, K::GeneratorDecl, K::Method]) {
+    let is_expression = match ast.kind(function) {
+        K::Method => ast
+            .parent(function)
+            .is_some_and(|owner| ast.kind(owner) == K::Object),
+        kind => matches!(kind, K::Arrow | K::Function | K::Generator),
+    };
+    is_expression
+        // The function that declares the variable is around the assignments, too.
+        && last_write(file, id).is_some_and(|last| ast.last(last) < function)
+}
+
+fn last_write(file: &File, id: Id) -> Option<Id> {
+    let symbol = file.scopes.as_ref()?.resolve(id)?;
+    file.last_writes.get(&symbol).copied()
+}
+
+/// The last statement that assigns to each `let` or parameter. Those that a nested function
+/// assigns to are left out.
+pub(in super::super) fn last_writes(ast: &Ast, scopes: &Scopes) -> HashMap<usize, Id> {
+    let function_of = |id| ast.near_ancestors(id).find(|&owner| ast.is_function(owner));
+    let last_of = |symbol: &Symbol| {
+        let [declaration] = &symbol.decls[..] else {
             return None;
-        }
-    }
-    None
+        };
+        let declaration = declaration.node;
+        let is_let = match ast.kind(declaration) {
+            K::Declarator => ast.token(ast.parent(declaration)?, "let").is_some(),
+            kind => matches!(kind, K::RequiredParam | K::OptionalParam),
+        };
+        let function = function_of(declaration);
+        (scopes.refs_of(symbol))
+            .filter(|usage| matches!(usage.access, Access::Write | Access::ReadWrite))
+            .map(|write| {
+                // A loop can run the assignment again after what follows it in the loop.
+                let statement = (ast.near_ancestors(write.id))
+                    .take_while(|&owner| owner > declaration)
+                    .filter(|&owner| ends_assignment(ast.kind(owner)))
+                    .last();
+                (is_let && function_of(write.id) == function).then(|| statement.unwrap_or(write.id))
+            })
+            .try_fold(0, |last, end| Some(last.max(end?)))
+    };
+    (scopes.symbols.iter().enumerate())
+        .filter(|(_, symbol)| symbol.written)
+        .filter_map(|(index, symbol)| Some((index, last_of(symbol)?)))
+        .collect()
+}
+
+fn ends_assignment(kind: K) -> bool {
+    matches!(
+        kind,
+        K::ExpressionStatement
+            | K::LexicalDecl
+            | K::VarDecl
+            | K::If
+            | K::Do
+            | K::While
+            | K::For
+            | K::ForIn
+            | K::Switch
+            | K::Try
+            | K::With
+    )
 }
 
 fn statement_list(kind: K) -> bool {
@@ -126,12 +148,22 @@ fn controlling_test(ast: &Ast, parent: Id, current: Id, id: Id) -> Option<(Id, b
     None
 }
 
-fn previous_guards(ast: &Ast, current: Id, id: Id, guards: &mut Vec<(Id, bool)>) -> bool {
+fn previous_guards(file: &File, current: Id, id: Id, guards: &mut Vec<(Id, bool)>) -> bool {
+    let ast = &file.ast;
     let mut sibling = current;
-    for _ in 0..16 {
-        let Some(previous) = ast.previous(sibling) else {
-            break;
+    let mut distance = 0;
+    loop {
+        // Further back, only the last statement that assigns to the variable matters.
+        let previous = if distance < 16 {
+            ast.previous(sibling)
+        } else {
+            (last_write(file, id))
+                .filter(|&last| last < sibling && ast.parent(last) == ast.parent(current))
         };
+        let Some(previous) = previous else {
+            return false;
+        };
+        distance += 1;
         if ast.is(
             previous,
             &[K::If, K::Try, K::For, K::ForIn, K::While, K::Do],
@@ -151,7 +183,6 @@ fn previous_guards(ast: &Ast, current: Id, id: Id, guards: &mut Vec<(Id, bool)>)
         }
         sibling = previous;
     }
-    false
 }
 
 /// The condition that does not hold after the loop.
@@ -195,13 +226,18 @@ fn direct_write(ast: &Ast, statement: Id, id: Id) -> Option<Id> {
     {
         return None;
     }
-    last_write(ast, ast.field(expression, F::Arguments)?, id, |arg| {
+    last_unconditional(ast, ast.field(expression, F::Arguments)?, id, |arg| {
         let arg = ast.peel(arg);
         writes_binding(ast, arg, id).then_some(arg)
     })
 }
 
-fn last_write(ast: &Ast, body: Id, id: Id, unconditional: impl Fn(Id) -> Option<Id>) -> Option<Id> {
+fn last_unconditional(
+    ast: &Ast,
+    body: Id,
+    id: Id,
+    unconditional: impl Fn(Id) -> Option<Id>,
+) -> Option<Id> {
     let mut write = None;
     for item in ast.children(body) {
         if let Some(next) = unconditional(item) {
@@ -402,8 +438,8 @@ fn same_reference(ast: &Ast, mut a: Id, mut b: Id, ignore_casts: bool) -> bool {
     false
 }
 
-pub(in super::super) fn exit_tests(ast: &Ast) -> std::collections::HashMap<Id, Vec<Id>> {
-    let mut tests = std::collections::HashMap::new();
+pub(in super::super) fn exit_tests(ast: &Ast) -> HashMap<Id, Vec<Id>> {
+    let mut tests = HashMap::new();
     for (id, node) in ast.nodes.iter().enumerate() {
         if node.kind == K::If
             && let Some(block) = ast.parent(id)

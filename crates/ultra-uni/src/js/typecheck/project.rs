@@ -132,12 +132,16 @@ impl<'a> Project<'a> {
         } else {
             HashMap::new()
         };
+        let last_writes = (scopes.as_ref())
+            .map(|scopes| super::flow::last_writes(&ast, scopes))
+            .unwrap_or_default();
         let has_namespaces =
             (ast.nodes.iter()).any(|node| matches!(node.kind, K::Namespace | K::Module));
         let mut input = File {
             path,
             types: RefCell::default(),
             exit_tests,
+            last_writes,
             ast,
             missing_expressions,
             scopes,

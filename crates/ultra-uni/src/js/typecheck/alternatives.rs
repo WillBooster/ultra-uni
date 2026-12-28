@@ -23,6 +23,7 @@ impl<'a> Type<'a> {
             (Atom("string"), false) => Literal("string", ""),
             (Atom("number"), false) => Literal("number", "0"),
             (Atom("boolean"), false) => Literal("boolean", "false"),
+            (Atom("unknown"), true) => Opaque,
             (value, _) if value.truth().is_some_and(|known| known != truth) => Atom("never"),
             (value, _) => value,
         })

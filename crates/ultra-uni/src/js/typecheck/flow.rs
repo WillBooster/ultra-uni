@@ -9,7 +9,7 @@ use super::{Access, Ast, F, Id, K, Meaning, Project, Site, Type, infer::primitiv
 use Type::*;
 use alternatives::has_alternatives;
 use conditions::{accesses, conditions, same_value};
-pub(super) use conditions::{exit_tests, exits};
+pub(super) use conditions::{exit_tests, exits, last_writes};
 
 enum Guard<'a> {
     Check(Id, bool),
@@ -478,12 +478,13 @@ fn excluded_labels<'a>(ast: &Ast<'a>, body: Id, default: Id) -> Vec<(&'static st
 fn literal_matches(ty: &Type, values: &[(&str, &str)]) -> Option<bool> {
     let mut result = None;
     for choice in ty.choices() {
-        let Literal(kind, text) = choice else {
-            return None;
+        let equal = match choice {
+            Literal(kind, text) => (values.iter()).any(|(other, value)| {
+                kind == other && super::types::same_literal(kind, text, value)
+            }),
+            _ if choice.absent() => false,
+            _ => return None,
         };
-        let equal = values
-            .iter()
-            .any(|(other, value)| kind == other && super::types::same_literal(kind, text, value));
         if result.is_some_and(|prev| prev != equal) {
             return None;
         }
@@ -501,6 +502,9 @@ fn null_guard<'a>(
     loose: bool,
 ) -> Type<'a> {
     if same_value(ast, subject, id) {
+        if (ty.choices().iter()).any(|part| matches!(part, Atom("unknown"))) {
+            return Opaque;
+        }
         return filter(ty, equal, |part| {
             Some(match part {
                 Atom("null") => loose || ast.kind(literal) == K::Null,
