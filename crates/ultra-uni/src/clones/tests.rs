@@ -273,6 +273,15 @@ fn dependencies_do_not_count_wherever_they_are() {
 }
 
 #[test]
+fn functions_named_like_a_module_loader_of_another_language_count() {
+    let source = include_str!("../../../../test/fixtures/oss/spike-vcompress_vm.h");
+    let groups = find(&[("a.cpp", source), ("b.cpp", source)]);
+    for line in [2, 3, 6] {
+        assert!(groups[0].copies[0].line_numbers.contains(&line), "{line}");
+    }
+}
+
+#[test]
 fn documentation_comments_do_not_count() {
     let source = include_str!("../../../../test/fixtures/oss/arrayvec-array_string.rs");
     let groups = find(&[("a.rs", source), ("b.rs", source)]);

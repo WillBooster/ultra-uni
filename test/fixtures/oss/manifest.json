@@ -2686,5 +2686,11 @@
     "repository": "https://github.com/southbridgeio/redmine_recurring_tasks",
     "commit": "6a78c546721f9065baed947df6a0001e8611d1c5",
     "path": "init.rb"
+  },
+  {
+    "file": "spike-vcompress_vm.h",
+    "repository": "https://github.com/riscv-software-src/riscv-isa-sim",
+    "commit": "7d673bdd2582a39e39d128167c80d0e068124f5d",
+    "path": "riscv/insns/vcompress_vm.h"
   }
 ]

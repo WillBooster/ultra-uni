@@ -117,7 +117,7 @@ impl CloneSource {
     fn from_tree(source: &str, root: Node, profile: &Profile) -> Self {
         let scan = metrics::scan(source, root, profile, &|_| 0, &[], ScanMode::Statements);
         let statements = scan.statements.unwrap_or_default();
-        let owned = owned_tokens(source, root, &statements);
+        let owned = owned_tokens(source, root, &statements, profile);
         let lines = LineIndex::new(source);
         let mut open: Vec<u32> = Vec::new();
         let mut lists = HashMap::new();
@@ -172,19 +172,19 @@ fn fingerprints(tokens: &[Token]) -> (u64, u64) {
 
 /// Whether a node is compared on its own. A JSX element can be a whole page written as one
 /// statement.
-pub fn is_unit(node: Node, is_statement: bool, source: &str) -> bool {
+pub fn is_unit(node: Node, is_statement: bool, source: &str, profile: &Profile) -> bool {
     matches!(node.kind(), "jsx_element" | "jsx_self_closing_element")
-        || is_statement && !names_dependency(node, source)
+        || is_statement && !names_dependency(node, source, profile)
 }
 
 /// Whether the node only makes other modules available. Every module has to spell out its own
 /// dependencies, so those are not compared.
-fn names_dependency(node: Node, source: &str) -> bool {
+fn names_dependency(node: Node, source: &str, profile: &Profile) -> bool {
     match Dependency::of(node.kind()) {
         Dependency::No => false,
         // Some grammars name the keyword of a declaration or of a dynamic import like this.
         Dependency::Always => node.child_count() > 0,
-        Dependency::IfRequired => requires(node, source),
+        Dependency::IfRequired => requires(node, source, profile),
     }
 }
 
@@ -229,7 +229,7 @@ impl Dependency {
 }
 
 /// Whether the statement or expression only loads modules, as in `const { a } = require('a').b`.
-fn requires(mut node: Node, source: &str) -> bool {
+fn requires(mut node: Node, source: &str, profile: &Profile) -> bool {
     // Generated chains can be too deep to recurse into.
     while let Some(inner) = source_of_value(node) {
         node = inner;
@@ -238,15 +238,17 @@ fn requires(mut node: Node, source: &str) -> bool {
         "lexical_declaration" | "variable_declaration" => {
             let parts = code_children(node);
             // Zig has no declarator between the declaration and its value.
-            parts.last().is_some_and(|&value| requires(value, source))
+            parts
+                .last()
+                .is_some_and(|&value| requires(value, source, profile))
                 || !parts.is_empty()
                     && parts.iter().all(|part| {
                         part.child_by_field_name("value")
-                            .is_some_and(|value| requires(value, source))
+                            .is_some_and(|value| requires(value, source, profile))
                     })
         }
         "expression_statement" => {
-            first_code_child(node).is_some_and(|expression| requires(expression, source))
+            first_code_child(node).is_some_and(|expression| requires(expression, source, profile))
         }
         "export_statement" => node.child_by_field_name("source").is_some(),
         "mod_item" => node.child_by_field_name("body").is_none(),
@@ -256,7 +258,7 @@ fn requires(mut node: Node, source: &str) -> bool {
         | "require_once_expression" => true,
         "builtin_function" => first_code_child(node)
             .is_some_and(|name| matches!(&source[name.byte_range()], "@import" | "@cImport")),
-        "call_expression" | "call" => is_require_call(node, source),
+        "call_expression" | "call" => is_require_call(node, source, profile),
         _ => false,
     }
 }
@@ -272,10 +274,11 @@ fn source_of_value(node: Node) -> Option<Node> {
     }
 }
 
-fn is_require_call(node: Node, source: &str) -> bool {
+fn is_require_call(node: Node, source: &str, profile: &Profile) -> bool {
     let function = (node.child_by_field_name("function"))
         .or_else(|| node.child_by_field_name("method"))
-        .map(|function| &source[function.byte_range()]);
+        .map(|function| &source[function.byte_range()])
+        .filter(|function| profile.loaders.contains(function));
     let is_loaded = |args: Node| match (function, &code_children(args)[..]) {
         // The second argument of `import()` only tells how to load the module.
         (Some("import"), _) | (Some("require" | "require_relative"), [_]) => true,
@@ -290,7 +293,12 @@ fn is_require_call(node: Node, source: &str) -> bool {
 }
 
 /// The tokens of each statement outside the statements it holds.
-fn owned_tokens(source: &str, root: Node, statements: &[Statement]) -> Vec<Vec<Token>> {
+fn owned_tokens(
+    source: &str,
+    root: Node,
+    statements: &[Statement],
+    profile: &Profile,
+) -> Vec<Vec<Token>> {
     let mut owned: Vec<Vec<Token>> = statements.iter().map(|_| Vec::new()).collect();
     let mut open: Vec<usize> = Vec::new();
     let mut next = 0;
@@ -299,7 +307,7 @@ fn owned_tokens(source: &str, root: Node, statements: &[Statement]) -> Vec<Vec<T
         let (kind, dependency) = kinds.get(node.kind_id(), || {
             (Kind::of(node.kind()), Dependency::of(node.kind()))
         });
-        let is_dependency = dependency != Dependency::No && names_dependency(node, source);
+        let is_dependency = dependency != Dependency::No && names_dependency(node, source, profile);
         if node.is_named() && kind == Kind::Comment || is_dependency {
             return false;
         }

@@ -180,7 +180,7 @@ const [group] = findClones({ 'a.ts': first, 'b.ts': second }, { minTokens: 50, m
 
 A copy is a run of sibling statements or of sibling JSX elements, because that is what can move into a function or a component. Two of them are copies when their tokens match in order as follows.
 
-- A variable matches another one if it stands for that one throughout the copy. Literals match only the same value. At least half of the names and literals must be spelled alike, so tables and lists of similar calls are not copies.
+- A variable matches another one if it stands for that one throughout the copy. Literals match only the same spelling, so `16` does not match `0x10`. At least half of the names and literals must be spelled alike, so tables and lists of similar calls are not copies.
 - Edited, added and removed statements lower the similarity, which is the share of matching tokens in the larger copy. `minSimilarity` sets the least percentage. `lineNumbers` lists only lines with matching tokens.
 - `minTokens` sets the least number of matching tokens. Statements of one shape count once, so a long list of similar assignments does not reach it by repetition.
 - Dependencies do not count, because every module has to state its own. These are the import, include, package and re-export declarations of each language, Rust's `mod a;`, and statements that only load modules with `import()`, `require`, `require_relative`, `autoload`, PHP's `include`, or Zig's `@import` and `@cImport`, however they write its path and wherever they store the module or a member of it. Everything else counts, such as `require('a')(b)` and the body of a Rust macro, which is compared as plain tokens. Reordered statements do not match.
