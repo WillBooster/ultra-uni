@@ -38,6 +38,7 @@ pnpm-lock.yaml`);
 const lockFiles = new Set(['bun.lock', 'composer.lock', 'package-lock.json', 'Pipfile.lock', 'pnpm-lock.yaml']);
 
 export function collect(paths, command, flags) {
+  /** @type {Map<string, string>} */
   const files = new Map();
   const skipped = [];
   const languages = new Set(flags.language);
