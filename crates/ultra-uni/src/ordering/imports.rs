@@ -96,7 +96,11 @@ fn group(name: &str) -> Group {
         ))
     ) {
         Group::Style
-    } else if name.starts_with("node:") || name.starts_with("bun:") || js::node_builtin(name) {
+    } else if name == "bun"
+        || name.starts_with("node:")
+        || name.starts_with("bun:")
+        || js::node_builtin(name)
+    {
         Group::Builtin
     } else if matches!(name, "." | "..") || name.starts_with("./") || name.starts_with("../") {
         Group::Relative

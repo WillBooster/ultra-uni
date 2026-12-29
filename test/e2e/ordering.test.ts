@@ -112,3 +112,14 @@ test('groups CSS module imports after relative code imports', async () => {
     body: { result: expect.stringContaining('from "./utils";\n\nimport styles from "./styles.module.css";') },
   });
 });
+
+test('groups value and type imports from bun with runtime built-ins', async () => {
+  const input = readFileSync(new URL('../fixtures/oss/opencode-file.ts', import.meta.url), 'utf8');
+  expect(await call('format', 'typescript', input, options)).toMatchObject({
+    body: {
+      result: expect.stringContaining(
+        'import { $ } from "bun";\nimport type { BunFile } from "bun";\nimport fs from "fs";'
+      ),
+    },
+  });
+});

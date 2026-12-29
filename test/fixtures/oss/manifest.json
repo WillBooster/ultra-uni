@@ -2716,5 +2716,11 @@
     "repository": "https://github.com/facebook/lexical",
     "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
     "path": "packages/lexical-website/src/components/Gallery/GalleryCards.tsx"
+  },
+  {
+    "file": "opencode-file.ts",
+    "repository": "https://github.com/anomalyco/opencode",
+    "commit": "aaa31f02af5cd1d90e11549ee7b291e2f2a913d2",
+    "path": "packages/opencode/src/file/index.ts"
   }
 ]
