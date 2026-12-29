@@ -4156,5 +4156,53 @@
     "repository": "https://github.com/Effect-TS/effect",
     "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
     "path": "packages/effect/src/internal/trie.ts"
+  },
+  {
+    "file": "lexical-GalleryCards.tsx",
+    "repository": "https://github.com/facebook/lexical",
+    "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
+    "path": "packages/lexical-website/src/components/Gallery/GalleryCards.tsx"
+  },
+  {
+    "file": "opencode-file.ts",
+    "repository": "https://github.com/anomalyco/opencode",
+    "commit": "aaa31f02af5cd1d90e11549ee7b291e2f2a913d2",
+    "path": "packages/opencode/src/file/index.ts"
+  },
+  {
+    "file": "aora-index.jsx",
+    "repository": "https://github.com/adithya-b-r/Aora",
+    "commit": "811ef6aec340c5e0c4d2e26c76a767a0e3012687",
+    "path": "app/index.jsx"
+  },
+  {
+    "file": "react-package.json",
+    "repository": "https://github.com/facebook/react",
+    "commit": "599f5cd016e136d27f191af4312be13d20284397",
+    "path": "package.json"
+  },
+  {
+    "file": "findup-sync-package.json",
+    "repository": "https://github.com/gulpjs/findup-sync",
+    "commit": "72089724ba94bd655ed3bfe259cf6bb184c3db8d",
+    "path": "package.json"
+  },
+  {
+    "file": "apcach-package.json",
+    "repository": "https://github.com/antiflasher/apcach",
+    "commit": "54077b347aeb9a38e2785cf21dd7ab54db76535c",
+    "path": "package.json"
+  },
+  {
+    "file": "uvu-package.json",
+    "repository": "https://github.com/lukeed/uvu",
+    "commit": "1a47ca14347e085330759911fc6c090e584be12f",
+    "path": "package.json"
+  },
+  {
+    "file": "zixir-package.json",
+    "repository": "https://github.com/Zixir-lang/Zixir",
+    "commit": "2ebf84b422bc67eb3ab54e792837394ec804a275",
+    "path": ".vscode/package.json"
   }
 ]
