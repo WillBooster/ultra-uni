@@ -726,19 +726,20 @@ test('resolves the rules of an override with the plugins of the configuration an
   expect(outcome({ plugins: ['react'] }, { plugins: ['react'], rules: { 'react/jsx-key': 'off' } })).toEqual([]);
 });
 
-function filesChecked(...ignorePatterns: string[]): string[] {
-  write('.oxlintrc.json', { ignorePatterns, rules: { 'no-debugger': 'error' } });
-  const { stdout } = run(['lint', '--no-error-on-unmatched-pattern', '.']);
-  return stdout.match(/^[^:\n]+(?=:)/gmu) ?? [];
-}
-
 test('checks what an ignore pattern takes back from an ignored directory', () => {
   for (const name of ['a.ts', 'src/a.ts', 'src/(x)/a.ts', 'lib/a.ts', 'lib/keep/a.ts']) write(name, 'debugger;\n');
-  expect(filesChecked('*', '!src/**')).toEqual(['src/(x)/a.ts', 'src/a.ts']);
-  expect(filesChecked('lib', '!lib/keep', 'src/')).toEqual(['a.ts', 'lib/keep/a.ts']);
-  expect(filesChecked('!src/**', '**/*')).toEqual([]);
-  expect(filesChecked('#a.ts', 'src', '!(x)', 'lib/{a,b}.ts')).toEqual(['a.ts', 'lib/keep/a.ts', 'src/(x)/a.ts']);
+  expectCheckedFiles(['*', '!src/**'], ['src/(x)/a.ts', 'src/a.ts']);
+  expectCheckedFiles(['lib', '!lib/keep', 'src/'], ['a.ts', 'lib/keep/a.ts']);
+  expectCheckedFiles(['!src/**', '**/*'], []);
+  expectCheckedFiles(['#a.ts', 'src', '!(x)', 'lib/{a,b}.ts'], ['a.ts', 'lib/keep/a.ts', 'src/(x)/a.ts']);
 });
+
+function expectCheckedFiles(ignorePatterns: string[], files: string[]): void {
+  write('.oxlintrc.json', { ignorePatterns, rules: { 'no-debugger': 'error' } });
+  const { status, stdout } = run(['lint', '--no-error-on-unmatched-pattern', '.']);
+  expect(status).toBe(files.length === 0 ? 0 : 1);
+  expect(stdout.match(/^[^:\n]+(?=:)/gmu) ?? []).toEqual(files);
+}
 
 test('takes parentheses and negated classes in the patterns of a configuration literally', () => {
   for (const name of ['app/(main)/a.ts', 'app/main/a.ts', 'src/a.ts', 'src/b.ts']) write(name, 'debugger;\n');
