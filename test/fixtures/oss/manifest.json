@@ -3886,5 +3886,17 @@
     "repository": "https://github.com/openai/openai-node",
     "commit": "b7d62899bfaf7beb84ce1e595a75d78e67ea0ef1",
     "path": "src/resources/responses/responses.ts"
+  },
+  {
+    "file": "echarts-createDimensions.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/data/helper/createDimensions.ts"
+  },
+  {
+    "file": "echarts-SeriesDimensionDefine.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/data/SeriesDimensionDefine.ts"
   }
 ]

@@ -3542,3 +3542,18 @@ test('accounts for case undefined when narrowing optional discriminants and the 
     });
   }
 });
+
+test('checks assignments inside a defensive null check on a class member', async () => {
+  const files = {
+    'src/data/helper/createDimensions.ts': fixture('echarts-createDimensions.ts'),
+    'src/data/SeriesDimensionDefine.ts': fixture('echarts-SeriesDimensionDefine.ts'),
+  };
+  const { body } = await checkProject(files, { strict: true });
+  expect(body).toMatchObject({
+    result: {
+      'src/data/helper/createDimensions.ts': expect.arrayContaining([
+        expect.objectContaining({ code: 'TS2322', start: expect.objectContaining({ line: 281 }) }),
+      ]),
+    },
+  });
+});
