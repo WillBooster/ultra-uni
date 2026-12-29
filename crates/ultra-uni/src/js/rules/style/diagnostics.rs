@@ -25,6 +25,13 @@ fn preserves_imports_used_by_ambient_aliases() {
 }
 
 #[test]
+fn requires_a_return_type_on_ambient_functions() {
+    let source = include_str!("../../../../../../test/fixtures/oss/vue-global.d.ts");
+    let diagnostics = findings("typescript", source, super::RETURN_TYPE);
+    assert!(diagnostics.iter().any(|d| d.start.line == 22));
+}
+
+#[test]
 fn requires_return_types_on_overloads_and_abstract_methods() {
     let source = include_str!("../../../../../../test/fixtures/oss/nest-http-adapter.ts");
     let diagnostics = findings("typescript", source, super::RETURN_TYPE);

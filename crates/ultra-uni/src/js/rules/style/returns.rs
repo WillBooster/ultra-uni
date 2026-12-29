@@ -13,6 +13,7 @@ pub fn check(ctx: &mut Ctx, id: Id) {
     }
     let kind = ast.kind(id);
     let is_untyped = match kind {
+        K::FunctionSig => true,
         K::MethodSig | K::AbstractMethodSig => {
             ast.parent_kind(id) == K::ClassBody && !has_no_return_type(ast, id)
         }
@@ -51,7 +52,7 @@ fn head(ast: &Ast, id: Id) -> std::ops::Range<usize> {
         .find(|&outer| ast.kind(outer) != K::Paren)
         .filter(|&outer| ast.is(outer, &[K::Pair, K::Field]));
     match ast.kind(id) {
-        K::FunctionDecl | K::GeneratorDecl => {
+        K::FunctionDecl | K::GeneratorDecl | K::FunctionSig => {
             let end = ast
                 .field(id, F::Name)
                 .map_or(parameters, |name| ast.range(name).end);

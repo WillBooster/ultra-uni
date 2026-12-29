@@ -2716,5 +2716,11 @@
     "repository": "https://github.com/preactjs/preact",
     "commit": "c3867676f183b86c6e7f5cf29ba3ca8a3a9d34d5",
     "path": "compat/src/index.d.ts"
+  },
+  {
+    "file": "vue-global.d.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "79fb253e7fc416c8d38f2473cec57aa9527a74df",
+    "path": "packages/global.d.ts"
   }
 ]
