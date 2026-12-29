@@ -4858,5 +4858,11 @@
     "repository": "https://github.com/Azure/azure-sdk-for-js",
     "commit": "d21789d4690c9ac264a5680a02382686dc89ff9d",
     "path": "sdk/features/arm-features/src/models/index.ts"
+  },
+  {
+    "file": "interviewprep-branding.tsx",
+    "repository": "https://github.com/ahmad4376/InterviewPrepApp",
+    "commit": "4116aa1d914f1104db299671bb724608089913a6",
+    "path": "app/(dashboard)/team/branding/page.tsx"
   }
 ]

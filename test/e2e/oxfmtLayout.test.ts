@@ -15,6 +15,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a protected right operand beside its logical operator',
+    file: 'interviewprep-branding.tsx',
+    lines: `                {logoUrl && (
+                  <img src={logoUrl} alt="Logo" className="h-8 w-8 object-contain" /> // eslint-disable-line @next/next/no-img-element
+                )}
+`,
+  },
+  {
     layout: 'wraps an interface before a qualified base type',
     file: 'azure-sdk-features-models.ts',
     lines: `export interface SubscriptionFeatureRegistrationsListAllBySubscriptionOptionalParams

@@ -181,8 +181,7 @@ fn hugs_right<'a>(f: &Formatter<'a>, node: Node<'a>, right: Node<'a>) -> bool {
     let right = bare(f, right);
     match right.kind() {
         "object" | "array" => right.code_children().next().is_some(),
-        "jsx_element" | "jsx_self_closing_element" => true,
-        _ => false,
+        _ => parentheses::wraps_multiline_value(right),
     }
 }
 
@@ -276,7 +275,7 @@ fn ungrouped_conditional<'a>(
         .chain(child(last, "alternative"));
     if results
         .into_iter()
-        .any(|result| super::jsx::is_element(bare(f, result)))
+        .any(|result| super::jsx::is_branch_element(bare(f, result)))
     {
         return jsx_conditional(f, &cases, test);
     }
@@ -395,7 +394,8 @@ fn jsx_conditional<'a>(
             return f.empty();
         };
         let doc = f.node(result);
-        if matches!(bare(f, result).kind(), "null" | "undefined") {
+        let core = bare(f, result);
+        if matches!(core.kind(), "null" | "undefined") || parentheses::protects_line(core) {
             return doc;
         }
         lists::parenthesized_if_broken(f, doc)

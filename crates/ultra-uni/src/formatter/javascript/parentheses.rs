@@ -194,6 +194,10 @@ pub fn is_printed(node: Node) -> bool {
         || !is_doubled(node) && need(innermost(node)) != Redundant
 }
 
+pub(super) fn wraps_multiline_value(node: Node) -> bool {
+    super::jsx::is_element(node) || protects_line(node)
+}
+
 pub(super) fn protects_line(node: Node) -> bool {
     if node.kind() != "parenthesized_expression" {
         return false;

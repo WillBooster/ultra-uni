@@ -36,7 +36,7 @@ pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     }
     let mut parts = parts;
     let element = child(node, "right")
-        .filter(|right| jsx::is_element(super::core(f, *right)))
+        .filter(|right| parentheses::wraps_multiline_value(super::core(f, *right)))
         .and_then(|_| parts.pop());
     let rest = parts.split_off(1);
     let id = f.group_id();
@@ -319,7 +319,7 @@ fn has_elements<'a>(f: &Formatter<'a>, conditional: Node<'a>) -> bool {
     while let Some(conditional) = waiting.pop() {
         for part in conditional.code_children() {
             let part = bare(f, part);
-            if jsx::is_element(part) {
+            if jsx::is_branch_element(part) {
                 return true;
             }
             if part.kind() == "ternary_expression" {
@@ -345,10 +345,11 @@ fn elements<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             return f.empty();
         };
         let doc = f.node(result);
-        let kind = bare(f, result).kind();
-        if kind == "null"
-            || bare(f, result).text() == "undefined"
-            || kind == "ternary_expression" && field == "alternative"
+        let core = bare(f, result);
+        if core.kind() == "null"
+            || core.text() == "undefined"
+            || core.kind() == "ternary_expression" && field == "alternative"
+            || parentheses::protects_line(core)
         {
             return doc;
         }

@@ -17,6 +17,10 @@ pub fn is_element(node: Node) -> bool {
     matches!(node.kind(), "jsx_element" | "jsx_self_closing_element")
 }
 
+pub(super) fn is_branch_element(node: Node) -> bool {
+    is_element(node) || parentheses::protects_line(node) && is_element(parentheses::innermost(node))
+}
+
 /// Whether `node` is an expression such as `{" "}`, which is there to end a line.
 fn is_space(node: Node) -> bool {
     let mut values = node.code_children();

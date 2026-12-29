@@ -392,8 +392,7 @@ fn hugs_body<'a>(f: &Formatter<'a>, body: Node<'a>) -> bool {
 
 pub(super) fn has_body_delimiters(body: Node) -> bool {
     matches!(body.kind(), "statement_block" | "object" | "array")
-        || super::jsx::is_element(body)
-        || super::parentheses::protects_line(body)
+        || super::parentheses::wraps_multiline_value(body)
 }
 
 fn arrow_head<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
