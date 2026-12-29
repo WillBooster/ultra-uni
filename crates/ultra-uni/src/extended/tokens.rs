@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
 use super::Tokens;
+use super::positions::{self, Positions, Rule};
 use crate::clones::units::{Class, Hash, Kind, is_plain};
 use crate::lint::{LineIndex, Position};
 use crate::tree::{KindCache, walk_cursor};
@@ -95,7 +96,8 @@ struct Accessors<'a> {
     takes_value: bool,
 }
 
-pub(super) fn collect(source: &str, root: Node) -> Tokens {
+pub(super) fn collect(language: &str, source: &str, root: Node) -> Tokens {
+    let rules = positions::for_language(language);
     let lines = LineIndex::new(source);
     let mut kinds = KindCache::new();
     let mut path: Vec<Context> = Vec::new();
@@ -111,7 +113,7 @@ pub(super) fn collect(source: &str, root: Node) -> Tokens {
             return false;
         }
         let role = path.last_mut().map_or(Role::Other, |parent| {
-            parent.child_role(cursor.field_name(), kind)
+            parent.child_role(rules, cursor.field_name().unwrap_or_default(), kind)
         });
         if !atomic(node, category) {
             accessors.enter(node, source, tokens.items.len());
@@ -140,7 +142,7 @@ pub(super) fn collect(source: &str, root: Node) -> Tokens {
             start: lines.position(node.start_byte()),
             symbol,
             term,
-            role: variable_role(kind, parent, class, role),
+            role: variable_role(kind, class, role),
         });
         false
     });
@@ -182,12 +184,11 @@ impl<'a> Accessors<'a> {
     }
 }
 
-fn variable_role(kind: &str, parent: &str, class: Class, role: Role) -> Role {
-    match kind {
-        "self" if matches!(parent, "self_parameter" | "parameter") => Role::Write,
-        "self" if !parent.starts_with("scoped_") && !parent.contains("use_") => Role::Read,
-        _ if class == Class::Name && is_variable(kind) => role,
-        _ => Role::Other,
+fn variable_role(kind: &str, class: Class, role: Role) -> Role {
+    if kind == "self" || class == Class::Name && is_variable(kind) {
+        role
+    } else {
+        Role::Other
     }
 }
 
@@ -278,7 +279,7 @@ fn symbol(token: &str, literal: bool) -> i32 {
     (((hash ^ (hash >> 32)) as i32 & 0x3fff_ffff) << 1) | i32::from(literal)
 }
 
-fn is_variable(kind: &str) -> bool {
+pub(super) fn is_variable(kind: &str) -> bool {
     matches!(
         kind,
         "identifier"
@@ -296,16 +297,20 @@ fn is_variable(kind: &str) -> bool {
 
 impl<'a> Context<'a> {
     fn new(node: Node<'a>, inherited: Role) -> Self {
-        let kind = match node.kind() {
-            "for_element" => "for_statement",
-            kind => kind,
-        };
+        let kind = positions::parent(node.kind());
         let role = match kind {
             "for_statement" if node.child_by_field_name("value").is_some() => Role::Write,
             "value_argument" if node.children(&mut node.walk()).any(|n| n.kind() == "=") => {
                 Role::Other
             }
             "field_update" if node.child_by_field_name("expression").is_some() => Role::Other,
+            "field_pattern"
+                if node.child_by_field_name("pattern").is_some()
+                    && node.child_by_field_name("field").is_some() =>
+            {
+                Role::Other
+            }
+            "dotted_name" if node.named_child_count() > 1 => Role::Other,
             "composite_literal"
                 if node.child_by_field_name("type").is_some_and(|ty| {
                     !matches!(
@@ -326,162 +331,60 @@ impl<'a> Context<'a> {
         }
     }
 
-    fn child_role(&mut self, field: Option<&str>, kind: &str) -> Role {
-        match (self.kind, field) {
-            ("field_update", Some("field")) => self.role,
-            (_, Some("type" | "return_type" | "property" | "attribute" | "field" | "member"))
-            | ("type" | "user_type" | "type_annotation" | "label", _) => Role::Other,
-            ("value_argument", None) if kind == "=" => {
-                self.role = Role::Read;
-                Role::Other
+    fn child_role(&mut self, rules: &Positions, field: &str, kind: &str) -> Role {
+        match rules.get(&(self.kind, field)) {
+            Some(Rule::Write) => Role::Write,
+            Some(Rule::Read) => Role::Read,
+            Some(Rule::Other) => Role::Other,
+            Some(Rule::Update) => Role::Update,
+            Some(Rule::Inherit) => self.role,
+            Some(Rule::Context) => self.contextual_role(field, kind),
+            None if is_variable(kind) || kind == "self" || self.kind == "ERROR" => Role::Other,
+            None => Role::Read,
+        }
+    }
+
+    fn contextual_role(&mut self, field: &str, kind: &str) -> Role {
+        match self.kind {
+            "value_argument" => {
+                if kind == "=" {
+                    self.role = Role::Read;
+                }
+                self.role
             }
-            ("value_argument" | "field_name" | "for_statement", None)
-            | ("composite_literal", Some("body"))
-            | ("keyed_element", Some("key")) => self.role,
-            ("literal_value", None) if kind == "keyed_element" => self.role,
-            ("literal_element", None) if kind == "identifier" => self.role,
-            ("navigation_expression" | "method_reference", None) if self.has_receiver => {
-                Role::Other
-            }
-            ("call", Some("method")) if self.has_receiver => Role::Other,
-            ("navigation_expression" | "method_reference", None) | ("call", Some("receiver")) => {
+            "literal_value" if kind == "keyed_element" => self.role,
+            "literal_element" if kind == "identifier" => self.role,
+            "navigation_expression" | "method_reference" if self.has_receiver => Role::Other,
+            "call" if field == "method" && self.has_receiver => Role::Other,
+            "navigation_expression" | "method_reference" | "call" => {
                 self.has_receiver = true;
                 Role::Read
             }
-            _ => self.binding_role(field, kind),
+            "qualified_identifier" if is_variable(kind) => Role::Other,
+            "qualified_identifier" => self.role,
+            _ => self.assignment_role(kind),
         }
     }
 
-    // code-gauge-allow functionNcss -- Specific binding fields must precede pattern propagation and the parameter and name fallbacks.
-    fn binding_role(&mut self, field: Option<&str>, kind: &str) -> Role {
-        match (self.kind, field) {
-            ("foreach_statement", None) if kind == "as" => {
+    fn assignment_role(&mut self, kind: &str) -> Role {
+        match self.kind {
+            "foreach_statement" if kind == "as" => {
                 self.bound = true;
                 Role::Other
             }
-            ("foreach_statement", None) if self.bound => Role::Write,
-            (
-                "aliased_import" | "as_pattern" | "except_clause" | "type_switch_statement",
-                Some("alias"),
-            ) => Role::Write,
-            ("with_item", Some("target")) => Role::Write,
-            ("catch_clause", Some("exception" | "stack_trace")) => Role::Write,
-            ("exception_variable" | "payload", None) => Role::Write,
-            (
-                "augmented_assignment"
-                | "augmented_assignment_expression"
-                | "compound_assignment_expr"
-                | "update_expression",
-                Some("left" | "argument"),
-            ) => Role::Update,
-            (
-                "assignment"
-                | "assignment_expression"
-                | "assignment_statement"
-                | "short_var_declaration"
-                | "range_clause"
-                | "for_in_clause"
-                | "for_in_statement"
-                | "foreach_statement"
-                | "for_statement"
-                | "object_assignment_pattern"
-                | "assignment_pattern",
-                Some("left"),
-            ) => Role::Write,
-            (
-                "variable_declarator"
-                | "resource"
-                | "tuple_pattern"
-                | "named_expression"
-                | "initialized_variable_definition"
-                | "var_spec"
-                | "const_spec"
-                | "bind"
-                | "enhanced_for_statement"
-                | "for_statement"
-                | "instanceof_expression"
-                | "static_variable_declaration"
-                | "variable_pattern"
-                | "catch_clause"
-                | "catch_declaration"
-                | "declaration_expression"
-                | "from_clause"
-                | "declaration_pattern",
-                Some("name"),
-            ) => Role::Write,
-            ("init_declarator" | "declaration" | "for_range_loop", Some("declarator")) => {
-                Role::Write
+            "foreach_statement" if self.bound => Role::Write,
+            "variable_declaration" if kind == "const" || kind == "var" => {
+                self.bound = false;
+                Role::Other
             }
-            (
-                "let_declaration" | "let_condition" | "match_arm" | "for_expression" | "for"
-                | "bind",
-                Some("pattern"),
-            ) => Role::Write,
-            ("arrow_function" | "catch_clause", Some("parameter")) => Role::Write,
-            ("lambda_expression", Some("parameters")) => Role::Write,
-            ("qualified_identifier", Some("name"))
-                if matches!(kind, "pointer_declarator" | "qualified_identifier") =>
-            {
-                self.role
-            }
-            ("variable_declaration" | "catch_block", None) if is_variable(kind) && !self.bound => {
+            "variable_declaration" | "catch_block" if is_variable(kind) && !self.bound => {
                 self.bound = true;
                 Role::Write
             }
-            ("pair_pattern", Some("value")) => self.role,
-            ("parens" | "strict" | "irrefutable", Some("pattern"))
-            | ("tuple" | "list", Some("element"))
-            | ("apply", Some("function" | "argument")) => self.role,
-            ("field_pattern", Some("name" | "pattern")) => self.role,
-            (
-                "pair"
-                | "by_ref"
-                | "list_literal"
-                | "list_splat_pattern"
-                | "dictionary_splat_pattern"
-                | "expression_list"
-                | "left_assignment_list"
-                | "pattern_list"
-                | "tuple"
-                | "list"
-                | "parenthesized_expression"
-                | "pointer_declarator"
-                | "reference_declarator"
-                | "function_declarator"
-                | "parenthesized_declarator"
-                | "array_declarator"
-                | "structured_binding_declarator"
-                | "rest_pattern"
-                | "rest_parameter"
-                | "array_pattern"
-                | "object_pattern"
-                | "record_pattern"
-                | "list_pattern"
-                | "tuple_pattern"
-                | "tuple_struct_pattern"
-                | "struct_pattern"
-                | "slice_pattern"
-                | "match_pattern"
-                | "or_pattern"
-                | "captured_pattern"
-                | "reference_pattern"
-                | "mut_pattern"
-                | "ref_pattern",
-                None | Some("declarator"),
-            ) => self.role,
-            (parent, None | Some("name" | "pattern" | "declarator")) if is_parameter(parent) => {
+            "pattern_assignment" | "pattern_variable_declaration" if kind.ends_with("_pattern") => {
                 Role::Write
             }
-            (_, Some("name")) => Role::Other,
             _ => Role::Read,
         }
     }
-}
-
-fn is_parameter(kind: &str) -> bool {
-    matches!(kind, "parameter" | "parameter_declaration" | "patterns")
-        || kind.ends_with("_parameter")
-        || kind.ends_with("_parameter_declaration")
-        || kind.ends_with("_parameters")
-        || kind == "parameters"
 }

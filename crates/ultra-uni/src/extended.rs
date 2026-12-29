@@ -6,6 +6,7 @@ use tree_sitter::Node;
 use crate::{CloneSource, Detail, FunctionMetrics, Metrics, Position, read_metrics};
 
 mod counts;
+mod positions;
 mod tokens;
 
 #[derive(Serialize)]
@@ -77,8 +78,8 @@ fn measure(
 }
 
 impl Tokens {
-    pub(crate) fn read(source: &str, root: Node) -> Self {
-        tokens::collect(source, root)
+    pub(crate) fn read(language: &str, source: &str, root: Node) -> Self {
+        tokens::collect(language, source, root)
     }
 
     fn finish(self, metrics: Metrics) -> ExtendedMetrics {

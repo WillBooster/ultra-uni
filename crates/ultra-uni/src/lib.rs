@@ -592,7 +592,7 @@ fn read_metrics(
     };
     let root = tree.root_node();
     if let Some(tokens) = tokens {
-        *tokens = extended::Tokens::read(source, root);
+        *tokens = extended::Tokens::read(language, source, root);
     }
     let configured =
         preprocessor::read(source, language, root, Recovery::Repair).and_then(|directives| {

@@ -5,6 +5,21 @@ fn counts_reads_through_binding_patterns_and_aliases() {
     for (language, source, reads) in [
         (
             "haskell",
+            include_str!("../../../test/fixtures/oss/hls-Hlint.hs"),
+            &[(410, 16), (462, 10), (474, 12)][..],
+        ),
+        (
+            "haskell",
+            include_str!("../../../test/fixtures/oss/sheaf-lang-Lambda.hs"),
+            &[(245, 5), (256, 3)],
+        ),
+        (
+            "ruby",
+            include_str!("../../../test/fixtures/oss/fileutils-fileutils.rb"),
+            &[(1690, 35)],
+        ),
+        (
+            "haskell",
             include_str!("../../../test/fixtures/oss/ghcide-Env.hs"),
             &[(159, 2)][..],
         ),
@@ -36,7 +51,7 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         (
             "python",
             include_str!("../../../test/fixtures/oss/pydantic-ai-_mcp_apps.py"),
-            &[(152, 9)],
+            &[(152, 9), (162, 2)],
         ),
         (
             "php",
