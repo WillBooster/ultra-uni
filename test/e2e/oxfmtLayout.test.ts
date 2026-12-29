@@ -15,6 +15,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps an unbraced for body with several declarators together when it fits',
+    file: 'google-prettify.js',
+    lines: `      for (var d = void 0, f = a.firstChild; f; f = f.nextSibling)
+        var c = f.nodeType, d = 1 === c ? (d ? a : f) : 3 === c ? (W.test(f.nodeValue) ? a : d) : d;
+`,
+  },
+  {
     layout: 'keeps a returned sequence together when it fits between broken parentheses',
     file: 'marko-dom.js',
     lines: `    return (

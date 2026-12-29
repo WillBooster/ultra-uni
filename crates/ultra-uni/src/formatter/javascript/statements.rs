@@ -72,7 +72,7 @@ pub fn variables<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let has_value = declarators
         .iter()
         .any(|declarator| child(*declarator, "value").is_some());
-    let separator = if has_value && !is_for_initializer(node) {
+    let separator = if has_value && !is_in_for(node) {
         f.hard_line()
     } else {
         f.line()
@@ -92,10 +92,9 @@ pub fn variables<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.group(f.concat([keywords, f.space(), first, f.indent(rest), f.text(";")]))
 }
 
-pub(super) fn is_for_initializer(node: Node) -> bool {
+pub(super) fn is_in_for(node: Node) -> bool {
     node.parent()
         .is_some_and(|parent| matches!(parent.kind(), "for_statement" | "for_clause"))
-        && !super::is_field(node, "body")
 }
 
 /// The statement that `if`, a loop, or a label controls.

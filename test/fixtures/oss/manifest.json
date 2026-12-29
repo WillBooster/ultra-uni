@@ -3322,5 +3322,11 @@
     "repository": "https://github.com/lifeomic/chroma-react",
     "commit": "621be9c7d4ece806322eb1e3d4011dfd4d420c2e",
     "path": "src/components/Radio/Radio.tsx"
+  },
+  {
+    "file": "google-prettify.js",
+    "repository": "https://github.com/google/code-prettify",
+    "commit": "e006587b4a893f0281e9dc9a53001c7ed584d4e7",
+    "path": "loader/prettify.js"
   }
 ]
