@@ -174,6 +174,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
             ],
         },
         "csharp" => roles! {
+            Context => [join_clause, join_into_clause, let_clause, query_expression,],
             Write => [
                 variable_declaration,
                 bracketed_parameter_list, is_pattern_expression.pattern, parameter_list,
@@ -185,7 +186,8 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 variable_declarator.name,
             ],
             Inherit => [
-                and_pattern.left, and_pattern.right, negated_pattern, or_pattern.left,
+                and_pattern.left, and_pattern.right, argument, tuple_expression,
+                negated_pattern, or_pattern.left,
                 or_pattern.right, parenthesized_pattern, recursive_pattern,
                 list_pattern, parenthesized_expression, slice_pattern, tuple_pattern,
             ],
@@ -221,7 +223,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
             ],
             Read => [
                 switch_section,
-                anonymous_object_creation_expression, argument, array_rank_specifier,
+                anonymous_object_creation_expression, array_rank_specifier,
                 arrow_expression_clause, as_expression.left, assignment_expression.right,
                 attribute_argument, await_expression, binary_expression.left,
                 binary_expression.right, cast_expression.value, catch_filter_clause,
@@ -233,11 +235,11 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 for_statement.update, foreach_statement.right, from_clause, goto_statement,
                 group_clause, if_statement.condition, indexer_declaration.value,
                 initializer_expression, interpolation, interpolation_alignment_clause,
-                invocation_expression.function, is_pattern_expression.expression, join_clause,
-                join_into_clause, labeled_statement, lambda_expression.body, let_clause,
+                invocation_expression.function, is_pattern_expression.expression,
+                labeled_statement, lambda_expression.body,
                 lock_statement, makeref_expression, member_access_expression.expression,
                 order_by_clause, postfix_unary_expression, prefix_unary_expression,
-                property_declaration.value, query_expression, range_expression, ref_expression,
+                property_declaration.value, range_expression, ref_expression,
                 reftype_expression, refvalue_expression.value, relational_pattern, return_statement,
                 select_clause, spread_element, subpattern, switch_expression, switch_expression_arm,
                 switch_statement.value, throw_expression, throw_statement,

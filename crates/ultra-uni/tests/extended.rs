@@ -4,6 +4,16 @@ use ultra_uni::extended::measure_extended_source;
 fn counts_reads_through_binding_patterns_and_aliases() {
     for (language, source, reads) in [
         (
+            "csharp",
+            include_str!("../../../test/fixtures/oss/benchmarkdotnet-ScottPlotExporter.cs"),
+            &[(81, 42)][..],
+        ),
+        (
+            "csharp",
+            include_str!("../../../test/fixtures/oss/humanizer-FractionalizeExtensions.cs"),
+            &[(82, 60)],
+        ),
+        (
             "haskell",
             include_str!("../../../test/fixtures/oss/hls-Hlint.hs"),
             &[(410, 16), (462, 10), (474, 12)][..],

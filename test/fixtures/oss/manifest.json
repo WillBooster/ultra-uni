@@ -4348,5 +4348,17 @@
     "repository": "https://github.com/shadcn-ui/ui",
     "commit": "00d00f6a6c64c5854dcfa5be1351d9f00c57383c",
     "path": "apps/v4/registry/new-york-v4/ui/breadcrumb.tsx"
+  },
+  {
+    "file": "benchmarkdotnet-ScottPlotExporter.cs",
+    "repository": "https://github.com/dotnet/BenchmarkDotNet",
+    "commit": "8905ee695955ec2b6d8417fa2674ea11fc878dc6",
+    "path": "src/BenchmarkDotNet.Exporters.Plotting/ScottPlotExporter.cs"
+  },
+  {
+    "file": "humanizer-FractionalizeExtensions.cs",
+    "repository": "https://github.com/Humanizr/Humanizer",
+    "commit": "241317e35b8c13362aebe9035af62d5bcf9333f7",
+    "path": "src/Humanizer/FractionalizeExtensions.cs"
   }
 ]

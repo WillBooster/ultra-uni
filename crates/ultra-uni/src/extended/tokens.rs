@@ -413,7 +413,10 @@ impl<'a> Context<'a> {
                 self.bound = false;
                 Role::Other
             }
-            "variable_declaration" | "catch_block" if is_variable(kind) && !self.bound => {
+            "query_expression" | "join_into_clause" if is_variable(kind) => Role::Write,
+            "variable_declaration" | "catch_block" | "join_clause" | "let_clause"
+                if is_variable(kind) && !self.bound =>
+            {
                 self.bound = true;
                 Role::Write
             }
