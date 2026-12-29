@@ -106,15 +106,16 @@ fn length(ctx: &mut Ctx, id: Id) {
     if is_explicit {
         return;
     }
-    let fix = is_boolean
-        .then(|| compare(ctx, check, id, expected))
-        .flatten();
-    ctx.report_fix(
-        LENGTH,
-        check,
-        format!("Compare the {name} explicitly with `.{name} {expected}`"),
-        fix,
-    );
+    let message = format!("Compare the {name} explicitly with `.{name} {expected}`");
+    if is_boolean {
+        ctx.report_fix(LENGTH, check, message, compare(ctx, check, id, expected));
+    } else {
+        ctx.report(
+            LENGTH,
+            check,
+            format!("{message} only if you need a boolean result"),
+        );
+    }
 }
 
 fn compare(ctx: &Ctx, check: Id, length: Id, expected: &str) -> Option<Fix> {

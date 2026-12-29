@@ -687,6 +687,14 @@ mod tests {
     }
 
     #[test]
+    fn preserves_the_numeric_result_of_logical_expressions() {
+        let source = include_str!("../../../../../test/fixtures/oss/angularjs-Angular.js");
+        let diagnostics = findings("javascript", source, super::LENGTH);
+        let length = diagnostics.iter().find(|d| d.start.line == 193).unwrap();
+        assert!(length.message.contains("only if you need a boolean"));
+    }
+
+    #[test]
     fn qualifies_top_level_await_advice_for_commonjs_targets() {
         let source =
             include_str!("../../../../../test/fixtures/oss/etherpad-migrateDirtyDBtoRealDB.ts");
