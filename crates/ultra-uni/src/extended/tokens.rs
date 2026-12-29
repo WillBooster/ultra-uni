@@ -242,6 +242,12 @@ impl Context<'_> {
             return Role::Other;
         }
         match (self.kind, field) {
+            ("foreach_statement", None) if kind == "as" => {
+                self.bound = true;
+                Role::Other
+            }
+            ("foreach_statement", None) if self.bound => Role::Write,
+            ("aliased_import" | "except_clause", Some("alias")) => Role::Write,
             (
                 "augmented_assignment"
                 | "augmented_assignment_expression"
@@ -292,7 +298,12 @@ impl Context<'_> {
             }
             ("pair_pattern", Some("value")) => self.role,
             (
-                "expression_list"
+                "pair"
+                | "by_ref"
+                | "list_literal"
+                | "list_splat_pattern"
+                | "dictionary_splat_pattern"
+                | "expression_list"
                 | "pattern_list"
                 | "tuple"
                 | "list"

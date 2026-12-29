@@ -1,13 +1,38 @@
 use ultra_uni::extended::measure_extended_source;
 
 #[test]
-fn counts_reads_of_explicit_rust_receivers() {
-    let source = include_str!("../../../test/fixtures/oss/arrayvec-array_string.rs");
-    let report = measure_extended_source("rust", source).unwrap();
-    let functions = report.metrics.complexity.unwrap().functions.unwrap();
-    for (line, expected) in [(88, 1), (178, 2)] {
-        let index = functions.iter().position(|f| f.start.line == line).unwrap();
-        assert_eq!(report.function_extras[index].dep_degree, expected);
+fn counts_reads_through_binding_patterns_and_aliases() {
+    for (language, source, reads) in [
+        (
+            "python",
+            include_str!("../../../test/fixtures/oss/django-fields-json.py"),
+            &[(521, 4), (804, 3)][..],
+        ),
+        (
+            "python",
+            include_str!("../../../test/fixtures/oss/pytest-approx.py"),
+            &[(253, 11), (269, 13)],
+        ),
+        (
+            "php",
+            include_str!("../../../test/fixtures/oss/symfony-HttpKernel.php"),
+            &[(280, 18)],
+        ),
+        (
+            "rust",
+            include_str!("../../../test/fixtures/oss/arrayvec-array_string.rs"),
+            &[(88, 1), (178, 2)],
+        ),
+    ] {
+        let report = measure_extended_source(language, source).unwrap();
+        let functions = report.metrics.complexity.unwrap().functions.unwrap();
+        for &(line, expected) in reads {
+            let index = functions.iter().position(|f| f.start.line == line).unwrap();
+            assert_eq!(
+                report.function_extras[index].dep_degree, expected,
+                "{language}:{line}"
+            );
+        }
     }
 }
 
