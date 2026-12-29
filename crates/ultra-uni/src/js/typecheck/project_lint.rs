@@ -280,16 +280,60 @@ impl<'a> Project<'a> {
 
     fn method_needs_receiver(&self, decl: Site) -> bool {
         let ast = self.ast(decl);
-        if !ast.is(decl.id, &[K::Method, K::MethodSig]) || this_is_void(ast, decl.id) {
+        if !ast.is(decl.id, &[K::Method, K::MethodSig]) {
             return false;
         }
-        let console = self.files[decl.file].path.is_empty()
-            && ast
-                .near_ancestors(decl.id)
-                .find(|&id| ast.kind(id) == K::Interface)
-                .and_then(|id| ast.field(id, F::Name))
-                .is_some_and(|name| ast.text(name) == "Console");
-        !console
+        if let Some(receiver) = self.explicit_receiver(decl) {
+            return !self.void_receiver(receiver);
+        }
+        let Some(owner) = ast
+            .parent(decl.id)
+            .and_then(|body| ast.parent(body))
+            .filter(|&id| ast.kind(id) == K::Interface)
+        else {
+            return true;
+        };
+        if self.files[decl.file].path.is_empty() {
+            return ast
+                .field(owner, F::Name)
+                .is_none_or(|name| ast.text(name) != "Console");
+        }
+        !self.fragments(decl.at(owner)).any(|part| {
+            self.files[part.file].path.is_empty() && self.builtin_detached_method(part, decl)
+        })
+    }
+
+    fn void_receiver(&self, receiver: Site) -> bool {
+        let ast = self.ast(receiver);
+        ast.field(receiver.id, F::Type)
+            .and_then(|ty| ast.first(ty))
+            .is_some_and(|ty| ast.text(ty) == "void")
+    }
+
+    fn builtin_detached_method(&self, owner: Site, decl: Site) -> bool {
+        let Some(Type::Function(method)) = self
+            .member_name(decl)
+            .and_then(|key| self.own_member(owner, key, false))
+        else {
+            return false;
+        };
+        self.explicit_receiver(method)
+            .is_some_and(|receiver| self.void_receiver(receiver))
+            && self
+                .parameters(method)
+                .into_iter()
+                .map(|param| self.parameter_shape(param))
+                .eq(self
+                    .parameters(decl)
+                    .into_iter()
+                    .map(|param| self.parameter_shape(param)))
+    }
+
+    fn parameter_shape(&self, param: Site) -> (K, bool, Option<&'a str>) {
+        let ast = self.ast(param);
+        let rest = ast.children(param.id).any(|id| ast.kind(id) == K::Rest);
+        let ty = ast.field(param.id, F::Type).and_then(|ty| ast.first(ty));
+        (ast.kind(param.id), rest, ty.map(|ty| ast.text(ty)))
     }
 
     fn destructured_methods(&self, site: Site, mut report: impl FnMut(Id)) {
@@ -485,19 +529,6 @@ fn detached(ast: &Ast, mut id: Id) -> bool {
         }
     }
     false
-}
-
-fn this_is_void(ast: &Ast, id: Id) -> bool {
-    ast.field(id, F::Parameters)
-        .and_then(|params| ast.children(params).next())
-        .is_some_and(|first| {
-            ast.field(first, F::Pattern)
-                .is_some_and(|p| ast.kind(p) == K::This)
-                && ast
-                    .field(first, F::Type)
-                    .and_then(|ty| ast.children(ty).next())
-                    .is_some_and(|ty| ast.text(ty) == "void")
-        })
 }
 
 fn primitive(name: &str) -> u8 {

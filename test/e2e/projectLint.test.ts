@@ -166,9 +166,12 @@ const copied = [service.value, service.run]`,
   });
 });
 
-test('allows detached Math functions but still reports methods that use a receiver', async () => {
+test.each([false, true])('allows detached Math functions with supplied ES5 declarations = %s', async (withES5) => {
   const source = readFileSync(new URL('../fixtures/oss/formatjs-bigdecimal-index.ts', import.meta.url), 'utf8');
   const { body } = await projectDiagnostics({
+    ...(withES5
+      ? { 'lib.es5.d.ts': readFileSync(new URL('../fixtures/oss/typescript-es5.d.ts', import.meta.url), 'utf8') }
+      : {}),
     'index.ts': source,
     'app.ts': `export const maximum = Math.max
 export function local(Math: { min(): number }) { return Math.min }`,
