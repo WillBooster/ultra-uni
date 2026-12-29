@@ -168,6 +168,9 @@ impl<'t> Node<'t> {
         next: impl Fn(Self) -> Option<Self>,
         own_answer: impl Fn(Self) -> Option<bool>,
     ) -> bool {
+        if let Some(answer) = own_answer(self) {
+            return answer;
+        }
         let mut path = Vec::new();
         let mut current = Some(self);
         let answer = loop {

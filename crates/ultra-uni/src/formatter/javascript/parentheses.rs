@@ -86,7 +86,7 @@ pub fn wrap<'a>(f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> Doc {
 
 /// Whether the `oxfmt` profile puts `node` in parentheses although it may have none in the source.
 pub fn oxfmt_adds(node: Node) -> bool {
-    if node.parent().is_none_or(|parent| !is_ordinary(parent)) && oxfmt_marks(node) {
+    if oxfmt_marks(node) && node.parent().is_none_or(|parent| !is_ordinary(parent)) {
         return !has_cast_comment(node);
     }
     let await_value = node.kind() == "await_expression";

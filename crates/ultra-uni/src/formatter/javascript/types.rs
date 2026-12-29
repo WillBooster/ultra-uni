@@ -272,15 +272,17 @@ pub fn oxfmt_keeps(node: Node) -> bool {
 
 /// Whether `node` is the `typeof a` of `(typeof a)[]` or `(typeof a)[b]`.
 fn is_queried_owner(node: Node) -> bool {
+    if node.kind() != "type_query" {
+        return false;
+    }
     let outer = outermost(node);
-    node.kind() == "type_query"
-        && outer.parent().is_some_and(|parent| {
-            matches!(parent.kind(), "array_type" | "lookup_type")
-                && parent
-                    .code_children()
-                    .next()
-                    .is_some_and(|owner| owner.start() == outer.start())
-        })
+    outer.parent().is_some_and(|parent| {
+        matches!(parent.kind(), "array_type" | "lookup_type")
+            && parent
+                .code_children()
+                .next()
+                .is_some_and(|owner| owner.start() == outer.start())
+    })
 }
 
 /// Whether `node` is `(a & b)` in `(a & b) | c`, whose parentheses are printed whether or not the

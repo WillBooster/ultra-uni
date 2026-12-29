@@ -759,13 +759,19 @@ fn format_part<'t>(
             .then(|| Output::new(rules, tree, root, printed))
             .ok_or(Rejection::Unsound);
     }
+    // The second pass of a draft can read the tree that the safety check needs anyway, but in a
+    // Worker a large file leaves no memory for a layout beside two trees.
+    let checks_draft = levels == 0
+        && root.index() == 0
+        && tree.len() <= rules.wasm_node_limit() / 4
+        && leaves_out(rules, tree, root);
     let check = |text: &str| {
         let mut next = None;
         let mut moved = Vec::new();
         reparse(text, &mut |after| {
             verify::check(rules, tree, after)?;
             moved = rules.changed_coverage(tree, after);
-            if rules.moves_comments() && moved.is_empty() {
+            if (rules.moves_comments() || checks_draft) && moved.is_empty() {
                 next = print_node(rules, after, after.root(), levels, &[]).ok();
             }
             Ok(())
@@ -780,6 +786,15 @@ fn format_part<'t>(
             return Err(Rejection::CommentsChanged);
         }
         next = retry;
+    }
+    if checks_draft && next.as_ref().is_some_and(|it| it.text == printed.text) {
+        return Ok(Output {
+            is_draft: false,
+            ..Output::new(rules, tree, root, printed)
+        });
+    }
+    if !rules.moves_comments() {
+        return Ok(Output::new(rules, tree, root, printed));
     }
     for _ in 0..MAX_REPEATS {
         let Some(changed) = next.filter(|next| next.text != printed.text) else {
@@ -801,14 +816,17 @@ fn format_part<'t>(
 impl Output {
     fn new(rules: &dyn LanguageFormatter, tree: &SyntaxTree, root: Node, printed: Printed) -> Self {
         Self {
-            is_draft: printed.text != tree.source
-                && tree
-                    .nodes()
-                    .any(|node| node.index() > root.index() && rules.is_left_out(node)),
+            is_draft: printed.text != tree.source && leaves_out(rules, tree, root),
             text: printed.text,
             has_multiline_literal: printed.has_multiline_literal,
         }
     }
+}
+
+/// Whether the output lacks a node in `root`. See [`LanguageFormatter::is_left_out`].
+fn leaves_out(rules: &dyn LanguageFormatter, tree: &SyntaxTree, root: Node) -> bool {
+    tree.nodes()
+        .any(|node| node.index() > root.index() && rules.is_left_out(node))
 }
 
 fn print_node<'t>(

@@ -95,17 +95,11 @@ pub fn is_module_call<'a>(f: &Formatter<'a>, call: Node<'a>, arguments: &[Node<'
 
 /// Whether `call` declares a test, as in `it("...", () => { ... })`.
 pub fn is_test_call<'a>(f: &Formatter<'a>, call: Node<'a>) -> bool {
-    if !is_call(call) || child(call, "optional_chain").is_some() {
-        return false;
-    }
     let (Some(function), Some(list)) = (child(call, "function"), child(call, "arguments")) else {
         return false;
     };
-    let arguments: Vec<Node> = list.code_children().collect();
-    if arguments.iter().any(|argument| has_comments(f, *argument)) {
-        return false;
-    }
-    match arguments[..] {
+    let arguments: Vec<Node> = list.code_children().take(4).collect();
+    let declares_test = match arguments[..] {
         [only] if is_angular_wrapper(call) => {
             is_function(only)
                 && call
@@ -135,7 +129,11 @@ pub fn is_test_call<'a>(f: &Formatter<'a>, call: Node<'a>) -> bool {
                 || is_function(block) && (arguments.len() == 2 || has_simple_head())
         }
         _ => false,
-    }
+    };
+    declares_test
+        && is_call(call)
+        && child(call, "optional_chain").is_none()
+        && !arguments.iter().any(|argument| has_comments(f, *argument))
 }
 
 /// Whether `function` belongs to the arguments of a call that declares a test, whose parameters
