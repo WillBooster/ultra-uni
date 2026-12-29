@@ -13,7 +13,7 @@ const usage = `Usage: ultra-uni <command> [options] <paths...>
   lint     [--cache] [--config file] [--fix [--unsafe] | --fix-dangerously]
            [--deny-warnings | --max-warnings N] [--quiet] [--json | --format json]
            [--type-aware] [--type-check] [--project-config file.json]
-  format   [--cache] [--check | --write] [--profile default|oxfmt]
+  format   [--cache] [--check | --write] [--profile default|oxfmt100|oxfmt]
   measure  Print aggregate complexity metrics as JSON
   clones   [--min-tokens N] [--min-similarity N]
            Print groups of copied code as JSON, the most redundant lines first

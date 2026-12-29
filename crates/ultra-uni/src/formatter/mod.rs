@@ -138,10 +138,15 @@ use crate::{
 pub enum Profile {
     #[default]
     Default,
+    Oxfmt100,
     Oxfmt,
 }
 
 impl Profile {
+    fn is_oxfmt(self) -> bool {
+        self != Self::Default
+    }
+
     fn line_width(self) -> usize {
         self.select(LINE_WIDTH, 120)
     }
@@ -152,54 +157,84 @@ impl Profile {
 
     fn select<T>(self, default: T, oxfmt: T) -> T {
         match self {
-            Self::Default => default,
+            Self::Default | Self::Oxfmt100 => default,
             Self::Oxfmt => oxfmt,
         }
     }
 }
 
+struct Formatters {
+    css: css::Css,
+    scss: css::Css,
+    json: json::Json,
+    json5: json::Json,
+    graphql: graphql::Graphql,
+    javascript: javascript::JavaScript,
+    tsx: javascript::JavaScript,
+}
+
 fn resolve(language: &str, profile: Profile) -> Option<&'static dyn LanguageFormatter> {
+    let rules = profile.formatters();
     Some(match language {
-        "css" | "less" => profile.select(
-            &css::CSS,
-            &css::Css {
-                profile: Profile::Oxfmt,
-                ..css::CSS
-            },
-        ),
-        "scss" => profile.select(
-            &css::SCSS,
-            &css::Css {
-                profile: Profile::Oxfmt,
-                ..css::SCSS
-            },
-        ),
-        "json" | "jsonc" => profile.select(
-            &json::JSON,
-            &json::Json {
-                profile: Profile::Oxfmt,
-                ..json::JSON
-            },
-        ),
-        "json5" => profile.select(
-            &json::JSON5,
-            &json::Json {
-                profile: Profile::Oxfmt,
-                ..json::JSON5
-            },
-        ),
-        "graphql" => profile.select(
-            &graphql::Graphql(Profile::Default),
-            &graphql::Graphql(Profile::Oxfmt),
-        ),
+        "css" | "less" => &rules.css,
+        "scss" => &rules.scss,
+        "json" | "jsonc" => &rules.json,
+        "json5" => &rules.json5,
+        "graphql" => &rules.graphql,
         "java" => &java::Java,
         "csharp" => &csharp::CSharp { has_arms: false },
-        "javascript" | "typescript" | "tsx" => javascript::standalone(language == "tsx", profile),
+        "javascript" | "typescript" => &rules.javascript,
+        "tsx" => &rules.tsx,
         "php" => &php::Php,
         "python" => &python::Python,
         "ruby" => &ruby::Ruby,
         _ => return None,
     })
+}
+
+impl Profile {
+    fn formatters(self) -> &'static Formatters {
+        const DEFAULT: Formatters = formatters(Profile::Default);
+        const OXFMT100: Formatters = formatters(Profile::Oxfmt100);
+        const OXFMT: Formatters = formatters(Profile::Oxfmt);
+        match self {
+            Self::Default => &DEFAULT,
+            Self::Oxfmt100 => &OXFMT100,
+            Self::Oxfmt => &OXFMT,
+        }
+    }
+}
+
+const fn formatters(profile: Profile) -> Formatters {
+    let javascript = javascript::JavaScript {
+        tsx: false,
+        in_attribute: false,
+        profile,
+    };
+    Formatters {
+        css: css::Css {
+            profile,
+            ..css::CSS
+        },
+        scss: css::Css {
+            profile,
+            ..css::SCSS
+        },
+        json: json::Json {
+            profile,
+            json5: false,
+        },
+        json5: json::Json {
+            profile,
+            json5: true,
+        },
+        graphql: graphql::Graphql(profile),
+        tsx: javascript::JavaScript {
+            tsx: true,
+            ..javascript
+        },
+        javascript,
+    }
 }
 
 /// The line width of languages without a convention of their own.

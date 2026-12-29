@@ -14,17 +14,17 @@ import {
 
 const names = ['.oxfmtrc.json', '.oxfmtrc.jsonc', 'oxfmt.config.ts', 'oxfmt.config.mts'];
 const profiles = {
-  // The default layout expands objects by width and content, which no value of objectWrap asks for.
-  default: layouts({ printWidth: 100, singleQuote: false, trailingComma: 'all', objectWrap: [] }),
-  oxfmt: layouts({ printWidth: 120, singleQuote: true, trailingComma: 'es5', objectWrap: 'preserve' }),
+  oxfmt100: layouts({ printWidth: 100, singleQuote: false, trailingComma: 'all' }),
+  oxfmt: layouts({ printWidth: 120, singleQuote: true, trailingComma: 'es5' }),
 };
 
 function layouts(profile) {
-  const { printWidth, singleQuote, objectWrap } = profile;
+  const { printWidth, singleQuote } = profile;
   const common = { endOfLine: 'lf', insertFinalNewline: true, tabWidth: 2, printWidth };
   const data = { ...common, bracketSpacing: true, useTabs: false };
+  const json = { ...data, objectWrap: 'preserve' };
   const script = {
-    ...data,
+    ...json,
     ...profile,
     arrowParens: 'always',
     bracketSameLine: false,
@@ -35,7 +35,6 @@ function layouts(profile) {
     semi: true,
     singleAttributePerLine: false,
   };
-  const json = { ...data, objectWrap };
   const style = { ...common, singleQuote, useTabs: false };
   const document = { ...script, embeddedLanguageFormatting: 'auto' };
   const markup = { ...document, htmlWhitespaceSensitivity: 'css' };
@@ -109,7 +108,7 @@ function resolveLayout(target, own, shared, editor) {
   if (sources.length === 0) return;
   // Without a configuration of oxfmt, `bun fmt` starts from the defaults of Prettier.
   const prettier = !own && shared && shared.options.flavor !== 'oxfmt';
-  const defaults = own || shared ? { trailingComma: 'all' } : {};
+  const defaults = own || shared ? { trailingComma: 'all', objectWrap: 'preserve' } : {};
   if (prettier) defaults.printWidth = 80;
   const options = Object.assign(defaults, ...sources.map((layer) => layer.options));
   if (!prettier && options.printWidth === 'off') delete options.printWidth;
@@ -187,7 +186,7 @@ function numberOf(value) {
 }
 
 function layoutForLanguage(options, language, files, target) {
-  if (!profiles.default[language]) return {};
+  if (!profiles.oxfmt100[language]) return {};
   // oxfmt accepts comments in tsconfig.json and .babelrc but still writes them without trailing commas.
   if (language === 'jsonc' && ['', '.json'].includes(path.extname(target).toLowerCase())) {
     return profileOf(options, 'json', files);
@@ -201,7 +200,7 @@ function layoutForLanguage(options, language, files, target) {
 }
 
 function profileOf(options, language, files) {
-  const defaults = profiles.default[language];
+  const defaults = profiles.oxfmt100[language];
   const trailingComma = defaults.trailingComma === 'all' ? 'all' : undefined;
   const layout = { printWidth: 100, singleQuote: false, trailingComma, ...options };
   const [closest] = Object.entries(profiles)
@@ -209,10 +208,11 @@ function profileOf(options, language, files) {
     .toSorted((a, b) => a.gaps.length - b.gaps.length);
   if (closest.gaps.length > 0) {
     const gaps = closest.gaps.join(', ');
-    if (defaults !== profiles.default.javascript) return { conflict: `${gaps} (${files})` };
+    if (defaults !== profiles.oxfmt100.javascript) return { conflict: `${gaps} (${files})` };
     throw new Error(`${files}: ultra-uni cannot format with ${gaps}. Pass --profile to use one of its layouts`);
   }
-  return { options: closest.profile === 'default' ? undefined : { profile: closest.profile } };
+  if (closest.profile === 'oxfmt100' && options.objectWrap === undefined) return {};
+  return { options: { profile: closest.profile } };
 }
 
 function conflictsOf(options, expected) {

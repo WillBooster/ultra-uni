@@ -1045,7 +1045,28 @@ test('checks embedded JSONC against the formatter settings of the Markdown file'
   });
 });
 
-test('refuses an objectWrap that the selected layout does not follow', () => {
+test('applies the default objectWrap of a formatter configuration to objects in scripts', () => {
+  write('.oxfmtrc.json', {});
+  write('a.ts', readFileSync(path.join(root, 'test/fixtures/oss/payload-buildSearchParams.ts'), 'utf8'));
+  expect(run(['format', '--write', 'a.ts']).status).toBe(0);
+  expect(read('a.ts')).toContain('const subQueryOptions = {\n  lean: true,\n};');
+});
+
+test('preserves object breaks in configured documents and embedded scripts at 100 columns', () => {
+  write('bunfig.toml', '[fmt]\nprintWidth = 100\n');
+  const script = "const obj = {\n  key:'value'\n}";
+  write('a.md', `\`\`\`ts\n${script}\n\`\`\`\n`);
+  write('a.vue', `<script setup>\n${script}\n</script>\n`);
+  write('a.html', `<script>\n${script}\n</script>\n`);
+  write('a.json', '[{\n"key":"value"}]');
+  expect(run(['format', '--write', 'a.md', 'a.vue', 'a.html', 'a.json'])).toMatchObject({ status: 0, stderr: '' });
+  for (const name of ['a.md', 'a.vue', 'a.html']) {
+    expect(read(name)).toMatch(/const obj = \{\n +key: "value",/u);
+  }
+  expect(read('a.json')).toMatch(/\{\n +"key": "value"/u);
+});
+
+test('preserves multiline objects at both widths and refuses collapse', () => {
   const kept = 'export const x = {\n  a: 1,\n};\n';
   write('a.tsx', kept);
   const format = (options: object): ReturnType<typeof run> => {
@@ -1053,8 +1074,12 @@ test('refuses an objectWrap that the selected layout does not follow', () => {
     return run(['format', '--stdin-filepath', 'a.tsx'], kept);
   };
   const wide = { printWidth: 120, singleQuote: true, trailingComma: 'es5' };
+  expect(format({ objectWrap: 'preserve' }).stdout).toBe(kept);
   expect(format({ ...wide, objectWrap: 'preserve' }).stdout).toBe(kept);
-  for (const options of [{ objectWrap: 'collapse' }, { objectWrap: 'preserve' }, { ...wide, objectWrap: 'collapse' }]) {
+  expect(run(['format', '--profile', 'default', '--stdin-filepath', 'a.tsx'], kept).stdout).toBe(
+    'export const x = { a: 1 };\n'
+  );
+  for (const options of [{ objectWrap: 'collapse' }, { ...wide, objectWrap: 'collapse' }]) {
     expect(format(options)).toMatchObject({
       status: 2,
       stderr: expect.stringMatching(/oxfmtrc.json: ultra-uni cannot format with objectWrap \S+\. Pass/u),

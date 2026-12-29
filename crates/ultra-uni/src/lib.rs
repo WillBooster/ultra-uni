@@ -211,9 +211,10 @@ export interface FormatOptions {
   /**
    * 'oxfmt' targets 120 columns in JavaScript, JSX, TypeScript, TSX, CSS, Less, SCSS, JSON, JSONC,
    * JSON5, GraphQL, YAML flow collections, HTML and Vue. Supported Markdown code fences and
-   * script and style blocks in HTML and Vue use the same profile.
+   * script and style blocks in HTML and Vue use the same profile. 'oxfmt100' uses 100 columns,
+   * double quotes and trailing commas in multiline calls.
    */
-  profile?: 'default' | 'oxfmt';
+  profile?: 'default' | 'oxfmt100' | 'oxfmt';
 }
 
 export interface CloneOptions {

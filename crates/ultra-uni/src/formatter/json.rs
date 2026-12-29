@@ -12,15 +12,6 @@ pub struct Json {
     pub json5: bool,
 }
 
-pub const JSON: Json = Json {
-    json5: false,
-    profile: Profile::Default,
-};
-pub const JSON5: Json = Json {
-    json5: true,
-    ..JSON
-};
-
 impl LanguageFormatter for Json {
     fn profile(&self) -> Profile {
         self.profile
@@ -68,7 +59,7 @@ impl Json {
         let pairs: Vec<Node> = node.code_children().collect();
         let broken = match self.profile {
             Profile::Default => node.parent().is_none_or(|parent| parent.kind() != "array"),
-            Profile::Oxfmt => pairs
+            Profile::Oxfmt | Profile::Oxfmt100 => pairs
                 .first()
                 .is_some_and(|pair| node.source()[node.start()..pair.start()].contains('\n')),
         };
@@ -83,7 +74,7 @@ impl Json {
         };
         let has_rows = match self.profile {
             Profile::Default => elements.iter().filter(is_container).nth(1).is_some(),
-            Profile::Oxfmt => layouts::is_table(&elements),
+            Profile::Oxfmt | Profile::Oxfmt100 => layouts::is_table(&elements),
         };
         let is_numeric = elements.iter().all(|element| element.kind() == "number");
         let body = if is_numeric {

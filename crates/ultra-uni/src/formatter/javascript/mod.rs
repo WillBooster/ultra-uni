@@ -36,27 +36,9 @@ pub struct JavaScript {
     pub profile: Profile,
 }
 
-pub fn standalone(tsx: bool, profile: Profile) -> &'static JavaScript {
-    const JS: JavaScript = JavaScript {
-        tsx: false,
-        in_attribute: false,
-        profile: Profile::Default,
-    };
-    const OXFMT: JavaScript = JavaScript {
-        profile: Profile::Oxfmt,
-        ..JS
-    };
-    match (tsx, profile) {
-        (false, Profile::Default) => &JS,
-        (false, Profile::Oxfmt) => &OXFMT,
-        (true, Profile::Default) => &JavaScript { tsx: true, ..JS },
-        (true, Profile::Oxfmt) => &JavaScript { tsx: true, ..OXFMT },
-    }
-}
-
 impl Formatter<'_> {
     fn oxfmt(&self) -> bool {
-        self.rules.profile() == Profile::Oxfmt
+        self.rules.profile().is_oxfmt()
     }
 }
 
@@ -107,9 +89,7 @@ impl LanguageFormatter for JavaScript {
                 doc = f.concat([doc, f.space(), f.dangling_comments(node)]);
             }
         }
-        if parentheses::adds(node)
-            || self.profile == Profile::Oxfmt && parentheses::oxfmt_adds(node)
-        {
+        if parentheses::adds(node) || self.profile.is_oxfmt() && parentheses::oxfmt_adds(node) {
             doc = parentheses::wrap(f, node, doc);
         }
         doc
