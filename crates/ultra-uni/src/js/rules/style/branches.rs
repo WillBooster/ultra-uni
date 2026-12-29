@@ -1,10 +1,12 @@
 use std::collections::HashSet;
+use std::ops::ControlFlow::{Break, Continue};
 
-use super::super::super::ast::{Ast, F, Id, K};
+use super::super::super::ast::{Ast, F, Id, K, MAX_ANCESTORS};
 use super::super::super::scope::flag;
 use super::super::super::{Ctx, Fix};
 use super::shape::{
-    ExpressionParents, is_async, is_call, is_logical, method_call, same_expression,
+    ExpressionDistances, ExpressionParents, is_async, is_call, is_logical, method_call,
+    same_expression,
 };
 use super::{BRACES, LONELY, Selection, TERNARY, TOP_LEVEL, TYPE_ERROR};
 
@@ -328,7 +330,12 @@ pub fn combined_arrays(ast: &Ast, parents: &ExpressionParents) -> HashSet<Id> {
     combined
 }
 
-pub fn top_level_promise(ctx: &mut Ctx, id: Id, combined: &HashSet<Id>) {
+pub fn top_level_promise(
+    ctx: &mut Ctx,
+    id: Id,
+    combined: &HashSet<Id>,
+    distances: &mut ExpressionDistances,
+) {
     let ast = ctx.ast;
     if !is_call(ast, id) || ast.parent(id).is_some_and(|list| combined.contains(&list)) {
         return;
@@ -352,18 +359,27 @@ pub fn top_level_promise(ctx: &mut Ctx, id: Id, combined: &HashSet<Id>) {
     } else {
         return;
     };
-    if !is_handled(ast, id) && !in_function_or_class(ast, id) {
+    if !is_handled(ast, id) && !in_function_or_class(ast, id, distances) {
         ctx.report(TOP_LEVEL, id, message);
     }
 }
 
-fn in_function_or_class(ast: &Ast, id: Id) -> bool {
-    ast.near_ancestors(id).any(|outer| match ast.kind(outer) {
-        K::Arrow | K::ClassBody => true,
-        K::Block => ast
-            .parent(outer)
-            .is_some_and(|owner| ast.is_function(owner)),
-        _ => false,
+fn in_function_or_class(ast: &Ast, id: Id, distances: &mut ExpressionDistances) -> bool {
+    distances.matches_within(id, MAX_ANCESTORS, |id| {
+        let Some(outer) = ast.parent(id) else {
+            return Break(false);
+        };
+        match ast.kind(outer) {
+            K::Arrow | K::ClassBody => Break(true),
+            K::Block
+                if ast
+                    .parent(outer)
+                    .is_some_and(|owner| ast.is_function(owner)) =>
+            {
+                Break(true)
+            }
+            _ => Continue(outer),
+        }
     })
 }
 

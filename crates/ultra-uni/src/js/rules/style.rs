@@ -26,6 +26,7 @@ macro_rules! optional_rules {
             comparison: Option<(Equality, NullComparison)>,
             parents: shape::ExpressionParents,
             combined: HashSet<Id>,
+            function_distances: shape::ExpressionDistances,
             index_searches: HashMap<Id, bool>,
             array_distances: shape::ExpressionDistances,
             pattern_distances: shape::ExpressionDistances,
@@ -169,7 +170,12 @@ impl Selection {
                 self.call(ctx, id);
                 self.invocation(ctx, id);
                 if self.top_level {
-                    branches::top_level_promise(ctx, id, &self.combined);
+                    branches::top_level_promise(
+                        ctx,
+                        id,
+                        &self.combined,
+                        &mut self.function_distances,
+                    );
                 }
             }
             K::New => self.construction(ctx, id),

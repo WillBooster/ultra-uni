@@ -260,6 +260,7 @@ pub struct Ast<'a> {
 }
 
 const NONE: u32 = u32::MAX;
+pub(super) const MAX_ANCESTORS: usize = 1_000;
 
 /// How many nested parentheses and assertions to look through. Rules do so for each use of a
 /// variable, so without a limit the time is quadratic for generated code.
@@ -436,7 +437,7 @@ impl<'a> Ast<'a> {
     /// The nearest ancestors, for questions asked for each name of a long `a + b + ...`, whose nodes
     /// are nested as deeply as it is long.
     pub fn near_ancestors(&self, id: Id) -> impl Iterator<Item = Id> {
-        self.ancestors(id).take(1_000)
+        self.ancestors(id).take(MAX_ANCESTORS)
     }
 
     /// The last node of the subtree of `id`.
