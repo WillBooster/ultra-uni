@@ -2832,12 +2832,6 @@
     "path": "tools/update-rule-type-headers.js"
   },
   {
-    "file": "docusaurus-mdx-loader-options.ts",
-    "repository": "https://github.com/facebook/docusaurus",
-    "commit": "a6c9d9316f02af063c25d68faa5e2ef0789d12ba",
-    "path": "packages/docusaurus-mdx-loader/src/options.ts"
-  },
-  {
     "file": "trpc-requestManager.ts",
     "repository": "https://github.com/trpc/trpc",
     "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
