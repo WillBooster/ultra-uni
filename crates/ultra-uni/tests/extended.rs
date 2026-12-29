@@ -1,6 +1,17 @@
 use ultra_uni::extended::measure_extended_source;
 
 #[test]
+fn counts_reads_of_explicit_rust_receivers() {
+    let source = include_str!("../../../test/fixtures/oss/arrayvec-array_string.rs");
+    let report = measure_extended_source("rust", source).unwrap();
+    let functions = report.metrics.complexity.unwrap().functions.unwrap();
+    for (line, expected) in [(88, 1), (178, 2)] {
+        let index = functions.iter().position(|f| f.start.line == line).unwrap();
+        assert_eq!(report.function_extras[index].dep_degree, expected);
+    }
+}
+
+#[test]
 fn counts_operators_operands_and_repeated_uses() {
     let report = measure_extended_source("javascript", "function f(x) { return x + x; }").unwrap();
     let file = report.halstead;
