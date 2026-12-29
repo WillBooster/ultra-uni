@@ -2704,5 +2704,11 @@
     "repository": "https://github.com/chinchang/hint.css",
     "commit": "e9281cf24369459bc8ca8ca3263f792601db8a93",
     "path": "src/hint-theme.scss"
+  },
+  {
+    "file": "formatjs-bigdecimal-index.ts",
+    "repository": "https://github.com/formatjs/formatjs",
+    "commit": "3c9fa4d4e7982bfd5307811070ee56459ed8b928",
+    "path": "packages/bigdecimal/index.ts"
   }
 ]

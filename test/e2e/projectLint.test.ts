@@ -166,6 +166,37 @@ const copied = [service.value, service.run]`,
   });
 });
 
+test.each([false, true])(
+  'allows detached Math functions with supplied standard declarations = %s',
+  async (withLibrary) => {
+    const source = readFileSync(new URL('../fixtures/oss/formatjs-bigdecimal-index.ts', import.meta.url), 'utf8');
+    const { body } = await projectDiagnostics({
+      ...(withLibrary
+        ? {
+            'lib.es5.d.ts': readFileSync(new URL('../fixtures/oss/typescript-es5.d.ts', import.meta.url), 'utf8'),
+            'lib.es2015.core.d.ts': readFileSync(
+              new URL('../fixtures/oss/typescript-es2015.core.d.ts', import.meta.url),
+              'utf8'
+            ),
+          }
+        : {}),
+      'index.ts': source,
+      'app.ts': `export const maximum = Math.max
+export function local(Math: { min(): number }) { return Math.min }`,
+    });
+    expect(body).toMatchObject({
+      result: {
+        lint: {
+          'index.ts': expect.not.arrayContaining([
+            expect.objectContaining({ rule: method, start: expect.objectContaining({ line: 3 }) }),
+          ]),
+          'app.ts': [{ rule: method, start: { line: 2 } }],
+        },
+      },
+    });
+  }
+);
+
 test('resolves constrained receivers and respects shadowing of built-ins', async () => {
   const { body } = await projectDiagnostics({
     'domain.ts': "export type Mode = 'dev' | 'prod'; export interface Client { run(): void }",
