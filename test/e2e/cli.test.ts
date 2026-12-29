@@ -679,6 +679,24 @@ app.ts:2:1 error no-debugger
   expect(run(['lint', '--config', '.oxlintrc', 'nested/app.ts']).stdout).toContain('error eqeqeq');
 });
 
+test('matches oxlint overrides on both sides of the directory of an explicit configuration', () => {
+  const files = ['app/a.js', 'app/b.js', 'config/app/a.js', 'config/app/b.js'];
+  for (const file of files) write(file, 'debugger;\n');
+  write('config/shared.json', {
+    ignorePatterns: ['app/b.js'],
+    overrides: [
+      { files: ['**/*.js'], rules: { 'no-debugger': 'error' } },
+      { files: ['app/a.js'], rules: { 'no-debugger': 'off' } },
+    ],
+  });
+  const result = run(['lint', '--config', 'config/shared.json', '--json', ...files]);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject([
+    { file: 'app/a.js', severity: 'error' },
+    { file: 'app/b.js', severity: 'error' },
+  ]);
+});
+
 test('preserves equality options through prefixed rules and overrides with numeric severities', () => {
   for (const name of ['app.ts', 'off.ts', 'test/app.ts']) {
     write(name, 'export const x = a == b || a == null || typeof a == "number";\n');

@@ -25,7 +25,7 @@ export function configResolver(names, explicit, rootOf, load) {
       const { directory, ignores, resolve } = await loadOnce(file);
       const relative = path.relative(directory, target).replaceAll(path.sep, '/');
       if (ignore.isPathValid(relative) && ignores(relative)) return ignored;
-      return resolve(relative);
+      return resolve(relative, target);
     },
     /** What `load` returned for the configuration of the working directory. */
     async root() {
@@ -149,7 +149,7 @@ export function checkShape(file, schema, value) {
 }
 
 /**
- * Whether the globs of an override select a path relative to the configuration. As in oxlint and oxfmt, a glob without
+ * Whether the globs of an override select a path. As in oxlint and oxfmt, a glob without
  * a slash matches the name of a file in any directory.
  */
 export async function overrideMatcher({ files, excludeFiles }) {

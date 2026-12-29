@@ -29,8 +29,9 @@ export function lintConfigs(explicit, rootOf, note) {
     return {
       ignorePatterns: config.ignorePatterns,
       options: config.options,
-      resolve(relative) {
-        const layers = overrides.filter(({ matches }) => matches(relative));
+      resolve(relative, target) {
+        const name = relative.startsWith('../') ? target.replaceAll(path.sep, '/') : relative;
+        const layers = overrides.filter(({ matches }) => matches(name));
         const key = layers.map(({ override }) => config.overrides.indexOf(override)).join(',');
         // Files with the same settings share one object, which lets project checks reuse the single-file analysis.
         if (!resolved.has(key)) resolved.set(key, settingsOf(config, layers));
