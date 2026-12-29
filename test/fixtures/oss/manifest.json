@@ -2692,5 +2692,11 @@
     "repository": "https://github.com/riscv-software-src/riscv-isa-sim",
     "commit": "7d673bdd2582a39e39d128167c80d0e068124f5d",
     "path": "riscv/insns/vcompress_vm.h"
+  },
+  {
+    "file": "vscode-shaderlab.json",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "extensions/shaderlab/language-configuration.json"
   }
 ]

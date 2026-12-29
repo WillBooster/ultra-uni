@@ -150,3 +150,10 @@ test('keeps parameters stable after wrapping an object return type', async () =>
   const { result } = z.object({ result: z.string() }).parse(first.body);
   expect(await call('format', 'typescript', result, profile)).toEqual(first);
 });
+
+test('keeps each row of a JSON matrix on its own line', async () => {
+  const source = readFileSync(path.join(import.meta.dirname, '../fixtures/oss/vscode-shaderlab.json'), 'utf8');
+  expect(await call('format', 'json', source, profile)).toMatchObject({
+    body: { result: expect.stringContaining('"brackets": [\n    ["{", "}"],\n    ["[", "]"],\n    ["(", ")"]\n  ]') },
+  });
+});

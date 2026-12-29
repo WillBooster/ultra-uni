@@ -1,5 +1,3 @@
-//! Layouts of code with braces that do not depend on the kinds of nodes of a grammar.
-
 use super::{Doc, Formatter};
 use crate::syntax::Node;
 
@@ -411,4 +409,12 @@ pub fn as_written<'a>(f: &Formatter<'a>, nodes: &[Node<'a>]) -> Option<(Doc, usi
     let is_joined = |pair: &&[Node<'a>]| f.are_joined(pair[0], pair[1]);
     let joined = nodes.windows(2).take_while(is_joined).count();
     Some((f.as_written(first, nodes[joined]), joined + 1))
+}
+
+pub(super) fn is_table(elements: &[Node]) -> bool {
+    elements.len() > 1
+        && matches!(elements[0].kind(), "array" | "object")
+        && elements.iter().all(|element| {
+            element.kind() == elements[0].kind() && element.code_children().nth(1).is_some()
+        })
 }

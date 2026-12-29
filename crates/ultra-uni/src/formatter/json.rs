@@ -81,8 +81,10 @@ impl Json {
         let is_container = |node: &&Node| {
             matches!(node.kind(), "object" | "array") && node.code_children().next().is_some()
         };
-        let has_rows = self.profile == Profile::Default
-            && elements.iter().filter(is_container).nth(1).is_some();
+        let has_rows = match self.profile {
+            Profile::Default => elements.iter().filter(is_container).nth(1).is_some(),
+            Profile::Oxfmt => layouts::is_table(&elements),
+        };
         let is_numeric = elements.iter().all(|element| element.kind() == "number");
         let body = if is_numeric {
             numbers(f, &elements)
