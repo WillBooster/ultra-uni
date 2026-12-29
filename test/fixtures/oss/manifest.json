@@ -3600,12 +3600,6 @@
     "path": "src/vs/base/common/types.ts"
   },
   {
-    "file": "ant-design-x-filter-search.tsx",
-    "repository": "https://github.com/ant-design/x",
-    "commit": "a68136307c78a5a41ede9c071cdc53bc6ff2fefb",
-    "path": "packages/x/docs/x-card/demo/A2UI_v0.8/filter-search.tsx"
-  },
-  {
     "file": "umbrella-sample.ts",
     "repository": "https://github.com/thi-ng/umbrella",
     "commit": "1f497cb5a45f603756ee1da5976dd4cd17c7f351",
@@ -4096,5 +4090,11 @@
     "repository": "https://github.com/typescript-eslint/typescript-eslint",
     "commit": "37d6b6177ffe900c0190a71e4de7c088e4903132",
     "path": "packages/eslint-plugin/src/rules/no-misused-promises.ts"
+  },
+  {
+    "file": "effect-trie.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
+    "path": "packages/effect/src/internal/trie.ts"
   }
 ]

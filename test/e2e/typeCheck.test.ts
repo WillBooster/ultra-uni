@@ -3172,7 +3172,12 @@ export const bad = (value?: string, other?: string) => { invariant(other); retur
   },
   {
     name: 'an array that a generic call around it can take as a tuple',
-    files: { 'filter-search.tsx': fixture('ant-design-x-filter-search.tsx') },
+    files: {
+      'internal/trie.ts': fixture('effect-trie.ts'),
+      'Option.ts': `export interface Option<A> { readonly valueOrUndefined: A | undefined }
+export declare function some<A>(value: A): Option<A>;
+export declare function none<A = never>(): Option<A>;`,
+    },
     use: `declare function load<T>(key: string, fallback: T): T;
 declare function take(range: [number, number]): void;
 let range: [number, number];
@@ -3181,7 +3186,7 @@ take(load('range', [0, 1]));
 const either = load('range', [0, 1]) || [1, 2];
 export const bad = (list: number[]) => { take(list); return [range, either]; };`,
     useError: { code: 'TS2345', start: { line: 7 } },
-    absent: [['filter-search.tsx', 'TS2322']],
+    absent: [['internal/trie.ts', 'TS2322']],
   },
   {
     name: 'a variable in a nested pattern with the name of a property around it',
