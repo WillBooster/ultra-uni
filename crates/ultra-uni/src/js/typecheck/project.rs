@@ -124,7 +124,7 @@ impl<'a> Project<'a> {
         self.index(file, &mut input);
         if nested_bindings {
             self.namespace_interfaces(file, &input.ast);
-            self.index_assignments(file, &input);
+            self.index_module_exports(file, &input);
         }
         self.files.push(input);
     }
@@ -135,9 +135,6 @@ impl<'a> Project<'a> {
             self.augment_globals(file, &input.ast, statement);
             let export = input.ast.kind(statement) == K::ExportStatement;
             input.module |= export || input.ast.kind(statement) == K::ImportStatement;
-            if let Some(specifier) = star_export(&input.ast, statement) {
-                input.exports.stars.push(specifier);
-            }
             for (name, id) in declarations(&input.ast, statement) {
                 let site = Site { file, id };
                 let kind = input.ast.kind(id);
@@ -628,13 +625,6 @@ pub(super) fn language(path: &str) -> Option<(&'static str, bool)> {
         "javascript" => Some(("javascript", false)),
         _ => None,
     }
-}
-
-fn star_export<'a>(ast: &Ast<'a>, statement: Id) -> Option<&'a str> {
-    if ast.kind(statement) != K::ExportStatement || ast.token(statement, "*").is_none() {
-        return None;
-    }
-    ast.plain_string(ast.field(statement, F::Source)?)
 }
 
 // code-gauge-allow functionNcss -- one table selects the names of each kind of declaration

@@ -106,7 +106,6 @@ struct Exports<'a> {
     types: HashMap<&'a str, Site>,
     values: HashMap<&'a str, Site>,
     namespaces: HashMap<&'a str, Site>,
-    stars: Vec<&'a str>,
 }
 
 /// What a name is used as, which decides among declarations that share it.
@@ -147,6 +146,7 @@ struct Project<'a> {
     augmentations: HashMap<Site, Vec<Site>>,
     primary_interfaces: HashMap<Site, Site>,
     assignments: HashMap<Site, exports::Assignment>,
+    stars: HashMap<Site, Vec<&'a str>>,
     ambient: BTreeMap<&'a str, Site>,
     module_augmentations: Vec<(&'a str, Site)>,
     never_names: HashSet<&'a str>,

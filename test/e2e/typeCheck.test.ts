@@ -641,6 +641,21 @@ test.each([
   }
 );
 
+test('a namespace import sees star exports inside an ambient module', async () => {
+  const { body } = await checkProject({
+    'pathTransform.ts': fixture('babylon-pathTransform.ts'),
+    'fs.d.ts': `declare module 'node:fs' {
+      export function existsSync(path: string): boolean;
+      export function writeFileSync(path: string, text: string): void;
+    }
+    declare module 'fs' { export * from 'node:fs'; }`,
+  });
+  for (const line of [227, 228]) {
+    const missing = expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) });
+    expect(body).toMatchObject({ result: { 'pathTransform.ts': expect.not.arrayContaining([missing]) } });
+  }
+});
+
 test('named imports and re-exports see merged declarations in an assigned namespace', async () => {
   const files = {
     'src/consumer.ts': `import type { Node } from './index';

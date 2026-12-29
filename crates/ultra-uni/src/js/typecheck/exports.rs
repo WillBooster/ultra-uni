@@ -38,10 +38,10 @@ impl<'a> Export<'a> {
 }
 
 impl<'a> Project<'a> {
-    pub(super) fn index_assignments(&mut self, file: usize, input: &File<'a>) {
+    pub(super) fn index_module_exports(&mut self, file: usize, input: &File<'a>) {
         let ast = &input.ast;
         for (statement, node) in ast.nodes.iter().enumerate() {
-            if node.kind != K::ExportStatement || ast.token(statement, "=").is_none() {
+            if node.kind != K::ExportStatement {
                 continue;
             }
             let (Some(body), Some(id)) = (ast.parent(statement), ast.first(statement)) else {
@@ -54,28 +54,17 @@ impl<'a> Project<'a> {
             } else {
                 continue;
             };
-            let local;
-            let names = if body == 0 {
-                &input.names
-            } else {
-                local = ambient_names(input, file, body);
-                &local
-            };
-            let expression = Site { file, id };
-            let assignment = if ast.kind(id) == K::Ident {
-                let name = ast.text(id);
-                Assignment {
-                    value: names.values.get(name).copied().unwrap_or(expression),
-                    namespace: names.namespaces.get(name).copied(),
-                }
-            } else {
-                Assignment {
-                    value: expression,
-                    namespace: None,
-                }
-            };
-            self.assignments
-                .insert(Site { file, id: owner }, assignment);
+            let module = Site { file, id: owner };
+            if ast.token(statement, "*").is_some()
+                && let Some(source) = ast.field(statement, F::Source)
+                && let Some(specifier) = ast.plain_string(source)
+            {
+                self.stars.entry(module).or_default().push(specifier);
+            }
+            if ast.token(statement, "=").is_some() {
+                self.assignments
+                    .insert(module, assignment(input, body, Site { file, id }));
+            }
         }
     }
 
@@ -232,20 +221,24 @@ impl<'a> Project<'a> {
         meaning: Meaning,
         pending: &mut Vec<Site>,
     ) -> Option<Site> {
-        if module.id != 0 {
-            return self.ambient_member(module, name, meaning);
+        let direct = if module.id == 0 {
+            self.files[module.file].exports.lookup(name, meaning)
+        } else {
+            self.ambient_member(module, name, meaning)
+        };
+        if direct.is_none() && name != "default" {
+            for part in self.fragments(module) {
+                if let Some(stars) = self.stars.get(&part) {
+                    pending.extend(
+                        stars
+                            .iter()
+                            .rev()
+                            .filter_map(|spec| self.module(part, spec)),
+                    );
+                }
+            }
         }
-        let exports = &self.files[module.file].exports;
-        if name != "default" {
-            pending.extend(
-                exports
-                    .stars
-                    .iter()
-                    .rev()
-                    .filter_map(|spec| self.module(module, spec)),
-            );
-        }
-        exports.lookup(name, meaning)
+        direct
     }
 
     /// What a type name, or an imported namespace before one, stands for.
@@ -352,6 +345,27 @@ impl<'a> Project<'a> {
             _ => "default",
         };
         Some((module, name))
+    }
+}
+
+fn assignment(input: &File, body: usize, expression: Site) -> Assignment {
+    if input.ast.kind(expression.id) != K::Ident {
+        return Assignment {
+            value: expression,
+            namespace: None,
+        };
+    }
+    let local;
+    let names = if body == 0 {
+        &input.names
+    } else {
+        local = ambient_names(input, expression.file, body);
+        &local
+    };
+    let name = input.ast.text(expression.id);
+    Assignment {
+        value: names.values.get(name).copied().unwrap_or(expression),
+        namespace: names.namespaces.get(name).copied(),
     }
 }
 
