@@ -1086,6 +1086,7 @@ test('looks up an exported TypeScript preset like TypeScript', () => {
     return run(['lint', '--type-check', 'id.ts']).status;
   };
   expect(status({ require: './index.cjs', types: './loose.json' })).toBe(0);
+  expect(status({ 'types@>=5': './loose.json' })).toBe(0);
   expect(status({ node: './missing.json', default: './loose.json' })).toBe(0);
   expect(status('./loose.js')).toBe(0);
   expect(status('./missing.json')).toBe(2);

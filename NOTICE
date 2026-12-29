@@ -257,6 +257,10 @@ constructors, removes documentation comments and lists the included interfaces.
 TypeScript, Copyright (c) Microsoft Corporation, Apache License 2.0
 https://github.com/microsoft/TypeScript/tree/050880ce59e30b356b686bd3144efe24f875ebc8/src/lib
 
+The CLI includes a minified subset of the TypeScript 6.0.3 compiler
+for reading TypeScript configurations in dist/tsconfig.cjs.
+https://github.com/microsoft/TypeScript/tree/v6.0.3
+
 The TypeScript license and third-party notices are in typescript-LICENSE.txt
 and typescript-ThirdPartyNoticeText.txt in dist/ in the package and under
 test/fixtures/oss/LICENSES/ in the source tree.

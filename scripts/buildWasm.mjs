@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { buildTsconfig } from './buildTsconfig.mjs';
+
 const target = 'wasm32-unknown-unknown';
 const rootDir = path.resolve(import.meta.dirname, '..');
 const distDir = path.join(rootDir, 'dist');
@@ -50,6 +52,7 @@ bind('web', distDir);
 const binary = path.join(distDir, 'ultra_uni_bg.wasm');
 const bindings = workerBindings();
 runTool('worker-memory', binary);
+await buildTsconfig(distDir);
 for (const notice of ['typescript-LICENSE.txt', 'typescript-ThirdPartyNoticeText.txt']) {
   fs.copyFileSync(path.join(rootDir, 'test/fixtures/oss/LICENSES', notice), path.join(distDir, notice));
 }

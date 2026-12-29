@@ -22,7 +22,7 @@ export async function lintFiles(flags, files, warn) {
   const selected = await configuredFiles(files, configs);
   if (flags['stdin-filepath'] === undefined) requireFiles(selected, flags);
   const output = lintOutput(withLimits(flags, config), selected.length);
-  const project = checks && (await lintProject(flags, selected, checks));
+  const project = checks && lintProject(flags, selected, checks);
   const cache = flags.cache ? cleanFiles('lint') : undefined;
   const tasks = selected.map(({ file, language, settings }) => ({
     file,
@@ -84,8 +84,8 @@ function projectChecks(flags, rootOf, configured = {}) {
   return {
     isRequested,
     rules: explicit?.rules,
-    optionsOf: async (file) => ({
-      ...inherited(await configs.optionsOf(path.resolve(file)), explicit),
+    optionsOf: (file) => ({
+      ...inherited(configs.optionsOf(path.resolve(file)), explicit),
       ...explicit,
       typeCheck: Boolean(flags['type-check']),
     }),
@@ -98,10 +98,10 @@ function inherited(options, explicit) {
   return Object.fromEntries(Object.entries(options).filter(([name]) => !strictParts.includes(name)));
 }
 
-async function lintProject(flags, selected, checks) {
+function lintProject(flags, selected, checks) {
   const sources = projectSources(selected, checks.isRequested);
   if (!sources) return;
-  const groups = await optionGroups(Object.keys(sources), checks);
+  const groups = optionGroups(Object.keys(sources), checks);
   const settings = new Set(selected.filter(({ file }) => file in sources).map((item) => item.settings?.lint));
   // Rules for single files can then use the same sources, at the same time or in the same analysis.
   const isShared = !flags.fix && !flags.cache && settings.size === 1;
@@ -118,12 +118,12 @@ async function lintProject(flags, selected, checks) {
 }
 
 /** Groups the files whose checks need the same options. */
-async function optionGroups(files, checks) {
+function optionGroups(files, checks) {
   const groups = new Map();
   for (const file of files) {
     // A manifest only tells how to resolve modules, and nothing is reported on it.
     if (path.basename(file) === 'package.json') continue;
-    const options = effectiveOptions(await checks.optionsOf(file));
+    const options = effectiveOptions(checks.optionsOf(file));
     const key = JSON.stringify(options);
     if (!groups.has(key)) groups.set(key, { files: [], options });
     groups.get(key).files.push(file);

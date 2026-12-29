@@ -108,7 +108,7 @@ export async function readConfig(file, schema) {
   return checkShape(file, schema, config);
 }
 
-export async function readJsonc(file) {
+async function readJsonc(file) {
   const { parse, printParseErrorCode } = await import('jsonc-parser');
   const errors = [];
   const value = parse(readText(file), errors, { allowTrailingComma: true });
