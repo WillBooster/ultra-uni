@@ -129,6 +129,14 @@ fn reports_operations_without_prescribing_runtime_changes() {
 }
 
 #[test]
+fn avoids_suggesting_a_shadowing_catch_name() {
+    let source = include_str!("../../../../../../test/fixtures/oss/hono-jsx-components.ts");
+    let diagnostics = findings("typescript", source, super::CATCH_NAME);
+    let catch = diagnostics.iter().find(|d| d.start.line == 165).unwrap();
+    assert!(catch.message.contains("shadow"));
+}
+
+#[test]
 fn keeps_quoted_jsx_attributes_verbatim() {
     let source =
         include_str!("../../../../../../test/fixtures/oss/weworker-UserFilesSidePanel.jsx");

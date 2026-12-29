@@ -42,7 +42,9 @@ pub fn caught_errors(ctx: &mut Ctx) {
         ctx.report_fix(
             CATCH_NAME,
             decl.name,
-            format!("Name this parameter `{ERROR}`"),
+            format!(
+                "Choose a parameter name ending in `{ERROR}` that does not shadow another binding"
+            ),
             fix,
         );
     }
