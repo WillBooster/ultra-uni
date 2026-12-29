@@ -333,7 +333,15 @@ test('uses installed runtime declarations for JSX without an explicit React impo
   const args = ['lint', '--type-check', '--project-config', 'options.json', '--json', 'App.tsx'];
   const missing = expect.objectContaining({ code: 'TS7026' });
   expect(JSON.parse(run(args).stdout)).toContainEqual(missing);
-  expect(JSON.parse(run([...args, '--load-declarations']).stdout)).not.toContainEqual(missing);
+  args.push('--load-declarations');
+  expect(JSON.parse(run(args).stdout)).not.toContainEqual(missing);
+  writeFileSync(
+    path.join(react, 'index.d.ts'),
+    'export namespace JSX { interface IntrinsicElements { div: { className: number } } }\n'
+  );
+  expect(JSON.parse(run(args).stdout)).toContainEqual(
+    expect.objectContaining({ code: 'TS2322', start: { line: 6, column: 10 } })
+  );
 });
 
 function fixture(name: string): Buffer {
