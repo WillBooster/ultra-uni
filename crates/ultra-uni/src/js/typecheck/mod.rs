@@ -10,6 +10,7 @@ mod exports;
 mod fields;
 mod flow;
 mod generics;
+mod hierarchy;
 mod indices;
 mod infer;
 mod initializers;
@@ -27,6 +28,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, HashMap, HashSet},
     ops::Range,
+    rc::Rc,
     sync::Arc,
 };
 
@@ -106,6 +108,14 @@ struct Exports<'a> {
     stars: Vec<&'a str>,
 }
 
+/// What a name is used as, which decides among declarations that share it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Meaning {
+    Value,
+    Type,
+    Namespace,
+}
+
 struct File<'a> {
     path: &'a str,
     // None marks an inference in progress. References back to it cannot prove a mismatch.
@@ -116,9 +126,14 @@ struct File<'a> {
     exports: Exports<'a>,
     names: Exports<'a>,
     module: bool,
+    has_namespaces: bool,
     checked: bool,
     lintable: bool,
-    exit_tests: HashMap<Id, Vec<Id>>,
+    outcomes: HashMap<Id, Vec<flow::Outcome>>,
+    guard_indexes: HashMap<Id, flow::GuardIndex<'a>>,
+    histories: flow::Histories<'a>,
+    writes: HashMap<&'a str, Vec<Id>>,
+    last_writes: HashMap<usize, Id>,
     esm: bool,
 }
 
@@ -130,12 +145,30 @@ struct Project<'a> {
     primary_interfaces: HashMap<Site, Site>,
     assignments: HashMap<Site, exports::Assignment>,
     ambient: BTreeMap<&'a str, Site>,
+    module_augmentations: Vec<(&'a str, Site)>,
+    never_names: HashSet<&'a str>,
+    /// The statements that call a function which asserts something about a value.
+    assertions: HashSet<Site>,
     options: Options,
     members: members::Index<'a>,
     height: Cell<usize>,
-    short_circuits: RefCell<HashSet<Site>>,
-    call_signatures: RefCell<HashMap<Site, (Site, Option<Issue>)>>,
+    inferences: Inferences<'a>,
     depth: Cell<usize>,
+    path_depth: Cell<usize>,
+}
+
+/// What inference found out, besides the types of each file.
+#[derive(Default)]
+struct Inferences<'a> {
+    short_circuits: RefCell<HashSet<Site>>,
+    /// The declarations whose members a type has, and whether the members of each are optional.
+    /// The key has whether they are those of the class itself.
+    hierarchies: RefCell<HashMap<(Site, bool), Rc<[(Site, bool)]>>>,
+    /// The members of a type and whether each is optional, with the keys of `hierarchies`.
+    member_lists: RefCell<HashMap<(Site, bool), Rc<[(&'a str, bool)]>>>,
+    overloads: RefCell<HashMap<Site, Rc<[Site]>>>,
+    call_signatures: RefCell<HashMap<Site, (calls::Selection, Option<Issue>)>>,
+    path_targets: RefCell<HashMap<(Site, Meaning), Option<Site>>>,
 }
 
 struct Inferred<'a> {

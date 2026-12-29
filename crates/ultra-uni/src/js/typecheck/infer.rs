@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use super::{F, Inferred, K, Project, Site, Type};
+use super::{Ast, F, Id, Inferred, K, Project, Site, Type};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -18,26 +18,7 @@ impl<'a> Project<'a> {
         types.borrow_mut().insert(site.id, None);
         self.depth.set(depth + 1);
         let outer_height = self.height.replace(0);
-        let result = self.expression(site);
-        let ast = self.ast(site);
-        let result = if ast.is(site.id, &[K::TypeId, K::NestedTypeId]) {
-            result.instance_shape()
-        } else if matches!(
-            result,
-            Union(_)
-                | Shape(_)
-                | Applied(_, _)
-                | Dictionary(_)
-                | Evolving
-                | Atom("unknown" | "string")
-        ) && ast.is(
-            site.id,
-            &[K::Ident, K::ShorthandProp, K::Member, K::Subscript, K::This],
-        ) {
-            self.narrow(site, result)
-        } else {
-            result
-        };
+        let result = self.in_context(site, self.expression(site));
         self.depth.set(depth);
         // A shallow hit in the cache can still extend a very deep chain of owned types.
         let (result, height) = if self.height.get() >= 64 {
@@ -54,6 +35,36 @@ impl<'a> Project<'a> {
             }),
         );
         result
+    }
+
+    /// What a type name or a reference of type `result` stands for at this place.
+    fn in_context(&self, site: Site, result: Type<'a>) -> Type<'a> {
+        let ast = self.ast(site);
+        if ast.is(site.id, &[K::TypeId, K::NestedTypeId]) {
+            // The arguments of a generic type say what its name stands for.
+            if ast.parent_kind(site.id) == K::GenericType {
+                result
+            } else {
+                self.with_default_arguments(result)
+            }
+        } else if matches!(
+            result,
+            Union(_)
+                | Intersection(_)
+                | Shape(_)
+                | Applied(_, _)
+                | Dictionary(_)
+                | Array(_)
+                | Evolving
+                | Atom("unknown" | "string" | "boolean")
+        ) && ast.is(
+            site.id,
+            &[K::Ident, K::ShorthandProp, K::Member, K::Subscript, K::This],
+        ) {
+            self.narrow(site, result)
+        } else {
+            result
+        }
     }
 
     // code-gauge-allow functionNcss -- each syntax kind selects its inference rule in one table
@@ -81,6 +92,7 @@ impl<'a> Project<'a> {
             | K::Paren
             | K::TypeQuery
             | K::Satisfies => first(),
+            K::AsExpr if is_constant_template(ast, id) => Opaque,
             K::AsExpr | K::Sequence | K::Assign => last(),
             K::TypeAssertion => self
                 .first(site)
@@ -92,7 +104,7 @@ impl<'a> Project<'a> {
             K::LookupType => self.lookup_value(site, Parameter).unwrap_or(Opaque),
             K::GenericType => self.generic_type(site),
             K::ConditionalType => Conditional(site),
-            K::IntersectionType => Intersection(
+            K::IntersectionType => Type::intersection(
                 ast.children(id)
                     .map(|item| self.infer(site.at(item)))
                     .collect(),
@@ -110,8 +122,7 @@ impl<'a> Project<'a> {
             },
             K::Binary => self.binary(site),
             K::Call | K::New => self.call_result(site),
-            K::Await => first().awaited(),
-            K::This => self.this_type(site),
+            K::Await => self.awaited(first()),
             _ => self.literal_or_declaration(site),
         }
     }
@@ -132,7 +143,7 @@ impl<'a> Project<'a> {
         }
         let container = ast.parent(function)?;
         let expected = match ast.kind(container) {
-            K::Args => return self.callback_argument(site.at(function), container, index),
+            K::Args => return self.callback_argument(site.at(function), container, (site, index)),
             K::Declarator | K::Field => self.infer(self.field(site.at(container), F::Type)?),
             K::Return => {
                 let outer = ast
@@ -145,36 +156,21 @@ impl<'a> Project<'a> {
         let Function(target) = expected else {
             return None;
         };
-        let parameters = self.parameters(target);
-        let param = *parameters.get(index)?;
-        if ast.children(site.id).any(|id| ast.kind(id) == K::Rest)
-            && !self
-                .ast(target)
-                .children(param.id)
-                .any(|id| self.ast(target).kind(id) == K::Rest)
-        {
-            return Some(Tuple(
-                parameters[index..]
-                    .iter()
-                    .map(|&item| self.infer(item))
-                    .collect(),
-            ));
-        }
-        Some(self.infer(param))
+        self.supplied_parameter(target, index, site)
     }
 
     fn literal_or_declaration(&self, site: Site) -> Type<'a> {
         let ast = self.ast(site);
         let id = site.id;
         match ast.kind(id) {
-            K::Str => ast
+            K::Str | K::Template => ast
                 .plain_string(id)
                 .map_or(Atom("string"), |text| Literal("string", text)),
-            K::Template => Atom("string"),
             K::Number if ast.text(id).ends_with('n') => Atom("bigint"),
             K::Number => Literal("number", ast.text(id)),
             K::True | K::False => Literal("boolean", ast.text(id)),
             K::Null => Atom("null"),
+            K::This => self.this_type(site),
             K::Primitive => primitive(ast.text(id)),
             _ => self.declaration_type(site),
         }
@@ -192,7 +188,12 @@ impl<'a> Project<'a> {
             K::Object | K::Interface => Shape(site),
             K::Class | K::ClassDecl | K::AbstractClassDecl => Class(site),
             K::Namespace | K::Module => Module(site),
+            K::PropId if self.is_namespace(site) => Module(site),
             K::Method | K::MethodSig if ast.token(id, "get").is_some() => self.returns(site),
+            K::Method | K::MethodSig if ast.token(id, "set").is_some() => self
+                .parameters(site)
+                .first()
+                .map_or(Opaque, |&value| self.infer(value)),
 
             K::Arrow
             | K::Function
@@ -212,7 +213,8 @@ impl<'a> Project<'a> {
         let ast = self.ast(site);
         let id = site.id;
         match ast.kind(id) {
-            K::Ident | K::TypeId | K::ShorthandProp => self.reference(site),
+            K::Ident | K::TypeId => self.reference(site),
+            K::ShorthandProp => self.shorthand_property(site),
             K::ImportType | K::ImportRequire | K::NamespaceExport => {
                 self.module_binding(site).map_or(Opaque, Module)
             }
@@ -232,13 +234,13 @@ impl<'a> Project<'a> {
                 {
                     return self
                         .export(module, ast.text(key), true)
-                        .map_or(Opaque, |site| site.infer(self));
+                        .map_or(Opaque, |target| target.infer_type(self));
                 }
                 self.property(&ty, ast.text(key)).unwrap_or(Opaque)
             }
             K::ImportSpecifier | K::ImportClause | K::NamespaceImport => {
                 let Some((module, name)) = self.imported(site) else {
-                    return Opaque;
+                    return Atom("any");
                 };
                 if name == "*" {
                     Module(module)
@@ -252,15 +254,10 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn reference(&self, site: Site) -> Type<'a> {
+    pub(super) fn reference(&self, site: Site) -> Type<'a> {
         if let Some(decl) = self.declaration(site) {
-            if self.ast(site).kind(site.id) == K::TypeId
-                && self.ast(decl).kind(decl.id) == K::ImportSpecifier
-                && let Some((module, name)) = self.imported(decl)
-            {
-                return self
-                    .export(module, name, true)
-                    .map_or(Opaque, |target| target.infer(self));
+            if let Some(ty) = self.type_reference(site, decl) {
+                return ty;
             }
             let ast = self.ast(decl);
             if ast.kind(decl.id) == K::ForIn && ast.token(decl.id, "of").is_some() {
@@ -315,27 +312,23 @@ impl<'a> Project<'a> {
     }
 
     fn destructure(&self, site: Site, decl: Site, ty: Type<'a>) -> Type<'a> {
-        let ast = self.ast(decl);
-        let key = self.text(site);
         if self.options.strict
-            && key == "value"
+            && self.text(site) == "value"
             && let Iteration(parts) = &ty
             && self.has_yielded_value(site, decl)
         {
             return parts[0].clone();
         }
-        let (key, ty) = self.pattern_narrowing(site, decl, ty);
-        let value = self.property(&ty, key).unwrap_or(Opaque);
-        if let Some(pattern) = ast
-            .field(decl.id, F::Name)
-            .or_else(|| ast.field(decl.id, F::Pattern))
-            && ast.children(pattern).any(|child| {
-                ast.kind(child) == K::ObjectAssignPattern
-                    && ast
-                        .field(child, F::Left)
-                        .is_some_and(|id| ast.text(id) == key)
-            })
-            && let Union(items) = &value
+        let Some((key, has_default)) = self.bound_key(site, decl) else {
+            return Opaque;
+        };
+        if self.tests_member(decl, key) {
+            return Opaque;
+        }
+        let object = self.pattern_narrowing(site, decl, ty);
+        let value = self.property(&object, key).unwrap_or(Opaque);
+        if let Union(items) = &value
+            && has_default
         {
             return Type::union(
                 items
@@ -344,7 +337,7 @@ impl<'a> Project<'a> {
                     .cloned(),
             );
         }
-        return value;
+        value
     }
 
     fn has_yielded_value(&self, site: Site, decl: Site) -> bool {
@@ -385,6 +378,9 @@ impl<'a> Project<'a> {
             return Opaque;
         };
         let ty = self.infer(object);
+        if matches!(ty, Atom("any")) {
+            return ty;
+        }
         if let Some(name) = ast.property_name(site.id) {
             if name == "value"
                 && let Iteration(parts) = &ty
@@ -403,7 +399,7 @@ impl<'a> Project<'a> {
             let member = self.property(&receiver, name).unwrap_or(Opaque);
             if self.options.strict && ty.can_be_null() && optional {
                 if !member.can_be_null() {
-                    self.short_circuits.borrow_mut().insert(site);
+                    self.inferences.short_circuits.borrow_mut().insert(site);
                 }
                 return member.optional();
             }
@@ -455,10 +451,17 @@ impl<'a> Project<'a> {
         let Some(body) = ast.field(function.id, F::Body) else {
             return Opaque;
         };
-        if ast.kind(body) != K::Block {
-            return self.infer(function.at(body));
+        let result = if ast.kind(body) == K::Block {
+            self.block_result(function, body)
+        } else {
+            self.infer(function.at(body))
+        };
+        let is_generator = ast.is(function.id, &[K::GeneratorDecl, K::Generator]);
+        if ast.token(function.id, "async").is_some() && !is_generator {
+            Promise(Rc::new(self.awaited(result)))
+        } else {
+            result
         }
-        self.block_result(function, body)
     }
 
     fn block_result(&self, function: Site, body: usize) -> Type<'a> {
@@ -487,8 +490,6 @@ impl<'a> Project<'a> {
         };
         if ast.is(function.id, &[K::GeneratorDecl, K::Generator]) {
             Generator(Rc::new([Type::union(yields), result]))
-        } else if ast.token(function.id, "async").is_some() {
-            Promise(Rc::new(result))
         } else {
             result
         }
@@ -537,4 +538,12 @@ fn numeric_result(op: &str, left: Type, right: Type) -> Type<'static> {
         (Atom("bigint"), Atom("bigint")) if op != ">>>" => Atom("bigint"),
         _ => Opaque,
     }
+}
+
+/// Whether it is `a${b}` with a const assertion, whose literal type is not worked out.
+fn is_constant_template(ast: &Ast, assertion: Id) -> bool {
+    ast.children(assertion).count() == 1
+        && ast.first(assertion).is_some_and(|value| {
+            ast.kind(value) == K::Template && ast.plain_string(value).is_none()
+        })
 }
