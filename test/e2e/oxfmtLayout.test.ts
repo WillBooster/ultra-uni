@@ -14,6 +14,12 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps class overload parameters beside the closing type bracket',
+    file: 'tanstack-query-queryClient.ts',
+    lines: `  >(options: EnsureQueryDataOptions<TQueryFnData, TError, TData, TQueryKey>): Promise<TData>;
+`,
+  },
+  {
     layout: 'puts both object arguments on separate lines when the first is a JSDoc cast',
     file: 'svelte-legacy-server.js',
     lines: `    const munged = Object.defineProperties(

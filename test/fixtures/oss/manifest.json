@@ -3076,5 +3076,11 @@
     "repository": "https://github.com/sveltejs/svelte",
     "commit": "3e8a773097f65885f6d8a9e7e006b4ac0663529c",
     "path": "packages/svelte/src/legacy/legacy-server.js"
+  },
+  {
+    "file": "tanstack-query-queryClient.ts",
+    "repository": "https://github.com/TanStack/query",
+    "commit": "89a0827bf02d5c9cd79ae7f92a0a31b60e3d2c47",
+    "path": "packages/vue-query/src/queryClient.ts"
   }
 ]

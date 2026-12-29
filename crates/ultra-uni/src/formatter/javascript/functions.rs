@@ -72,12 +72,12 @@ pub fn signature<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
         f.empty()
     };
     if f.oxfmt()
-        && matches!(
-            node.kind(),
-            "function_type" | "call_signature" | "construct_signature" | "method_signature"
-        )
+        && match node.kind() {
+            "function_type" | "call_signature" | "construct_signature" => true,
+            "method_signature" => node.parent().is_none_or(|p| p.kind() != "class_body"),
+            _ => false,
+        }
     {
-        // Lines of the type parameters break the parameters, too.
         let parameters = f.concat([type_parameters, parameters]);
         return before_result(f, node, [parameters, arrow, result]);
     }
