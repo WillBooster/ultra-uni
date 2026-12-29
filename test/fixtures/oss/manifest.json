@@ -3208,5 +3208,11 @@
     "repository": "https://github.com/ajaxorg/ace",
     "commit": "2e1b35190636654b14b089383e031ff3f065369b",
     "path": "src/keyboard/hash_handler.js"
+  },
+  {
+    "file": "tinymce-UiControls.ts",
+    "repository": "https://github.com/tinymce/tinymce",
+    "commit": "e7d6eaf94ff098a5b3453eeb60da2360a0b3c759",
+    "path": "modules/agar/src/main/ts/ephox/agar/api/UiControls.ts"
   }
 ]
