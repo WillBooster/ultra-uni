@@ -494,6 +494,18 @@ test.each([
       else redirectsMap.set(newOptions, ownMap); // Use existing map if oldOptions = undefined
 `,
   },
+  {
+    layout: 'puts the function type that an arrow function returns in parentheses',
+    file: 'effect-modals.ts',
+    lines: `export const hold = (element: Element): (() => void) => {
+`,
+  },
+  {
+    layout: 'leaves out the parentheses around a conditional type after `as`',
+    file: 'drizzle-sql.ts',
+    lines: `      query: query as TExisting extends true ? undefined : SQL,
+`,
+  },
 ])('$layout as oxfmt does: $file', async ({ file, lines }) => {
   expect(await format(file, 'oxfmt')).toContain(lines);
 });

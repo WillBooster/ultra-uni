@@ -246,12 +246,13 @@ pub fn oxfmt_drops(node: Node) -> bool {
         inner.kind(),
         "union_type" | "intersection_type" | "type_query" | "index_type_query"
     );
+    let is_conditional = inner.kind() == "conditional_type";
     match parent.kind() {
-        "as_expression"
-        | "satisfies_expression"
-        | "default_type"
-        | "constraint"
-        | "type_predicate" => is_function || is_operation,
+        "as_expression" | "satisfies_expression" | "default_type" | "type_predicate" => {
+            is_function || is_operation || is_conditional
+        }
+        "constraint" => is_function || is_operation,
+        "type_annotation" => is_function && !is_returned_function(inner),
         "conditional_type" => is_operation,
         _ => false,
     }
@@ -259,7 +260,7 @@ pub fn oxfmt_drops(node: Node) -> bool {
 
 /// Whether the `oxfmt` profile has parentheses around `node` that the source does not have.
 pub fn oxfmt_adds(node: Node) -> bool {
-    is_queried_owner(node)
+    is_marked(node)
         && node
             .parent()
             .is_some_and(|parent| parent.kind() != "parenthesized_type")
@@ -267,7 +268,28 @@ pub fn oxfmt_adds(node: Node) -> bool {
 
 /// Whether the safety check compares the parentheses `node` in the output of the `oxfmt` profile.
 pub fn oxfmt_keeps(node: Node) -> bool {
-    !oxfmt_drops(node) && !node.code_children().next().is_some_and(is_queried_owner)
+    !oxfmt_drops(node)
+        && !node
+            .code_children()
+            .next()
+            .map(operand)
+            .is_some_and(is_marked)
+}
+
+/// Whether the `oxfmt` profile has parentheses around `node` in any case.
+fn is_marked(node: Node) -> bool {
+    is_queried_owner(node) || is_returned_function(node)
+}
+
+/// Whether `node` is the `() => a` of `(): (() => a) => { … }`.
+fn is_returned_function(node: Node) -> bool {
+    node.kind() == "function_type"
+        && outermost(node).parent().is_some_and(|parent| {
+            is_field(parent, "return_type")
+                && parent
+                    .parent()
+                    .is_some_and(|owner| owner.kind() == "arrow_function")
+        })
 }
 
 /// Whether `node` is the `typeof a` of `(typeof a)[]` or `(typeof a)[b]`.
