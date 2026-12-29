@@ -357,8 +357,9 @@ impl<'a> Project<'a> {
                 accesses(ast, tested, site.id)
                     && (is_value_literal(ast, other)
                         || !loose && {
-                            let other = self.infer(site.at(other));
-                            matches!(other, Opaque | Atom("any")) || definitely_present(&other)
+                            self.infer(site.at(other)).choices().iter().all(|part| {
+                                matches!(part, Opaque | Atom("any")) || definitely_present(part)
+                            })
                         })
             })
     }

@@ -3734,3 +3734,13 @@ test.each([
     expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining([member]) } });
   }
 });
+
+test.each([
+  ['effect-Iterable-tests.ts', 'TS2349', [106, 400]],
+  ['effect-inspector.ts', 'TS18048', [649]],
+] as const)('retains valid reads after flattening duplicate alternatives in %s', async (file, code, at) => {
+  const { body } = await checkProject({ [file]: fixture(file) });
+  for (const member of lines(code, ...at)) {
+    expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining([member]) } });
+  }
+});

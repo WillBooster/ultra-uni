@@ -90,13 +90,22 @@ impl<'a> Project<'a> {
         if self.options.strict && self.invalid_index(site, &ty).is_some() {
             return Opaque;
         }
-        if let Some(key) = self.field(site, F::Index)
-            && let Some(symbol) = self.symbol_binding(key)
+        let Some(key) = self.field(site, F::Index) else {
+            return Opaque;
+        };
+        if let Some(symbol) = self.symbol_binding(key)
             && let Some(member) = self.symbol_property(&ty, symbol)
         {
             return member;
         }
-        let index = || self.text(self.field(site, F::Index)?).parse::<usize>().ok();
+        if matches!(ty, Array(_) | Tuple(_))
+            && let Some(object) = self.field(key, F::Object)
+            && self.ast(key).is_ident(object.id, "Symbol")
+            && self.declaration(object).is_none()
+        {
+            return Opaque;
+        }
+        let index = || self.text(key).parse::<usize>().ok();
         match ty {
             Array(item) | Dictionary(item) => (*item).clone(),
             Tuple(items) if items.is_empty() => Opaque,

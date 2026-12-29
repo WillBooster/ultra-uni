@@ -4072,5 +4072,17 @@
     "repository": "https://github.com/microsoft/vscode",
     "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
     "path": "src/vs/workbench/contrib/debug/common/debugModel.ts"
+  },
+  {
+    "file": "effect-inspector.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
+    "path": "packages/ui/devtools/src/internal/inspector.ts"
+  },
+  {
+    "file": "effect-Iterable-tests.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
+    "path": "packages/effect/test/Iterable.test.ts"
   }
 ]
