@@ -1151,15 +1151,17 @@ test('reports the same in a project that is large enough for threads', () => {
 });
 
 test('takes undefined in a configuration module for a setting that is left out', () => {
-  write('app.js', 'debugger;\n');
+  const source = 'debugger\n';
+  write('app.js', source);
   const config = `{ extends: [{ options: { maxWarnings: 0 } }], options: { maxWarnings: undefined } }`;
   write('oxlint.config.ts', `export default ${config};\n`);
   expect(run(['lint', 'app.js']).status).toBe(1);
   write(
     'oxfmt.config.ts',
-    "export default { singleQuote: undefined, overrides: [{ files: ['*.js'], options: {} }] };\n"
+    "export default { semi: false, overrides: [{ files: ['*.js'], options: { semi: undefined } }] };\n"
   );
-  expect(run(['format', '--check', 'app.js']).status).toBe(0);
+  expect(run(['format', '--write', 'app.js']).status).toBe(2);
+  expect(readFileSync(path.join(cwd, 'app.js'), 'utf8')).toBe(source);
 });
 
 test('names plugins that only an override loads', () => {
