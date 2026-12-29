@@ -772,6 +772,17 @@ switch (names) { case 1: { run(); } }"#;
     }
 
     #[test]
+    fn preserves_inferred_undefined_return_types_in_safe_fixes() {
+        let rules = json!({(super::UNDEFINED): "error"});
+        let registry = include_str!("../../../../../test/fixtures/oss/playwright-registry.ts");
+        let batch = include_str!("../../../../../test/fixtures/oss/t3code-ProviderCommitBatch.ts");
+        for (source, line) in [(registry, 796), (registry, 814), (batch, 150)] {
+            let fixed = fix(source, &rules, false);
+            assert_eq!(fixed.lines().nth(line - 1), source.lines().nth(line - 1));
+        }
+    }
+
+    #[test]
     fn separates_types_from_values_in_an_import() {
         let rules = json!({"typescript/consistent-type-imports":"error"});
         let source = "import Base, { First, second } from 'a';

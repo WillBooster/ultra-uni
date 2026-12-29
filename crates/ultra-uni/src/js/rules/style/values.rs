@@ -317,7 +317,7 @@ fn undefined(ctx: &mut Ctx, id: Id) {
     let fix = match ast.kind(parent) {
         K::Return if !returns_value(ast, parent) => {
             let keyword = ast.range(parent).start + "return".len();
-            ctx.replace(true, keyword..range.end, "")
+            ctx.replace(!ctx.typescript, keyword..range.end, "")
         }
         K::Yield if ast.token(parent, "*").is_none() => {
             ctx.replace(true, ast.range(parent), "yield")
@@ -326,7 +326,7 @@ fn undefined(ctx: &mut Ctx, id: Id) {
             if return_type(ast, parent).is_some() {
                 return;
             }
-            ctx.replace(true, range, "{}")
+            ctx.replace(!ctx.typescript, range, "{}")
         }
         K::Declarator => {
             let name = ast.field(parent, F::Name);
