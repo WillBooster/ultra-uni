@@ -3340,5 +3340,11 @@
     "repository": "https://github.com/broadinstitute/gnomad-browser",
     "commit": "f8daf4222692d5718d95a152475bfb1a1522962d",
     "path": "browser/src/InlineList.tsx"
+  },
+  {
+    "file": "novu-primitives.ts",
+    "repository": "https://github.com/novuhq/novu",
+    "commit": "4041f91576c0fcbabe6b1256dda1eb733ee814d7",
+    "path": "libs/internal-sdk/src/lib/primitives.ts"
   }
 ]

@@ -508,7 +508,6 @@ fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         "template_string" | "template_literal_type" => expressions::template(f, node),
         "template_substitution" | "template_type" => expressions::substitution(f, node),
         "number" => literals::number(f, node),
-        "mapped_type_clause" => types::mapped_clause(f, node),
 
         "jsx_element" | "jsx_self_closing_element" => jsx::element(f, node),
         "jsx_opening_element" => jsx::opening_element(f, node),
@@ -558,7 +557,9 @@ fn join_pieces<'a>(f: &Formatter<'a>, children: impl IntoIterator<Item = Node<'a
         {
             parts.push(f.space());
         }
-        parts.push(if child.is_named() {
+        parts.push(if f.oxfmt() && child.kind() == "mapped_type_clause" {
+            f.group(lists::bracketed(f, f.empty(), f.node(child), f.empty()))
+        } else if child.is_named() {
             f.node(child)
         } else {
             f.text(child.text())

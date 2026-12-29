@@ -383,16 +383,6 @@ fn outermost(mut node: Node) -> Node {
     node
 }
 
-/// `K in T` between the brackets of a mapped type.
-pub fn mapped_clause<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let clause = super::pieces(f, node);
-    if f.oxfmt() {
-        f.group(lists::bracketed(f, f.empty(), clause, f.empty()))
-    } else {
-        clause
-    }
-}
-
 pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let Some(inner) = node.code_children().next() else {
         return f.text(node.text());

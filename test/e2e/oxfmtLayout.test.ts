@@ -15,6 +15,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a mapped type key comment inside the brackets',
+    file: 'novu-primitives.ts',
+    lines: `        : k /* otherwise keep the key as-is */
+  ]: Inp[k];
+`,
+  },
+  {
     layout: 'keeps parentheses on the right of for-of across formatting passes',
     file: 'codemirror-domobserver.ts',
     lines: `      for (let dom of (this.scrollTargets = changed)) dom.addEventListener('scroll', this.onScroll);
