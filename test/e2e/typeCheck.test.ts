@@ -3571,7 +3571,13 @@ test.each([
     line: 141,
     code: 'TS2322',
   },
-])('narrows intersected alternatives by their optional member in $file', async ({ file, files, line, code }) => {
+  {
+    file: 'bridge.ts',
+    files: () => ({ 'bridge.ts': fixture('netlify-bridge.ts') }),
+    line: 111,
+    code: 'TS2345',
+  },
+])('narrows alternatives by their optional member in $file', async ({ file, files, line, code }) => {
   const { body } = await checkProject(files(), { strict: true });
   expect(body).toMatchObject({
     result: {

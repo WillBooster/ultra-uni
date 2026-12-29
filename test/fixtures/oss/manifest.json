@@ -3928,5 +3928,11 @@
     "repository": "https://github.com/Redocly/redocly-cli",
     "commit": "b0aaa23ff07a4a2fa8627faea2e022e4282cecbc",
     "path": "packages/core/src/walk.ts"
+  },
+  {
+    "file": "netlify-bridge.ts",
+    "repository": "https://github.com/netlify/build",
+    "commit": "804b1b322d51066412b0ecfc9858cd35aa8b516e",
+    "path": "packages/edge-bundler/node/bridge.ts"
   }
 ]

@@ -104,6 +104,9 @@ impl<'a> Project<'a> {
         if !truth && !self.options.strict {
             return value;
         }
+        if self.is_undecided(&value, key) && self.has_discriminant(&value, key) {
+            return Opaque;
+        }
         self.narrow_by(value, key, truth, &|property| property.truth())
     }
 
