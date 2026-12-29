@@ -130,8 +130,9 @@ pub(super) fn collect<'a>(
             path.push(Context::new(node, role, path.last(), cursor.field_name()));
             return true;
         };
-        let class = classify(node, category, text);
         let parent = path.last().map_or("", |context| context.kind);
+        let kind = token_kind(node, text, parent, cursor.field_name());
+        let class = classify(node, category, kind, text);
         let (symbol, term) = identity(kind, class, text, parent, terms, tokens.items.last_mut());
         if class == Class::Name && accessors.binds(node.start_byte(), text) {
             tokens
@@ -268,10 +269,17 @@ fn token_text<'a>(node: Node, category: Kind, source: &'a str) -> Option<&'a str
     .then(|| &source[node.byte_range()])
 }
 
-fn classify(node: Node, category: Kind, text: &str) -> Class {
-    if is_builtin(node.kind()) || node.kind() == "operator" || node.kind().ends_with("_operator") {
+fn token_kind<'a>(node: Node<'a>, text: &str, parent: &str, field: Option<&str>) -> &'a str {
+    match (node.kind(), text, parent, field) {
+        ("identifier", "nameof", "invocation_expression", Some("function")) => "operator",
+        (kind, ..) => kind,
+    }
+}
+
+fn classify(node: Node, category: Kind, kind: &str, text: &str) -> Class {
+    if is_builtin(kind) || kind == "operator" || kind.ends_with("_operator") {
         Class::Fixed
-    } else if is_variable(node.kind()) || node.kind().ends_with("_identifier") {
+    } else if is_variable(kind) || kind.ends_with("_identifier") {
         Class::Name
     } else {
         category.class(node, text)

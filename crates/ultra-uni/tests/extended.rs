@@ -213,6 +213,16 @@ fn counts_reads_through_binding_patterns_and_aliases() {
 }
 
 #[test]
+fn counts_nameof_as_an_operator_in_csharp() {
+    let source = include_str!("../../../test/fixtures/oss/benchmarkdotnet-ScottPlotExporter.cs");
+    let report = measure_extended_source("csharp", source).unwrap();
+    let functions = report.metrics.complexity.unwrap().functions.unwrap();
+    let index = functions.iter().position(|f| f.start.line == 24).unwrap();
+    let counts = &report.function_extras[index].halstead;
+    assert_eq!((counts.total_operators, counts.total_operands), (2, 3));
+}
+
+#[test]
 fn counts_sized_and_deduced_types_by_spelling() {
     let c = include_str!("../../../test/fixtures/oss/curl-nonblock.c");
     let report = measure_extended_source("c", c).unwrap();
