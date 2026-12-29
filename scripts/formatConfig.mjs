@@ -13,8 +13,9 @@ import {
 } from './configFiles.mjs';
 
 const names = ['.oxfmtrc.json', '.oxfmtrc.jsonc', 'oxfmt.config.ts', 'oxfmt.config.mts'];
+// The default layout expands an object by its width and content, which no value of `objectWrap` asks for.
 const profiles = {
-  default: { printWidth: 100, singleQuote: false, trailingComma: 'all', objectWrap: 'collapse' },
+  default: { printWidth: 100, singleQuote: false, trailingComma: 'all', objectWrap: [] },
   oxfmt: { printWidth: 120, singleQuote: true, trailingComma: 'es5', objectWrap: 'preserve' },
 };
 
@@ -34,10 +35,9 @@ const inScripts = {
   useTabs: false,
 };
 const inData = { ...inEveryLanguage, bracketSpacing: true, printWidth: 100, useTabs: false };
+const inJson = { ...inData, objectWrap: [] };
 const inStyles = { ...inEveryLanguage, printWidth: 100, singleQuote: false, useTabs: false };
 const inDocuments = { ...inScripts, ...profiles.default, embeddedLanguageFormatting: 'auto' };
-// ultra-uni expands every object of JSON that is not in an array.
-const inJson = { ...inData, objectWrap: [] };
 const inMarkup = { ...inDocuments, htmlWhitespaceSensitivity: 'css' };
 const layouts = {
   javascript: inScripts,
@@ -54,7 +54,7 @@ const layouts = {
   // A tab cannot indent YAML, and ultra-uni keeps its quotes.
   yaml: { ...inEveryLanguage, bracketSpacing: true, printWidth: 100, proseWrap: 'preserve', trailingComma: 'none' },
   html: inMarkup,
-  markdown: { ...inDocuments, objectWrap: [], proseWrap: 'preserve' },
+  markdown: { ...inDocuments, proseWrap: 'preserve' },
   vue: { ...inMarkup, vueIndentScriptAndStyle: false },
 };
 

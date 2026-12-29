@@ -62,7 +62,7 @@ async function mergeLayers(config, file, ancestors) {
     rules: Object.assign({}, ...layers.map((layer) => normalizeRules(layer.rules))),
     overrides: layers.flatMap((layer) => layer.overrides ?? []),
     plugins: hasPlugins ? layers.flatMap((layer) => layer.plugins ?? defaultPlugins) : undefined,
-    jsPlugins: layers.flatMap((layer) => layer.jsPlugins ?? []),
+    jsPlugins: layers.flatMap((layer) => [layer, ...(layer.overrides ?? [])].flatMap((part) => part.jsPlugins ?? [])),
     sourceType: layers.findLast((layer) => layer.sourceType)?.sourceType,
     options: Object.assign({}, ...layers.map((layer) => layer.options)),
     unread: [...new Set(layers.flatMap(unreadSettings))],

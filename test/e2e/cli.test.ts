@@ -914,13 +914,13 @@ test('leaves a file as written if an option of oxfmt that applies to its languag
   expect(kept({ singleQuote: true })).toEqual(['a.css', 'a.html', 'a.md', 'a.vue']);
   expect(kept({ semi: false })).toEqual(['a.html', 'a.md', 'a.vue']);
   expect(kept({ useTabs: true })).toEqual(['a.css', 'a.html', 'a.json', 'a.md', 'a.vue']);
-  expect(kept({ objectWrap: 'collapse' })).toEqual(['a.json', 'a.md']);
+  expect(kept({ objectWrap: 'collapse' })).toEqual(['a.html', 'a.json', 'a.md', 'a.vue']);
   expect(kept({ htmlWhitespaceSensitivity: 'strict' })).toEqual(['a.html', 'a.vue']);
   expect(kept({ htmlWhitespaceSensitivity: 'css' })).toEqual([]);
   expect(kept({ overrides: [{ files: ['*.yaml'], options: { printWidth: 80 } }] })).toEqual(['a.yaml']);
 });
 
-test('selects the layout that keeps or collapses objects as configured', () => {
+test('refuses an objectWrap that the selected layout does not follow', () => {
   const kept = 'export const x = {\n  a: 1,\n};\n';
   write('a.tsx', kept);
   const format = (options: object): ReturnType<typeof run> => {
@@ -929,8 +929,7 @@ test('selects the layout that keeps or collapses objects as configured', () => {
   };
   const wide = { printWidth: 120, singleQuote: true, trailingComma: 'es5' };
   expect(format({ ...wide, objectWrap: 'preserve' }).stdout).toBe(kept);
-  expect(format({ objectWrap: 'collapse' }).stdout).toBe('export const x = { a: 1 };\n');
-  for (const options of [{ objectWrap: 'preserve' }, { ...wide, objectWrap: 'collapse' }]) {
+  for (const options of [{ objectWrap: 'collapse' }, { objectWrap: 'preserve' }, { ...wide, objectWrap: 'collapse' }]) {
     expect(format(options)).toMatchObject({
       status: 2,
       stderr: expect.stringMatching(/oxfmtrc.json: ultra-uni cannot format with objectWrap \S+\. Pass/u),
@@ -1106,6 +1105,39 @@ test('reads backslashes and excluded directories in a TypeScript configuration l
   write('config/base.json', { compilerOptions: { strict: false } });
   const { stdout } = run(['lint', '--type-check', 'src']);
   expect(stdout.match(/^[^:]+(?=:.*TS7006)/gmu)).toEqual(['src/test-utils/id.ts']);
+});
+
+test('takes null in a TypeScript configuration for the default of an option', () => {
+  write('id.ts', 'export function id(x) { return x; }\n');
+  const inherited = { outDir: 'dist', lib: ['es2022'], noImplicitAny: false, strict: true };
+  write('base.json', { compilerOptions: inherited });
+  writeOptions('"outDir": null, "lib": null');
+  expect(typeErrors('id.ts')).toEqual([]);
+  writeOptions('"noImplicitAny": null');
+  expect(typeErrors('id.ts')).toEqual(['TS7006']);
+});
+
+function writeOptions(text: string): void {
+  const config = `{ "extends": "./base.json", "compilerOptions": { ${text} } }`;
+  writeFileSync(path.join(cwd, 'tsconfig.json'), config);
+}
+
+test('takes undefined in a configuration module for a setting that is left out', () => {
+  write('app.js', 'debugger;\n');
+  const config = `{ extends: [{ options: { maxWarnings: 0 } }], options: { maxWarnings: undefined } }`;
+  write('oxlint.config.ts', `export default ${config};\n`);
+  expect(run(['lint', 'app.js']).status).toBe(1);
+  write(
+    'oxfmt.config.ts',
+    "export default { singleQuote: undefined, overrides: [{ files: ['*.js'], options: {} }] };\n"
+  );
+  expect(run(['format', '--check', 'app.js']).status).toBe(0);
+});
+
+test('names plugins that only an override loads', () => {
+  write('app.js', 'let used = 1;\nconsole.log(used);\n');
+  write('.oxlintrc.json', { overrides: [{ files: ['*.js'], jsPlugins: ['./demo.js'] }] });
+  expect(run(['lint', 'app.js']).stderr).toBe('.oxlintrc.json: ultra-uni does not load jsPlugins\n');
 });
 
 test('takes all but wildcards literally in the paths of a TypeScript configuration', () => {

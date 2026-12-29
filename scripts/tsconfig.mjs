@@ -122,6 +122,9 @@ function pathMatcher(picomatch, base, glob, configDirectory, { dot = false, isTr
 async function readLayers(file, ancestors = []) {
   if (ancestors.includes(file)) throw new Error(`${file}: Circular extends`);
   const { extends: bases = [], ...own } = checkShape(file, await tsconfigSchema(), await readJsonc(file));
+  // An option that is null has its default instead of the inherited value.
+  const options = Object.entries(own.compilerOptions ?? {}).map(([name, value]) => [name, value ?? undefined]);
+  own.compilerOptions = Object.fromEntries(options);
   const layers = [];
   for (const base of [bases].flat()) {
     const { references, ...inherited } = await readLayers(resolveBase(base, file), [...ancestors, file]);
@@ -131,7 +134,7 @@ async function readLayers(file, ancestors = []) {
   for (const name of ['files', 'include', 'exclude']) if (own[name]) own[name] = { base, globs: own[name] };
   const output = {};
   for (const name of ['outDir', 'declarationDir']) {
-    const value = own.compilerOptions?.[name];
+    const value = own.compilerOptions[name];
     if (value)
       output[name] = value.startsWith('${configDir}') ? value : path.resolve(base, value).replaceAll('\\', '/');
   }
@@ -250,7 +253,7 @@ function isFile(file) {
 
 async function tsconfigSchema() {
   const { z } = await import('zod');
-  const flag = z.boolean().optional();
+  const flag = z.boolean().nullish();
   const paths = z.array(z.string()).optional();
   return z.looseObject({
     extends: z.union([z.string(), z.array(z.string())]).optional(),
@@ -262,12 +265,12 @@ async function tsconfigSchema() {
       .looseObject({
         ...Object.fromEntries(strictParts.map((name) => [name, flag])),
         allowImportingTsExtensions: flag,
-        declarationDir: z.string().optional(),
+        declarationDir: z.string().nullish(),
         isolatedModules: flag,
-        lib: z.array(z.string()).optional(),
-        module: z.string().optional(),
-        moduleResolution: z.string().optional(),
-        outDir: z.string().optional(),
+        lib: z.array(z.string()).nullish(),
+        module: z.string().nullish(),
+        moduleResolution: z.string().nullish(),
+        outDir: z.string().nullish(),
         rewriteRelativeImportExtensions: flag,
         strict: flag,
         verbatimModuleSyntax: flag,
