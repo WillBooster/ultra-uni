@@ -11,7 +11,9 @@ import {
   readConfig,
   readText,
 } from './configFiles.mjs';
+import oxfmt from './oxfmt.json' with { type: 'json' };
 
+const { defaults } = oxfmt;
 const names = ['.oxfmtrc.json', '.oxfmtrc.jsonc', 'oxfmt.config.ts', 'oxfmt.config.mts'];
 const profiles = {
   oxfmt100: layouts({ printWidth: 100, singleQuote: false, trailingComma: 'all' }),
@@ -36,8 +38,13 @@ function layouts(profile) {
     singleAttributePerLine: false,
   };
   const style = { ...common, singleQuote, useTabs: false };
-  const document = { ...script, embeddedLanguageFormatting: 'auto' };
-  const markup = { ...document, htmlWhitespaceSensitivity: 'css' };
+  const document = { ...common, useTabs: false, embeddedLanguageFormatting: 'auto' };
+  const markup = {
+    ...document,
+    htmlWhitespaceSensitivity: 'css',
+    bracketSameLine: false,
+    singleAttributePerLine: false,
+  };
   const trailingComma = ['all', 'es5'];
   return {
     javascript: script,
@@ -108,12 +115,13 @@ function resolveLayout(target, own, shared, editor) {
   if (sources.length === 0) return;
   // Without a configuration of oxfmt, `bun fmt` starts from the defaults of Prettier.
   const prettier = !own && shared && shared.options.flavor !== 'oxfmt';
-  const defaults = own || shared ? { trailingComma: 'all', objectWrap: 'preserve' } : {};
-  if (prettier) defaults.printWidth = 80;
-  const options = Object.assign(defaults, ...sources.map((layer) => layer.options));
-  if (!prettier && options.printWidth === 'off') delete options.printWidth;
+  const { printWidth, singleQuote } = defaults;
+  const options = own || shared ? { ...defaults } : { printWidth, singleQuote };
+  if (prettier) options.printWidth = 80;
+  Object.assign(options, ...sources.map((layer) => layer.options));
+  if (!prettier && options.printWidth === 'off') options.printWidth = printWidth;
   const files = sources.map(({ file }) => path.relative('.', file)).join(', ');
-  return (language) => layoutForLanguage(options, language, files, target);
+  return (language) => layoutForLanguage(options, formatLanguage(target, language), files);
 }
 
 async function readLayout(file, config, note, section) {
@@ -185,34 +193,30 @@ function numberOf(value) {
   return typeof value === 'number' ? value : undefined;
 }
 
-function layoutForLanguage(options, language, files, target) {
-  if (!profiles.oxfmt100[language]) return {};
-  // oxfmt accepts comments in tsconfig.json and .babelrc but still writes them without trailing commas.
-  if (language === 'jsonc' && ['', '.json'].includes(path.extname(target).toLowerCase())) {
-    return profileOf(options, 'json', files);
-  }
-  const layout = profileOf(options, language, files);
-  if (language === 'markdown' && !layout.conflict) {
-    const { conflict } = profileOf(options, 'jsonc', files);
-    if (conflict) layout.options = { ...layout.options, jsoncConflict: conflict };
-  }
-  return layout;
+function formatLanguage(target, language) {
+  if (language !== 'jsonc') return language;
+  const name = path.basename(target).toLowerCase();
+  return oxfmt.json.includes(name) || oxfmt.json.includes(path.extname(name)) ? 'json' : 'jsonc';
 }
 
-function profileOf(options, language, files) {
-  const defaults = profiles.oxfmt100[language];
-  const trailingComma = defaults.trailingComma === 'all' ? 'all' : undefined;
-  const layout = { printWidth: 100, singleQuote: false, trailingComma, ...options };
+function layoutForLanguage(options, language, files) {
+  if (!profiles.oxfmt100[language]) return {};
   const [closest] = Object.entries(profiles)
-    .map(([profile, expected]) => ({ profile, gaps: conflictsOf(layout, expected[language]) }))
+    .map(([profile, expected]) => ({ profile, gaps: conflictsOf(options, expected[language]) }))
     .toSorted((a, b) => a.gaps.length - b.gaps.length);
   if (closest.gaps.length > 0) {
     const gaps = closest.gaps.join(', ');
-    if (defaults !== profiles.oxfmt100.javascript) return { conflict: `${gaps} (${files})` };
+    if (!['javascript', 'typescript', 'tsx'].includes(language)) return { conflict: `${gaps} (${files})` };
     throw new Error(`${files}: ultra-uni cannot format with ${gaps}. Pass --profile to use one of its layouts`);
   }
-  if (closest.profile === 'oxfmt100' && options.objectWrap === undefined) return {};
-  return { options: { profile: closest.profile } };
+  const profile = closest.profile === 'oxfmt100' && options.objectWrap === undefined ? undefined : closest.profile;
+  if (!['markdown', 'html', 'vue'].includes(language)) return profile ? { options: { profile } } : {};
+  const conflicts = {};
+  for (const [part, expected] of Object.entries(profiles[closest.profile])) {
+    const gaps = conflictsOf(options, expected);
+    if (gaps.length > 0) conflicts[part] = `${gaps.join(', ')} (${files})`;
+  }
+  return { options: { profile, ...(Object.keys(conflicts).length > 0 && { conflicts }) } };
 }
 
 function conflictsOf(options, expected) {

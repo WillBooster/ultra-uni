@@ -1,5 +1,5 @@
 import { digest } from './cleanFiles.mjs';
-import { format, hasMarkdownFence, lint, lintAndFix } from './engine.mjs';
+import { format, formatDocument, lint, lintAndFix } from './engine.mjs';
 import { readSource, replaceFile } from './sourceFiles.mjs';
 
 /**
@@ -28,10 +28,17 @@ export function processFile({ file, language, options, cached, isStdin, readOnly
 }
 
 function formatFile(language, source, options) {
-  if (options?.jsoncConflict && hasMarkdownFence(source, 'jsonc')) {
-    return { status: 0, code: source, conflict: `a JSONC fence and ${options.jsoncConflict}` };
+  const layout = options?.profile ? { profile: options.profile } : undefined;
+  if (options?.conflicts) {
+    const [code, languages] = formatDocument(language, source, layout);
+    const part = languages.find((name) => options.conflicts[name]);
+    if (part) {
+      const kind = language === 'markdown' ? 'fence' : 'block';
+      return { status: 0, code: source, conflict: `a ${part.toUpperCase()} ${kind} and ${options.conflicts[part]}` };
+    }
+    return { status: 0, code, isClean: code === source };
   }
-  const code = format(language, source, options?.profile ? { profile: options.profile } : undefined);
+  const code = format(language, source, layout);
   return { status: 0, code, isClean: code === source };
 }
 

@@ -475,8 +475,31 @@ pub fn format_tree(
         source,
         tree,
         directives.as_ref(),
-        Profile::Default,
+        Document::default(),
     )
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Document<'a> {
+    pub profile: Profile,
+    pub languages: Option<&'a RefCell<std::collections::BTreeSet<String>>>,
+}
+
+impl From<Profile> for Document<'_> {
+    fn from(profile: Profile) -> Self {
+        Self {
+            profile,
+            languages: None,
+        }
+    }
+}
+
+impl Document<'_> {
+    fn formatted(self, language: &str) {
+        if let Some(languages) = self.languages {
+            languages.borrow_mut().insert(language.to_owned());
+        }
+    }
 }
 
 pub(super) fn format_prepared(
@@ -484,12 +507,13 @@ pub(super) fn format_prepared(
     source: &str,
     tree: Option<&Tree>,
     directives: Option<&preprocessor::Directives>,
-    profile: Profile,
+    document: Document<'_>,
 ) -> Option<Result<String, Rejection>> {
+    let profile = document.profile;
     match language {
         "go" => Some(format_go(source, tree)),
-        "html" | "vue" => Some(markup::format(language, source, tree, profile)),
-        "markdown" => Some(markdown::format(source, profile)),
+        "html" | "vue" => Some(markup::format(language, source, tree, document)),
+        "markdown" => Some(markdown::format(source, document)),
         "rust" => Some(rust::format(source, tree)),
         "yaml" => Some(yaml::format(source, profile.line_width())),
         _ => format_with_rules(language, source, tree, directives, profile),

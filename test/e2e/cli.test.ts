@@ -871,6 +871,12 @@ test('gives rules the categories of oxlint', () => {
   }
 });
 
+test('keeps formatter defaults and JSON variants aligned with the pinned oxfmt', () => {
+  const generated = spawnSync('bun', ['scripts/generateOxfmt.mjs'], { cwd: root, encoding: 'utf8' });
+  expect(generated.status, generated.stderr).toBe(0);
+  expect(JSON.parse(generated.stdout)).toEqual(JSON.parse(readFileSync(path.join(root, 'scripts/oxfmt.json'), 'utf8')));
+});
+
 test('formats with the layout that an oxfmt configuration describes and refuses one that it cannot produce', () => {
   const source = 'export const s = "text"\n';
   for (const name of ['app.ts', 'other.ts', 'skip.ts', 'data.json']) {
@@ -949,7 +955,7 @@ test('formats beside options and sections of oxfmt that do not concern the layou
 });
 
 test('succeeds if every named file keeps its layout', () => {
-  write('.oxfmtrc.json', { printWidth: 120, trailingComma: 'none' });
+  write('.oxfmtrc.json', { proseWrap: 'always', trailingComma: 'none' });
   write('a.md', '#   T\n');
   write('a.scss', '$m: (\n  a: 1,\n  b: 2\n);\n');
   expect(run(['format', '--check', 'a.md', 'a.scss'])).toMatchObject({ status: 0, stdout: '' });
@@ -1042,6 +1048,22 @@ test('checks embedded JSONC against the formatter settings of the Markdown file'
     status: 0,
     stdout: fence,
     stderr: expect.stringContaining('JSONC fence'),
+  });
+});
+
+test('checks the options of only the blocks a document actually formats', () => {
+  write('.oxfmtrc.json', { semi: false });
+  write('style.vue', '<style>a{color:red}</style>');
+  write('page.html', '<script src="app.js"></script><style>a{color:red}</style>');
+  expect(run(['format', '--write', 'style.vue', 'page.html'])).toMatchObject({ status: 0, stderr: '' });
+  for (const name of ['style.vue', 'page.html']) expect(read(name)).toContain('color: red;');
+  write('.oxfmtrc.json', {});
+  const quoted = '> ```jsonc\n> {"a":1,}\n> ```\n\n';
+  const input = quoted + '```ts\nconst x=1\n```\n';
+  expect(run(['format', '--stdin-filepath', 'doc.md'], input)).toEqual({
+    status: 0,
+    stdout: quoted + '```ts\nconst x = 1;\n```\n',
+    stderr: '',
   });
 });
 

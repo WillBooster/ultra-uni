@@ -33,10 +33,11 @@ impl<'s> Writer<'s> {
         let body = &self.source[open.end_byte()..close.start_byte()];
         self.tag(open, level);
         let indent = if self.vue && level == 0 { 0 } else { level + 1 };
-        let part = self
-            .language(node, open)
-            .and_then(|language| format_embedded(language, body, indent, self.profile))
-            .and_then(Result::ok);
+        let part = self.language(node, open).and_then(|language| {
+            let code = format_embedded(language, body, indent, self.profile)?.ok()?;
+            self.document.formatted(language);
+            Some(code)
+        });
         match part {
             Some(code) if !code.is_empty() => {
                 self.line(indent);

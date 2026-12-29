@@ -14,7 +14,7 @@ export {
   detectLanguage,
   findClones,
   format,
-  hasMarkdownFence,
+  formatDocument,
   lint,
   lintAndFix,
   measureSummary,

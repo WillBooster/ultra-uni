@@ -5,15 +5,15 @@ use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, HeadingLevel, Tag};
 
-use super::{Profile, Rejection};
+use super::{Document, Profile, Rejection};
 use crate::syntax::markdown::parser;
 
 type Token<'a> = (Event<'a>, Range<usize>);
 type CodeChange = (Range<usize>, Range<usize>);
 
 #[derive(Default)]
-struct Layout {
-    profile: Profile,
+struct Layout<'a> {
+    document: Document<'a>,
     output: String,
     code: Vec<CodeChange>,
     keep_gap: bool,
@@ -22,26 +22,26 @@ struct Layout {
     ignore_region: bool,
 }
 
-pub(super) fn format(source: &str, profile: Profile) -> Result<String, Rejection> {
+pub(super) fn format(source: &str, document: Document<'_>) -> Result<String, Rejection> {
     let normalized = source.replace("\r\n", "\n");
     if normalized.contains('\r') {
         return Err(Rejection::MixedLineEndings);
     }
-    let layout = print(&normalized, profile)?;
+    let layout = print(&normalized, document)?;
     if layout.output != normalized {
         if !layout.valid(&normalized) {
             return Err(Rejection::CodeChanged);
         }
-        if print(&layout.output, profile)?.output != layout.output {
+        if print(&layout.output, document)?.output != layout.output {
             return Err(Rejection::Unstable);
         }
     }
     Ok(layout.output)
 }
 
-fn print(source: &str, profile: Profile) -> Result<Layout, Rejection> {
+fn print<'a>(source: &str, document: Document<'a>) -> Result<Layout<'a>, Rejection> {
     let mut layout = Layout {
-        profile,
+        document,
         ..Layout::default()
     };
     let mut tokens = parser(source).into_offset_iter();
@@ -80,7 +80,7 @@ fn print(source: &str, profile: Profile) -> Result<Layout, Rejection> {
     Ok(layout)
 }
 
-impl Layout {
+impl Layout<'_> {
     fn gap(&mut self, gap: &str, event: &Event) {
         let keep = std::mem::take(&mut self.keep_gap);
         let sensitive = matches!(
@@ -209,9 +209,10 @@ impl Layout {
             | "less" => info,
             _ => return false,
         };
-        let Some(formatted) = example(language, &code, self.profile) else {
+        let Some(formatted) = example(language, &code, self.document.profile) else {
             return false;
         };
+        self.document.formatted(language);
         self.output.push_str(&source[range.start..body.start]);
         let start = self.output.len();
         self.output.push_str(&formatted);
@@ -258,7 +259,7 @@ fn example(language: &str, code: &str, profile: Profile) -> Option<String> {
             return None;
         }
     }
-    super::format_prepared(language, code, tree.as_ref(), None, profile)?.ok()
+    super::format_prepared(language, code, tree.as_ref(), None, profile.into())?.ok()
 }
 
 fn heading<'a>(

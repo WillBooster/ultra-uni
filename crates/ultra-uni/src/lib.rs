@@ -424,15 +424,6 @@ pub fn detect_language(path: &str) -> Option<String> {
     detect::detect(path).map(str::to_owned)
 }
 
-#[wasm_bindgen(js_name = hasMarkdownFence, skip_typescript)]
-pub fn has_markdown_fence(source: &str, language: &str) -> bool {
-    use pulldown_cmark::{CodeBlockKind, Event, Tag};
-
-    syntax::markdown::parser(source).any(|event| {
-        matches!(event, Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) if info.as_ref() == language)
-    })
-}
-
 /// Parses `source` and returns its syntax tree as an S-expression.
 #[wasm_bindgen(js_name = syntaxTree)]
 pub fn syntax_tree(
@@ -774,7 +765,20 @@ pub fn format(
     source: &str,
     #[wasm_bindgen(unchecked_optional_param_type = "FormatOptions")] options: JsValue,
 ) -> Result<String, JsValue> {
-    worker::output(format_source(language, source, read_options(&options)?)?).map_err(Into::into)
+    let options: FormatOptions = read_options(&options)?;
+    worker::output(format_source(language, source, options.profile.into())?).map_err(Into::into)
+}
+
+#[wasm_bindgen(js_name = formatDocument, skip_typescript)]
+pub fn format_document(language: &str, source: &str, options: JsValue) -> Result<JsValue, JsValue> {
+    let options: FormatOptions = read_options(&options)?;
+    let languages = Default::default();
+    let document = formatter::Document {
+        profile: options.profile,
+        languages: Some(&languages),
+    };
+    let code = format_source(language, source, document)?;
+    to_js(&(code, languages.into_inner())).map_err(Into::into)
 }
 
 /// Formats a file or returns its original text with the syntax errors that prevented formatting.
@@ -793,26 +797,32 @@ fn format_edit(
     source: &str,
     options: FormatOptions,
 ) -> Result<EditResult, JsError> {
-    Ok(match format_source(language, source, options) {
-        Ok(code) => EditResult {
-            code,
-            diagnostics: Vec::new(),
+    Ok(
+        match format_source(language, source, options.profile.into()) {
+            Ok(code) => EditResult {
+                code,
+                diagnostics: Vec::new(),
+            },
+            Err(error) => {
+                let mut diagnostics = diagnose(language, source, &lint::Options::default())?;
+                diagnostics.retain(|diagnostic| diagnostic.rule == "syntax-error");
+                if diagnostics.is_empty() {
+                    return Err(error);
+                }
+                EditResult {
+                    code: source.to_owned(),
+                    diagnostics,
+                }
+            }
         },
-        Err(error) => {
-            let mut diagnostics = diagnose(language, source, &lint::Options::default())?;
-            diagnostics.retain(|diagnostic| diagnostic.rule == "syntax-error");
-            if diagnostics.is_empty() {
-                return Err(error);
-            }
-            EditResult {
-                code: source.to_owned(),
-                diagnostics,
-            }
-        }
-    })
+    )
 }
 
-fn format_source(language: &str, source: &str, options: FormatOptions) -> Result<String, JsError> {
+fn format_source(
+    language: &str,
+    source: &str,
+    document: formatter::Document<'_>,
+) -> Result<String, JsError> {
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),
@@ -831,7 +841,7 @@ fn format_source(language: &str, source: &str, options: FormatOptions) -> Result
         original,
         tree.as_ref(),
         directives.as_ref(),
-        options.profile,
+        document,
     ) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
