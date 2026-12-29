@@ -27,6 +27,12 @@ fn keeps_top_level_block_declarations_in_non_strict_javascript() {
 }
 
 #[test]
+fn preserves_runtime_imports_for_decorator_metadata() {
+    let source = include_str!("../../../../../../test/fixtures/oss/ti-broish-me.controller.ts");
+    assert_no_findings("typescript", source, super::TYPE_IMPORTS, &[13, 14, 15, 18]);
+}
+
+#[test]
 fn preserves_imports_used_by_ambient_aliases() {
     let source = include_str!("../../../../../../test/fixtures/oss/preact-compat-index.d.ts");
     assert_no_findings("typescript", source, super::TYPE_IMPORTS, &[2]);

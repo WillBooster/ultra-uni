@@ -216,6 +216,7 @@ pub fn type_imports(ctx: &mut Ctx) {
     if !ctx.typescript {
         return;
     }
+    let metadata = decorator_metadata_types(ast);
     let mut types: HashMap<Id, Vec<Id>> = HashMap::new();
     for symbol in &ctx.scopes.symbols {
         let Some(decl) = symbol.decls.first() else {
@@ -226,7 +227,7 @@ pub fn type_imports(ctx: &mut Ctx) {
             && ctx
                 .scopes
                 .refs_of(symbol)
-                .all(|reference| is_type_use(ast, reference));
+                .all(|reference| !metadata.contains(&reference.id) && is_type_use(ast, reference));
         // The JSX transform can need `React`.
         let is_react = symbol.name == "React" && ast.kind(decl.node) != K::ImportSpecifier;
         let is_marked =
@@ -244,6 +245,43 @@ pub fn type_imports(ctx: &mut Ctx) {
     for (statement, specifiers) in types {
         report_type_import(ctx, statement, &specifiers);
     }
+}
+
+fn decorator_metadata_types(ast: &Ast) -> HashSet<Id> {
+    let mut types = HashSet::new();
+    let decorated = |node| {
+        ast.children(node)
+            .any(|part| ast.kind(part) == K::Decorator)
+    };
+    for body in (0..ast.nodes.len()).filter(|&id| ast.kind(id) == K::ClassBody) {
+        let class_decorated = ast.parent(body).is_some_and(|class| {
+            decorated(class)
+                || ast
+                    .parent(class)
+                    .is_some_and(|owner| ast.kind(owner) == K::ExportStatement && decorated(owner))
+        });
+        for member in ast.children(body) {
+            let parameters = || {
+                ast.field(member, F::Parameters)
+                    .into_iter()
+                    .flat_map(|list| ast.children(list))
+            };
+            let has_decorator = decorated(member)
+                || ast
+                    .previous(member)
+                    .is_some_and(|id| ast.kind(id) == K::Decorator)
+                || parameters().any(decorated)
+                || class_decorated && super::super::classes::is_constructor(ast, member);
+            if has_decorator {
+                let annotations = std::iter::once(member)
+                    .chain(parameters())
+                    .flat_map(|declaration| ast.children(declaration))
+                    .filter(|&id| ast.kind(id) == K::TypeAnnotation);
+                types.extend(annotations.flat_map(|annotation| ast.subtree(annotation)));
+            }
+        }
+    }
+    types
 }
 
 fn is_type_use(ast: &Ast, reference: &Ref) -> bool {
@@ -317,7 +355,7 @@ fn report_type_import(ctx: &mut Ctx, statement: Id, types: &[Id]) {
         // One `import type` cannot have both a default and named imports.
         let after = ast.range(statement).start + "import".len();
         (types.len() == 1 || others == 0).then(|| Fix {
-            // Decorator metadata or the effects of the module can need the import at run time.
+            // A type-only import skips module side effects.
             safe: false,
             edits: vec![(after..after, " type".to_owned())],
         })
