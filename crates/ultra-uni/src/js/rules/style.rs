@@ -27,7 +27,7 @@ macro_rules! optional_rules {
             parents: shape::ExpressionParents,
             combined: HashSet<Id>,
             index_searches: HashMap<Id, bool>,
-            possible_arrays: HashMap<Id, bool>,
+            array_distances: HashMap<Id, Option<usize>>,
             $($field: bool,)*
         }
 

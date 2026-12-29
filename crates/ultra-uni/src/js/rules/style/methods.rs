@@ -41,7 +41,7 @@ impl Selection {
             query(ctx, id, &call);
         }
         if self.spread {
-            spread(ctx, id, &call, &mut self.possible_arrays);
+            spread(ctx, id, &call, &mut self.array_distances);
         }
         if self.replace_all && ast.kind(call.member) == K::Member {
             replace_all(ctx, id, &call);
@@ -274,7 +274,7 @@ fn query(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     }
 }
 
-fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall, arrays: &mut HashMap<Id, bool>) {
+fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall, arrays: &mut HashMap<Id, Option<usize>>) {
     let ast = ctx.ast;
     if ast.peel(ast.field(id, F::Function).unwrap_or(id)) != call.member {
         return;
@@ -326,10 +326,19 @@ fn is_buffer_class(name: &str) -> bool {
         || is_enforced_builtin(name) && name.len() > "Array".len() && name.ends_with("Array")
 }
 
-fn can_be_array(ctx: &Ctx, object: Id, arrays: &mut HashMap<Id, bool>) -> bool {
+fn can_be_array(ctx: &Ctx, object: Id, distances: &mut HashMap<Id, Option<usize>>) -> bool {
     let ast = ctx.ast;
     let mut value = object;
-    for _ in 0..MAX_DECLARATIONS {
+    let mut path = Vec::new();
+    let mut distance = loop {
+        if path.len() == MAX_DECLARATIONS {
+            // A later alias can still reach the array within the limit.
+            distances.insert(path[0], None);
+            return false;
+        }
+        if let Some(&cached) = distances.get(&value) {
+            break cached;
+        }
         let peeled = ast.peel(value);
         if ast.kind(peeled) == K::Ident
             && let Some(initializer) = ctx.scopes.resolve(peeled).and_then(|symbol| {
@@ -340,16 +349,16 @@ fn can_be_array(ctx: &Ctx, object: Id, arrays: &mut HashMap<Id, bool>) -> bool {
             })
         {
             value = initializer;
+            path.push(value);
             continue;
         }
-        let classify = || array_candidate(ast, value, peeled);
-        return if value == object {
-            classify()
-        } else {
-            *arrays.entry(value).or_insert_with(classify)
-        };
+        break array_candidate(ast, value, peeled).then_some(0);
+    };
+    for alias in path.into_iter().rev() {
+        distances.insert(alias, distance);
+        distance = distance.map(|steps| steps + 1);
     }
-    false
+    distance.is_some_and(|steps| steps < MAX_DECLARATIONS)
 }
 
 fn array_candidate(ast: &Ast, value: Id, peeled: Id) -> bool {
