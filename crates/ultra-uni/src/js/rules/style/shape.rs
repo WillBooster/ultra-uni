@@ -1,4 +1,6 @@
+use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
+use super::super::super::scope::MAX_DECLARATIONS;
 use super::super::literals::string_value;
 
 /// How deep the comparison of two expressions goes, because each level can start two others.
@@ -75,6 +77,21 @@ pub fn is_logical(ast: &Ast, id: Id) -> bool {
 
 pub fn is_number(ast: &Ast, id: Id, value: f64) -> bool {
     ast.kind(id) == K::Number && ast.signed_number(id) == Some(value)
+}
+
+pub fn is_array_literal(ctx: &Ctx, mut value: Id) -> bool {
+    let ast = ctx.ast;
+    for _ in 0..MAX_DECLARATIONS {
+        value = ast.peel_types(value);
+        if ast.kind(value) == K::Array {
+            return true;
+        }
+        let Some(initial) = ctx.scopes.constant_value(ast, value) else {
+            return false;
+        };
+        value = initial;
+    }
+    false
 }
 
 pub fn is_async(ast: &Ast, function: Id) -> bool {

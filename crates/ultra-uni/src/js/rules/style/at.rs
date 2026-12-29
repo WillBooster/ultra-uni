@@ -1,7 +1,8 @@
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::shape::{
-    MethodCall, is_call, is_in_chain, is_number, is_optional_link, method_call, same_expression,
+    MethodCall, is_array_literal, is_call, is_in_chain, is_number, is_optional_link, method_call,
+    same_expression,
 };
 use super::{AT, CODE_POINT};
 
@@ -39,17 +40,22 @@ pub fn at_index(ctx: &mut Ctx, id: Id) {
         let offset = ast
             .field(ast.peel_types(index), F::Right)
             .map(|offset| ast.text(ast.peel_types(offset)));
-        let is_arguments = ast.is_ident(object, "arguments");
         let dot = if is_optional_link(ast, id) { "?." } else { "." };
-        // An object with a `length` can lack `at`, which also truncates a fraction.
-        let fix = offset.filter(|_| !is_arguments).and_then(|offset| {
-            ctx.replace(
-                false,
-                ast.range(object).end..ast.range(id).end,
-                format!("{dot}at(-{offset})"),
-            )
-        });
-        ctx.report_fix(AT, id, "Use `at` with a negative index", fix);
+        let fix = offset
+            .filter(|_| is_array_literal(ctx, object))
+            .and_then(|offset| {
+                ctx.replace(
+                    false,
+                    ast.range(object).end..ast.range(id).end,
+                    format!("{dot}at(-{offset})"),
+                )
+            });
+        ctx.report_fix(
+            AT,
+            id,
+            "Use `at` with a negative index if the receiver supports it",
+            fix,
+        );
     } else if is_number(ast, ast.peel_types(index), 0.0)
         && !is_optional_link(ast, id)
         && method_call(ast, ast.peel_types(object)).is_some_and(|call| {

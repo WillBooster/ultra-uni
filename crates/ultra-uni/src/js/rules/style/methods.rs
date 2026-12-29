@@ -4,8 +4,8 @@ use super::super::super::regex::{Tok, parse};
 use super::super::super::scope::MAX_DECLARATIONS;
 use super::at;
 use super::shape::{
-    MethodCall, arrow_expression, is_call, is_in_chain, is_logical, is_number, is_optional_link,
-    method_call, parameter_pattern, parameters,
+    MethodCall, arrow_expression, is_array_literal, is_call, is_in_chain, is_logical, is_number,
+    is_optional_link, method_call, parameter_pattern, parameters,
 };
 use super::{
     APPEND, CLONE, NEW, PARAM_NAMES, QUERY, REDUCE, REPLACE_ALL, SPREAD, Selection, THIS_ARGUMENT,
@@ -324,8 +324,12 @@ fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall) {
             Some(arg)
         }
         "concat" if can_be_array(ctx, call.object) => None,
-        "slice" if copies_all(ctx, call, object, &args) => Some(object),
-        "toSpliced" if args.is_empty() && ast.kind(object) != K::Array => Some(object),
+        "slice" if copies_all(ctx, call, object, &args) => {
+            is_array_literal(ctx, object).then_some(object)
+        }
+        "toSpliced" if args.is_empty() && ast.kind(object) != K::Array => {
+            is_array_literal(ctx, object).then_some(object)
+        }
         _ => return,
     };
     let starts_statement = ast
@@ -345,7 +349,10 @@ fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     ctx.report_fix(
         SPREAD,
         id,
-        format!("Use a spread (`...`) instead of `{}`", call.name),
+        format!(
+            "Use a spread (`...`) instead of `{}` if an ordinary array is intended",
+            call.name
+        ),
         fix,
     );
 }

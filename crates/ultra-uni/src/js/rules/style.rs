@@ -653,6 +653,23 @@ mod tests {
     }
 
     #[test]
+    fn avoids_array_edits_on_typed_arrays_and_array_like_objects() {
+        let typed = include_str!("../../../../../test/fixtures/oss/babylon-liteTranscoder.ts");
+        let nodes = include_str!("../../../../../test/fixtures/oss/angularjs-Angular.js");
+        for (language, source, rule, line) in [
+            ("typescript", typed, super::SPREAD, 75),
+            ("javascript", nodes, super::AT, 2039),
+        ] {
+            let diagnostics = findings(language, source, rule);
+            assert!(
+                !diagnostics
+                    .iter()
+                    .any(|d| d.start.line == line && d.fix.is_some())
+            );
+        }
+    }
+
+    #[test]
     fn checks_whether_undefined_arguments_can_be_omitted() {
         let source =
             include_str!("../../../../../test/fixtures/oss/typescript-moduleNameResolver.ts");
