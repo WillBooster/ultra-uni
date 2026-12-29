@@ -36,12 +36,11 @@ pub struct Target<'a> {
 }
 
 /// `target`, `operator`, and `right`, the value on the same line if it can start there.
-pub fn assign<'a>(f: &Formatter<'a>, target: &Target<'a>, operator: &str, right: Node<'a>) -> Doc {
+pub fn assign<'a>(f: &Formatter<'a>, target: &Target<'a>, operator: Doc, right: Node<'a>) -> Doc {
     let value = f.node(right);
-    let operator = f.text(operator.to_owned());
-    let left = f.concat([f.group(target.doc), operator]);
+    let left = || f.concat([f.group(target.doc), operator]);
     f.group(match layout(f, target, right) {
-        Layout::Inline => f.concat([left, f.space(), value]),
+        Layout::Inline => f.concat([left(), f.space(), value]),
         Layout::AfterBrokenTarget => f.concat([target.doc, operator, f.space(), f.group(value)]),
         Layout::BelowBrokenTarget => {
             let below = f.group(f.indent(f.concat([f.soft_line(), value])));
@@ -49,13 +48,13 @@ pub fn assign<'a>(f: &Formatter<'a>, target: &Target<'a>, operator: &str, right:
         }
         Layout::Below => {
             let below = f.indent(f.concat([f.line(), value]));
-            f.concat([left, f.group(below)])
+            f.concat([left(), f.group(below)])
         }
         Layout::Fluid => {
             let id = f.group_id();
             let line = f.group_with_id(id, f.indent(f.line()));
             f.concat([
-                left,
+                left(),
                 line,
                 f.line_suffix_boundary(),
                 f.indent_if_group_breaks(id, f.group(value)),

@@ -58,7 +58,7 @@ pub fn assignment_expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         f.concat([f.node(target), f.space(), f.text(operator), f.space()])
     });
     let left = f.concat(targets.chain([f.node(last)]).collect::<Vec<_>>());
-    assign(f, node, left, &format!(" {operator}"), value)
+    assign(f, node, left, f.text(format!(" {operator}")), value)
 }
 
 pub fn declarator<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -70,7 +70,7 @@ pub fn declarator<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .take_while(|child| child.kind() != "=")
         .filter(|child| !child.is_extra());
     let left = super::join_pieces(f, before);
-    assign(f, node, left, " =", value)
+    assign(f, node, left, f.text(" ="), value)
 }
 
 /// `a = 1` in a pattern, a parameter list, or an enum.
@@ -90,7 +90,7 @@ pub fn pair<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if node.kind() == "pair_pattern" {
         return f.concat([f.node(key), f.text(": "), f.node(value)]);
     }
-    assign(f, node, f.node(key), ":", value)
+    assign(f, node, f.node(key), f.text(":"), value)
 }
 
 pub fn type_alias<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -102,7 +102,7 @@ pub fn type_alias<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .take_while(|child| child.kind() != "=")
         .filter(|child| !child.is_extra());
     let left = super::join_pieces(f, before);
-    f.concat([assign(f, node, left, " =", value), f.text(";")])
+    f.concat([assign(f, node, left, f.text(" ="), value), f.text(";")])
 }
 
 /// `left`, `operator`, and `right`, the parts of `owner`, the value on the same line if it can start
@@ -111,14 +111,13 @@ fn assign<'a>(
     f: &Formatter<'a>,
     owner: Node<'a>,
     target: Doc,
-    operator: &str,
+    operator: Doc,
     right: Node<'a>,
 ) -> Doc {
-    let value = f.node(right);
-    let left = f.concat([f.group(target), f.text(operator.to_owned())]);
+    let left = || f.concat([f.group(target), operator]);
     if super::starts_with_comment_line(f, right) {
-        let below = f.indent(f.concat([f.hard_line(), value]));
-        return f.group(f.concat([left, below]));
+        let below = f.indent(f.concat([f.hard_line(), f.node(right)]));
+        return f.group(f.concat([left(), below]));
     }
     let is_short_key = |width| owner.kind() == "pair" && f.is_within(target, width);
     if f.oxfmt() {
@@ -129,6 +128,8 @@ fn assign<'a>(
         };
         return oxfmt::assign(f, &target, operator, right);
     }
+    let value = f.node(right);
+    let left = left();
     let parts = match layout(f, right, is_short_key(3)) {
         Layout::Inline => [left, f.space(), value],
         Layout::Below => {
@@ -225,7 +226,7 @@ pub fn field<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     }
     let left = super::join_pieces(f, before);
     match child(node, "value") {
-        Some(value) => assign(f, node, left, " =", value),
+        Some(value) => assign(f, node, left, f.text(" ="), value),
         None => left,
     }
 }
