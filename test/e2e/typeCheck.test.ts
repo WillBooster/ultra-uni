@@ -3693,3 +3693,13 @@ test('uses a guard on an optional indexed read for the same enum key', async () 
     expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining([member]) } });
   }
 });
+
+test('preserves a nullable reference across branches that both continue', async () => {
+  const { body } = await checkProject({
+    'NetworkManager.ts': fixture('puppeteer-NetworkManager.ts'),
+    'HTTPRequest.ts': fixture('puppeteer-HTTPRequest.ts'),
+  });
+  expect(body).toMatchObject({
+    result: { 'NetworkManager.ts': expect.not.arrayContaining(lines('TS18048', 839)) },
+  });
+});

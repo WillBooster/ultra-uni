@@ -52,7 +52,7 @@ fn outcome(ast: &Ast, statement: Id) -> Option<Outcome> {
     }
     if ast.field(statement, F::Alternative).is_some() {
         let mut tests = Vec::new();
-        branch_tests(ast, statement, 0, &mut tests);
+        collect_exit_tests(ast, statement, 0, &mut tests);
         if tests.len() > 1 {
             return Some(Outcome {
                 test: statement,
@@ -76,26 +76,30 @@ fn outcome(ast: &Ast, statement: Id) -> Option<Outcome> {
         })
 }
 
-fn branch_tests(ast: &Ast, statement: Id, depth: usize, tests: &mut Vec<Id>) {
+fn collect_exit_tests(ast: &Ast, statement: Id, depth: usize, tests: &mut Vec<Id>) -> bool {
     if depth >= 16 {
-        return;
+        return false;
     }
+    let mut can_exit = false;
     match ast.kind(statement) {
         K::If => {
-            tests.extend(ast.field(statement, F::Condition));
             for field in [F::Consequence, F::Alternative] {
                 if let Some(child) = ast.field(statement, field) {
-                    branch_tests(ast, child, depth + 1, tests);
+                    can_exit |= collect_exit_tests(ast, child, depth + 1, tests);
                 }
+            }
+            if can_exit {
+                tests.extend(ast.field(statement, F::Condition));
             }
         }
         K::Block | K::Else => {
             for child in ast.children(statement) {
-                branch_tests(ast, child, depth + 1, tests);
+                can_exit |= collect_exit_tests(ast, child, depth + 1, tests);
             }
         }
-        _ => {}
+        _ => return leaving_calls(ast, statement, depth).is_some(),
     }
+    can_exit
 }
 
 /// The names of what is declared to return `never`.

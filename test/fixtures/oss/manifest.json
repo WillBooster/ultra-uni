@@ -4012,5 +4012,17 @@
     "repository": "https://github.com/microsoft/vscode",
     "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
     "path": "src/vs/platform/agentHost/common/agentMerge.ts"
+  },
+  {
+    "file": "puppeteer-NetworkManager.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "61c42544a6f5a783d14f502ffea25fec96437cf3",
+    "path": "packages/puppeteer-core/src/cdp/NetworkManager.ts"
+  },
+  {
+    "file": "puppeteer-HTTPRequest.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "61c42544a6f5a783d14f502ffea25fec96437cf3",
+    "path": "packages/puppeteer-core/src/cdp/HTTPRequest.ts"
   }
 ]
