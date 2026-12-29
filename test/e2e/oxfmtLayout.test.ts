@@ -15,6 +15,12 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps an initializer comment before the semicolon in a for loop',
+    file: 'tailwindcss-css-parser.ts',
+    lines: `  for (let i = 5 /* '@page'.length */; i < buffer.length; i++) {
+`,
+  },
+  {
     layout: 'keeps the indentation of an immediately invoked function after a JSDoc typedef',
     file: 'vscode-webview-main.js',
     lines: ` * }} WebviewHost

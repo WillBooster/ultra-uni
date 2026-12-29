@@ -3274,5 +3274,11 @@
     "repository": "https://github.com/susumuota/deeplbox",
     "commit": "745dd88279fc8d602312616ff05697951aea988e",
     "path": "src/translation.tsx"
+  },
+  {
+    "file": "tailwindcss-css-parser.ts",
+    "repository": "https://github.com/tailwindlabs/tailwindcss",
+    "commit": "4a74dde2ee972de7f58548ac6f8b626ffc19f002",
+    "path": "packages/tailwindcss/src/css-parser.ts"
   }
 ]

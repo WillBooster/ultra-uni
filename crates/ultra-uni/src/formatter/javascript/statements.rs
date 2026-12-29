@@ -69,13 +69,10 @@ pub fn variables<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .filter(|child| !child.is_extra());
     let keywords = super::join_pieces(f, keywords);
     let declarators: Vec<Node> = node.code_children().filter(is_declarator).collect();
-    let is_in_head = node
-        .parent()
-        .is_some_and(|parent| matches!(parent.kind(), "for_statement" | "for_clause"));
     let has_value = declarators
         .iter()
         .any(|declarator| child(*declarator, "value").is_some());
-    let separator = if has_value && !is_in_head {
+    let separator = if has_value && !is_for_initializer(node) {
         f.hard_line()
     } else {
         f.line()
@@ -93,6 +90,12 @@ pub fn variables<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         f.node(first)
     };
     f.group(f.concat([keywords, f.space(), first, f.indent(rest), f.text(";")]))
+}
+
+pub(super) fn is_for_initializer(node: Node) -> bool {
+    node.parent()
+        .is_some_and(|parent| matches!(parent.kind(), "for_statement" | "for_clause"))
+        && !super::is_field(node, "body")
 }
 
 /// The statement that `if`, a loop, or a label controls.

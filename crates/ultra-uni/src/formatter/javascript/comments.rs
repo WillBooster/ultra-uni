@@ -176,7 +176,7 @@ fn terminated_statement(comment: Node) -> Option<Node> {
         }
         let kind = parent.kind();
         if kind.ends_with("_statement")
-            || kind.ends_with("_declaration")
+            || kind.ends_with("_declaration") && !super::statements::is_for_initializer(parent)
             || matches!(kind, "field_definition" | "property_signature")
         {
             return is_closed.then_some(parent);
