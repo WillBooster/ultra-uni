@@ -1,5 +1,3 @@
-//! Functions that need nothing of the function that they are declared in.
-
 use std::collections::{HashMap, HashSet};
 
 use super::super::super::Ctx;
@@ -29,7 +27,6 @@ pub fn check(ctx: &mut Ctx) {
     }
 }
 
-/// The name of a function that a caller could declare further out, and the node to report.
 fn candidate(ast: &Ast, places: &Places, id: Id) -> Option<(Id, Id)> {
     if !ast.is(
         id,
@@ -63,7 +60,6 @@ fn candidate(ast: &Ast, places: &Places, id: Id) -> Option<(Id, Id)> {
     } else {
         own_scope
     };
-    // A caller gets a function in a `return` or an argument, so it stays at its place.
     let is_passed = ast.kind(outer) == K::Return || ast.parent_kind(id) == K::Args;
     if is_file_scope(ast, scope)
         || is_file_scope(ast, own_scope) && ast.kind(id) != K::Arrow
@@ -86,7 +82,6 @@ fn is_file_scope(ast: &Ast, scope: Id) -> bool {
     ast.is(scope, &[K::Program, K::Module, K::Namespace])
 }
 
-/// The scope around each node and the number of functions around it.
 struct Places {
     scopes: Vec<Id>,
     depths: Vec<u32>,
@@ -114,7 +109,6 @@ impl Places {
         Self { scopes, depths }
     }
 
-    /// The nearest node around `id` that declares names of its own, or the root for the root.
     fn scope_of(&self, id: Id) -> Id {
         self.scopes[id]
     }
@@ -149,7 +143,6 @@ fn is_scope(ast: &Ast, id: Id) -> bool {
     }
 }
 
-/// Whether the function is a statement of a function that runs at once.
 fn is_in_called_function(ast: &Ast, id: Id) -> bool {
     let owner = ast
         .parent(id)
@@ -196,15 +189,12 @@ fn is_in_hook(ast: &Ast, scope: Id) -> bool {
     })
 }
 
-/// What functions use of the code around them, collected once for all functions of the file.
 struct Uses<'a, 'p> {
     places: &'p Places,
     /// The arrow functions with the `this`, `super`, or `new.target` of the code around them.
     this: HashSet<Id>,
     evals: Vec<Id>,
-    /// The scopes that directly use a symbol.
     scopes: HashMap<SymbolId, HashSet<Id>>,
-    /// The private names that a class declares.
     private_names: HashMap<Id, HashSet<&'a str>>,
 }
 
@@ -224,7 +214,6 @@ impl<'a, 'p> Uses<'a, 'p> {
         }
     }
 
-    /// Whether the function needs something that is out of reach further out.
     fn captures(&mut self, ctx: &Ctx<'a, '_>, id: Id) -> bool {
         let ast = ctx.ast;
         let scope = self.places.scope_of(id);
@@ -278,7 +267,6 @@ impl<'a, 'p> Uses<'a, 'p> {
             .contains(&scope)
     }
 
-    /// Whether the function uses a private name that only the class around `scope` can use.
     fn uses_private_name(&mut self, ast: &Ast<'a>, id: Id, scope: Id) -> bool {
         if !ast.text(id).contains('#') {
             return false;
@@ -317,7 +305,6 @@ fn is_class(ast: &Ast, id: Id) -> bool {
     ast.is(id, &[K::Class, K::ClassDecl, K::AbstractClassDecl])
 }
 
-/// The arrow functions that use the `this`, `super`, or `new.target` of the code around them.
 fn uses_of_this(ast: &Ast) -> HashSet<Id> {
     let mut seen = HashSet::new();
     for id in 0..ast.nodes.len() {
@@ -346,8 +333,6 @@ fn uses_of_this(ast: &Ast) -> HashSet<Id> {
     seen
 }
 
-/// Whether a use says nothing about what the function needs: the types around its body, and the
-/// names of JSX elements.
 fn is_ignored(ast: &Ast, function: Id, id: Id) -> bool {
     let part = [F::Parameters, F::Parameter, F::Body]
         .into_iter()

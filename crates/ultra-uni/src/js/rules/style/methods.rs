@@ -1,5 +1,3 @@
-//! Calls of built-in functions that have a better replacement.
-
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::super::regex::{Tok, parse};
@@ -127,7 +125,6 @@ fn is_enforced_builtin(name: &str) -> bool {
     )
 }
 
-/// The name of a built-in class, written alone or as a member of the global object.
 fn builtin<'a>(ctx: &Ctx<'a, '_>, callee: Id) -> Option<&'a str> {
     let ast = ctx.ast;
     let callee = ast.peel(callee);
@@ -353,7 +350,6 @@ fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     );
 }
 
-/// Whether `slice` starts at the first element of what may be an array.
 fn copies_all(ctx: &Ctx, call: &MethodCall, object: Id, args: &[Id]) -> bool {
     let ast = ctx.ast;
     let from_start = match args {
@@ -420,7 +416,6 @@ fn can_be_array(ctx: &Ctx, value: Id) -> bool {
         } else {
             ast.property_name(peeled)
         };
-        // A capitalized name is a class, and one in upper case is a constant.
         return !name.is_some_and(|name| {
             name.starts_with(|c: char| c.is_ascii_uppercase())
                 && name.contains(|c: char| c.is_ascii_lowercase())
@@ -458,7 +453,6 @@ fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     }
 }
 
-/// The text that a regular expression with only the `g` flag matches if it is always the same.
 fn plain_pattern(ast: &Ast, id: Id) -> Option<String> {
     let (pattern, flags) = regex_parts(ast, id)?;
     if !flags.contains('g') || flags.contains(['i', 'm', 's', 'd', 'y']) {
@@ -481,7 +475,6 @@ fn regex_parts<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'a str, &'a str)> {
     ast.text(id).strip_prefix('/')?.rsplit_once('/')
 }
 
-/// Whether the value is a regular expression with the `g` flag, also through constant variables.
 fn is_global_pattern(ctx: &Ctx, pattern: Id) -> bool {
     let ast = ctx.ast;
     let mut value = ast.peel_types(pattern);
@@ -513,7 +506,6 @@ fn is_global_pattern(ctx: &Ctx, pattern: Id) -> bool {
     false
 }
 
-/// Whether code assigns to a member of the variable, such as `lastIndex`.
 fn changes_member(ctx: &Ctx, id: Id) -> bool {
     let ast = ctx.ast;
     let Some(symbol) = ctx.scopes.resolve(id) else {
@@ -559,7 +551,6 @@ fn reduce(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     }
 }
 
-/// Whether the method belongs to `Array.prototype` or `[]`.
 fn is_array_prototype(ast: &Ast, method: Id) -> bool {
     let Some(object) = ast.field(method, F::Object) else {
         return false;
@@ -568,7 +559,6 @@ fn is_array_prototype(ast: &Ast, method: Id) -> bool {
         || ast.kind(object) == K::Array && ast.first(object).is_none()
 }
 
-/// Whether the callback only combines its arguments with an operator, as a sum does.
 fn is_simple_operation(ast: &Ast, callback: Id) -> bool {
     if !ast.is(callback, &[K::Arrow, K::Function]) {
         return false;
@@ -666,7 +656,6 @@ fn can_be_function(ctx: &Ctx, value: Id) -> bool {
     }
 }
 
-/// Whether the method belongs to a library and takes the list as its first argument.
 fn is_helper(ast: &Ast, call: &MethodCall) -> bool {
     let object = ast.peel_types(call.object);
     let owner = match ast.kind(object) {

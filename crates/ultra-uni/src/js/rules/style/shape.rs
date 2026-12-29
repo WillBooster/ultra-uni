@@ -1,5 +1,3 @@
-//! Questions about syntax that several opt-in rules ask.
-
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::literals::string_value;
 
@@ -9,7 +7,6 @@ const MAX_COMPARED_DEPTH: usize = 20;
 /// How many links of a chain to look at, because each link can start a search of its own.
 const MAX_CHAIN: usize = 1_000;
 
-/// A call such as `object.name(...)` or `object["name"](...)`.
 pub struct MethodCall<'a> {
     pub member: Id,
     pub object: Id,
@@ -47,7 +44,6 @@ pub fn is_optional_link(ast: &Ast, id: Id) -> bool {
     ast.field(id, F::OptionalChain).is_some()
 }
 
-/// Whether `id` or a link before it has a `?.`.
 pub fn is_in_chain(ast: &Ast, id: Id) -> bool {
     let link = |id: Id| {
         let inner = ast.field(id, F::Object).or_else(|| {
@@ -62,7 +58,6 @@ pub fn is_in_chain(ast: &Ast, id: Id) -> bool {
         .any(|id| ast.is(id, &[K::Member, K::Subscript, K::Call]) && is_optional_link(ast, id))
 }
 
-/// The nearest ancestor other than parentheses, or the call or `new` of an argument.
 pub fn outer_parent(ast: &Ast, id: Id) -> Option<Id> {
     let parent = ast
         .ancestors(id)
@@ -86,7 +81,6 @@ pub fn is_async(ast: &Ast, function: Id) -> bool {
     ast.token(function, "async").is_some()
 }
 
-/// The body of an arrow function that is an expression.
 pub fn arrow_expression(ast: &Ast, function: Id) -> Option<Id> {
     ast.field(function, F::Body)
         .filter(|&body| ast.kind(function) == K::Arrow && ast.kind(body) != K::Block)
@@ -105,7 +99,6 @@ pub fn parameters(ast: &Ast, function: Id) -> impl Iterator<Item = Id> {
         })
 }
 
-/// The name or pattern of a parameter without its type and default.
 pub fn parameter_pattern(ast: &Ast, parameter: Id) -> Id {
     match ast.kind(parameter) {
         K::RequiredParam | K::OptionalParam => ast.field(parameter, F::Pattern),
@@ -123,7 +116,6 @@ pub fn parameter_default(ast: &Ast, parameter: Id) -> Option<Id> {
     }
 }
 
-/// Whether two expressions read the same place or have the same constant value.
 pub fn same_expression(ast: &Ast, left: Id, right: Id) -> bool {
     same_within(ast, left, right, MAX_COMPARED_DEPTH)
 }

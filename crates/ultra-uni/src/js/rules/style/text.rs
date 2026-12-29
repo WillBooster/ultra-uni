@@ -1,9 +1,7 @@
-//! How literals are spelled.
-
 use std::ops::Range;
 
-use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
+use super::super::super::{Ctx, Fix};
 use super::super::literals::string_value;
 use super::{ENCODING, ESCAPES, HEX, RAW, SEPARATORS, Selection};
 
@@ -24,7 +22,7 @@ impl Selection {
         }
     }
 
-    // code-gauge-allow functionNcss -- both rules share the escapes found in each part
+    // code-gauge-allow functionCognitiveComplexity -- both rules share one pass over the escapes in each literal part
     fn escape_sequences(&self, ctx: &mut Ctx, id: Id) {
         let ast = ctx.ast;
         if !ast.text(id).contains('\\') || is_raw_template(ast, id) {
@@ -34,43 +32,47 @@ impl Selection {
         // A tag can read the text of the template as it is written.
         let safe = ast.parent_kind(id) != K::Call || ast.kind(id) != K::Template;
         for range in literal_parts(ast, id) {
-            let escapes = escapes(&ast.src[range.clone()], is_regex);
-            let at = |inner: &Range<usize>| range.start + inner.start..range.start + inner.end;
-            let edits = |digits: &dyn Fn(&Escape) -> Option<(Range<usize>, String)>| {
-                let edits: Vec<_> = escapes.iter().filter_map(digits).collect();
-                (!edits.is_empty()).then_some(super::super::super::Fix { safe, edits })
-            };
-            let upper = edits(&|escape| {
-                let digits = at(&escape.digits);
-                let text = &ast.src[digits.clone()];
-                text.contains(|c: char| c.is_ascii_lowercase())
-                    .then(|| (digits, text.to_ascii_uppercase()))
-            });
-            if self.escapes && upper.is_some() {
-                let message = "Write the digits of an escape sequence in upper case";
-                ctx.report_range(ESCAPES, range.clone(), message, upper);
-            }
-            if !self.hex {
-                continue;
-            }
-            let message = "Use a Unicode escape such as `\\u001B` instead of a hexadecimal one";
-            let unicode = |escape: &Escape| {
-                (escape.kind == 'x').then(|| {
-                    let digits = at(&escape.digits);
-                    (digits.start - 1..digits.start, "u00".to_owned())
-                })
-            };
-            if is_regex {
-                for escape in escapes.iter().filter(|escape| escape.kind == 'x') {
-                    let digits = at(&escape.digits);
-                    let fix =
-                        edits(&|other| unicode(other).filter(|_| std::ptr::eq(other, escape)));
-                    ctx.report_range(HEX, digits.start - 2..digits.end, message, fix);
+            let mut upper = Vec::new();
+            let mut unicode = Vec::new();
+            for escape in escapes(&ast.src[range.clone()], is_regex) {
+                let digits = range.start + escape.digits.start..range.start + escape.digits.end;
+                if self.hex && escape.kind == 'x' {
+                    unicode.push((digits.start - 1..digits.start, "u00".to_owned()));
                 }
-            } else if let Some(fix) = edits(&unicode) {
-                ctx.report_range(HEX, range.clone(), message, Some(fix));
+                let text = &ast.src[digits.clone()];
+                if self.escapes && text.contains(|c: char| c.is_ascii_lowercase()) {
+                    upper.push((digits, text.to_ascii_uppercase()));
+                }
+            }
+            if !upper.is_empty() {
+                let message = "Write the digits of an escape sequence in upper case";
+                let fix = Fix { safe, edits: upper };
+                ctx.report_range(ESCAPES, range.clone(), message, Some(fix));
+            }
+            if !unicode.is_empty() {
+                let fix = Fix {
+                    safe,
+                    edits: unicode,
+                };
+                report_hex(ctx, range, is_regex, fix);
             }
         }
+    }
+}
+
+fn report_hex(ctx: &mut Ctx, range: Range<usize>, is_regex: bool, fix: Fix) {
+    let message = "Use a Unicode escape such as `\\u001B` instead of a hexadecimal one";
+    if !is_regex {
+        ctx.report_range(HEX, range, message, Some(fix));
+        return;
+    }
+    for edit in fix.edits {
+        let escape = edit.0.start - 1..edit.0.end + 2;
+        let single = Fix {
+            safe: fix.safe,
+            edits: vec![edit],
+        };
+        ctx.report_range(HEX, escape, message, Some(single));
     }
 }
 
@@ -83,7 +85,6 @@ fn is_raw_template(ast: &Ast, id: Id) -> bool {
             .is_some_and(|tag| super::member_of(ast, tag, "String", "raw"))
 }
 
-/// The range of a string or regular expression, or those between the substitutions of a template.
 fn literal_parts(ast: &Ast, id: Id) -> Vec<Range<usize>> {
     let range = ast.range(id);
     if ast.kind(id) != K::Template {
@@ -102,12 +103,10 @@ fn literal_parts(ast: &Ast, id: Id) -> Vec<Range<usize>> {
 }
 
 struct Escape {
-    /// The letter after the backslash.
     kind: char,
     digits: Range<usize>,
 }
 
-/// The `\xAB`, `\uABCD`, `\u{ABCDE}`, and in regular expressions `\cA` in a text.
 fn escapes(text: &str, is_regex: bool) -> Vec<Escape> {
     let mut found = Vec::new();
     let mut chars = text.char_indices();
@@ -227,7 +226,6 @@ fn encoding(ctx: &mut Ctx, id: Id) {
     );
 }
 
-/// Whether HTML or `TextDecoder` reads the name of the encoding.
 fn needs_dash(ast: &Ast, id: Id) -> bool {
     let Some(parent) = ast.parent(id) else {
         return false;
@@ -304,7 +302,6 @@ fn unescaped(literal: &str) -> String {
     output
 }
 
-/// Whether the grammar allows a template in the place of the string.
 fn can_be_template(ast: &Ast, id: Id) -> bool {
     let Some(parent) = ast.parent(id) else {
         return false;

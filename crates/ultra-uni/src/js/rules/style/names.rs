@@ -1,5 +1,3 @@
-//! Rules that judge a name by all its uses: caught errors and imports.
-
 use std::collections::{HashMap, HashSet};
 
 use super::super::super::ast::{Ast, F, Id, K};
@@ -12,7 +10,6 @@ use super::{CATCH_NAME, OPTIONAL_CATCH, TYPE_IMPORTS};
 
 const ERROR: &str = "error";
 
-/// Reports the parameters of `catch` clauses and handlers of rejected promises not called `error`.
 pub fn caught_errors(ctx: &mut Ctx) {
     let ast = ctx.ast;
     let scopes = ctx.scopes;
@@ -51,7 +48,6 @@ pub fn caught_errors(ctx: &mut Ctx) {
     }
 }
 
-/// The `catch` clause or function that declares the name as the error that it handles.
 fn error_handler(ast: &Ast, decl: &Decl) -> Option<Id> {
     if ast.kind(decl.node) == K::Catch {
         return (ast.field(decl.node, F::Parameter) == Some(decl.name)).then_some(decl.node);
@@ -77,9 +73,7 @@ fn error_handler(ast: &Ast, decl: &Decl) -> Option<Id> {
     (ast.children(args).nth(position) == Some(argument)).then_some(function)
 }
 
-/// The declarations and uses of `error` that a renamed parameter could get in the way of.
 struct Taken<'a> {
-    /// Each declared name with the node that it is visible in.
     declared: Vec<(Id, Id)>,
     undeclared: Vec<Id>,
     variables: Variables<'a>,
@@ -183,7 +177,6 @@ pub fn unused_catch_bindings(ctx: &mut Ctx) {
     }
 }
 
-/// The `var` declarations of each name.
 struct Variables<'a>(HashMap<&'a str, Vec<Id>>);
 
 impl<'a> Variables<'a> {
@@ -218,7 +211,6 @@ impl<'a> Variables<'a> {
     }
 }
 
-/// Reports imports whose names only types use.
 pub fn type_imports(ctx: &mut Ctx) {
     let ast = ctx.ast;
     if !ctx.typescript {
@@ -357,7 +349,6 @@ fn local_name(ast: &Ast, specifier: Id) -> String {
     format!("`{}`", name.map_or("", |name| ast.text(name)))
 }
 
-/// Moves the named imports that are types to an `import type` of their own.
 fn split_import(ctx: &Ctx, statement: Id, list: Id, types: &[Id]) -> Option<Fix> {
     let ast = ctx.ast;
     let source = ast.field(statement, F::Source)?;

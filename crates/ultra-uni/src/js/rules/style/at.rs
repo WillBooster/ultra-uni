@@ -1,5 +1,3 @@
-//! Access to elements counted from the end, and to characters.
-
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::shape::{
@@ -7,7 +5,6 @@ use super::shape::{
 };
 use super::{AT, CODE_POINT};
 
-/// The `N` of `object.length - N`.
 fn from_end(ast: &Ast, index: Id, object: Id) -> bool {
     let index = ast.peel_types(index);
     if ast.kind(index) != K::Binary || ast.operator(index) != "-" {
@@ -65,7 +62,6 @@ pub fn at_index(ctx: &mut Ctx, id: Id) {
     }
 }
 
-/// Whether the index of the first element of a `slice` counts from the end.
 fn takes_from_end(ast: &Ast, slice: Id) -> bool {
     let args = ast.args(slice);
     if is_optional_link(ast, slice) || args.iter().any(|&arg| ast.kind(arg) == K::Spread) {

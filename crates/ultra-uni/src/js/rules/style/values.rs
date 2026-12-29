@@ -1,5 +1,3 @@
-//! Which values code uses and how it checks them.
-
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::super::scope::flag;
 use super::super::super::{Ctx, Fix};
@@ -48,7 +46,6 @@ fn null(ctx: &mut Ctx, id: Id) {
     }
 }
 
-/// Whether the function that gets `null` has no other way to say the same.
 fn takes_null(ast: &Ast, call: Id, null: Id) -> bool {
     if !is_call(ast, call) || ast.field(call, F::OptionalChain).is_some() {
         return false;
@@ -114,7 +111,6 @@ fn length(ctx: &mut Ctx, id: Id) {
     );
 }
 
-/// Replaces a check with a comparison of the length in it.
 fn compare(ctx: &Ctx, check: Id, length: Id, expected: &str) -> Option<Fix> {
     let ast = ctx.ast;
     let is_operand =
@@ -163,7 +159,6 @@ fn zero_check(ast: &Ast, comparison: Id) -> Option<bool> {
     }
 }
 
-/// The outermost `!` and `Boolean()` around an expression, and whether they negate it.
 fn boolean_ancestor(ast: &Ast, id: Id) -> (Id, bool) {
     let mut outer = id;
     let mut negated = false;
@@ -193,7 +188,6 @@ fn is_boolean_call(ast: &Ast, id: Id) -> bool {
 /// How many logical operators around an expression to look at, because each operand looks.
 const MAX_OPERANDS: usize = 1_000;
 
-/// Whether only the truth of the expression matters.
 fn is_boolean(ast: &Ast, id: Id) -> bool {
     let mut id = id;
     for _ in 0..MAX_OPERANDS {
@@ -220,7 +214,6 @@ fn is_boolean(ast: &Ast, id: Id) -> bool {
     false
 }
 
-/// Whether the length decides if another operand becomes the value, as in `items.length && items`.
 fn guards_value(ast: &Ast, id: Id) -> bool {
     ast.parent(id)
         .filter(|&parent| ast.kind(parent) == K::Binary)
@@ -364,7 +357,6 @@ fn undefined(ctx: &mut Ctx, id: Id) {
 
 const USELESS: &str = "Remove this `undefined`; the code does the same without it";
 
-/// Whether the function around a `return` declares that it returns something other than nothing.
 fn returns_value(ast: &Ast, id: Id) -> bool {
     let function = ast.near_ancestors(id).find(|&outer| ast.is_function(outer));
     function

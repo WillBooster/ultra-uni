@@ -1,5 +1,3 @@
-//! Which functions must declare the type that they return.
-
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::RETURN_TYPE;
@@ -29,7 +27,6 @@ pub fn check(ctx: &mut Ctx, id: Id) {
     }
 }
 
-/// Whether the method is a constructor or a setter.
 fn has_no_return_type(ast: &Ast, method: Id) -> bool {
     ast.token(method, "set").is_some()
         || ast.parent_kind(method) == K::ClassBody
@@ -39,7 +36,6 @@ fn has_no_return_type(ast: &Ast, method: Id) -> bool {
                 .is_some_and(|name| ast.text(name).trim_matches(['"', '\'']) == "constructor")
 }
 
-/// The part of the function that names it.
 fn head(ast: &Ast, id: Id) -> std::ops::Range<usize> {
     let range = ast.range(id);
     let parameters = ast
@@ -62,7 +58,6 @@ fn head(ast: &Ast, id: Id) -> std::ops::Range<usize> {
     }
 }
 
-/// Whether the place of the function gives it a type.
 fn is_typed(ast: &Ast, id: Id) -> bool {
     let Some((outer, inner)) = place(ast, id) else {
         return false;
@@ -72,7 +67,6 @@ fn is_typed(ast: &Ast, id: Id) -> bool {
         || is_property_of_typed_object(ast, outer)
 }
 
-/// The nearest ancestor of a value that is no parenthesis, and its child around the value.
 fn place(ast: &Ast, id: Id) -> Option<(Id, Id)> {
     let mut inner = id;
     loop {
@@ -117,7 +111,6 @@ fn is_property_of_typed_object(ast: &Ast, property: Id) -> bool {
     false
 }
 
-/// Whether the function is the result of code that declares its type.
 fn inherits_return_type(ast: &Ast, id: Id) -> bool {
     let Some((outer, _)) = place(ast, id) else {
         return false;
@@ -142,7 +135,6 @@ fn inherits_return_type(ast: &Ast, id: Id) -> bool {
     false
 }
 
-/// Whether the function returns `value as const`.
 fn returns_constant(ast: &Ast, id: Id) -> bool {
     let mut value = arrow_expression(ast, id);
     while let Some(inner) = value.filter(|&value| ast.kind(value) == K::Satisfies) {
@@ -157,7 +149,6 @@ fn returns_constant(ast: &Ast, id: Id) -> bool {
     })
 }
 
-/// Whether every `return` of the function gives another function.
 fn returns_function(ast: &Ast, id: Id) -> bool {
     let is_function = |value: Id| ast.is(ast.peel_types(value), FUNCTIONS);
     if let Some(value) = arrow_expression(ast, id) {

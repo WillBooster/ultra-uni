@@ -1,5 +1,3 @@
-//! Statements that choose between branches, and calls that a module could await.
-
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::super::scope::flag;
 use super::super::super::{Ctx, Fix};
@@ -24,7 +22,6 @@ impl Selection {
     }
 }
 
-/// Whether the statement is a directive such as `"use strict"`.
 pub fn is_directive(ast: &Ast, statement: Id) -> bool {
     let is_string = |id: Id| {
         ast.kind(id) == K::ExpressionStatement
@@ -124,7 +121,6 @@ fn ternary(ctx: &mut Ctx, id: Id) {
     }
 }
 
-/// The only statement in nested blocks, and its expression for an expression statement.
 fn sole_statement(ast: &Ast, statement: Id) -> Id {
     let mut id = statement;
     loop {
@@ -227,7 +223,6 @@ fn type_error(ctx: &mut Ctx, id: Id) {
     }
 }
 
-/// How many nested operators of a condition to look at.
 const MAX_CONDITIONS: usize = 100;
 
 fn checks_type(ast: &Ast, test: Id, depth: usize) -> bool {
@@ -311,7 +306,6 @@ fn is_type_check(name: &str) -> bool {
     )
 }
 
-/// Reports a promise that the top level of the file neither awaits nor passes on.
 pub fn top_level_promise(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let in_function = ast.near_ancestors(id).any(|outer| match ast.kind(outer) {
@@ -346,7 +340,6 @@ pub fn top_level_promise(ctx: &mut Ctx, id: Id) {
     ctx.report(TOP_LEVEL, id, message);
 }
 
-/// The value of a name that nothing else in the file uses.
 fn value_called_once(ctx: &Ctx, callee: Id) -> Option<Id> {
     let ast = ctx.ast;
     let symbol = &ctx.scopes.symbols[ctx.scopes.resolve(callee)?];
@@ -360,7 +353,6 @@ fn value_called_once(ctx: &Ctx, callee: Id) -> Option<Id> {
     }
 }
 
-/// Whether the promise that the call returns goes to another promise method or an `await`.
 fn is_handled(ast: &Ast, id: Id) -> bool {
     let chained = ast.parent(id).is_some_and(|member| {
         ast.kind(member) == K::Member

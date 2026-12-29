@@ -383,7 +383,7 @@ Enable any of these rules with `warning` or `error` in `rules`. They use syntax 
 - The rules for newer or clearer built-ins are `unicorn/new-for-builtins`, `unicorn/no-array-method-this-argument`, `unicorn/no-array-reduce`, `unicorn/prefer-at`, `unicorn/prefer-code-point`, `unicorn/prefer-dom-node-append`, `unicorn/prefer-global-this`, `unicorn/prefer-query-selector`, `unicorn/prefer-spread`, `unicorn/prefer-string-replace-all` and `unicorn/prefer-structured-clone`.
 - The remaining rules are `unicorn/prefer-node-protocol`, `unicorn/prefer-number-properties`, `unicorn/prefer-string-slice`, `unicorn/prefer-string-trim-start-end`, `unicorn/require-number-to-fixed-digits-argument` and `unicorn/throw-new-error`.
 
-Rules that take options in oxlint behave as they do there without options. `typescript/explicit-function-return-type` therefore also checks function expressions that no type covers, and `unicorn/no-useless-undefined` also checks arguments. `unicorn/no-useless-undefined` accepts `index < 0 ? undefined : items[index]`, because the check documents that the item can be missing.
+These rules target oxlint's default options. For example, `typescript/explicit-function-return-type` checks function expressions without a contextual type, and `unicorn/no-useless-undefined` checks trailing arguments. The latter accepts `index < 0 ? undefined : items[index]` because the condition documents that the item can be missing.
 
 `unicorn/throw-new-error` skips `Data.TaggedError` and calls whose result is itself called, such as `Schema.TaggedError<T>()(...)`. These can be factories for an error class.
 

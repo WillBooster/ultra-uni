@@ -110,7 +110,6 @@ optional_rules! {
 }
 
 impl Selection {
-    /// Runs the rules that need all uses of a name.
     pub fn check_file(&self, ctx: &mut Ctx) {
         if self.catch_name {
             names::caught_errors(ctx);
