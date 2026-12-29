@@ -520,3 +520,22 @@ test('lists copies across files and fails without a result when a file cannot be
   writeFileSync(path.join(cwd, 'c.ts'), Buffer.from([0xff]));
   expect(run(['clones', '.'])).toMatchObject({ status: 2, stdout: '' });
 });
+
+test('keys format cache by sorting options and sorts only package manifests', () => {
+  const input = 'import z from "z";\nimport a from "a";\n';
+  const file = path.join(cwd, 'app.ts');
+  writeFileSync(file, input);
+  const args = ['format', '--cache', 'app.ts'];
+  expect(run(args).status).toBe(0);
+  expect(run([...args, '--sort-imports']).status).toBe(1);
+  expect(run([...args, '--sort-imports', '--write']).status).toBe(0);
+  expect(readFileSync(file, 'utf8')).toBe('import a from "a";\nimport z from "z";\n');
+  const json = '{"version":"1","name":"x"}';
+  const stdin = ['format', '--sort-package-json', '--stdin-filepath'];
+  expect(run([...stdin, 'package.json'], json).stdout).toBe('{\n  "name": "x",\n  "version": "1"\n}\n');
+  const manifest = readFileSync(new URL('../fixtures/oss/better-auth-api-key-package.json', import.meta.url), 'utf8');
+  const expected = run([...stdin, 'package.json'], manifest).stdout;
+  expect(run([...stdin, 'src/package.json'], manifest)).toMatchObject({ status: 0, stdout: expected });
+  expect(run([...stdin, String.raw`src\package.json`], manifest)).toMatchObject({ status: 0, stdout: expected });
+  expect(run([...stdin, 'data.json'], json).stdout).toBe('{\n  "version": "1",\n  "name": "x"\n}\n');
+});

@@ -405,7 +405,7 @@ The `oxfmt` profile targets 120 columns in JavaScript, JSX, TypeScript, TSX, CSS
 
 In JSON, JSONC and JSON5, the profile preserves an existing line break before the first member of an object. Otherwise it puts the object on one line when space permits.
 
-Expect some layout differences from oxfmt. For example, Vue keeps a blank line between top-level blocks to separate the component's script, template and styles. The profile preserves import order because changing evaluation order can change behavior. It does not sort package manifests.
+Expect some layout differences from oxfmt. For example, Vue keeps a blank line between top-level blocks to separate the component's script, template and styles. Both profiles keep the original order unless you request sorting.
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
 
@@ -425,6 +425,11 @@ function add(a, b) {
 }
 ```
 
+#### Optional sorting
+
+- `sortImports: true` or `format --sort-imports` groups standalone JS, JSX, TypeScript and TSX imports by built-in modules, external packages, internal aliases, relative paths and style sheets. It preserves the order of bindings within a declaration. Side-effect-only imports and imports with attached comments separate runs. A blank line separates a header comment from the first import. **Review the result** because even modules with named imports can have side effects when they load.
+- `sortPackageJson: true` treats a JSON string passed to `format` or `formatWithDiagnostics` as a package manifest. The CLI flag `format --sort-package-json` and the option in `verifyFiles` apply only to files named `package.json`. They order metadata and alphabetize dependency maps and binaries. Scripts and conditional mappings such as `exports` and `imports` retain their internal order.
+
 #### HTML and Vue
 
 HTML and Vue templates use two spaces per level and aim for 100 columns. Block elements start new lines to show the page hierarchy. A long start tag has one attribute per line, with the closing delimiter aligned to the tag. The order and spelling of attributes, including the quoted values, stay intact. Void elements retain their closing style.
@@ -437,7 +442,7 @@ HTML and Vue templates use two spaces per level and aim for 100 columns. Block e
 
 #### JavaScript, JSX, TypeScript, and TSX
 
-The layout aims for lines of at most 100 columns with two-space indentation. The formatter chooses line breaks independently of the source in most code. It keeps one blank line between statements and class members, and usually between entries in a multiline list. Comments, code protected by directives and line breaks beside JSX text can also affect the result. A long property access such as `(await import("./module")).value` can break before the dot. The formatter reparses changed output to check that it is the same program with the same comments. If that check fails, the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
+The layout aims for lines of at most 100 columns with two-space indentation. The formatter chooses line breaks independently of the source in most code. It keeps one blank line between statements and class members, and usually between entries in a multiline list. Comments, code protected by directives and line breaks beside JSX text can also affect the result. A long property access such as `(await import("./module")).value` can break before the dot. Before any import sorting, the formatter reparses changes to the layout to check that the program and its comments are unchanged. If that check fails, the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
 
 These are the main choices and their reasons, not every rule. Code can get a different layout where the usual one would change the program or be hard to read.
 

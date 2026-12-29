@@ -477,7 +477,7 @@ fn protocol(ctx: &mut Ctx, id: Id) {
             }),
         _ => false,
     };
-    if !module || !ast.plain_string(id).is_some_and(builtin) {
+    if !module || !ast.plain_string(id).is_some_and(crate::js::node_builtin) {
         return;
     }
     let at = ast.range(id).start + 1;
@@ -488,66 +488,6 @@ fn protocol(ctx: &mut Ctx, id: Id) {
         "Use the `node:` prefix for built-in modules",
         fix,
     );
-}
-
-fn builtin(name: &str) -> bool {
-    matches!(
-        name,
-        "assert"
-            | "assert/strict"
-            | "async_hooks"
-            | "buffer"
-            | "child_process"
-            | "cluster"
-            | "console"
-            | "constants"
-            | "crypto"
-            | "dgram"
-            | "diagnostics_channel"
-            | "dns"
-            | "dns/promises"
-            | "domain"
-            | "events"
-            | "fs"
-            | "fs/promises"
-            | "http"
-            | "http2"
-            | "https"
-            | "inspector"
-            | "inspector/promises"
-            | "module"
-            | "net"
-            | "os"
-            | "path"
-            | "path/posix"
-            | "path/win32"
-            | "perf_hooks"
-            | "process"
-            | "punycode"
-            | "querystring"
-            | "readline"
-            | "readline/promises"
-            | "repl"
-            | "stream"
-            | "stream/consumers"
-            | "stream/promises"
-            | "stream/web"
-            | "string_decoder"
-            | "sys"
-            | "timers"
-            | "timers/promises"
-            | "tls"
-            | "trace_events"
-            | "tty"
-            | "url"
-            | "util"
-            | "util/types"
-            | "v8"
-            | "vm"
-            | "wasi"
-            | "worker_threads"
-            | "zlib"
-    )
 }
 
 fn numeric_function(name: &str) -> bool {
