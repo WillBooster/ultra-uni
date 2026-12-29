@@ -18,10 +18,9 @@ pub fn template<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             base = indentation(line);
         }
         let expression = f.node(substitution);
-        // Code on several lines continues from the indentation of the text around it.
         parts.push(if text.ends_with('\n') {
             f.dedent_to_root(expression)
-        } else if base > 0 {
+        } else if base > 0 && base < f.rules.line_width() {
             f.dedent_to_root(f.align(base, expression))
         } else {
             expression

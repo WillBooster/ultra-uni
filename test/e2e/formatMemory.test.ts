@@ -15,6 +15,11 @@ test.each([
   checkMemory('format(process.argv[1], readFileSync(0, "utf8"));', [language], input);
 });
 
+test('limits the indentation repeated across template substitutions', { timeout }, () => {
+  const source = 'const x = `\n' + ' '.repeat(10_000) + '${a\n+b}'.repeat(5000) + '`;';
+  checkMemory("format('javascript', readFileSync(0, 'utf8'), { profile: 'oxfmt' });", [], Buffer.from(source));
+});
+
 test('lays out wide JSON and minified CSS in one Worker memory budget', { timeout }, () => {
   checkMemory(String.raw`
     const rows = 150_000;
