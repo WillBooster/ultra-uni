@@ -9,7 +9,7 @@ use super::{
     arguments, is_call, is_callee,
 };
 use crate::{
-    formatter::{Doc, Formatter},
+    formatter::{Doc, Formatter, printer::text_width},
     syntax::Node,
 };
 
@@ -410,7 +410,7 @@ fn simple_parts(node: Node, depth: usize) -> Option<(Vec<Node>, Vec<Node>)> {
         "identifier" | "undefined" | "this" | "super" | "null" | "true" | "false" | "number"
         | "string" => (Vec::new(), Vec::new()),
         "regex" => {
-            let is_short = child(node, "pattern").is_some_and(|it| it.text().len() <= 5);
+            let is_short = child(node, "pattern").is_some_and(|it| text_width(it.text()) <= 5);
             is_short.then_some((Vec::new(), Vec::new()))?
         }
         "template_string" if !expressions::is_multiline_template(node) => {

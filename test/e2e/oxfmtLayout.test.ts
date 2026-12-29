@@ -15,6 +15,12 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'uses the display width of short regular expressions in a call chain',
+    file: 'wekan-titleDueDate.js',
+    lines: `  return String(text).replace(/[\u00A0\u202F\u2009]/g, ' ').replace(/[\u200E\u200F]/g, '').replace(/[’ʼ]/g, "'");
+`,
+  },
+  {
     layout: 'keeps comments above nullable union operands',
     file: 'melonjs-animation.ts',
     lines: `  arg?:

@@ -3250,5 +3250,11 @@
     "repository": "https://github.com/melonjs/melonJS",
     "commit": "d84890e7b062cba7878b9ec4f6e930b56d9a7e0e",
     "path": "packages/melonjs/src/renderable/animation.ts"
+  },
+  {
+    "file": "wekan-titleDueDate.js",
+    "repository": "https://github.com/wekan/wekan",
+    "commit": "59df359fcd56f8782c2ce2e79b598ecb793b292e",
+    "path": "models/lib/titleDueDate.js"
   }
 ]
