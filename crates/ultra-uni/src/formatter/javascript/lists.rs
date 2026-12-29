@@ -1,7 +1,7 @@
 //! Code between brackets.
 
 use crate::{
-    formatter::{Doc, Formatter, Profile},
+    formatter::{Doc, Formatter},
     syntax::Node,
 };
 
@@ -73,7 +73,7 @@ pub fn list<'a>(f: &Formatter<'a>, list: &List<'a, '_>) -> Doc {
         }
         parts.push(f.node(item));
     }
-    if list.trailing_separator && !(list.open == "(" && f.rules.profile() == Profile::Oxfmt) {
+    if list.trailing_separator && (list.open != "(" || f.trailing_call_comma()) {
         parts.push(f.if_break(f.text(list.separator), f.empty()));
     }
     let content = f.concat([

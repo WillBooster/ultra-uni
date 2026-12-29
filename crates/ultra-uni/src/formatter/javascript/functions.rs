@@ -274,12 +274,12 @@ pub fn arrow<'a>(f: &Formatter<'a>, node: Node<'a>, place: ArrowPlace) -> Doc {
         doc
     };
     let below = f.indent(f.concat([f.line(), doc]));
-    let end = if is_flat && f.oxfmt() {
-        f.soft_line()
-    } else if is_flat {
+    let end = if !is_flat {
+        f.empty()
+    } else if f.trailing_call_comma() {
         f.concat([f.if_break(f.text(","), f.empty()), f.soft_line()])
     } else {
-        f.empty()
+        f.soft_line()
     };
     let below = f.group(f.concat([below, end]));
     f.group(f.concat([head, below]))

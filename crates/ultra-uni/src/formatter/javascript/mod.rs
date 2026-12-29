@@ -40,6 +40,10 @@ impl Formatter<'_> {
     fn oxfmt(&self) -> bool {
         self.rules.profile().is_oxfmt()
     }
+
+    fn trailing_call_comma(&self) -> bool {
+        self.rules.profile() != Profile::Oxfmt
+    }
 }
 
 /// A `switch` value gives the wrapper its own required parentheses so that the inner

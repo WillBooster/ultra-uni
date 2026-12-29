@@ -151,6 +151,13 @@ test('keeps parameters stable after wrapping an object return type', async () =>
   expect(await call('format', 'typescript', result, profile)).toEqual(first);
 });
 
+test('adds a trailing comma after a wrapped arrow argument in the 100-column oxfmt profile', async () => {
+  const source = readFileSync(path.join(import.meta.dirname, '../fixtures/oss/bokeh-ndarray.ts'), 'utf8');
+  expect(await call('format', 'typescript', source, { profile: 'oxfmt100' })).toMatchObject({
+    body: { result: expect.stringContaining('unpack(dimension + 1),\n') },
+  });
+});
+
 test('keeps each row of a JSON matrix on its own line', async () => {
   const source = readFileSync(path.join(import.meta.dirname, '../fixtures/oss/vscode-shaderlab.json'), 'utf8');
   expect(await call('format', 'json', source, profile)).toMatchObject({
