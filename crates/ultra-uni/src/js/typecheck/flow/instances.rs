@@ -20,8 +20,8 @@ impl<'a> Project<'a> {
             return ty;
         }
         let constructor = site.at(right);
-        if ast.is_ident(right, "Promise") && self.standard_builtin_constructor(constructor) {
-            return filter(ty, success, native_promise);
+        if let Some(narrowed) = self.builtin_guard(constructor, &ty, success) {
+            return narrowed;
         }
         let Some(target) = self.instance(self.infer(constructor), None) else {
             return if success {
@@ -48,6 +48,25 @@ impl<'a> Project<'a> {
         } else {
             ty
         }
+    }
+
+    /// `ty` after a test for a class of the language whose instances have types of their own.
+    fn builtin_guard(&self, constructor: Site, ty: &Type<'a>, success: bool) -> Option<Type<'a>> {
+        let is_instance = match self.text(constructor) {
+            "Promise" => native_promise,
+            "Array" => native_array,
+            _ => return None,
+        };
+        let is_known = ty
+            .choices()
+            .iter()
+            .any(|part| is_instance(part) == Some(true));
+        if success && !is_known || !self.standard_builtin_constructor(constructor) {
+            return None;
+        }
+        Some(filter(ty.clone(), success, |part| {
+            is_instance(part).or((success && !part.unknown()).then_some(false))
+        }))
     }
 
     /// `ty` after a successful test. Like TypeScript, looks at the classes before the structure.
@@ -82,7 +101,12 @@ impl<'a> Project<'a> {
     /// `ty` after a test for a constructor whose instances have no known type.
     fn instance_of_unknown(&self, ty: Type<'a>, constructor: Site) -> Type<'a> {
         if self.standard_instance_test(constructor) {
-            filter(ty, true, |part| part.is_primitive().then_some(false))
+            let objects = filter(ty, true, |part| part.is_primitive().then_some(false));
+            if objects.choices().iter().any(|part| !part.is_primitive()) {
+                Opaque
+            } else {
+                objects
+            }
         } else if (self.infer(constructor).choices().iter())
             .any(|part| matches!(part, Opaque | Atom("any")))
         {
@@ -176,6 +200,13 @@ impl<'a> Project<'a> {
                     .field(key, F::Object)
                     .is_some_and(|owner| ast.is_ident(owner, "Symbol"))
         })
+    }
+}
+
+fn native_array(part: &Type) -> Option<bool> {
+    match part {
+        Array(_) | Tuple(_) => Some(true),
+        _ => part.is_primitive().then_some(false),
     }
 }
 

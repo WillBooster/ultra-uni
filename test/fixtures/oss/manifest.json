@@ -3760,5 +3760,59 @@
     "repository": "https://github.com/BabylonJS/Babylon.js",
     "commit": "3ab899064e8c97430b50ede52585945e6a582da7",
     "path": "packages/dev/core/src/Animations/animationGroup.pure.ts"
+  },
+  {
+    "file": "tanstack-router-manifest.ts",
+    "repository": "https://github.com/TanStack/router",
+    "commit": "ccf2ba870cf57b0260f87536491fdf6612a05a55",
+    "path": "packages/router-core/src/manifest.ts"
+  },
+  {
+    "file": "ant-design-useLocalStorage.ts",
+    "repository": "https://github.com/ant-design/ant-design",
+    "commit": "af3842dcaf35975e96ecfb72d2666e4c523b5ff1",
+    "path": ".dumi/hooks/useLocalStorage.ts"
+  },
+  {
+    "file": "mermaid-parser-kit-lean.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "8816152368322bfe6c617ceeafe4269b9c83e7ee",
+    "path": "packages/core/src/parser-kit/lean.ts"
+  },
+  {
+    "file": "mermaid-parser-kit-result.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "8816152368322bfe6c617ceeafe4269b9c83e7ee",
+    "path": "packages/core/src/parser-kit/result.ts"
+  },
+  {
+    "file": "mermaid-parser-kit-ast.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "8816152368322bfe6c617ceeafe4269b9c83e7ee",
+    "path": "packages/core/src/parser-kit/ast.ts"
+  },
+  {
+    "file": "lexical-commenting.ts",
+    "repository": "https://github.com/facebook/lexical",
+    "commit": "487a61484d605cb21d9ea7768ad3d2b5e1c7828f",
+    "path": "packages/lexical-playground/src/commenting/index.ts"
+  },
+  {
+    "file": "excalibur-bezier-curve.ts",
+    "repository": "https://github.com/excaliburjs/Excalibur",
+    "commit": "8d6df1b463cdda35ba7e97396649a3988dc70fe8",
+    "path": "src/engine/math/bezier-curve.ts"
+  },
+  {
+    "file": "actual-openid.ts",
+    "repository": "https://github.com/actualbudget/actual",
+    "commit": "3158f785924fecfdb86a84575541b2c1a1e486f0",
+    "path": "packages/sync-server/src/accounts/openid.ts"
+  },
+  {
+    "file": "storybook-prepare-trial.ts",
+    "repository": "https://github.com/storybookjs/storybook",
+    "commit": "3d6ef1aff4780e20614d22af7b9fe14a87c8a04b",
+    "path": "scripts/eval/lib/prepare-trial.ts"
   }
 ]

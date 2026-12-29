@@ -397,21 +397,30 @@ impl<'a> Project<'a> {
     fn has_undecided_overload(&self, site: Site, function: Site) -> bool {
         let args = self.ast(site).args(site.id);
         let signatures = self.overloads(function);
-        let is_unknown =
-            |site| (self.infer(site).choices().iter()).any(|part| matches!(part, Opaque));
-        let takes_unknown = |&signature: &Site| {
-            (self.parameters(signature).into_iter().take(args.len())).any(is_unknown)
-        };
-        if signatures.len() < 2
-            || !args.iter().any(|&arg| is_unknown(site.at(arg)))
-                && !signatures.iter().any(takes_unknown)
-        {
+        if signatures.len() < 2 {
             return false;
         }
-        let mut results = (signatures.into_iter())
-            .filter(|&candidate| self.check_arguments(site, candidate, &args).is_none())
-            .map(|candidate| self.returns(candidate));
-        (results.next()).is_some_and(|first| results.any(|result| !result.same_evidence(&first)))
+        let is_unknown =
+            |site| (self.infer(site).choices().iter()).any(|part| matches!(part, Opaque));
+        let has_unknown = args.iter().any(|&arg| is_unknown(site.at(arg)));
+        let takes_unknown =
+            |signature| (self.parameters(signature).into_iter().take(args.len())).any(is_unknown);
+        let mut first: Option<Type> = None;
+        for candidate in signatures {
+            if self.check_arguments(site, candidate, &args).is_some() {
+                continue;
+            }
+            let result = self.returns(candidate);
+            if (first.as_ref()).is_some_and(|first| !result.same_evidence(first)) {
+                return true;
+            }
+            // The overloads after one that certainly fits are not looked at.
+            if !has_unknown && !takes_unknown(candidate) {
+                return false;
+            }
+            first.get_or_insert(result);
+        }
+        false
     }
 
     pub(super) fn overloads(&self, function: Site) -> Vec<Site> {

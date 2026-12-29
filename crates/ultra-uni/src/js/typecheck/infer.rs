@@ -450,10 +450,17 @@ impl<'a> Project<'a> {
         let Some(body) = ast.field(function.id, F::Body) else {
             return Opaque;
         };
-        if ast.kind(body) != K::Block {
-            return self.infer(function.at(body));
+        let result = if ast.kind(body) == K::Block {
+            self.block_result(function, body)
+        } else {
+            self.infer(function.at(body))
+        };
+        let is_generator = ast.is(function.id, &[K::GeneratorDecl, K::Generator]);
+        if ast.token(function.id, "async").is_some() && !is_generator {
+            Promise(Rc::new(self.awaited(result)))
+        } else {
+            result
         }
-        self.block_result(function, body)
     }
 
     fn block_result(&self, function: Site, body: usize) -> Type<'a> {
@@ -482,8 +489,6 @@ impl<'a> Project<'a> {
         };
         if ast.is(function.id, &[K::GeneratorDecl, K::Generator]) {
             Generator(Rc::new([Type::union(yields), result]))
-        } else if ast.token(function.id, "async").is_some() {
-            Promise(Rc::new(result))
         } else {
             result
         }

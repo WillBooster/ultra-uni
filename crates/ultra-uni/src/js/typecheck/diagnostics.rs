@@ -485,7 +485,9 @@ impl<'a> Project<'a> {
 
     fn array_error(&self, value: Site, expected: &Type<'a>) -> Option<Issue> {
         let ast = self.ast(value);
-        for (index, child) in ast.children(value.id).enumerate() {
+        // The positions behind a spread element are not looked up.
+        let children = (ast.children(value.id)).take_while(|&child| ast.kind(child) != K::Spread);
+        for (index, child) in children.enumerate() {
             let target = match expected {
                 Array(item) => Some(item.as_ref()),
                 Tuple(items) => items.get(index),

@@ -39,15 +39,46 @@ impl<'a> Project<'a> {
             return ast.property_name(subject);
         }
         let reference = owner.at(subject);
-        if ast.kind(subject) == K::Ident
-            && self.stable_reference(reference)
-            && self.declaration(reference) == Some(owner)
-        {
-            return (self.bound_key(reference, owner))
-                .filter(|(_, has_default)| !has_default)
-                .map(|(key, _)| key);
+        if ast.kind(subject) != K::Ident || !self.stable_reference(reference) {
+            return None;
         }
-        None
+        let decl = self.declaration(reference)?;
+        if decl != owner && !self.is_taken_from(decl, owner) {
+            return None;
+        }
+        if decl != owner && ast.kind(ast.field(decl.id, F::Name)?) == K::Ident {
+            return ast.property_name(ast.peel(ast.field(decl.id, F::Value)?));
+        }
+        (self.bound_key(reference, decl))
+            .filter(|(_, has_default)| !has_default)
+            .map(|(key, _)| key)
+    }
+
+    /// Whether the variables of `decl` have the value of `owner` or of one of its members, and
+    /// `owner` keeps its value.
+    fn is_taken_from(&self, decl: Site, owner: Site) -> bool {
+        let ast = self.ast(owner);
+        let root = std::iter::successors(Some(owner.id), |&id| ast.field(ast.peel(id), F::Object));
+        if decl.file != owner.file
+            || ast.kind(decl.id) != K::Declarator
+            || ast.field(decl.id, F::Type).is_some()
+            || (ast.parent(decl.id)).is_none_or(|list| ast.token(list, "const").is_none())
+            || !root
+                .last()
+                .is_some_and(|root| self.stable_reference(owner.at(ast.peel(root))))
+        {
+            return false;
+        }
+        let (Some(name), Some(value)) = (ast.field(decl.id, F::Name), ast.field(decl.id, F::Value))
+        else {
+            return false;
+        };
+        let value = ast.peel(value);
+        if ast.kind(name) == K::Ident {
+            (ast.field(value, F::Object)).is_some_and(|object| same_value(ast, object, owner.id))
+        } else {
+            same_value(ast, value, owner.id)
+        }
     }
 
     pub(super) fn stable_reference(&self, site: Site) -> bool {

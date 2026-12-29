@@ -256,16 +256,16 @@ impl<'a> Project<'a> {
         // The members of an enum are strings or numbers.
         let is_enum =
             |part: &Type| matches!(part, Shape(site) if self.ast(*site).kind(site.id) == K::Enum);
-        let is_known = |part: &Type| has_typeof(part, kind).is_some() && !is_enum(part);
-        let choices = ty.choices();
-        if choices.iter().all(is_known)
-            && choices
-                .iter()
-                .any(|part| has_typeof(part, kind) == Some(true))
-        {
-            return filter(ty, true, |part| has_typeof(part, kind));
+        let test = |part: &Type| (!is_enum(part)).then(|| has_typeof(part, kind)).flatten();
+        let parts = ty.choices();
+        if !parts.iter().any(|part| test(part) == Some(true)) {
+            return narrowed;
         }
-        narrowed
+        Type::union(parts.iter().filter_map(|part| match test(part) {
+            Some(true) => Some(part.clone()),
+            Some(false) => None,
+            None => Some(Opaque),
+        }))
     }
 
     fn equal_guard(

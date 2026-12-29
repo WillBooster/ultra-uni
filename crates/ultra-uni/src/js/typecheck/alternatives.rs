@@ -65,6 +65,10 @@ impl<'a> Type<'a> {
             Intersection(parts) if parts.iter().any(|part| part.truth() == Some(true)) => {
                 Some(true)
             }
+            Union(parts) => {
+                let truth = parts.first()?.truth();
+                truth.filter(|_| parts.iter().all(|part| part.truth() == truth))
+            }
             item if item.absent() => Some(false),
             _ => None,
         }

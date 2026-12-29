@@ -368,6 +368,12 @@ const projects: RegressionProject[] = [
   { file: 'hono-dom-render.ts', absent: { TS2322: [168, 275] } },
   { file: 'hono-jsx-base.ts', absent: { TS2339: [175, 442, 420, 422] } },
   { file: 'hono-serve-static.ts', absent: { TS18047: [101] } },
+  { file: 'tanstack-router-manifest.ts', absent: { TS2322: [26] } },
+  { file: 'ant-design-useLocalStorage.ts', absent: { TS2339: [38] } },
+  { file: 'lexical-commenting.ts', absent: { TS2339: [270, 271, 272] } },
+  { file: 'excalibur-bezier-curve.ts', absent: { TS2322: [32, 47], TS2345: [158] } },
+  { file: 'actual-openid.ts', absent: { TS18048: [273] } },
+  { file: 'storybook-prepare-trial.ts', absent: { TS2322: [50] } },
   { file: 'hono-mount.ts', absent: { TS2322: [85] } },
   { file: 'hono-etag-digest.ts', absent: { TS18048: [77] } },
   { file: 'zod-util.ts', absent: { TS18048: [965] } },
@@ -3350,6 +3356,60 @@ export const own: number = Shape.own + Shape.parse.length;
 export const bad = new Shape().parse;`,
     useError: { code: 'TS2339', start: { line: 4 } },
     absent: [['animationGroup.pure.ts', "does not exist on type 'AnimationGroup'"]],
+  },
+  {
+    name: 'alternatives that a discriminant with several values leaves',
+    files: {
+      'lean.ts': fixture('mermaid-parser-kit-lean.ts'),
+      'result.ts': fixture('mermaid-parser-kit-result.ts'),
+      'ast.ts': fixture('mermaid-parser-kit-ast.ts'),
+    },
+    use: `type S = { kind: 'a'; x: number } | { kind: 'b'; y: number };
+export const direct = (s: S) => { const k = s.kind; if (k === 'a') return s.x; return s.y; };
+export const taken = (s: S) => { const { kind } = s; switch (kind) { case 'a': return s.x; default: return s.y; } };
+export const nested = (o: { s: S }) => { const k = o.s.kind; return k === 'a' ? o.s.x : o.s.y; };
+export const flag = (r: { ok: true; x: 1 } | { ok?: false; y: 1 }) => (r.ok ? r.x : r.y);
+export const written = (s: S) => { let k = s.kind; k = 'a'; return k === 'a' ? s.x : 0; };`,
+    useError: { code: 'TS2339', start: { line: 6 } },
+    absent: [['lean.ts', 'Cannot assign']],
+  },
+  {
+    name: 'values of which a part is not known',
+    files: {},
+    use: `type Known = 'a' | 'b';
+type Copy<T> = { [K in keyof T]: T[K] };
+declare function take(value: Known): void;
+declare function parse(text: string): any;
+export const text = (v: Known | Copy<{ x: 1 }>) => { if (typeof v === 'string') take(v); };
+export const event = (e: Event) => (e instanceof CustomEvent ? e.detail : 0);
+export const found = (is: boolean) => (is ? { value: parse('') } : { error: 1 }).value.name;
+export const missing = (is: boolean) => (is ? { value: 'a' } : { error: 1 }).value.length;`,
+    useError: { code: 'TS2532', start: { line: 8 } },
+    absent: [],
+  },
+  {
+    name: 'spread tuples and the awaited results of async functions',
+    files: {},
+    use: `type Pair = [number, string];
+declare function load(): Promise<string>;
+async function nested() { return load(); }
+const short = async () => await load();
+export const copy = (p: Pair): Pair => [...p];
+export const longer = (p: Pair): [number, string, boolean] => [...p, true];
+export async function run() { const text: string = await nested(); return short().then((t) => t.length + text.length); }
+export const wrong = (p: Pair): [number, string, boolean] => [...p, 1];`,
+    useError: { code: 'TS2322', start: { line: 8 } },
+    absent: [],
+  },
+  {
+    name: 'an overload that surely fits before one that may fit',
+    files: {},
+    use: `type Unknown = Omit<{ a: 1 }, 'a'>;
+declare function find(kind: 'x', options: { q: number }): string | null;
+declare function find(kind: string, options: Unknown): number | null;
+export const size = () => find('x', { q: 1 }).length;`,
+    useError: { code: 'TS2531', start: { line: 4 } },
+    absent: [],
   },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });

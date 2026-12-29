@@ -146,7 +146,33 @@ impl<'a> Project<'a> {
         }) {
             return Array(std::rc::Rc::new(Opaque));
         }
-        Tuple(items.map(|item| self.infer(item)).collect())
+        self.listed_elements(site)
+    }
+
+    /// The type of a list whose spread elements stand for what they contain.
+    fn listed_elements(&self, site: Site) -> Type<'a> {
+        let ast = self.ast(site);
+        let mut elements = Vec::new();
+        let mut has_fixed_length = true;
+        for item in ast.children(site.id).map(|item| site.at(item)) {
+            if ast.kind(item.id) != K::Spread {
+                elements.push(self.infer(item));
+                continue;
+            }
+            match self.first(item).map(|value| self.infer(value)) {
+                Some(Tuple(parts)) => elements.extend(parts.iter().cloned()),
+                Some(Array(element)) if !element.has_unknown_part() => {
+                    has_fixed_length = false;
+                    elements.push((*element).clone());
+                }
+                _ => return Opaque,
+            }
+        }
+        if has_fixed_length {
+            Tuple(elements.into())
+        } else {
+            Array(std::rc::Rc::new(Type::union(elements)))
+        }
     }
 
     pub(super) fn declared_type(&self, site: Site) -> Type<'a> {

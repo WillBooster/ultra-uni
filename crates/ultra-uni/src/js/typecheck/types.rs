@@ -417,7 +417,10 @@ impl<'a> Project<'a> {
             if !is_shared {
                 return None;
             }
-            results.push(Type::Atom("undefined"));
+            // The type that is not known can be `any`, which includes `undefined`.
+            if !results.iter().any(Type::unknown) {
+                results.push(Type::Atom("undefined"));
+            }
         }
         Some(Type::union(results))
     }
