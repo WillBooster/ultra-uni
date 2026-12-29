@@ -523,7 +523,7 @@ pub(super) fn accesses(ast: &Ast, mut expr: Id, value: Id) -> bool {
 }
 
 /// Whether the expression is an optional chain that ends early if the value is missing.
-fn depends_on(ast: &Ast, mut expr: Id, value: Id) -> bool {
+pub(super) fn depends_on(ast: &Ast, mut expr: Id, value: Id) -> bool {
     for _ in 0..16 {
         let object = (ast.field(expr, F::Object)).or_else(|| ast.callee(expr));
         let Some(object) = object.map(|object| ast.peel(object)) else {

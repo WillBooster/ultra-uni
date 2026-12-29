@@ -3650,3 +3650,22 @@ test('narrows the optional receiver of a for-in source in its loop body', async 
     result: { 'utils/package-json.ts': expect.not.arrayContaining(lines('TS18048', 296)) },
   });
 });
+
+test.each([true, false])(
+  'follows a predicate on an optional receiver with declarations supplied = %s',
+  async (supplied) => {
+    const file = 'source/core/errors.ts';
+    const files: Record<string, string> = { [file]: fixture('got-errors.ts') };
+    if (supplied) {
+      files['node_modules/@sindresorhus/is/index.d.ts'] = `
+declare function detect(value: unknown): string;
+declare function isString(value: unknown): value is string;
+declare const is: typeof detect & { string: typeof isString };
+export default is;`;
+    }
+    const { body } = await checkProject(files, { strict: true });
+    for (const member of lines('TS18048', 120, 121, 122, 123)) {
+      expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining([member]) } });
+    }
+  }
+);

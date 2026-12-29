@@ -326,9 +326,8 @@ impl<'a> Project<'a> {
             let Some(parts) = flat_parts(parts) else {
                 return Some(Type::Opaque);
             };
-            // An index signature is only for keys that no part declares.
             let (declaring, indexed): (Vec<_>, Vec<_>) =
-                (parts.iter()).partition(|part| !self.answers_by_index(part, key));
+                (parts.iter()).partition(|part| !self.is_fallback_property(part, key));
             let member = (declaring.into_iter().filter_map(|part| nested(part)))
                 .reduce(Type::meet)
                 .or_else(|| {
@@ -482,32 +481,15 @@ impl<'a> Project<'a> {
 
     fn builtin_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
         use Type::*;
-        let library = |name: &str| {
-            self.globals
-                .types
-                .get(name)
-                .and_then(|&owner| self.member(owner, key, false))
-        };
         match ty {
             Iteration(_) if key == "done" => Some(Atom("boolean")),
             Iteration(values) if key == "value" => Some(Type::union(values.iter().cloned())),
-            Window => library("Window").or_else(|| {
+            Window => self.library_property("Window", key).or_else(|| {
                 (super::diagnostics::is_builtin(key, self.options.browser)
                     || self.globals.values.contains_key(key))
                 .then_some(Opaque)
             }),
-            Function(site) => Some(
-                self.merged_value(*site, key)
-                    .map(|member| self.infer(member))
-                    .or_else(|| {
-                        self.options
-                            .strict
-                            .then(|| library("CallableFunction"))
-                            .flatten()
-                    })
-                    .or_else(|| library("Function"))
-                    .unwrap_or(Opaque),
-            ),
+            Function(site) => self.function_property(*site, key).or(Some(Opaque)),
             Array(_) | Tuple(_) | Atom("string") | Literal("string", _) if key == "length" => {
                 Some(Atom("number"))
             }
@@ -520,6 +502,23 @@ impl<'a> Project<'a> {
             Atom("null" | "undefined" | "void") => None,
             _ => Some(Opaque),
         }
+    }
+
+    pub(super) fn function_property(&self, site: Site, key: &str) -> Option<Type<'a>> {
+        self.merged_value(site, key)
+            .map(|member| self.infer(member))
+            .or_else(|| {
+                self.options
+                    .strict
+                    .then(|| self.library_property("CallableFunction", key))
+                    .flatten()
+            })
+            .or_else(|| self.library_property("Function", key))
+    }
+
+    fn library_property(&self, name: &str, key: &str) -> Option<Type<'a>> {
+        let &owner = self.globals.types.get(name)?;
+        self.member(owner, key, false)
     }
 
     /// The type that a member of `object` takes, if it differs from the one it has.

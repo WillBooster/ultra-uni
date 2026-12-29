@@ -2,7 +2,7 @@ use super::super::{File, Inferences};
 use super::{
     Ast, F, Id, K, Meaning, Outcome, Project, Site, Type,
     alternatives::narrow_union_parts,
-    conditions::{accesses, same_value},
+    conditions::{accesses, depends_on, same_value},
     filter,
 };
 use Type::*;
@@ -28,7 +28,7 @@ impl<'a> Project<'a> {
         let has_part = |&id: &Id| !is_subject(id) && accesses(ast, id, site.id);
         if truth
             && args.first().is_some_and(has_part)
-            && self.excludes_missing(site.at(test), callee)
+            && self.guards_receiver(site, site.at(callee), &args)
         {
             return ty.without_null();
         }
@@ -96,10 +96,9 @@ impl<'a> Project<'a> {
         Some(self.assume(name, element.clone(), body, true))
     }
 
-    /// Whether the call is true only if its first argument is present.
-    fn excludes_missing(&self, call: Site, callee: Id) -> bool {
-        let callee = call.at(callee);
-        self.is_global_method(callee, "Array", "isArray")
+    fn guards_receiver(&self, site: Site, callee: Site, args: &[Id]) -> bool {
+        matches!(args, [arg] if depends_on(self.ast(site), *arg, site.id) && self.is_from_missing_module(callee))
+            || self.is_global_method(callee, "Array", "isArray")
             || self.predicate(callee).is_some_and(|(index, target)| {
                 index == Some(0) && !target.unknown() && !target.can_be_null()
             })

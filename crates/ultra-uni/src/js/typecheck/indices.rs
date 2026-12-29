@@ -205,10 +205,10 @@ impl<'a> Project<'a> {
             })
     }
 
-    /// Whether the type, which is no intersection, has the member only because of an index signature.
-    pub(super) fn answers_by_index(&self, ty: &Type<'a>, key: &str) -> bool {
+    pub(super) fn is_fallback_property(&self, ty: &Type<'a>, key: &str) -> bool {
         match ty {
             Dictionary(_) => true,
+            Function(site) => self.function_property(*site, key).is_none(),
             Shape(owner) | Applied(owner, _) => {
                 self.has_index_signature(*owner)
                     && (self.structural_members(*owner))
