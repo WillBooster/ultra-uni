@@ -767,18 +767,19 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
 #[cfg(test)]
 mod tests {
     use super::{for_language, parent};
-    use crate::extended::tokens::is_variable;
+    use crate::extended::tokens::{COMPOUND, PUNCTUATION, is_variable};
     use serde_json::Value;
     use std::collections::HashSet;
 
     #[test]
-    fn every_identifier_position_has_a_role() {
+    fn covers_grammar_positions_and_symbols() {
         for (language, nodes) in [
             ("c", tree_sitter_c::NODE_TYPES),
             ("cpp", tree_sitter_cpp::NODE_TYPES),
             ("csharp", tree_sitter_c_sharp::NODE_TYPES),
             ("dart", tree_sitter_dart::NODE_TYPES),
             ("go", tree_sitter_go::NODE_TYPES),
+            ("haskell", tree_sitter_haskell::NODE_TYPES),
             ("java", tree_sitter_java::NODE_TYPES),
             ("javascript", tree_sitter_javascript::NODE_TYPES),
             ("kotlin", tree_sitter_kotlin::NODE_TYPES),
@@ -791,8 +792,37 @@ mod tests {
             ("zig", tree_sitter_zig::NODE_TYPES),
         ] {
             let nodes: Vec<Value> = serde_json::from_str(nodes).unwrap();
-            check(language, &nodes);
+            check_symbols(language, &nodes);
+            if language != "haskell" {
+                check(language, &nodes);
+            }
         }
+    }
+
+    fn check_symbols(language: &str, nodes: &[Value]) {
+        const CONTEXTUAL: &[&str] = &["+", "-", "?", "@"];
+        const OTHER: &[&str] = &[
+            "!@", "\"", "\"\"", "\"\"\"", "#", "#!", "##", "#)", "#[", "#{", "$", "$$", "${", "'",
+            "''", "(", "()", ")", "*/", "+@", ",", "->.", "-@", "...[", "/*", "/>", ":", ":\"",
+            ";", "</", "<<<", "[", "[]", "[]=", "\\", "]", "^^", "_", "`", "{", "{|", "|)", "|]",
+            "||]", "|}", "}", "~@",
+        ];
+        let unknown: Vec<_> = nodes
+            .iter()
+            .filter(|n| n["named"] == false)
+            .filter_map(|n| n["type"].as_str())
+            .filter(|s| s.bytes().all(|b| b.is_ascii_punctuation()))
+            .filter(|s| {
+                !PUNCTUATION.contains(s)
+                    && !COMPOUND.contains(s)
+                    && !CONTEXTUAL.contains(s)
+                    && !OTHER.contains(s)
+            })
+            .collect();
+        assert!(
+            unknown.is_empty(),
+            "{language} unclassified symbols: {unknown:?}"
+        );
     }
 
     fn check(language: &str, nodes: &[Value]) {

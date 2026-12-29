@@ -238,6 +238,57 @@ fn counts_reads_through_binding_patterns_and_aliases() {
 }
 
 #[test]
+fn counts_language_specific_operators() {
+    for (language, source, line, operators) in [
+        (
+            "javascript",
+            include_str!("../../../test/fixtures/oss/formdata-FormData.js"),
+            44,
+            17,
+        ),
+        (
+            "typescript",
+            include_str!("../../../test/fixtures/oss/babel-asyncIterator.ts"),
+            59,
+            106,
+        ),
+        (
+            "kotlin",
+            include_str!("../../../test/fixtures/oss/kotlinx-io-WasmUtils.kt"),
+            39,
+            20,
+        ),
+        (
+            "dart",
+            include_str!("../../../test/fixtures/oss/dart-collection-algorithms.dart"),
+            514,
+            45,
+        ),
+        (
+            "php",
+            include_str!("../../../test/fixtures/oss/symfony-AppVariable.php"),
+            86,
+            8,
+        ),
+        (
+            "zig",
+            include_str!("../../../test/fixtures/oss/zig-riscv.zig"),
+            36,
+            16,
+        ),
+    ] {
+        let report = measure_extended_source(language, source).unwrap();
+        let functions = report.metrics.complexity.unwrap().functions.unwrap();
+        let index = functions.iter().position(|f| f.start.line == line).unwrap();
+        let extra = &report.function_extras[index];
+        assert_eq!(extra.halstead.total_operators, operators, "{language}");
+        if language == "zig" {
+            assert_eq!(extra.dep_degree, Some(12));
+        }
+    }
+}
+
+#[test]
 fn counts_nameof_as_an_operator_in_csharp() {
     let source = include_str!("../../../test/fixtures/oss/benchmarkdotnet-ScottPlotExporter.cs");
     let report = measure_extended_source("csharp", source).unwrap();

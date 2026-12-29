@@ -41,16 +41,17 @@ struct Context<'a> {
     has_receiver: bool,
 }
 
-const COMPOUND: &[&str] = &[
+pub(super) const COMPOUND: &[&str] = &[
     "+=", "-=", "*=", "/=", "%=", "**=", "//=", "@=", "??=", "&&=", "||=", "&=", "|=", "^=", "&^=",
-    "<<=", ">>=", ">>>=", ".=", "+%=", "-%=", "*%=", "and_eq", "or_eq", "xor_eq",
+    "<<=", ">>=", ">>>=", ".=", "+%=", "-%=", "*%=", "~/=", "+|=", "-|=", "*|=", "<<|=", "and_eq",
+    "or_eq", "xor_eq",
 ];
 
-const PUNCTUATION: &[&str] = &[
+pub(super) const PUNCTUATION: &[&str] = &[
     "*", "/", "%", "**", "//", "++", "--", "+%", "-%", "*%", "=", ":=", "&", "|", "^", "~", "!",
     "&^", "<<", ">>", ">>>", "==", "!=", "===", "!==", "<", ">", "<=", ">=", "<=>", "=~", "!~",
     "&&", "||", "??", ".", "..", "...", "..=", ".?", "?.", "?:", "!!", "&.", "::", ".*", "->*",
-    "->", "=>", "<-",
+    "->", "=>", "<-", "~/", "?..", "?->", "<>", "|>", "..<", "+|", "-|", "*|", "<<|",
 ];
 
 const KEYWORDS: &[&str] = &[
@@ -239,6 +240,8 @@ fn identity<'a>(
 
 fn is_operator(kind: &str, text: &str, parent: &str) -> bool {
     match text {
+        "void" => parent == "unary_expression",
+        "satisfies" => parent == "satisfies_expression",
         "@" => parent == "binary_operator",
         "default" => parent == "default_expression",
         "+" | "-" => !matches!(

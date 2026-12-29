@@ -4390,5 +4390,23 @@
     "repository": "https://github.com/anthropics/anthropic-sdk-ruby",
     "commit": "c6cc73a5cf7fcaa15aa9ef3ad67d988609efe776",
     "path": "lib/anthropic/internal/type/hash_of.rb"
+  },
+  {
+    "file": "zig-riscv.zig",
+    "repository": "https://github.com/ziglang/zig",
+    "commit": "18ce961fca33704095d3d09ddbc34703164812d0",
+    "path": "src/link/riscv.zig"
+  },
+  {
+    "file": "symfony-AppVariable.php",
+    "repository": "https://github.com/symfony/symfony",
+    "commit": "699687254d641d93e0db0e81395eb84c1f81360f",
+    "path": "src/Symfony/Bridge/Twig/AppVariable.php"
+  },
+  {
+    "file": "kotlinx-io-WasmUtils.kt",
+    "repository": "https://github.com/Kotlin/kotlinx-io",
+    "commit": "5de4b86fd9ede22f50096b2df48cd68bc7d0be17",
+    "path": "core/wasmWasi/src/-WasmUtils.kt"
   }
 ]
