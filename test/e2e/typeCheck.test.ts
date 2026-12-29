@@ -3525,3 +3525,20 @@ test('reads Function members through call and construct signatures in augmented 
     },
   });
 });
+
+test('accounts for case undefined when narrowing optional discriminants and the default branch', async () => {
+  const files = {
+    'src/lib/responses/ResponseInputItems.ts': fixture('openai-ResponseInputItems.ts'),
+    'src/resources/responses/responses.ts': fixture('openai-responses.ts'),
+  };
+  const { body } = await checkProject(files, { strict: true });
+  for (const line of [135, 362]) {
+    expect(body).toMatchObject({
+      result: {
+        'src/lib/responses/ResponseInputItems.ts': expect.not.arrayContaining([
+          expect.objectContaining({ start: expect.objectContaining({ line }) }),
+        ]),
+      },
+    });
+  }
+});

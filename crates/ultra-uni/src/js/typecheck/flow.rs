@@ -12,6 +12,9 @@ pub(super) use conditions::{Outcome, exits, never_names, outcomes};
 use conditions::{accesses, same_value};
 pub(super) use writes::{last_writes, writes};
 
+const NULL: (&str, &str) = ("null", "");
+const UNDEFINED: (&str, &str) = ("undefined", "");
+
 enum Guard<'a> {
     Check(Id, bool),
     Alternative(Id, bool, Type<'a>),
@@ -238,8 +241,7 @@ impl<'a> Project<'a> {
         let (left, right) = (ast.peel(left), ast.peel(right));
         let (subject, literal) = if is_value_literal(ast, left)
             || same_value(ast, right, site.id)
-            || ast.kind(left) == K::Null
-            || is_undefined(ast, left)
+            || absent_label(ast, left).is_some()
         {
             (right, left)
         } else {
@@ -291,8 +293,13 @@ impl<'a> Project<'a> {
                 ty
             };
         }
-        if ast.kind(literal) == K::Null || is_undefined(ast, literal) {
-            return null_guard(ast, site.id, ty, (subject, literal), equal, loose);
+        if let Some(label) = absent_label(ast, literal) {
+            let labels = if loose {
+                &[NULL, UNDEFINED][..]
+            } else {
+                std::slice::from_ref(&label)
+            };
+            return self.null_guard(site, ty, subject, labels, equal);
         }
         let ty = if equal && self.compared_to_value(site, subject, literal, loose) {
             ty.without_null()
@@ -300,6 +307,40 @@ impl<'a> Project<'a> {
             ty
         };
         self.discriminant(site, ty, subject, literal, equal)
+    }
+
+    fn null_guard(
+        &self,
+        site: Site,
+        ty: Type<'a>,
+        subject: Id,
+        labels: &[(&'static str, &'static str)],
+        equal: bool,
+    ) -> Type<'a> {
+        let ast = self.ast(site);
+        if same_value(ast, subject, site.id) {
+            if ty
+                .choices()
+                .iter()
+                .any(|part| matches!(part, Atom("unknown")))
+            {
+                return Opaque;
+            }
+            return filter(ty, equal, |part| {
+                Some(literal_matches(part, labels).unwrap_or(false))
+            });
+        }
+        let ty = if !equal && labels.contains(&UNDEFINED) && accesses(ast, subject, site.id) {
+            ty.without_null()
+        } else {
+            ty
+        };
+        if self.options.strict
+            && let Some(key) = self.guard_key(site, subject)
+        {
+            return self.narrow_by_key(ty, key, labels, equal);
+        }
+        ty
     }
 
     fn compared_to_value(&self, site: Site, left: Id, right: Id, loose: bool) -> bool {
@@ -375,6 +416,11 @@ impl<'a> Project<'a> {
 
     fn singleton(&self, site: Site) -> Option<(&'static str, &'a str)> {
         let ast = self.ast(site);
+        if self.options.strict
+            && let Some(label) = absent_label(ast, site.id)
+        {
+            return Some(label);
+        }
         if !ast.is(site.id, &[K::Ident, K::Member, K::Subscript]) {
             return guard_literal(ast, site.id);
         }
@@ -390,6 +436,14 @@ pub(super) fn definitely_present(ty: &Type) -> bool {
         Type::Union(items) => items.iter().all(definitely_present),
         Type::Literal(..) | Type::Atom("number" | "bigint" | "string" | "boolean") => true,
         other => other.truth() == Some(true),
+    }
+}
+
+fn absent_label(ast: &Ast, id: Id) -> Option<(&'static str, &'static str)> {
+    if ast.kind(id) == K::Null {
+        Some(NULL)
+    } else {
+        is_undefined(ast, id).then_some(UNDEFINED)
     }
 }
 
@@ -462,7 +516,15 @@ fn literal_matches(ty: &Type, values: &[(&str, &str)]) -> Option<bool> {
             Literal(kind, text) => (values.iter()).any(|(other, value)| {
                 kind == other && super::types::same_literal(kind, text, value)
             }),
-            _ if choice.absent() => false,
+            Atom("null") => values.contains(&NULL),
+            Atom("undefined" | "void") => values.contains(&UNDEFINED),
+            _ if definitely_present(choice)
+                && values
+                    .iter()
+                    .all(|label| matches!(*label, NULL | UNDEFINED)) =>
+            {
+                false
+            }
             _ => return None,
         };
         if result.is_some_and(|prev| prev != equal) {
@@ -471,33 +533,6 @@ fn literal_matches(ty: &Type, values: &[(&str, &str)]) -> Option<bool> {
         result = Some(equal);
     }
     result
-}
-
-fn null_guard<'a>(
-    ast: &Ast,
-    id: Id,
-    ty: Type<'a>,
-    (subject, literal): (Id, Id),
-    equal: bool,
-    loose: bool,
-) -> Type<'a> {
-    if same_value(ast, subject, id) {
-        if (ty.choices().iter()).any(|part| matches!(part, Atom("unknown"))) {
-            return Opaque;
-        }
-        return filter(ty, equal, |part| {
-            Some(match part {
-                Atom("null") => loose || ast.kind(literal) == K::Null,
-                Atom("undefined" | "void") => loose || is_undefined(ast, literal),
-                _ => false,
-            })
-        });
-    }
-    if !equal && (loose || is_undefined(ast, literal)) && accesses(ast, subject, id) {
-        ty.without_null()
-    } else {
-        ty
-    }
 }
 
 fn filter<'a>(ty: Type<'a>, positive: bool, check: impl Fn(&Type<'a>) -> Option<bool>) -> Type<'a> {

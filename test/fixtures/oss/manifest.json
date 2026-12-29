@@ -3862,5 +3862,17 @@
     "repository": "https://github.com/emotion-js/emotion",
     "commit": "3c19ce5997f73960679e546af47801205631dfde",
     "path": "packages/react/types/css-prop.d.ts"
+  },
+  {
+    "file": "openai-ResponseInputItems.ts",
+    "repository": "https://github.com/openai/openai-node",
+    "commit": "b7d62899bfaf7beb84ce1e595a75d78e67ea0ef1",
+    "path": "src/lib/responses/ResponseInputItems.ts"
+  },
+  {
+    "file": "openai-responses.ts",
+    "repository": "https://github.com/openai/openai-node",
+    "commit": "b7d62899bfaf7beb84ce1e595a75d78e67ea0ef1",
+    "path": "src/resources/responses/responses.ts"
   }
 ]
