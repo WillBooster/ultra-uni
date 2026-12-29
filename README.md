@@ -383,7 +383,7 @@ Enable any of these rules with `warning` or `error` in `rules`. They use syntax 
 - The rules for newer or clearer built-ins are `unicorn/new-for-builtins`, `unicorn/no-array-method-this-argument`, `unicorn/no-array-reduce`, `unicorn/prefer-at`, `unicorn/prefer-code-point`, `unicorn/prefer-dom-node-append`, `unicorn/prefer-global-this`, `unicorn/prefer-query-selector`, `unicorn/prefer-spread`, `unicorn/prefer-string-replace-all` and `unicorn/prefer-structured-clone`.
 - The remaining rules are `unicorn/prefer-node-protocol`, `unicorn/prefer-number-properties`, `unicorn/prefer-string-slice`, `unicorn/prefer-string-trim-start-end`, `unicorn/require-number-to-fixed-digits-argument` and `unicorn/throw-new-error`.
 
-These rules target oxlint's default options. For example, `typescript/explicit-function-return-type` checks function expressions without a contextual type, and `unicorn/no-useless-undefined` checks trailing arguments. The latter accepts `index < 0 ? undefined : items[index]` because the condition documents that the item can be missing.
+These rules target oxlint's default options. For example, `typescript/explicit-function-return-type` checks function expressions without a contextual type, and `unicorn/no-useless-undefined` checks trailing arguments and guarded reads such as `index < 0 ? undefined : items[index]`. The guard gets a diagnostic only. Reading an out-of-range property can invoke a getter or return a value.
 
 The rules for newer or clearer built-ins, `unicorn/explicit-length-check` and `unicorn/prefer-top-level-await` report the operation they find and leave the edit to the caller. For example, a full-range `slice()` on a typed array preserves its type, while array spread creates an ordinary array.
 

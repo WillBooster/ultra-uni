@@ -4,8 +4,8 @@ use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::super::scope::flag;
 use super::shape::{
-    ExpressionParents, arrow_expression, is_call, is_in_chain, is_number, method_call,
-    parameter_default, parameters,
+    ExpressionParents, arrow_expression, is_call, is_in_chain, is_number, is_optional_link,
+    method_call, parameter_default, parameters, same_expression,
 };
 use super::{
     AWAIT_MEMBER, GLOBAL_THIS, INDEX_CHECK, LENGTH, NULL, OBJECT_DEFAULT, Selection, UNDEFINED,
@@ -348,9 +348,86 @@ fn undefined(ctx: &mut Ctx, id: Id) {
             trailing_undefined(ctx, parent, id);
             return;
         }
+        K::Ternary if guarded_index(ast, parent, ast.field_of(outer)) == Some(true) => {
+            ctx.report(
+                UNDEFINED,
+                id,
+                "This index guard returns `undefined` outside the checked range",
+            );
+            return;
+        }
         _ => return,
     };
     ctx.report_fix(UNDEFINED, id, OMIT_UNDEFINED, fix);
+}
+
+fn guarded_index(ast: &Ast, conditional: Id, fallback: F) -> Option<bool> {
+    let branch = match fallback {
+        F::Consequence => F::Alternative,
+        F::Alternative => F::Consequence,
+        _ => return None,
+    };
+    let read = ast.peel_types(ast.field(conditional, branch)?);
+    let test = ast.peel_types(ast.field(conditional, F::Condition)?);
+    if ast.kind(read) != K::Subscript || is_optional_link(ast, read) || ast.kind(test) != K::Binary
+    {
+        return None;
+    }
+    let object = ast.peel_types(ast.field(read, F::Object)?);
+    let (index, offset) = index_offset(ast, ast.peel_types(ast.field(read, F::Index)?))?;
+    if !is_reference_or_literal(ast, object) || !is_reference_or_literal(ast, index) {
+        return None;
+    }
+    let (low, high, inclusive) = ordered_bounds(ast, test, fallback == F::Consequence)?;
+    if same_expression(ast, index, high) {
+        return Some(ast.signed_number(low) == Some(if inclusive { offset } else { offset - 1.0 }));
+    }
+    if offset != 0.0 || !same_expression(ast, index, low) {
+        return None;
+    }
+    let (length, adjustment) = index_offset(ast, high)?;
+    Some(
+        adjustment == if inclusive { 1.0 } else { 0.0 }
+            && ast.kind(length) == K::Member
+            && !is_optional_link(ast, length)
+            && ast.property_name(length) == Some("length")
+            && same_expression(ast, object, ast.field(length, F::Object)?),
+    )
+}
+
+fn index_offset(ast: &Ast, expression: Id) -> Option<(Id, f64)> {
+    if ast.kind(expression) != K::Binary || ast.operator(expression) != "-" {
+        return Some((expression, 0.0));
+    }
+    let offset = ast.signed_number(ast.peel_types(ast.field(expression, F::Right)?))?;
+    if offset <= 0.0 || offset > 9_007_199_254_740_991.0 || offset.fract() != 0.0 {
+        return None;
+    }
+    Some((ast.peel_types(ast.field(expression, F::Left)?), offset))
+}
+
+fn is_reference_or_literal(ast: &Ast, id: Id) -> bool {
+    matches!(
+        ast.kind(id),
+        K::Ident | K::This | K::Super | K::Number | K::Str | K::True | K::False | K::Null
+    )
+}
+
+fn ordered_bounds(ast: &Ast, test: Id, invert: bool) -> Option<(Id, Id, bool)> {
+    let left = ast.peel_types(ast.field(test, F::Left)?);
+    let right = ast.peel_types(ast.field(test, F::Right)?);
+    let operator = ast.operator(test);
+    let reverse = match operator {
+        "<" | "<=" => false,
+        ">" | ">=" => true,
+        _ => return None,
+    };
+    let inclusive = matches!(operator, "<=" | ">=") != invert;
+    Some(if reverse != invert {
+        (right, left, inclusive)
+    } else {
+        (left, right, inclusive)
+    })
 }
 
 fn returns_value(ast: &Ast, id: Id) -> bool {

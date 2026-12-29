@@ -168,6 +168,17 @@ fn preserves_parenthesized_reduce_accumulators() {
 }
 
 #[test]
+fn reports_index_guards_without_removing_them() {
+    let vscode = include_str!("../../../../../../test/fixtures/oss/vscode-markdownRenderer.ts");
+    let corejs = include_str!("../../../../../../test/fixtures/oss/corejs-array-includes.js");
+    for (language, source, line) in [("typescript", vscode, 1301), ("javascript", corejs, 41)] {
+        let diagnostics = findings(language, source, super::UNDEFINED);
+        let guard = diagnostics.iter().find(|d| d.start.line == line).unwrap();
+        assert!(guard.fix.is_none());
+    }
+}
+
+#[test]
 fn checks_whether_undefined_arguments_can_be_omitted() {
     let source =
         include_str!("../../../../../../test/fixtures/oss/typescript-moduleNameResolver.ts");
