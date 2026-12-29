@@ -3034,5 +3034,17 @@
     "repository": "https://github.com/pmndrs/react-spring",
     "commit": "655bb4c47039e09161bb4085fee19ab63791ef52",
     "path": "docs/app/components/HomeBlocks/HomeBlockSSR.tsx"
+  },
+  {
+    "file": "actual-ConfirmUnlinkAccountModal.tsx",
+    "repository": "https://github.com/actualbudget/actual",
+    "commit": "3158f785924fecfdb86a84575541b2c1a1e486f0",
+    "path": "packages/desktop-client/src/components/modals/ConfirmUnlinkAccountModal.tsx"
+  },
+  {
+    "file": "actual-CleanupAutomation.tsx",
+    "repository": "https://github.com/actualbudget/actual",
+    "commit": "3158f785924fecfdb86a84575541b2c1a1e486f0",
+    "path": "packages/desktop-client/src/components/budget/goals/editor/CleanupAutomation.tsx"
   }
 ]

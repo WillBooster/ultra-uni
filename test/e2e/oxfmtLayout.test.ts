@@ -851,6 +851,14 @@ test.each([
   expect(await format(file, 'oxfmt')).toContain(lines);
 });
 
+test('keeps explicit and inline spaces as distinct children of translation components', async () => {
+  const unlink = await format('actual-ConfirmUnlinkAccountModal.tsx', 'oxfmt');
+  expect(unlink).toContain("unlink{' '}");
+  const cleanup = await format('actual-CleanupAutomation.tsx', 'oxfmt');
+  expect(cleanup).toContain('to <strong>send leftover</strong>');
+  expect(cleanup).toContain('to <strong>receive leftover</strong>');
+});
+
 test('keeps the blank line before a leading semicolon in the default profile', async () => {
   expect(await format('vitest-transformHead.ts', 'default')).toContain(`"index.md";
 

@@ -1,17 +1,14 @@
 //! The children of JSX elements.
 
-use super::super::jsx::{
-    Item, attribute_count, contents, edge, has_fixed_break, is_element, is_space,
+use super::super::{
+    child,
+    jsx::{Item, attribute_count, contents, edge, has_fixed_break, is_element, is_space},
 };
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
 };
 
-/// Whether `node`, `{" "}` between other children, stands for the space that a text can have instead.
-///
-/// Both give the page the same text, and as long as something other than text is in the element, its
-/// `children` are a list with either of them.
 pub fn is_text_space(node: Node) -> bool {
     let is_plain = is_space(node)
         && node.children().count() == 3
@@ -35,11 +32,17 @@ pub fn is_text_space(node: Node) -> bool {
         || node
             .next_sibling()
             .is_some_and(|next| is_space(next) && next.start() == source.len() - after.len());
-    !touches_space && node.parent().is_some_and(has_other_children)
+    !touches_space && node.parent().is_some_and(can_split_spaces)
 }
 
-/// Whether `element` has a child that is not text.
-fn has_other_children(element: Node) -> bool {
+/// Components can read the index of each child, including an explicit space expression.
+fn can_split_spaces(element: Node) -> bool {
+    let name = child(element, "open_tag").and_then(|tag| child(tag, "name"));
+    if !name.is_some_and(|name| {
+        name.kind() == "identifier" && name.text().starts_with(|c: char| c.is_ascii_lowercase())
+    }) {
+        return false;
+    }
     element.code_children().any(|child| {
         is_element(child)
             || child.kind() == "jsx_expression"
@@ -74,7 +77,7 @@ pub fn element<'a>(
     let (Some(&first), Some(&last)) = (shown.first(), shown.last()) else {
         return f.concat([open, f.concat(docs), close]);
     };
-    let can_split = has_other_children(node);
+    let can_split = can_split_spaces(node);
     let mut children = Children {
         f,
         lines: Vec::new(),
