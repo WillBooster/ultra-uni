@@ -279,11 +279,11 @@ fn raw_string(ctx: &mut Ctx, id: Id) {
     } else {
         ""
     };
-    let fix = ctx.replace(true, range, format!("{space}String.raw`{value}`"));
+    let fix = ctx.replace(false, range, format!("{space}String.raw`{value}`"));
     ctx.report_fix(
         RAW,
         id,
-        "Use `String.raw` to write backslashes without escapes",
+        "Use `String.raw` to write backslashes if the target supports tagged templates and `String.raw`",
         fix,
     );
 }

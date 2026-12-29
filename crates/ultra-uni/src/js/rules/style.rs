@@ -746,7 +746,7 @@ try { run(); } catch (e) { run(e, error); }
 try { run(); } catch (e) { var e = 1; }
 run().catch(function (e) { var e = 1; run(e); });
 try { run(); } catch /* why */ (error) {}
-const names = { 'a\\b': String.raw`a\b` };
+const names = { 'a\\b': 'a\\b' };
 switch (names) { case 1: let shared; break; default: { shared = 1; } }
 switch (names) { case 1: { run(); } }"#;
         assert_eq!(fix(source, &rules, false), expected);

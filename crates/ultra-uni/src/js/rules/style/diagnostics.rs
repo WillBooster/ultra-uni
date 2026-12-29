@@ -108,6 +108,16 @@ fn reports_operations_without_prescribing_runtime_changes() {
 }
 
 #[test]
+fn keeps_tagged_templates_out_of_safe_fixes() {
+    let source = include_str!("../../../../../../test/fixtures/oss/angularjs-Angular.js");
+    let diagnostics = findings("javascript", source, super::RAW);
+    for line in [731, 733] {
+        let literal = diagnostics.iter().find(|d| d.start.line == line).unwrap();
+        assert!(literal.fix == Some(lint::Safety::Unsafe));
+    }
+}
+
+#[test]
 fn checks_whether_undefined_arguments_can_be_omitted() {
     let source =
         include_str!("../../../../../../test/fixtures/oss/typescript-moduleNameResolver.ts");
