@@ -123,6 +123,16 @@ fn place_in_oxfmt_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'
     None
 }
 
+pub fn in_parentheses(node: Node) -> bool {
+    node.kind() == "comment"
+        && node.parent().is_some_and(|parent| {
+            matches!(
+                parent.kind(),
+                "parenthesized_expression" | "parenthesized_type"
+            )
+        })
+}
+
 /// The place of a comment after a value: behind the semicolon if nothing else is before that, or
 /// behind the closing parenthesis.
 fn place_after_value<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {

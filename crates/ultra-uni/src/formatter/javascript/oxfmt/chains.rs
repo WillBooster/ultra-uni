@@ -228,19 +228,6 @@ impl<'a> Chain<'a> {
         {
             return f.group(expanded);
         }
-        let expanded = if !breaks(last)
-            && !self.takes_function_early()
-            && let Some(value) = self.hugged_result(f)
-        {
-            let beside = f.conditional_group([one_line, one_line, expanded]);
-            if value.kind() == "object" {
-                f.if_fits_below(docs(last), expanded, beside)
-            } else {
-                conditional_layout(f, value, expanded, beside)
-            }
-        } else {
-            expanded
-        };
         let chosen = f.conditional_group([one_line, f.flat(one_line), expanded]);
         // A conditional group hides the lines that it needs from the groups around it.
         if breaks(last) {
@@ -268,41 +255,10 @@ impl<'a> Chain<'a> {
             })
     }
 
-    fn hugged_result(&self, f: &Formatter<'a>) -> Option<Node<'a>> {
-        let list = self
-            .calls()
-            .next_back()
-            .and_then(|call| child(call, "arguments"))?;
-        let arguments: Vec<_> = list.code_children().collect();
-        let (&last, others) = arguments.split_last()?;
-        let mut value = super::core(f, last);
-        while value.kind() == "arrow_function" {
-            value = super::core(f, child(value, "body")?);
-        }
-        (matches!(value.kind(), "object" | "ternary_expression")
-            && value.code_children().next().is_some()
-            && arguments::hugged_argument(f, &arguments) == Some(others.len()))
-        .then_some(value)
-    }
-
     /// Whether a call before the last one takes a function.
     fn takes_function_early(&self) -> bool {
         self.calls().rev().skip(1).any(arguments::takes_function)
     }
-}
-
-/// An object that wraps on its own branch forces a line break on the next pass.
-fn conditional_layout<'a>(f: &Formatter<'a>, value: Node<'a>, expanded: Doc, beside: Doc) -> Doc {
-    let mut layout = expanded;
-    for (field, prefix) in [("consequence", "    ? "), ("alternative", "    : ")] {
-        if let Some(branch) = child(value, field)
-            && super::core(f, branch).kind() == "object"
-        {
-            let line = f.concat([f.text(prefix), f.node(branch)]);
-            layout = f.if_fits_below(line, layout, beside);
-        }
-    }
-    layout
 }
 
 /// Whether a link stays on the line of the call before it.

@@ -96,11 +96,6 @@ pub(super) enum Part<'a> {
         wrapped: Doc,
         next_line: Doc,
     },
-    IfFitsBelow {
-        head: Doc,
-        below: Doc,
-        otherwise: Doc,
-    },
     MoveBelow {
         head: Doc,
         with_rest: bool,
@@ -253,7 +248,6 @@ impl<'a> Docs<'a> {
                 | Part::WrapIfFits { content, .. }
                 | Part::NextLineIfFits { content, .. }
                 | Part::MoveBelow { below: content, .. }
-                | Part::IfFitsBelow { below: content, .. }
                 | Part::Indent(content)
                 | Part::Align(_, content)
                 | Part::AlignHere(content)
@@ -491,16 +485,6 @@ impl<'a> Docs<'a> {
         let part = Part::MoveBelow {
             head,
             with_rest,
-            below,
-            otherwise,
-        };
-        self.add(part, self.forces_break(below))
-    }
-
-    /// Prints `below` if `head` and what follows it fit on a line without further indentation.
-    pub fn if_fits_below(&self, head: Doc, below: Doc, otherwise: Doc) -> Doc {
-        let part = Part::IfFitsBelow {
-            head,
             below,
             otherwise,
         };

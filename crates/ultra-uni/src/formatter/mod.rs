@@ -318,9 +318,7 @@ pub trait LanguageFormatter: Sync {
         false
     }
 
-    /// Whether the output has what is in `node` but not `node` itself, such as redundant
-    /// parentheses. A layout may depend on them, so such an output is formatted once more.
-    fn is_left_out(&self, _node: Node) -> bool {
+    fn needs_second_pass(&self, _tree: &SyntaxTree, _root: Node, _after: &SyntaxTree) -> bool {
         false
     }
 
@@ -727,7 +725,6 @@ fn with_syntax<R>(
 struct Output {
     text: String,
     has_multiline_literal: bool,
-    /// Whether it has to be formatted once more. See [`LanguageFormatter::is_left_out`].
     is_draft: bool,
 }
 
@@ -766,6 +763,13 @@ fn restore_data(
     Ok(printed)
 }
 
+#[derive(Default)]
+struct LayoutCheck {
+    moved: Vec<Preserved>,
+    next: Option<Printed>,
+    needs_second_pass: bool,
+}
+
 /// Prints `root`, which has all comments of `tree` in it, with its lines after the first one
 /// indented by `levels`, and checks the result with `reparse`, which runs a check on the tree of a
 /// text.
@@ -795,68 +799,68 @@ fn format_part<'t>(
     }
     // The second pass of a draft can read the tree that the safety check needs anyway, but in a
     // Worker a large file leaves no memory for a layout beside two trees.
-    let has_omissions = leaves_out(rules, tree, root);
-    let checks_draft = has_omissions
-        && levels == 0
-        && root.index() == 0
-        && tree.len() <= rules.wasm_node_limit() / 4;
+    let can_reuse = levels == 0 && root.index() == 0 && tree.len() <= rules.wasm_node_limit() / 4;
     let check = |text: &str| {
-        let mut next = None;
-        let mut moved = Vec::new();
+        let mut result = LayoutCheck::default();
         reparse(text, &mut |after| {
             verify::check(rules, tree, after)?;
-            moved = rules.changed_coverage(tree, after);
-            if (rules.moves_comments() || checks_draft) && moved.is_empty() {
-                next = print_node(rules, after, after.root(), levels, &[]).ok();
+            result.moved = rules.changed_coverage(tree, after);
+            result.needs_second_pass = rules.needs_second_pass(tree, root, after);
+            let print_again = rules.moves_comments() || can_reuse && result.needs_second_pass;
+            if print_again && result.moved.is_empty() {
+                result.next = print_node(rules, after, after.root(), levels, &[]).ok();
             }
             Ok(())
         })?;
-        Ok((next, moved))
+        Ok(result)
     };
-    let (mut printed, next) = preserve_directives(printed, print, &check)?;
-    let stable = checks_draft && next.as_ref().is_some_and(|it| it.text == printed.text);
+    let (mut printed, result) = preserve_directives(printed, print, &check)?;
+    let stable = result
+        .next
+        .as_ref()
+        .is_some_and(|it| it.text == printed.text);
     if rules.moves_comments() {
-        printed = settle_comments(printed, next, check);
+        printed = settle_comments(printed, result.next, check);
     }
-    let is_draft = has_omissions && !stable && printed.text != tree.source;
+    let is_draft = result.needs_second_pass && !stable && printed.text != tree.source;
     Ok(Output::new(printed, is_draft))
 }
 
 fn preserve_directives(
     printed: Printed,
     print: impl Fn(&[Preserved]) -> Result<Printed, Rejection>,
-    check: impl Fn(&str) -> Result<(Option<Printed>, Vec<Preserved>), Rejection>,
-) -> Result<(Printed, Option<Printed>), Rejection> {
-    let (next, moved) = check(&printed.text)?;
-    if moved.is_empty() {
-        return Ok((printed, next));
+    check: impl Fn(&str) -> Result<LayoutCheck, Rejection>,
+) -> Result<(Printed, LayoutCheck), Rejection> {
+    let result = check(&printed.text)?;
+    if result.moved.is_empty() {
+        return Ok((printed, result));
     }
-    let retry = print(&moved)?;
-    let (next, remaining) = check(&retry.text)?;
-    if !remaining.is_empty() {
+    let retry = print(&result.moved)?;
+    let result = check(&retry.text)?;
+    if !result.moved.is_empty() {
         return Err(Rejection::CommentsChanged);
     }
-    Ok((retry, next))
+    Ok((retry, result))
 }
 
 fn settle_comments(
     mut printed: Printed,
     mut next: Option<Printed>,
-    check: impl Fn(&str) -> Result<(Option<Printed>, Vec<Preserved>), Rejection>,
+    check: impl Fn(&str) -> Result<LayoutCheck, Rejection>,
 ) -> Printed {
     for _ in 0..MAX_REPEATS {
         let Some(changed) = next.filter(|next| next.text != printed.text) else {
             break;
         };
         // What the last pass made is right, even if this one is not.
-        let Ok((after_changed, remaining)) = check(&changed.text) else {
+        let Ok(result) = check(&changed.text) else {
             break;
         };
-        if !remaining.is_empty() {
+        if !result.moved.is_empty() {
             break;
         }
         printed = changed;
-        next = after_changed;
+        next = result.next;
     }
     printed
 }
@@ -869,12 +873,6 @@ impl Output {
             has_multiline_literal: printed.has_multiline_literal,
         }
     }
-}
-
-/// Whether the output lacks a node in `root`. See [`LanguageFormatter::is_left_out`].
-fn leaves_out(rules: &dyn LanguageFormatter, tree: &SyntaxTree, root: Node) -> bool {
-    tree.nodes()
-        .any(|node| node.index() > root.index() && rules.is_left_out(node))
 }
 
 fn print_node<'t>(

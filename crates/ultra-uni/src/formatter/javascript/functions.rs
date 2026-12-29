@@ -134,36 +134,12 @@ fn before_result<'a>(
     function: Node<'a>,
     [parameters, arrow, result]: [Doc; 3],
 ) -> Doc {
-    let beside = || f.group(f.concat([f.group(parameters), arrow, result]));
-    if breaks_result_first(f, function, result) {
-        return beside();
-    }
-    let below = f.group(f.concat([parameters, arrow, result]));
-    if f.oxfmt()
-        && child(function, "parameters").and_then(only_child).is_some()
-        && let Some(value) = result_type(function)
-    {
-        let union = value.kind() == "union_type";
-        let mut objects = value
-            .code_children()
-            .filter(|part| part.kind() == "object_type")
-            .peekable();
-        if union && objects.peek().is_none() || !wraps_object(value) {
-            return below;
-        }
-        let beside = beside();
-        let head = f.concat([f.text(")"), arrow, result]);
-        let mut in_lines = beside;
-        if union {
-            in_lines = below;
-            for part in objects {
-                let part = f.concat([f.text("  | "), f.node(part)]);
-                in_lines = f.if_fits_below(part, in_lines, beside);
-            }
-        }
-        return f.if_fits_below(head, below, in_lines);
-    }
-    below
+    let parameters = if breaks_result_first(f, function, result) {
+        f.group(parameters)
+    } else {
+        parameters
+    };
+    f.group(f.concat([parameters, arrow, result]))
 }
 
 fn result_type(function: Node) -> Option<Node> {
@@ -173,34 +149,6 @@ fn result_type(function: Node) -> Option<Node> {
     } else {
         Some(result)
     }
-}
-
-/// Whether `node` is a type like `Promise<{ a: b }>` or `{ a: b }[]`.
-fn wraps_object(node: Node) -> bool {
-    let mut pending = vec![node];
-    while let Some(value) = pending.pop() {
-        match value.kind() {
-            "array_type" | "readonly_type" | "union_type" => {
-                for part in value.code_children() {
-                    if part.kind() == "object_type" && part.code_children().next().is_some() {
-                        return true;
-                    }
-                    pending.push(part);
-                }
-            }
-            "generic_type" => {
-                let Some(only) = child(value, "type_arguments").and_then(only_child) else {
-                    continue;
-                };
-                if only.kind() == "object_type" {
-                    return true;
-                }
-                pending.push(only);
-            }
-            _ => {}
-        }
-    }
-    false
 }
 
 fn only_child(node: Node) -> Option<Node> {

@@ -14,6 +14,22 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a trailing block comment outside nested parentheses',
+    file: 'vscode-structure.ts',
+    lines: `                    !source.substring(endIndex, nextSibling.startIndex).includes('\\n'))) /* on the same line */
+`,
+  },
+  {
+    layout: 'uses the stable parameter layout when an object breaks a return union',
+    file: 'vscode-store.ts',
+    lines: `export function readActiveRecord(
+  value: unknown
+):
+  | { readonly version: string; readonly primaryPath: string; readonly manifestPath: string; readonly capiId?: string }
+  | undefined {
+`,
+  },
+  {
     layout: 'keeps a chain together when an object wraps inside a conditional result',
     file: 'vscode-chatModel.test.ts',
     lines: `            return restored.getRequests()[0].response!.response.value.map((part) =>

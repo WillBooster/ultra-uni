@@ -158,8 +158,19 @@ impl LanguageFormatter for JavaScript {
         types::misread_type_arguments(node)
     }
 
-    fn is_left_out(&self, node: Node) -> bool {
-        is_dropped(node)
+    fn needs_second_pass(&self, tree: &SyntaxTree, root: Node, after: &SyntaxTree) -> bool {
+        let oxfmt = self.profile == Profile::Oxfmt;
+        let mut breaks = after.nodes().filter_map(expressions::object_break);
+        tree.nodes().any(|node| {
+            if !node.is_named() {
+                return false;
+            }
+            if oxfmt && let Some(broken) = expressions::object_break(node) {
+                return breaks.next() != Some(broken);
+            }
+            node.index() > root.index()
+                && (is_dropped(node) || oxfmt && comments::in_parentheses(node))
+        })
     }
 
     fn place_comment<'a>(&self, context: &CommentContext<'a>) -> Option<Placement<'a>> {

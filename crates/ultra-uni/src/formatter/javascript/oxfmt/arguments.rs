@@ -282,7 +282,7 @@ pub fn is_long_curried_call(call: Node) -> bool {
 }
 
 /// The index of the argument whose brackets stay next to those of the call.
-pub fn hugged_argument<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> Option<usize> {
+fn hugged_argument<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> Option<usize> {
     let (&last, others) = arguments.split_last()?;
     let is_commented =
         |argument: Node<'a>| f.has_leading_comments(argument) || f.has_trailing_comments(argument);

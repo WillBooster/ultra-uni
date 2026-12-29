@@ -3142,5 +3142,17 @@
     "repository": "https://github.com/microsoft/vscode",
     "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
     "path": "src/vs/workbench/contrib/chat/test/common/model/chatModel.test.ts"
+  },
+  {
+    "file": "vscode-store.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/platform/agentHost/node/copilot/localModelBridge/shim/store.ts"
+  },
+  {
+    "file": "vscode-structure.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "extensions/copilot/src/platform/parser/node/structure.ts"
   }
 ]

@@ -51,9 +51,7 @@ fn object_grouping<'a>(f: &Formatter<'a>, node: Node<'a>, members: &[Node]) -> G
         let is_broken = if node.kind() == "object_pattern" {
             oxfmt::has_nested_pattern(node)
         } else {
-            members
-                .first()
-                .is_some_and(|member| node.source()[node.start()..member.start()].contains('\n'))
+            breaks_after_open(node, members.first().copied())
         };
         return if node.kind() != "object"
             && oxfmt::shares_lines(f, node)
@@ -88,6 +86,15 @@ fn object_grouping<'a>(f: &Formatter<'a>, node: Node<'a>, members: &[Node]) -> G
         _ if in_template(node) => Grouping::Own,
         _ => Grouping::Within(OBJECT_WIDTH),
     }
+}
+
+pub fn object_break(node: Node) -> Option<bool> {
+    matches!(node.kind(), "object" | "object_type")
+        .then(|| breaks_after_open(node, node.code_children().next()))
+}
+
+fn breaks_after_open(node: Node, first: Option<Node>) -> bool {
+    first.is_some_and(|member| node.source()[node.start()..member.start()].contains('\n'))
 }
 
 fn is_mapped_member(node: Node) -> bool {
