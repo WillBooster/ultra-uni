@@ -172,38 +172,37 @@ impl<'a> Project<'a> {
             *incomplete = true;
             return false;
         }
-        if self.has_index_key(member) {
+        if self.index_key_type(member).is_some() {
             *incomplete = true;
             return false;
         }
         self.member_name(member) == Some(key)
     }
 
-    /// Whether the member is written like `{ [key]: value }` with a key that is only known when the
-    /// code runs, which gives the object an index signature.
-    fn has_index_key(&self, member: Site) -> bool {
+    pub(super) fn index_key_type(&self, member: Site) -> Option<Type<'a>> {
         let ast = self.ast(member);
         if ast.parent_kind(member.id) != K::Object {
-            return false;
+            return None;
         }
-        let Some(key) = (ast.field(member.id, F::Key))
-            .or_else(|| ast.field(member.id, F::Name))
-            .filter(|&key| ast.kind(key) == K::Computed)
-            .and_then(|key| ast.first(key))
-            .map(|key| member.at(ast.peel(key)))
-        else {
-            return false;
-        };
+        let computed = ast
+            .field(member.id, F::Key)
+            .or_else(|| ast.field(member.id, F::Name))?;
+        if ast.kind(computed) != K::Computed {
+            return None;
+        }
+        let key = member.at(ast.peel(ast.first(computed)?));
         if self.symbol_binding(key).is_some() {
-            return false;
+            return None;
         }
-        if let Some(object) = self.field(key, F::Object) {
-            // `Symbol.iterator` and members of enums are known.
-            if self.text(object) == "Symbol" || self.is_enum(object) {
-                return false;
-            }
+        if let Some(object) = self.field(key, F::Object)
+            && (self.text(object) == "Symbol" || self.is_enum(object))
+        {
+            return None;
         }
-        !matches!(self.infer(key), Type::Literal(..) | Type::Atom("symbol"))
+        match self.infer(key) {
+            Type::Literal(..) | Type::Atom("symbol") => None,
+            other => Some(other),
+        }
     }
 
     pub(super) fn is_enum(&self, name: Site) -> bool {
@@ -228,10 +227,8 @@ impl<'a> Project<'a> {
             if ast.kind(id) == K::Spread {
                 return false;
             }
-            if self.has_index_key(member) {
-                let key = (ast.field(id, F::Key).or_else(|| ast.field(id, F::Name)))
-                    .and_then(|key| ast.first(key));
-                if key.is_none_or(|key| self.infer(owner.at(key)).unknown()) {
+            if let Some(index) = self.index_key_type(member) {
+                if index.unknown() {
                     return false;
                 }
                 has_index = true;

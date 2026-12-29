@@ -193,9 +193,16 @@ impl<'a> Project<'a> {
     fn closed_literal(&self, owner: Site) -> bool {
         let ast = self.ast(owner);
         ast.kind(owner.id) == K::Object
-            && ast
-                .children(owner.id)
-                .all(|id| ast.kind(id) != K::Spread && self.member_name(owner.at(id)).is_some())
+            && ast.children(owner.id).all(|id| {
+                let member = owner.at(id);
+                ast.kind(id) != K::Spread
+                    && self.member_name(member).is_some()
+                    && self.index_key_type(member).is_none_or(|key| {
+                        key.choices()
+                            .iter()
+                            .all(|part| matches!(part, Atom("number") | Literal("number", _)))
+                    })
+            })
     }
 
     /// Whether the type, which is no intersection, has the member only because of an index signature.

@@ -3602,3 +3602,12 @@ export const wrong: string = 0;`;
     },
   });
 });
+
+test('allows string indexing on an object created with a dynamic string key', async () => {
+  const { body } = await checkProject({ 'buildSearchParams.ts': fixture('payload-buildSearchParams.ts') });
+  for (const member of lines('TS7053', 406, 422, 429)) {
+    expect(body).toMatchObject({
+      result: { 'buildSearchParams.ts': expect.not.arrayContaining([member]) },
+    });
+  }
+});
