@@ -349,7 +349,7 @@ fn can_be_array(ctx: &Ctx, value: Id) -> bool {
             return !ast
                 .callee(value)
                 .is_some_and(|callee| ast.property_name(callee) == Some("join"))
-                || ast.args(value).len() > 1;
+                || ast.arguments(value).nth(1).is_some();
         }
         let name = if ast.kind(peeled) == K::Ident {
             let initializer = ctx.scopes.resolve(peeled).and_then(|symbol| {
@@ -434,12 +434,12 @@ fn is_global_pattern(ctx: &Ctx, pattern: Id) -> bool {
                     .field(value, F::Constructor)
                     .and_then(|callee| builtin(ctx, callee))
                     == Some("RegExp");
-                let args = ast.args(value);
+                let mut args = ast.arguments(value);
                 return is_regex
-                    && ast.kind(args.first().copied().unwrap_or(value)) != K::Spread
+                    && args.next().is_some_and(|arg| ast.kind(arg) != K::Spread)
                     && args
-                        .get(1)
-                        .and_then(|&flags| ast.plain_string(flags))
+                        .next()
+                        .and_then(|flags| ast.plain_string(flags))
                         .is_some_and(|flags| flags.contains('g'));
             }
             K::Ident if !changes_member(ctx, value) => {

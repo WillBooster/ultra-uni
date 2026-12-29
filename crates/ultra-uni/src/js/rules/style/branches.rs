@@ -254,7 +254,7 @@ fn checks_type(ast: &Ast, test: Id, depth: usize) -> bool {
 fn calls_type_check(ast: &Ast, call: Id) -> bool {
     is_call(ast, call)
         && !super::shape::is_in_chain(ast, call)
-        && ast.args(call).first().is_some()
+        && ast.arguments(call).next().is_some()
         && ast.callee(call).is_some_and(|callee| {
             if ast.kind(callee) == K::Ident {
                 matches!(ast.text(callee), "isFinite" | "isNaN")
@@ -368,10 +368,12 @@ fn is_handled(ast: &Ast, id: Id) -> bool {
         .parent(id)
         .filter(|&list| ast.kind(list) == K::Array)
         .and_then(|list| outer_parent(ast, list))
-        .and_then(|call| method_call(ast, call).filter(|_| ast.args(call).len() == 1))
         .is_some_and(|call| {
-            ast.is_ident(ast.peel_types(call.object), "Promise")
-                && matches!(call.name, "all" | "allSettled" | "any" | "race")
+            method_call(ast, call).is_some_and(|method| {
+                ast.is_ident(ast.peel_types(method.object), "Promise")
+                    && matches!(method.name, "all" | "allSettled" | "any" | "race")
+                    && ast.arguments(call).take(2).count() == 1
+            })
         });
     chained || awaited || combined
 }

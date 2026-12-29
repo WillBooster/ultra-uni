@@ -168,7 +168,7 @@ fn is_boolean_call(ast: &Ast, id: Id) -> bool {
         && ast
             .field(id, F::Function)
             .is_some_and(|callee| ast.is_ident(callee, "Boolean"))
-        && ast.args(id).len() == 1
+        && ast.arguments(id).take(2).count() == 1
 }
 
 /// How many logical operators around an expression to look at, because each operand looks.
@@ -493,7 +493,7 @@ fn belongs_to_window(ast: &Ast, member: Id, name: &str) -> bool {
             .parent(member)
             .filter(|&call| is_call(ast, call) && ast.field_of(member) == F::Function);
         return call.is_none_or(|call| {
-            ast.args(call).first().is_some_and(|&event| {
+            ast.arguments(call).next().is_some_and(|event| {
                 ast.kind(event) == K::Str && ast.plain_string(event).is_some_and(is_window_event)
             })
         });
