@@ -969,6 +969,13 @@ test('layers the layout of .editorconfig, oxfmt and bunfig.toml and applies it o
   expect(run(app, source)).toEqual({ status: 0, stdout: 'export const s = "text";\n', stderr: '' });
 });
 
+test('skips discovery of a disabled EditorConfig file', () => {
+  mkdirSync(path.join(cwd, '.editorconfig'));
+  write('app.js', 'const x=1\n');
+  write('bunfig.toml', '[fmt]\nprintWidth = 100\neditorconfig = false\n');
+  expect(run(['format', 'app.js'])).toEqual({ status: 1, stdout: 'app.js\n', stderr: '' });
+});
+
 test('reads the options of project checks from the nearest tsconfig.json and the files it extends', () => {
   const base = path.join(cwd, 'node_modules/@org/base');
   mkdirSync(base, { recursive: true });

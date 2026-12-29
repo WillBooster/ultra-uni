@@ -92,19 +92,25 @@ export function formatConfigs(rootOf, note) {
       const own = await oxfmt.settings(target);
       const shared = await section?.settings(target);
       if (own === ignored || shared === ignored) return ignored;
+      if (shared?.options.editorconfig === false) return resolveLayout(own, shared);
       editorconfig ??= await editorconfigOptions(cwd);
-      const { useTabs } = { ...own?.options, ...shared?.options };
-      const layers = [shared?.options.editorconfig === false ? undefined : editorconfig(target, useTabs), own, shared];
-      // An empty `[fmt]` section still means the defaults of `bun fmt`.
-      const sources = layers.filter((layer) => layer && (layer === shared || Object.keys(layer.options).length > 0));
-      if (sources.length === 0) return;
-      // Without a configuration of oxfmt, `bun fmt` starts from the defaults of Prettier.
-      const defaults = !own && shared && shared.options.flavor !== 'oxfmt' ? { printWidth: 80 } : {};
-      const options = Object.assign(defaults, ...sources.map((layer) => layer.options));
-      const files = sources.map(({ file }) => path.relative('.', file)).join(', ');
-      return (language) => (layouts[language] ? profileOf(options, language, files) : {});
+      const useTabs = shared?.options.useTabs ?? own?.options.useTabs;
+      return resolveLayout(own, shared, editorconfig(target, useTabs));
     },
   };
+}
+
+function resolveLayout(own, shared, editor) {
+  // An empty `[fmt]` section still means the defaults of `bun fmt`.
+  const sources = [editor, own, shared].filter(
+    (layer) => layer && (layer === shared || Object.keys(layer.options).length > 0)
+  );
+  if (sources.length === 0) return;
+  // Without a configuration of oxfmt, `bun fmt` starts from the defaults of Prettier.
+  const defaults = !own && shared && shared.options.flavor !== 'oxfmt' ? { printWidth: 80 } : {};
+  const options = Object.assign(defaults, ...sources.map((layer) => layer.options));
+  const files = sources.map(({ file }) => path.relative('.', file)).join(', ');
+  return (language) => (layouts[language] ? profileOf(options, language, files) : {});
 }
 
 async function readLayout(file, config, note, section) {
