@@ -89,7 +89,7 @@ fn length(ctx: &mut Ctx, id: Id, parents: &ExpressionParents) {
     let (Some(name), Some(object)) = (ast.property_name(id), ast.field(id, F::Object)) else {
         return;
     };
-    if !matches!(name, "length" | "size") || ast.kind(object) == K::This || is_in_chain(ast, id) {
+    if !matches!(name, "length" | "size") || ast.kind(object) == K::This {
         return;
     }
     let compared = ast
@@ -108,7 +108,7 @@ fn length(ctx: &mut Ctx, id: Id, parents: &ExpressionParents) {
         && ast
             .field(check, F::Right)
             .is_some_and(|right| is_number(ast, right, 0.0));
-    if !is_explicit {
+    if !is_explicit && !is_in_chain(ast, id) {
         ctx.report(
             LENGTH,
             check,
