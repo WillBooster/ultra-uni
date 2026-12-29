@@ -114,7 +114,7 @@ function resolveLayout(own, shared, editor) {
   const options = Object.assign(defaults, ...sources.map((layer) => layer.options));
   if (!prettier && options.printWidth === 'off') delete options.printWidth;
   const files = sources.map(({ file }) => path.relative('.', file)).join(', ');
-  return (language) => (profiles.default[language] ? profileOf(options, language, files) : {});
+  return (language) => layoutForLanguage(options, language, files);
 }
 
 async function readLayout(file, config, note, section) {
@@ -184,6 +184,16 @@ function layoutOf(properties, configuredTabs) {
 
 function numberOf(value) {
   return typeof value === 'number' ? value : undefined;
+}
+
+function layoutForLanguage(options, language, files) {
+  if (!profiles.default[language]) return {};
+  const layout = profileOf(options, language, files);
+  if (language === 'markdown' && !layout.conflict) {
+    const { conflict } = profileOf(options, 'jsonc', files);
+    if (conflict) layout.options = { ...layout.options, jsoncConflict: conflict };
+  }
+  return layout;
 }
 
 function profileOf(options, language, files) {

@@ -209,9 +209,11 @@ async function formatFiles(flags, files) {
     return { file, language, options, isStdin, cached: cache?.lookup(file, language, options) };
   });
   const results = await processFiles(tasks, { command: 'format', writes: flags.write, returnsCode: prints });
-  for (const [index, { fingerprint }] of results.entries()) {
+  for (const [index, { fingerprint, conflict }] of results.entries()) {
     if (fingerprint) cache.record(tasks[index].cached.id, fingerprint);
+    if (conflict) selected[index].conflict = conflict;
   }
+  noteConflicts(selected);
   cache?.save();
   return prints ? printFormatted(results) : listChanged(results, tasks, flags.write);
 }

@@ -386,6 +386,15 @@ pub fn detect_language(path: &str) -> Option<String> {
     detect::detect(path).map(str::to_owned)
 }
 
+#[wasm_bindgen(js_name = hasMarkdownFence, skip_typescript)]
+pub fn has_markdown_fence(source: &str, language: &str) -> bool {
+    use pulldown_cmark::{CodeBlockKind, Event, Tag};
+
+    syntax::markdown::parser(source).any(|event| {
+        matches!(event, Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) if info.as_ref() == language)
+    })
+}
+
 /// Parses `source` and returns its syntax tree as an S-expression.
 #[wasm_bindgen(js_name = syntaxTree)]
 pub fn syntax_tree(

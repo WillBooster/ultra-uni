@@ -966,6 +966,25 @@ test('keeps JSONC and YAML when formatter defaults require trailing commas', () 
   expect(run(check)).toMatchObject(kept);
 });
 
+test('checks embedded JSONC against the formatter settings of the Markdown file', () => {
+  const fence = '```jsonc\n{\n  "a": 1,\n}\n```\n';
+  write('a.md', fence);
+  write('b.md', '# Title');
+  write('.oxfmtrc.json', {});
+  expect(run(['format', '--write', 'a.md', 'b.md'])).toMatchObject({
+    status: 0,
+    stderr: expect.stringContaining('Left a.md as written'),
+  });
+  expect(read('a.md')).toBe(fence);
+  expect(read('b.md')).toBe('# Title\n');
+  write('.oxfmtrc.json', { printWidth: 120, singleQuote: true, trailingComma: 'es5' });
+  expect(run(['format', '--stdin-filepath', 'a.md'], fence)).toMatchObject({
+    status: 0,
+    stdout: fence,
+    stderr: expect.stringContaining('JSONC fence'),
+  });
+});
+
 test('refuses an objectWrap that the selected layout does not follow', () => {
   const kept = 'export const x = {\n  a: 1,\n};\n';
   write('a.tsx', kept);
