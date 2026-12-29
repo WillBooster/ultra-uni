@@ -22,7 +22,7 @@ pub struct SyntaxTree<'t> {
     /// The distinct kinds and field names, which nodes refer to by position.
     names: Vec<&'t str>,
     pub errors: Vec<SyntaxError>,
-    /// The answers of [`Node::first_answer`] and [`Node::cached_answer`].
+    /// The answers of [`Node::first_answer`].
     answers: RefCell<HashMap<(&'static str, u32), bool>>,
 }
 
@@ -194,16 +194,6 @@ impl<'t> Node<'t> {
         };
         let answers = path.into_iter().map(|index| ((question, index), answer));
         self.tree.answers.borrow_mut().extend(answers);
-        answer
-    }
-
-    pub fn cached_answer(self, question: &'static str, compute: impl FnOnce(Self) -> bool) -> bool {
-        let key = (question, self.index);
-        if let Some(&answer) = self.tree.answers.borrow().get(&key) {
-            return answer;
-        }
-        let answer = compute(self);
-        self.tree.answers.borrow_mut().insert(key, answer);
         answer
     }
 
