@@ -9,7 +9,7 @@ use crate::{
 };
 
 pub fn string<'a>(f: &Formatter<'a>, node: Node<'a>, in_attribute: bool) -> Doc {
-    let preferred = if f.oxfmt() { '\'' } else { '"' };
+    let preferred = f.rules.profile().quote();
     if is_key(node) {
         let key = canonical_key(node, preferred);
         if !in_attribute || !key.ends_with(['"', '\'']) {

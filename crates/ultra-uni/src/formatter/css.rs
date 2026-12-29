@@ -5,10 +5,13 @@ mod words;
 
 use self::tokens::token;
 use self::words::{grid_rows, words};
-use super::{CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement};
+use super::{
+    CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, Profile,
+};
 use crate::syntax::Node;
 
 pub struct Css {
+    pub profile: Profile,
     /// Adds trailing commas to maps, lists, and the arguments of mixins, which only SCSS allows.
     pub scss: bool,
     /// Whether the code is a `style` attribute. Its quotes stay, because others could end the
@@ -19,6 +22,7 @@ pub struct Css {
 }
 
 pub const CSS: Css = Css {
+    profile: Profile::Default,
     scss: false,
     in_attribute: false,
     on_one_line: false,
@@ -27,6 +31,10 @@ pub const CSS: Css = Css {
 pub const SCSS: Css = Css { scss: true, ..CSS };
 
 impl LanguageFormatter for Css {
+    fn profile(&self) -> Profile {
+        self.profile
+    }
+
     fn indent(&self) -> Indent {
         Indent::Spaces(2)
     }
@@ -188,7 +196,7 @@ impl Css {
         if self.in_attribute && node.kind() == "string" {
             return Cow::Borrowed(node.text());
         }
-        token(node)
+        token(node, self.profile.quote())
     }
 
     /// The statements of a file or a block, each on lines of its own.
