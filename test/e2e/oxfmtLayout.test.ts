@@ -15,6 +15,12 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'fits several numbers on a line when the last has a block comment',
+    file: 'fabric-mergeClipPaths.spec.ts',
+    lines: `      0.5877852522924731, 0.2696723314583158, -0.41255083562929973,
+`,
+  },
+  {
     layout: 'keeps a comment in a chain of arrow functions aligned with the next parameter',
     file: 'webchat-autoInversion.ts',
     lines: `  // @ts-expect-error

@@ -3232,5 +3232,11 @@
     "repository": "https://github.com/microsoft/BotFramework-WebChat",
     "commit": "bd3bbc79b01436115a64ddbc03368d075a511b77",
     "path": "packages/core-graph/src/private/SlantGraph/private/autoInversion.ts"
+  },
+  {
+    "file": "fabric-mergeClipPaths.spec.ts",
+    "repository": "https://github.com/fabricjs/fabric.js",
+    "commit": "1aa52bfea98f0b1c2b5f758c42269dd6bc8be009",
+    "path": "packages/core/src/util/misc/mergeClipPaths.spec.ts"
   }
 ]

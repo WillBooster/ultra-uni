@@ -182,7 +182,7 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         && !(f.oxfmt()
             && elements
                 .last()
-                .is_some_and(|last| f.has_trailing_comments(*last)))
+                .is_some_and(|last| has_trailing_line_comment(f, *last)))
     {
         return numbers(f, &elements);
     }
@@ -219,9 +219,7 @@ pub fn is_number(node: Node) -> bool {
 fn numbers<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Doc {
     let breaks_after = |doc: Doc, element: Node<'a>| {
         if f.oxfmt() {
-            f.trailing(element)
-                .iter()
-                .any(|(comment, _)| !f.rules.is_block_comment(comment.text()))
+            has_trailing_line_comment(f, element)
         } else {
             f.forces_break(doc)
         }
@@ -257,6 +255,12 @@ fn numbers<'a>(f: &Formatter<'a>, elements: &[Node<'a>]) -> Doc {
         id,
         lists::bracketed(f, f.text("["), f.fill(parts), f.text("]")),
     )
+}
+
+fn has_trailing_line_comment<'a>(f: &Formatter<'a>, element: Node<'a>) -> bool {
+    f.trailing(element)
+        .iter()
+        .any(|(comment, _)| super::comments::is_line_comment(*comment))
 }
 
 fn has_holes(node: Node) -> bool {
