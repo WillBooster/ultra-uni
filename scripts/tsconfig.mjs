@@ -13,28 +13,25 @@ export const strictParts = [
 
 export function tsconfigs(rootOf, note) {
   const find = nearestConfig(['tsconfig.json'], rootOf);
-  const configs = new Map();
-  const extended = new Map();
   const reported = new Set();
   const report = (message) => {
     if (reported.has(message)) return;
     reported.add(message);
     note(message);
   };
-  const read = (file, membership) => {
-    const cached = configs.get(file);
-    if (cached && (!membership || cached.files)) return cached;
-    const config = readConfiguration(file, extended, membership, report);
-    configs.set(file, config);
-    return config;
-  };
+  const read = configReader(report);
+  // Each source volume needs its own matching and deduplication policy, even for a shared reference.
+  const sensitive = configReader(report, true);
+  const insensitive = configReader(report, false);
   return {
     optionsOf(target) {
       const file = find(path.dirname(target));
       if (file === undefined) return {};
-      const nearest = read(file, false);
+      const nearest = read(file);
       if (nearest.references.length === 0) return nearest.options;
-      return including(file, nearest.physical(target), read, new Set()) ?? nearest.options;
+      const source = nearest.physical(target);
+      const reader = caseSensitive(source, nearest.physical) ? sensitive : insensitive;
+      return including(file, source, reader, new Set()) ?? nearest.options;
     },
   };
 }
@@ -46,7 +43,7 @@ export function readProjectConfig(file) {
 function including(file, target, read, seen) {
   if (seen.has(file)) return;
   seen.add(file);
-  const config = read(file, true);
+  const config = read(file);
   if (config.files.has(target)) return config.options;
   for (const reference of config.references) {
     const options = including(reference, target, read, seen);
@@ -54,14 +51,24 @@ function including(file, target, read, seen) {
   }
 }
 
-function readConfiguration(file, extended, membership, note) {
+function configReader(note, sourceSensitivity) {
+  const configs = new Map();
+  const extended = new Map();
+  return (file) => {
+    if (!configs.has(file)) configs.set(file, readConfiguration(file, extended, sourceSensitivity, note));
+    return configs.get(file);
+  };
+}
+
+function readConfiguration(file, extended, sourceSensitivity, note) {
   const ts = createRequire(import.meta.url)('../dist/tsconfig.cjs');
   const fail = (diagnostic) => {
     const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n');
     throw new Error(`${diagnostic.file?.fileName ?? file}: ${message}`);
   };
   const physical = (name) => path.normalize(ts.sys.realpath(name));
-  const sensitive = caseSensitive(file, physical);
+  const membership = sourceSensitivity !== undefined;
+  const sensitive = sourceSensitivity ?? caseSensitive(file, physical);
   const host = {
     ...ts.sys,
     useCaseSensitiveFileNames: sensitive,
@@ -86,10 +93,11 @@ function readConfiguration(file, extended, membership, note) {
   };
 }
 
-// TypeScript tests the volume containing its own installation. A project can be on a different volume.
+// TypeScript tests the volume containing its own installation. A source file can be on a different volume.
 function caseSensitive(file, physical) {
-  const name = path.basename(file);
-  const alternate = name === name.toUpperCase() ? name.toLowerCase() : name.toUpperCase();
+  const alternate = path
+    .basename(file)
+    .replace(/[A-Za-z]/u, (letter) => (letter === letter.toUpperCase() ? letter.toLowerCase() : letter.toUpperCase()));
   return physical(file) !== physical(path.join(path.dirname(file), alternate));
 }
 
