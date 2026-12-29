@@ -29,13 +29,17 @@ function resolutionApi(source, id) {
   const helpers = source.slice(body[0].start, declaration('typescript_exports').start);
   const assignment = body.find((item) => item.expression?.left?.object?.name === 'module');
   const compiler = source.slice(assignment.end, declaration('ts_JsTyping_exports').start);
+  const scanner = declaration('scanner');
+  const preprocess = body.find((item) => item.id?.name === 'preProcessFile');
   return `${helpers}
 ${compiler}
+${source.slice(scanner.start, scanner.end)}
+${source.slice(preprocess.start, preprocess.end)}
 export {
   createModuleResolutionCache, createSourceFile, forEachDynamicImportOrRequireCall, getExternalModuleName,
   getDefaultResolutionModeForFileWorker, getImpliedNodeFormatForFile, getModeForUsageLocation, isAnyImportOrReExport, isStringLiteralLike,
   isModuleDeclaration, isExternalModule, isExternalModuleNameRelative, ModuleKind, ModuleResolutionKind,
-  parseNodeModuleFromPath, resolveModuleName, resolveTypeReferenceDirective, ScriptTarget, sys
+  parseNodeModuleFromPath, preProcessFile, resolveModuleName, resolveTypeReferenceDirective, ScriptTarget, sys
 };
 `;
 }

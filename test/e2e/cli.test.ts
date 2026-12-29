@@ -272,6 +272,25 @@ export const text: string = new Clock().now();
   expect(readFileSync(dependency, 'utf8')).toBe(declaration);
 });
 
+test('keeps imports and other diagnostics when generated data exceeds the declaration parser stack', () => {
+  const pkg = path.join(cwd, 'node_modules/count');
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ types: 'index.d.ts' }));
+  writeFileSync(path.join(pkg, 'index.d.ts'), 'export declare const count: number;\n');
+  const nested = '['.repeat(2000) + '1' + ']'.repeat(2000);
+  writeFileSync(
+    path.join(cwd, 'deep.ts'),
+    `import { count } from 'count'; export const data = ${nested}; export const text: string = count;\n`
+  );
+  writeFileSync(path.join(cwd, 'other.ts'), 'export const value: string = 1;\n');
+  const result = run(['lint', '--type-check', '--load-declarations', '--json', '.']);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject([
+    { file: 'deep.ts', code: 'TS2322' },
+    { file: 'other.ts', code: 'TS2322' },
+  ]);
+});
+
 test('resolves nested packages from each importer and follows explicit declaration references', () => {
   for (const [root, type] of [
     ['.', 'string'],

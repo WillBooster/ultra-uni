@@ -32,29 +32,51 @@ export function checkInstalled(sources, project, lint, shared) {
 }
 
 function resolveImports(file, source, options, cache, enqueue) {
-  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  ast.impliedNodeFormat = ts.getImpliedNodeFormatForFile(file, cache, host, options);
+  const format = ts.getImpliedNodeFormatForFile(file, cache, host, options);
+  const { importedFiles, typeReferenceDirectives, referencedFiles, defaultMode } = referencesIn(
+    file,
+    source,
+    format,
+    options
+  );
   const imports = Object.create(null);
-  const names = dependencies(ast);
-  for (const specifier of names) {
-    const name = specifier.text;
+  for (const { fileName: name, resolutionMode = defaultMode } of importedFiles) {
     if (name.startsWith('node:')) continue;
-    const mode = ts.getModeForUsageLocation(ast, specifier, options);
-    const result = ts.resolveModuleName(name, file, options, host, cache, undefined, mode);
+    const result = ts.resolveModuleName(name, file, options, host, cache, undefined, resolutionMode);
     imports[name] ??= enqueue(result.resolvedModule);
   }
-  const references = [...ast.typeReferenceDirectives];
-  if (names.some(({ text }) => needsNodeTypes(text, imports))) references.push({ fileName: 'node' });
+  const references = [...typeReferenceDirectives];
+  if (importedFiles.some(({ fileName }) => needsNodeTypes(fileName, imports))) references.push({ fileName: 'node' });
   for (const ref of references) {
-    const mode = ref.resolutionMode ?? ts.getDefaultResolutionModeForFileWorker(ast, options);
+    const mode = ref.resolutionMode ?? defaultMode;
     const result = ts.resolveTypeReferenceDirective(ref.fileName, file, options, host, undefined, undefined, mode);
     enqueue(result.resolvedTypeReferenceDirective);
   }
-  for (const ref of ast.referencedFiles) {
+  for (const ref of referencedFiles) {
     enqueue({ resolvedFileName: path.resolve(path.dirname(file), ref.fileName) });
   }
 
   return imports;
+}
+
+function referencesIn(file, source, format, options) {
+  try {
+    const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+    ast.impliedNodeFormat = format;
+    return {
+      importedFiles: dependencies(ast).map((name) => ({
+        fileName: name.text,
+        resolutionMode: ts.getModeForUsageLocation(ast, name, options),
+      })),
+      defaultMode: ts.getDefaultResolutionModeForFileWorker(ast, options),
+      referencedFiles: ast.referencedFiles,
+      typeReferenceDirectives: ast.typeReferenceDirectives,
+    };
+  } catch (error) {
+    if (!(error instanceof RangeError && /stack/iu.test(error.message))) throw error;
+    const defaultMode = options.module === ts.ModuleKind.Preserve ? ts.ModuleKind.ESNext : format;
+    return { ...ts.preProcessFile(source, true, true), defaultMode };
+  }
 }
 
 function needsNodeTypes(name, imports) {
