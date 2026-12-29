@@ -1096,6 +1096,16 @@ test.each([
   expect(await format(file, 'oxfmt')).toContain(lines);
 });
 
+test('preserves JSX under a line directive while formatting the surrounding element', async () => {
+  const output = await format('deeplbox-translation.tsx', 'oxfmt');
+  expect(output).toContain('  return (\n    <Paper sx=');
+  expect(output).toContain(`      {/* eslint-disable-next-line max-len */}
+      {pairs.map((pair: PairType) => <Pair key={pair.id} source={pair.source} translation={pair.translation} />)}
+      <Box
+        sx={{
+`);
+});
+
 test('keeps the explicit space after a button in a fragment', async () => {
   expect(await format('tanstack-query-playground.tsx', 'oxfmt')).toContain("Back</button>{' '}");
 });

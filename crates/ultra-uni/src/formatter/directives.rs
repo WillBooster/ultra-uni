@@ -150,10 +150,16 @@ fn positions<'t>(
 fn enclosing_statement(mut node: Node) -> Node {
     while let Some(parent) = node.parent() {
         if node.kind() == "jsx_element" {
-            return node;
+            return if parent.kind() == "parenthesized_expression" {
+                parent
+            } else {
+                node
+            };
         }
-        if parent.kind() == "jsx_element" {
-            return parent;
+        if parent.kind() == "jsx_element"
+            && matches!(node.kind(), "jsx_expression" | "jsx_self_closing_element")
+        {
+            return node;
         }
         if node.is_named()
             && matches!(

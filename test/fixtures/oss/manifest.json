@@ -3268,5 +3268,11 @@
     "repository": "https://github.com/microsoft/vscode",
     "commit": "ba40bd16433d5a817bfae15f3b4350e18f144af4",
     "path": "src/vs/workbench/contrib/webview/browser/pre/main.js"
+  },
+  {
+    "file": "deeplbox-translation.tsx",
+    "repository": "https://github.com/susumuota/deeplbox",
+    "commit": "745dd88279fc8d602312616ff05697951aea988e",
+    "path": "src/translation.tsx"
   }
 ]
