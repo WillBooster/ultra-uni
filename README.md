@@ -376,7 +376,18 @@ Enable any of these rules with `warning` or `error` in `rules`. They use syntax 
 - The accessibility rules are `jsx-a11y/alt-text`, `jsx-a11y/anchor-has-content`, `jsx-a11y/heading-has-content`, `jsx-a11y/html-has-lang`, `jsx-a11y/iframe-has-title`, `jsx-a11y/img-redundant-alt`, `jsx-a11y/media-has-caption`, `jsx-a11y/mouse-events-have-key-events`, `jsx-a11y/no-access-key`, `jsx-a11y/no-autofocus`, `jsx-a11y/no-distracting-elements`, `jsx-a11y/scope` and `jsx-a11y/tabindex-no-positive`. Missing attribute checks account for spreads that may supply the attribute.
 - `typescript/consistent-type-definitions` prefers interfaces for object types. `typescript/no-explicit-any` flags explicit uses of `any`.
 - The array rules are `unicorn/no-array-for-each`, `unicorn/no-array-reverse`, `unicorn/no-array-sort`, `unicorn/no-unnecessary-array-flat-depth`, `unicorn/no-unnecessary-slice-end` and `unicorn/require-array-join-separator`.
+- The rules for functions and types are `typescript/consistent-type-imports`, `typescript/explicit-function-return-type`, `unicorn/consistent-function-scoping` and `unicorn/no-object-as-default-parameter`.
+- The rules for errors and promises are `promise/param-names`, `unicorn/catch-error-name`, `unicorn/no-await-expression-member`, `unicorn/prefer-optional-catch-binding`, `unicorn/prefer-top-level-await` and `unicorn/prefer-type-error`.
+- The rules for branches and conditions are `unicorn/consistent-existence-index-check`, `unicorn/explicit-length-check`, `unicorn/no-lonely-if`, `unicorn/prefer-ternary` and `unicorn/switch-case-braces`.
+- The rules for the spelling of values are `unicorn/escape-case`, `unicorn/no-hex-escape`, `unicorn/no-null`, `unicorn/no-useless-undefined`, `unicorn/numeric-separators-style`, `unicorn/prefer-string-raw` and `unicorn/text-encoding-identifier-case`.
+- The rules for newer or clearer built-ins are `unicorn/new-for-builtins`, `unicorn/no-array-method-this-argument`, `unicorn/no-array-reduce`, `unicorn/prefer-at`, `unicorn/prefer-code-point`, `unicorn/prefer-dom-node-append`, `unicorn/prefer-global-this`, `unicorn/prefer-query-selector`, `unicorn/prefer-spread`, `unicorn/prefer-string-replace-all` and `unicorn/prefer-structured-clone`.
 - The remaining rules are `unicorn/prefer-node-protocol`, `unicorn/prefer-number-properties`, `unicorn/prefer-string-slice`, `unicorn/prefer-string-trim-start-end`, `unicorn/require-number-to-fixed-digits-argument` and `unicorn/throw-new-error`.
+
+These rules target oxlint's default options. For example, `typescript/explicit-function-return-type` checks function expressions without a contextual type, and `unicorn/no-useless-undefined` checks trailing arguments and guarded reads such as `index < 0 ? undefined : items[index]`. The guard gets a diagnostic only. Reading an out-of-range property can invoke a getter or return a value.
+
+The rules for newer or clearer built-ins, `unicorn/explicit-length-check`, `unicorn/prefer-top-level-await` and `unicorn/prefer-type-error` report the operation they find and leave the edit to the caller. For example, a full-range `slice()` on a typed array preserves its type, while array spread creates an ordinary array.
+
+`unicorn/prefer-type-error` skips checks that compare `typeof` on an undeclared name with `"undefined"`, `"function"` or `"object"`. These checks often test whether a runtime feature is available. A check on a member can also test whether a plugin is installed. Replacing `Error` with `TypeError` can change which exceptions a caller handles.
 
 `unicorn/throw-new-error` skips `Data.TaggedError` and calls whose result is itself called, such as `Schema.TaggedError<T>()(...)`. These can be factories for an error class.
 

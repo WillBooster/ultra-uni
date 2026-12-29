@@ -1,5 +1,12 @@
-use super::{F, Issue, K, Project, Site, Type, diagnostics::issue};
+mod selection;
+
+use super::{
+    F, Issue, K, Project, Site, Type, diagnostics::issue, project::namespaces::body_owner,
+    types::function_member,
+};
 use Type::*;
+pub(super) use selection::Selection;
+use std::rc::Rc;
 
 impl<'a> Project<'a> {
     pub(super) fn call_result(&self, site: Site) -> Type<'a> {
@@ -17,6 +24,9 @@ impl<'a> Project<'a> {
             return result;
         }
         let value = self.infer(site.at(callee));
+        if matches!(value, Atom("any")) {
+            return value;
+        }
         if ast.kind(site.id) == K::New {
             return self.instance(value, Some(site)).unwrap_or(Opaque);
         }
@@ -57,7 +67,9 @@ impl<'a> Project<'a> {
     }
 
     fn function_result(&self, site: Site, function: Site) -> Type<'a> {
-        let function = self.resolved_signature(site, function);
+        let Some(function) = self.result_signature(site, function) else {
+            return Opaque;
+        };
         if let Some(indexed) = self.indexed_result(function, site, function) {
             return indexed;
         }
@@ -136,7 +148,7 @@ impl<'a> Project<'a> {
             return Some(prototype);
         }
         let result = self.annotation(first)?;
-        let known = self.overloads(first).into_iter().all(|signature| {
+        let known = self.overloads(first).iter().all(|&signature| {
             self.annotation(signature)
                 .is_some_and(|ty| self.text(ty) == self.text(result))
         });
@@ -201,7 +213,11 @@ impl<'a> Project<'a> {
             Union(items)
                 if self.options.strict
                     && ast.field(site.id, F::OptionalChain).is_none()
-                    && !self.short_circuits.borrow().contains(&site.at(callee))
+                    && !self
+                        .inferences
+                        .short_circuits
+                        .borrow()
+                        .contains(&site.at(callee))
                     && items.iter().any(|ty| matches!(ty, Atom("undefined")))
                     && items.iter().any(|ty| self.callable(ty).is_some()) =>
             {
@@ -234,7 +250,12 @@ impl<'a> Project<'a> {
     }
 
     fn call_issue(&self, site: Site) -> Option<Issue> {
-        self.call_signatures.borrow_mut().get_mut(&site)?.1.take()
+        self.inferences
+            .call_signatures
+            .borrow_mut()
+            .get_mut(&site)?
+            .1
+            .take()
     }
 
     pub(super) fn callable(&self, ty: &Type<'a>) -> Option<Site> {
@@ -242,6 +263,24 @@ impl<'a> Project<'a> {
             Function(function) => Some(*function),
             Shape(decl) | Applied(decl, _) => self.signatures(*decl, K::CallSig, None).next(),
             _ => None,
+        }
+    }
+
+    /// Whether values of the type can be called, also where only a base says so, as in
+    /// `interface Setter<T> extends Getter<T> {}` with `type Getter<T> = () => T`.
+    pub(super) fn can_be_called(&self, ty: &Type<'a>) -> bool {
+        if ty.unknown() || self.callable(ty).is_some() {
+            return true;
+        }
+        match ty {
+            Intersection(parts) => parts.iter().any(|part| self.can_be_called(part)),
+            // A base that is not an object type, such as a function type, ends the walk early.
+            Shape(owner) | Applied(owner, _) => {
+                !self.visit_hierarchy(*owner, false, &mut |part, _| {
+                    self.callable(&Shape(part)).is_none()
+                })
+            }
+            _ => false,
         }
     }
 
@@ -300,59 +339,54 @@ impl<'a> Project<'a> {
         self.signatures(decl, K::ConstructSig, None).next()
     }
 
-    pub(super) fn resolved_signature(&self, site: Site, function: Site) -> Site {
-        if let Some(&(signature, _)) = self.call_signatures.borrow().get(&site) {
-            return signature;
+    pub(super) fn overloads(&self, function: Site) -> Rc<[Site]> {
+        let cache = &self.inferences.overloads;
+        if let Some(signatures) = cache.borrow().get(&function) {
+            return Rc::clone(signatures);
         }
-        let (signature, issue) = self.select_signature(site, function);
-        self.call_signatures
-            .borrow_mut()
-            .insert(site, (signature, issue));
-        signature
+        let signatures: Rc<[Site]> = self.collect_overloads(function).into();
+        cache.borrow_mut().insert(function, Rc::clone(&signatures));
+        signatures
     }
 
-    fn select_signature(&self, site: Site, function: Site) -> (Site, Option<Issue>) {
-        let ast = self.ast(site);
-        let args = ast.args(site.id);
-        if args.iter().any(|&id| ast.kind(id) == K::Spread)
-            || ast
-                .field(site.id, F::Arguments)
-                .is_some_and(|id| ast.kind(id) == K::Template)
-        {
-            return (function, None);
-        }
-        let mut first = None;
-        let mut first_viable = None;
-        let mut viable = 0;
-        let signatures = self.overloads(function);
-        for &candidate in &signatures {
-            let Some(problem) = self.check_arguments(site, candidate, &args) else {
-                return (candidate, None);
-            };
-            if problem.code == 2554 {
-                first.get_or_insert(problem);
-            } else {
-                viable += 1;
-                first_viable.get_or_insert(problem);
-            }
-        }
-        let mut first = first_viable.or(first);
-        if signatures.len() > 1
-            && viable != 1
-            && let Some(problem) = &mut first
-        {
-            problem.code = 2769;
-            problem.message = "No overload matches this call.".into();
-        }
-        (function, first)
-    }
-
-    // code-gauge-allow functionNcss -- keep both directions of one overload search together
-    fn overloads(&self, function: Site) -> Vec<Site> {
-        let ast = self.ast(function);
+    fn collect_overloads(&self, function: Site) -> Vec<Site> {
         if let Some(signatures) = self.member_signatures(function) {
             return signatures;
         }
+        let parts = self.shared_functions(function);
+        if parts.is_empty() {
+            return self.adjacent_overloads(function);
+        }
+        (parts.into_iter())
+            .flat_map(|part| self.adjacent_overloads(part))
+            .collect()
+    }
+
+    /// The first function of the name in each part of the namespace around it that has one, if the
+    /// namespace has several parts.
+    fn shared_functions(&self, function: Site) -> Vec<Site> {
+        let ast = self.ast(function);
+        let owner = (ast.ancestors(function.id))
+            .find(|&id| !ast.is(id, &[K::ExportStatement, K::Ambient, K::Block]))
+            .filter(|&id| ast.is(id, &[K::Namespace, K::Module]));
+        let (Some(owner), Some(name)) = (owner, self.field(function, F::Name)) else {
+            return Vec::new();
+        };
+        if !self.is_visible(function) {
+            return Vec::new();
+        }
+        let mut parts: Vec<_> = (self.fragments(function.at(body_owner(ast, owner)))).collect();
+        if parts.len() == 1 {
+            return Vec::new();
+        }
+        parts.reverse();
+        (parts.into_iter())
+            .filter_map(|part| self.visible_function(part, self.text(name)))
+            .collect()
+    }
+
+    fn adjacent_overloads(&self, function: Site) -> Vec<Site> {
+        let ast = self.ast(function);
         if !ast.is(
             function.id,
             &[K::FunctionSig, K::FunctionDecl, K::MethodSig, K::Method],
@@ -362,17 +396,16 @@ impl<'a> Project<'a> {
         let Some(name) = ast.field(function.id, F::Name) else {
             return vec![function];
         };
-        let outer = if ast.parent_kind(function.id) == K::ExportStatement {
-            ast.parent(function.id).unwrap_or(function.id)
-        } else {
-            function.id
-        };
+        const WRAPPERS: [K; 2] = [K::ExportStatement, K::Ambient];
+        let outer = (ast.ancestors(function.id))
+            .take_while(|&id| ast.is(id, &WRAPPERS))
+            .last()
+            .unwrap_or(function.id);
         let signature = |index| {
-            let id = if ast.kind(index) == K::ExportStatement {
-                ast.first(index)?
-            } else {
-                index
-            };
+            let mut id = index;
+            while ast.is(id, &WRAPPERS) {
+                id = ast.first(id)?;
+            }
             (ast.is(id, &[K::MethodSig, K::FunctionSig])
                 && ast.token(id, "static").is_some() == ast.token(function.id, "static").is_some()
                 && ast
@@ -487,6 +520,36 @@ impl<'a> Project<'a> {
         None
     }
 
+    /// Whether an argument is no value of the constraint on the type parameter that takes it.
+    fn breaks_constraint(&self, site: Site, function: Site, args: &[usize]) -> bool {
+        let params = self.parameters(function);
+        params.iter().zip(args).any(|(&param, &arg)| {
+            let expected = self.infer(param);
+            let parts = match &expected {
+                Intersection(parts) => parts.as_ref(),
+                ty => std::slice::from_ref(ty),
+            };
+            parts.iter().any(|part| {
+                matches!(part, Parameter(key) if self
+                    .constraint(*key)
+                    .is_some_and(|bound| !self.meets_constraint(site.at(arg), &bound)))
+            })
+        })
+    }
+
+    fn meets_constraint(&self, argument: Site, bound: &Type<'a>) -> bool {
+        let ast = self.ast(argument);
+        // The members that a function may lack are only known where nothing can be added to it.
+        if ast.is(ast.peel(argument.id), &[K::Arrow, K::Function])
+            && let Shape(owner) | Applied(owner, _) = bound
+            && let Some(members) = self.structural_members(*owner)
+        {
+            return (members.iter())
+                .all(|&(name, optional)| optional || function_member(name).is_some());
+        }
+        self.compatible(&self.infer(argument), bound)
+    }
+
     fn minimum_arguments(
         &self,
         site: Site,
@@ -510,13 +573,23 @@ impl<'a> Project<'a> {
                 if i >= supplied
                     && self
                         .parameter_type(site, function, params, i, rest)
-                        .is_some_and(|ty| ty.accepts_void())
+                        .is_some_and(|ty| {
+                            ty.accepts_void() || self.may_stand_for_void(function, &ty)
+                        })
                 {
                     return None;
                 }
                 Some(i + 1)
             })
             .unwrap_or(0)
+    }
+
+    /// Whether `T` of a function around `function` is in `ty`, as in the `resolve` that an own
+    /// `withResolvers<void>()` returns.
+    fn may_stand_for_void(&self, function: Site, ty: &Type<'a>) -> bool {
+        ty.choices().iter().any(|part| {
+            matches!(part, Type::Parameter(id) if self.type_parameter_index(function, *id).is_none())
+        })
     }
 
     fn parameter_type(

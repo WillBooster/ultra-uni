@@ -139,13 +139,18 @@ pub(crate) fn check<'a>(
     let scopes = Scopes::new(&ast);
     let flow = Flow::new(&ast);
     let guards = Guards::new(&ast, &scopes, &flow);
+    let is_module = matches!(options.source_type, SourceType::Module)
+        || ast
+            .children(0)
+            .any(|statement| ast.is(statement, &[K::ImportStatement, K::ExportStatement]));
     let mut ctx = Ctx {
         ast: &ast,
         scopes: &scopes,
         flow: &flow,
         guards: &guards,
         typescript: language != "javascript",
-        is_script: matches!(options.source_type, SourceType::Auto) && is_script(&ast, &scopes),
+        is_module,
+        is_script: !is_module && is_script(&ast, &scopes),
         quote: ast.quote(),
         findings: Vec::new(),
     };
@@ -157,19 +162,11 @@ pub(crate) fn check<'a>(
 }
 
 fn is_script(ast: &Ast, scopes: &Scopes) -> bool {
-    let is_module = ast.children(0).any(|statement| {
-        ast.is(
-            statement,
-            &[K::ImportStatement, K::ExportStatement, K::HashBang],
-        )
-    });
-    let is_common_js = || {
-        scopes.refs.iter().any(|reference| {
+    !ast.first(0).is_some_and(|id| ast.kind(id) == K::HashBang)
+        && !scopes.refs.iter().any(|reference| {
             reference.symbol.is_none()
                 && matches!(ast.text(reference.id), "exports" | "module" | "require")
         })
-    };
-    !is_module && !is_common_js()
 }
 
 /// Whether an `eslint-disable` or `oxlint-disable` comment covers a finding of a rule at a byte.
@@ -184,6 +181,7 @@ struct Ctx<'a, 'b> {
     flow: &'b Flow,
     guards: &'b Guards,
     typescript: bool,
+    is_module: bool,
     /// Whether other files may use the top-level names, because the file is no module or program.
     is_script: bool,
     /// The quotation mark of the strings in the file.

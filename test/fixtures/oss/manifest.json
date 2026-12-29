@@ -2718,6 +2718,1446 @@
     "path": "scattertext/data/viz/scripts/rectangle-holder.js"
   },
   {
+    "file": "mermaid-layered.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "8816152368322bfe6c617ceeafe4269b9c83e7ee",
+    "path": "packages/core/src/layout/layered/layered.ts"
+  },
+  {
+    "file": "nest-http-adapter.ts",
+    "repository": "https://github.com/nestjs/nest",
+    "commit": "cc01faea7adbe6a549707b5d77a9016e97b8fc64",
+    "path": "packages/core/adapters/http-adapter.ts"
+  },
+  {
+    "file": "jquery-selector-append.js",
+    "repository": "https://github.com/jquery/jquery",
+    "commit": "f79d5f1a337528940ab7029d4f8bbba72326f269",
+    "path": "src/selector.js"
+  },
+  {
+    "file": "preact-compat-index.d.ts",
+    "repository": "https://github.com/preactjs/preact",
+    "commit": "c3867676f183b86c6e7f5cf29ba3ca8a3a9d34d5",
+    "path": "compat/src/index.d.ts"
+  },
+  {
+    "file": "vue-global.d.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "79fb253e7fc416c8d38f2473cec57aa9527a74df",
+    "path": "packages/global.d.ts"
+  },
+  {
+    "file": "weworker-UserFilesSidePanel.jsx",
+    "repository": "https://github.com/WeWorker/WeWorker",
+    "commit": "738f65ed4d74591ab693922d257e72fff101304c",
+    "path": "weworker/renderer/src/components/files/UserFilesSidePanel.jsx"
+  },
+  {
+    "file": "formdata-FormData.js",
+    "repository": "https://github.com/jimmywarting/FormData",
+    "commit": "820421ba9ee291cbf6b1b21aaa14ae1846d7c66c",
+    "path": "FormData.js"
+  },
+  {
+    "file": "pino-pretty-bin.js",
+    "repository": "https://github.com/pinojs/pino-pretty",
+    "commit": "77e85fdcf3413b5064c5258ea3b858eac230340f",
+    "path": "bin.js"
+  },
+  {
+    "file": "ti-broish-user.dto.ts",
+    "repository": "https://github.com/ti-broish/api",
+    "commit": "5bc94331450d183a25b20778d76fab3c07175a34",
+    "path": "src/users/api/user.dto.ts"
+  },
+  {
+    "file": "webpack-config-cli.js",
+    "repository": "https://github.com/webpack/webpack",
+    "commit": "39c878180fc9da8e5e55466d481864adb070b731",
+    "path": "lib/config/cli.js"
+  },
+  {
+    "file": "SkyOffice-ComputerStore.ts",
+    "repository": "https://github.com/kevinshen56714/SkyOffice",
+    "commit": "3f66b8bffad889ee9fc2340f9bcad28146299f47",
+    "path": "client/src/stores/ComputerStore.ts"
+  },
+  {
+    "file": "SkyOffice-MyPlayer.ts",
+    "repository": "https://github.com/kevinshen56714/SkyOffice",
+    "commit": "3f66b8bffad889ee9fc2340f9bcad28146299f47",
+    "path": "client/src/characters/MyPlayer.ts"
+  },
+  {
+    "file": "mario-html5-powers-index.ts",
+    "repository": "https://github.com/ffx0s/mario-html5",
+    "commit": "478aa8eb5c4240817fbe7067fe857e8c21a514f7",
+    "path": "src/scripts/powers/index.ts"
+  },
+  {
+    "file": "mario-html5-powers-fire.ts",
+    "repository": "https://github.com/ffx0s/mario-html5",
+    "commit": "478aa8eb5c4240817fbe7067fe857e8c21a514f7",
+    "path": "src/scripts/powers/fire.ts"
+  },
+  {
+    "file": "openfarm-achievement.plugin.ts",
+    "repository": "https://github.com/openforge/openfarm-puzzle-game",
+    "commit": "4fedd9b3e6aa3933bf423b3fe98717d1f9917cbe",
+    "path": "libs/shared/phaser-singleton/src/lib/utilities/achievement.plugin.ts"
+  },
+  {
+    "file": "HtmlParser-lazyLoadPage.ts",
+    "repository": "https://github.com/HamsterNote/HtmlParser",
+    "commit": "2ba78e9cf06a9ef6d0b1964a67bad74218480d19",
+    "path": "src/lazyLoadPage.ts"
+  },
+  {
+    "file": "drawille-drawille.ts",
+    "repository": "https://github.com/littledivy/drawille",
+    "commit": "cba8e39eaa09d729e5d082fe5f7b471f62637c7f",
+    "path": "drawille.ts"
+  },
+  {
+    "file": "excalidraw-common-utils.ts",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "65d0ecd9010eb5aaba3e504ca7c5bf851e36489e",
+    "path": "packages/common/src/utils.ts"
+  },
+  {
+    "file": "zeta-platform.ts",
+    "repository": "https://github.com/erwstout/zeta",
+    "commit": "7a31f1c5949fca1c10b957346404d2a5d901b5ac",
+    "path": "packages/shared/src/platform.ts"
+  },
+  {
+    "file": "AirAutomatica-sparklines.ts",
+    "repository": "https://github.com/StobyWan/AirAutomatica",
+    "commit": "9a1d8825f36599bc44dc654ce91e1a80a9d20b01",
+    "path": "frontend/src/utils/sparklines.ts"
+  },
+  {
+    "file": "trpc-ws-utils.ts",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "packages/client/src/links/wsLink/wsClient/utils.ts"
+  },
+  {
+    "file": "trpc-wsConnection.ts",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "packages/client/src/links/wsLink/wsClient/wsConnection.ts"
+  },
+  {
+    "file": "trpc-behaviorSubject.ts",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "packages/server/src/observable/behaviorSubject.ts"
+  },
+  {
+    "file": "trpc-behaviorSubject-test.ts",
+    "repository": "https://github.com/trpc/trpc",
+    "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
+    "path": "packages/server/src/observable/behaviorSubject.test.ts"
+  },
+  {
+    "file": "zod-prototypes-test.ts",
+    "repository": "https://github.com/colinhacks/zod",
+    "commit": "43ef1883df72bf73116cd49c5f9e5be057a6ced1",
+    "path": "packages/zod/src/v4/mini/tests/prototypes.test.ts"
+  },
+  {
+    "file": "algorithmsTS-primes.ts",
+    "repository": "https://github.com/TheAlgorithms/TypeScript",
+    "commit": "19b4ced86c99815f142d4a46a028f55487b8038a",
+    "path": "maths/primes.ts"
+  },
+  {
+    "file": "algorithmsTS-primes-test.ts",
+    "repository": "https://github.com/TheAlgorithms/TypeScript",
+    "commit": "19b4ced86c99815f142d4a46a028f55487b8038a",
+    "path": "maths/test/primes.test.ts"
+  },
+  {
+    "file": "vue-vOn.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "79fb253e7fc416c8d38f2473cec57aa9527a74df",
+    "path": "packages/runtime-dom/src/directives/vOn.ts"
+  },
+  {
+    "file": "vue-TransitionGroup.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "79fb253e7fc416c8d38f2473cec57aa9527a74df",
+    "path": "packages/runtime-dom/src/components/TransitionGroup.ts"
+  },
+  {
+    "file": "excalidraw-textWysiwyg.tsx",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "65d0ecd9010eb5aaba3e504ca7c5bf851e36489e",
+    "path": "packages/excalidraw/wysiwyg/textWysiwyg.tsx"
+  },
+  {
+    "file": "Excalibur-transform-interpolation.ts",
+    "repository": "https://github.com/excaliburjs/Excalibur",
+    "commit": "8d6df1b463cdda35ba7e97396649a3988dc70fe8",
+    "path": "src/engine/graphics/transform-interpolation.ts"
+  },
+  {
+    "file": "angular-step-header.ts",
+    "repository": "https://github.com/angular/components",
+    "commit": "af1a693b9851cb5351ef0d44152c0c51d44d2b5b",
+    "path": "src/material/stepper/step-header.ts"
+  },
+  {
+    "file": "TypeScript-convertConstToLet.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "ccf3d3c5f9b4bc2883d700870ed2dac454050f1f",
+    "path": "src/services/codefixes/convertConstToLet.ts"
+  },
+  {
+    "file": "TypeScript-convertLiteralTypeToMappedType.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "ccf3d3c5f9b4bc2883d700870ed2dac454050f1f",
+    "path": "src/services/codefixes/convertLiteralTypeToMappedType.ts"
+  },
+  {
+    "file": "vscode-sourceControl.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "97b635a8255ca02a193f0b871d14739430fa1589",
+    "path": "extensions/git/src/sourceControl.ts"
+  },
+  {
+    "file": "vscode-askpass.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "97b635a8255ca02a193f0b871d14739430fa1589",
+    "path": "extensions/git/src/askpass.ts"
+  },
+  {
+    "file": "term-llm-shell-store.ts",
+    "repository": "https://github.com/term-llm/term-llm",
+    "commit": "721c9686607bf9bb97703061be88c7a424c90db4",
+    "path": "frontend/src/stores/shell-store.ts"
+  },
+  {
+    "file": "nuxt-builtins.ts",
+    "repository": "https://github.com/nuxt/nuxt",
+    "commit": "3a4fd0df57790d0c10627b56cc4d376752fb2a74",
+    "path": "packages/nuxt/src/core/builtins.ts"
+  },
+  {
+    "file": "shopify-theme-inspector-devtools.ts",
+    "repository": "https://github.com/Shopify/shopify-theme-inspector",
+    "commit": "6d108d891d9dc209950f14d5a18b7626c01d8fe9",
+    "path": "src/devtools.ts"
+  },
+  {
+    "file": "altcha-react.ts",
+    "repository": "https://github.com/altcha-org/altcha",
+    "commit": "a41951064e07f71f9a1829aeba57171d36ea0784",
+    "path": "src/types/react.ts"
+  },
+  {
+    "file": "playwright-bidiConnection.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "854ed017757ddb4c8f064fbc8360e1f6e2c8921e",
+    "path": "packages/playwright-core/src/server/bidi/bidiConnection.ts"
+  },
+  {
+    "file": "ngrx-edge-spec.ts",
+    "repository": "https://github.com/ngrx/platform",
+    "commit": "b9d40aef01008542c46920ec9f340b6a82d2316f",
+    "path": "modules/store/spec/edge.spec.ts"
+  },
+  {
+    "file": "xr-pointer.ts",
+    "repository": "https://github.com/pmndrs/xr",
+    "commit": "0e1acd868ca744032240db819d1e428bd1812901",
+    "path": "packages/pointer-events/src/pointer.ts"
+  },
+  {
+    "file": "Excalibur-rectangle.ts",
+    "repository": "https://github.com/excaliburjs/Excalibur",
+    "commit": "8d6df1b463cdda35ba7e97396649a3988dc70fe8",
+    "path": "src/engine/graphics/rectangle.ts"
+  },
+  {
+    "file": "playwright-testTree.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "854ed017757ddb4c8f064fbc8360e1f6e2c8921e",
+    "path": "packages/playwright/src/isomorphic/testTree.ts"
+  },
+  {
+    "file": "playwright-bidiPage.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "854ed017757ddb4c8f064fbc8360e1f6e2c8921e",
+    "path": "packages/playwright-core/src/server/bidi/bidiPage.ts"
+  },
+  {
+    "file": "ngrx-entity-effects.ts",
+    "repository": "https://github.com/ngrx/platform",
+    "commit": "b9d40aef01008542c46920ec9f340b6a82d2316f",
+    "path": "modules/data/src/effects/entity-effects.ts"
+  },
+  {
+    "file": "ngrx-store-spec.ts",
+    "repository": "https://github.com/ngrx/platform",
+    "commit": "b9d40aef01008542c46920ec9f340b6a82d2316f",
+    "path": "modules/store/spec/store.spec.ts"
+  },
+  {
+    "file": "awesome-nest-boilerplate-polyfill.ts",
+    "repository": "https://github.com/NarHakobyan/awesome-nest-boilerplate",
+    "commit": "8686be8d34aadc46c3d953233b7be7faddbead92",
+    "path": "src/boilerplate.polyfill.ts"
+  },
+  {
+    "file": "signia-helpers.ts",
+    "repository": "https://github.com/tldraw/signia",
+    "commit": "b55c1ec1349dc0bcd61520b59ac1f15b6f02bfd6",
+    "path": "packages/signia/src/helpers.ts"
+  },
+  {
+    "file": "skia-buildbot-new-job.component.ts",
+    "repository": "https://github.com/google/skia-buildbot",
+    "commit": "074c33b91d573ffa6455e6a305ebfc5993c50b2d",
+    "path": "pinpoint/webui/app/new-job/new-job.component.ts"
+  },
+  {
+    "file": "openai-node-threads.ts",
+    "repository": "https://github.com/openai/openai-node",
+    "commit": "cfaf336ad1288a2bd5f656a32d595926f117fa05",
+    "path": "src/resources/beta/threads/threads.ts"
+  },
+  {
+    "file": "pixijs-Culler.ts",
+    "repository": "https://github.com/pixijs/pixijs",
+    "commit": "faa85b9db4656c4cfcca7ad21a2d0049b18ff85b",
+    "path": "src/culling/Culler.ts"
+  },
+  {
+    "file": "vite-runner.ts",
+    "repository": "https://github.com/vitejs/vite",
+    "commit": "744c1c3c6a98234674b51a081467c4c17e16337f",
+    "path": "packages/vite/src/module-runner/runner.ts"
+  },
+  {
+    "file": "puppeteer-QueryHandler.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "149e5da8c8d8dc38434c86284fe7d41fe8ee5d5c",
+    "path": "packages/puppeteer-core/src/common/QueryHandler.ts"
+  },
+  {
+    "file": "apollo-client-policies.ts",
+    "repository": "https://github.com/apollographql/apollo-client",
+    "commit": "6da69fa5053832fdc507536c07cc535510efb6bf",
+    "path": "src/cache/inmemory/policies.ts"
+  },
+  {
+    "file": "chakra-ui-utility.ts",
+    "repository": "https://github.com/chakra-ui/chakra-ui",
+    "commit": "189c4191324df4536ab618e826e82f5453950de0",
+    "path": "packages/react/src/styled-system/utility.ts"
+  },
+  {
+    "file": "bugc-spec.ts",
+    "repository": "https://github.com/ethdebug/bugc",
+    "commit": "2031bf7ce82437b78282948fa938fd3c4ac97a12",
+    "path": "packages/bugc/src/ast/spec.ts"
+  },
+  {
+    "file": "socketio-redis.ts",
+    "repository": "https://github.com/socketio/socket.io",
+    "commit": "14be6b2215da7c359cc3fd4cd7d5b8e0d1850f6f",
+    "path": "packages/socket.io-cluster-engine/lib/redis.ts"
+  },
+  {
+    "file": "socketio-engine.ts",
+    "repository": "https://github.com/socketio/socket.io",
+    "commit": "14be6b2215da7c359cc3fd4cd7d5b8e0d1850f6f",
+    "path": "packages/socket.io-cluster-engine/lib/engine.ts"
+  },
+  {
+    "file": "effect-HttpApiClient.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
+    "path": "packages/effect/src/http-api/HttpApiClient.ts"
+  },
+  {
+    "file": "lithent-ast.ts",
+    "repository": "https://github.com/superlucky84/lithent",
+    "commit": "bfa2a857019f8f077e91467427a573101b2e9bf7",
+    "path": "packages/lithentTemplateParser/src/parser/ast.ts"
+  },
+  {
+    "file": "angular-components-calendar-body.ts",
+    "repository": "https://github.com/angular/components",
+    "commit": "af1a693b9851cb5351ef0d44152c0c51d44d2b5b",
+    "path": "src/material/datepicker/calendar-body.ts"
+  },
+  {
+    "file": "nuxt-asyncData.ts",
+    "repository": "https://github.com/nuxt/nuxt",
+    "commit": "3a4fd0df57790d0c10627b56cc4d376752fb2a74",
+    "path": "packages/nuxt/src/app/composables/asyncData.ts"
+  },
+  {
+    "file": "nuxt-route-rules.ts",
+    "repository": "https://github.com/nuxt/nuxt",
+    "commit": "3a4fd0df57790d0c10627b56cc4d376752fb2a74",
+    "path": "packages/nitropack-server/src/route-rules.ts"
+  },
+  {
+    "file": "excalidraw-clipboard.ts",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "65d0ecd9010eb5aaba3e504ca7c5bf851e36489e",
+    "path": "packages/excalidraw/clipboard.ts"
+  },
+  {
+    "file": "takeoverbench-toast.svelte.ts",
+    "repository": "https://github.com/joepio/takeoverbench",
+    "commit": "1b97f800c34227a547b1bbefef8c1b78430b9ac6",
+    "path": "src/lib/toast.svelte.ts"
+  },
+  {
+    "file": "skandha-rocksDb.ts",
+    "repository": "https://github.com/etherspot/skandha",
+    "commit": "acba0d8e3a0c58a968c9bbee24690fd509ed7123",
+    "path": "packages/db/src/rocksDb.ts"
+  },
+  {
+    "file": "apollo-client-QueryManager.ts",
+    "repository": "https://github.com/apollographql/apollo-client",
+    "commit": "6da69fa5053832fdc507536c07cc535510efb6bf",
+    "path": "src/core/QueryManager.ts"
+  },
+  {
+    "file": "pixijs-FillGradient.ts",
+    "repository": "https://github.com/pixijs/pixijs",
+    "commit": "faa85b9db4656c4cfcca7ad21a2d0049b18ff85b",
+    "path": "src/scene/graphics/shared/fill/FillGradient.ts"
+  },
+  {
+    "file": "xstate-store.ts",
+    "repository": "https://github.com/statelyai/xstate",
+    "commit": "6abebb41f7ca584d91a76f7931bb1cff2dd5d869",
+    "path": "packages/xstate-store/src/store.ts"
+  },
+  {
+    "file": "apollo-client-LocalState.ts",
+    "repository": "https://github.com/apollographql/apollo-client",
+    "commit": "6da69fa5053832fdc507536c07cc535510efb6bf",
+    "path": "src/local-state/LocalState.ts"
+  },
+  {
+    "file": "typescript-generate-contentmapper.ts",
+    "repository": "https://github.com/microsoft/TypeScript",
+    "commit": "89f33179f4362995cc4a9d523e49493f52127b31",
+    "path": "tools/scripts/tsc/generate-contentmapper.ts"
+  },
+  {
+    "file": "redux-devtools-instrument.ts",
+    "repository": "https://github.com/reduxjs/redux-devtools",
+    "commit": "3498baf7cd74349634faf280d9e205b7bf99ed35",
+    "path": "packages/redux-devtools-instrument/src/instrument.ts"
+  },
+  {
+    "file": "xstate-stateUtils.ts",
+    "repository": "https://github.com/statelyai/xstate",
+    "commit": "6abebb41f7ca584d91a76f7931bb1cff2dd5d869",
+    "path": "packages/core/src/stateUtils.ts"
+  },
+  {
+    "file": "socketio-engine.io-server.ts",
+    "repository": "https://github.com/socketio/socket.io",
+    "commit": "14be6b2215da7c359cc3fd4cd7d5b8e0d1850f6f",
+    "path": "packages/engine.io/lib/server.ts"
+  },
+  {
+    "file": "lit-ast-fragments.ts",
+    "repository": "https://github.com/lit/lit",
+    "commit": "42d7d267dfecb5aeb5c72207a162b42027f9961a",
+    "path": "packages/labs/compiler/src/lib/ast-fragments.ts"
+  },
+  {
+    "file": "lit-template-transform.ts",
+    "repository": "https://github.com/lit/lit",
+    "commit": "42d7d267dfecb5aeb5c72207a162b42027f9961a",
+    "path": "packages/labs/compiler/src/lib/template-transform.ts"
+  },
+  {
+    "file": "vscode-jsonrpc-messageReader.ts",
+    "repository": "https://github.com/microsoft/vscode-languageserver-node",
+    "commit": "8c3cad4a1460f9d874e698b595f8875dc3ebd80c",
+    "path": "jsonrpc/src/common/messageReader.ts"
+  },
+  {
+    "file": "vscode-jsonrpc-ral.ts",
+    "repository": "https://github.com/microsoft/vscode-languageserver-node",
+    "commit": "8c3cad4a1460f9d874e698b595f8875dc3ebd80c",
+    "path": "jsonrpc/src/common/ral.ts"
+  },
+  {
+    "file": "echarts-basicTransition.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/animation/basicTransition.ts"
+  },
+  {
+    "file": "echarts-axisNiceTicks.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/coord/axisNiceTicks.ts"
+  },
+  {
+    "file": "echarts-Model.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/model/Model.ts"
+  },
+  {
+    "file": "xterm-InputHandler.ts",
+    "repository": "https://github.com/xtermjs/xterm.js",
+    "commit": "196f7bca6f8c60137c8ee7dbfdbb7859c5b2fe7b",
+    "path": "src/common/InputHandler.ts"
+  },
+  {
+    "file": "xterm-DomRendererRowFactory.ts",
+    "repository": "https://github.com/xtermjs/xterm.js",
+    "commit": "196f7bca6f8c60137c8ee7dbfdbb7859c5b2fe7b",
+    "path": "src/browser/renderer/dom/DomRendererRowFactory.ts"
+  },
+  {
+    "file": "formatjs-pluralrules-index.ts",
+    "repository": "https://github.com/formatjs/formatjs",
+    "commit": "3c9fa4d4e7982bfd5307811070ee56459ed8b928",
+    "path": "packages/intl-pluralrules/index.ts"
+  },
+  {
+    "file": "formatjs-pluralrules-should-polyfill.ts",
+    "repository": "https://github.com/formatjs/formatjs",
+    "commit": "3c9fa4d4e7982bfd5307811070ee56459ed8b928",
+    "path": "packages/intl-pluralrules/should-polyfill.ts"
+  },
+  {
+    "file": "supabase-js-PostgrestBuilder.ts",
+    "repository": "https://github.com/supabase/supabase-js",
+    "commit": "1da566e46d0b8ce442c17ae16b88c1afbb805cfb",
+    "path": "packages/core/postgrest-js/src/PostgrestBuilder.ts"
+  },
+  {
+    "file": "supabase-js-PostgrestError.ts",
+    "repository": "https://github.com/supabase/supabase-js",
+    "commit": "1da566e46d0b8ce442c17ae16b88c1afbb805cfb",
+    "path": "packages/core/postgrest-js/src/PostgrestError.ts"
+  },
+  {
+    "file": "react-spring-Interpolation.ts",
+    "repository": "https://github.com/pmndrs/react-spring",
+    "commit": "40c3ce882117b05f8f597e00026ba385d218bc04",
+    "path": "packages/core/src/Interpolation.ts"
+  },
+  {
+    "file": "react-spring-FrameValue.ts",
+    "repository": "https://github.com/pmndrs/react-spring",
+    "commit": "40c3ce882117b05f8f597e00026ba385d218bc04",
+    "path": "packages/core/src/FrameValue.ts"
+  },
+  {
+    "file": "pixi-filters-ColorGradientFilter.ts",
+    "repository": "https://github.com/pixijs/filters",
+    "commit": "bbad64db7384b166315612aa7babdf27afc891b0",
+    "path": "src/color-gradient/ColorGradientFilter.ts"
+  },
+  {
+    "file": "pyright-constructors.ts",
+    "repository": "https://github.com/microsoft/pyright",
+    "commit": "c952004ff3de3caeebb5d9a46666633f94545551",
+    "path": "packages/pyright-internal/src/analyzer/constructors.ts"
+  },
+  {
+    "file": "pyright-types.ts",
+    "repository": "https://github.com/microsoft/pyright",
+    "commit": "c952004ff3de3caeebb5d9a46666633f94545551",
+    "path": "packages/pyright-internal/src/analyzer/types.ts"
+  },
+  {
+    "file": "pyright-collectionInference.ts",
+    "repository": "https://github.com/microsoft/pyright",
+    "commit": "c952004ff3de3caeebb5d9a46666633f94545551",
+    "path": "packages/pyright-internal/src/analyzer/typeEvaluator/collectionInference.ts"
+  },
+  {
+    "file": "strapi-disable.ts",
+    "repository": "https://github.com/strapi/strapi",
+    "commit": "7e5b6ac8b3c1f835d63aec1e935b19ab56f21590",
+    "path": "packages/core/strapi/src/cli/commands/telemetry/disable.ts"
+  },
+  {
+    "file": "strapi-CreateLocale.tsx",
+    "repository": "https://github.com/strapi/strapi",
+    "commit": "7e5b6ac8b3c1f835d63aec1e935b19ab56f21590",
+    "path": "packages/plugins/i18n/admin/src/components/CreateLocale.tsx"
+  },
+  {
+    "file": "echarts-CustomView.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/chart/custom/CustomView.ts"
+  },
+  {
+    "file": "echarts-Interval.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/scale/Interval.ts"
+  },
+  {
+    "file": "echarts-Scale.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/scale/Scale.ts"
+  },
+  {
+    "file": "elysia-index.ts",
+    "repository": "https://github.com/elysiajs/elysia",
+    "commit": "80f63b9ec0d32f5ba85b2ec15c840347073e2dcd",
+    "path": "src/index.ts"
+  },
+  {
+    "file": "lexical-LexicalElementNode.ts",
+    "repository": "https://github.com/facebook/lexical",
+    "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
+    "path": "packages/lexical/src/nodes/LexicalElementNode.ts"
+  },
+  {
+    "file": "lexical-LexicalDOMSlot.ts",
+    "repository": "https://github.com/facebook/lexical",
+    "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
+    "path": "packages/lexical/src/LexicalDOMSlot.ts"
+  },
+  {
+    "file": "effect-core.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
+    "path": "packages/effect/src/internal/core.ts"
+  },
+  {
+    "file": "effect-story.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
+    "path": "packages/effect/src/ui/internal/story.ts"
+  },
+  {
+    "file": "effect-Steps.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
+    "path": "packages/effect/src/ui/testing/Steps.ts"
+  },
+  {
+    "file": "angular-animation_timeline_builder.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/animations/browser/src/dsl/animation_timeline_builder.ts"
+  },
+  {
+    "file": "angular-animation_ast.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "70ea353a47673476d46724308220a7db1747e77d",
+    "path": "packages/animations/browser/src/dsl/animation_ast.ts"
+  },
+  {
+    "file": "angular-components-virtual-scroll-viewport.ts",
+    "repository": "https://github.com/angular/components",
+    "commit": "af1a693b9851cb5351ef0d44152c0c51d44d2b5b",
+    "path": "src/cdk/scrolling/virtual-scroll-viewport.ts"
+  },
+  {
+    "file": "videojs-controller.ts",
+    "repository": "https://github.com/videojs/video.js",
+    "commit": "5683a97edcde0e09a6ae05e3d1815c3b48f323c1",
+    "path": "packages/html/src/i18n/controller.ts"
+  },
+  {
+    "file": "videojs-create-i18n.ts",
+    "repository": "https://github.com/videojs/video.js",
+    "commit": "5683a97edcde0e09a6ae05e3d1815c3b48f323c1",
+    "path": "packages/html/src/i18n/create-i18n.ts"
+  },
+  {
+    "file": "drizzle-kit-utils.ts",
+    "repository": "https://github.com/drizzle-team/drizzle-orm",
+    "commit": "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d",
+    "path": "drizzle-kit/src/@types/utils.ts"
+  },
+  {
+    "file": "drizzle-kit-introspect-gel.ts",
+    "repository": "https://github.com/drizzle-team/drizzle-orm",
+    "commit": "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d",
+    "path": "drizzle-kit/src/introspect-gel.ts"
+  },
+  {
+    "file": "babylon-gltf2-interface.d.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "b9573237c08a2e1239e96761d99f3707ddc64852",
+    "path": "packages/public/glTF2Interface/babylon.glTF2Interface.d.ts"
+  },
+  {
+    "file": "babylon-lights-image-based.types.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "b9573237c08a2e1239e96761d99f3707ddc64852",
+    "path": "packages/dev/loaders/src/glTF/2.0/Extensions/EXT_lights_image_based.types.ts"
+  },
+  {
+    "file": "babylon-lights-image-based.pure.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "b9573237c08a2e1239e96761d99f3707ddc64852",
+    "path": "packages/dev/loaders/src/glTF/2.0/Extensions/EXT_lights_image_based.pure.ts"
+  },
+  {
+    "file": "babylon-dev-host.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "b9573237c08a2e1239e96761d99f3707ddc64852",
+    "path": "packages/tools/devHost/src/index.ts"
+  },
+  {
+    "file": "babylon-gridPropertyGridComponent.tsx",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "b9573237c08a2e1239e96761d99f3707ddc64852",
+    "path": "packages/tools/guiEditor/src/components/propertyTab/propertyGrids/gui/gridPropertyGridComponent.tsx"
+  },
+  {
+    "file": "gitlens-autoRebase.ts",
+    "repository": "https://github.com/gitkraken/vscode-gitlens",
+    "commit": "98c49589c417a17529c7d9a5263d86195a00b381",
+    "path": "src/commands/autoRebase.ts"
+  },
+  {
+    "file": "gitlens-openComparisonOnRemote.ts",
+    "repository": "https://github.com/gitkraken/vscode-gitlens",
+    "commit": "98c49589c417a17529c7d9a5263d86195a00b381",
+    "path": "src/commands/openComparisonOnRemote.ts"
+  },
+  {
+    "file": "gitlens-commandContext.ts",
+    "repository": "https://github.com/gitkraken/vscode-gitlens",
+    "commit": "98c49589c417a17529c7d9a5263d86195a00b381",
+    "path": "src/commands/commandContext.ts"
+  },
+  {
+    "file": "gitlens-commandContext.utils.ts",
+    "repository": "https://github.com/gitkraken/vscode-gitlens",
+    "commit": "98c49589c417a17529c7d9a5263d86195a00b381",
+    "path": "src/commands/commandContext.utils.ts"
+  },
+  {
+    "file": "gitlens-viewNode.ts",
+    "repository": "https://github.com/gitkraken/vscode-gitlens",
+    "commit": "98c49589c417a17529c7d9a5263d86195a00b381",
+    "path": "src/views/nodes/abstract/viewNode.ts"
+  },
+  {
+    "file": "puppeteer-DeviceRequestPrompt.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "61c42544a6f5a783d14f502ffea25fec96437cf3",
+    "path": "packages/puppeteer-core/src/cdp/DeviceRequestPrompt.ts"
+  },
+  {
+    "file": "puppeteer-assert.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "61c42544a6f5a783d14f502ffea25fec96437cf3",
+    "path": "packages/puppeteer-core/src/util/assert.ts"
+  },
+  {
+    "file": "typebox-engine-type.ts",
+    "repository": "https://github.com/sinclairzx81/typebox",
+    "commit": "b37fe6798103b43f377c1ce6e7de342eda92ad03",
+    "path": "src/schema/engine/type.ts"
+  },
+  {
+    "file": "typebox-guard.ts",
+    "repository": "https://github.com/sinclairzx81/typebox",
+    "commit": "b37fe6798103b43f377c1ce6e7de342eda92ad03",
+    "path": "src/guard/guard.ts"
+  },
+  {
+    "file": "vscode-js-debug-extensionHostAttacher.ts",
+    "repository": "https://github.com/microsoft/vscode-js-debug",
+    "commit": "9b7107e06eb71dd7d80e8df879d9bac16756cdb3",
+    "path": "src/targets/node/extensionHostAttacher.ts"
+  },
+  {
+    "file": "vscode-js-debug-debugAdapter.ts",
+    "repository": "https://github.com/microsoft/vscode-js-debug",
+    "commit": "9b7107e06eb71dd7d80e8df879d9bac16756cdb3",
+    "path": "src/adapter/debugAdapter.ts"
+  },
+  {
+    "file": "vscode-js-debug-customBreakpointsUI.ts",
+    "repository": "https://github.com/microsoft/vscode-js-debug",
+    "commit": "9b7107e06eb71dd7d80e8df879d9bac16756cdb3",
+    "path": "src/ui/customBreakpointsUI.ts"
+  },
+  {
+    "file": "vscode-js-debug-debugLinkUI.ts",
+    "repository": "https://github.com/microsoft/vscode-js-debug",
+    "commit": "9b7107e06eb71dd7d80e8df879d9bac16756cdb3",
+    "path": "src/ui/debugLinkUI.ts"
+  },
+  {
+    "file": "vscode-eslint-eslint.ts",
+    "repository": "https://github.com/microsoft/vscode-eslint",
+    "commit": "5fa2b9680f219190587eb128fdd292e585f3d849",
+    "path": "server/src/eslint.ts"
+  },
+  {
+    "file": "deno-std-channel.ts",
+    "repository": "https://github.com/denoland/std",
+    "commit": "e2aa1cc84730b1c855a022620521f93b663d7207",
+    "path": "async/channel.ts"
+  },
+  {
+    "file": "puppeteer-injected-util.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "61c42544a6f5a783d14f502ffea25fec96437cf3",
+    "path": "packages/puppeteer-core/src/injected/util.ts"
+  },
+  {
+    "file": "kactus-repositories-store.ts",
+    "repository": "https://github.com/kactus-io/kactus",
+    "commit": "24a8a9f9138775b60c14e28509e1d7ea91f559ae",
+    "path": "app/src/lib/stores/repositories-store.ts"
+  },
+  {
+    "file": "kactus-repositories-database.ts",
+    "repository": "https://github.com/kactus-io/kactus",
+    "commit": "24a8a9f9138775b60c14e28509e1d7ea91f559ae",
+    "path": "app/src/lib/databases/repositories-database.ts"
+  },
+  {
+    "file": "kactus-fatal-error.ts",
+    "repository": "https://github.com/kactus-io/kactus",
+    "commit": "24a8a9f9138775b60c14e28509e1d7ea91f559ae",
+    "path": "app/src/lib/fatal-error.ts"
+  },
+  {
+    "file": "kactus-repository.ts",
+    "repository": "https://github.com/kactus-io/kactus",
+    "commit": "24a8a9f9138775b60c14e28509e1d7ea91f559ae",
+    "path": "app/src/models/repository.ts"
+  },
+  {
+    "file": "bokeh-glyph.ts",
+    "repository": "https://github.com/bokeh/bokeh",
+    "commit": "6d4609ea210eb714d46195a4b3164810cad0a3b4",
+    "path": "bokehjs/src/lib/models/glyphs/glyph.ts"
+  },
+  {
+    "file": "bokeh-webgl-base.ts",
+    "repository": "https://github.com/bokeh/bokeh",
+    "commit": "6d4609ea210eb714d46195a4b3164810cad0a3b4",
+    "path": "bokehjs/src/lib/models/glyphs/webgl/base.ts"
+  },
+  {
+    "file": "dossierhq-ErrorResult.ts",
+    "repository": "https://github.com/dossierhq/dossierhq",
+    "commit": "0da9c3706d1eb58b396be8b12318ae2e496939c0",
+    "path": "libraries/core/src/ErrorResult.ts"
+  },
+  {
+    "file": "dossierhq-AdvisoryLockUtils.ts",
+    "repository": "https://github.com/dossierhq/dossierhq",
+    "commit": "0da9c3706d1eb58b396be8b12318ae2e496939c0",
+    "path": "libraries/core/src/client/AdvisoryLockUtils.ts"
+  },
+  {
+    "file": "babylon-glTFValidation.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "ea1ab84b0eb4a77bae12667019db57cb296ea991",
+    "path": "packages/dev/loaders/src/glTF/glTFValidation.ts"
+  },
+  {
+    "file": "babylon-browser.d.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "ea1ab84b0eb4a77bae12667019db57cb296ea991",
+    "path": "packages/dev/core/src/LibDeclarations/browser.d.ts"
+  },
+  {
+    "file": "mongodb-connection.ts",
+    "repository": "https://github.com/mongodb/node-mongodb-native",
+    "commit": "be07ddc540a0cfd8d46d0d5949ddd33a9db4d637",
+    "path": "src/cmap/connection.ts"
+  },
+  {
+    "file": "mongodb-responses.ts",
+    "repository": "https://github.com/mongodb/node-mongodb-native",
+    "commit": "be07ddc540a0cfd8d46d0d5949ddd33a9db4d637",
+    "path": "src/cmap/wire_protocol/responses.ts"
+  },
+  {
+    "file": "mongodb-sessions.ts",
+    "repository": "https://github.com/mongodb/node-mongodb-native",
+    "commit": "be07ddc540a0cfd8d46d0d5949ddd33a9db4d637",
+    "path": "src/sessions.ts"
+  },
+  {
+    "file": "langium-domain-model-naming.ts",
+    "repository": "https://github.com/eclipse-langium/langium",
+    "commit": "f056216da69b7307bf61feb34454bacc2450d18f",
+    "path": "examples/domainmodel/src/language-server/domain-model-naming.ts"
+  },
+  {
+    "file": "langium-ast.ts",
+    "repository": "https://github.com/eclipse-langium/langium",
+    "commit": "f056216da69b7307bf61feb34454bacc2450d18f",
+    "path": "examples/domainmodel/src/language-server/generated/ast.ts"
+  },
+  {
+    "file": "Excalibur-framebuffer.ts",
+    "repository": "https://github.com/excaliburjs/Excalibur",
+    "commit": "8d6df1b463cdda35ba7e97396649a3988dc70fe8",
+    "path": "src/engine/graphics/context/framebuffer.ts"
+  },
+  {
+    "file": "Excalibur-gpu-particle-renderer.ts",
+    "repository": "https://github.com/excaliburjs/Excalibur",
+    "commit": "8d6df1b463cdda35ba7e97396649a3988dc70fe8",
+    "path": "src/engine/particles/gpu-particle-renderer.ts"
+  },
+  {
+    "file": "bokeh-ndarray.ts",
+    "repository": "https://github.com/bokeh/bokeh",
+    "commit": "6d4609ea210eb714d46195a4b3164810cad0a3b4",
+    "path": "bokehjs/src/lib/core/util/ndarray.ts"
+  },
+  {
+    "file": "immer-mapset.ts",
+    "repository": "https://github.com/immerjs/immer",
+    "commit": "06364d1444eb72619418154391762dc589c65890",
+    "path": "src/plugins/mapset.ts"
+  },
+  {
+    "file": "ant-design-getScroll.ts",
+    "repository": "https://github.com/ant-design/ant-design",
+    "commit": "cd2c5c83dec2b1d48be8fc9074d086e127f03cb2",
+    "path": "components/_util/getScroll.ts"
+  },
+  {
+    "file": "storybook-canvas.ts",
+    "repository": "https://github.com/storybookjs/storybook",
+    "commit": "6d462d75cebc8b5cd281d6315a50a397437de03e",
+    "path": "code/core/src/measure/box-model/canvas.ts"
+  },
+  {
+    "file": "vscode-renameWidget.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "360f08fd407320cb295905e4e16ee7ca06da9b2f",
+    "path": "src/vs/editor/contrib/rename/browser/renameWidget.ts"
+  },
+  {
+    "file": "vscode-types.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "360f08fd407320cb295905e4e16ee7ca06da9b2f",
+    "path": "src/vs/base/common/types.ts"
+  },
+  {
+    "file": "umbrella-sample.ts",
+    "repository": "https://github.com/thi-ng/umbrella",
+    "commit": "1f497cb5a45f603756ee1da5976dd4cd17c7f351",
+    "path": "packages/pixel/src/sample.ts"
+  },
+  {
+    "file": "umbrella-float.ts",
+    "repository": "https://github.com/thi-ng/umbrella",
+    "commit": "1f497cb5a45f603756ee1da5976dd4cd17c7f351",
+    "path": "packages/pixel/src/float.ts"
+  },
+  {
+    "file": "kepler-color-palettes.ts",
+    "repository": "https://github.com/keplergl/kepler.gl",
+    "commit": "811ed8031c1be9c7e1cdfb10ec0afcafc61f5156",
+    "path": "src/constants/src/color-palettes.ts"
+  },
+  {
+    "file": "chartjs-element.line.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "331f94f47e0c9b17ecc52a627e8e4eb1a7e65be5",
+    "path": "src/elements/element.line.ts"
+  },
+  {
+    "file": "chartjs-element.point.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "331f94f47e0c9b17ecc52a627e8e4eb1a7e65be5",
+    "path": "src/elements/element.point.ts"
+  },
+  {
+    "file": "chartjs-core.element.ts",
+    "repository": "https://github.com/chartjs/Chart.js",
+    "commit": "331f94f47e0c9b17ecc52a627e8e4eb1a7e65be5",
+    "path": "src/core/core.element.ts"
+  },
+  {
+    "file": "playcanvas-picker-gradient.ts",
+    "repository": "https://github.com/playcanvas/editor",
+    "commit": "08d8f683b6919eeb5ffe27bdf78bf83d969fa814",
+    "path": "src/editor/pickers/picker-gradient.ts"
+  },
+  {
+    "file": "vega-lite-channeldef.ts",
+    "repository": "https://github.com/vega/vega-lite",
+    "commit": "64c38b5a350b63b0817b214baec57c5cc278156d",
+    "path": "src/channeldef.ts"
+  },
+  {
+    "file": "vega-lite-sort.ts",
+    "repository": "https://github.com/vega/vega-lite",
+    "commit": "64c38b5a350b63b0817b214baec57c5cc278156d",
+    "path": "src/sort.ts"
+  },
+  {
+    "file": "vscode-hash.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "extensions/typescript-language-features/src/utils/hash.ts"
+  },
+  {
+    "file": "vscode-chatDailyUsage.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/workbench/contrib/chat/common/chatDailyUsage.ts"
+  },
+  {
+    "file": "vscode-ollamaProvider.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "extensions/copilot/src/extension/byok/vscode-node/ollamaProvider.ts"
+  },
+  {
+    "file": "typeorm-parse-args.ts",
+    "repository": "https://github.com/typeorm/typeorm",
+    "commit": "908d33f52c3d0f214fad71bb3e0f32da2401a20b",
+    "path": "packages/codemod/src/cli/parse-args.ts"
+  },
+  {
+    "file": "cypress-log.ts",
+    "repository": "https://github.com/cypress-io/cypress",
+    "commit": "73826ab183d0d620d788d2c100a0c6cfc8397c7b",
+    "path": "packages/driver/src/util/serialization/log.ts"
+  },
+  {
+    "file": "vega-lite-bin.ts",
+    "repository": "https://github.com/vega/vega-lite",
+    "commit": "64c38b5a350b63b0817b214baec57c5cc278156d",
+    "path": "src/bin.ts"
+  },
+  {
+    "file": "vega-lite-valueref.ts",
+    "repository": "https://github.com/vega/vega-lite",
+    "commit": "64c38b5a350b63b0817b214baec57c5cc278156d",
+    "path": "src/compile/mark/encode/valueref.ts"
+  },
+  {
+    "file": "echarts-VisualMapModel.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/component/visualMap/VisualMapModel.ts"
+  },
+  {
+    "file": "clerk-note-utils.ts",
+    "repository": "https://github.com/electron/clerk",
+    "commit": "062c81b724a4b714eb6a2a85c4342cf6db65603f",
+    "path": "src/note-utils.ts"
+  },
+  {
+    "file": "clerk-constants.ts",
+    "repository": "https://github.com/electron/clerk",
+    "commit": "062c81b724a4b714eb6a2a85c4342cf6db65603f",
+    "path": "src/constants.ts"
+  },
+  {
+    "file": "rc-slider-useOffset.ts",
+    "repository": "https://github.com/react-component/slider",
+    "commit": "fd1d685b77ba794bc8f24c3083a6a6a0be0de9de",
+    "path": "src/hooks/useOffset.ts"
+  },
+  {
+    "file": "vscode-xtermTerminal.test.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "360f08fd407320cb295905e4e16ee7ca06da9b2f",
+    "path": "src/vs/workbench/contrib/terminal/test/browser/xterm/xtermTerminal.test.ts"
+  },
+  {
+    "file": "mu-engine.ts",
+    "repository": "https://github.com/KOTTAGENVH/mu",
+    "commit": "c3d801022d54d4e7e16f0525b7cd060aa47a1c55",
+    "path": "mu/src/engines/chess/engine.ts"
+  },
+  {
+    "file": "mu-constants.ts",
+    "repository": "https://github.com/KOTTAGENVH/mu",
+    "commit": "c3d801022d54d4e7e16f0525b7cd060aa47a1c55",
+    "path": "mu/src/engines/chess/constants.ts"
+  },
+  {
+    "file": "got-errors.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "source/core/errors.ts"
+  },
+  {
+    "file": "got-response.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "source/core/response.ts"
+  },
+  {
+    "file": "got-index.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "source/index.ts"
+  },
+  {
+    "file": "got-error-test.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "test/error.ts"
+  },
+  {
+    "file": "got-rejects.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "test/helpers/rejects.ts"
+  },
+  {
+    "file": "babylon-animationGroup.types.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "3ab899064e8c97430b50ede52585945e6a582da7",
+    "path": "packages/dev/core/src/Animations/animationGroup.types.ts"
+  },
+  {
+    "file": "babylon-animationGroup.pure.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "3ab899064e8c97430b50ede52585945e6a582da7",
+    "path": "packages/dev/core/src/Animations/animationGroup.pure.ts"
+  },
+  {
+    "file": "tanstack-router-manifest.ts",
+    "repository": "https://github.com/TanStack/router",
+    "commit": "ccf2ba870cf57b0260f87536491fdf6612a05a55",
+    "path": "packages/router-core/src/manifest.ts"
+  },
+  {
+    "file": "ant-design-useLocalStorage.ts",
+    "repository": "https://github.com/ant-design/ant-design",
+    "commit": "af3842dcaf35975e96ecfb72d2666e4c523b5ff1",
+    "path": ".dumi/hooks/useLocalStorage.ts"
+  },
+  {
+    "file": "mermaid-parser-kit-lean.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "8816152368322bfe6c617ceeafe4269b9c83e7ee",
+    "path": "packages/core/src/parser-kit/lean.ts"
+  },
+  {
+    "file": "mermaid-parser-kit-result.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "8816152368322bfe6c617ceeafe4269b9c83e7ee",
+    "path": "packages/core/src/parser-kit/result.ts"
+  },
+  {
+    "file": "mermaid-parser-kit-ast.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "8816152368322bfe6c617ceeafe4269b9c83e7ee",
+    "path": "packages/core/src/parser-kit/ast.ts"
+  },
+  {
+    "file": "lexical-commenting.ts",
+    "repository": "https://github.com/facebook/lexical",
+    "commit": "487a61484d605cb21d9ea7768ad3d2b5e1c7828f",
+    "path": "packages/lexical-playground/src/commenting/index.ts"
+  },
+  {
+    "file": "excalibur-bezier-curve.ts",
+    "repository": "https://github.com/excaliburjs/Excalibur",
+    "commit": "8d6df1b463cdda35ba7e97396649a3988dc70fe8",
+    "path": "src/engine/math/bezier-curve.ts"
+  },
+  {
+    "file": "actual-openid.ts",
+    "repository": "https://github.com/actualbudget/actual",
+    "commit": "3158f785924fecfdb86a84575541b2c1a1e486f0",
+    "path": "packages/sync-server/src/accounts/openid.ts"
+  },
+  {
+    "file": "storybook-prepare-trial.ts",
+    "repository": "https://github.com/storybookjs/storybook",
+    "commit": "3d6ef1aff4780e20614d22af7b9fe14a87c8a04b",
+    "path": "scripts/eval/lib/prepare-trial.ts"
+  },
+  {
+    "file": "got-as-promise.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "source/as-promise/index.ts"
+  },
+  {
+    "file": "ha-format-selector-value.ts",
+    "repository": "https://github.com/home-assistant/frontend",
+    "commit": "36e51322b85097f54f075a9a1a77a35282539620",
+    "path": "src/data/selector/format_selector_value.ts"
+  },
+  {
+    "file": "ha-ensure-array.ts",
+    "repository": "https://github.com/home-assistant/frontend",
+    "commit": "36e51322b85097f54f075a9a1a77a35282539620",
+    "path": "src/common/array/ensure-array.ts"
+  },
+  {
+    "file": "jotai-vanilla.ts",
+    "repository": "https://github.com/pmndrs/jotai",
+    "commit": "40d93a0f7dcbc61a46da86ba7c3de16bd6c5d152",
+    "path": "src/vanilla.ts"
+  },
+  {
+    "file": "jotai-atom.ts",
+    "repository": "https://github.com/pmndrs/jotai",
+    "commit": "40d93a0f7dcbc61a46da86ba7c3de16bd6c5d152",
+    "path": "src/vanilla/atom.ts"
+  },
+  {
+    "file": "jotai-atom-with-lazy.ts",
+    "repository": "https://github.com/pmndrs/jotai",
+    "commit": "40d93a0f7dcbc61a46da86ba7c3de16bd6c5d152",
+    "path": "src/vanilla/utils/atomWithLazy.ts"
+  },
+  {
+    "file": "emotion-theming.tsx",
+    "repository": "https://github.com/emotion-js/emotion",
+    "commit": "3c19ce5997f73960679e546af47801205631dfde",
+    "path": "packages/react/src/theming.tsx"
+  },
+  {
+    "file": "emotion-css-prop.d.ts",
+    "repository": "https://github.com/emotion-js/emotion",
+    "commit": "3c19ce5997f73960679e546af47801205631dfde",
+    "path": "packages/react/types/css-prop.d.ts"
+  },
+  {
+    "file": "openai-ResponseInputItems.ts",
+    "repository": "https://github.com/openai/openai-node",
+    "commit": "b7d62899bfaf7beb84ce1e595a75d78e67ea0ef1",
+    "path": "src/lib/responses/ResponseInputItems.ts"
+  },
+  {
+    "file": "openai-responses.ts",
+    "repository": "https://github.com/openai/openai-node",
+    "commit": "b7d62899bfaf7beb84ce1e595a75d78e67ea0ef1",
+    "path": "src/resources/responses/responses.ts"
+  },
+  {
+    "file": "echarts-createDimensions.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/data/helper/createDimensions.ts"
+  },
+  {
+    "file": "echarts-SeriesDimensionDefine.ts",
+    "repository": "https://github.com/apache/echarts",
+    "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
+    "path": "src/data/SeriesDimensionDefine.ts"
+  },
+  {
+    "file": "ai-group-message-exchanges.ts",
+    "repository": "https://github.com/vercel/ai",
+    "commit": "930d69bf34516356d00a940c6203a3f6b0a9f4b9",
+    "path": "packages/ai/src/messages/group-message-exchanges.ts"
+  },
+  {
+    "file": "redocly-codeframes.ts",
+    "repository": "https://github.com/Redocly/redocly-cli",
+    "commit": "b0aaa23ff07a4a2fa8627faea2e022e4282cecbc",
+    "path": "packages/core/src/format/codeframes.ts"
+  },
+  {
+    "file": "redocly-walk.ts",
+    "repository": "https://github.com/Redocly/redocly-cli",
+    "commit": "b0aaa23ff07a4a2fa8627faea2e022e4282cecbc",
+    "path": "packages/core/src/walk.ts"
+  },
+  {
+    "file": "netlify-bridge.ts",
+    "repository": "https://github.com/netlify/build",
+    "commit": "804b1b322d51066412b0ecfc9858cd35aa8b516e",
+    "path": "packages/edge-bundler/node/bridge.ts"
+  },
+  {
+    "file": "payload-buildSearchParams.ts",
+    "repository": "https://github.com/payloadcms/payload",
+    "commit": "e2ef403795f40adaa150f53263b49c0adc86c5cf",
+    "path": "packages/db-mongodb/src/queries/buildSearchParams.ts"
+  },
+  {
+    "file": "vercel-detect-render.ts",
+    "repository": "https://github.com/vercel/vercel",
+    "commit": "1171826449869b98c484b5932583f70cace3f924",
+    "path": "packages/fs-detectors/src/services/detect-render.ts"
+  },
+  {
+    "file": "vercel-lifecycle.ts",
+    "repository": "https://github.com/vercel/vercel",
+    "commit": "1171826449869b98c484b5932583f70cace3f924",
+    "path": "packages/container/src/buildpacks/lifecycle/lifecycle.ts"
+  },
+  {
+    "file": "effect-smol-representation.ts",
+    "repository": "https://github.com/Effect-TS/effect-smol",
+    "commit": "3a1128c7684e04d34d9f541f77adaac38a513056",
+    "path": "packages/effect/src/internal/schema/representation.ts"
+  },
+  {
+    "file": "effect-smol-SchemaAST.ts",
+    "repository": "https://github.com/Effect-TS/effect-smol",
+    "commit": "3a1128c7684e04d34d9f541f77adaac38a513056",
+    "path": "packages/effect/src/SchemaAST.ts"
+  },
+  {
+    "file": "effect-smol-SchemaRepresentation.ts",
+    "repository": "https://github.com/Effect-TS/effect-smol",
+    "commit": "3a1128c7684e04d34d9f541f77adaac38a513056",
+    "path": "packages/effect/src/SchemaRepresentation.ts"
+  },
+  {
+    "file": "nx-package-json.ts",
+    "repository": "https://github.com/nrwl/nx",
+    "commit": "e5dba497210f49c87582410eb92b04dc7fec4bf9",
+    "path": "packages/nx/src/utils/package-json.ts"
+  },
+  {
+    "file": "nx-lock-file-changes.ts",
+    "repository": "https://github.com/nrwl/nx",
+    "commit": "e5dba497210f49c87582410eb92b04dc7fec4bf9",
+    "path": "packages/nx/src/plugins/js/project-graph/affected/lock-file-changes.ts"
+  },
+  {
+    "file": "nx-file-utils.ts",
+    "repository": "https://github.com/nrwl/nx",
+    "commit": "e5dba497210f49c87582410eb92b04dc7fec4bf9",
+    "path": "packages/nx/src/project-graph/file-utils.ts"
+  },
+  {
+    "file": "vscode-agentHostChangesetService.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/platform/agentHost/node/agentHostChangesetService.ts"
+  },
+  {
+    "file": "tanstack-router-generator.ts",
+    "repository": "https://github.com/TanStack/router",
+    "commit": "ccf2ba870cf57b0260f87536491fdf6612a05a55",
+    "path": "packages/router-generator/src/generator.ts"
+  },
+  {
+    "file": "storybook-initiate.ts",
+    "repository": "https://github.com/storybookjs/storybook",
+    "commit": "3d6ef1aff4780e20614d22af7b9fe14a87c8a04b",
+    "path": "code/lib/create-storybook/src/initiate.ts"
+  },
+  {
+    "file": "vscode-agentMerge.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/platform/agentHost/common/agentMerge.ts"
+  },
+  {
+    "file": "puppeteer-NetworkManager.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "61c42544a6f5a783d14f502ffea25fec96437cf3",
+    "path": "packages/puppeteer-core/src/cdp/NetworkManager.ts"
+  },
+  {
+    "file": "puppeteer-HTTPRequest.ts",
+    "repository": "https://github.com/puppeteer/puppeteer",
+    "commit": "61c42544a6f5a783d14f502ffea25fec96437cf3",
+    "path": "packages/puppeteer-core/src/cdp/HTTPRequest.ts"
+  },
+  {
+    "file": "fluentui-analyze.ts",
+    "repository": "https://github.com/microsoft/fluentui",
+    "commit": "2a7b620d972da33efc97f8f19030cb7d6e41910b",
+    "path": "tools/react-compiler-analyzer/src/commands/analyze.ts"
+  },
+  {
+    "file": "fluentui-shared.ts",
+    "repository": "https://github.com/microsoft/fluentui",
+    "commit": "2a7b620d972da33efc97f8f19030cb7d6e41910b",
+    "path": "tools/react-compiler-analyzer/src/commands/shared.ts"
+  },
+  {
+    "file": "fluentui-types.ts",
+    "repository": "https://github.com/microsoft/fluentui",
+    "commit": "2a7b620d972da33efc97f8f19030cb7d6e41910b",
+    "path": "tools/react-compiler-analyzer/src/types.ts"
+  },
+  {
+    "file": "vscode-abstractSynchronizer.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/platform/userDataSync/common/abstractSynchronizer.ts"
+  },
+  {
+    "file": "vscode-userDataSync.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/platform/userDataSync/common/userDataSync.ts"
+  },
+  {
+    "file": "vscode-callStackView.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/workbench/contrib/debug/browser/callStackView.ts"
+  },
+  {
+    "file": "vscode-debug.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/workbench/contrib/debug/common/debug.ts"
+  },
+  {
+    "file": "vscode-debugModel.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/workbench/contrib/debug/common/debugModel.ts"
+  },
+  {
+    "file": "effect-inspector.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
+    "path": "packages/ui/devtools/src/internal/inspector.ts"
+  },
+  {
+    "file": "effect-Iterable-tests.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
+    "path": "packages/effect/test/Iterable.test.ts"
+  },
+  {
+    "file": "payload-reduceFieldsToOptions.tsx",
+    "repository": "https://github.com/payloadcms/payload",
+    "commit": "e2ef403795f40adaa150f53263b49c0adc86c5cf",
+    "path": "packages/ui/src/utilities/reduceFieldsToOptions.tsx"
+  },
+  {
+    "file": "typescript-eslint-no-misused-promises.ts",
+    "repository": "https://github.com/typescript-eslint/typescript-eslint",
+    "commit": "37d6b6177ffe900c0190a71e4de7c088e4903132",
+    "path": "packages/eslint-plugin/src/rules/no-misused-promises.ts"
+  },
+  {
+    "file": "effect-trie.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
+    "path": "packages/effect/src/internal/trie.ts"
+  },
+  {
     "file": "lexical-GalleryCards.tsx",
     "repository": "https://github.com/facebook/lexical",
     "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",

@@ -16,7 +16,7 @@ pub type Id = usize;
 macro_rules! names {
     ($(#[$meta:meta])* $name:ident { $($variant:ident $text:literal,)* } else $other:ident) => {
         $(#[$meta])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
         pub enum $name { $($variant,)* $other }
 
         impl $name {
@@ -109,6 +109,7 @@ names! {
         Escape "escape_sequence",
         Template "template_string",
         TemplateSub "template_substitution",
+        TemplateLiteralType "template_literal_type",
         Regex "regex",
         True "true",
         False "false",
@@ -125,6 +126,7 @@ names! {
         OptionalParam "optional_parameter",
         Method "method_definition",
         MethodSig "method_signature",
+        AbstractMethodSig "abstract_method_signature",
         Class "class",
         ClassDecl "class_declaration",
         AbstractClassDecl "abstract_class_declaration",
@@ -163,6 +165,7 @@ names! {
         TypeAnnotation "type_annotation",
         TypePredicate "type_predicate",
         PredicateAnnotation "type_predicate_annotation",
+        Asserts "asserts",
         AssertsAnnotation "asserts_annotation",
         Primitive "predefined_type",
         ParenthesizedType "parenthesized_type",
@@ -179,6 +182,8 @@ names! {
         TypeArgs "type_arguments",
         LiteralType "literal_type",
         TupleType "tuple_type",
+        OptionalType "optional_type",
+        RestType "rest_type",
         FunctionType "function_type",
         ConstructorType "constructor_type",
         CallSig "call_signature",
@@ -259,6 +264,7 @@ pub struct Ast<'a> {
 }
 
 const NONE: u32 = u32::MAX;
+pub(super) const MAX_ANCESTORS: usize = 1_000;
 
 /// How many nested parentheses and assertions to look through. Rules do so for each use of a
 /// variable, so without a limit the time is quadratic for generated code.
@@ -435,7 +441,7 @@ impl<'a> Ast<'a> {
     /// The nearest ancestors, for questions asked for each name of a long `a + b + ...`, whose nodes
     /// are nested as deeply as it is long.
     pub fn near_ancestors(&self, id: Id) -> impl Iterator<Item = Id> {
-        self.ancestors(id).take(1_000)
+        self.ancestors(id).take(MAX_ANCESTORS)
     }
 
     /// The last node of the subtree of `id`.
@@ -544,11 +550,15 @@ impl<'a> Ast<'a> {
             .unwrap_or(id)
     }
 
-    /// The arguments of a call or `new`, or nothing for a tagged template.
     pub fn args(&self, call: Id) -> Vec<Id> {
+        self.arguments(call).collect()
+    }
+
+    pub fn arguments(&self, call: Id) -> impl Iterator<Item = Id> {
         self.field(call, F::Arguments)
             .filter(|&args| self.kind(args) == K::Args)
-            .map_or_else(Vec::new, |args| self.children(args).collect())
+            .into_iter()
+            .flat_map(|args| self.children(args))
     }
 
     /// The callee of a call or `new` without parentheses.
@@ -601,18 +611,19 @@ impl<'a> Ast<'a> {
 
     /// Whether both subtrees consist of the same tokens, whatever their whitespace and comments.
     pub fn same(&self, a: Id, b: Id) -> bool {
-        let leaves = |id: Id| {
-            self.subtree(id).filter(|&leaf| {
-                self.last(leaf) == leaf && self.nodes[leaf].end > self.nodes[leaf].start
-            })
-        };
         // A string without a fragment node has only its quotes as leaves, so compare whole texts first.
         self.text(a) == self.text(b)
             // The first leaf of a long `a || b || ...` is deep, so finding it for each operator is quadratic.
             || self.last(a) - a == self.last(b) - b
-                && leaves(a)
-                    .map(|id| self.text(id))
-                    .eq(leaves(b).map(|id| self.text(id)))
+                && self.leaf_texts(a).eq(self.leaf_texts(b))
+    }
+
+    pub(super) fn leaf_texts(&self, id: Id) -> impl Iterator<Item = &'a str> {
+        self.subtree(id)
+            .filter(|&leaf| {
+                self.last(leaf) == leaf && self.nodes[leaf].end > self.nodes[leaf].start
+            })
+            .map(|leaf| self.text(leaf))
     }
 
     /// The quotation mark of the first string.

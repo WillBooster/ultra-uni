@@ -116,9 +116,10 @@ pub fn run(ctx: &mut Ctx, options: &crate::lint::Options) {
     recursion::check(ctx);
     classes::unused_private_members(ctx);
     literals::check_whitespace(ctx);
-    let style = style::Selection::new(options);
+    let mut style = style::Selection::new(options, ctx.ast);
+    style.iter().for_each(|style| style.check_file(ctx));
     for id in 0..ctx.ast.nodes.len() {
-        if let Some(style) = &style {
+        if let Some(style) = &mut style {
             style.check(ctx, id);
         }
         match ctx.ast.kind(id) {
@@ -127,7 +128,7 @@ pub fn run(ctx: &mut Ctx, options: &crate::lint::Options) {
             K::Array => objects::array(ctx, id),
             K::Str | K::Template => literals::string(ctx, id),
             K::Number => literals::number(ctx, id),
-            K::Regex => patterns::literal(ctx, id),
+            K::Regex => patterns::literal(ctx, id, style.as_ref()),
             K::Await => calls::await_expression(ctx, id),
             K::Spread => {
                 expressions::optional_chain(ctx, id);
