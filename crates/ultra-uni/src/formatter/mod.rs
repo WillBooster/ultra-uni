@@ -621,14 +621,6 @@ pub fn format_embedded(
     language: &str,
     source: &str,
     levels: usize,
-) -> Option<Result<String, Rejection>> {
-    format_embedded_with_profile(language, source, levels, Profile::Default)
-}
-
-fn format_embedded_with_profile(
-    language: &str,
-    source: &str,
-    levels: usize,
     profile: Profile,
 ) -> Option<Result<String, Rejection>> {
     let rules = resolve_profile(language, profile)?;
@@ -1726,14 +1718,18 @@ mod tests {
         let expected = ".a {\n      color: red;\n      content: \"x\";\n    }\n    \
                         /* b */\n    .b {\n      margin: 0;\n    }";
         assert_eq!(
-            format_embedded("css", source, 2).unwrap().as_deref(),
+            format_embedded("css", source, 2, Profile::Default)
+                .unwrap()
+                .as_deref(),
             Ok(expected)
         );
 
         let call = |length: usize| format!(".a {{\n  b: c(d, {});\n}}", "e".repeat(length));
         let widest = call(LINE_WIDTH - "  b: c(d, );".len());
         let is_whole = |levels| {
-            let formatted = format_embedded("css", &widest, levels).unwrap().unwrap();
+            let formatted = format_embedded("css", &widest, levels, Profile::Default)
+                .unwrap()
+                .unwrap();
             formatted.contains("c(d, e")
         };
         assert!(is_whole(0));

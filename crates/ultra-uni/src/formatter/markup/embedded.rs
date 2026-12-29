@@ -1,5 +1,5 @@
 use super::{Node, Writer};
-use crate::formatter::format_embedded_with_profile;
+use crate::formatter::format_embedded;
 use crate::parse::vue::attribute;
 
 pub(super) fn has_policy(source: &str, root: Node) -> bool {
@@ -35,7 +35,7 @@ impl<'s> Writer<'s> {
         let indent = if self.vue && level == 0 { 0 } else { level + 1 };
         let part = self
             .language(node, open)
-            .and_then(|language| format_embedded_with_profile(language, body, indent, self.profile))
+            .and_then(|language| format_embedded(language, body, indent, self.profile))
             .and_then(Result::ok);
         match part {
             Some(code) if !code.is_empty() => {
