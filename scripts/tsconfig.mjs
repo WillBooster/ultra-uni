@@ -26,9 +26,7 @@ export function tsconfigs(rootOf, note) {
       if (file === undefined) return {};
       const nearest = read(file);
       if (nearest.references.length === 0) return nearest.options;
-      const source = nearest.physical(target);
-      const sensitive = caseSensitive(source, nearest.physical);
-      return including(file, { source, sensitive }, read, new Set()) ?? nearest.options;
+      return including(file, nearest.physical(target), read, new Set()) ?? nearest.options;
     },
   };
 }
@@ -41,7 +39,7 @@ function including(file, target, read, seen) {
   if (seen.has(file)) return;
   seen.add(file);
   const config = read(file);
-  if (config.files(target.sensitive).has(target.source)) return config.options;
+  if (config.files().has(target)) return config.options;
   for (const reference of config.references) {
     const options = including(reference, target, read, seen);
     if (options) return options;
@@ -81,48 +79,19 @@ function readConfiguration(file, extended, note) {
     note(unsupportedOption(file, diagnostic));
   }
   const references = (config.projectReferences ?? []).map(ts.resolveProjectReferencePath).filter(ts.sys.fileExists);
+  let files;
   return {
     options: projectOptions(ts, config.options),
     references,
     physical,
-    files: projectFiles(ts, config.options, physical),
-  };
-}
-
-function projectFiles(ts, options, physical) {
-  const cache = new Map();
-  return (sensitive) => {
-    if (!cache.has(sensitive)) {
-      const host = { useCaseSensitiveFileNames: sensitive, readDirectory: directoryReader(ts, sensitive) };
+    files() {
+      // A hook needs the directory scan only to choose between referenced projects.
+      const { options } = config;
+      const specs = options.configFile.configFileSpecs;
       const base = path.dirname(options.configFilePath);
-      const files = ts.getFileNamesFromConfigSpecs(options.configFile.configFileSpecs, base, options, host);
-      cache.set(sensitive, new Set(files.map(physical)));
-    }
-    return cache.get(sensitive);
+      return (files ??= new Set(ts.getFileNamesFromConfigSpecs(specs, base, options, ts.sys).map(physical)));
+    },
   };
-}
-
-// TypeScript tests the volume containing its own installation. A source file can be on a different volume.
-function caseSensitive(file, physical) {
-  const alternate = path
-    .basename(file)
-    .replace(/[A-Za-z]/u, (letter) => (letter === letter.toUpperCase() ? letter.toLowerCase() : letter.toUpperCase()));
-  return physical(file) !== physical(path.join(path.dirname(file), alternate));
-}
-
-function directoryReader({ matchFiles, sys }, sensitive) {
-  return (base, extensions, exclude, include, depth) =>
-    matchFiles(
-      base,
-      extensions,
-      exclude,
-      include,
-      sensitive,
-      sys.getCurrentDirectory(),
-      depth,
-      sys.getAccessibleFileSystemEntries,
-      sys.realpath
-    );
 }
 
 function unsupportedOption(config, { file, start, length, code }) {
