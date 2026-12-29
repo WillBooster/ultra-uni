@@ -73,3 +73,20 @@ test('reserves configured operator edits for unsafe fixes on known primitives', 
   const { result } = z.object({ result: z.string() }).parse(body);
   expect(result).toContain(input.split('\n')[90]);
 });
+
+test('keeps a loose comparison with parenthesized null under each null exception', async () => {
+  const input = readFileSync(new URL('../fixtures/oss/scattertext-rectangle-holder.js', import.meta.url), 'utf8');
+  for (const eqeqeq of [
+    ['error', 'smart'],
+    ['error', 'always', { null: 'ignore' }],
+    ['error', 'always', { null: 'never' }],
+  ]) {
+    expect(await call('lint', 'javascript', input, { rules: { eqeqeq } })).toMatchObject({
+      body: {
+        result: expect.not.arrayContaining([
+          expect.objectContaining({ rule: 'eqeqeq', start: expect.objectContaining({ line: 56 }) }),
+        ]),
+      },
+    });
+  }
+});

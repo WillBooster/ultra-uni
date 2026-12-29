@@ -179,7 +179,9 @@ fn equality(ctx: &mut Ctx, id: Id, policy: Option<(Equality, NullComparison)>) {
     ) else {
         return;
     };
-    let compares_null = ast.kind(left) == K::Null || ast.kind(right) == K::Null;
+    let compares_null = [left, right]
+        .into_iter()
+        .any(|operand| ast.kind(ast.peel(operand)) == K::Null);
     if compares_null && matches!(null, NullComparison::Ignore) {
         return;
     }

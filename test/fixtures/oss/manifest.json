@@ -2710,5 +2710,11 @@
     "repository": "https://github.com/formatjs/formatjs",
     "commit": "3c9fa4d4e7982bfd5307811070ee56459ed8b928",
     "path": "packages/bigdecimal/index.ts"
+  },
+  {
+    "file": "scattertext-rectangle-holder.js",
+    "repository": "https://github.com/JasonKessler/scattertext",
+    "commit": "fda3072d7aaaae125a729dd73b0b452f71e583a5",
+    "path": "scattertext/data/viz/scripts/rectangle-holder.js"
   }
 ]
