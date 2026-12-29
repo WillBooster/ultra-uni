@@ -3313,6 +3313,44 @@ export function bad(item: Item) { log(item); return item.name; }`,
     useError: { code: 'TS18048', start: { line: 6 } },
     absent: [['xtermTerminal.ts', 'possibly']],
   },
+  {
+    name: 'an instance of a subclass after a test for its base',
+    files: {
+      'source/core/errors.ts': fixture('got-errors.ts'),
+      'source/core/response.ts': fixture('got-response.ts'),
+      'source/index.ts': fixture('got-index.ts'),
+      'test/error.ts': fixture('got-error-test.ts'),
+      'test/helpers/rejects.ts': fixture('got-rejects.ts'),
+    },
+    use: `class Base { id = 1; }
+class A extends Base { a = 1; }
+class B extends Base { constructor(public b: number) { super(); } }
+interface Named { name: string }
+class Person implements Named { constructor(public name: string, public age: number) {} }
+export const one = (x: A | null) => (x instanceof Base ? x.a : 0);
+export const rest = (x: A | { z: number }) => { if (x instanceof Base) return x.a; return x.z; };
+export const two = (x: A | B | string) => { if (!(x instanceof Base)) return 0; return 'a' in x ? x.a : x.b; };
+export const other = (x: Named) => (x instanceof Person ? x.age : 0);
+export const bad = (x: Base | null) => (x instanceof Base ? x.a : 0);`,
+    useError: { code: 'TS2339', start: { line: 10 } },
+    absent: [['test/error.ts', "'error.response' is possibly"]],
+  },
+  {
+    name: 'static members that a namespace in a module augmentation adds to a class',
+    files: {
+      'animationGroup.pure.ts': fixture('babylon-animationGroup.pure.ts'),
+      'animationGroup.types.ts': fixture('babylon-animationGroup.types.ts'),
+      'shape.ts': 'export class Shape { static own = 1; }',
+      'shape.types.ts': `import { Shape } from './shape';
+declare module './shape' { namespace Shape { export let parse: (text: string) => Shape; } }`,
+    },
+    use: `import { Shape } from './shape';
+Shape.parse = () => new Shape();
+export const own: number = Shape.own + Shape.parse.length;
+export const bad = new Shape().parse;`,
+    useError: { code: 'TS2339', start: { line: 4 } },
+    absent: [['animationGroup.pure.ts', "does not exist on type 'AnimationGroup'"]],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

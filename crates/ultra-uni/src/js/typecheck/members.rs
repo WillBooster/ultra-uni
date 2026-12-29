@@ -325,17 +325,11 @@ impl<'a> Project<'a> {
         ast.children(body)
             .filter(move |&id| class_value == ast.token(id, "static").is_some())
             .flat_map(move |id| {
-                let params = (!class_value && ast.kind(id) == K::Method)
-                    .then(|| ast.field(id, F::Parameters))
-                    .flatten();
-                let parameters = params
+                let parameters = (!class_value)
+                    .then(|| parameter_properties(ast, id))
                     .into_iter()
-                    .flat_map(|params| ast.children(params))
-                    .filter_map(|param| {
-                        let name = ast.field(param, F::Pattern)?;
-                        ast.is_parameter_property(param)
-                            .then(|| Member::Parameter(ast.text(name), param))
-                    });
+                    .flatten()
+                    .map(|(name, id)| Member::Parameter(name, id));
                 parameters.chain(self.classify_member(site.at(id)))
             })
     }
@@ -357,6 +351,18 @@ impl<'a> Project<'a> {
         }
         self.member_name(site).map(|name| Member::Named(name, id))
     }
+}
+
+/// The parameters of a method that declare properties, which only those of a constructor can.
+pub(super) fn parameter_properties<'t, 'a>(
+    ast: &'t Ast<'a>,
+    method: Id,
+) -> impl Iterator<Item = (&'a str, Id)> + 't {
+    let params = (ast.kind(method) == K::Method).then(|| ast.field(method, F::Parameters));
+    (params.flatten().into_iter())
+        .flat_map(|params| ast.children(params))
+        .filter(|&param| ast.is_parameter_property(param))
+        .filter_map(|param| Some((ast.text(ast.field(param, F::Pattern)?), param)))
 }
 
 impl<'a> Index<'a> {

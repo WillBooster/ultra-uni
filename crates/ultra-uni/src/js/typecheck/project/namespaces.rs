@@ -18,6 +18,10 @@ impl<'a> Project<'a> {
             let mut interfaces = Vec::new();
             for (owner, member) in self.shared_members(target, part) {
                 let list = if self.is_namespace(member) {
+                    if !self.is_namespace(owner) {
+                        self.add_namespace(owner, member);
+                        continue;
+                    }
                     &mut pending
                 } else {
                     &mut interfaces
@@ -26,6 +30,15 @@ impl<'a> Project<'a> {
             }
             self.join_interfaces(interfaces);
             self.extend_interface(self.primary_interface(target), part);
+        }
+    }
+
+    /// Puts a namespace beside the class of the same name, as if both were in one file.
+    fn add_namespace(&mut self, class: Site, namespace: Site) {
+        if let Some(name) = self.field(class, F::Name).map(|name| self.text(name)) {
+            self.inferences.path_targets.get_mut().clear();
+            let names = &mut self.files[class.file].names;
+            names.namespaces.entry(name).or_insert(namespace);
         }
     }
 
@@ -76,7 +89,7 @@ impl<'a> Project<'a> {
             return Some((member, owner));
         }
         let is_shared = if meaning == Meaning::Namespace {
-            self.is_namespace(owner)
+            self.is_namespace(owner) || is_class(owner)
         } else {
             is_interface(member) && (is_interface(owner) || is_class(owner))
         };

@@ -3718,5 +3718,47 @@
     "repository": "https://github.com/KOTTAGENVH/mu",
     "commit": "c3d801022d54d4e7e16f0525b7cd060aa47a1c55",
     "path": "mu/src/engines/chess/constants.ts"
+  },
+  {
+    "file": "got-errors.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "source/core/errors.ts"
+  },
+  {
+    "file": "got-response.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "source/core/response.ts"
+  },
+  {
+    "file": "got-index.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "source/index.ts"
+  },
+  {
+    "file": "got-error-test.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "test/error.ts"
+  },
+  {
+    "file": "got-rejects.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "test/helpers/rejects.ts"
+  },
+  {
+    "file": "babylon-animationGroup.types.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "3ab899064e8c97430b50ede52585945e6a582da7",
+    "path": "packages/dev/core/src/Animations/animationGroup.types.ts"
+  },
+  {
+    "file": "babylon-animationGroup.pure.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "3ab899064e8c97430b50ede52585945e6a582da7",
+    "path": "packages/dev/core/src/Animations/animationGroup.pure.ts"
   }
 ]

@@ -1,7 +1,10 @@
 use std::rc::Rc;
 
 use super::{
-    F, K, Meaning, Project, Site, alternatives::flat_parts, exports::Export, members::object_member,
+    F, K, Meaning, Project, Site,
+    alternatives::flat_parts,
+    exports::Export,
+    members::{object_member, parameter_properties},
 };
 
 #[derive(Clone)]
@@ -283,15 +286,20 @@ impl<'a> Project<'a> {
             let ast = self.ast(owner);
             let body = ast.field(owner.id, F::Body).unwrap_or(owner.id);
             for member in ast.children(body) {
-                if ast.is(
+                if !class_value && self.class_constructor(owner.at(member)) {
+                    members.extend(
+                        parameter_properties(ast, member)
+                            .map(|(name, id)| (name, partial || ast.kind(id) == K::OptionalParam)),
+                    );
+                } else if ast.is(
                     member,
                     &[K::PropertySignature, K::Field, K::MethodSig, K::Method],
                 ) && let Some(key) = self.structural_key(owner.at(member), class_value)
                 {
                     members.push((key, partial || ast.token(member, "?").is_some()));
-                    if members.len() > 1024 {
-                        return false;
-                    }
+                }
+                if members.len() > 1024 {
+                    return false;
                 }
             }
             true

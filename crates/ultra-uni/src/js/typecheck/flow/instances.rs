@@ -31,11 +31,11 @@ impl<'a> Project<'a> {
             };
         };
         if success {
-            return target;
+            return self.instance_of(ty, &target);
         }
         let is_target = |part: &Type<'a>| match (part, &target) {
-            (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) => {
-                Some(self.primary_interface(*a) == self.primary_interface(*b))
+            (Shape(_) | Applied(..), Shape(_) | Applied(..)) => {
+                Some(self.is_instance(part, &target) == Some(true))
             }
             _ => None,
         };
@@ -47,6 +47,35 @@ impl<'a> Project<'a> {
             Opaque
         } else {
             ty
+        }
+    }
+
+    /// `ty` after a successful test. Like TypeScript, looks at the classes before the structure.
+    fn instance_of(&self, ty: Type<'a>, target: &Type<'a>) -> Type<'a> {
+        let parts = ty.choices();
+        for expected in [Some(true), None] {
+            let mut instances = (parts.iter())
+                .filter(|part| self.is_instance(part, target) == expected)
+                .peekable();
+            if instances.peek().is_some() {
+                return Type::union(instances.cloned());
+            }
+        }
+        if parts.iter().any(|part| self.has_shape_of(target, part)) {
+            return target.clone();
+        }
+        self.is_a(ty, target)
+    }
+
+    /// Whether the class of `part` is the one of `target` or extends it, if that is known.
+    fn is_instance(&self, part: &Type<'a>, target: &Type<'a>) -> Option<bool> {
+        match (part, target) {
+            (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _))
+                if self.primary_interface(*a) == self.primary_interface(*b) =>
+            {
+                Some(true)
+            }
+            _ => self.extends(part, target),
         }
     }
 

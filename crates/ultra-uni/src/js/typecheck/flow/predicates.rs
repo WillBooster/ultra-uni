@@ -379,23 +379,33 @@ impl<'a> Project<'a> {
         }
     }
 
-    /// Whether `ty` is an interface or a class that extends `base`.
+    /// Whether `ty` is an interface or a class that extends or could extend `base`.
     fn derives_from(&self, ty: &Type<'a>, base: &Type<'a>) -> bool {
+        self.extends(ty, base) != Some(false)
+    }
+
+    /// Whether `ty` is an interface or a class that extends `base`, if its bases are known.
+    pub(super) fn extends(&self, ty: &Type<'a>, base: &Type<'a>) -> Option<bool> {
         let (Shape(owner) | Applied(owner, _), Shape(base) | Applied(base, _)) = (ty, base) else {
-            return false;
+            return Some(false);
         };
         let (owner, base) = (
             self.primary_interface(*owner),
             self.primary_interface(*base),
         );
-        owner != base
-            && !self.visit_hierarchy(owner, false, &mut |part, _| {
-                self.primary_interface(part) != base
-            })
+        if owner == base {
+            return Some(false);
+        }
+        let mut is_found = false;
+        let is_complete = self.visit_hierarchy(owner, false, &mut |part, _| {
+            is_found = self.primary_interface(part) == base;
+            !is_found
+        });
+        (is_found || is_complete).then_some(is_found)
     }
 
     /// Whether `ty` is assignable to `base` and declares its optional members, too.
-    fn has_shape_of(&self, ty: &Type<'a>, base: &Type<'a>) -> bool {
+    pub(super) fn has_shape_of(&self, ty: &Type<'a>, base: &Type<'a>) -> bool {
         // Only the type of an object literal has the keys of an index signature implicitly.
         let lacks_index = match (ty, base) {
             (Shape(own) | Applied(own, _), Shape(expected) | Applied(expected, _)) => {
