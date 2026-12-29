@@ -60,14 +60,16 @@ test.each([
   {
     layout: 'indents continued operands',
     file: 'konva-Canvas.ts',
-    lines: `            err.message +
+    lines: `
+            err.message +
             ' For more info read https://konvajs.org/docs/posts/Tainted_Canvas.html.'
 `,
   },
   {
     layout: 'indents continued operands in arguments',
     file: 'craft-ghPages.ts',
-    lines: `              'Another push replaced these docs, so they are not live.'
+    lines: `
+              'Another push replaced these docs, so they are not live.'
 `,
   },
   {
