@@ -33,7 +33,7 @@ pub fn body(ctx: &mut Ctx, id: Id) {
     }
 }
 
-fn is_constructor(ast: &Ast, member: Id) -> bool {
+pub(super) fn is_constructor(ast: &Ast, member: Id) -> bool {
     ast.kind(member) == K::Method
         && ast.token(member, "static").is_none()
         && ast
