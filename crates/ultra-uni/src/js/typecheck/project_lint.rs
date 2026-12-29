@@ -280,16 +280,65 @@ impl<'a> Project<'a> {
 
     fn method_needs_receiver(&self, decl: Site) -> bool {
         let ast = self.ast(decl);
-        if !ast.is(decl.id, &[K::Method, K::MethodSig]) || this_is_void(ast, decl.id) {
+        if !ast.is(decl.id, &[K::Method, K::MethodSig]) {
             return false;
         }
-        let console = self.files[decl.file].path.is_empty()
-            && ast
-                .near_ancestors(decl.id)
-                .find(|&id| ast.kind(id) == K::Interface)
-                .and_then(|id| ast.field(id, F::Name))
-                .is_some_and(|name| ast.text(name) == "Console");
-        !console
+        if let Some(receiver) = self.explicit_receiver(decl) {
+            return !self.void_receiver(receiver);
+        }
+        let Some(owner) = ast
+            .parent(decl.id)
+            .and_then(|body| ast.parent(body))
+            .filter(|&id| ast.kind(id) == K::Interface)
+        else {
+            return true;
+        };
+        if self.files[decl.file].path.is_empty() {
+            return ast
+                .field(owner, F::Name)
+                .is_none_or(|name| ast.text(name) != "Console");
+        }
+        let global_math = ast
+            .field(owner, F::Name)
+            .is_some_and(|name| ast.text(name) == "Math")
+            && self
+                .fragments(decl.at(owner))
+                .any(|part| self.files[part.file].path.is_empty());
+        !global_math || !self.standard_math_method(decl)
+    }
+
+    fn void_receiver(&self, receiver: Site) -> bool {
+        let ast = self.ast(receiver);
+        ast.field(receiver.id, F::Type)
+            .and_then(|ty| ast.first(ty))
+            .is_some_and(|ty| ast.text(ty) == "void")
+    }
+
+    fn standard_math_method(&self, decl: Site) -> bool {
+        let Some(name) = self.member_name(decl) else {
+            return false;
+        };
+        let (arity, rest) = match name {
+            "min" | "max" | "hypot" => (1, true),
+            "atan2" | "imul" | "pow" => (2, false),
+            "abs" | "acos" | "acosh" | "asin" | "asinh" | "atan" | "atanh" | "cbrt" | "ceil"
+            | "clz32" | "cos" | "cosh" | "exp" | "expm1" | "floor" | "fround" | "f16round"
+            | "log" | "log1p" | "log2" | "log10" | "round" | "sign" | "sin" | "sinh" | "sqrt"
+            | "tan" | "tanh" | "trunc" => (1, false),
+            "random" => (0, false),
+            _ => return false,
+        };
+        let params = self.parameters(decl);
+        let ast = self.ast(decl);
+        let expected = if rest { "number[]" } else { "number" };
+        params.len() == arity
+            && params.iter().all(|param| {
+                ast.children(param.id).any(|id| ast.kind(id) == K::Rest) == rest
+                    && ast
+                        .field(param.id, F::Type)
+                        .and_then(|ty| ast.first(ty))
+                        .is_some_and(|ty| ast.text(ty) == expected)
+            })
     }
 
     fn destructured_methods(&self, site: Site, mut report: impl FnMut(Id)) {
@@ -485,19 +534,6 @@ fn detached(ast: &Ast, mut id: Id) -> bool {
         }
     }
     false
-}
-
-fn this_is_void(ast: &Ast, id: Id) -> bool {
-    ast.field(id, F::Parameters)
-        .and_then(|params| ast.children(params).next())
-        .is_some_and(|first| {
-            ast.field(first, F::Pattern)
-                .is_some_and(|p| ast.kind(p) == K::This)
-                && ast
-                    .field(first, F::Type)
-                    .and_then(|ty| ast.children(ty).next())
-                    .is_some_and(|ty| ast.text(ty) == "void")
-        })
 }
 
 fn primitive(name: &str) -> u8 {
