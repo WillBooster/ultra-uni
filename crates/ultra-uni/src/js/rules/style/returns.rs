@@ -8,11 +8,15 @@ const FUNCTIONS: &[K] = &[K::Arrow, K::Function, K::Generator];
 
 pub fn check(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
-    if !ctx.typescript || return_type(ast, id).is_some() || ast.field(id, F::Body).is_none() {
+    if !ctx.typescript || return_type(ast, id).is_some() {
         return;
     }
     let kind = ast.kind(id);
     let is_untyped = match kind {
+        K::MethodSig | K::AbstractMethodSig => {
+            ast.parent_kind(id) == K::ClassBody && !has_no_return_type(ast, id)
+        }
+        _ if ast.field(id, F::Body).is_none() => false,
         K::FunctionDecl | K::GeneratorDecl => true,
         K::Method => !has_no_return_type(ast, id) && !is_property_of_typed_object(ast, id),
         _ => !is_typed(ast, id) && !inherits_return_type(ast, id) && !returns_constant(ast, id),

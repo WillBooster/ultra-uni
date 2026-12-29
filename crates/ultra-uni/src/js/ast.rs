@@ -125,6 +125,7 @@ names! {
         OptionalParam "optional_parameter",
         Method "method_definition",
         MethodSig "method_signature",
+        AbstractMethodSig "abstract_method_signature",
         Class "class",
         ClassDecl "class_declaration",
         AbstractClassDecl "abstract_class_declaration",

@@ -184,6 +184,7 @@ impl Selection {
                 id,
                 "Import the type at the top of the file with `import type`",
             ),
+            K::MethodSig | K::AbstractMethodSig if self.return_type => returns::check(ctx, id),
             _ if ctx.ast.is_function(id) => {
                 if self.return_type {
                     returns::check(ctx, id);
@@ -650,6 +651,15 @@ mod tests {
     fn assert_no_findings(language: &str, source: &str, rule: &str, lines: &[u32]) {
         let diagnostics = findings(language, source, rule);
         assert!(!diagnostics.iter().any(|d| lines.contains(&d.start.line)));
+    }
+
+    #[test]
+    fn requires_return_types_on_overloads_and_abstract_methods() {
+        let source = include_str!("../../../../../test/fixtures/oss/nest-http-adapter.ts");
+        let diagnostics = findings("typescript", source, super::RETURN_TYPE);
+        for line in [122, 123, 542] {
+            assert!(diagnostics.iter().any(|d| d.start.line == line));
+        }
     }
 
     #[test]

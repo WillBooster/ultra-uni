@@ -2698,5 +2698,11 @@
     "repository": "https://github.com/mermaid-js/mermaid",
     "commit": "8816152368322bfe6c617ceeafe4269b9c83e7ee",
     "path": "packages/core/src/layout/layered/layered.ts"
+  },
+  {
+    "file": "nest-http-adapter.ts",
+    "repository": "https://github.com/nestjs/nest",
+    "commit": "cc01faea7adbe6a549707b5d77a9016e97b8fc64",
+    "path": "packages/core/adapters/http-adapter.ts"
   }
 ]
