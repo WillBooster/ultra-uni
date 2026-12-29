@@ -58,13 +58,16 @@ fn error_handler(ast: &Ast, decl: &Decl) -> Option<Id> {
     } else {
         parent
     };
-    let is_first = ast.is(function, &[K::Arrow, K::Function, K::Generator])
-        && parameters(ast, function).next() == Some(decl.node)
-        && parameter_pattern(ast, decl.node) == decl.name;
+    if !ast.is(function, &[K::Arrow, K::Function, K::Generator])
+        || parameter_pattern(ast, decl.node) != decl.name
+        || parameters(ast, function).next() != Some(decl.node)
+    {
+        return None;
+    }
     let wrapped = |&id: &Id| ast.parent(id).filter(|&outer| ast.kind(outer) == K::Paren);
     let argument = std::iter::successors(Some(function), wrapped).last()?;
-    let args = ast.parent(argument).filter(|_| is_first)?;
-    let call = ast.parent(args).filter(|_| ast.kind(args) == K::Args)?;
+    let args = ast.parent(argument).filter(|&id| ast.kind(id) == K::Args)?;
+    let call = ast.parent(args)?;
     let position = match ast.property_name(ast.field(call, F::Function)?)? {
         "catch" => 0,
         "then" => 1,
