@@ -272,7 +272,9 @@ pub fn takes_function(call: Node) -> bool {
 /// Whether `call` is `f(a, b)` in `f(a, b)(c)`.
 pub fn is_long_curried_call(call: Node) -> bool {
     let count = |call: Node| {
-        child(call, "arguments").map_or(0, |arguments| arguments.code_children().count())
+        child(call, "arguments")
+            .filter(|arguments| arguments.kind() == "arguments")
+            .map_or(0, |arguments| arguments.code_children().count())
     };
     call.kind() == "call_expression"
         && super::is_callee(call)

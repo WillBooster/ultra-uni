@@ -3154,5 +3154,11 @@
     "repository": "https://github.com/microsoft/vscode",
     "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
     "path": "extensions/copilot/src/platform/parser/node/structure.ts"
+  },
+  {
+    "file": "mattermost-themes-body.jsx",
+    "repository": "https://github.com/avasconcelos114/mattermost-themes",
+    "commit": "d446abe02498ffd608593404caae8af254e4e4b2",
+    "path": "src/components/body.jsx"
   }
 ]

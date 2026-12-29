@@ -8,11 +8,18 @@ import { call } from '../helpers/worker';
 
 const languages = new Map([
   ['.js', 'javascript'],
+  ['.jsx', 'javascript'],
   ['.ts', 'typescript'],
   ['.tsx', 'tsx'],
 ]);
 
 test.each([
+  {
+    layout: 'keeps the arguments of a tag together before a multiline template',
+    file: 'mattermost-themes-body.jsx',
+    lines: `\${breakpoint('md', 'lg')\`
+`,
+  },
   {
     layout: 'keeps a trailing block comment outside nested parentheses',
     file: 'vscode-structure.ts',
