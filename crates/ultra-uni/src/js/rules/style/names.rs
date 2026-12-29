@@ -268,7 +268,7 @@ fn is_type_use(ast: &Ast, reference: &Ref) -> bool {
             let key = ast
                 .ancestors(id)
                 .find(|&outer| ast.kind(outer) != K::Member);
-            ast.nodes[id].ambient
+            ast.nodes[id].ambient && ast.parent_kind(id) != K::ImportAlias
                 || key.is_some_and(|key| {
                     ast.kind(key) == K::Computed
                         && matches!(ast.parent_kind(key), K::PropertySignature | K::MethodSig)
