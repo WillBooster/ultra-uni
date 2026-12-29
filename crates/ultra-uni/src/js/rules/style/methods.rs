@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-use std::ops::ControlFlow::{self, Break, Continue};
+use std::ops::ControlFlow::{Break, Continue};
 
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
@@ -7,14 +6,12 @@ use super::super::super::regex::{Tok, parse};
 use super::super::super::scope::MAX_DECLARATIONS;
 use super::at;
 use super::shape::{
-    MethodCall, arrow_expression, is_call, is_in_chain, is_logical, is_number, is_optional_link,
-    method_call, parameter_pattern, parameters,
+    ExpressionDistances, MethodCall, arrow_expression, is_call, is_in_chain, is_logical, is_number,
+    is_optional_link, method_call, parameter_pattern, parameters,
 };
 use super::{
     APPEND, CLONE, NEW, PARAM_NAMES, QUERY, REDUCE, REPLACE_ALL, SPREAD, Selection, THIS_ARGUMENT,
 };
-
-pub(super) type AliasDistances = HashMap<Id, Option<usize>>;
 
 impl Selection {
     pub(super) fn construction(&self, ctx: &mut Ctx, id: Id) {
@@ -277,7 +274,7 @@ fn query(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     }
 }
 
-fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall, arrays: &mut AliasDistances) {
+fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall, arrays: &mut ExpressionDistances) {
     let ast = ctx.ast;
     if ast.peel(ast.field(id, F::Function).unwrap_or(id)) != call.member {
         return;
@@ -329,9 +326,9 @@ fn is_buffer_class(name: &str) -> bool {
         || is_enforced_builtin(name) && name.len() > "Array".len() && name.ends_with("Array")
 }
 
-fn can_be_array(ctx: &Ctx, object: Id, distances: &mut AliasDistances) -> bool {
+fn can_be_array(ctx: &Ctx, object: Id, distances: &mut ExpressionDistances) -> bool {
     let ast = ctx.ast;
-    matches_through_aliases(object, distances, |value| {
+    distances.matches_within(object, MAX_DECLARATIONS, |value| {
         let peeled = ast.peel(value);
         if ast.kind(peeled) == K::Ident
             && let Some(initializer) = ctx.scopes.resolve(peeled).and_then(|symbol| {
@@ -380,7 +377,7 @@ fn array_candidate(ast: &Ast, value: Id, peeled: Id) -> bool {
     })
 }
 
-fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall, patterns: &mut AliasDistances) {
+fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall, patterns: &mut ExpressionDistances) {
     let ast = ctx.ast;
     if !matches!(call.name, "replace" | "replaceAll") {
         return;
@@ -429,9 +426,9 @@ fn regex_parts<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'a str, &'a str)> {
     ast.text(id).strip_prefix('/')?.rsplit_once('/')
 }
 
-fn is_global_pattern(ctx: &Ctx, pattern: Id, distances: &mut AliasDistances) -> bool {
+fn is_global_pattern(ctx: &Ctx, pattern: Id, distances: &mut ExpressionDistances) -> bool {
     let ast = ctx.ast;
-    matches_through_aliases(pattern, distances, |value| {
+    distances.matches_within(pattern, MAX_DECLARATIONS, |value| {
         let value = ast.peel_types(value);
         match ast.kind(value) {
             K::Regex => Break(regex_parts(ast, value).is_some_and(|(_, f)| f.contains('g'))),
@@ -457,30 +454,6 @@ fn is_global_pattern(ctx: &Ctx, pattern: Id, distances: &mut AliasDistances) -> 
             _ => Break(false),
         }
     })
-}
-
-fn matches_through_aliases(
-    mut value: Id,
-    distances: &mut AliasDistances,
-    classify: impl Fn(Id) -> ControlFlow<bool, Id>,
-) -> bool {
-    let mut path = Vec::new();
-    let mut distance = loop {
-        match classify(value) {
-            Break(matches) => break matches.then_some(0),
-            Continue(initializer) => value = initializer,
-        }
-        path.push(value);
-        // A cycle reaches a pending entry before the reverse walk can fill it.
-        if let Some(cached) = distances.insert(value, None) {
-            break cached;
-        }
-    };
-    for alias in path.into_iter().rev() {
-        distances.insert(alias, distance);
-        distance = distance.map(|steps| steps + 1);
-    }
-    distance.is_some_and(|steps| steps < MAX_DECLARATIONS)
 }
 
 fn changes_member(ctx: &Ctx, id: Id) -> bool {

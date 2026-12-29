@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::ControlFlow::{self, Break, Continue};
 
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::literals::string_value;
@@ -47,17 +48,63 @@ pub fn is_optional_link(ast: &Ast, id: Id) -> bool {
 }
 
 pub fn is_in_chain(ast: &Ast, id: Id) -> bool {
-    let link = |id: Id| {
-        let inner = ast.field(id, F::Object).or_else(|| {
-            (ast.kind(id) == K::Call)
-                .then(|| ast.field(id, F::Function))
-                .flatten()
-        });
-        inner.map(|inner| ast.peel_types(inner))
-    };
-    std::iter::successors(Some(ast.peel_types(id)), |&id| link(id))
-        .take(MAX_CHAIN)
-        .any(|id| ast.is(id, &[K::Member, K::Subscript, K::Call]) && is_optional_link(ast, id))
+    let mut current = ast.peel_types(id);
+    for _ in 0..MAX_CHAIN {
+        match chain_link(ast, current) {
+            Break(optional) => return optional,
+            Continue(inner) => current = inner,
+        }
+    }
+    false
+}
+
+fn chain_link(ast: &Ast, id: Id) -> ControlFlow<bool, Id> {
+    if matches!(ast.kind(id), K::Member | K::Subscript | K::Call) && is_optional_link(ast, id) {
+        return Break(true);
+    }
+    let inner = ast.field(id, F::Object).or_else(|| {
+        (ast.kind(id) == K::Call)
+            .then(|| ast.field(id, F::Function))
+            .flatten()
+    });
+    inner.map_or(Break(false), |inner| Continue(ast.peel_types(inner)))
+}
+
+#[derive(Default)]
+pub struct ExpressionDistances(HashMap<Id, Option<usize>>);
+
+impl ExpressionDistances {
+    pub fn in_optional_chain(&mut self, ast: &Ast, id: Id) -> bool {
+        self.matches_within(ast.peel_types(id), MAX_CHAIN, |id| chain_link(ast, id))
+    }
+
+    pub fn matches_within(
+        &mut self,
+        mut id: Id,
+        limit: usize,
+        step: impl Fn(Id) -> ControlFlow<bool, Id>,
+    ) -> bool {
+        if let Some(distance) = self.0.get(&id) {
+            return distance.is_some_and(|steps| steps < limit);
+        }
+        let mut path = Vec::new();
+        let mut distance = loop {
+            match step(id) {
+                Break(matches) => break matches.then_some(0),
+                Continue(next) => id = next,
+            }
+            path.push(id);
+            // A cycle reaches a pending entry before the reverse walk can fill it.
+            if let Some(cached) = self.0.insert(id, None) {
+                break cached;
+            }
+        };
+        for node in path.into_iter().rev() {
+            self.0.insert(node, distance);
+            distance = distance.map(|steps| steps + 1);
+        }
+        distance.is_some_and(|steps| steps < limit)
+    }
 }
 
 #[derive(Default)]

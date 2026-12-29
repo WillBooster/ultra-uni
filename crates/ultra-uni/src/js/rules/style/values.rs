@@ -1,22 +1,29 @@
 use std::collections::HashMap;
+use std::ops::ControlFlow::{Break, Continue};
 
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::super::scope::flag;
 use super::shape::{
-    ExpressionParents, arrow_expression, is_call, is_in_chain, is_number, is_optional_link,
-    method_call, parameter_default, parameters, same_expression,
+    ExpressionDistances, ExpressionParents, arrow_expression, is_call, is_in_chain, is_number,
+    is_optional_link, method_call, parameter_default, parameters, same_expression,
 };
 use super::{
     AWAIT_MEMBER, GLOBAL_THIS, INDEX_CHECK, LENGTH, NULL, OBJECT_DEFAULT, Selection, UNDEFINED,
 };
+
+#[derive(Default)]
+pub(super) struct LengthContext {
+    optional: ExpressionDistances,
+    boolean: ExpressionDistances,
+}
 
 impl Selection {
     pub(super) fn value(&mut self, ctx: &mut Ctx, id: Id) {
         let kind = ctx.ast.kind(id);
         match kind {
             K::Null if self.null => null(ctx, id),
-            K::Member if self.length => length(ctx, id, &self.parents),
+            K::Member if self.length => length(ctx, id, &self.parents, &mut self.length_context),
             K::Await if self.await_member => await_member(ctx, id),
             K::Binary if self.index_check => index_check(ctx, id, &mut self.index_searches),
             K::Ident if self.undefined && ctx.is_undefined(id) => undefined(ctx, id),
@@ -84,21 +91,14 @@ fn takes_null(ast: &Ast, list: Id, null: Id) -> bool {
     }
 }
 
-fn length(ctx: &mut Ctx, id: Id, parents: &ExpressionParents) {
+fn length(ctx: &mut Ctx, id: Id, parents: &ExpressionParents, context: &mut LengthContext) {
     let ast = ctx.ast;
     let (Some(name), Some(object)) = (ast.property_name(id), ast.field(id, F::Object)) else {
         return;
     };
     if !matches!(name, "length" | "size")
         || ast.kind(object) == K::This
-        || !parents.outer_parent(ast, id).is_some_and(|parent| {
-            matches!(
-                ast.kind(parent),
-                K::Binary | K::If | K::While | K::Do | K::For | K::Ternary
-            ) || is_not(ast, parent)
-                || is_boolean_call(ast, parent)
-        })
-        || is_in_chain(ast, id)
+        || context.optional.in_optional_chain(ast, id)
     {
         return;
     }
@@ -108,7 +108,10 @@ fn length(ctx: &mut Ctx, id: Id, parents: &ExpressionParents) {
     let (start, checks_zero) = compared.unwrap_or((id, false));
     let (check, negated) = boolean_ancestor(ast, start, parents);
     let checks_zero = checks_zero != negated;
-    if compared.is_none() && !guards_value(ast, id) && !is_boolean(ast, check, parents) {
+    if compared.is_none()
+        && !guards_value(ast, id)
+        && !is_boolean(ast, check, parents, &mut context.boolean)
+    {
         return;
     }
     let operator = if checks_zero { "===" } else { ">" };
@@ -182,33 +185,34 @@ fn is_boolean_call(ast: &Ast, id: Id) -> bool {
         && ast.arguments(id).take(2).count() == 1
 }
 
-/// How many logical operators around an expression to look at, because each operand looks.
 const MAX_OPERANDS: usize = 1_000;
 
-fn is_boolean(ast: &Ast, id: Id, parents: &ExpressionParents) -> bool {
-    let mut id = id;
-    for _ in 0..MAX_OPERANDS {
-        if is_not(ast, id) || is_boolean_call(ast, id) {
-            return true;
-        }
+fn is_boolean(
+    ast: &Ast,
+    id: Id,
+    parents: &ExpressionParents,
+    distances: &mut ExpressionDistances,
+) -> bool {
+    if is_not(ast, id) || is_boolean_call(ast, id) {
+        return true;
+    }
+    distances.matches_within(id, MAX_OPERANDS, |id| {
         let Some(parent) = parents.outer_parent(ast, id) else {
-            return false;
+            return Break(false);
         };
         if is_not(ast, parent) || is_boolean_call(ast, parent) {
-            return true;
+            return Break(true);
         }
         match ast.kind(parent) {
-            K::If | K::While | K::Do | K::For => return true,
-            K::Ternary => {
-                return ast
-                    .field(parent, F::Condition)
-                    .is_some_and(|test| ast.peel_types(test) == id);
-            }
-            K::Binary if matches!(ast.operator(parent), "&&" | "||") => id = parent,
-            _ => return false,
+            K::If | K::While | K::Do | K::For => Break(true),
+            K::Ternary => Break(
+                ast.field(parent, F::Condition)
+                    .is_some_and(|test| ast.peel_types(test) == id),
+            ),
+            K::Binary if matches!(ast.operator(parent), "&&" | "||") => Continue(parent),
+            _ => Break(false),
         }
-    }
-    false
+    })
 }
 
 fn guards_value(ast: &Ast, id: Id) -> bool {
