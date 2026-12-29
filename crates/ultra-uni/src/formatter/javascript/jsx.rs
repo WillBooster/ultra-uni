@@ -147,6 +147,10 @@ pub fn element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     } else {
         element_with_children(f, node)
     };
+    wrap_element(f, node, doc)
+}
+
+pub(super) fn wrap_element<'a>(f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> Doc {
     if !takes_parentheses(f, node) {
         return doc;
     }

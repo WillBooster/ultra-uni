@@ -3316,5 +3316,11 @@
     "repository": "https://github.com/marko-js/marko",
     "commit": "10a4fbb11117386c9008a9ce7ddca2a33d97d19c",
     "path": ".sizes/dom.js"
+  },
+  {
+    "file": "chroma-Radio.tsx",
+    "repository": "https://github.com/lifeomic/chroma-react",
+    "commit": "621be9c7d4ece806322eb1e3d4011dfd4d420c2e",
+    "path": "src/components/Radio/Radio.tsx"
   }
 ]

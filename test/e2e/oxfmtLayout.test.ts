@@ -1148,6 +1148,13 @@ test.each([
   expect(await format(file, 'oxfmt')).toContain(lines);
 });
 
+test.each(['default', 'oxfmt'])('wraps JSX after a line directive only once in %s', async (profile) => {
+  expect(await format('chroma-Radio.tsx', profile)).toContain(`    return (
+      // eslint-disable-next-line jsx-a11y/no-static-element-interactions
+      <div
+`);
+});
+
 test('preserves JSX under a line directive while formatting the surrounding element', async () => {
   const output = await format('deeplbox-translation.tsx', 'oxfmt');
   expect(output).toContain('  return (\n    <Paper sx=');

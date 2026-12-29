@@ -127,13 +127,15 @@ impl LanguageFormatter for JavaScript {
                 doc = f.concat([doc, f.space(), f.dangling_comments(node)]);
             }
         }
-        if parentheses::adds(node)
-            || self.profile == Profile::Oxfmt
-                && (parentheses::oxfmt_adds(node) || types::oxfmt_adds(node))
-        {
-            doc = parentheses::wrap(f, node, doc);
+        wrap_node(f, node, doc)
+    }
+
+    fn wrap_preserved<'a>(&self, f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> Doc {
+        if jsx::is_element(node) {
+            wrap_node(f, node, jsx::wrap_element(f, node, doc))
+        } else {
+            doc
         }
-        doc
     }
 
     fn changed_coverage(&self, before: &SyntaxTree, after: &SyntaxTree) -> Vec<Preserved> {
@@ -311,6 +313,16 @@ fn is_string_statement(node: Node) -> bool {
             .code_children()
             .next()
             .is_some_and(|value| value.kind() == "string")
+}
+
+fn wrap_node<'a>(f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> Doc {
+    if parentheses::adds(node)
+        || f.oxfmt() && (parentheses::oxfmt_adds(node) || types::oxfmt_adds(node))
+    {
+        parentheses::wrap(f, node, doc)
+    } else {
+        doc
+    }
 }
 
 fn is_field(node: Node, name: &str) -> bool {

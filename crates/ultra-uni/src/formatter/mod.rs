@@ -235,6 +235,10 @@ pub trait LanguageFormatter: Sync {
     /// Prints `node` without its comments.
     fn format_node<'a>(&self, f: &Formatter<'a>, node: Node<'a>) -> Doc;
 
+    fn wrap_preserved<'a>(&self, _f: &Formatter<'a>, _node: Node<'a>, doc: Doc) -> Doc {
+        doc
+    }
+
     fn is_comment(&self, node: Node) -> bool {
         node.is_extra() && node.kind().contains("comment")
     }
@@ -998,7 +1002,8 @@ impl<'a> Formatter<'a> {
                 .keep
                 .binary_search_by_key(&node.index(), |part| part.node)
             {
-                self.preserved(node, &self.keep[index])
+                let doc = self.preserved(node, &self.keep[index]);
+                self.rules.wrap_preserved(self, node, doc)
             } else {
                 self.rules.format_node(self, node)
             }
