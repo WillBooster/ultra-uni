@@ -15,6 +15,12 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'prints a single pair of parentheses around a type assertion in a condition',
+    file: 'vscode-requestLoggerImpl.ts',
+    lines: `    result.push(\`isModelLab       : \${(requestMetadata as { type: string; isModelLab?: boolean }) ? 'yes' : 'no'}\`);
+`,
+  },
+  {
     layout: 'keeps line breaks in the receiver type of a function type',
     file: 'tiptap-Extendable.ts',
     lines: `  addStorage?: (this: {

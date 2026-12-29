@@ -97,15 +97,16 @@ pub fn oxfmt_adds(node: Node) -> bool {
     let await_value = node.kind() == "await_expression";
     let is_spread_value = matches!(node.kind(), "yield_expression" | "type_assertion");
     let is_element = super::jsx::is_element(node);
-    let is_choice = is_type_operation(node.kind())
-        || node.kind() == "binary_expression" && operator(node) == "??";
+    let is_nullish = node.kind() == "binary_expression" && operator(node) == "??";
+    let is_choice = is_type_operation(node.kind()) || is_nullish;
     if !(await_value || is_choice || is_spread_value || is_element) {
         return false;
     }
     let operand = outermost(node);
     !has_cast_comment(operand)
         && operand.parent().is_some_and(|parent| match parent.kind() {
-            "ternary_expression" => is_choice || await_value && is_field(operand, "condition"),
+            "ternary_expression" if is_field(operand, "condition") => await_value || is_nullish,
+            "ternary_expression" => is_choice,
             "spread_element" => await_value || is_spread_value,
             "as_expression" | "satisfies_expression" => await_value || is_element,
             "sequence_expression" => is_element,
