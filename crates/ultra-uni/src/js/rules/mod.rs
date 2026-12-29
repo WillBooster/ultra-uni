@@ -116,7 +116,7 @@ pub fn run(ctx: &mut Ctx, options: &crate::lint::Options) {
     recursion::check(ctx);
     classes::unused_private_members(ctx);
     literals::check_whitespace(ctx);
-    let style = style::Selection::new(options);
+    let style = style::Selection::new(options, ctx.ast);
     style.iter().for_each(|style| style.check_file(ctx));
     for id in 0..ctx.ast.nodes.len() {
         if let Some(style) = &style {

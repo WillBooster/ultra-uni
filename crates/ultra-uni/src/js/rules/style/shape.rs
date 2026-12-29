@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::literals::string_value;
 
@@ -58,14 +60,35 @@ pub fn is_in_chain(ast: &Ast, id: Id) -> bool {
         .any(|id| ast.is(id, &[K::Member, K::Subscript, K::Call]) && is_optional_link(ast, id))
 }
 
-pub fn outer_parent(ast: &Ast, id: Id) -> Option<Id> {
-    let parent = ast
-        .ancestors(id)
-        .find(|&outer| ast.kind(outer) != K::Paren)?;
-    if ast.kind(parent) == K::Args {
-        ast.parent(parent)
-    } else {
-        Some(parent)
+#[derive(Default)]
+pub struct ExpressionParents(HashMap<Id, Id>);
+
+impl ExpressionParents {
+    pub fn new(ast: &Ast) -> Self {
+        let mut parents = HashMap::new();
+        for id in 0..ast.nodes.len() {
+            if ast.kind(id) == K::Paren
+                && let Some(parent) = ast.parent(id)
+            {
+                let outer = parents.get(&parent).copied().unwrap_or(parent);
+                parents.insert(id, outer);
+            }
+        }
+        Self(parents)
+    }
+
+    pub fn outer_parent(&self, ast: &Ast, id: Id) -> Option<Id> {
+        let parent = ast.parent(id)?;
+        let outer = if ast.kind(parent) == K::Paren {
+            *self.0.get(&parent)?
+        } else {
+            parent
+        };
+        if ast.kind(outer) == K::Args {
+            ast.parent(outer)
+        } else {
+            Some(outer)
+        }
     }
 }
 

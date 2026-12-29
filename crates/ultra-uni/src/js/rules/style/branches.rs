@@ -1,7 +1,11 @@
+use std::collections::HashSet;
+
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::super::scope::flag;
 use super::super::super::{Ctx, Fix};
-use super::shape::{is_async, is_call, is_logical, method_call, outer_parent, same_expression};
+use super::shape::{
+    ExpressionParents, is_async, is_call, is_logical, method_call, same_expression,
+};
 use super::{BRACES, LONELY, Selection, TERNARY, TOP_LEVEL, TYPE_ERROR};
 
 impl Selection {
@@ -307,8 +311,28 @@ fn is_type_check(name: &str) -> bool {
     )
 }
 
-pub fn top_level_promise(ctx: &mut Ctx, id: Id) {
+pub fn combined_arrays(ast: &Ast, parents: &ExpressionParents) -> HashSet<Id> {
+    let mut combined = HashSet::new();
+    for list in (0..ast.nodes.len()).filter(|&id| ast.kind(id) == K::Array) {
+        let Some(call) = parents.outer_parent(ast, list) else {
+            continue;
+        };
+        if let Some(method) = method_call(ast, call)
+            && ast.is_ident(ast.peel_types(method.object), "Promise")
+            && matches!(method.name, "all" | "allSettled" | "any" | "race")
+            && ast.arguments(call).take(2).count() == 1
+        {
+            combined.insert(list);
+        }
+    }
+    combined
+}
+
+pub fn top_level_promise(ctx: &mut Ctx, id: Id, combined: &HashSet<Id>) {
     let ast = ctx.ast;
+    if ast.parent(id).is_some_and(|list| combined.contains(&list)) {
+        return;
+    }
     let in_function = ast.near_ancestors(id).any(|outer| match ast.kind(outer) {
         K::Arrow | K::ClassBody => true,
         K::Block => ast
@@ -365,18 +389,7 @@ fn is_handled(ast: &Ast, id: Id) -> bool {
         .near_ancestors(id)
         .find(|&outer| !ast.is(outer, &[K::Paren, K::AsExpr, K::Satisfies, K::Member]))
         .is_some_and(|outer| ast.kind(outer) == K::Await);
-    let combined = ast
-        .parent(id)
-        .filter(|&list| ast.kind(list) == K::Array)
-        .and_then(|list| outer_parent(ast, list))
-        .is_some_and(|call| {
-            method_call(ast, call).is_some_and(|method| {
-                ast.is_ident(ast.peel_types(method.object), "Promise")
-                    && matches!(method.name, "all" | "allSettled" | "any" | "race")
-                    && ast.arguments(call).take(2).count() == 1
-            })
-        });
-    chained || awaited || combined
+    chained || awaited
 }
 
 fn is_promise_method(name: &str) -> bool {

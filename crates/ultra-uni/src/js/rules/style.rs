@@ -9,6 +9,8 @@ mod shape;
 mod text;
 mod values;
 
+use std::collections::HashSet;
+
 use super::super::ast::{Ast, F, Id, K};
 use super::super::{Ctx, Fix};
 use super::objects::static_key;
@@ -22,17 +24,25 @@ macro_rules! optional_rules {
         #[derive(Default)]
         pub struct Selection {
             comparison: Option<(Equality, NullComparison)>,
+            parents: shape::ExpressionParents,
+            combined: HashSet<Id>,
             $($field: bool,)*
         }
 
         impl Selection {
-            pub fn new(options: &crate::lint::Options) -> Option<Self> {
+            pub fn new(options: &crate::lint::Options, ast: &Ast) -> Option<Self> {
                 let mut selection = Self { comparison: options.equality(), ..Self::default() };
                 for rule in options.requested_rules() {
                     match rule {
                         $($name => selection.$field = true,)*
                         _ => {}
                     }
+                }
+                if selection.length || selection.top_level {
+                    selection.parents = shape::ExpressionParents::new(ast);
+                }
+                if selection.top_level {
+                    selection.combined = branches::combined_arrays(ast, &selection.parents);
                 }
                 ($(selection.$field ||)* false).then_some(selection)
             }
@@ -155,7 +165,7 @@ impl Selection {
                 self.call(ctx, id);
                 self.invocation(ctx, id);
                 if self.top_level {
-                    branches::top_level_promise(ctx, id);
+                    branches::top_level_promise(ctx, id, &self.combined);
                 }
             }
             K::New => self.construction(ctx, id),

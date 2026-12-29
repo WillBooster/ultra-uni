@@ -2,7 +2,7 @@ use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::super::scope::flag;
 use super::shape::{
-    arrow_expression, is_call, is_in_chain, is_number, method_call, outer_parent,
+    ExpressionParents, arrow_expression, is_call, is_in_chain, is_number, method_call,
     parameter_default, parameters,
 };
 use super::{
@@ -14,7 +14,7 @@ impl Selection {
         let kind = ctx.ast.kind(id);
         match kind {
             K::Null if self.null => null(ctx, id),
-            K::Member if self.length => length(ctx, id),
+            K::Member if self.length => length(ctx, id, &self.parents),
             K::Await if self.await_member => await_member(ctx, id),
             K::Binary if self.index_check => index_check(ctx, id),
             K::Ident if self.undefined && ctx.is_undefined(id) => undefined(ctx, id),
@@ -82,7 +82,7 @@ fn takes_null(ast: &Ast, list: Id, null: Id) -> bool {
     }
 }
 
-fn length(ctx: &mut Ctx, id: Id) {
+fn length(ctx: &mut Ctx, id: Id, parents: &ExpressionParents) {
     let ast = ctx.ast;
     let (Some(name), Some(object)) = (ast.property_name(id), ast.field(id, F::Object)) else {
         return;
@@ -94,9 +94,9 @@ fn length(ctx: &mut Ctx, id: Id) {
         .parent(id)
         .and_then(|parent| Some((parent, zero_check(ast, parent)?)));
     let (start, checks_zero) = compared.unwrap_or((id, false));
-    let (check, negated) = boolean_ancestor(ast, start);
+    let (check, negated) = boolean_ancestor(ast, start, parents);
     let checks_zero = checks_zero != negated;
-    let is_boolean = compared.is_some() || is_boolean(ast, check);
+    let is_boolean = compared.is_some() || is_boolean(ast, check, parents);
     if !is_boolean && !guards_value(ast, id) {
         return;
     }
@@ -145,10 +145,10 @@ fn zero_check(ast: &Ast, comparison: Id) -> Option<bool> {
     }
 }
 
-fn boolean_ancestor(ast: &Ast, id: Id) -> (Id, bool) {
+fn boolean_ancestor(ast: &Ast, id: Id, parents: &ExpressionParents) -> (Id, bool) {
     let mut outer = id;
     let mut negated = false;
-    while let Some(parent) = outer_parent(ast, outer) {
+    while let Some(parent) = parents.outer_parent(ast, outer) {
         if is_not(ast, parent) {
             negated = !negated;
         } else if !is_boolean_call(ast, parent) {
@@ -174,13 +174,13 @@ fn is_boolean_call(ast: &Ast, id: Id) -> bool {
 /// How many logical operators around an expression to look at, because each operand looks.
 const MAX_OPERANDS: usize = 1_000;
 
-fn is_boolean(ast: &Ast, id: Id) -> bool {
+fn is_boolean(ast: &Ast, id: Id, parents: &ExpressionParents) -> bool {
     let mut id = id;
     for _ in 0..MAX_OPERANDS {
         if is_not(ast, id) || is_boolean_call(ast, id) {
             return true;
         }
-        let Some(parent) = outer_parent(ast, id) else {
+        let Some(parent) = parents.outer_parent(ast, id) else {
             return false;
         };
         if is_not(ast, parent) || is_boolean_call(ast, parent) {
