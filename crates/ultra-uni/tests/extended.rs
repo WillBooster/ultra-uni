@@ -169,6 +169,30 @@ fn counts_reads_through_binding_patterns_and_aliases() {
             &[(168, 2)],
         ),
         (
+            "haskell",
+            include_str!("../../../test/fixtures/oss/constrained-monads-Constrained.hs"),
+            &[
+                (510, 3),
+                (904, 2),
+                (906, 2),
+                (1158, 7),
+                (1160, 5),
+                (1529, 8),
+                (1531, 1),
+                (1532, 1),
+            ],
+        ),
+        (
+            "haskell",
+            include_str!("../../../test/fixtures/oss/hls-Hlint.hs"),
+            &[(217, 6), (410, 16), (430, 17), (462, 10), (474, 12)],
+        ),
+        (
+            "haskell",
+            include_str!("../../../test/fixtures/oss/sheaf-lang-Lambda.hs"),
+            &[(245, 5), (256, 3)],
+        ),
+        (
             "java",
             include_str!("../../../test/fixtures/oss/bukkitbootstrap-Main.java"),
             &[(90, 11)],
@@ -430,11 +454,7 @@ fn reports_halstead_and_available_dependency_counts() {
         let report = measure_extended_source(language, source).unwrap();
         assert_eq!(report.function_extras.len(), 1, "{language}");
         let f = &report.function_extras[0];
-        assert_eq!(
-            f.dep_degree,
-            (language != "haskell").then_some(3),
-            "{language}"
-        );
+        assert_eq!(f.dep_degree, Some(3), "{language}");
         assert!(f.halstead.total_operators > 0, "{language}");
         assert!(f.halstead.total_operands >= 6, "{language}");
     }

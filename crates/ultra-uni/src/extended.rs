@@ -6,6 +6,7 @@ use tree_sitter::Node;
 use crate::{CloneSource, Detail, FunctionMetrics, Metrics, Position, read_metrics};
 
 mod counts;
+mod haskell;
 mod positions;
 mod tokens;
 
@@ -47,6 +48,7 @@ pub struct Halstead {
 pub(crate) struct Tokens {
     items: Vec<tokens::Token>,
     implicit: HashMap<usize, HashSet<i32>>,
+    scoped_reads: Option<Vec<Position>>,
 }
 
 #[derive(Default)]
@@ -105,7 +107,11 @@ impl<'a> Configurations<'a> {
             .into_iter()
             .map(|(start, names)| (items.partition_point(|token| token.start < start), names))
             .collect();
-        Tokens { items, implicit }
+        Tokens {
+            items,
+            implicit,
+            scoped_reads: None,
+        }
     }
 }
 
@@ -135,7 +141,10 @@ impl Tokens {
         let offset = |at: Position| self.items.partition_point(|token| token.start < at);
         FunctionExtras {
             halstead: Halstead::default(),
-            dep_degree: None,
+            dep_degree: self.scoped_reads.as_ref().map(|reads| {
+                let before = |at| reads.partition_point(|&owner| owner < at);
+                (before(function.end) - before(function.start)) as u32
+            }),
             token_start: offset(function.start),
             token_end: offset(function.end),
         }
