@@ -1115,6 +1115,16 @@ test('reads backslashes and excluded directories in a TypeScript configuration l
   expect(stdout.match(/^[^:]+(?=:.*TS7006)/gmu)).toEqual(['src/test-utils/id.ts']);
 });
 
+test('uses recognized libraries when the project targets a newer TypeScript version', () => {
+  write('app.ts', "fetch('/');\n");
+  write('.oxlintrc.json', { options: { typeAware: true } });
+  write('tsconfig.json', { compilerOptions: { target: 'es2026', lib: ['es2026', 'dom'] } });
+  const { status, stdout, stderr } = run(['lint', 'app.ts']);
+  expect(status).toBe(0);
+  expect(stdout).toContain(floatingPromise('app.ts', 1));
+  expect(stderr).toBe('tsconfig.json: ultra-uni does not read "es2026" (TS6046)\n');
+});
+
 test('takes null in a TypeScript configuration for the default of an option', () => {
   write('id.ts', 'export function id(x) { return x; }\n');
   const inherited = { outDir: 'dist', lib: ['es2022'], noImplicitAny: false, strict: true };

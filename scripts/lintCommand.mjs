@@ -13,9 +13,10 @@ import { readProjectConfig, strictParts, tsconfigs } from './tsconfig.mjs';
 
 export async function lintFiles(flags, files, warn) {
   const rootOf = repositoryRootOf();
-  const configs = lintConfigs(flags.config, rootOf, flags.quiet ? () => {} : warn);
+  const note = flags.quiet ? () => {} : warn;
+  const configs = lintConfigs(flags.config, rootOf, note);
   const config = await configs.root();
-  const checks = projectChecks(flags, rootOf, config?.options);
+  const checks = projectChecks(flags, rootOf, note, config?.options);
   const selected = await configuredFiles(files, configs);
   if (flags['stdin-filepath'] === undefined) requireFiles(selected, flags);
   const output = lintOutput(withLimits(flags, config), selected.length);
@@ -66,7 +67,7 @@ function withLimits(flags, config) {
  * The project checks that flags or the configuration ask for. `optionsOf` gives the options of a file. A flag asks for
  * the checks of every file, a configuration for those that the selected files allow.
  */
-function projectChecks(flags, rootOf, configured = {}) {
+function projectChecks(flags, rootOf, note, configured = {}) {
   const config = flags['project-config'];
   const isStdin = flags['stdin-filepath'] !== undefined;
   const isRequested = Boolean(flags['type-aware'] || flags['type-check']);
@@ -77,7 +78,7 @@ function projectChecks(flags, rootOf, configured = {}) {
   }
   const explicit = config === undefined ? undefined : readProjectConfig(config);
   if (explicit !== undefined) checkProject({}, explicit);
-  const configs = tsconfigs(rootOf);
+  const configs = tsconfigs(rootOf, note);
   return {
     isRequested,
     rules: explicit?.rules,

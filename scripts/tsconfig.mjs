@@ -11,14 +11,20 @@ export const strictParts = [
   'strictPropertyInitialization',
 ];
 
-export function tsconfigs(rootOf) {
+export function tsconfigs(rootOf, note) {
   const find = nearestConfig(['tsconfig.json'], rootOf);
   const configs = new Map();
   const extended = new Map();
+  const reported = new Set();
+  const report = (message) => {
+    if (reported.has(message)) return;
+    reported.add(message);
+    note(message);
+  };
   const read = (file, membership) => {
     const cached = configs.get(file);
     if (cached && (!membership || cached.files)) return cached;
-    const config = readConfiguration(file, extended, membership);
+    const config = readConfiguration(file, extended, membership, report);
     configs.set(file, config);
     return config;
   };
@@ -48,7 +54,7 @@ function including(file, target, read, seen) {
   }
 }
 
-function readConfiguration(file, extended, membership) {
+function readConfiguration(file, extended, membership, note) {
   const ts = createRequire(import.meta.url)('../dist/tsconfig.cjs');
   const fail = (diagnostic) => {
     const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n');
@@ -61,15 +67,25 @@ function readConfiguration(file, extended, membership) {
     onUnRecoverableConfigFileDiagnostic: fail,
   };
   const config = ts.getParsedCommandLineOfConfigFile(file, {}, host, extended);
-  // Selection belongs to the CLI. A configuration with no inputs still supplies options.
-  const error = config.errors.find(({ code }) => code !== 18_002 && code !== 18_003);
-  if (error) fail(error);
+  for (const diagnostic of config.errors) {
+    // Selection belongs to the CLI. A configuration with no inputs still supplies options.
+    if (diagnostic.code === 18_002 || diagnostic.code === 18_003) continue;
+    // Newer compilers can accept more option names and values than the bundled parser.
+    if (![5023, 5025, 6046].includes(diagnostic.code)) fail(diagnostic);
+    note(unsupportedOption(file, diagnostic));
+  }
   const references = (config.projectReferences ?? []).map(ts.resolveProjectReferencePath).filter(ts.sys.fileExists);
   return {
     options: projectOptions(ts, config.options),
     references,
     files: membership ? new Set(config.fileNames.map(path.normalize)) : undefined,
   };
+}
+
+function unsupportedOption(config, { file, start, length, code }) {
+  const name = path.relative('.', file?.fileName ?? config);
+  const token = file?.text.slice(start, start + length);
+  return `${name}: ultra-uni does not read ${token ?? 'this compiler option'} (TS${code})`;
 }
 
 function projectOptions(ts, options) {
