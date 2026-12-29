@@ -48,13 +48,31 @@ pub(super) fn changed_coverage(
             });
             keep.push(Preserved {
                 node: node.index(),
-                body: body.map(Node::index),
+                body: body
+                    .or_else(|| body_after_signature(node, last))
+                    .map(Node::index),
             });
         }
     }
     keep.sort_unstable();
     keep.dedup_by_key(|part| part.node);
     keep
+}
+
+fn body_after_signature<'a>(mut node: Node<'a>, last: Node<'a>) -> Option<Node<'a>> {
+    while matches!(
+        node.kind(),
+        "export_statement"
+            | "lexical_declaration"
+            | "variable_declaration"
+            | "variable_declarator"
+            | "field_definition"
+    ) {
+        node = node.code_children().last()?;
+    }
+    node.field("parameters")?;
+    let body = node.field("body")?;
+    (body.kind() == "statement_block" && body.start() >= last.end()).then_some(body)
 }
 
 fn coverage<'t>(

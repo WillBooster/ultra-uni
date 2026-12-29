@@ -15,6 +15,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'formats the body after a signature protected by a line directive',
+    file: 'keplergl-gpu-utils.ts',
+    lines: `    useBandStatistics,
+  } = props;
+`,
+  },
+  {
     layout: 'breaks a call before a callback following a spread when another argument has a comment',
     file: 'webpack-ModuleGraph.js',
     lines: `        return memCache.provide(

@@ -3304,5 +3304,11 @@
     "repository": "https://github.com/webpack/webpack",
     "commit": "39c878180fc9da8e5e55466d481864adb070b731",
     "path": "lib/graph/ModuleGraph.js"
+  },
+  {
+    "file": "keplergl-gpu-utils.ts",
+    "repository": "https://github.com/keplergl/kepler.gl",
+    "commit": "2c882ee94ed3811c442c652ede11cae6ab19b98c",
+    "path": "src/layers/src/raster-tile/gpu-utils.ts"
   }
 ]
