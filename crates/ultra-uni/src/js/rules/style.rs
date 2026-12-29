@@ -687,6 +687,43 @@ mod tests {
     }
 
     #[test]
+    fn explains_when_a_builtin_substitution_changes_the_result() {
+        let append = include_str!("../../../../../test/fixtures/oss/jquery-selector-append.js");
+        let query = include_str!("../../../../../test/fixtures/oss/jquery-selector.js");
+        let units = include_str!("../../../../../test/fixtures/oss/zod-util.ts");
+        let json = include_str!("../../../../../test/fixtures/oss/zod-from-json-schema.ts");
+        for (language, source, rule, line, condition) in [
+            (
+                "javascript",
+                append,
+                super::APPEND,
+                548,
+                "reference to the child",
+            ),
+            (
+                "javascript",
+                append,
+                super::APPEND,
+                705,
+                "reference to the child",
+            ),
+            ("javascript", query, super::QUERY, 416, "live collection"),
+            (
+                "typescript",
+                units,
+                super::CODE_POINT,
+                1010,
+                "UTF-16 code units",
+            ),
+            ("typescript", json, super::CLONE, 926, "JSON normalization"),
+        ] {
+            let diagnostics = findings(language, source, rule);
+            let call = diagnostics.iter().find(|d| d.start.line == line).unwrap();
+            assert!(call.message.contains(condition), "{}", call.message);
+        }
+    }
+
+    #[test]
     fn preserves_the_numeric_result_of_logical_expressions() {
         let source = include_str!("../../../../../test/fixtures/oss/angularjs-Angular.js");
         let diagnostics = findings("javascript", source, super::LENGTH);

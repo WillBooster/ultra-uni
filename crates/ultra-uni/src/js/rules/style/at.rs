@@ -210,6 +210,6 @@ pub fn code_point(ctx: &mut Ctx, id: Id) {
     ctx.report(
         CODE_POINT,
         property,
-        format!("Use `{replacement}`, which supports every character, instead of `{name}`"),
+        format!("Use `{replacement}` for Unicode code points. Keep `{name}` for UTF-16 code units"),
     );
 }

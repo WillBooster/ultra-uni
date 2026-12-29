@@ -77,17 +77,22 @@ fn append(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     {
         return;
     }
-    // `append` does not return the node.
     let is_unused = ast.parent_kind(id) == K::ExpressionStatement;
-    let fix = is_unused
-        .then(|| ctx.replace(false, ast.range(call.property), "append"))
-        .flatten();
-    ctx.report_fix(
-        APPEND,
-        call.property,
-        "Use `append` instead of `appendChild`",
-        fix,
-    );
+    if is_unused {
+        let fix = ctx.replace(false, ast.range(call.property), "append");
+        ctx.report_fix(
+            APPEND,
+            call.property,
+            "Use `append` instead of `appendChild`",
+            fix,
+        );
+    } else {
+        ctx.report(
+            APPEND,
+            call.property,
+            "Keep a reference to the child before using `append`, which returns nothing",
+        );
+    }
 }
 
 fn is_enforced_builtin(name: &str) -> bool {
@@ -213,15 +218,19 @@ fn clone(ctx: &mut Ctx, id: Id) {
             method.name == name && ast.is_ident(ast.peel_types(method.object), "JSON")
         })
     };
-    let is_clone = if is_json(id, "parse") {
+    if is_json(id, "parse") {
         let inner = ast.peel(arg);
-        is_json(inner, "stringify")
+        if is_json(inner, "stringify")
             && !is_optional_link(ast, inner)
             && matches!(ast.args(inner)[..], [value] if ast.kind(value) != K::Spread)
-    } else {
-        ast.kind(arg) != K::Spread && calls_clone_deep(ast, id)
-    };
-    if is_clone {
+        {
+            ctx.report(
+                CLONE,
+                id,
+                "Use `structuredClone` for a deep copy only if the value supports it and you do not need JSON normalization",
+            );
+        }
+    } else if ast.kind(arg) != K::Spread && calls_clone_deep(ast, id) {
         ctx.report(CLONE, id, "Use `structuredClone` to create a deep clone");
     }
 }
@@ -243,11 +252,11 @@ fn calls_clone_deep(ast: &Ast, id: Id) -> bool {
 
 fn query(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     let ast = ctx.ast;
-    let (method, prefix) = match call.name {
-        "getElementById" => ("querySelector", "#"),
-        "getElementsByClassName" => ("querySelectorAll", "."),
-        "getElementsByTagName" => ("querySelectorAll", ""),
-        "getElementsByName" => ("querySelectorAll", "[name="),
+    let method = match call.name {
+        "getElementById" => "querySelector",
+        "getElementsByClassName" | "getElementsByTagName" | "getElementsByName" => {
+            "querySelectorAll"
+        }
         _ => return,
     };
     let args = ast.args(id);
@@ -289,15 +298,18 @@ fn query(ctx: &mut Ctx, id: Id, call: &MethodCall) {
             ast.range(call.property).start..ast.range(arg).end,
             ast.range(call.property).end..quote,
             method,
-            format!("{prefix}{}", &ast.src[quote..ast.range(arg).end]),
+            format!("#{}", &ast.src[quote..ast.range(arg).end]),
         )
     });
-    ctx.report_fix(
-        QUERY,
-        call.property,
-        format!("Use `{method}` instead of `{}`", call.name),
-        fix,
-    );
+    let message = match method {
+        "querySelector" => {
+            "Use `querySelector` if your target browsers support the equivalent CSS selector"
+        }
+        _ => {
+            "Use `querySelectorAll` if your target browsers support the equivalent CSS selector and you do not need a live collection"
+        }
+    };
+    ctx.report_fix(QUERY, call.property, message, fix);
 }
 
 fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall) {
