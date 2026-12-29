@@ -62,6 +62,45 @@ pub(crate) enum Level {
     Error,
 }
 
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Equality {
+    #[default]
+    Always,
+    Smart,
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum NullComparison {
+    #[default]
+    Always,
+    Ignore,
+    Never,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NullOptions {
+    null: NullComparison,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(untagged)]
+enum Setting {
+    Level(Level),
+    Equality(Level, Equality),
+    WithNull(Level, Equality, NullOptions),
+}
+
+impl Setting {
+    fn level(&self) -> Level {
+        match *self {
+            Self::Level(level) | Self::Equality(level, _) | Self::WithNull(level, _, _) => level,
+        }
+    }
+}
+
 /// The options of `lint` and `fix`.
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
@@ -69,7 +108,7 @@ pub struct Options {
     #[serde(default, rename = "sourceType")]
     pub source_type: js::SourceType,
     #[serde(default)]
-    rules: HashMap<String, Level>,
+    rules: HashMap<String, Setting>,
     /// Whether `fix` also applies the fixes that may change what the program does.
     #[serde(default, rename = "unsafe")]
     pub(crate) allows_unsafe: bool,
@@ -90,26 +129,42 @@ const COMMON_RULES: &[&str] = &[
 impl Options {
     pub fn validate(&self) -> Result<(), String> {
         let known = |name: &str| known_rules().any(|rule| rule == name);
-        match self.rules.keys().find(|name| !known(name)) {
-            Some(name) => Err(format!("Unknown rule: {name}")),
-            None => Ok(()),
+        for (name, setting) in &self.rules {
+            if !known(name) {
+                return Err(format!("Unknown rule: {name}"));
+            }
+            if !matches!(setting, Setting::Level(_)) && name != "eqeqeq" {
+                return Err(format!("Rule {name} does not accept options"));
+            }
+            if matches!(setting, Setting::WithNull(_, Equality::Smart, _)) {
+                return Err("The eqeqeq null option requires always mode".to_owned());
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn equality(&self) -> (Equality, NullComparison) {
+        match self.rules.get("eqeqeq") {
+            Some(Setting::Equality(_, mode)) => (*mode, NullComparison::Always),
+            Some(Setting::WithNull(_, mode, options)) => (*mode, options.null),
+            _ => Default::default(),
         }
     }
 
     pub(crate) fn is_enabled(&self, rule: &str) -> bool {
-        self.rules.get(rule) != Some(&Level::Off)
+        self.rules.get(rule).map(Setting::level) != Some(Level::Off)
     }
 
     pub(crate) fn requested_rules(&self) -> impl Iterator<Item = &str> {
         self.rules
             .iter()
-            .filter_map(|(rule, level)| (*level != Level::Off).then_some(rule.as_str()))
+            .filter_map(|(rule, level)| (level.level() != Level::Off).then_some(rule.as_str()))
     }
 
     /// Drops the diagnostics of disabled rules and sets the severity of the others.
     pub fn apply(&self, diagnostics: &mut Vec<Diagnostic>) {
         diagnostics.retain_mut(|diagnostic| {
-            match self.rules.get(diagnostic.rule) {
+            match self.rules.get(diagnostic.rule).map(Setting::level) {
                 Some(Level::Off) => return false,
                 Some(Level::Warning) => diagnostic.severity = Severity::Warning,
                 Some(Level::Error) => diagnostic.severity = Severity::Error,

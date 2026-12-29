@@ -3,6 +3,7 @@ mod jsx;
 use super::super::ast::{Ast, F, Id, K};
 use super::super::{Ctx, Fix};
 use super::objects::static_key;
+use crate::lint::{Equality, NullComparison};
 
 macro_rules! optional_rules {
     ($($field:ident $name:ident $rule:literal,)*) => {
@@ -11,12 +12,13 @@ macro_rules! optional_rules {
 
         #[derive(Default)]
         pub struct Selection {
+            comparison: (Equality, NullComparison),
             $($field: bool,)*
         }
 
         impl Selection {
             pub fn new(options: &crate::lint::Options) -> Option<Self> {
-                let mut selection = Self::default();
+                let mut selection = Self { comparison: options.equality(), ..Self::default() };
                 for rule in options.requested_rules() {
                     match rule {
                         $($name => selection.$field = true,)*
@@ -70,7 +72,7 @@ optional_rules! {
 impl Selection {
     pub fn check(&self, ctx: &mut Ctx, id: Id) {
         match ctx.ast.kind(id) {
-            K::Binary if self.equality => equality(ctx, id),
+            K::Binary if self.equality => equality(ctx, id, self.comparison),
             K::Pair if self.shorthand => shorthand(ctx, id),
             K::JsxOpening | K::JsxSelfClosing => self.jsx(ctx, id),
             K::JsxText if self.comment => jsx::comment(ctx, id),
@@ -167,27 +169,57 @@ impl Selection {
     }
 }
 
-fn equality(ctx: &mut Ctx, id: Id) {
+fn equality(ctx: &mut Ctx, id: Id, (mode, null): (Equality, NullComparison)) {
     let ast = ctx.ast;
     let Some(operator) = ast.field(id, F::Operator) else {
         return;
     };
-    let strict = match ast.text(operator) {
-        "==" => "===",
-        "!=" => "!==",
-        _ => return,
-    };
     let (Some(left), Some(right)) = (ast.field(id, F::Left), ast.field(id, F::Right)) else {
         return;
     };
+    let compares_null = ast.kind(left) == K::Null || ast.kind(right) == K::Null;
+    if compares_null && matches!(null, NullComparison::Ignore) {
+        return;
+    }
+    let loose = compares_null && matches!(null, NullComparison::Never);
+    let replacement = match (ast.text(operator), loose) {
+        ("==", false) => "===",
+        ("!=", false) => "!==",
+        ("===", true) => "==",
+        ("!==", true) => "!=",
+        _ => return,
+    };
+    if matches!(mode, Equality::Smart) && (compares_null || smart_exception(ast, left, right)) {
+        return;
+    }
     let safe = primitive(ast, left).is_some_and(|kind| Some(kind) == primitive(ast, right));
-    let fix = ctx.replace(safe, ast.range(operator), strict);
+    let fix = ctx.replace(safe, ast.range(operator), replacement);
+    let reason = if loose {
+        "to check both null and undefined"
+    } else {
+        "to compare without coercion"
+    };
     ctx.report_fix(
         EQUALITY,
         operator,
-        format!("Use `{strict}` to compare without coercion"),
+        format!("Use `{replacement}` {reason}"),
         fix,
     );
+}
+
+fn smart_exception(ast: &Ast, left: Id, right: Id) -> bool {
+    if ast.operator(left) == "typeof" || ast.operator(right) == "typeof" {
+        return true;
+    }
+    match ast.kind(left) {
+        K::True | K::False => ast.is(right, &[K::True, K::False]),
+        K::Number => {
+            ast.kind(right) == K::Number
+                && ast.text(left).ends_with('n') == ast.text(right).ends_with('n')
+        }
+        kind @ (K::Str | K::Template | K::Regex) => ast.kind(right) == kind,
+        _ => false,
+    }
 }
 
 fn primitive(ast: &Ast, value: Id) -> Option<K> {

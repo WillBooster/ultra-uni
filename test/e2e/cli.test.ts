@@ -237,6 +237,16 @@ debugger;
   expect(quiet.stdout).toMatch(/^app\.ts:3:14 error TS2322 [^\n]+\n$/u);
 });
 
+test('honors the configured equality mode and severity', () => {
+  writeFileSync(path.join(cwd, 'app.ts'), 'export const ok = x != null && x == y;\n');
+  writeFileSync(path.join(cwd, 'rules.json'), JSON.stringify({ rules: { eqeqeq: ['error', 'smart'] } }));
+  const result = run(['lint', '--config', 'rules.json', '--json', 'app.ts']);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject([
+    { rule: 'eqeqeq', severity: 'error', start: { line: 1, column: 34 } },
+  ]);
+});
+
 test('uses the project configuration and reports locations after single-file fixes', () => {
   writeFileSync(path.join(cwd, 'clock.js'), 'export class Clock { now() { return Date.now() } }\n');
   const file = path.join(cwd, 'app.ts');
