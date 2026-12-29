@@ -176,10 +176,16 @@ fn previous_statements(file: &File, current: Id, id: Id) -> impl Iterator<Item =
     let ast = &file.ast;
     let near =
         std::iter::successors(ast.previous(current), |&at| ast.previous(at)).take(MAX_DISTANCE);
-    let end = near
-        .clone()
-        .last()
-        .filter(|&end| ast.previous(end).is_some());
+    let window = near.clone();
+    let far = std::iter::once_with(move || {
+        let end = window.last().filter(|&end| ast.previous(end).is_some());
+        distant_statements(file, current, id, end)
+    });
+    near.chain(far.flatten())
+}
+
+fn distant_statements(file: &File, current: Id, id: Id, end: Option<Id>) -> Vec<Id> {
+    let ast = &file.ast;
     let mut far: Vec<_> = end
         .and_then(|end| {
             let list = ast.parent(current)?;
@@ -216,7 +222,7 @@ fn previous_statements(file: &File, current: Id, id: Id) -> impl Iterator<Item =
         .unwrap_or_default();
     far.sort_unstable_by(|a, b| b.cmp(a));
     far.dedup();
-    near.chain(far)
+    far
 }
 
 /// Whether the statement decides what the reference is after it.
