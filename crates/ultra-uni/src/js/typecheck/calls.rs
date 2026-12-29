@@ -6,6 +6,7 @@ use super::{
 };
 use Type::*;
 pub(super) use selection::Selection;
+use std::rc::Rc;
 
 impl<'a> Project<'a> {
     pub(super) fn call_result(&self, site: Site) -> Type<'a> {
@@ -147,7 +148,7 @@ impl<'a> Project<'a> {
             return Some(prototype);
         }
         let result = self.annotation(first)?;
-        let known = self.overloads(first).into_iter().all(|signature| {
+        let known = self.overloads(first).iter().all(|&signature| {
             self.annotation(signature)
                 .is_some_and(|ty| self.text(ty) == self.text(result))
         });
@@ -338,7 +339,17 @@ impl<'a> Project<'a> {
         self.signatures(decl, K::ConstructSig, None).next()
     }
 
-    pub(super) fn overloads(&self, function: Site) -> Vec<Site> {
+    pub(super) fn overloads(&self, function: Site) -> Rc<[Site]> {
+        let cache = &self.inferences.overloads;
+        if let Some(signatures) = cache.borrow().get(&function) {
+            return Rc::clone(signatures);
+        }
+        let signatures: Rc<[Site]> = self.collect_overloads(function).into();
+        cache.borrow_mut().insert(function, Rc::clone(&signatures));
+        signatures
+    }
+
+    fn collect_overloads(&self, function: Site) -> Vec<Site> {
         if let Some(signatures) = self.member_signatures(function) {
             return signatures;
         }

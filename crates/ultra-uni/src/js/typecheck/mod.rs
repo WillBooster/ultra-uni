@@ -165,6 +165,7 @@ struct Inferences<'a> {
     hierarchies: RefCell<HashMap<(Site, bool), Rc<[(Site, bool)]>>>,
     /// The members of a type and whether each is optional, with the keys of `hierarchies`.
     member_lists: RefCell<HashMap<(Site, bool), Rc<[(&'a str, bool)]>>>,
+    overloads: RefCell<HashMap<Site, Rc<[Site]>>>,
     call_signatures: RefCell<HashMap<Site, (calls::Selection, Option<Issue>)>>,
     path_targets: RefCell<HashMap<(Site, Meaning), Option<Site>>>,
 }

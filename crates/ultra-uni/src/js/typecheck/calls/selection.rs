@@ -11,7 +11,7 @@ pub(in super::super) struct Selection {
 #[derive(Default)]
 struct Candidates {
     matching: Vec<Site>,
-    next: Option<usize>,
+    remaining: Option<(Rc<[Site]>, usize)>,
 }
 
 #[derive(Default)]
@@ -25,7 +25,7 @@ impl<'a> Project<'a> {
     pub(super) fn result_signature(&self, site: Site, function: Site) -> Option<Site> {
         let selected = self.resolve_call(site, function);
         if let Some(pending) = &selected.pending
-            && self.ambiguous_result(site, function, pending)
+            && self.ambiguous_result(site, pending)
         {
             return None;
         }
@@ -58,7 +58,7 @@ impl<'a> Project<'a> {
         let mut candidates = Candidates::default();
         let mut failures = Failures::default();
         if unchecked {
-            candidates.next = overloaded.then_some(0);
+            candidates.remaining = overloaded.then_some((signatures, 0));
             return (candidates.select(function), None);
         }
         for (index, &candidate) in signatures.iter().enumerate() {
@@ -72,7 +72,9 @@ impl<'a> Project<'a> {
                     continue;
                 }
             }
-            candidates.next = (index + 1 < signatures.len()).then_some(index + 1);
+            if index + 1 < signatures.len() {
+                candidates.remaining = Some((signatures, index + 1));
+            }
             return (candidates.select(candidate), None);
         }
         let issue = if candidates.matching.is_empty() {
@@ -83,15 +85,15 @@ impl<'a> Project<'a> {
         (candidates.select(function), issue)
     }
 
-    fn ambiguous_result(&self, site: Site, function: Site, candidates: &Candidates) -> bool {
+    fn ambiguous_result(&self, site: Site, candidates: &Candidates) -> bool {
         let args = self.ast(site).args(site.id);
         let unknown = args
             .iter()
             .any(|&arg| self.infer(site.at(arg)).choices().iter().any(Type::unknown));
         let remaining = candidates
-            .next
-            .into_iter()
-            .flat_map(|start| self.overloads(function).into_iter().skip(start))
+            .remaining
+            .iter()
+            .flat_map(|(signatures, start)| signatures[*start..].iter().copied())
             .filter(|&candidate| self.check_arguments(site, candidate, &args).is_none());
         let mut first = None;
         for candidate in candidates.matching.iter().copied().chain(remaining) {
@@ -135,7 +137,7 @@ impl<'a> Project<'a> {
 
 impl Candidates {
     fn select(self, signature: Site) -> Selection {
-        let pending = (self.next.is_some() || self.matching.len() > 1).then(|| Rc::new(self));
+        let pending = (self.remaining.is_some() || self.matching.len() > 1).then(|| Rc::new(self));
         Selection { signature, pending }
     }
 }

@@ -428,7 +428,10 @@ impl<'a> Project<'a> {
         let Some(Function(function)) = ast.callee(call.id).map(|id| self.infer(call.at(id))) else {
             return false;
         };
-        let mut parameters = (self.overloads(function).into_iter())
+        let signatures = self.overloads(function);
+        let mut parameters = signatures
+            .iter()
+            .copied()
             .filter_map(|overload| Some((overload, *self.parameters(overload).get(index)?)))
             .peekable();
         parameters.peek().is_some()
