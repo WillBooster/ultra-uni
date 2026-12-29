@@ -11,13 +11,8 @@ impl<'a> Project<'a> {
     ) -> Type<'a> {
         let ast = self.ast(site);
         if !same_value(ast, left, site.id) {
-            if success
-                && accesses(ast, left, site.id)
-                && self.standard_instance_test(site.at(right))
-            {
-                return ty.without_null();
-            }
-            return ty;
+            let is_accessed = success && accesses(ast, left, site.id);
+            return if is_accessed { ty.without_null() } else { ty };
         }
         let constructor = site.at(right);
         if let Some(narrowed) = self.builtin_guard(constructor, &ty, success) {
@@ -72,13 +67,20 @@ impl<'a> Project<'a> {
     /// `ty` after a successful test. Like TypeScript, looks at the classes before the structure.
     fn instance_of(&self, ty: Type<'a>, target: &Type<'a>) -> Type<'a> {
         let parts = ty.choices();
-        for expected in [Some(true), None] {
-            let mut instances = (parts.iter())
+        let instances = |expected| {
+            let mut found = (parts.iter())
                 .filter(|part| self.is_instance(part, target) == expected)
                 .peekable();
-            if instances.peek().is_some() {
-                return Type::union(instances.cloned());
-            }
+            found.peek().is_some().then(|| Type::union(found.cloned()))
+        };
+        if let Some(known) = instances(Some(true)) {
+            return known;
+        }
+        if (parts.iter()).any(|part| self.extends(target, part) == Some(true)) {
+            return target.clone();
+        }
+        if let Some(possible) = instances(None) {
+            return possible;
         }
         if parts.iter().any(|part| self.has_shape_of(target, part)) {
             return target.clone();

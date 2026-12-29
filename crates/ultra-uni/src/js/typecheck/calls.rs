@@ -402,7 +402,11 @@ impl<'a> Project<'a> {
         }
         let is_unknown =
             |site| (self.infer(site).choices().iter()).any(|part| matches!(part, Opaque));
-        let has_unknown = args.iter().any(|&arg| is_unknown(site.at(arg)));
+        // An `any` fits every parameter, but TypeScript first looks for an overload that takes it as it is.
+        let has_unknown = (args.iter()).any(|&arg| {
+            (self.infer(site.at(arg)).choices().iter())
+                .any(|part| matches!(part, Opaque | Atom("any")))
+        });
         let takes_unknown =
             |signature| (self.parameters(signature).into_iter().take(args.len())).any(is_unknown);
         let mut first: Option<Type> = None;

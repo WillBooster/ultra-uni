@@ -3411,6 +3411,35 @@ export const size = () => find('x', { q: 1 }).length;`,
     useError: { code: 'TS2531', start: { line: 4 } },
     absent: [],
   },
+  {
+    name: 'an instance of a subclass whose hierarchy has an unknown base',
+    files: {
+      'source/core/errors.ts': fixture('got-errors.ts'),
+      'source/core/response.ts': fixture('got-response.ts'),
+      'source/as-promise/index.ts': fixture('got-as-promise.ts'),
+    },
+    use: `import { Gone } from 'gone';
+class A extends Gone { el: string | null = null; }
+class B extends A { el: string = 'a'; own = 1; }
+export const el = (g: A) => (g instanceof B ? g.el.length + g.own : 0);
+export const bad = (g: A) => (g instanceof A ? g.el.length : 0);`,
+    useError: { code: 'TS18047', start: { line: 5 } },
+    absent: [['source/as-promise/index.ts', 'is possibly']],
+  },
+  {
+    name: 'the result of an overloaded function for an argument of type any',
+    files: {
+      'src/data/selector/format_selector_value.ts': fixture('ha-format-selector-value.ts'),
+      'src/common/array/ensure-array.ts': fixture('ha-ensure-array.ts'),
+    },
+    use: `declare function pick(value: string): number;
+declare function pick(value: any): { a: 1 };
+export const any = (value: any) => pick(value).a;
+export const member = (x: Record<string, any>) => pick(x.value).a;
+export const bad = (value: string) => pick(value).a;`,
+    useError: { code: 'TS2339', start: { line: 5 } },
+    absent: [['src/data/selector/format_selector_value.ts', "does not exist on type 'undefined'"]],
+  },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };

@@ -3814,5 +3814,23 @@
     "repository": "https://github.com/storybookjs/storybook",
     "commit": "3d6ef1aff4780e20614d22af7b9fe14a87c8a04b",
     "path": "scripts/eval/lib/prepare-trial.ts"
+  },
+  {
+    "file": "got-as-promise.ts",
+    "repository": "https://github.com/sindresorhus/got",
+    "commit": "4167819633e1f340d1279e35a9996676dcbbc35f",
+    "path": "source/as-promise/index.ts"
+  },
+  {
+    "file": "ha-format-selector-value.ts",
+    "repository": "https://github.com/home-assistant/frontend",
+    "commit": "36e51322b85097f54f075a9a1a77a35282539620",
+    "path": "src/data/selector/format_selector_value.ts"
+  },
+  {
+    "file": "ha-ensure-array.ts",
+    "repository": "https://github.com/home-assistant/frontend",
+    "commit": "36e51322b85097f54f075a9a1a77a35282539620",
+    "path": "src/common/array/ensure-array.ts"
   }
 ]
