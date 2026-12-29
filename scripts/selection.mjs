@@ -51,7 +51,7 @@ export function collect(paths, command, flags) {
     else collectPath(input, filters, files, skipped);
   }
   const selected = new Map();
-  for (const file of [...files.keys()].toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+  for (const file of [...files.keys()].toSorted()) {
     const language = files.get(file);
     if (languages.size === 0 || languages.has(language)) selected.set(file, language);
   }
@@ -116,26 +116,23 @@ function collectPath(input, filters, files, skipped) {
   // A trailing separator makes lstat follow the final link. Resolving ".."
   // lexically would instead inspect a different path after a linked parent.
   const entry = entryAt(path.format(path.parse(input)));
-  // Hooks pass every changed path, including deleted files, links, submodules and unknown types.
   if (!entry) return skipped.push(`${input} (not found)`);
   if (entry === linkCycle || entry.isSymbolicLink() || hasLinkedParent(input)) {
     return skipped.push(`${input} (symbolic link)`);
   }
-  if (!entry.isDirectory() && (input.endsWith('/') || input.endsWith(path.sep))) {
+  const directory = entry.isDirectory();
+  if (!directory && (input.endsWith('/') || input.endsWith(path.sep))) {
     throw new Error(`${input}: Expected a directory`);
   }
   const target = realpathSync.native(input);
-  if (entry.isDirectory() && isSubmodule(target)) return skipped.push(`${input} (submodule)`);
-  const base = selectionRoot(target, entry.isDirectory());
-  if (entry.isDirectory()) {
-    walk(target, { ...filters(base, target), start: target, files });
-  } else {
-    // A name can also stand for a socket or a pipe, which must not be read.
-    const language = entry.isFile() ? detectLanguage(target) : undefined;
-    if (!language) return skipped.push(`${input} (unsupported file type)`);
-    if (!isIgnoredByTools(target, filters(base, path.dirname(target)))) {
-      files.set(path.relative('.', target), language);
-    }
+  if (directory && isSubmodule(target)) return skipped.push(`${input} (submodule)`);
+  const base = selectionRoot(target, directory);
+  if (directory) return walk(target, { ...filters(base, target), start: target, files });
+  // A name can also stand for a socket or a pipe, which must not be read.
+  const language = entry.isFile() ? detectLanguage(target) : undefined;
+  if (!language) return skipped.push(`${input} (unsupported file type)`);
+  if (!isIgnoredByTools(target, filters(base, path.dirname(target)))) {
+    files.set(path.relative('.', target), language);
   }
 }
 

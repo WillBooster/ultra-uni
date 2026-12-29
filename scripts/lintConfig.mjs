@@ -112,16 +112,20 @@ function applyOverrides(levels, overrides, categoryLevels, base) {
   for (const { plugins, rules } of overrides) {
     if (isPending && plugins && pluginSet(plugins).size < all.size) {
       isPending = false;
-      const added = [...categories].filter(([rule, category]) => !isActive(rule, category, base));
-      for (const [rule, category] of added) {
-        if ((levels[rule] ?? 'off') === 'off') levels[rule] = levelOf(rule, category, {}, categoryLevels, all);
-      }
+      enableAddedPlugins(levels, categoryLevels, base, all);
     }
     const active = pluginSet([...base, ...(plugins ?? [])]);
     for (const [rule, value] of Object.entries(normalizeRules(rules))) {
       if (categories.has(rule) && isActive(rule, categories.get(rule), active))
         levels[rule] = severities.get(severityOf(value));
     }
+  }
+}
+
+function enableAddedPlugins(levels, categoryLevels, base, all) {
+  for (const [rule, category] of categories) {
+    if (isActive(rule, category, base) || (levels[rule] ?? 'off') !== 'off') continue;
+    levels[rule] = levelOf(rule, category, {}, categoryLevels, all);
   }
 }
 
