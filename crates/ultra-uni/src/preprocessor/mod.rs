@@ -82,7 +82,7 @@ pub struct Selection {
 /// The conditional directives of a C, C++, or C# file.
 pub struct Directives<'a> {
     source: Source<'a>,
-    language: &'a str,
+    pub(super) language: &'a str,
     headers: Vec<Header>,
     /// Malformed conditional structure that `Recovery::Repair` repaired.
     pub problems: Vec<Problem>,

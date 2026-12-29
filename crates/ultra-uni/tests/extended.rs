@@ -339,13 +339,24 @@ fn compound_assignments_read_the_previous_value_and_plain_writes_do_not() {
 }
 
 #[test]
-fn reads_conditional_tokens_as_written_and_keeps_reported_function_order() {
+fn counts_reads_in_both_surrogate_implementations() {
+    let source = include_str!("../../../test/fixtures/oss/newtonsoft-json-StringUtils.cs");
+    let report = measure_extended_source("csharp", source).unwrap();
+    let functions = report.metrics.complexity.unwrap().functions.unwrap();
+    for line in [288, 297] {
+        let index = functions.iter().position(|f| f.start.line == line).unwrap();
+        assert_eq!(report.function_extras[index].dep_degree, 3);
+    }
+}
+
+#[test]
+fn reads_feasible_branches_once_and_keeps_reported_function_order() {
     let source = "#if 0\nint dead(){ return 1; }\n#endif\nint f(int x){\n#if A\nreturn x + 1;\n#else\nreturn x - 1;\n#endif\n}";
     let report = measure_extended_source("c", source).unwrap();
     assert_eq!(report.function_extras.len(), 1);
     let f = &report.function_extras[0];
     assert_eq!(f.dep_degree, 2);
-    assert!(report.halstead.length > f.halstead.length);
+    assert_eq!(report.halstead.length, f.halstead.length);
     assert_eq!(
         report.function_tokens(0).unwrap().len(),
         f.token_end - f.token_start

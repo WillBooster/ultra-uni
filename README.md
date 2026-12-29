@@ -187,7 +187,7 @@ To locate the parts worth extracting, read `cognitiveBlocks`. The list gives up 
 
 #### Extended metrics
 
-Use `measureExtended(language, source)` for detailed metrics with Halstead counts, variable dependencies and function tokens. It reads the written source, including inactive preprocessor branches. Languages without complexity metrics return zero counts and empty arrays.
+Use `measureExtended(language, source)` for detailed metrics with Halstead counts, variable dependencies and function tokens. For conditional compilation it uses the same configurations as complexity, counting each code token once at its original position. This excludes directive lines and unreachable branches. Syntax errors can limit token recovery. When `directivesIgnored` is true, only tokens exposed by the original parse count, so opaque C# branches can be missing. Languages without complexity metrics return zero counts and empty arrays.
 
 ```ts
 import { functionTokens, measureExtended } from 'ultra-uni';

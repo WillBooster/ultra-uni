@@ -69,13 +69,14 @@ struct ArmDepth {
 /// position in the original file, so that code that several configurations show counts once.
 /// `written` is the tree of the file as written.
 pub fn complexity(
-    language: &str,
     source: &str,
     written: Node,
     directives: &Directives,
     profile: &Profile,
     detail: Detail,
+    extended: Option<&mut crate::extended::Tokens>,
 ) -> Result<Complexity, String> {
+    let language = directives.language;
     let searched = directives.arms_with_code();
     let Coverage {
         mut selections,
@@ -88,8 +89,14 @@ pub fn complexity(
     let arms = ArmDepth::new(&groups);
     let arm_depth = |offset: usize| arms.at(offset);
     let mut merged = Merged::new(detail);
+    let mut configurations = extended
+        .as_ref()
+        .map(|_| crate::extended::Configurations::default());
     for (i, selection) in selections.iter().enumerate() {
         let view = views.take(i, selection)?;
+        if let Some(configurations) = &mut configurations {
+            configurations.add(language, source, view.tree.root_node());
+        }
         let opened: Vec<_> = (groups.iter())
             .filter(|group| selection.active(group.arms[0].header))
             .collect();
@@ -111,6 +118,9 @@ pub fn complexity(
                 .iter()
                 .for_each(|arm| merged.record(arm.increment(nesting)));
         }
+    }
+    if let (Some(extended), Some(configurations)) = (extended, configurations) {
+        *extended = configurations.finish();
     }
     let dead = dead_arms(directives, &searched, &selections);
     record_directive_lines(&mut merged, source, directives, written, &dead, profile);

@@ -102,12 +102,16 @@ struct Accessors<'a> {
     takes_value: bool,
 }
 
-pub(super) fn collect(language: &str, source: &str, root: Node) -> Tokens {
+pub(super) fn collect<'a>(
+    language: &str,
+    source: &'a str,
+    root: Node,
+    terms: &mut HashMap<&'a str, u32>,
+) -> Tokens {
     let rules = positions::for_language(language);
     let lines = LineIndex::new(source);
     let mut kinds = KindCache::new();
     let mut path: Vec<Context> = Vec::new();
-    let mut terms = HashMap::new();
     let mut tokens = Tokens::default();
     let mut accessors = Accessors::default();
     walk_cursor(root, |cursor, depth| {
@@ -128,14 +132,7 @@ pub(super) fn collect(language: &str, source: &str, root: Node) -> Tokens {
         };
         let class = classify(node, category, text);
         let parent = path.last().map_or("", |context| context.kind);
-        let (symbol, term) = identity(
-            kind,
-            class,
-            text,
-            parent,
-            &mut terms,
-            tokens.items.last_mut(),
-        );
+        let (symbol, term) = identity(kind, class, text, parent, terms, tokens.items.last_mut());
         if class == Class::Name && accessors.binds(node.start_byte(), text) {
             tokens
                 .implicit
@@ -255,9 +252,12 @@ fn is_operator(kind: &str, text: &str, parent: &str) -> bool {
     }
 }
 
-fn token_text<'a>(node: Node<'a>, category: Kind, source: &'a str) -> Option<&'a str> {
-    if matches!(node.kind(), "not in" | "is not") {
-        return Some(node.kind());
+fn token_text<'a>(node: Node, category: Kind, source: &'a str) -> Option<&'a str> {
+    match node.kind() {
+        "not in" => return Some("not in"),
+        "is not" => return Some("is not"),
+        "preproc_inactive" => return None,
+        _ => {}
     }
     (node.child_count() == 0
         || category == Kind::Text && is_plain(node)

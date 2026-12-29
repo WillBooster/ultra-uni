@@ -563,7 +563,7 @@ fn read_metrics(
     source: &str,
     detail: Detail,
     clones: Option<&mut CloneSource>,
-    tokens: Option<&mut extended::Tokens>,
+    mut tokens: Option<&mut extended::Tokens>,
 ) -> Result<Metrics, String> {
     let mut metrics = Metrics::new(source, detail);
     if detail == Detail::Summary {
@@ -591,14 +591,18 @@ fn read_metrics(
         return Ok(metrics);
     };
     let root = tree.root_node();
-    if let Some(tokens) = tokens {
-        *tokens = extended::Tokens::read(language, source, root);
-    }
     let configured =
         preprocessor::read(source, language, root, Recovery::Repair).and_then(|directives| {
             directives
                 .map(|directives| {
-                    conditional::complexity(language, source, root, &directives, profile, detail)
+                    conditional::complexity(
+                        source,
+                        root,
+                        &directives,
+                        profile,
+                        detail,
+                        tokens.as_deref_mut(),
+                    )
                 })
                 .transpose()
         });
@@ -610,7 +614,12 @@ fn read_metrics(
             }
             complexity
         }
-        None => metrics::complexity(source, tree, profile, detail, clones),
+        None => {
+            if let Some(tokens) = tokens {
+                *tokens = extended::Tokens::read(language, source, root);
+            }
+            metrics::complexity(source, tree, profile, detail, clones)
+        }
     });
     Ok(metrics)
 }
