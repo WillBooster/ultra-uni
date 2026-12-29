@@ -3214,5 +3214,11 @@
     "repository": "https://github.com/tinymce/tinymce",
     "commit": "e7d6eaf94ff098a5b3453eeb60da2360a0b3c759",
     "path": "modules/agar/src/main/ts/ephox/agar/api/UiControls.ts"
+  },
+  {
+    "file": "cesium-isCI.js",
+    "repository": "https://github.com/CesiumGS/cesium",
+    "commit": "0ee9f6e35177ed43497831e588863faede0c9969",
+    "path": "scripts/isCI.js"
   }
 ]

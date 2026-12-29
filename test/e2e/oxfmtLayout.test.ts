@@ -15,6 +15,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps the last operand comment inside a negated expression',
+    file: 'cesium-isCI.js',
+    lines: `  env.CI // GitHub CI
+);
+`,
+  },
+  {
     layout: 'joins export specifiers separated by blank lines',
     file: 'tinymce-UiControls.ts',
     lines: `export { setValue, setValueOn, getValue, sSetValueOn, sSetValue, cSetValue, cGetValue };

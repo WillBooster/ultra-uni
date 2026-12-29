@@ -143,16 +143,9 @@ fn place_after_value<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> 
     let parentheses = context.enclosing;
     let is_kept = match parentheses.kind() {
         "parenthesized_expression" => {
-            parentheses::is_grouping(parentheses)
-                && parentheses::context(parentheses).is_none_or(|owner| {
-                    !matches!(
-                        owner.kind(),
-                        "unary_expression"
-                            | "arrow_function"
-                            | "return_statement"
-                            | "throw_statement"
-                    )
-                })
+            comments_can_follow(parentheses)
+                && parentheses::context(parentheses)
+                    .is_none_or(|owner| owner.kind() != "arrow_function")
         }
         "parenthesized_type" => parentheses
             .code_children()
@@ -173,10 +166,7 @@ fn terminated_statement(comment: Node) -> Option<Node> {
         while let Some(token) = next {
             let is_end = token.kind() == ";"
                 || token.kind() == ")"
-                    && parentheses::is_grouping(parent)
-                    && !parentheses::context(parent).is_some_and(|owner| {
-                        matches!(owner.kind(), "return_statement" | "throw_statement")
-                    })
+                    && comments_can_follow(parent)
                     && !parent.code_children().any(holds_comments);
             if !token.is_extra() && !is_end {
                 return None;
@@ -194,6 +184,16 @@ fn terminated_statement(comment: Node) -> Option<Node> {
         current = parent;
     }
     None
+}
+
+fn comments_can_follow(node: Node) -> bool {
+    parentheses::is_grouping(node)
+        && parentheses::context(node).is_none_or(|owner| {
+            !matches!(
+                owner.kind(),
+                "unary_expression" | "return_statement" | "throw_statement"
+            )
+        })
 }
 
 /// Whether the parentheses around `value` stay, with the comments in them.
