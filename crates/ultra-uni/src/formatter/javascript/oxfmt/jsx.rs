@@ -35,8 +35,12 @@ pub fn is_text_space(node: Node) -> bool {
     !touches_space && node.parent().is_some_and(can_split_spaces)
 }
 
-/// Components can read the index of each child, including an explicit space expression.
 fn can_split_spaces(element: Node) -> bool {
+    element.cached_answer("can_split_spaces", can_change_space_boundaries)
+}
+
+/// Components can read the index of each child, including an explicit space expression.
+fn can_change_space_boundaries(element: Node) -> bool {
     let name = child(element, "open_tag").and_then(|tag| child(tag, "name"));
     if !name.is_some_and(|name| {
         name.kind() == "identifier" && name.text().starts_with(|c: char| c.is_ascii_lowercase())
