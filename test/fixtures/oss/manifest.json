@@ -3424,5 +3424,11 @@
     "repository": "https://github.com/protobufjs/protobuf.js",
     "commit": "798b4c942cca81a7ae0a2694f28ecd2985d386c9",
     "path": "ext/descriptor.js"
+  },
+  {
+    "file": "nodered-filesystem-index_spec.js",
+    "repository": "https://github.com/node-red/node-red",
+    "commit": "3d7a7c4b7432a52189bce4fc53fbdd8b8e281252",
+    "path": "test/unit/@node-red/runtime/lib/storage/localfilesystem/index_spec.js"
   }
 ]

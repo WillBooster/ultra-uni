@@ -49,7 +49,18 @@ fn keeps_line_break(block: Node) -> bool {
     block.parent().is_some_and(|parent| match parent.kind() {
         "if_statement" | "else_clause" | "try_statement" | "finally_clause"
         | "labeled_statement" | "for_in_statement" | "with_statement" | "program"
-        | "statement_block" | "switch_case" | "switch_default" => true,
+        | "switch_case" | "switch_default" => true,
+        "statement_block" => parent.parent().is_none_or(|owner| {
+            !matches!(
+                owner.kind(),
+                "arrow_function"
+                    | "function_declaration"
+                    | "function_expression"
+                    | "generator_function"
+                    | "generator_function_declaration"
+                    | "method_definition"
+            )
+        }),
         "catch_clause" => parent
             .parent()
             .is_some_and(|statement| child(statement, "finalizer").is_some()),

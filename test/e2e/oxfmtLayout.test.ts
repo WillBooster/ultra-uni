@@ -15,6 +15,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps an empty block on one line directly inside a function body',
+    file: 'nodered-filesystem-index_spec.js',
+    lines: `          getUserSettings: () => {
+            {}
+          },
+`,
+  },
+  {
     layout: 'keeps a block comment that labels an else branch on its line',
     file: 'protobufjs-descriptor.js',
     lines: `    /* Types */ else if (this._nestedArray[i] instanceof Type)
