@@ -40,9 +40,10 @@ pub fn hugs_union<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
     is_optional_object(f, &operands(f, node))
 }
 
-fn is_optional_object(f: &Formatter, operands: &[Node]) -> bool {
+fn is_optional_object<'a>(f: &Formatter<'a>, operands: &[Node<'a>]) -> bool {
     if f.oxfmt() {
-        return oxfmt::is_optional_object(operands);
+        return oxfmt::is_optional_object(operands)
+            && !operands.iter().any(|&operand| has_comments(f, operand));
     }
     let mut others = operands
         .iter()

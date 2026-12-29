@@ -15,6 +15,16 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps comments above nullable union operands',
+    file: 'melonjs-animation.ts',
+    lines: `  arg?:
+    | AnimationOptionsInput
+    // \`null\` is passed by the internal animation-chain call
+    // (\`setCurrentAnimation(next, null, true)\`), so it must be accepted.
+    | null
+`,
+  },
+  {
     layout: 'keeps blank lines before comments that group export specifiers',
     file: 'sortable-entry-core.js',
     lines: `  Sortable,
