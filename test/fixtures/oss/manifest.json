@@ -3130,5 +3130,11 @@
     "repository": "https://github.com/angular/angular",
     "commit": "712a14a9a12f0ae80bfca94a35e28ce813f2f477",
     "path": "packages/forms/src/model/form_group.ts"
+  },
+  {
+    "file": "vscode-chatModel.test.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "src/vs/workbench/contrib/chat/test/common/model/chatModel.test.ts"
   }
 ]

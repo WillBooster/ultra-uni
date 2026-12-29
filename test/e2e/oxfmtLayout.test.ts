@@ -14,6 +14,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a chain together when an object wraps inside a conditional result',
+    file: 'vscode-chatModel.test.ts',
+    lines: `            return restored.getRequests()[0].response!.response.value.map((part) =>
+              part.kind === 'textEditGroup' || part.kind === 'notebookEditGroup'
+                ? {
+`,
+  },
+  {
     layout: 'keeps the line breaks inside a mapped parameter type',
     file: 'angular-form_group.ts',
     lines: `function validateFormGroupControls<TControl>(controls: {
