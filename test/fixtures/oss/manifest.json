@@ -2712,6 +2712,12 @@
     "path": "packages/bigdecimal/index.ts"
   },
   {
+    "file": "scattertext-rectangle-holder.js",
+    "repository": "https://github.com/JasonKessler/scattertext",
+    "commit": "fda3072d7aaaae125a729dd73b0b452f71e583a5",
+    "path": "scattertext/data/viz/scripts/rectangle-holder.js"
+  },
+  {
     "file": "mermaid-layered.ts",
     "repository": "https://github.com/mermaid-js/mermaid",
     "commit": "8816152368322bfe6c617ceeafe4269b9c83e7ee",
