@@ -4384,5 +4384,11 @@
     "repository": "https://github.com/Kotlin/kotlinx.coroutines",
     "commit": "c4b492a719ab8e944c183cb7f00d8ba494fc2715",
     "path": "kotlinx-coroutines-core/jvm/src/channels/TickerChannels.kt"
+  },
+  {
+    "file": "anthropic-hash_of.rb",
+    "repository": "https://github.com/anthropics/anthropic-sdk-ruby",
+    "commit": "c6cc73a5cf7fcaa15aa9ef3ad67d988609efe776",
+    "path": "lib/anthropic/internal/type/hash_of.rb"
   }
 ]

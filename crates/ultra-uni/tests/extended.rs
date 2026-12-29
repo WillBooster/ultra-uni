@@ -130,6 +130,11 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         ),
         (
             "ruby",
+            include_str!("../../../test/fixtures/oss/anthropic-hash_of.rb"),
+            &[(41, 5)],
+        ),
+        (
+            "ruby",
             include_str!("../../../test/fixtures/oss/typeprof-text.rb"),
             &[(55, 24)],
         ),
