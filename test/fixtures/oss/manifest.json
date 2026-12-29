@@ -4288,5 +4288,17 @@
     "repository": "https://github.com/pydantic/pydantic-ai",
     "commit": "3ab4894bcb9284157f2c81db196d73a69d3de374",
     "path": "pydantic_ai_slim/pydantic_ai/_mcp_apps.py"
+  },
+  {
+    "file": "zig-ecs-cache.zig",
+    "repository": "https://github.com/prime31/zig-ecs",
+    "commit": "b8defed8f4837fad1426b9421ea67a12c6d03407",
+    "path": "src/resources/cache.zig"
+  },
+  {
+    "file": "bukkitbootstrap-Main.java",
+    "repository": "https://github.com/LXGaming/BukkitBootstrap",
+    "commit": "c0afee59a9ee3b03319439102533fccf3d221e26",
+    "path": "src/main/java/io/github/lxgaming/bukkitbootstrap/Main.java"
   }
 ]

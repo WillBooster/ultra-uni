@@ -326,7 +326,7 @@ impl<'a> Context<'a> {
     fn child_role(&mut self, field: Option<&str>, kind: &str) -> Role {
         match (self.kind, field) {
             ("field_update", Some("field")) => self.role,
-            (_, Some("type" | "return_type" | "property" | "attribute" | "field"))
+            (_, Some("type" | "return_type" | "property" | "attribute" | "field" | "member"))
             | ("type" | "user_type" | "type_annotation" | "label", _) => Role::Other,
             ("value_argument", None) if kind == "=" => {
                 self.role = Role::Read;
@@ -337,9 +337,11 @@ impl<'a> Context<'a> {
             | ("keyed_element", Some("key")) => self.role,
             ("literal_value", None) if kind == "keyed_element" => self.role,
             ("literal_element", None) if kind == "identifier" => self.role,
-            ("navigation_expression", None) if self.has_receiver => Role::Other,
+            ("navigation_expression" | "method_reference", None) if self.has_receiver => {
+                Role::Other
+            }
             ("call", Some("method")) if self.has_receiver => Role::Other,
-            ("navigation_expression", None) | ("call", Some("receiver")) => {
+            ("navigation_expression" | "method_reference", None) | ("call", Some("receiver")) => {
                 self.has_receiver = true;
                 Role::Read
             }

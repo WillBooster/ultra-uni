@@ -79,6 +79,11 @@ fn counts_reads_through_binding_patterns_and_aliases() {
             &[(168, 2)],
         ),
         (
+            "java",
+            include_str!("../../../test/fixtures/oss/bukkitbootstrap-Main.java"),
+            &[(90, 11)],
+        ),
+        (
             "ruby",
             include_str!("../../../test/fixtures/oss/net-ftp.rb"),
             &[(1194, 5)],
@@ -117,6 +122,11 @@ fn counts_reads_through_binding_patterns_and_aliases() {
             "zig",
             include_str!("../../../test/fixtures/oss/zig-Fmt.zig"),
             &[(39, 24)],
+        ),
+        (
+            "zig",
+            include_str!("../../../test/fixtures/oss/zig-ecs-cache.zig"),
+            &[(21, 4)],
         ),
     ] {
         let report = measure_extended_source(language, source).unwrap();
