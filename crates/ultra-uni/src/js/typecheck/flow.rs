@@ -151,28 +151,35 @@ impl<'a> Project<'a> {
             "typeof" => ast.field(subject, F::Argument).unwrap_or(subject),
             _ => subject,
         };
-        if !accesses(ast, value, site.id) && self.guard_key(site, value).is_none() {
+        let key = self.guard_key(site, value);
+        if !accesses(ast, value, site.id) && key.is_none() {
             return ty;
         }
         let mut choices = Vec::new();
         let mut label = case;
-        loop {
+        for _ in 0..128 {
             let Some(literal) = ast.field(label, F::Value) else {
                 return ty;
             };
-            choices.push(self.equal_guard(site, ty.clone(), subject, literal, true, false));
-            let Some(previous) = ast.previous(label) else {
-                break;
+            if self.options.strict
+                || key.is_none()
+                || absent_label(ast, ast.peel(literal)).is_none()
+            {
+                choices.push(self.equal_guard(site, ty.clone(), subject, literal, true, false));
+            }
+            let Some(previous) = ast
+                .previous(label)
+                .filter(|&id| ast.kind(id) == K::Case && ast.field(id, F::Body).is_none())
+            else {
+                return if choices.is_empty() {
+                    ty
+                } else {
+                    Type::alternatives(choices)
+                };
             };
-            if ast.kind(previous) != K::Case || ast.field(previous, F::Body).is_some() {
-                break;
-            }
-            if choices.len() >= 128 {
-                return ty;
-            }
             label = previous;
         }
-        Type::alternatives(choices)
+        ty
     }
 
     fn switch_default(&self, site: Site, default: Id, ty: Type<'a>) -> Type<'a> {
@@ -184,14 +191,18 @@ impl<'a> Project<'a> {
             return ty;
         };
         let subject = ast.peel(subject);
-        if !accesses(ast, subject, site.id) && self.guard_key(site, subject).is_none() {
+        let key = self.guard_key(site, subject);
+        if !accesses(ast, subject, site.id) && key.is_none() {
             return ty;
         }
-        let labels = excluded_labels(ast, body, default, |id| self.singleton(site.at(id)));
+        let labels = excluded_labels(ast, body, default, |id| {
+            key.and_then(|_| absent_label(ast, id))
+                .or_else(|| self.singleton(site.at(id)))
+        });
         if same_value(ast, subject, site.id) {
             return exclude_labels(ty, &labels);
         }
-        if let Some(key) = self.guard_key(site, subject) {
+        if let Some(key) = key {
             return self.narrow_by_key(site, ty, key, &labels, false);
         }
         ty
