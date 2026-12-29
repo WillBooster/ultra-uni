@@ -238,6 +238,28 @@ fn counts_reads_through_binding_patterns_and_aliases() {
 }
 
 #[test]
+fn treats_contextual_keywords_in_identifier_positions_as_names() {
+    let source = include_str!("../../../test/fixtures/oss/pyright-types.ts");
+    let report = measure_extended_source("typescript", source).unwrap();
+    let functions = report
+        .metrics
+        .complexity
+        .as_ref()
+        .unwrap()
+        .functions
+        .as_ref()
+        .unwrap();
+    for (line, operands) in [(3473, 13), (3477, 12)] {
+        let index = functions.iter().position(|f| f.start.line == line).unwrap();
+        let extra = &report.function_extras[index];
+        assert_eq!(extra.dep_degree, Some(4));
+        assert_eq!(extra.halstead.total_operands, operands);
+        let names = report.function_tokens(index).unwrap();
+        assert_eq!(names.iter().filter(|&&symbol| symbol == -2).count(), 5);
+    }
+}
+
+#[test]
 fn counts_language_specific_operators() {
     for (language, source, line, operators) in [
         (

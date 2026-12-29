@@ -4,7 +4,7 @@ use tree_sitter::Node;
 
 use super::Tokens;
 use super::positions::{self, Positions, Rule};
-use crate::clones::units::{Class, Hash, Kind, is_plain};
+use crate::clones::units::{Class, Hash, Kind, is_identifier};
 use crate::lint::{LineIndex, Position};
 use crate::tree::{KindCache, walk_cursor};
 
@@ -263,8 +263,7 @@ fn token_text<'a>(node: Node, category: Kind, source: &'a str) -> Option<&'a str
         "preproc_inactive" => return None,
         _ => {}
     }
-    (node.child_count() == 0
-        || category == Kind::Text && is_plain(node)
+    (category.is_token(node)
         || is_builtin(node.kind())
         || node.kind() == "variable_name"
             && node.named_child_count() == 1
@@ -289,7 +288,7 @@ fn token_kind<'a>(node: Node<'a>, text: &str, parent: &str, field: Option<&str>)
 fn classify(node: Node, category: Kind, kind: &str, text: &str) -> Class {
     if is_builtin(kind) || kind == "operator" || kind.ends_with("_operator") {
         Class::Fixed
-    } else if is_variable(kind) || kind.ends_with("_identifier") {
+    } else if is_variable(kind) || is_identifier(kind) {
         Class::Name
     } else {
         category.class(node, text)

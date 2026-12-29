@@ -347,7 +347,7 @@ fn owned_tokens(
         if node.is_named() && kind == Kind::Comment || is_dependency {
             return false;
         }
-        if node.child_count() > 0 && !(kind == Kind::Text && is_plain(node)) {
+        if !kind.is_token(node) {
             return true;
         }
         let range = node.byte_range();
@@ -384,8 +384,12 @@ fn owned_tokens(
     owned
 }
 
+pub(crate) fn is_identifier(kind: &str) -> bool {
+    kind == "identifier" || kind.ends_with("_identifier")
+}
+
 /// Whether a string holds no code, so that all of it is one literal.
-pub(crate) fn is_plain(node: Node) -> bool {
+fn is_plain(node: Node) -> bool {
     let mut cursor = node.walk();
     node.named_children(&mut cursor)
         .all(|child| child.child_count() == 0 && Kind::of(child.kind()) == Kind::Text)
@@ -422,6 +426,12 @@ impl Kind {
         } else {
             Self::Other
         }
+    }
+
+    pub(crate) fn is_token(self, node: Node) -> bool {
+        node.child_count() == 0
+            || self == Self::Text && is_plain(node)
+            || node.named_child_count() == 0 && is_identifier(node.kind())
     }
 
     pub(crate) fn class(self, node: Node, text: &str) -> Class {
