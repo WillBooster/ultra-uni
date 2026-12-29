@@ -15,6 +15,12 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a short method chain with a cast inside an indexed argument on one line',
+    file: 'webpack-CssIcssExportDependency.js',
+    lines: `  const keywords = getCssData().getCssModulesKeywords().get(/** @type {string[]} */ (entry.value)[3]);
+`,
+  },
+  {
     layout: 'keeps an initializer comment before the semicolon in a for loop',
     file: 'tailwindcss-css-parser.ts',
     lines: `  for (let i = 5 /* '@page'.length */; i < buffer.length; i++) {

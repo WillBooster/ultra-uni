@@ -444,7 +444,9 @@ fn simple_parts(node: Node, depth: usize) -> Option<(Vec<Node>, Vec<Node>)> {
         "update_expression" if child(node, "argument")?.kind() == "identifier" => {
             (Vec::new(), Vec::new())
         }
-        "non_null_expression" => (node.code_children().collect(), Vec::new()),
+        "non_null_expression" | "parenthesized_expression" => {
+            (node.code_children().collect(), Vec::new())
+        }
         "member_expression" => (field("object")?, Vec::new()),
         "subscript_expression" => {
             let parts = vec![child(node, "object")?, child(node, "index")?];

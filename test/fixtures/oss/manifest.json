@@ -3280,5 +3280,11 @@
     "repository": "https://github.com/tailwindlabs/tailwindcss",
     "commit": "4a74dde2ee972de7f58548ac6f8b626ffc19f002",
     "path": "packages/tailwindcss/src/css-parser.ts"
+  },
+  {
+    "file": "webpack-CssIcssExportDependency.js",
+    "repository": "https://github.com/webpack/webpack",
+    "commit": "39c878180fc9da8e5e55466d481864adb070b731",
+    "path": "lib/dependencies/css/CssIcssExportDependency.js"
   }
 ]
