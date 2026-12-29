@@ -2692,5 +2692,11 @@
     "repository": "https://github.com/riscv-software-src/riscv-isa-sim",
     "commit": "7d673bdd2582a39e39d128167c80d0e068124f5d",
     "path": "riscv/insns/vcompress_vm.h"
+  },
+  {
+    "file": "formatjs-bigdecimal-index.ts",
+    "repository": "https://github.com/formatjs/formatjs",
+    "commit": "3c9fa4d4e7982bfd5307811070ee56459ed8b928",
+    "path": "packages/bigdecimal/index.ts"
   }
 ]

@@ -16,8 +16,8 @@ declare class Set<T> {
 }
 
 interface Math {
-  min(...values: number[]): number;
-  max(...values: number[]): number;
+  min(this: void, ...values: number[]): number;
+  max(this: void, ...values: number[]): number;
 }
 
 declare var Math: Math;
