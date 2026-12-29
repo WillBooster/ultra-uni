@@ -14,6 +14,22 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'indents a conditional inside a JSDoc cast',
+    file: 'svelte-operations.js',
+    lines: `    return /** @type {T extends keyof HTMLElementTagNameMap ? HTMLElementTagNameMap[T] : Element} */ (
+      is ? document.createElement(tag, { is }) : document.createElement(tag)
+    );
+`,
+  },
+  {
+    layout: 'indents a nullish coalescing expression inside a JSDoc cast',
+    file: 'svelte-AssignmentExpression.js',
+    lines: `  const expression = /** @type {Expression} */ (
+    visit_assignment_expression(node, context, build_assignment) ?? context.next()
+  );
+`,
+  },
+  {
     layout: 'formats a statement while preserving separated fractional zeros',
     file: 'number-money-toClean.spec.ts',
     lines: `    const value = 1.000_000_000_000_00;

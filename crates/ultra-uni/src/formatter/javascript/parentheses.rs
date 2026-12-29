@@ -47,7 +47,9 @@ pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let doc = f.node(inner);
     if !is_printed(node) {
         doc
-    } else if super::has_comments(f, super::without_dropped(inner)) {
+    } else if super::has_comments(f, super::without_dropped(inner))
+        || f.oxfmt() && is_cast(node) && !matches!(innermost(inner).kind(), "object" | "array")
+    {
         lists::parenthesized(f, doc)
     } else {
         wrap(f, node, doc)

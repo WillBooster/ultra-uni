@@ -3058,5 +3058,17 @@
     "repository": "https://github.com/Mnigos/number-money",
     "commit": "8281165b3c0705b8bb25489b813b0a9e4967a98e",
     "path": "src/functions/toClean.spec.ts"
+  },
+  {
+    "file": "svelte-operations.js",
+    "repository": "https://github.com/sveltejs/svelte",
+    "commit": "3e8a773097f65885f6d8a9e7e006b4ac0663529c",
+    "path": "packages/svelte/src/internal/client/dom/operations.js"
+  },
+  {
+    "file": "svelte-AssignmentExpression.js",
+    "repository": "https://github.com/sveltejs/svelte",
+    "commit": "3e8a773097f65885f6d8a9e7e006b4ac0663529c",
+    "path": "packages/svelte/src/compiler/phases/3-transform/client/visitors/AssignmentExpression.js"
   }
 ]
