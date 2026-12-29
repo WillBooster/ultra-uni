@@ -108,7 +108,14 @@ fn place_union<'a>(f: &Formatter<'a>, node: Node<'a>, content: Doc) -> Doc {
     {
         outer = dropped;
     }
-    let parent_kind = outer.parent().map_or("", Node::kind);
+    let parent = outer.parent();
+    let parent_kind = parent.map_or("", Node::kind);
+    if f.oxfmt()
+        && parent_kind == "tuple_type"
+        && parent.is_some_and(|tuple| tuple.code_children().nth(1).is_some())
+    {
+        return f.group(lists::parenthesized_if_broken(f, content));
+    }
     let is_result = matches!(outer.field_name(), Some("consequence" | "alternative"));
     // These print the line break before the union and its indentation.
     let is_placed = matches!(

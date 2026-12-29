@@ -15,6 +15,15 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'wraps a broken union in parentheses within a multi-element tuple',
+    file: 'strapi-index.ts',
+    lines: `      (
+        | Params.Populate.Fragment<Schema.Attribute.MorphTargets<Schema.AttributeByName<TContentTypeUID, TField>>>
+        | Params.Populate.NestedParams<UID.Schema>
+      ),
+`,
+  },
+  {
     layout: 'keeps a multiline block comment before the next branch',
     file: 'babylon-renderTargetWrapper.ts',
     lines: `            } /*else if (texture.isCubeArray) {

@@ -3184,5 +3184,11 @@
     "repository": "https://github.com/BabylonJS/Babylon.js",
     "commit": "cc99b71222e954067cf162e66cdbea74ea72db56",
     "path": "packages/dev/core/src/Engines/renderTargetWrapper.ts"
+  },
+  {
+    "file": "strapi-index.ts",
+    "repository": "https://github.com/strapi/strapi",
+    "commit": "862c8f90d601e750d03f7453a6ccdc7daedacc40",
+    "path": "packages/core/types/src/modules/entity-service/index.ts"
   }
 ]
