@@ -2718,6 +2718,66 @@
     "path": "scattertext/data/viz/scripts/rectangle-holder.js"
   },
   {
+    "file": "mermaid-layered.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "8816152368322bfe6c617ceeafe4269b9c83e7ee",
+    "path": "packages/core/src/layout/layered/layered.ts"
+  },
+  {
+    "file": "nest-http-adapter.ts",
+    "repository": "https://github.com/nestjs/nest",
+    "commit": "cc01faea7adbe6a549707b5d77a9016e97b8fc64",
+    "path": "packages/core/adapters/http-adapter.ts"
+  },
+  {
+    "file": "jquery-selector-append.js",
+    "repository": "https://github.com/jquery/jquery",
+    "commit": "f79d5f1a337528940ab7029d4f8bbba72326f269",
+    "path": "src/selector.js"
+  },
+  {
+    "file": "preact-compat-index.d.ts",
+    "repository": "https://github.com/preactjs/preact",
+    "commit": "c3867676f183b86c6e7f5cf29ba3ca8a3a9d34d5",
+    "path": "compat/src/index.d.ts"
+  },
+  {
+    "file": "vue-global.d.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "79fb253e7fc416c8d38f2473cec57aa9527a74df",
+    "path": "packages/global.d.ts"
+  },
+  {
+    "file": "weworker-UserFilesSidePanel.jsx",
+    "repository": "https://github.com/WeWorker/WeWorker",
+    "commit": "738f65ed4d74591ab693922d257e72fff101304c",
+    "path": "weworker/renderer/src/components/files/UserFilesSidePanel.jsx"
+  },
+  {
+    "file": "formdata-FormData.js",
+    "repository": "https://github.com/jimmywarting/FormData",
+    "commit": "820421ba9ee291cbf6b1b21aaa14ae1846d7c66c",
+    "path": "FormData.js"
+  },
+  {
+    "file": "pino-pretty-bin.js",
+    "repository": "https://github.com/pinojs/pino-pretty",
+    "commit": "77e85fdcf3413b5064c5258ea3b858eac230340f",
+    "path": "bin.js"
+  },
+  {
+    "file": "ti-broish-user.dto.ts",
+    "repository": "https://github.com/ti-broish/api",
+    "commit": "5bc94331450d183a25b20778d76fab3c07175a34",
+    "path": "src/users/api/user.dto.ts"
+  },
+  {
+    "file": "webpack-config-cli.js",
+    "repository": "https://github.com/webpack/webpack",
+    "commit": "39c878180fc9da8e5e55466d481864adb070b731",
+    "path": "lib/config/cli.js"
+  },
+  {
     "file": "mantine-axe.tsx",
     "repository": "https://github.com/mantinedev/mantine",
     "commit": "2717c120819926c11af923db24509859b1385909",

@@ -125,6 +125,7 @@ names! {
         OptionalParam "optional_parameter",
         Method "method_definition",
         MethodSig "method_signature",
+        AbstractMethodSig "abstract_method_signature",
         Class "class",
         ClassDecl "class_declaration",
         AbstractClassDecl "abstract_class_declaration",
@@ -259,6 +260,7 @@ pub struct Ast<'a> {
 }
 
 const NONE: u32 = u32::MAX;
+pub(super) const MAX_ANCESTORS: usize = 1_000;
 
 /// How many nested parentheses and assertions to look through. Rules do so for each use of a
 /// variable, so without a limit the time is quadratic for generated code.
@@ -435,7 +437,7 @@ impl<'a> Ast<'a> {
     /// The nearest ancestors, for questions asked for each name of a long `a + b + ...`, whose nodes
     /// are nested as deeply as it is long.
     pub fn near_ancestors(&self, id: Id) -> impl Iterator<Item = Id> {
-        self.ancestors(id).take(1_000)
+        self.ancestors(id).take(MAX_ANCESTORS)
     }
 
     /// The last node of the subtree of `id`.
@@ -544,11 +546,15 @@ impl<'a> Ast<'a> {
             .unwrap_or(id)
     }
 
-    /// The arguments of a call or `new`, or nothing for a tagged template.
     pub fn args(&self, call: Id) -> Vec<Id> {
+        self.arguments(call).collect()
+    }
+
+    pub fn arguments(&self, call: Id) -> impl Iterator<Item = Id> {
         self.field(call, F::Arguments)
             .filter(|&args| self.kind(args) == K::Args)
-            .map_or_else(Vec::new, |args| self.children(args).collect())
+            .into_iter()
+            .flat_map(|args| self.children(args))
     }
 
     /// The callee of a call or `new` without parentheses.

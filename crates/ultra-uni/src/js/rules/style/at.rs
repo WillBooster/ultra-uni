@@ -1,0 +1,206 @@
+use super::super::super::Ctx;
+use super::super::super::ast::{Ast, F, Id, K};
+use super::shape::{
+    MethodCall, exact_arguments, is_call, is_in_chain, is_number, is_optional_link, method_call,
+    same_expression,
+};
+use super::{AT, CODE_POINT};
+
+fn from_end(ast: &Ast, index: Id, object: Id) -> bool {
+    let index = ast.peel_types(index);
+    if ast.kind(index) != K::Binary || ast.operator(index) != "-" {
+        return false;
+    }
+    let (Some(length), Some(offset)) = (ast.field(index, F::Left), ast.field(index, F::Right))
+    else {
+        return false;
+    };
+    let length = ast.peel_types(length);
+    let offset = ast.peel_types(offset);
+    ast.kind(length) == K::Member
+        && ast.property_name(length) == Some("length")
+        && ast.kind(offset) == K::Number
+        && ast.signed_number(offset).is_some_and(|n| n > 0.0)
+        && ast.field(length, F::Object).is_some_and(|measured| {
+            ast.peel_types(measured) == measured
+                && !is_in_chain(ast, measured)
+                && same_expression(ast, measured, object)
+        })
+}
+
+pub fn at_index(ctx: &mut Ctx, id: Id) {
+    let ast = ctx.ast;
+    let (Some(object), Some(index)) = (ast.field(id, F::Object), ast.field(id, F::Index)) else {
+        return;
+    };
+    if is_written(ast, id) {
+        return;
+    }
+    if from_end(ast, index, object) {
+        ctx.report(AT, id, "This index counts back from `length`");
+    } else if is_number(ast, ast.peel_types(index), 0.0)
+        && !is_optional_link(ast, id)
+        && method_call(ast, ast.peel_types(object)).is_some_and(|call| {
+            call.name == "slice"
+                && ast.kind(call.member) == K::Member
+                && slice_bounds(ast, ast.peel_types(object)).is_some()
+        })
+    {
+        ctx.report(
+            AT,
+            id,
+            "This expression takes a single element from a slice",
+        );
+    }
+}
+
+fn slice_bounds(ast: &Ast, slice: Id) -> Option<(f64, Option<Id>)> {
+    if is_optional_link(ast, slice) {
+        return None;
+    }
+    let mut args = ast.arguments(slice);
+    let start = negative_integer(ast, args.next()?)?;
+    match args.next() {
+        None if start >= -5.0 => Some((start, None)),
+        Some(end)
+            if args.next().is_none()
+                && ast.kind(end) != K::Spread
+                && !is_number(ast, ast.peel_types(end), 0.0) =>
+        {
+            Some((start, Some(end)))
+        }
+        _ => None,
+    }
+}
+
+fn negative_integer(ast: &Ast, id: Id) -> Option<f64> {
+    ast.signed_number(ast.peel_types(id))
+        .filter(|value| *value < 0.0 && value.fract() == 0.0)
+}
+
+fn is_written(ast: &Ast, id: Id) -> bool {
+    let id = ast.unpeel(id);
+    let Some(parent) = ast.parent(id) else {
+        return false;
+    };
+    match ast.kind(parent) {
+        K::Update | K::ArrayPattern => true,
+        K::Unary => ast.operator(parent) == "delete",
+        K::Assign | K::AugAssign | K::AssignPattern | K::ObjectAssignPattern => {
+            ast.field_of(id) == F::Left
+        }
+        _ => false,
+    }
+}
+
+pub fn at_call(ctx: &mut Ctx, id: Id, call: &MethodCall) {
+    let ast = ctx.ast;
+    let is_optional = is_optional_link(ast, id);
+    let message = match call.name {
+        "charAt"
+            if !is_optional
+                && exact_arguments(ast, id)
+                    .is_some_and(|[arg]| from_end(ast, arg, call.object)) =>
+        {
+            "This call to `charAt` counts back from `length`"
+        }
+        "substring"
+            if exact_arguments(ast, id)
+                .is_some_and(|[first, second]| takes_one_character(ast, first, second)) =>
+        {
+            "The substring bounds differ by one"
+        }
+        "pop" | "shift"
+            if !is_optional
+                && !is_optional_link(ast, call.member)
+                && ast.arguments(id).next().is_none()
+                && takes_one_element(ast, call) =>
+        {
+            "This expression takes a single element from a slice"
+        }
+        "last"
+            if ast.kind(call.object) == K::Ident
+                && matches!(ast.text(call.object), "_" | "lodash" | "underscore")
+                && !is_optional
+                && !is_optional_link(ast, call.member)
+                && exact_arguments(ast, id).is_some_and(|[arg]| ast.kind(arg) != K::Spread) =>
+        {
+            "This call uses a `last` helper"
+        }
+        _ => return,
+    };
+    if !is_written(ast, id) {
+        ctx.report(AT, id, message);
+    }
+}
+
+fn takes_one_element(ast: &Ast, call: &MethodCall) -> bool {
+    let slice = ast.peel_types(call.object);
+    let is_slice = method_call(ast, slice).is_some_and(|inner| {
+        inner.name == "slice"
+            && ast.kind(inner.member) == K::Member
+            && !is_optional_link(ast, inner.member)
+    });
+    if !is_slice {
+        return false;
+    }
+    match slice_bounds(ast, slice) {
+        Some((start, None)) => start == -1.0,
+        Some((start, Some(end))) => {
+            call.name == "shift" || negative_integer(ast, end) == Some(start + 1.0)
+        }
+        None => false,
+    }
+}
+
+fn takes_one_character(ast: &Ast, first: Id, second: Id) -> bool {
+    let (first, second) = (ast.peel_types(first), ast.peel_types(second));
+    if let (K::Number, K::Number) = (ast.kind(first), ast.kind(second)) {
+        let distance = ast.signed_number(first).zip(ast.signed_number(second));
+        return distance.is_some_and(|(first, second)| {
+            first.fract() == 0.0 && second.fract() == 0.0 && (first - second).abs() == 1.0
+        });
+    }
+    let differs_by_one = |sum: Id, operator: &str, index: Id| {
+        let part = |field| ast.field(sum, field).map(|part| ast.peel_types(part));
+        let (Some(left), Some(right)) = (part(F::Left), part(F::Right)) else {
+            return false;
+        };
+        ast.kind(sum) == K::Binary
+            && ast.operator(sum) == operator
+            && (is_number(ast, right, 1.0) && same_expression(ast, left, index)
+                || operator == "+"
+                    && is_number(ast, left, 1.0)
+                    && same_expression(ast, right, index))
+    };
+    differs_by_one(second, "+", first)
+        || differs_by_one(first, "+", second)
+        || differs_by_one(first, "-", second)
+}
+
+pub fn code_point(ctx: &mut Ctx, id: Id) {
+    let ast = ctx.ast;
+    let (Some(name), Some(property), Some(object)) = (
+        ast.property_name(id),
+        ast.field(id, F::Property),
+        ast.field(id, F::Object),
+    ) else {
+        return;
+    };
+    let message = match name {
+        "fromCharCode" if ast.is_ident(object, "String") => {
+            "`String.fromCharCode` constructs a string from UTF-16 code units"
+        }
+        "charCodeAt" => {
+            let call = ast
+                .parent(id)
+                .filter(|&call| is_call(ast, call) && !is_optional_link(ast, call));
+            if call.is_none() || ast.field_of(id) != F::Function {
+                return;
+            }
+            "This call reads a UTF-16 code unit"
+        }
+        _ => return,
+    };
+    ctx.report(CODE_POINT, property, message);
+}
