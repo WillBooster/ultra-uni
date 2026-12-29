@@ -190,7 +190,6 @@ pub fn is_decorated(node: Node) -> bool {
     node.children().any(|child| is_field(child, "decorator"))
 }
 
-/// Each decorator on its own line. The `oxfmt` profile leaves those of a member on its line.
 pub fn decorators<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let is_beside_name = f.oxfmt()
         && matches!(node.kind(), "field_definition" | "method_definition")
@@ -199,7 +198,7 @@ pub fn decorators<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             .find(|child| !child.is_extra() && !is_field(*child, "decorator"))
             .is_some_and(|name| !node.source()[node.start()..name.start()].contains('\n'));
     let separator = if is_beside_name {
-        f.space()
+        f.line()
     } else {
         f.hard_line()
     };
@@ -207,5 +206,10 @@ pub fn decorators<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .code_children()
         .filter(|child| is_field(*child, "decorator"))
         .map(|decorator| f.concat([f.node(decorator), separator]));
-    f.concat(decorators.collect::<Vec<_>>())
+    let decorators = f.concat(decorators.collect::<Vec<_>>());
+    if is_beside_name {
+        f.group(decorators)
+    } else {
+        decorators
+    }
 }

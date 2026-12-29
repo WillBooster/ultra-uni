@@ -3256,5 +3256,11 @@
     "repository": "https://github.com/wekan/wekan",
     "commit": "59df359fcd56f8782c2ce2e79b598ecb793b292e",
     "path": "models/lib/titleDueDate.js"
+  },
+  {
+    "file": "unraid-config.entity.ts",
+    "repository": "https://github.com/dinglebear-ai/unraid",
+    "commit": "8d9d540ce630280531eff1ec53774e27b9d00e19",
+    "path": "plugins/incus/unraid-api-plugin-incus/src/config.entity.ts"
   }
 ]

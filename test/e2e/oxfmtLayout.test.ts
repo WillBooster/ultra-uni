@@ -15,6 +15,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'breaks after a long field decorator before expanding its arguments',
+    file: 'unraid-config.entity.ts',
+    lines: `  @Field(() => String, { nullable: true, description: 'Cumulative CPU time consumed, in nanoseconds' })
+  cpuUsageNs?: string;
+`,
+  },
+  {
     layout: 'uses the display width of short regular expressions in a call chain',
     file: 'wekan-titleDueDate.js',
     lines: `  return String(text).replace(/[\u00A0\u202F\u2009]/g, ' ').replace(/[\u200E\u200F]/g, '').replace(/[’ʼ]/g, "'");
