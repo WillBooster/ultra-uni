@@ -13,50 +13,51 @@ import {
 } from './configFiles.mjs';
 
 const names = ['.oxfmtrc.json', '.oxfmtrc.jsonc', 'oxfmt.config.ts', 'oxfmt.config.mts'];
-// The default layout expands an object by its width and content, which no value of `objectWrap` asks for.
 const profiles = {
-  default: { printWidth: 100, singleQuote: false, trailingComma: 'all', objectWrap: [] },
-  oxfmt: { printWidth: 120, singleQuote: true, trailingComma: 'es5', objectWrap: 'preserve' },
+  // The default layout expands objects by width and content, which no value of objectWrap asks for.
+  default: layouts({ printWidth: 100, singleQuote: false, trailingComma: 'all', objectWrap: [] }),
+  oxfmt: layouts({ printWidth: 120, singleQuote: true, trailingComma: 'es5', objectWrap: 'preserve' }),
 };
 
-/** The values of the options that oxfmt applies to a language, as ultra-uni formats it. */
-const inEveryLanguage = { endOfLine: 'lf', insertFinalNewline: true, tabWidth: 2 };
-const inScripts = {
-  ...inEveryLanguage,
-  arrowParens: 'always',
-  bracketSameLine: false,
-  bracketSpacing: true,
-  experimentalOperatorPosition: 'end',
-  experimentalTernaries: false,
-  jsxSingleQuote: false,
-  quoteProps: 'as-needed',
-  semi: true,
-  singleAttributePerLine: false,
-  useTabs: false,
-};
-const inData = { ...inEveryLanguage, bracketSpacing: true, printWidth: 100, useTabs: false };
-const inJson = { ...inData, objectWrap: [] };
-const inStyles = { ...inEveryLanguage, printWidth: 100, singleQuote: false, useTabs: false };
-const inDocuments = { ...inScripts, ...profiles.default, embeddedLanguageFormatting: 'auto' };
-const inMarkup = { ...inDocuments, htmlWhitespaceSensitivity: 'css' };
-const layouts = {
-  javascript: inScripts,
-  typescript: inScripts,
-  tsx: inScripts,
-  css: inStyles,
-  less: inStyles,
-  // oxfmt has the same layout for both values.
-  scss: { ...inStyles, trailingComma: ['all', 'es5'] },
-  graphql: inData,
-  json: inJson,
-  json5: { ...inJson, quoteProps: 'as-needed', singleQuote: false, trailingComma: 'all' },
-  jsonc: { ...inJson, trailingComma: 'none' },
-  // A tab cannot indent YAML, and ultra-uni keeps its quotes.
-  yaml: { ...inEveryLanguage, bracketSpacing: true, printWidth: 100, proseWrap: 'preserve', trailingComma: 'none' },
-  html: inMarkup,
-  markdown: { ...inDocuments, proseWrap: 'preserve' },
-  vue: { ...inMarkup, vueIndentScriptAndStyle: false },
-};
+function layouts(profile) {
+  const { printWidth, singleQuote, objectWrap } = profile;
+  const common = { endOfLine: 'lf', insertFinalNewline: true, tabWidth: 2, printWidth };
+  const data = { ...common, bracketSpacing: true, useTabs: false };
+  const script = {
+    ...data,
+    ...profile,
+    arrowParens: 'always',
+    bracketSameLine: false,
+    experimentalOperatorPosition: 'end',
+    experimentalTernaries: false,
+    jsxSingleQuote: false,
+    quoteProps: 'as-needed',
+    semi: true,
+    singleAttributePerLine: false,
+  };
+  const json = { ...data, objectWrap };
+  const style = { ...common, singleQuote, useTabs: false };
+  const document = { ...script, embeddedLanguageFormatting: 'auto' };
+  const markup = { ...document, htmlWhitespaceSensitivity: 'css' };
+  const trailingComma = ['all', 'es5'];
+  return {
+    javascript: script,
+    typescript: script,
+    tsx: script,
+    css: style,
+    less: style,
+    scss: { ...style, trailingComma },
+    graphql: data,
+    json,
+    json5: { ...json, quoteProps: 'as-needed', singleQuote, trailingComma },
+    jsonc: { ...json, trailingComma: 'none' },
+    // A tab cannot indent YAML, and ultra-uni keeps its quotes.
+    yaml: { ...common, bracketSpacing: true, proseWrap: 'preserve', trailingComma: 'none' },
+    html: markup,
+    markdown: { ...document, proseWrap: 'preserve' },
+    vue: { ...markup, vueIndentScriptAndStyle: false },
+  };
+}
 
 /** What ultra-uni leaves out. The result keeps the order and the text that the author wrote. */
 const skipped = [
@@ -111,7 +112,7 @@ function resolveLayout(own, shared, editor) {
   const options = Object.assign(prettier ? { printWidth: 80 } : {}, ...sources.map((layer) => layer.options));
   if (!prettier && options.printWidth === 'off') delete options.printWidth;
   const files = sources.map(({ file }) => path.relative('.', file)).join(', ');
-  return (language) => (layouts[language] ? profileOf(options, language, files) : {});
+  return (language) => (profiles.default[language] ? profileOf(options, language, files) : {});
 }
 
 async function readLayout(file, config, note, section) {
@@ -184,20 +185,16 @@ function numberOf(value) {
 }
 
 function profileOf(options, language, files) {
-  const conflicts = conflictsOf(options, layouts[language]);
-  if (layouts[language] !== inScripts) {
-    return conflicts.length > 0 ? { conflict: `${conflicts.join(', ')} (${files})` } : {};
-  }
-  // The default layout can take the place of the defaults of oxfmt, but not of a value that a project chose.
-  const layout = { ...profiles.default, objectWrap: undefined, ...options };
+  const defaults = profiles.default[language];
+  const trailingComma = defaults.trailingComma === 'all' ? 'all' : undefined;
+  const layout = { printWidth: 100, singleQuote: false, trailingComma, ...options };
   const [closest] = Object.entries(profiles)
-    .map(([profile, expected]) => ({ profile, gaps: conflictsOf(layout, expected) }))
+    .map(([profile, expected]) => ({ profile, gaps: conflictsOf(layout, expected[language]) }))
     .toSorted((a, b) => a.gaps.length - b.gaps.length);
-  conflicts.push(...closest.gaps);
-  if (conflicts.length > 0) {
-    throw new Error(
-      `${files}: ultra-uni cannot format with ${conflicts.join(', ')}. Pass --profile to use one of its layouts`
-    );
+  if (closest.gaps.length > 0) {
+    const gaps = closest.gaps.join(', ');
+    if (defaults !== profiles.default.javascript) return { conflict: `${gaps} (${files})` };
+    throw new Error(`${files}: ultra-uni cannot format with ${gaps}. Pass --profile to use one of its layouts`);
   }
   return { options: closest.profile === 'default' ? undefined : { profile: closest.profile } };
 }

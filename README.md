@@ -157,7 +157,9 @@ For `lint`, `--config <file>` replaces the search. Paths named in `--config` or 
 
 For `format`, the nearest `bunfig.toml` from the working directory up to the repository root that has a `[fmt]` section outranks the oxfmt configuration, as in `bun fmt`. The nearest `.editorconfig` from the working directory up supplies what neither of them sets. When a project has that section, no oxfmt configuration and no `flavor = "oxfmt"`, `printWidth` defaults to 80 and `max_line_length = off` requests an unsupported layout with wrapping disabled. In all other cases the CLI ignores `off`, as oxfmt does.
 
-The result selects one of the two layouts. Script files use the `default` profile with `printWidth` 100, double quotes and `trailingComma` `all`, which are the defaults of oxfmt, and the `oxfmt` profile with `printWidth` 120, `singleQuote` and `trailingComma` `es5`. The `oxfmt` profile keeps objects expanded like `objectWrap` `preserve`. The `default` profile decides by the width of an object, so a configuration for it cannot set `objectWrap`. Any other layout, such as `semi: false` or `useTabs: true`, stops the command before it writes a file, because the result would contradict the configuration. Use `--profile` to choose a layout regardless. Other languages have one layout with `printWidth` 100. The CLI leaves such a file as written, with a note, if an option that oxfmt applies to its language asks for another layout. For example, `singleQuote` affects stylesheets and the code in HTML, Markdown and Vue but not JSON. `--profile` formats these files too. Options that sort or rewrite content, such as `sortImports`, and unknown ones are named on standard error and have no effect.
+The CLI selects the [formatting profile](#formatting) that fits the options for the file's language. Script files use the `default` profile with `printWidth` 100, double quotes and `trailingComma` `all`, or the `oxfmt` profile with `printWidth` 120, `singleQuote` and `trailingComma` `es5`. The `oxfmt` profile keeps objects expanded like `objectWrap` `preserve`. The `default` profile decides by the width of an object, so a configuration for it cannot set `objectWrap`. An unsupported script layout, such as `semi: false` or `useTabs: true`, stops the command before it writes a file.
+
+Other languages use the same widths for the options that apply to them. For example, `singleQuote` affects stylesheets, JSON5 and code in HTML, Markdown and Vue but not JSON. A conflicting option, such as `trailingComma: "es5"` in JSONC or YAML, leaves the file as written with a note. Use `--profile` to choose a layout regardless. Options that sort or rewrite content, such as `sortImports`, and unknown ones are named on standard error and have no effect.
 
 ### Preprocessor configurations
 
@@ -412,7 +414,13 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 ### Formatting
 
-For standalone JavaScript, JSX, TypeScript and TSX, pass `{ profile: 'oxfmt' }` as the third argument to `format` or `formatWithDiagnostics`, or use `format --profile oxfmt`. This profile targets 120 columns, prefers single quotes where practical, uses double quotes for JSX attributes and adds trailing commas in ES5 positions. It preserves import order because changing evaluation order can change behavior. It does not sort package manifests. The CLI can [select it from an oxfmt configuration](#configuration-files). Expect some layout differences from oxfmt. Omit the option or select `default` for the layouts described below.
+Pass `{ profile: 'oxfmt' }` as the third argument to `format` or `formatWithDiagnostics`, or use `format --profile oxfmt`. The CLI can [select it from an oxfmt configuration](#configuration-files). Omit the option or select `default` for the layouts described below.
+
+The `oxfmt` profile targets 120 columns in JavaScript, JSX, TypeScript, TSX, CSS, Less, SCSS, JSON, JSONC, JSON5, GraphQL, YAML flow collections, HTML and Vue. Supported code fences in Markdown and script and style blocks in HTML and Vue use the same profile. The profile prefers single quotes in scripts, style sheets and JSON5 where practical, uses double quotes for JSX attributes and adds trailing commas in ES5 positions in scripts.
+
+In JSON, JSONC and JSON5, the profile preserves an existing line break before the first member of an object. Otherwise it puts the object on one line when space permits.
+
+Expect some layout differences from oxfmt. For example, Vue keeps a blank line between top-level blocks to separate the component's script, template and styles. The profile preserves import order because changing evaluation order can change behavior. It does not sort package manifests.
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
 

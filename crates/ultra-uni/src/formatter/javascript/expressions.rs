@@ -2,7 +2,7 @@
 
 use super::{Grouping, List, bare, child, is_field, list, lists};
 use crate::{
-    formatter::{Doc, Formatter, LINE_WIDTH},
+    formatter::{Doc, Formatter, LINE_WIDTH, layouts},
     syntax::Node,
 };
 
@@ -147,7 +147,7 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return numbers(f, &elements);
     }
     let grouping = if f.oxfmt() {
-        Grouping::broken_if(is_table(&elements))
+        Grouping::broken_if(layouts::is_table(&elements))
     } else if elements.iter().filter(is_container).nth(1).is_some() {
         Grouping::Within(OBJECT_WIDTH)
     } else {
@@ -166,14 +166,6 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             grouping,
         },
     )
-}
-
-fn is_table(elements: &[Node]) -> bool {
-    elements.len() > 1
-        && matches!(elements[0].kind(), "array" | "object")
-        && elements.iter().all(|element| {
-            element.kind() == elements[0].kind() && element.code_children().nth(1).is_some()
-        })
 }
 
 pub fn is_number(node: Node) -> bool {

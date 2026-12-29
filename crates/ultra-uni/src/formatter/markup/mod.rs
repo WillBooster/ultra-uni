@@ -3,7 +3,7 @@ mod prose;
 mod tags;
 mod whitespace;
 
-use super::Rejection;
+use super::{Profile, Rejection};
 use crate::{
     lint, parse,
     parse::html::{self, last_child},
@@ -15,6 +15,7 @@ pub(super) fn format(
     language: &str,
     source: &str,
     tree: Option<&Tree>,
+    profile: Profile,
 ) -> Result<String, Rejection> {
     let parsed;
     let tree = match tree {
@@ -33,12 +34,12 @@ pub(super) fn format(
     if cfg!(target_arch = "wasm32") && root.descendant_count() > 300_000 {
         return Err(Rejection::TooLarge);
     }
-    let result = render(language, source, root)?;
+    let result = render(language, source, root, profile)?;
     if result != source {
         let after = read(language, &result)?;
         if lint::has_syntax_errors(&after)
             || structure(root, source) != structure(after.root_node(), &result)
-            || render(language, &result, after.root_node())? != result
+            || render(language, &result, after.root_node(), profile)? != result
         {
             return Err(Rejection::CodeChanged);
         }
@@ -46,8 +47,9 @@ pub(super) fn format(
     Ok(result)
 }
 
-fn render(language: &str, source: &str, root: Node) -> Result<String, Rejection> {
+fn render(language: &str, source: &str, root: Node, profile: Profile) -> Result<String, Rejection> {
     let mut writer = Writer {
+        profile,
         source,
         vue: language == "vue",
         output: String::with_capacity(source.len()),
@@ -95,6 +97,7 @@ fn structure<'s>(node: Node, source: &'s str) -> Vec<(usize, u16, std::borrow::C
 }
 
 struct Writer<'s> {
+    profile: Profile,
     source: &'s str,
     vue: bool,
     styled: bool,

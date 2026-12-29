@@ -825,7 +825,7 @@ test('gives rules the categories of oxlint', () => {
 test('formats with the layout that an oxfmt configuration describes and refuses one that it cannot produce', () => {
   const source = 'export const s = "text"\n';
   for (const name of ['app.ts', 'other.ts', 'skip.ts', 'data.json']) {
-    writeFileSync(path.join(cwd, name), name === 'data.json' ? '{}\n' : source);
+    writeFileSync(path.join(cwd, name), name === 'data.json' ? '{"key":1}\n' : source);
   }
   const config = path.join(cwd, '.oxfmtrc.json');
   const layout = { printWidth: 120, singleQuote: true, trailingComma: 'es5' };
@@ -835,10 +835,10 @@ test('formats with the layout that an oxfmt configuration describes and refuses 
   expect(run(['format', '--write', '.'])).toMatchObject({
     status: 0,
     stderr: expect.stringMatching(
-      /^\.oxfmtrc\.json: ultra-uni does not support sortImports\n.*^Left data\.json as written: ultra-uni cannot format json with printWidth 120 /msu
+      /^\.oxfmtrc\.json: ultra-uni does not support sortImports\nLeft \.oxfmtrc\.json as written: ultra-uni cannot format jsonc with trailingComma "es5" /u
     ),
   });
-  const read = (name: string): string => readFileSync(path.join(cwd, name), 'utf8');
+  expect(read('data.json')).toBe('{ "key": 1 }\n');
   expect([read('app.ts'), read('other.ts'), read('skip.ts')]).toEqual([
     "export const s = 'text';\n",
     'export const s = "text";\n',
@@ -854,6 +854,36 @@ test('formats with the layout that an oxfmt configuration describes and refuses 
   });
   expect(run(['format', '--profile', 'oxfmt', 'app.ts']).status).toBe(0);
 });
+
+test('selects the wide profile for documents and embedded code with compatible options', () => {
+  const text = 'x'.repeat(100);
+  write('.oxfmtrc.json', {
+    printWidth: 120,
+    singleQuote: true,
+    trailingComma: 'es5',
+    overrides: [{ files: ['*.jsonc', '*.yaml'], options: { trailingComma: 'none' } }],
+  });
+  const inputs = {
+    'a.css': 'a{content:"abc"}',
+    'a.html': '<script>const x="abc"</script>',
+    'a.md': '```js\nconst x="abc"\n```\n',
+    'a.vue': '<script setup>const x="abc"</script>',
+    'a.json5': '{"name":"abc"}',
+    'a.jsonc': '{"name":"abc"}',
+    'a.yaml': `items: [${text},abc]`,
+    'a.graphql': `query { user(name:"${text}") { id } }`,
+  };
+  for (const [name, input] of Object.entries(inputs)) write(name, input);
+  expect(run(['format', '--write', ...Object.keys(inputs)])).toMatchObject({ status: 0, stderr: '' });
+  for (const name of ['a.css', 'a.html', 'a.md', 'a.vue', 'a.json5']) expect(read(name)).toContain("'abc'");
+  expect(read('a.jsonc')).toBe('{ "name": "abc" }\n');
+  expect(read('a.yaml')).toBe(`items: [${text}, abc]\n`);
+  expect(read('a.graphql')).toContain(`user(name: "${text}")`);
+});
+
+function read(name: string): string {
+  return readFileSync(path.join(cwd, name), 'utf8');
+}
 
 test('formats beside options and sections of oxfmt that do not concern the layout', () => {
   const options = { experimentalSortImports: {}, importOrder: ['^@/'] };
