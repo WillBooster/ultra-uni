@@ -53,7 +53,11 @@ fn object_grouping<'a>(f: &Formatter<'a>, node: Node<'a>, members: &[Node]) -> G
         } else {
             breaks_after_open(node, members.first().copied())
         };
-        return if !is_broken && node.kind() != "object" && oxfmt::shares_lines(f, node) {
+        return if node.kind() != "object"
+            && oxfmt::shares_lines(f, node)
+            && (node.kind() == "object_type" || !is_broken)
+            && !members.iter().copied().any(is_mapped_member)
+        {
             Grouping::Outer
         } else {
             Grouping::broken_if(is_broken)
@@ -91,6 +95,13 @@ pub fn object_break(node: Node) -> Option<bool> {
 
 fn breaks_after_open(node: Node, first: Option<Node>) -> bool {
     first.is_some_and(|member| node.source()[node.start()..member.start()].contains('\n'))
+}
+
+fn is_mapped_member(node: Node) -> bool {
+    node.kind() == "index_signature"
+        && node
+            .code_children()
+            .any(|part| part.kind() == "mapped_type_clause")
 }
 
 /// Whether the type `node` is a type argument or what a function returns, apart from unions.

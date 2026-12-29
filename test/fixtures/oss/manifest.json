@@ -2832,6 +2832,12 @@
     "path": "tools/update-rule-type-headers.js"
   },
   {
+    "file": "docusaurus-mdx-loader-options.ts",
+    "repository": "https://github.com/facebook/docusaurus",
+    "commit": "a6c9d9316f02af063c25d68faa5e2ef0789d12ba",
+    "path": "packages/docusaurus-mdx-loader/src/options.ts"
+  },
+  {
     "file": "trpc-requestManager.ts",
     "repository": "https://github.com/trpc/trpc",
     "commit": "31f6bb68c80cbb301e30aca005009c4acb59b5e6",
@@ -3190,5 +3196,11 @@
     "repository": "https://github.com/strapi/strapi",
     "commit": "862c8f90d601e750d03f7453a6ccdc7daedacc40",
     "path": "packages/core/data-transfer/src/utils/components.ts"
+  },
+  {
+    "file": "insomnia-update-ruleset.tsx",
+    "repository": "https://github.com/Kong/insomnia",
+    "commit": "7058f1044b4410c38b68cd4fa7b34a9152ae407b",
+    "path": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.update-ruleset.tsx"
   }
 ]

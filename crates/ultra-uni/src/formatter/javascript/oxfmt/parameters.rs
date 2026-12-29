@@ -1,6 +1,6 @@
 //! The parameters of functions.
 
-use super::super::{child, has_comments, is_field};
+use super::super::{child, functions, has_comments, is_field};
 use crate::{formatter::Formatter, syntax::Node};
 
 /// Whether `parameter`, the only one, is an object or an array, or has the type of one, so that its
@@ -78,8 +78,19 @@ pub fn shares_lines<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
         };
     }
     parent.parent().is_some_and(|parameter| {
-        is_parameter(parameter) && child(parameter, "value").is_none() && is_hugged(parameter)
+        is_parameter(parameter)
+            && child(parameter, "value").is_none()
+            && is_hugged(parameter)
+            && !is_receiver_type(parameter)
     })
+}
+
+fn is_receiver_type(parameter: Node) -> bool {
+    child(parameter, "pattern").is_some_and(|pattern| pattern.kind() == "this")
+        && parameter
+            .parent()
+            .and_then(Node::parent)
+            .is_some_and(functions::is_type_signature)
 }
 
 /// Whether the object pattern `node` holds another pattern, which hides the names that it binds.

@@ -15,6 +15,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a curried callback body inside the function with the typed parameter',
+    file: 'insomnia-update-ruleset.tsx',
+    lines: `    }) => {
+      return submit(JSON.stringify({ rulesetContent }), {
+`,
+  },
+  {
     layout: 'keeps a qualified type name together in an assertion',
     file: 'strapi-components.ts',
     lines: `      const dynamiczoneValues = data[
@@ -367,6 +374,12 @@ test.each([
 `,
   },
   {
+    layout: 'keeps an object parameter with its type on a line',
+    file: 'lexical-ImageComponent.tsx',
+    lines: `function ReturnFocusOnUnmount({ containerRef }: { containerRef: React.RefObject<HTMLDivElement | null> }) {
+`,
+  },
+  {
     layout: 'keeps an object parameter before its broken default value',
     file: 'shadcn-ui-get-package-manager.ts',
     lines: `  { withFallback }: { withFallback?: boolean } = {
@@ -555,6 +568,14 @@ test.each([
     layout: 'keeps a parameter on a line before a long object in a result',
     file: 'playwright-config-utils.ts',
     lines: `export async function parseTraceRaw(file: string): Promise<{
+`,
+  },
+  {
+    layout: 'keeps a parameter on a line before a long object result of a function type',
+    file: 'docusaurus-mdx-loader-options.ts',
+    lines: `  createAssets?: (metadata: { filePath: string; frontMatter: { [key: string]: unknown } }) => {
+    [key: string]: unknown;
+  };
 `,
   },
   {

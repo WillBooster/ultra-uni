@@ -85,7 +85,7 @@ pub fn signature<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
     ])
 }
 
-fn is_type_signature(node: Node) -> bool {
+pub fn is_type_signature(node: Node) -> bool {
     match node.kind() {
         "function_type" | "call_signature" | "construct_signature" => true,
         "method_signature" => node.parent().is_none_or(|p| p.kind() != "class_body"),
