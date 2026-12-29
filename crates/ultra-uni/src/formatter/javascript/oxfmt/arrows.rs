@@ -2,8 +2,8 @@
 
 use super::{
     super::{
-        bare, child, expressions, functions::ArrowPlace, has_token, jsx, operators, optional,
-        parentheses, pieces, starts_with_comment_line, unparenthesized,
+        bare, child, expressions, functions, functions::ArrowPlace, has_token, jsx, operators,
+        optional, parentheses, pieces, starts_with_comment_line, unparenthesized,
     },
     is_callee, is_field_of,
 };
@@ -91,12 +91,9 @@ pub fn head<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.group(f.concat([start, signature]))
 }
 
-/// Whether the body starts on the line of the arrow even if it does not fit there.
 fn hugs_body(body: Node) -> bool {
-    matches!(
-        body.kind(),
-        "statement_block" | "object" | "array" | "sequence_expression"
-    ) || jsx::is_element(body)
+    functions::has_body_delimiters(body)
+        || body.kind() == "sequence_expression"
         || expressions::is_template(body)
             && expressions::is_multiline_template(body)
             && !super::starts_line(body)
@@ -125,10 +122,8 @@ fn chain<'a>(f: &Formatter<'a>, arrows: &[Node<'a>], body: Node<'a>, place: Arro
     let is_hugged = place == ArrowPlace::Hugged;
     let is_callee = is_callee(node);
     let core = unparenthesized(f, body);
-    let has_body_below = !matches!(
-        core.kind(),
-        "statement_block" | "object" | "array" | "sequence_expression"
-    ) && !jsx::is_element(core)
+    let has_body_below = !functions::has_body_delimiters(core)
+        && core.kind() != "sequence_expression"
         || starts_with_comment_line(f, body);
     let heads = heads(f, arrows, is_hugged, is_callee || is_value(node));
     let id = f.group_id();

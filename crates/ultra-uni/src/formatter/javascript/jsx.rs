@@ -470,7 +470,7 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     if f.oxfmt() && is_space(node) {
         return f.concat([f.text("{"), doc, f.text("}")]);
     }
-    let hugs = !has_comments(f, value)
+    let hugs = !has_comments(f, core)
         && match core.kind() {
             "object"
             | "array"

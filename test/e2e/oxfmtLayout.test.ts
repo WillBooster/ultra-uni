@@ -15,6 +15,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps the arrow body beside its parameters across a line directive',
+    file: 'compatible-comment.tsx',
+    lines: `        {actions.map((action, index) => (
+          <li key={\`action-\${index}\`}>{action}</li> // eslint-disable-line react/no-array-index-key
+        ))}
+`,
+  },
+  {
     layout: 'keeps an empty block on one line directly inside a function body',
     file: 'nodered-filesystem-index_spec.js',
     lines: `          getUserSettings: () => {
@@ -1202,7 +1210,9 @@ test.each([
 
 test.each(['default', 'oxfmt'])('formats around a trailing JSX line directive in %s', async (profile) => {
   const output = await format('gnomad-InlineList.tsx', profile);
-  expect(output).toContain('<li key={index}>{item}</li> // eslint-disable-line react/no-array-index-key\n');
+  expect(output).toContain(`{displayedItems.map((item: any, index: any) => (
+          <li key={index}>{item}</li> // eslint-disable-line react/no-array-index-key
+        ))}`);
   expect(output).toContain('export default InlineList;');
 });
 

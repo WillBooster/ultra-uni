@@ -3430,5 +3430,11 @@
     "repository": "https://github.com/node-red/node-red",
     "commit": "3d7a7c4b7432a52189bce4fc53fbdd8b8e281252",
     "path": "test/unit/@node-red/runtime/lib/storage/localfilesystem/index_spec.js"
+  },
+  {
+    "file": "compatible-comment.tsx",
+    "repository": "https://github.com/ant-design/compatible",
+    "commit": "e14787d5469e1d8a7d0b58bb1b0254541e5ef50a",
+    "path": "src/comment/index.tsx"
   }
 ]

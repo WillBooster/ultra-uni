@@ -2,7 +2,7 @@
 
 // code-gauge-allow-file fileNcss -- one table of rules that refer to each other
 
-use super::{child, has_token, is_field, lists, oxfmt};
+use super::{child, comments, has_token, is_field, lists, oxfmt};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -45,7 +45,7 @@ pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return f.text(node.text());
     };
     let doc = f.node(inner);
-    if has_line_directive(node) && node.text().contains('\n') {
+    if protects_line(node) && node.text().contains('\n') {
         f.broken_group(lists::bracketed(f, f.text("("), doc, f.text(")")))
     } else if !is_printed(node) {
         doc
@@ -190,13 +190,23 @@ pub fn adds(node: Node) -> bool {
 pub fn is_printed(node: Node) -> bool {
     is_syntax(node)
         || is_cast(node)
-        || has_line_directive(node)
+        || protects_line(node)
         || !is_doubled(node) && need(innermost(node)) != Redundant
 }
 
-fn has_line_directive(node: Node) -> bool {
-    node.children()
-        .any(|child| child.is_extra() && super::comments::directive(child) == Some(false))
+pub(super) fn protects_line(node: Node) -> bool {
+    if node.kind() != "parenthesized_expression" {
+        return false;
+    }
+    node.children().any(|child| {
+        if !child.is_extra() || comments::directive(child) != Some(false) {
+            return false;
+        }
+        let outer_breaks = node.parent().is_some_and(|parent| {
+            matches!(parent.kind(), "arguments" | "array" | "jsx_expression")
+        });
+        !outer_breaks || !comments::is_line_comment(child) && node.text().contains('\n')
+    })
 }
 
 /// Whether the safety check compares the parentheses `node`.

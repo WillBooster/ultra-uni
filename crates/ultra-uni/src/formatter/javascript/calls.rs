@@ -2,7 +2,7 @@
 
 use super::{
     Grouping, bare, child, expressions, functions, functions::ArrowPlace, has_comments, has_token,
-    jsx, lists, optional, oxfmt,
+    lists, optional, oxfmt,
 };
 use crate::{
     formatter::{Doc, Formatter},
@@ -206,17 +206,15 @@ fn can_hug<'a>(f: &Formatter<'a>, value: Node<'a>) -> bool {
                 return false;
             }
             let body = super::unparenthesized(f, body);
-            matches!(
-                body.kind(),
-                "statement_block"
-                    | "arrow_function"
-                    | "object"
-                    | "array"
-                    | "call_expression"
-                    | "new_expression"
-                    | "ternary_expression"
-                    | "template_string"
-            ) || jsx::is_element(body)
+            functions::has_body_delimiters(body)
+                || matches!(
+                    body.kind(),
+                    "arrow_function"
+                        | "call_expression"
+                        | "new_expression"
+                        | "ternary_expression"
+                        | "template_string"
+                )
         }),
         _ => false,
     }

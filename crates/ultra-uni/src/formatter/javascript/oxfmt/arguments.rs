@@ -3,7 +3,7 @@
 use super::{
     super::{
         Grouping, List, bare, child, expressions, functions, functions::ArrowPlace, has_comments,
-        jsx, list, parentheses, unparenthesized,
+        list, parentheses, unparenthesized,
     },
     arrows, chains, is_call, is_function,
 };
@@ -359,9 +359,8 @@ fn hugs_arrow<'a>(f: &Formatter<'a>, arrow: Node<'a>, is_returned: bool) -> bool
     };
     let body = super::core(f, body);
     match body.kind() {
-        "statement_block" | "object" | "array" => true,
+        _ if functions::has_body_delimiters(body) => true,
         "arrow_function" => hugs_arrow(f, body, true),
-        _ if jsx::is_element(body) => true,
         "ternary_expression" => !is_returned,
         _ => {
             let call = chains::without_assertions(f, body);

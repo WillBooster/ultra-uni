@@ -388,21 +388,20 @@ pub fn arrow<'a>(f: &Formatter<'a>, node: Node<'a>, place: ArrowPlace) -> Doc {
     f.group(f.concat([head, below]))
 }
 
-/// Whether the body starts on the line of the arrow even if it does not fit there.
 fn hugs_body<'a>(f: &Formatter<'a>, body: Node<'a>) -> bool {
     let body = unparenthesized(f, body);
-    matches!(
-        body.kind(),
-        "statement_block"
-            | "object"
-            | "array"
-            | "jsx_element"
-            | "jsx_self_closing_element"
-            | "sequence_expression"
-    ) || body.kind() == "template_string" && is_multiline_template(body)
+    has_body_delimiters(body)
+        || body.kind() == "sequence_expression"
+        || body.kind() == "template_string" && is_multiline_template(body)
         || body.kind() == "call_expression"
             && child(body, "arguments")
                 .is_some_and(|arguments| arguments.kind() == "template_string")
+}
+
+pub(super) fn has_body_delimiters(body: Node) -> bool {
+    matches!(body.kind(), "statement_block" | "object" | "array")
+        || super::jsx::is_element(body)
+        || super::parentheses::protects_line(body)
 }
 
 fn arrow_head<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
