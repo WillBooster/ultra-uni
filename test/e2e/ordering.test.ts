@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 import { expect, test } from 'vitest';
+import { z } from 'zod';
 
 import { call, verifyFiles } from '../helpers/worker';
 
@@ -91,6 +92,18 @@ test('leaves duplicate package fields in order and returns the original text for
   expect(await call('formatWithDiagnostics', 'typescript', broken, options)).toMatchObject({
     body: { result: { code: broken } },
   });
+});
+
+test.each([
+  ['ufo-url.ts', './encoding', './parse'],
+  ['angular-event_emitter.ts', 'rxjs', '../primitives/signals'],
+])('sorts imports beside detached comments in %s', async (file, first, second) => {
+  const input = readFileSync(new URL(`../fixtures/oss/${file}`, import.meta.url), 'utf8');
+  const { body } = await call('format', 'typescript', input, options);
+  const { result: code } = z.object({ result: z.string() }).parse(body);
+  const start = code.indexOf(`from "${first}"`);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(start).toBeLessThan(code.indexOf(`from "${second}"`));
 });
 
 test('groups CSS module imports after relative code imports', async () => {

@@ -30,18 +30,27 @@ pub(super) fn order(source: &str, tree: &Tree) -> Option<String> {
     let mut imports = Vec::new();
     let mut cursor = root.walk();
     let mut statements = root.named_children(&mut cursor).peekable();
-    let mut after_comment = false;
+    let mut leading_comment = false;
     while let Some(statement) = statements.next() {
-        let before_comment = statements.peek().is_some_and(|next| next.is_extra());
-        if !after_comment
-            && !before_comment
+        let end = statement.end_position().row;
+        let trailing_comment = statements
+            .peek()
+            .is_some_and(|next| next.is_extra() && next.start_position().row == end);
+        if !leading_comment
+            && !trailing_comment
             && let Some(import) = read_import(statement, source)
         {
             imports.push(import);
         } else {
             flush(source, &mut imports, &mut output, &mut offset);
         }
-        after_comment = statement.is_extra();
+        leading_comment = statement.is_extra()
+            && statements
+                .peek()
+                .is_some_and(|next| next.start_position().row <= end + 1)
+            && statement.prev_named_sibling().is_none_or(|prev| {
+                prev.is_extra() || prev.end_position().row != statement.start_position().row
+            });
     }
     flush(source, &mut imports, &mut output, &mut offset);
     if offset == 0 {
