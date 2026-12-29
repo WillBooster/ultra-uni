@@ -33,6 +33,13 @@ fn preserves_runtime_imports_for_decorator_metadata() {
 }
 
 #[test]
+fn reports_imports_erased_from_decorator_metadata() {
+    let source = include_str!("../../../../../../test/fixtures/oss/ti-broish-user.dto.ts");
+    let diagnostics = findings("typescript", source, super::TYPE_IMPORTS);
+    assert!(diagnostics.iter().any(|d| d.start.line == 22));
+}
+
+#[test]
 fn preserves_imports_used_by_ambient_aliases() {
     let source = include_str!("../../../../../../test/fixtures/oss/preact-compat-index.d.ts");
     assert_no_findings("typescript", source, super::TYPE_IMPORTS, &[2]);

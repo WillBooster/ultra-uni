@@ -2758,5 +2758,11 @@
     "repository": "https://github.com/pinojs/pino-pretty",
     "commit": "77e85fdcf3413b5064c5258ea3b858eac230340f",
     "path": "bin.js"
+  },
+  {
+    "file": "ti-broish-user.dto.ts",
+    "repository": "https://github.com/ti-broish/api",
+    "commit": "5bc94331450d183a25b20778d76fab3c07175a34",
+    "path": "src/users/api/user.dto.ts"
   }
 ]

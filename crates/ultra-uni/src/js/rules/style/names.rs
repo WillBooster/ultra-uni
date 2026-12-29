@@ -248,7 +248,7 @@ pub fn type_imports(ctx: &mut Ctx) {
 }
 
 fn decorator_metadata_types(ast: &Ast) -> HashSet<Id> {
-    let mut types = HashSet::new();
+    let mut annotations = Vec::new();
     let decorated = |node| {
         ast.children(node)
             .any(|part| ast.kind(part) == K::Decorator)
@@ -273,15 +273,55 @@ fn decorator_metadata_types(ast: &Ast) -> HashSet<Id> {
                 || parameters().any(decorated)
                 || class_decorated && super::super::classes::is_constructor(ast, member);
             if has_decorator {
-                let annotations = std::iter::once(member)
+                let declarations = std::iter::once(member)
                     .chain(parameters())
                     .flat_map(|declaration| ast.children(declaration))
-                    .filter(|&id| ast.kind(id) == K::TypeAnnotation);
-                types.extend(annotations.flat_map(|annotation| ast.subtree(annotation)));
+                    .filter(|&id| ast.kind(id) == K::TypeAnnotation)
+                    .filter_map(|id| metadata_type(ast, id));
+                annotations.extend(declarations);
             }
         }
     }
-    types
+    metadata_names(ast, annotations)
+}
+
+fn metadata_type(ast: &Ast, annotation: Id) -> Option<Id> {
+    let ty = ast.first(annotation)?;
+    let declaration = ast.parent(annotation)?;
+    if ast.kind(parameter_pattern(ast, declaration)) != K::Rest {
+        return Some(ty);
+    }
+    match ast.kind(ty) {
+        K::ArrayType => ast.first(ty),
+        K::GenericType => {
+            let args = ast.children(ty).find(|&id| ast.kind(id) == K::TypeArgs)?;
+            let mut types = ast.children(args);
+            let item = types.next()?;
+            types.next().is_none().then_some(item)
+        }
+        _ => None,
+    }
+}
+
+fn metadata_names(ast: &Ast, mut pending: Vec<Id>) -> HashSet<Id> {
+    let mut names = HashSet::new();
+    while let Some(ty) = pending.pop() {
+        match ast.kind(ty) {
+            K::Ident | K::TypeId => {
+                names.insert(ty);
+            }
+            K::GenericType | K::ParenthesizedType | K::NestedTypeId | K::NestedId => {
+                pending.extend(ast.first(ty));
+            }
+            K::UnionType | K::IntersectionType => pending.extend(ast.children(ty)),
+            K::ConditionalType => {
+                pending.extend(ast.field(ty, F::Consequence));
+                pending.extend(ast.field(ty, F::Alternative));
+            }
+            _ => {}
+        }
+    }
+    names
 }
 
 fn is_type_use(ast: &Ast, reference: &Ref) -> bool {
