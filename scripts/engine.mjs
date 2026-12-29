@@ -9,6 +9,7 @@ export const wasmModule =
 initSync({ module: wasmModule });
 
 export {
+  checkGroups,
   checkProject,
   detectLanguage,
   findClones,

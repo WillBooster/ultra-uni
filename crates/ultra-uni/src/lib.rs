@@ -515,6 +515,18 @@ pub fn check_project(
     to_js(&typecheck::check_project(&files, options).map_err(js_error)?).map_err(Into::into)
 }
 
+#[wasm_bindgen(js_name = checkGroups, skip_typescript)]
+pub fn check_groups(files: JsValue, groups: JsValue, lint: JsValue) -> Result<JsValue, JsValue> {
+    let files = project_files(&files, false)?;
+    let groups: Vec<typecheck::Group> = read_options(&groups)?;
+    let lint: Option<lint::Options> = read_options(&lint)?;
+    if let Some(options) = &lint {
+        options.validate().map_err(js_error)?;
+    }
+    let results = typecheck::verify_groups(&files, groups, lint.as_ref(), BTreeMap::new());
+    to_js(&results.map_err(js_error)?).map_err(Into::into)
+}
+
 /// Lint files by path, optionally formatting and fixing them before reporting diagnostics.
 /// Paths and contents must be well-formed UTF-16. Unknown file types pass through unchanged.
 #[wasm_bindgen(js_name = verifyFiles, unchecked_return_type = "VerifyResults")]

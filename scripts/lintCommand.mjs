@@ -3,16 +3,13 @@ import path from 'node:path';
 import ignore from 'ignore';
 
 import { cleanFiles } from './cleanFiles.mjs';
-import { checkProject, verifyFiles } from './engine.mjs';
+import { checkProject } from './engine.mjs';
 import { lintConfigs } from './lintConfig.mjs';
 import { lintOutput } from './lintOutput.mjs';
-import { checkSources, isLargeProject, processFiles } from './parallelFiles.mjs';
+import { checkSources, processFiles } from './parallelFiles.mjs';
 import { configuredFiles, repositoryRootOf, requireFiles } from './selection.mjs';
 import { printError } from './sourceFiles.mjs';
 import { readProjectConfig, strictParts, tsconfigs } from './tsconfig.mjs';
-
-/** Enough parts to keep threads busy that differ in speed. */
-const LINT_PARTS = 16;
 
 export async function lintFiles(flags, files, warn) {
   const rootOf = repositoryRootOf();
@@ -102,16 +99,16 @@ function lintProject(flags, selected, checks) {
   const sources = projectSources(selected, checks.isRequested);
   if (!sources) return;
   const groups = optionGroups(Object.keys(sources), checks);
-  const settings = new Set(selected.filter(({ file }) => file in sources).map((item) => item.settings?.lint));
-  // Rules for single files can then use the same sources, at the same time or in the same analysis.
+  const scripts = new Set(groups.flatMap(({ files }) => files));
+  const settings = new Set(selected.filter(({ file }) => scripts.has(file)).map((item) => item.settings?.lint));
   const isShared = !flags.fix && !flags.cache && settings.size === 1;
   return {
-    isShared: (file) => isShared && file in sources,
+    isShared: (file) => isShared && scripts.has(file),
     async analyze(checked, status) {
       for (const { file, code } of checked) if (file in sources) sources[file] = code;
       // What a file that failed declares would look missing, so nothing is said about the project.
-      const active = status === 2 ? [{ files: Object.keys(sources) }] : groups;
-      const { lint, types } = await checkGroups(sources, active, isShared ? ([...settings][0] ?? {}) : undefined);
+      const active = status === 2 ? [] : groups;
+      const { lint, types } = await checkSources(sources, active, isShared ? ([...settings][0] ?? {}) : undefined);
       return (item) => combineDiagnostics(item, lint[item.file], types[item.file], checks);
     },
   };
@@ -136,39 +133,6 @@ function effectiveOptions({ strict = true, strictNullChecks = strict, browser = 
   const { typeCheck, rules } = others;
   if (typeCheck) return { strict, strictNullChecks, browser, ...others };
   return { strictNullChecks, browser, moduleResolution: 'bundler', typeCheck, rules };
-}
-
-/**
- * Checks each group with its options, and all files with the rules for single files if there are options for them. The
- * check of a group sees all files, since those of one group can import others.
- */
-async function checkGroups(sources, groups, lintOptions) {
-  const isLarge = isLargeProject(sources);
-  if (lintOptions && groups.length === 1 && !isLarge) {
-    return verifyFiles(sources, { lint: lintOptions, project: groups[0].options });
-  }
-  const checked = groups.filter(({ options }) => options);
-  const tasks = checked.map(({ options }) => ({ project: options }));
-  if (lintOptions) {
-    const files = Object.keys(sources);
-    const parts = isLarge ? LINT_PARTS : 1;
-    for (let part = 0; part < parts; part++) {
-      tasks.push({ files: files.filter((_, index) => index % parts === part), lint: lintOptions });
-    }
-  }
-  const results = tasks.length > 0 ? await checkSources(sources, tasks) : [];
-  const lint = {};
-  const types = {};
-  for (const [index, { files }] of checked.entries()) {
-    for (const file of files) {
-      lint[file] = results[index].lint[file];
-      types[file] = results[index].types[file];
-    }
-  }
-  for (const [file, findings] of results.slice(checked.length).flatMap((result) => Object.entries(result.lint))) {
-    lint[file] = [...findings, ...(lint[file] ?? [])];
-  }
-  return { lint, types };
 }
 
 function combineDiagnostics({ findings, settings }, project = [], types = [], checks) {

@@ -42,7 +42,9 @@ use crate::{
 };
 use types::Type;
 
-pub(crate) use project_lint::{ProjectOptions, Results, check_project, verify_project};
+pub(crate) use project_lint::{
+    Group, ProjectOptions, Results, check_project, verify_groups, verify_project,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -145,7 +147,7 @@ struct File<'a> {
     types: RefCell<HashMap<Id, Option<Inferred<'a>>>>,
     ast: Arc<Ast<'a>>,
     missing_expressions: Vec<Range<usize>>,
-    scopes: Option<Scopes<'a>>,
+    scopes: Option<Arc<Scopes<'a>>>,
     exports: Exports<'a>,
     names: Exports<'a>,
     module: bool,
@@ -191,9 +193,9 @@ pub fn check(
 }
 
 impl Project<'_> {
-    fn diagnostics(
+    fn diagnostics<'f>(
         &self,
-        files: &BTreeMap<String, String>,
+        files: impl IntoIterator<Item = (&'f String, &'f String)>,
     ) -> Result<BTreeMap<String, Vec<Diagnostic>>, String> {
         let mut results = BTreeMap::new();
         for (path, source) in files {

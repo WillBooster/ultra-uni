@@ -7,9 +7,17 @@ use super::*;
 #[derive(Clone)]
 struct Parsed<'a> {
     ast: Arc<Ast<'a>>,
+    scopes: Option<Arc<Scopes<'a>>>,
     missing_expressions: Vec<Range<usize>>,
     nested_bindings: bool,
     lintable: bool,
+}
+
+pub(super) struct Source<'a> {
+    key: String,
+    path: &'a str,
+    parsed: Parsed<'a>,
+    esm: bool,
 }
 
 static COLLECTIONS: LazyLock<Result<Parsed<'static>, String>> =
@@ -22,17 +30,13 @@ impl<'a> Project<'a> {
         files: &'a BTreeMap<String, String>,
         options: Options,
     ) -> Result<Self, String> {
-        Self::load_with_lint(files, options, None)
+        Self::from_sources(&Source::read(files, None)?, options)
     }
 
-    pub(super) fn load_with_lint(
-        files: &'a BTreeMap<String, String>,
-        options: Options,
-        mut lint: Option<project_lint::SingleFile<'_>>,
-    ) -> Result<Self, String> {
+    pub(super) fn from_sources(sources: &[Source<'a>], options: Options) -> Result<Self, String> {
         let mut project = Self {
-            paths: HashMap::new(),
-            files: Vec::new(),
+            paths: HashMap::with_capacity(sources.len()),
+            files: Vec::with_capacity(sources.len() + 2),
             globals: Exports::default(),
             augmentations: HashMap::new(),
             primary_interfaces: HashMap::new(),
@@ -45,36 +49,16 @@ impl<'a> Project<'a> {
             short_circuits: RefCell::default(),
             call_signatures: RefCell::default(),
         };
-        project.add_file("", COLLECTIONS.clone()?, false, false, None);
+        project.add_file("", COLLECTIONS.clone()?, false);
         if options.browser {
-            project.add_file("", BROWSER.clone()?, false, false, None);
+            project.add_file("", BROWSER.clone()?, false);
         }
-        let mut paths = HashSet::with_capacity(files.len());
-        let mut sources = Vec::new();
-        let mut packages = HashMap::new();
-        for (path, source) in files {
-            let key = normalize(path)?;
-            if key.rsplit('/').next() == Some("package.json") {
-                let module = serde_json::from_str::<serde_json::Value>(source)
-                    .is_ok_and(|json| json["type"] == "module");
-                packages.insert(directory(&key).to_owned(), module);
-            }
-            if !paths.insert(key.clone()) {
-                return Err(format!("More than one file resolves to {key}"));
-            }
-            if let Some((language, checked)) = language(path) {
-                sources.push((key, path, source, language, checked));
-            }
-        }
-        drop(paths);
-        project.files.reserve_exact(sources.len());
-        project.paths.reserve(sources.len());
-        for (key, path, source, language, checked) in sources {
-            let esm =
-                options.module_resolution == ModuleResolution::NodeNext && is_esm(&key, &packages);
-            project.paths.insert(key, project.files.len());
-            let (parsed, scopes) = parse_input(path, source, language, checked, lint.as_mut())?;
-            project.add_file(path, parsed, checked, esm, scopes);
+        for source in sources {
+            let esm = options.module_resolution == ModuleResolution::NodeNext && source.esm;
+            project
+                .paths
+                .insert(source.key.clone(), project.files.len());
+            project.add_file(source.path, source.parsed.clone(), esm);
         }
         project.join_module_fragments();
         Ok(project)
@@ -143,22 +127,16 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn add_file(
-        &mut self,
-        path: &'a str,
-        parsed: Parsed<'a>,
-        checked: bool,
-        esm: bool,
-        scopes: Option<Scopes<'a>>,
-    ) {
+    fn add_file(&mut self, path: &'a str, parsed: Parsed<'a>, esm: bool) {
         let Parsed {
             ast,
+            scopes,
             missing_expressions,
             nested_bindings,
             lintable,
         } = parsed;
         let file = self.files.len();
-        let scopes = checked.then(|| scopes.unwrap_or_else(|| Scopes::new(&ast)));
+        let checked = scopes.is_some();
         let exit_tests = if checked {
             super::flow::exit_tests(&ast)
         } else {
@@ -615,8 +593,45 @@ fn nearest_setting(path: &str, settings: &HashMap<String, bool>) -> bool {
     }
 }
 
+impl<'a> Source<'a> {
+    pub(super) fn read(
+        files: &'a BTreeMap<String, String>,
+        mut lint: Option<project_lint::SingleFile<'_>>,
+    ) -> Result<Vec<Self>, String> {
+        let mut paths = HashSet::with_capacity(files.len());
+        let mut sources = Vec::with_capacity(files.len());
+        let mut packages = HashMap::new();
+        for (path, source) in files {
+            let key = normalize(path)?;
+            if key.rsplit('/').next() == Some("package.json") {
+                let module = serde_json::from_str::<serde_json::Value>(source)
+                    .is_ok_and(|json| json["type"] == "module");
+                packages.insert(directory(&key).to_owned(), module);
+            }
+            if !paths.insert(key.clone()) {
+                return Err(format!("More than one file resolves to {key}"));
+            }
+            if let Some((language, checked)) = language(path) {
+                sources.push((key, path, source, language, checked));
+            }
+        }
+        drop(paths);
+        sources
+            .into_iter()
+            .map(|(key, path, source, language, checked)| {
+                Ok(Self {
+                    esm: is_esm(&key, &packages),
+                    key,
+                    path,
+                    parsed: parse_input(path, source, language, checked, lint.as_mut())?,
+                })
+            })
+            .collect()
+    }
+}
+
 fn library(source: &'static str) -> Result<Parsed<'static>, String> {
-    Ok(parse_input("", source, "typescript", false, None)?.0)
+    parse_input("", source, "typescript", false, None)
 }
 
 fn parse_input<'a>(
@@ -625,7 +640,7 @@ fn parse_input<'a>(
     language: &str,
     checked: bool,
     lint: Option<&mut project_lint::SingleFile<'_>>,
-) -> Result<(Parsed<'a>, Option<Scopes<'a>>), String> {
+) -> Result<Parsed<'a>, String> {
     let (_, tree) = parse::parse(language, source)?;
     let tree = tree.ok_or_else(|| format!("Missing grammar for {language}"))?;
     let valid = !tree.root_node().has_error();
@@ -649,13 +664,13 @@ fn parse_input<'a>(
         .nodes
         .iter()
         .any(|node| matches!(node.kind, K::Namespace | K::Module | K::ExportStatement));
-    let parsed = Parsed {
+    Ok(Parsed {
+        scopes: checked.then(|| Arc::new(scopes.unwrap_or_else(|| Scopes::new(&ast)))),
         ast: Arc::new(ast),
         nested_bindings,
         lintable: language != "javascript" && valid,
         missing_expressions,
-    };
-    Ok((parsed, scopes))
+    })
 }
 
 pub(super) fn language(path: &str) -> Option<(&'static str, bool)> {

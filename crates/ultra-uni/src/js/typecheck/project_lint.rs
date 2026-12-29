@@ -45,6 +45,12 @@ pub(crate) struct Results {
     pub lint: BTreeMap<String, Vec<Finding>>,
 }
 
+#[derive(Deserialize)]
+pub(crate) struct Group {
+    files: Vec<String>,
+    options: ProjectOptions,
+}
+
 pub(super) struct SingleFile<'a> {
     pub options: &'a crate::lint::Options,
     pub results: &'a mut BTreeMap<String, Vec<Finding>>,
@@ -61,31 +67,50 @@ pub(crate) fn verify_project(
     files: &BTreeMap<String, String>,
     options: ProjectOptions,
     single: Option<&crate::lint::Options>,
+    lint: BTreeMap<String, Vec<Finding>>,
+) -> Result<Results, String> {
+    let group = Group {
+        files: files.keys().cloned().collect(),
+        options,
+    };
+    verify_groups(files, vec![group], single, lint)
+}
+
+pub(crate) fn verify_groups(
+    files: &BTreeMap<String, String>,
+    groups: Vec<Group>,
+    single: Option<&crate::lint::Options>,
     mut lint: BTreeMap<String, Vec<Finding>>,
 ) -> Result<Results, String> {
     let checks = single.map(|options| SingleFile {
         options,
         results: &mut lint,
     });
-    let project = Project::load_with_lint(files, options.types, checks)?;
-    let types = if options.type_check == Some(false) {
-        files
-            .keys()
-            .map(|path| (path.clone(), Vec::new()))
-            .collect()
-    } else {
-        project.diagnostics(files)?
-    };
-    for path in files.keys() {
-        let findings = project
-            .paths
-            .get(&project::normalize(path)?)
-            .filter(|&&index| project.files[index].lintable)
-            .map_or_else(Vec::new, |&file| project.findings(file, &options.rules));
-        let combined = lint.entry(path.clone()).or_default();
-        if !findings.is_empty() {
-            combined.extend(findings);
-            combined.sort_by_key(|d| d.start);
+    let sources = project::Source::read(files, checks)?;
+    let mut types = BTreeMap::new();
+    for group in groups {
+        let options = group.options;
+        let project = Project::from_sources(&sources, options.types)?;
+        if options.type_check == Some(false) {
+            types.extend(group.files.iter().map(|path| (path.clone(), Vec::new())));
+        } else {
+            let inputs = group
+                .files
+                .iter()
+                .filter_map(|path| files.get_key_value(path));
+            types.extend(project.diagnostics(inputs)?);
+        }
+        for path in group.files {
+            let findings = project
+                .paths
+                .get(&project::normalize(&path)?)
+                .filter(|&&index| project.files[index].lintable)
+                .map_or_else(Vec::new, |&file| project.findings(file, &options.rules));
+            let combined = lint.entry(path).or_default();
+            if !findings.is_empty() {
+                combined.extend(findings);
+                combined.sort_by_key(|d| d.start);
+            }
         }
     }
     Ok(Results { types, lint })
