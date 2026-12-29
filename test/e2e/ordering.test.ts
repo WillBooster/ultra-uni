@@ -127,12 +127,15 @@ test('groups value and type imports from bun with runtime built-ins', async () =
   });
 });
 
-test('places Jest configuration before the package manager', async () => {
-  const input = readFileSync(new URL('../fixtures/oss/react-package.json', import.meta.url), 'utf8');
+test.each([
+  ['react', 'jest', 'packageManager'],
+  ['apcach', 'nano-staged', 'size-limit'],
+])('orders the last two tool settings in the %s manifest', async (project, first, last) => {
+  const input = readFileSync(new URL(`../fixtures/oss/${project}-package.json`, import.meta.url), 'utf8');
   const { body } = await call('format', 'json', input, options);
   const { result } = z.object({ result: z.string() }).parse(body);
   const keys = Object.keys(z.record(z.string(), z.unknown()).parse(JSON.parse(result)));
-  expect(keys.slice(-2)).toEqual(['jest', 'packageManager']);
+  expect(keys.slice(-2)).toEqual([first, last]);
 });
 
 test('counts the comma when moving the last manifest field to an earlier line', async () => {

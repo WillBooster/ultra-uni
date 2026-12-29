@@ -2746,5 +2746,11 @@
     "repository": "https://github.com/gulpjs/findup-sync",
     "commit": "72089724ba94bd655ed3bfe259cf6bb184c3db8d",
     "path": "package.json"
+  },
+  {
+    "file": "apcach-package.json",
+    "repository": "https://github.com/antiflasher/apcach",
+    "commit": "54077b347aeb9a38e2785cf21dd7ab54db76535c",
+    "path": "package.json"
   }
 ]
