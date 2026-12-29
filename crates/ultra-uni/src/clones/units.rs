@@ -367,9 +367,10 @@ fn owned_tokens(
             && !range.is_empty()
         {
             let text = &source[range];
+            let class = kind.class(node, text);
             owned[owner].push(Token {
-                class: kind.class(node, text),
-                text: Hash::of(text),
+                class,
+                text: Hash::token(class, text),
                 lines: (
                     node.start_position().row as u32 + 1,
                     node.end_position().row as u32 + 1,
@@ -471,6 +472,17 @@ impl Default for Hash {
 }
 
 impl Hash {
+    fn token(class: Class, text: &str) -> u64 {
+        if class != Class::Literal || !text.contains('\n') {
+            return Self::of(text);
+        }
+        let mut hash = Self::default();
+        for line in text.split('\n') {
+            hash.add(Self::of(line.trim_ascii()));
+        }
+        hash.0
+    }
+
     pub fn add(&mut self, word: u64) {
         self.0 = (self.0 ^ word)
             .wrapping_mul(0x0000_0100_0000_01b3)

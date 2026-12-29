@@ -4246,5 +4246,17 @@
     "repository": "https://github.com/bitcoin/bitcoin",
     "commit": "f7a9dbf0e304a0aed1e237c1f3c29571954fbc9d",
     "path": "src/node/coin.cpp"
+  },
+  {
+    "file": "shadcn-ui-aria-field-input.tsx",
+    "repository": "https://github.com/shadcn-ui/ui",
+    "commit": "00d00f6a6c64c5854dcfa5be1351d9f00c57383c",
+    "path": "apps/v4/examples/aria/field-input.tsx"
+  },
+  {
+    "file": "shadcn-ui-new-york-field-input.tsx",
+    "repository": "https://github.com/shadcn-ui/ui",
+    "commit": "00d00f6a6c64c5854dcfa5be1351d9f00c57383c",
+    "path": "apps/v4/registry/new-york-v4/examples/field-input.tsx"
   }
 ]

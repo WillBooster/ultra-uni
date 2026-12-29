@@ -80,6 +80,14 @@ fn an_edited_comparison_still_matches_the_same_fallback_and_logging() {
 }
 
 #[test]
+fn reindenting_a_field_group_keeps_the_copy() {
+    let aria = include_str!("../../../../test/fixtures/oss/shadcn-ui-aria-field-input.tsx");
+    let york = include_str!("../../../../test/fixtures/oss/shadcn-ui-new-york-field-input.tsx");
+    let groups = find(&[("a.tsx", aria), ("b.tsx", york)]);
+    assert!(matches_lines(&groups, 14, 15));
+}
+
+#[test]
 fn wrapping_different_multiline_queries_does_not_make_a_copy() {
     let source =
         include_str!("../../../../test/fixtures/oss/cloudflare-claude-managed-agents-storage.ts");
