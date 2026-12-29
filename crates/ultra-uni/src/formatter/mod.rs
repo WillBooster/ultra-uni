@@ -141,21 +141,57 @@ pub enum Profile {
     Oxfmt,
 }
 
-/// The registered [`LanguageFormatter`] for `language`, if any. Use [`format`] to dispatch
-/// to all formatters, including the separate Go, C and C++ printers.
-pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
-    resolve_profile(language, Profile::Default)
+impl Profile {
+    fn line_width(self) -> usize {
+        self.select(LINE_WIDTH, 120)
+    }
+
+    fn quote(self) -> char {
+        self.select('"', '\'')
+    }
+
+    fn select<T>(self, default: T, oxfmt: T) -> T {
+        match self {
+            Self::Default => default,
+            Self::Oxfmt => oxfmt,
+        }
+    }
 }
 
-fn resolve_profile(language: &str, profile: Profile) -> Option<&'static dyn LanguageFormatter> {
+fn resolve(language: &str, profile: Profile) -> Option<&'static dyn LanguageFormatter> {
     Some(match language {
-        "css" | "less" => &css::CSS,
-        "scss" => &css::SCSS,
-        // JSON with comments has the same layout: a trailing comma would break its parsers that
-        // accept only comments.
-        "json" | "jsonc" => &json::Json { json5: false },
-        "json5" => &json::Json { json5: true },
-        "graphql" => &graphql::Graphql,
+        "css" | "less" => profile.select(
+            &css::CSS,
+            &css::Css {
+                profile: Profile::Oxfmt,
+                ..css::CSS
+            },
+        ),
+        "scss" => profile.select(
+            &css::SCSS,
+            &css::Css {
+                profile: Profile::Oxfmt,
+                ..css::SCSS
+            },
+        ),
+        "json" | "jsonc" => profile.select(
+            &json::JSON,
+            &json::Json {
+                profile: Profile::Oxfmt,
+                ..json::JSON
+            },
+        ),
+        "json5" => profile.select(
+            &json::JSON5,
+            &json::Json {
+                profile: Profile::Oxfmt,
+                ..json::JSON5
+            },
+        ),
+        "graphql" => profile.select(
+            &graphql::Graphql(Profile::Default),
+            &graphql::Graphql(Profile::Oxfmt),
+        ),
         "java" => &java::Java,
         "csharp" => &csharp::CSharp { has_arms: false },
         "javascript" | "typescript" | "tsx" => javascript::standalone(language == "tsx", profile),
@@ -187,10 +223,7 @@ pub trait LanguageFormatter: Sync {
     }
 
     fn line_width(&self) -> usize {
-        match self.profile() {
-            Profile::Default => LINE_WIDTH,
-            Profile::Oxfmt => 120,
-        }
+        self.profile().line_width()
     }
 
     fn wasm_node_limit(&self) -> usize {
@@ -420,10 +453,10 @@ pub(super) fn format_prepared(
 ) -> Option<Result<String, Rejection>> {
     match language {
         "go" => Some(format_go(source, tree)),
-        "html" | "vue" => Some(markup::format(language, source, tree)),
-        "markdown" => Some(markdown::format(source)),
+        "html" | "vue" => Some(markup::format(language, source, tree, profile)),
+        "markdown" => Some(markdown::format(source, profile)),
         "rust" => Some(rust::format(source, tree)),
-        "yaml" => Some(yaml::format(source)),
+        "yaml" => Some(yaml::format(source, profile.line_width())),
         _ => format_with_rules(language, source, tree, directives, profile),
     }
 }
@@ -435,7 +468,7 @@ fn format_with_rules(
     directives: Option<&preprocessor::Directives>,
     profile: Profile,
 ) -> Option<Result<String, Rejection>> {
-    let rules = resolve_profile(language, profile)?;
+    let rules = resolve(language, profile)?;
     if language == "php"
         && let Some(cleaned) = php::keep_line_offsets(source, tree)
     {
@@ -582,8 +615,9 @@ pub fn format_embedded(
     language: &str,
     source: &str,
     levels: usize,
+    profile: Profile,
 ) -> Option<Result<String, Rejection>> {
-    let rules = resolve(language)?;
+    let rules = resolve(language, profile)?;
     let normalized = source.replace("\r\n", "\n");
     Some(format_twice(&normalized, |source| {
         with_syntax(language, source, |tree| {
@@ -1469,7 +1503,7 @@ mod tests {
     #[test]
     fn reuses_the_tree_for_an_unchanged_layout() {
         let expected = "const data = [1, 2];\n";
-        let rules = resolve("typescript").unwrap();
+        let rules = resolve("typescript", Profile::Default).unwrap();
         let printed = with_syntax("typescript", expected, |tree| {
             format_part(rules, tree, tree.root(), 0, |_, _| {
                 panic!("unchanged code was parsed twice")
@@ -1722,14 +1756,18 @@ mod tests {
         let expected = ".a {\n      color: red;\n      content: \"x\";\n    }\n    \
                         /* b */\n    .b {\n      margin: 0;\n    }";
         assert_eq!(
-            format_embedded("css", source, 2).unwrap().as_deref(),
+            format_embedded("css", source, 2, Profile::Default)
+                .unwrap()
+                .as_deref(),
             Ok(expected)
         );
 
         let call = |length: usize| format!(".a {{\n  b: c(d, {});\n}}", "e".repeat(length));
         let widest = call(LINE_WIDTH - "  b: c(d, );".len());
         let is_whole = |levels| {
-            let formatted = format_embedded("css", &widest, levels).unwrap().unwrap();
+            let formatted = format_embedded("css", &widest, levels, Profile::Default)
+                .unwrap()
+                .unwrap();
             formatted.contains("c(d, e")
         };
         assert!(is_whole(0));
