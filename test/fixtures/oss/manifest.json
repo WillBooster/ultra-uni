@@ -4420,5 +4420,11 @@
     "repository": "https://github.com/haskell/haskell-language-server",
     "commit": "67019e45ecaad293388d05dc21a03939394ee7ce",
     "path": "ghcide-bench/test/Main.hs"
+  },
+  {
+    "file": "plutus-IsData-TH.hs",
+    "repository": "https://github.com/IntersectMBO/plutus",
+    "commit": "f239a9af8d18b67761e6092cad76672dc741652e",
+    "path": "plutus-tx/src/PlutusTx/IsData/TH.hs"
   }
 ]

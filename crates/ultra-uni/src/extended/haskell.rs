@@ -69,7 +69,7 @@ fn child_role(path: &[Frame], field: &str) -> Role {
     };
     let node = parent.node;
     match (node.kind(), field) {
-        ("match", _) | ("lambda" | "view_pattern" | "bind", "expression") => Role::Read,
+        ("match", _) | ("lambda" | "view_pattern" | "splice" | "bind", "expression") => Role::Read,
         ("lambda" | "function" | "alternative" | "proc", "patterns" | "pattern" | "head") => {
             Role::Bind(Scope::whole(node))
         }
