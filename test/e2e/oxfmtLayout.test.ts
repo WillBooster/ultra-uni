@@ -15,6 +15,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a comment in a chain of arrow functions aligned with the next parameter',
+    file: 'webchat-autoInversion.ts',
+    lines: `  // @ts-expect-error
+  (upsertingNodeMap: Map<Identifier, SlantNode>) => {
+    const state = getState();
+`,
+  },
+  {
     layout: 'keeps the first call in a comma sequence at statement indentation',
     file: 'appsmith-ThemingPopup.tsx',
     lines: `    (updateGlobals({

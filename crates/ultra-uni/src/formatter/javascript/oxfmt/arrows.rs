@@ -2,8 +2,8 @@
 
 use super::{
     super::{
-        bare, child, expressions, functions::ArrowPlace, has_comments, has_token, jsx, operators,
-        optional, parentheses, pieces, starts_with_comment_line, unparenthesized,
+        bare, child, expressions, functions::ArrowPlace, has_token, jsx, operators, optional,
+        parentheses, pieces, starts_with_comment_line, unparenthesized,
     },
     is_callee, is_field_of,
 };
@@ -14,7 +14,7 @@ use crate::{
 
 // code-gauge-allow functionNcss -- the layouts of one kind of node, from the simplest
 pub fn arrow<'a>(f: &Formatter<'a>, node: Node<'a>, place: ArrowPlace) -> Doc {
-    let arrows = arrows(f, node);
+    let arrows = arrows(f, node, place);
     let last = arrows[arrows.len() - 1];
     let Some(body) = child(last, "body") else {
         return pieces(f, node);
@@ -48,12 +48,16 @@ pub fn arrow<'a>(f: &Formatter<'a>, node: Node<'a>, place: ArrowPlace) -> Doc {
 }
 
 /// `node` and the arrow functions that it returns one after the other.
-fn arrows<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Node<'a>> {
+fn arrows<'a>(f: &Formatter<'a>, node: Node<'a>, place: ArrowPlace) -> Vec<Node<'a>> {
     let mut arrows = vec![node];
     let mut last = node;
     while let Some(body) = child(last, "body") {
         let next = bare(f, body);
-        if next.kind() != "arrow_function" || has_comments(f, next) {
+        if next.kind() != "arrow_function"
+            || f.has_trailing_comments(next)
+            || f.has_dangling_comments(next)
+            || place == ArrowPlace::Hugged && f.has_comment_line_before(next)
+        {
             break;
         }
         arrows.push(next);
@@ -158,20 +162,16 @@ fn chain<'a>(f: &Formatter<'a>, arrows: &[Node<'a>], body: Node<'a>, place: Arro
 }
 
 fn heads<'a>(f: &Formatter<'a>, arrows: &[Node<'a>], is_hugged: bool, starts_below: bool) -> Doc {
-    let mut parts = Vec::new();
-    for (index, &arrow) in arrows.iter().enumerate() {
-        let head = head(f, arrow);
-        let part = match index {
-            0 if is_hugged => f.flat(head),
-            0 => head,
-            _ if is_hugged => f.concat([f.text(" => "), f.flat(head)]),
-            _ => f.concat([f.text(" =>"), f.line(), head]),
-        };
-        parts.push(if index > 0 && !starts_below {
-            f.indent(part)
+    let first = head(f, arrows[0]);
+    let mut parts = vec![if is_hugged { f.flat(first) } else { first }];
+    for &arrow in &arrows[1..] {
+        let head = f.concat([f.leading_comments(arrow), head(f, arrow)]);
+        let part = if is_hugged {
+            f.concat([f.text(" => "), f.flat(head)])
         } else {
-            part
-        });
+            f.concat([f.text(" =>"), f.line(), head])
+        };
+        parts.push(if starts_below { part } else { f.indent(part) });
     }
     if arrows.iter().any(|arrow| has_elaborate_head(*arrow)) {
         parts.push(f.break_parent());

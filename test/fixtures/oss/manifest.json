@@ -3226,5 +3226,11 @@
     "repository": "https://github.com/appsmithorg/appsmith",
     "commit": "eec84b098d8157f6acdb374e5127a0b48d87733a",
     "path": "app/client/packages/storybook/.storybook/addons/theming/ThemingPopup.tsx"
+  },
+  {
+    "file": "webchat-autoInversion.ts",
+    "repository": "https://github.com/microsoft/BotFramework-WebChat",
+    "commit": "bd3bbc79b01436115a64ddbc03368d075a511b77",
+    "path": "packages/core-graph/src/private/SlantGraph/private/autoInversion.ts"
   }
 ]
