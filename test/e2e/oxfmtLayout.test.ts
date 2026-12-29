@@ -15,6 +15,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps the first call in a comma sequence at statement indentation',
+    file: 'appsmith-ThemingPopup.tsx',
+    lines: `    (updateGlobals({
+      [key]: value,
+    }),
+`,
+  },
+  {
     layout: 'keeps the last operand comment inside a negated expression',
     file: 'cesium-isCI.js',
     lines: `  env.CI // GitHub CI

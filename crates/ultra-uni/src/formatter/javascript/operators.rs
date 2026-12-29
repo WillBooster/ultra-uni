@@ -39,7 +39,19 @@ pub fn sequence<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         }
     }
     if f.oxfmt() {
-        return oxfmt::sequence(f, node, expressions);
+        let owner = parentheses::context(node).map_or("", Node::kind);
+        if !matches!(
+            owner,
+            "expression_statement" | "for_statement" | "for_clause"
+        ) {
+            let lines = f.join(f.concat([f.text(","), f.line()]), expressions);
+            return match owner {
+                "arrow_function" | "unary_expression" | "return_statement" | "throw_statement" => {
+                    lines
+                }
+                _ => f.group(lines),
+            };
+        }
     }
     let rest = expressions.split_off(1);
     let rest = rest

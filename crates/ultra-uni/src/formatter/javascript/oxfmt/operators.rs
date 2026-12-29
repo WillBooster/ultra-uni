@@ -48,15 +48,6 @@ pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     }
 }
 
-pub fn sequence<'a>(f: &Formatter<'a>, node: Node<'a>, expressions: Vec<Doc>) -> Doc {
-    let lines = f.join(f.concat([f.text(","), f.line()]), expressions);
-    match parentheses::context(node).map_or("", Node::kind) {
-        "arrow_function" | "unary_expression" | "return_statement" | "throw_statement" => lines,
-        "expression_statement" | "for_statement" | "for_clause" => f.group(f.indent(lines)),
-        _ => f.group(lines),
-    }
-}
-
 /// Whether `node` is in the parentheses of a statement such as `if`, which indent its lines and
 /// break them together.
 fn is_condition(node: Node) -> bool {

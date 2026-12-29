@@ -3220,5 +3220,11 @@
     "repository": "https://github.com/CesiumGS/cesium",
     "commit": "0ee9f6e35177ed43497831e588863faede0c9969",
     "path": "scripts/isCI.js"
+  },
+  {
+    "file": "appsmith-ThemingPopup.tsx",
+    "repository": "https://github.com/appsmithorg/appsmith",
+    "commit": "eec84b098d8157f6acdb374e5127a0b48d87733a",
+    "path": "app/client/packages/storybook/.storybook/addons/theming/ThemingPopup.tsx"
   }
 ]

@@ -17,7 +17,7 @@ pub use assignments::{Target, assign, assignment_chain, is_declared};
 pub use chains::{chain, has_comment_line_in_chain};
 pub use jsx::jsx_separator;
 pub use operators::{
-    binary, breaks_with_outer_await, conditional, indents_in_parentheses, operands, sequence,
+    binary, breaks_with_outer_await, conditional, indents_in_parentheses, operands,
 };
 pub use parameters::{has_modifier, has_nested_pattern, hugs_parameter, shares_lines};
 pub use statements::{before_clause, is_negated_choice};
