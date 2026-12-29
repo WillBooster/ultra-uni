@@ -31,7 +31,6 @@ function configurationApi(source, id) {
   const compiler = source.slice(assignment.end, declaration('ts_JsTyping_exports').start);
   return `${helpers}
 ${compiler}
-export const canonicalFileName = createGetCanonicalFileName(sys.useCaseSensitiveFileNames);
-export { flattenDiagnosticMessageText, getEmitModuleResolutionKind, getParsedCommandLineOfConfigFile, ModuleResolutionKind, resolveProjectReferencePath, sys };
+export { flattenDiagnosticMessageText, getEmitModuleResolutionKind, getParsedCommandLineOfConfigFile, matchFiles, ModuleResolutionKind, resolveProjectReferencePath, sys };
 `;
 }

@@ -23,7 +23,7 @@ export function tsconfigs(rootOf, note) {
   };
   const read = (file, membership) => {
     const cached = configs.get(file);
-    if (cached && (!membership || cached.includes)) return cached;
+    if (cached && (!membership || cached.files)) return cached;
     const config = readConfiguration(file, extended, membership, report);
     configs.set(file, config);
     return config;
@@ -34,7 +34,7 @@ export function tsconfigs(rootOf, note) {
       if (file === undefined) return {};
       const nearest = read(file, false);
       if (nearest.references.length === 0) return nearest.options;
-      return including(file, target, read, new Set()) ?? nearest.options;
+      return including(file, nearest.physical(target), read, new Set()) ?? nearest.options;
     },
   };
 }
@@ -47,7 +47,7 @@ function including(file, target, read, seen) {
   if (seen.has(file)) return;
   seen.add(file);
   const config = read(file, true);
-  if (config.includes(target)) return config.options;
+  if (config.files.has(target)) return config.options;
   for (const reference of config.references) {
     const options = including(reference, target, read, seen);
     if (options) return options;
@@ -60,10 +60,13 @@ function readConfiguration(file, extended, membership, note) {
     const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n');
     throw new Error(`${diagnostic.file?.fileName ?? file}: ${message}`);
   };
+  const physical = (name) => path.normalize(ts.sys.realpath(name));
+  const sensitive = caseSensitive(file, physical);
   const host = {
     ...ts.sys,
+    useCaseSensitiveFileNames: sensitive,
     readFile: (name) => (ts.sys.fileExists(name) ? ts.sys.readFile(name) : undefined),
-    readDirectory: membership ? ts.sys.readDirectory : () => [],
+    readDirectory: membership ? directoryReader(ts, sensitive) : () => [],
     onUnRecoverableConfigFileDiagnostic: fail,
   };
   const config = ts.getParsedCommandLineOfConfigFile(file, {}, host, extended);
@@ -78,14 +81,31 @@ function readConfiguration(file, extended, membership, note) {
   return {
     options: projectOptions(ts, config.options),
     references,
-    includes: membership ? membershipOf(ts, config.fileNames) : undefined,
+    physical,
+    files: membership ? new Set(config.fileNames.map(physical)) : undefined,
   };
 }
 
-function membershipOf(ts, files) {
-  const key = (file) => ts.canonicalFileName(path.normalize(file));
-  const names = new Set(files.map(key));
-  return (file) => names.has(key(file));
+// TypeScript tests the volume containing its own installation. A project can be on a different volume.
+function caseSensitive(file, physical) {
+  const name = path.basename(file);
+  const alternate = name === name.toUpperCase() ? name.toLowerCase() : name.toUpperCase();
+  return physical(file) !== physical(path.join(path.dirname(file), alternate));
+}
+
+function directoryReader({ matchFiles, sys }, sensitive) {
+  return (base, extensions, exclude, include, depth) =>
+    matchFiles(
+      base,
+      extensions,
+      exclude,
+      include,
+      sensitive,
+      sys.getCurrentDirectory(),
+      depth,
+      sys.getAccessibleFileSystemEntries,
+      sys.realpath
+    );
 }
 
 function unsupportedOption(config, { file, start, length, code }) {
