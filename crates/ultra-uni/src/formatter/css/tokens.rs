@@ -120,9 +120,13 @@ fn is_digit(c: char) -> bool {
 
 fn attribute(text: &str, preferred: char) -> Cow<'_, str> {
     if text.contains("#{") || text.contains("@{") || text.contains("/*") {
-        let is_quoted_once = text.matches('\'').count() == 2 && !text.contains('"');
-        return if is_quoted_once && preferred == '"' {
-            Cow::Owned(text.replace('\'', "\""))
+        let (other, replacement) = if preferred == '"' {
+            ('\'', "\"")
+        } else {
+            ('"', "'")
+        };
+        return if text.matches(other).count() == 2 && !text.contains(preferred) {
+            Cow::Owned(text.replace(other, replacement))
         } else {
             Cow::Borrowed(text)
         };

@@ -157,3 +157,10 @@ test('keeps each row of a JSON matrix on its own line', async () => {
     body: { result: expect.stringContaining('"brackets": [\n    ["{", "}"],\n    ["[", "]"],\n    ["(", ")"]\n  ]') },
   });
 });
+
+test('uses the profile quote for interpolated attribute values', async () => {
+  const source = readFileSync(path.join(import.meta.dirname, '../fixtures/oss/hint-theme.scss'), 'utf8');
+  expect(await call('format', 'scss', source, profile)).toMatchObject({
+    body: { result: expect.stringContaining("[class*='#{$hintPrefix}']") },
+  });
+});
