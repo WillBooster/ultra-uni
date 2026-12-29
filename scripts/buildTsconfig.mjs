@@ -31,6 +31,6 @@ function configurationApi(source, id) {
   const compiler = source.slice(assignment.end, declaration('ts_JsTyping_exports').start);
   return `${helpers}
 ${compiler}
-export { flattenDiagnosticMessageText, getEmitModuleResolutionKind, getParsedCommandLineOfConfigFile, matchFiles, ModuleResolutionKind, resolveProjectReferencePath, sys };
+export { flattenDiagnosticMessageText, getEmitModuleResolutionKind, getFileNamesFromConfigSpecs, getParsedCommandLineOfConfigFile, matchFiles, ModuleResolutionKind, resolveProjectReferencePath, sys };
 `;
 }
