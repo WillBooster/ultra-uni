@@ -352,10 +352,13 @@ fn undefined(ctx: &mut Ctx, id: Id) {
         }
         _ => return,
     };
-    ctx.report_fix(UNDEFINED, id, USELESS, fix);
+    ctx.report_fix(
+        UNDEFINED,
+        id,
+        "Omit `undefined` if the types and behavior stay the same",
+        fix,
+    );
 }
-
-const USELESS: &str = "Remove this `undefined`; the code does the same without it";
 
 fn returns_value(ast: &Ast, id: Id) -> bool {
     let function = ast.near_ancestors(id).find(|&outer| ast.is_function(outer));
@@ -428,7 +431,11 @@ fn trailing_undefined(ctx: &mut Ctx, args: Id, id: Id) {
     {
         return;
     }
-    ctx.report(UNDEFINED, id, USELESS);
+    ctx.report(
+        UNDEFINED,
+        id,
+        "Omit `undefined` only if the argument is optional and omission has the same effect",
+    );
 }
 
 fn needs_undefined(function: &str) -> bool {

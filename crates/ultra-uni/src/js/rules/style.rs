@@ -648,12 +648,27 @@ mod tests {
     }
 
     fn assert_no_findings(language: &str, source: &str, rule: &str, lines: &[u32]) {
+        let diagnostics = findings(language, source, rule);
+        assert!(!diagnostics.iter().any(|d| lines.contains(&d.start.line)));
+    }
+
+    #[test]
+    fn checks_whether_undefined_arguments_can_be_omitted() {
+        let source =
+            include_str!("../../../../../test/fixtures/oss/typescript-moduleNameResolver.ts");
+        let diagnostics = findings("typescript", source, super::UNDEFINED);
+        for line in [2634, 2645] {
+            let call = diagnostics.iter().find(|d| d.start.line == line).unwrap();
+            assert!(call.message.contains("only if the argument is optional"));
+        }
+    }
+
+    fn findings(language: &str, source: &str, rule: &str) -> Vec<lint::Diagnostic> {
         let options = serde_json::from_value(json!({"rules": {(rule):"error"}})).unwrap();
         let tree = parse::parse(language, source).unwrap().1;
         let diagnostics = lint::lint(language, source, source, &[], tree, &options);
-        assert!(!diagnostics.iter().any(|d| {
-            d.rule == "syntax-error" || d.rule == rule && lines.contains(&d.start.line)
-        }));
+        assert!(!diagnostics.iter().any(|d| d.rule == "syntax-error"));
+        diagnostics.into_iter().filter(|d| d.rule == rule).collect()
     }
 
     #[test]
