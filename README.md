@@ -407,11 +407,6 @@ In JSON, JSONC and JSON5, the profile preserves an existing line break before th
 
 Expect some layout differences from oxfmt. For example, Vue keeps a blank line between top-level blocks to separate the component's script, template and styles. Both profiles keep the original order unless you request sorting.
 
-#### Optional sorting
-
-- `sortImports: true` or `format --sort-imports` groups standalone JS, JSX, TypeScript and TSX imports by built-in modules, external packages, internal aliases, relative paths and style sheets. It preserves the order of bindings within a declaration. Side-effect-only imports and imports with attached comments separate runs. A blank line separates a header comment from the first import. **Review the result** because even modules with named imports can have side effects when they load.
-- `sortPackageJson: true` treats a JSON string passed to `format` or `formatWithDiagnostics` as a package manifest. The CLI flag `format --sort-package-json` and the option in `verifyFiles` apply only to files named `package.json`. They order metadata and alphabetize dependency maps and binaries. Scripts and conditional mappings such as `exports` and `imports` retain their internal order.
-
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
 
 Formatting throws on syntax errors. Tree-based formatters reparse layout changes and keep the previous layout when the trees differ after accounting for the language's layout rules. For example, [Rust](#rust) allows optional trailing commas and braces around a single expression in a match arm or closure. The [C and C++](#c-and-c) formatter compares tokens, including comments, because conditional directives can split a statement across branches. Rust macro token trees keep their inline layout.
@@ -429,6 +424,11 @@ function add(a, b) {
   return a + b;
 }
 ```
+
+#### Optional sorting
+
+- `sortImports: true` or `format --sort-imports` groups standalone JS, JSX, TypeScript and TSX imports by built-in modules, external packages, internal aliases, relative paths and style sheets. It preserves the order of bindings within a declaration. Side-effect-only imports and imports with attached comments separate runs. A blank line separates a header comment from the first import. **Review the result** because even modules with named imports can have side effects when they load.
+- `sortPackageJson: true` treats a JSON string passed to `format` or `formatWithDiagnostics` as a package manifest. The CLI flag `format --sort-package-json` and the option in `verifyFiles` apply only to files named `package.json`. They order metadata and alphabetize dependency maps and binaries. Scripts and conditional mappings such as `exports` and `imports` retain their internal order.
 
 #### HTML and Vue
 
