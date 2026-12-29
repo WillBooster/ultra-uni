@@ -327,17 +327,21 @@ pub fn top_level_promise(ctx: &mut Ctx, id: Id) {
     let message = if ast.kind(callee) == K::Member
         && ast.property_name(callee).is_some_and(is_promise_method)
     {
-        "Use top-level `await` instead of a promise chain"
+        "await this promise instead of chaining handlers"
     } else if is_async_function(ast.peel_types(callee)) {
-        "Use top-level `await` instead of an async function that runs at once"
+        "use it instead of an immediately invoked async function"
     } else if ast.kind(callee) == K::Ident
         && value_called_once(ctx, callee).is_some_and(is_async_function)
     {
-        "Add `await` to this call of an async function"
+        "await this call to an async function"
     } else {
         return;
     };
-    ctx.report(TOP_LEVEL, id, message);
+    ctx.report(
+        TOP_LEVEL,
+        id,
+        format!("If your module target supports top-level `await`, {message}"),
+    );
 }
 
 fn value_called_once(ctx: &Ctx, callee: Id) -> Option<Id> {

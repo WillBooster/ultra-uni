@@ -670,6 +670,15 @@ mod tests {
     }
 
     #[test]
+    fn qualifies_top_level_await_advice_for_commonjs_targets() {
+        let source =
+            include_str!("../../../../../test/fixtures/oss/etherpad-migrateDirtyDBtoRealDB.ts");
+        let diagnostics = findings("typescript", source, super::TOP_LEVEL);
+        let iife = diagnostics.iter().find(|d| d.start.line == 13).unwrap();
+        assert!(iife.message.contains("If your module target supports"));
+    }
+
+    #[test]
     fn checks_whether_undefined_arguments_can_be_omitted() {
         let source =
             include_str!("../../../../../test/fixtures/oss/typescript-moduleNameResolver.ts");
