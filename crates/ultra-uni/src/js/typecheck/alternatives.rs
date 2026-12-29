@@ -157,7 +157,7 @@ impl<'a> Type<'a> {
                 .cloned()
                 .collect::<Vec<_>>();
             let both = [self.without_null(), other.without_null()];
-            return Self::union(std::iter::once(Self::Intersection(both.into())).chain(shared));
+            return Self::union(std::iter::once(Self::intersection(both.into())).chain(shared));
         }
         let values = if is_narrower {
             &other
@@ -227,9 +227,33 @@ impl<'a> Type<'a> {
         match combined.len() {
             0 => Self::Atom("never"),
             1 => combined.pop().unwrap_or(Self::Opaque),
-            _ => Self::Union(combined.into()),
+            _ if within_branch_limit(&combined) => Self::Union(combined.into()),
+            _ => Self::Opaque,
         }
     }
+
+    pub(super) fn intersection(parts: Rc<[Self]>) -> Self {
+        if within_branch_limit(&parts) {
+            Self::Intersection(parts)
+        } else {
+            Self::Opaque
+        }
+    }
+}
+
+// A shared alias costs one visit per use when a guard rebuilds the alternatives.
+fn within_branch_limit(parts: &[Type]) -> bool {
+    fn visit(parts: &[Type], remaining: &mut usize) -> bool {
+        let Some(left) = remaining.checked_sub(parts.len()) else {
+            return false;
+        };
+        *remaining = left;
+        parts.iter().all(|part| match part {
+            Type::Union(items) | Type::Intersection(items) => visit(items, remaining),
+            _ => true,
+        })
+    }
+    visit(parts, &mut 512)
 }
 
 /// The parts of an intersection and of those in it, unless there are too many.

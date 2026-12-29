@@ -10,7 +10,7 @@ impl<'a> Project<'a> {
                 other => vec![other],
             };
             parts.push(UnknownProperty(key));
-            return Intersection(parts.into());
+            return Type::intersection(parts.into());
         }
         Type::union(
             ty.choices()
@@ -190,5 +190,5 @@ pub(super) fn narrow_union_parts<'a>(
     if parts.iter().any(|part| matches!(part, Atom("never"))) {
         return Atom("never");
     }
-    Intersection(parts.into())
+    Type::intersection(parts.into())
 }

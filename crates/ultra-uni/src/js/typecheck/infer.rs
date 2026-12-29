@@ -103,7 +103,7 @@ impl<'a> Project<'a> {
             K::LookupType => self.lookup_value(site, Parameter).unwrap_or(Opaque),
             K::GenericType => self.generic_type(site),
             K::ConditionalType => Conditional(site),
-            K::IntersectionType => Intersection(
+            K::IntersectionType => Type::intersection(
                 ast.children(id)
                     .map(|item| self.infer(site.at(item)))
                     .collect(),

@@ -60,7 +60,7 @@ impl<'a> Project<'a> {
                     .unwrap_or_else(|| args.to_vec())
                     .into(),
             ),
-            Intersection(parts) => Intersection(
+            Intersection(parts) => Type::intersection(
                 parts
                     .iter()
                     .map(|part| match part {

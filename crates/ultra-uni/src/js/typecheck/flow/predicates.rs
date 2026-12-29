@@ -542,9 +542,9 @@ fn with_part<'a>(item: &Type<'a>, target: &Type<'a>) -> Type<'a> {
         Intersection(parts) => {
             let mut both = parts.to_vec();
             both.push(target.clone());
-            Intersection(both.into())
+            Type::intersection(both.into())
         }
-        _ => Intersection([item.clone(), target.clone()].into()),
+        _ => Type::intersection([item.clone(), target.clone()].into()),
     }
 }
 

@@ -3579,3 +3579,20 @@ test.each([
     },
   });
 });
+
+test('bounds narrowing work for nested aliases shared by intersection members', async () => {
+  const aliases = Array.from({ length: 12 }, (_, i) => `type X${i + 1} = X${i} & X${i} & X${i} & X${i};`);
+  const source = `type X0 = { k: 'a'; v: number };
+${aliases.join('\n')}
+export function f(x: X12) { if (x.k === 'a') return x.v; }
+export function g(x: X12) { if (x.k) return x.v; }
+export const wrong: string = 0;`;
+  const { body } = await checkProject({ 'a.ts': source }, { strict: true });
+  expect(body).toMatchObject({
+    result: {
+      'a.ts': expect.arrayContaining([
+        expect.objectContaining({ code: 'TS2322', start: expect.objectContaining({ line: 16 }) }),
+      ]),
+    },
+  });
+});
