@@ -100,7 +100,9 @@ function configIn(directory, names) {
 
 /** Reads JSON with comments, or the default export of a module, and checks its shape. */
 export async function readConfig(file, schema) {
-  if (/\.jsonc?$/u.test(file)) return checkShape(file, schema, await readJsonc(file));
+  if (!['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'].includes(path.extname(file))) {
+    return checkShape(file, schema, await readJsonc(file));
+  }
   const module = await import(pathToFileURL(regularFile(file)));
   // Like oxlint and oxfmt, which get the configuration as JSON, takes what is undefined for left out.
   // oxlint-disable-next-line unicorn/prefer-structured-clone -- it would keep undefined values

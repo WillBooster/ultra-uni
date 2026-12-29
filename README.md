@@ -146,7 +146,7 @@ Exit status 1 means lint errors, warnings above the selected limit, or formattin
 
 `ignorePatterns` also excludes explicit files. Unlike in `.gitignore`, the last pattern that matches the file itself outranks those that match its directories, so `["*", "!src/**"]` keeps `src`. All patterns are case-sensitive. `overrides` apply in order to the files that match `files` and not `excludeFiles`. A pattern without a slash matches a file name in any directory, and parentheses stand for themselves.
 
-For `lint`, `--config <file>` replaces the search. The keys `extends`, `plugins`, `categories`, `rules` and `overrides` have the meaning that they have in oxlint.
+For `lint`, `--config <file>` replaces the search. Paths named in `--config` or `extends` with a `.js`, `.mjs`, `.cjs`, `.ts`, `.mts` or `.cts` extension run as modules. All other names, including `.oxlintrc`, select JSON with comments. The keys `extends`, `plugins`, `categories`, `rules` and `overrides` have the meaning that they have in oxlint.
 
 - A severity is `off` or `allow`, `warn` or `warning`, `error` or `deny`, or a number from 0 to 2. Rule names can have the prefix of their plugin, such as `eslint/eqeqeq` or `@typescript-eslint/no-explicit-any`.
 - Rules that the configuration does not mention keep the defaults of ultra-uni. `plugins` turns off the rules of unlisted plugins and turns on the correctness rules of listed ones. As in oxlint, its default is `typescript`, `unicorn` and `oxc`, so `react` and `jsx-a11y` rules need an entry. The `plugins` of an override add to them, and its `rules` can only change rules of these plugins and its own.

@@ -637,14 +637,14 @@ test('applies the nearest oxlint configuration with its extends, overrides, pref
   const source = 'export const f = (x: any) => x == 1;\ndebugger;\n';
   for (const name of ['app.ts', 'app.test.ts', 'skip.ts', 'nested/app.ts']) writeFileSync(path.join(cwd, name), source);
   writeFileSync(
-    path.join(cwd, 'base.json'),
+    path.join(cwd, '.oxlintrc'),
     JSON.stringify({ rules: { 'eslint/eqeqeq': 'deny' }, ignorePatterns: ['app.test.ts'] })
   );
   writeFileSync(
     path.join(cwd, '.oxlintrc.jsonc'),
     `{
       // Comments and trailing commas are valid here.
-      "extends": ["./base.json"],
+      "extends": ["./.oxlintrc"],
       "ignorePatterns": ["skip.ts"],
       "rules": { "@typescript-eslint/no-explicit-any": 1, "no-debugger": ["error", {}], "no-alert": "error" },
       "overrides": [{ "files": ["*.{test,spec}.ts"], "rules": { "typescript/no-explicit-any": "allow" } }],
@@ -666,7 +666,7 @@ app.ts:2:1 error no-debugger
     '.oxlintrc.jsonc: ultra-uni does not have 1 of the enabled rules (no-alert), ignores the options of no-debugger\n'
   );
   expect(run(['lint', '--quiet', 'nested/app.ts'])).toEqual({ status: 0, stdout: '', stderr: '' });
-  expect(run(['lint', '--config', 'base.json', 'nested/app.ts']).stdout).toContain('error eqeqeq');
+  expect(run(['lint', '--config', '.oxlintrc', 'nested/app.ts']).stdout).toContain('error eqeqeq');
 });
 
 test('turns off the rules of plugins that an oxlint configuration does not list', () => {
