@@ -48,6 +48,7 @@ pub fn place<'a>(context: &CommentContext<'a>, profile: Profile) -> Option<Place
 fn place_as_oxfmt<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let kind = context.enclosing.kind();
     if !context.starts_line
+        && !is_about_same_line(context.comment.text())
         && let Some(placement) = place_after_value(context)
     {
         return Some(placement);

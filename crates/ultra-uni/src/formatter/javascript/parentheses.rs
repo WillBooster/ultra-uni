@@ -45,7 +45,9 @@ pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return f.text(node.text());
     };
     let doc = f.node(inner);
-    if !is_printed(node) {
+    if has_line_directive(node) && node.text().contains('\n') {
+        f.broken_group(lists::bracketed(f, f.text("("), doc, f.text(")")))
+    } else if !is_printed(node) {
         doc
     } else if super::has_comments(f, super::without_dropped(inner))
         || f.oxfmt() && is_cast(node) && !matches!(innermost(inner).kind(), "object" | "array")
@@ -186,7 +188,15 @@ pub fn adds(node: Node) -> bool {
 
 /// Whether the parentheses `node` are in the output.
 pub fn is_printed(node: Node) -> bool {
-    is_syntax(node) || is_cast(node) || !is_doubled(node) && need(innermost(node)) != Redundant
+    is_syntax(node)
+        || is_cast(node)
+        || has_line_directive(node)
+        || !is_doubled(node) && need(innermost(node)) != Redundant
+}
+
+fn has_line_directive(node: Node) -> bool {
+    node.children()
+        .any(|child| child.is_extra() && super::comments::directive(child) == Some(false))
 }
 
 /// Whether the safety check compares the parentheses `node`.

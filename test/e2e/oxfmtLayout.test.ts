@@ -1161,6 +1161,12 @@ test.each([
   expect(await format(file, 'oxfmt')).toContain(lines);
 });
 
+test.each(['default', 'oxfmt'])('formats around a trailing JSX line directive in %s', async (profile) => {
+  const output = await format('gnomad-InlineList.tsx', profile);
+  expect(output).toContain('<li key={index}>{item}</li> // eslint-disable-line react/no-array-index-key\n');
+  expect(output).toContain('export default InlineList;');
+});
+
 test.each(['default', 'oxfmt'])('wraps JSX after a line directive only once in %s', async (profile) => {
   expect(await format('chroma-Radio.tsx', profile)).toContain(`    return (
       // eslint-disable-next-line jsx-a11y/no-static-element-interactions

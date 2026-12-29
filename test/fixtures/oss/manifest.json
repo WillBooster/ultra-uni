@@ -3334,5 +3334,11 @@
     "repository": "https://github.com/codemirror/view",
     "commit": "fbff59ba004d80d8c914f64c42586387b08706ac",
     "path": "src/domobserver.ts"
+  },
+  {
+    "file": "gnomad-InlineList.tsx",
+    "repository": "https://github.com/broadinstitute/gnomad-browser",
+    "commit": "f8daf4222692d5718d95a152475bfb1a1522962d",
+    "path": "browser/src/InlineList.tsx"
   }
 ]
