@@ -15,6 +15,16 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps the indentation of an immediately invoked function after a JSDoc typedef',
+    file: 'vscode-webview-main.js',
+    lines: ` * }} WebviewHost
+ */
+
+(function () {
+  'use strict';
+`,
+  },
+  {
     layout: 'breaks after a long field decorator before expanding its arguments',
     file: 'unraid-config.entity.ts',
     lines: `  @Field(() => String, { nullable: true, description: 'Cumulative CPU time consumed, in nanoseconds' })

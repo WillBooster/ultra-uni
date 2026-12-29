@@ -3262,5 +3262,11 @@
     "repository": "https://github.com/dinglebear-ai/unraid",
     "commit": "8d9d540ce630280531eff1ec53774e27b9d00e19",
     "path": "plugins/incus/unraid-api-plugin-incus/src/config.entity.ts"
+  },
+  {
+    "file": "vscode-webview-main.js",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "ba40bd16433d5a817bfae15f3b4350e18f144af4",
+    "path": "src/vs/workbench/contrib/webview/browser/pre/main.js"
   }
 ]

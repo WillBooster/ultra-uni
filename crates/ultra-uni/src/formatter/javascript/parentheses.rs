@@ -244,7 +244,14 @@ fn has_cast_comment(node: Node) -> bool {
     while let Some(before) = previous {
         if before.is_extra() {
             let text = before.text();
-            if text.starts_with("/**") && (text.contains("@type") || text.contains("@satisfies")) {
+            if text.starts_with("/**")
+                && text.split('@').skip(1).any(|tag| {
+                    matches!(
+                        tag.split_once(|c: char| c == '{' || c.is_whitespace()),
+                        Some(("type" | "satisfies", _))
+                    )
+                })
+            {
                 return true;
             }
         } else if before.start() != node.start() {
