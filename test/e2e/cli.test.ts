@@ -931,7 +931,7 @@ test('selects the layout that keeps or collapses objects as configured', () => {
   for (const options of [{ objectWrap: 'preserve' }, { ...wide, objectWrap: 'collapse' }]) {
     expect(format(options)).toMatchObject({
       status: 2,
-      stderr: expect.stringMatching(/^\S+: ultra-uni cannot format with objectWrap \S+\. Pass/u),
+      stderr: expect.stringMatching(/oxfmtrc.json: ultra-uni cannot format with objectWrap \S+\. Pass/u),
     });
   }
 });
