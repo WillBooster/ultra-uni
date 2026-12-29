@@ -260,6 +260,23 @@ fn treats_contextual_keywords_in_identifier_positions_as_names() {
 }
 
 #[test]
+fn normalizes_destructured_contextual_keywords_with_their_reads() {
+    let source = include_str!("../../../test/fixtures/oss/excalidraw-Collab.tsx");
+    let report = measure_extended_source("tsx", source).unwrap();
+    let functions = report
+        .metrics
+        .complexity
+        .as_ref()
+        .unwrap()
+        .functions
+        .as_ref()
+        .unwrap();
+    let index = functions.iter().position(|f| f.start.line == 918).unwrap();
+    let tokens = report.function_tokens(index).unwrap();
+    assert_eq!((tokens[2], tokens[6]), (-1, -1));
+}
+
+#[test]
 fn counts_language_specific_operators() {
     for (language, source, line, operators) in [
         (

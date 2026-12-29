@@ -385,7 +385,8 @@ fn owned_tokens(
 }
 
 pub(crate) fn is_identifier(kind: &str) -> bool {
-    kind == "identifier" || kind.ends_with("_identifier")
+    matches!(kind, "identifier" | "shorthand_property_identifier_pattern")
+        || kind.ends_with("_identifier")
 }
 
 /// Whether a string holds no code, so that all of it is one literal.
