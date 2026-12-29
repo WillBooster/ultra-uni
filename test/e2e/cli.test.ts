@@ -971,18 +971,23 @@ test('layers the layout of .editorconfig, oxfmt and bunfig.toml and applies it o
   expect(run(app, source)).toEqual({ status: 0, stdout: 'export const s = "text";\n', stderr: '' });
 });
 
-test('respects an explicit no-wrap setting until a formatter configuration overrides it', () => {
+test('uses the formatter’s interpretation of a disabled EditorConfig width', () => {
   write('.editorconfig', 'root = true\n[*]\nmax_line_length = off\n');
   write('app.ts', 'const x=1\n');
   write('data.json', '{"x":1}');
   write('app.md', '# Title');
   const script = ['format', '--write', 'app.ts'];
+  const check = ['format', '--check', 'app.ts', 'app.md', 'data.json'];
+  expect(run(check)).toMatchObject({ status: 1, stderr: '' });
+  write('bunfig.toml', '[fmt]\nflavor = "oxfmt"\n');
+  expect(run(check)).toMatchObject({ status: 1, stderr: '' });
+  write('bunfig.toml', '[fmt]\n');
   expect(run(script).status).toBe(2);
   expect(readFileSync(path.join(cwd, 'app.ts'), 'utf8')).toBe('const x=1\n');
   expect(run(['format', '--write', 'data.json', 'app.md']).stderr).toContain('Left 2 files as written');
   expect(readFileSync(path.join(cwd, 'data.json'), 'utf8')).toBe('{"x":1}');
   expect(readFileSync(path.join(cwd, 'app.md'), 'utf8')).toBe('# Title');
-  write('.oxfmtrc.json', { printWidth: 100 });
+  write('bunfig.toml', '[fmt]\nprintWidth = 100\n');
   expect(run(script).status).toBe(0);
   expect(readFileSync(path.join(cwd, 'app.ts'), 'utf8')).toBe('const x = 1;\n');
 });

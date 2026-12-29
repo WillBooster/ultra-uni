@@ -107,8 +107,9 @@ function resolveLayout(own, shared, editor) {
   );
   if (sources.length === 0) return;
   // Without a configuration of oxfmt, `bun fmt` starts from the defaults of Prettier.
-  const defaults = !own && shared && shared.options.flavor !== 'oxfmt' ? { printWidth: 80 } : {};
-  const options = Object.assign(defaults, ...sources.map((layer) => layer.options));
+  const prettier = !own && shared && shared.options.flavor !== 'oxfmt';
+  const options = Object.assign(prettier ? { printWidth: 80 } : {}, ...sources.map((layer) => layer.options));
+  if (!prettier && options.printWidth === 'off') delete options.printWidth;
   const files = sources.map(({ file }) => path.relative('.', file)).join(', ');
   return (language) => (layouts[language] ? profileOf(options, language, files) : {});
 }
