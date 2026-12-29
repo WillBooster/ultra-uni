@@ -971,16 +971,17 @@ test('layers the layout of .editorconfig, oxfmt and bunfig.toml and applies it o
   expect(run(app, source)).toEqual({ status: 0, stdout: 'export const s = "text";\n', stderr: '' });
 });
 
-test('uses the formatter’s interpretation of a disabled EditorConfig width', () => {
-  write('.editorconfig', 'root = true\n[*]\nmax_line_length = off\n');
-  write('app.ts', 'const x=1\n');
-  write('data.json', '{"x":1}');
-  write('app.md', '# Title');
-  const script = ['format', '--write', 'app.ts'];
+test('uses the oxfmt width when EditorConfig disables wrapping', () => {
+  writeNoWrapInputs();
   const check = ['format', '--check', 'app.ts', 'app.md', 'data.json'];
   expect(run(check)).toMatchObject({ status: 1, stderr: '' });
   write('bunfig.toml', '[fmt]\nflavor = "oxfmt"\n');
   expect(run(check)).toMatchObject({ status: 1, stderr: '' });
+});
+
+test('keeps files unchanged when Bun uses the disabled EditorConfig width', () => {
+  writeNoWrapInputs();
+  const script = ['format', '--write', 'app.ts'];
   write('bunfig.toml', '[fmt]\n');
   expect(run(script).status).toBe(2);
   expect(readFileSync(path.join(cwd, 'app.ts'), 'utf8')).toBe('const x=1\n');
@@ -991,6 +992,13 @@ test('uses the formatter’s interpretation of a disabled EditorConfig width', (
   expect(run(script).status).toBe(0);
   expect(readFileSync(path.join(cwd, 'app.ts'), 'utf8')).toBe('const x = 1;\n');
 });
+
+function writeNoWrapInputs(): void {
+  write('.editorconfig', 'root = true\n[*]\nmax_line_length = off\n');
+  write('app.ts', 'const x=1\n');
+  write('data.json', '{"x":1}');
+  write('app.md', '# Title');
+}
 
 test('skips discovery of a disabled EditorConfig file', () => {
   mkdirSync(path.join(cwd, '.editorconfig'));
