@@ -3082,5 +3082,11 @@
     "repository": "https://github.com/TanStack/query",
     "commit": "89a0827bf02d5c9cd79ae7f92a0a31b60e3d2c47",
     "path": "packages/vue-query/src/queryClient.ts"
+  },
+  {
+    "file": "tanstack-query-playground.tsx",
+    "repository": "https://github.com/TanStack/query",
+    "commit": "cb62f4f2ed3f313f4f82f0bb83075db70fc84ecc",
+    "path": "examples/solid/playground/src/index.tsx"
   }
 ]

@@ -42,7 +42,7 @@ fn can_split_spaces(element: Node) -> bool {
 /// Components can read the index of each child, including an explicit space expression.
 fn can_change_space_boundaries(element: Node) -> bool {
     let name = child(element, "open_tag").and_then(|tag| child(tag, "name"));
-    if !name.is_some_and(|name| {
+    if !name.is_none_or(|name| {
         name.kind() == "identifier" && name.text().starts_with(|c: char| c.is_ascii_lowercase())
     }) {
         return false;

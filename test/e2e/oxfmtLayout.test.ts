@@ -14,6 +14,12 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'fills the text after an explicit space in a fragment',
+    file: 'tanstack-query-playground.tsx',
+    lines: `              <button onClick={() => props.setEditingIndex(null)}>Back</button> Editing Todo "{data().name}" (#
+`,
+  },
+  {
     layout: 'keeps class overload parameters beside the closing type bracket',
     file: 'tanstack-query-queryClient.ts',
     lines: `  >(options: EnsureQueryDataOptions<TQueryFnData, TError, TData, TQueryKey>): Promise<TData>;
