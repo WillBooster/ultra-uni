@@ -151,6 +151,9 @@ pub fn without_zeros(number: Cow<'_, str>) -> Cow<'_, str> {
     let Some((whole, rest)) = number.split_once('.') else {
         return number;
     };
+    if number.contains('_') {
+        return number;
+    }
     let end = rest.find('e').unwrap_or(rest.len());
     let (fraction, exponent) = rest.split_at(end);
     let first = fraction.len().min(1);

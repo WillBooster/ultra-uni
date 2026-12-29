@@ -14,6 +14,12 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'formats a statement while preserving separated fractional zeros',
+    file: 'number-money-toClean.spec.ts',
+    lines: `    const value = 1.000_000_000_000_00;
+`,
+  },
+  {
     layout: 'keeps an inline language marker beside a multiline template',
     file: 'fluentui-switch.spec.ts',
     lines: `    await fastPage.setTemplate(/* html */ \`

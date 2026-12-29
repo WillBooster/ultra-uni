@@ -3052,5 +3052,11 @@
     "repository": "https://github.com/microsoft/fluentui",
     "commit": "6bc6e8c9ffabd0f970fb211bb924938064dce76e",
     "path": "packages/web-components/src/switch/switch.spec.ts"
+  },
+  {
+    "file": "number-money-toClean.spec.ts",
+    "repository": "https://github.com/Mnigos/number-money",
+    "commit": "8281165b3c0705b8bb25489b813b0a9e4967a98e",
+    "path": "src/functions/toClean.spec.ts"
   }
 ]
