@@ -4378,5 +4378,11 @@
     "repository": "https://github.com/ruby/typeprof",
     "commit": "5b0b841afe2a81f52726b4bfbdac73396edfa842",
     "path": "lib/typeprof/lsp/messages.rb"
+  },
+  {
+    "file": "coroutines-TickerChannels.kt",
+    "repository": "https://github.com/Kotlin/kotlinx.coroutines",
+    "commit": "c4b492a719ab8e944c183cb7f00d8ba494fc2715",
+    "path": "kotlinx-coroutines-core/jvm/src/channels/TickerChannels.kt"
   }
 ]

@@ -418,7 +418,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "kotlin" => roles! {
             Write => [
-                assignment.left, class_parameter, class_parameters, function_value_parameters,
+                assignment.left, class_parameter, class_parameters,
                 lambda_parameters, parameter, setter,
             ],
             Inherit => [
@@ -439,7 +439,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 binary_expression.left, binary_expression.right, block, call_expression,
                 callable_reference, collection_literal, destructuring_declaration,
                 do_while_statement.body, do_while_statement.condition, enum_entry,
-                explicit_delegation, for_statement, for_statement.body, function_body,
+                explicit_delegation, for_statement, for_statement.body, function_body, function_value_parameters,
                 if_expression.alternative, if_expression.condition, if_expression.consequence,
                 in_expression.left, in_expression.right, index_expression, infix_expression,
                 interpolation, is_expression.left, labeled_expression, lambda_literal,

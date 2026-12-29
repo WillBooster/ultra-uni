@@ -180,6 +180,11 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         ),
         (
             "kotlin",
+            include_str!("../../../test/fixtures/oss/coroutines-TickerChannels.kt"),
+            &[(57, 11)],
+        ),
+        (
+            "kotlin",
             include_str!("../../../test/fixtures/oss/okio-FileSystem.kt"),
             &[(90, 6), (92, 3), (162, 6)],
         ),
