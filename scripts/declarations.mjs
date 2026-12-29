@@ -25,7 +25,10 @@ export function checkInstalled(sources, project, lint, shared) {
     if (path.basename(key) !== 'package.json') queue.set(path.resolve(key), { key });
   }
   for (const [file, { key, root }] of queue) {
-    const enqueue = (result) => addDeclaration(result, queue, files, root);
+    const enqueue = (result, specifier) => {
+      const target = dependencyKey(result, specifier, { queue, files, root });
+      return target && !path.isAbsolute(target) ? target.replaceAll(path.sep, '/') : target;
+    };
     imports[key] = resolveImports(file, sources[key] ?? files[key], options, cache, enqueue);
   }
   return checkResolved(sources, shared ? { project, lint } : project, shared, { files, imports });
@@ -43,7 +46,7 @@ function resolveImports(file, source, options, cache, enqueue) {
   for (const { fileName: name, resolutionMode = defaultMode } of importedFiles) {
     if (name.startsWith('node:')) continue;
     const result = ts.resolveModuleName(name, file, options, host, cache, undefined, resolutionMode);
-    imports[name] ??= enqueue(result.resolvedModule);
+    imports[name] ??= enqueue(result.resolvedModule, name);
   }
   const references = [...typeReferenceDirectives];
   if (importedFiles.some(({ fileName }) => needsNodeTypes(fileName, imports))) references.push({ fileName: 'node' });
@@ -111,15 +114,23 @@ function importName(statement) {
   if (name && ts.isStringLiteralLike(name)) return name;
 }
 
-function addDeclaration(result, queue, files, root) {
+function dependencyKey(result, specifier, { queue, files, root }) {
   const file = result?.resolvedFileName;
-  if (!file || !['.d.ts', '.d.mts', '.d.cts'].some((extension) => file.endsWith(extension))) return;
-  if (!host.fileExists(file)) return;
+  if (!file || !host.fileExists(file)) return;
   const absolute = realpathSync.native(file);
+  const existing = queue.get(absolute);
+  if (existing?.root) return existing.key;
   const installed = ts.parseNodeModuleFromPath(result.originalPath ?? file);
+  if (!installed && !root && specifier && ts.isExternalModuleNameRelative(specifier)) return;
   if (installed) root = realpathSync.native(installed);
-  if (!root || !absolute.startsWith(root + path.sep)) return;
-  if (queue.has(absolute)) return queue.get(absolute).key;
+  if (!root || !absolute.startsWith(root + path.sep)) return existing?.key;
+  if (!['.d.ts', '.d.mts', '.d.cts'].some((extension) => file.endsWith(extension))) return existing?.key;
+  if (existing) {
+    // Reinsertion visits the selected source again if it was scanned before its package was linked.
+    queue.delete(absolute);
+    queue.set(absolute, { key: existing.key, root });
+    return existing.key;
+  }
   const source = host.readFile(absolute);
   if (source === undefined) return;
   files[absolute] = source;

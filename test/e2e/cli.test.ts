@@ -264,7 +264,7 @@ export const text: string = new Clock().now();
   args.push('--load-declarations');
   const method = { file: 'app.ts', rule: 'typescript/unbound-method' };
   expect(JSON.parse(run([...args, '--type-aware'], '', 'bun').stdout)).toMatchObject([method]);
-  for (const flag of [[], ['--fix-dangerously'], ['--cache']]) {
+  for (const flag of [[], ['packages/time/types/index.d.ts'], ['--fix-dangerously'], ['--cache']]) {
     const result = run([...args, '--type-check', ...flag]);
     expect(result.status).toBe(1);
     expect(JSON.parse(result.stdout)).toMatchObject([method, { file: 'app.ts', code: 'TS2322' }]);
