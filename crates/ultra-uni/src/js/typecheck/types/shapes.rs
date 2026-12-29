@@ -1,4 +1,4 @@
-use super::{Project, Site, Type};
+use super::{Project, Site, Type, flat_parts};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -8,29 +8,31 @@ impl<'a> Project<'a> {
         alternatives: &[Type<'a>],
         compare: &mut impl FnMut(&Type<'a>, &Type<'a>) -> bool,
     ) -> bool {
-        let Shape(owner) = actual else { return false };
-        if !self.is_object_literal(actual)
+        if !matches!(actual, Shape(_) | Applied(..) | Intersection(_))
             || !alternatives
                 .iter()
-                .any(|part| matches!(part, Shape(_) | Applied(..)))
+                .any(|part| matches!(part, Shape(_) | Applied(..) | Intersection(_)))
         {
             return false;
         }
+        let Some(groups) = alternatives
+            .iter()
+            .map(|part| match part {
+                Intersection(parts) => flat_parts(parts),
+                _ => Some(vec![part]),
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            return true;
+        };
         let mut cases = vec![Vec::new()];
-        for member in self.ast(*owner).children(owner.id) {
-            let Some(key) = self.member_name(owner.at(member)) else {
+        for key in self.discriminants(&groups) {
+            let Some(value) = self.property(actual, key).filter(Type::has_only_units) else {
                 continue;
             };
-            let Some(Union(tags)) = self.property(actual, key) else {
+            let Union(tags) = value.split_boolean() else {
                 continue;
             };
-            if !tags.iter().all(|tag| matches!(tag, Literal(..)))
-                || !alternatives
-                    .iter()
-                    .any(|part| matches!(self.property(part, key), Some(Literal(..))))
-            {
-                continue;
-            }
             if cases.len() * tags.len() > 25 {
                 return true;
             }
@@ -47,13 +49,42 @@ impl<'a> Project<'a> {
         }
         cases.len() > 1
             && cases.iter().all(|case| {
-                alternatives.iter().any(|part| {
-                    let (Shape(site) | Applied(site, _)) = part else {
-                        return false;
-                    };
-                    self.matches_shape(actual, part, *site, case, compare)
+                groups.iter().any(|group| {
+                    group.iter().all(|part| match part {
+                        Shape(site) | Applied(site, _) => {
+                            self.matches_shape(actual, part, *site, case, compare)
+                        }
+                        _ => compare(actual, part),
+                    })
                 })
             })
+    }
+
+    fn discriminants(&self, groups: &[Vec<&Type<'a>>]) -> Vec<&'a str> {
+        let mut keys = Vec::new();
+        let mut remaining = 1024;
+        for part in groups.iter().flatten() {
+            let (Shape(site) | Applied(site, _)) = part else {
+                continue;
+            };
+            let Some(members) = self.structural_members(*site) else {
+                continue;
+            };
+            for &(key, _) in members.iter() {
+                if remaining == 0 {
+                    return keys;
+                }
+                remaining -= 1;
+                if !keys.contains(&key)
+                    && self
+                        .property(part, key)
+                        .is_some_and(|ty| ty.absent() || matches!(ty, Literal(..)))
+                {
+                    keys.push(key);
+                }
+            }
+        }
+        keys
     }
 
     pub(super) fn matches_shape(

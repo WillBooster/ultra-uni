@@ -3669,3 +3669,27 @@ export default is;`;
     }
   }
 );
+
+test('combines the nested exits of all continuing branches even before a logging call', async () => {
+  const file = 'agentHostChangesetService.ts';
+  const { body } = await checkProject({ [file]: fixture('vscode-agentHostChangesetService.ts') });
+  for (const member of lines('TS2339', 1215, 1216)) {
+    expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining([member]) } });
+  }
+});
+
+test.each([
+  ['tanstack-router-generator.ts', 1224],
+  ['storybook-initiate.ts', 323],
+] as const)('accepts either boolean discriminant in %s', async (file, line) => {
+  const { body } = await checkProject({ [file]: fixture(file) });
+  expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining(lines('TS2322', line)) } });
+});
+
+test('uses a guard on an optional indexed read for the same enum key', async () => {
+  const file = 'agentMerge.ts';
+  const { body } = await checkProject({ [file]: fixture('vscode-agentMerge.ts') });
+  for (const member of lines('TS2339', 583, 590, 591, 592, 593, 594, 867, 875, 876, 877, 878, 879)) {
+    expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining([member]) } });
+  }
+});

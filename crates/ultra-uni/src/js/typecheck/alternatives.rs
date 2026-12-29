@@ -7,6 +7,20 @@ impl<'a> Type<'a> {
         matches!(self, Self::Atom("null" | "undefined" | "void"))
     }
 
+    pub(super) fn split_boolean(&self) -> Self {
+        use Type::*;
+        Type::union(self.choices().iter().flat_map(|part| match part {
+            Atom("boolean") => vec![Literal("boolean", "true"), Literal("boolean", "false")],
+            _ => vec![part.clone()],
+        }))
+    }
+
+    pub(super) fn has_only_units(&self) -> bool {
+        self.choices()
+            .iter()
+            .all(|part| part.absent() || matches!(part, Self::Literal(..) | Self::Atom("boolean")))
+    }
+
     pub(super) fn without_null(self) -> Self {
         self.map_alternatives(|item| {
             if item.absent() {

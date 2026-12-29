@@ -383,7 +383,7 @@ impl<'a> Project<'a> {
                 Literal(kind, value)
             } else {
                 let ty = if kind == "boolean" {
-                    split_boolean(&ty)
+                    ty.split_boolean()
                 } else {
                     ty
                 };
@@ -457,14 +457,6 @@ fn is_undefined(ast: &Ast, id: Id) -> bool {
     let is_literal = |value| is_value_literal(ast, ast.peel(value));
     ast.is_ident(id, "undefined")
         || ast.operator(id) == "void" && ast.field(id, F::Argument).is_some_and(is_literal)
-}
-
-/// `boolean` as the two values that it stands for.
-fn split_boolean<'a>(ty: &Type<'a>) -> Type<'a> {
-    Type::union(ty.choices().iter().flat_map(|part| match part {
-        Atom("boolean") => vec![Literal("boolean", "true"), Literal("boolean", "false")],
-        _ => vec![part.clone()],
-    }))
 }
 
 fn is_value_literal(ast: &Ast, id: Id) -> bool {

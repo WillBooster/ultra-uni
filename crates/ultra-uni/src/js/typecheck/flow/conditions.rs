@@ -9,7 +9,7 @@ use super::{Access, Ast, F, Id, K, Project, Site, Type};
 use crate::js::scope::Ref;
 
 /// How many statements before a reference are searched.
-pub(super) const MAX_DISTANCE: usize = 16;
+const MAX_DISTANCE: usize = 16;
 
 /// Stands for a condition that was not looked at. The root of a file is no condition.
 pub(super) const UNKNOWN: Id = 0;
@@ -149,15 +149,10 @@ fn previous_guards(
             return true;
         } else if tells_by_running(file, statement, id) {
             guards.push((statement, true));
-        } else {
-            let outcomes = outcomes_of(file, statement);
-            guards.extend(
-                outcomes
-                    .iter()
-                    .rev()
-                    .filter(|entry| is_certain(entry))
-                    .map(|entry| (entry.test, entry.truth)),
-            );
+        } else if let Some(outcome) =
+            outcome_of(file, statement).filter(|outcome| is_certain(outcome))
+        {
+            guards.push((outcome.test, outcome.truth));
         }
     }
     if previous.any(|statement| writes_any_part(file, statement, id)) {
@@ -167,17 +162,12 @@ fn previous_guards(
     false
 }
 
-fn outcomes_of<'f>(file: &'f File, statement: Id) -> &'f [Outcome] {
-    let Some(outcomes) = file
-        .ast
-        .parent(statement)
-        .and_then(|list| file.outcomes.get(&list))
-    else {
-        return &[];
-    };
-    let start = outcomes.partition_point(|outcome| outcome.test < statement);
-    let rest = &outcomes[start..];
-    &rest[..rest.partition_point(|outcome| file.ast.contains(statement, outcome.test))]
+fn outcome_of<'f>(file: &'f File, statement: Id) -> Option<&'f Outcome> {
+    let outcomes = file.outcomes.get(&file.ast.parent(statement)?)?;
+    let index = outcomes.partition_point(|outcome| outcome.test < statement);
+    outcomes
+        .get(index)
+        .filter(|entry| file.ast.contains(statement, entry.test))
 }
 
 /// The statements before `current` in its list, the nearest first. Far back, only those that have
@@ -355,11 +345,13 @@ impl<'a> Project<'a> {
     /// Whether what follows the outcome runs only with its test decided.
     fn is_certain(&self, read: Site, outcome: &Outcome) -> bool {
         let ast = self.ast(read);
-        let Outcome { calls, .. } = outcome;
-        if let Some(call) = outcome.call() {
-            return ast.subtree(call).any(|part| accesses(ast, part, read.id));
+        use super::outcomes::Path;
+        let mentions = |&test: &Id| ast.subtree(test).any(|part| accesses(ast, part, read.id));
+        match &outcome.path {
+            Path::Assertion => mentions(&outcome.test),
+            Path::Branches(tests) => tests.iter().any(mentions),
+            Path::Exit(calls) => calls.iter().all(|&call| self.never_returns(read.at(call))),
         }
-        (calls.iter()).all(|&call| self.never_returns(read.at(call)))
     }
 
     /// Whether the call is one of a function that is declared to return `never`, or `process.exit()`
@@ -555,10 +547,7 @@ pub(super) fn same_reference(ast: &Ast, mut a: Id, mut b: Id, ignore_casts: bool
         if ast.same(a, b) {
             return true;
         }
-        let Some(key) = ast.property_name(a) else {
-            return false;
-        };
-        if ast.property_name(b) != Some(key) {
+        if !same_key(ast, a, b) {
             return false;
         }
         let Some(pair) = ast.field(a, F::Object).zip(ast.field(b, F::Object)) else {
@@ -567,4 +556,15 @@ pub(super) fn same_reference(ast: &Ast, mut a: Id, mut b: Id, ignore_casts: bool
         (a, b) = pair;
     }
     false
+}
+
+fn same_key(ast: &Ast, a: Id, b: Id) -> bool {
+    match (ast.property_name(a), ast.property_name(b)) {
+        (Some(left), Some(right)) => left == right,
+        (None, None) if ast.kind(a) == K::Subscript && ast.kind(b) == K::Subscript => ast
+            .field(a, F::Index)
+            .zip(ast.field(b, F::Index))
+            .is_some_and(|(left, right)| ast.same(ast.peel(left), ast.peel(right))),
+        _ => false,
+    }
 }

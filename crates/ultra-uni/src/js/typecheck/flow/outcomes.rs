@@ -1,15 +1,19 @@
 use super::{
     Ast, F, Id, K,
-    conditions::{MAX_DISTANCE, has_break, statement_list},
+    conditions::{has_break, statement_list},
 };
 use std::collections::HashMap;
 
-/// The condition that has the result `truth` after a statement, if none of `calls` returns.
 pub(in super::super) struct Outcome {
     pub(super) test: Id,
     pub(super) truth: bool,
-    pub(super) calls: Vec<Id>,
-    is_call: bool,
+    pub(super) path: Path,
+}
+
+pub(super) enum Path {
+    Assertion,
+    Exit(Vec<Id>),
+    Branches(Vec<Id>),
 }
 
 impl Outcome {
@@ -19,7 +23,7 @@ impl Outcome {
 
     /// The call that is a statement of its own, unlike the condition of an `if`.
     pub(super) fn call(&self) -> Option<Id> {
-        self.is_call.then_some(self.test)
+        matches!(self.path, Path::Assertion).then_some(self.test)
     }
 }
 
@@ -32,70 +36,66 @@ pub(in super::super) fn outcomes(ast: &Ast) -> HashMap<Id, Vec<Outcome>> {
             && statement_list(ast.kind(list))
             && let Some(outcome) = outcome(ast, id)
         {
-            let entries = outcomes.entry(list).or_insert_with(Vec::new);
-            entries.push(outcome);
-            if node.kind == K::If {
-                add_surviving_tests(ast, id, entries);
-            }
+            outcomes.entry(list).or_insert_with(Vec::new).push(outcome);
         }
     }
     outcomes
 }
 
-fn add_surviving_tests(ast: &Ast, mut statement: Id, entries: &mut Vec<Outcome>) {
-    for _ in 0..MAX_DISTANCE {
-        let previous = entries.last().unwrap();
-        let field = if previous.truth {
-            F::Consequence
-        } else {
-            F::Alternative
-        };
-        let Some(mut branch) = ast.field(statement, field) else {
-            break;
-        };
-        for kind in [K::Else, K::Block] {
-            if ast.kind(branch) == kind {
-                let Some(last) = ast.children(branch).last() else {
-                    return;
-                };
-                branch = last;
-            }
-        }
-        if ast.kind(branch) != K::If {
-            break;
-        }
-        let Some(mut next) = outcome(ast, branch) else {
-            break;
-        };
-        next.calls.extend_from_slice(&previous.calls);
-        entries.push(next);
-        statement = branch;
-    }
-}
-
 fn outcome(ast: &Ast, statement: Id) -> Option<Outcome> {
     if ast.kind(statement) != K::If {
-        // Its function may be declared as `asserts value`.
-        let test = call_of(ast, statement)?;
         return Some(Outcome {
-            test,
+            test: call_of(ast, statement)?,
             truth: true,
-            calls: Vec::new(),
-            is_call: true,
+            path: Path::Assertion,
         });
+    }
+    if ast.field(statement, F::Alternative).is_some() {
+        let mut tests = Vec::new();
+        branch_tests(ast, statement, 0, &mut tests);
+        if tests.len() > 1 {
+            return Some(Outcome {
+                test: statement,
+                truth: true,
+                path: Path::Branches(tests),
+            });
+        }
     }
     let test = ast.field(statement, F::Condition)?;
     [(F::Consequence, false), (F::Alternative, true)]
         .into_iter()
-        .find_map(|(field, truth)| {
+        .filter_map(|(field, truth)| {
             let calls = leaving_calls(ast, ast.field(statement, field)?, 0)?;
-            Some(Outcome {
-                test,
-                truth,
-                calls,
-                is_call: false,
-            })
+            Some((truth, calls))
         })
+        .min_by_key(|(_, calls)| calls.len())
+        .map(|(truth, calls)| Outcome {
+            test,
+            truth,
+            path: Path::Exit(calls),
+        })
+}
+
+fn branch_tests(ast: &Ast, statement: Id, depth: usize, tests: &mut Vec<Id>) {
+    if depth >= 16 {
+        return;
+    }
+    match ast.kind(statement) {
+        K::If => {
+            tests.extend(ast.field(statement, F::Condition));
+            for field in [F::Consequence, F::Alternative] {
+                if let Some(child) = ast.field(statement, field) {
+                    branch_tests(ast, child, depth + 1, tests);
+                }
+            }
+        }
+        K::Block | K::Else => {
+            for child in ast.children(statement) {
+                branch_tests(ast, child, depth + 1, tests);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The names of what is declared to return `never`.

@@ -3988,5 +3988,29 @@
     "repository": "https://github.com/nrwl/nx",
     "commit": "e5dba497210f49c87582410eb92b04dc7fec4bf9",
     "path": "packages/nx/src/project-graph/file-utils.ts"
+  },
+  {
+    "file": "vscode-agentHostChangesetService.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/platform/agentHost/node/agentHostChangesetService.ts"
+  },
+  {
+    "file": "tanstack-router-generator.ts",
+    "repository": "https://github.com/TanStack/router",
+    "commit": "ccf2ba870cf57b0260f87536491fdf6612a05a55",
+    "path": "packages/router-generator/src/generator.ts"
+  },
+  {
+    "file": "storybook-initiate.ts",
+    "repository": "https://github.com/storybookjs/storybook",
+    "commit": "3d6ef1aff4780e20614d22af7b9fe14a87c8a04b",
+    "path": "code/lib/create-storybook/src/initiate.ts"
+  },
+  {
+    "file": "vscode-agentMerge.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/platform/agentHost/common/agentMerge.ts"
   }
 ]

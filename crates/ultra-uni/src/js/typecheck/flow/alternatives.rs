@@ -99,11 +99,7 @@ impl<'a> Project<'a> {
     }
 
     fn has_unit_member(&self, owner: &Type<'a>, key: &str, property: &Type<'a>) -> bool {
-        if property
-            .choices()
-            .iter()
-            .all(|part| part.absent() || matches!(part, Literal(..) | Atom("boolean")))
-        {
+        if property.has_only_units() {
             return true;
         }
         match owner {
