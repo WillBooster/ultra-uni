@@ -1247,7 +1247,7 @@ test('checks implicit declarations, nullable physics objects and merged namespac
   }
 });
 
-test('sees global types and values declared inside an ambient module', async () => {
+test('resolves the global Buffer declaration and its value inside an ambient module', async () => {
   const { body } = await checkProject({
     'redis.ts': fixture('socketio-redis.ts'),
     'node_modules/@types/node/buffer.d.ts': `declare module "node:buffer" {
@@ -1258,7 +1258,9 @@ test('sees global types and values declared inside an ambient module', async () 
     }`,
   });
   const missing = expect.objectContaining({ code: 'TS2591', message: expect.stringContaining("'Buffer'") });
-  expect(body).toMatchObject({ result: { 'redis.ts': expect.not.arrayContaining([missing]) } });
+  for (const diagnostic of [missing, ...lines('TS2693', 177)]) {
+    expect(body).toMatchObject({ result: { 'redis.ts': expect.not.arrayContaining([diagnostic]) } });
+  }
 });
 
 test('keeps the possibly missing value of a variable that a string extends', async () => {
