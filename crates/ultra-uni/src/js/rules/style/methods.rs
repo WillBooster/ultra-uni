@@ -331,14 +331,6 @@ fn can_be_array(ctx: &Ctx, object: Id, distances: &mut HashMap<Id, Option<usize>
     let mut value = object;
     let mut path = Vec::new();
     let mut distance = loop {
-        if path.len() == MAX_DECLARATIONS {
-            // A later alias can still reach the array within the limit.
-            distances.insert(path[0], None);
-            return false;
-        }
-        if let Some(&cached) = distances.get(&value) {
-            break cached;
-        }
         let peeled = ast.peel(value);
         if ast.kind(peeled) == K::Ident
             && let Some(initializer) = ctx.scopes.resolve(peeled).and_then(|symbol| {
@@ -350,6 +342,10 @@ fn can_be_array(ctx: &Ctx, object: Id, distances: &mut HashMap<Id, Option<usize>
         {
             value = initializer;
             path.push(value);
+            // A cycle reaches a pending entry before the reverse walk can fill it.
+            if let Some(cached) = distances.insert(value, None) {
+                break cached;
+            }
             continue;
         }
         break array_candidate(ast, value, peeled).then_some(0);
