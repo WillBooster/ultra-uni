@@ -36,13 +36,14 @@ export function checkInstalled(sources, project, lint, shared) {
 
 function resolveImports(file, source, options, cache, enqueue) {
   const format = ts.getImpliedNodeFormatForFile(file, cache, host, options);
-  const { importedFiles, typeReferenceDirectives, referencedFiles, defaultMode } = referencesIn(
+  const { importedFiles, typeReferenceDirectives, referencedFiles, defaultMode, jsx } = referencesIn(
     file,
     source,
     format,
     options
   );
   const imports = Object.create(null);
+  if (jsx) importedFiles.push({ fileName: 'react/jsx-runtime' });
   for (const { fileName: name, resolutionMode = defaultMode } of importedFiles) {
     if (name.startsWith('node:')) continue;
     const result = ts.resolveModuleName(name, file, options, host, cache, undefined, resolutionMode);
@@ -72,13 +73,18 @@ function referencesIn(file, source, format, options) {
         resolutionMode: ts.getModeForUsageLocation(ast, name, options),
       })),
       defaultMode: ts.getDefaultResolutionModeForFileWorker(ast, options),
+      jsx: Boolean(ast.transformFlags & ts.TransformFlags.ContainsJsx),
       referencedFiles: ast.referencedFiles,
       typeReferenceDirectives: ast.typeReferenceDirectives,
     };
   } catch (error) {
     if (!(error instanceof RangeError && /stack/iu.test(error.message))) throw error;
     const defaultMode = options.module === ts.ModuleKind.Preserve ? ts.ModuleKind.ESNext : format;
-    return { ...ts.preProcessFile(source, true, true), defaultMode };
+    return {
+      ...ts.preProcessFile(source, true, true),
+      defaultMode,
+      jsx: ['.tsx', '.jsx'].includes(path.extname(file).toLowerCase()),
+    };
   }
 }
 

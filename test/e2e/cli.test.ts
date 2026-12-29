@@ -278,6 +278,24 @@ export const text: string = new Clock().now();
   expect(JSON.parse(cached.stdout)).toMatchObject([method]);
 });
 
+test('uses installed runtime declarations for JSX without an explicit React import', () => {
+  const react = path.join(cwd, 'node_modules/@types/react');
+  mkdirSync(react, { recursive: true });
+  for (const name of ['index', 'global', 'jsx-runtime']) {
+    writeFileSync(path.join(react, `${name}.d.ts`), fixture(`definitely-typed-react-${name}.d.ts`));
+  }
+  writeFileSync(path.join(cwd, 'App.tsx'), fixture('nono-not-found.tsx'));
+  writeFileSync(path.join(cwd, 'options.json'), JSON.stringify({ moduleResolution: 'bundler' }));
+  const args = ['lint', '--type-check', '--project-config', 'options.json', '--json', 'App.tsx'];
+  const missing = expect.objectContaining({ code: 'TS7026' });
+  expect(JSON.parse(run(args).stdout)).toContainEqual(missing);
+  expect(JSON.parse(run([...args, '--load-declarations']).stdout)).not.toContainEqual(missing);
+});
+
+function fixture(name: string): Buffer {
+  return readFileSync(path.join(root, 'test/fixtures/oss', name));
+}
+
 test('keeps imports and other diagnostics when generated data exceeds the declaration parser stack', () => {
   const pkg = path.join(cwd, 'node_modules/count');
   mkdirSync(pkg, { recursive: true });
@@ -454,7 +472,7 @@ test('caches only clean checks for the same contents and options', () => {
 });
 
 test('checks uppercase TypeScript extensions while preserving project keys', () => {
-  const source = readFileSync(path.join(root, 'test/fixtures/oss/blog-project-FutureSelfCard.tsx'));
+  const source = fixture('blog-project-FutureSelfCard.tsx');
   writeFileSync(path.join(cwd, 'App.TSX'), source);
   const result = run(['lint', '--type-check', '--quiet', '--json', 'App.TSX']);
   expect(result.status).toBe(1);
