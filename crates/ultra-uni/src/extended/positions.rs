@@ -18,19 +18,70 @@ pub(super) type Positions = HashMap<(&'static str, &'static str), Rule>;
 
 // A bare parent names its unfielded children. A dotted entry names one field.
 // Keep the arrays static so initializing a language never puts its table on the Wasm stack.
+macro_rules! entries {
+    ($($role:ident => [$($parent:ident $(.$field:ident)?,)*],)*) => {
+        &[$($(((stringify!($parent), stringify!($($field)?)), Rule::$role),)*)*]
+    };
+}
+
+type Entry = ((&'static str, &'static str), Rule);
+
 macro_rules! roles {
-    ($($role:ident => [$($parent:ident $(.$field:ident)?,)*],)*) => {{
+    ($(..$base:ident,)? $($role:ident => $positions:tt,)*) => {{
         static TABLE: LazyLock<Positions> = LazyLock::new(|| {
-            const ENTRIES: &[((&str, &str), Rule)] = &[
-                $($(((stringify!($parent), stringify!($($field)?)), Rule::$role),)*)*
-            ];
-            let table: Positions = ENTRIES.iter().copied().collect();
-            debug_assert_eq!(table.len(), ENTRIES.len());
+            const ENTRIES: &[Entry] = entries! { $($role => $positions,)* };
+            let table: Positions = ENTRIES.iter()$(.chain($base))?.copied().collect();
+            debug_assert_eq!(table.len(), ENTRIES.len() $(+ $base.len())?);
             table
         });
         &TABLE
     }};
 }
+
+const TYPESCRIPT_COMMON: &[Entry] = entries! {
+    Write => [
+        lexical_declaration, using_declaration, variable_declaration,
+        arrow_function.parameter, assignment_expression.left, assignment_pattern.left,
+        catch_clause.parameter, for_in_statement.left, formal_parameters, import_clause,
+        import_specifier.alias, namespace_import, object_assignment_pattern.left,
+        optional_parameter, optional_parameter.name, optional_parameter.pattern,
+        required_parameter, required_parameter.name, required_parameter.pattern,
+        variable_declarator.name,
+    ],
+    Update => [
+        augmented_assignment_expression.left, update_expression.argument,
+    ],
+    Inherit => [
+        array_pattern, object_pattern, pair_pattern.value, parenthesized_expression,
+        rest_pattern,
+    ],
+    Other => [
+        enum_declaration.name, export_specifier.name, function_declaration.name,
+        function_expression.name, function_signature.name, generator_function.name,
+        generator_function_declaration.name, import_specifier.name, index_signature.name,
+        internal_module.name, module.name, namespace_export, nested_type_identifier.module,
+        type_parameter.name, type_parameters,
+    ],
+    Read => [
+        arguments, array, arrow_function.body, as_expression, asserts, type_predicate.name,
+        assignment_expression.right, assignment_pattern.right,
+        augmented_assignment_expression.right, await_expression, binary_expression.left,
+        binary_expression.right, call_expression.function, computed_property_name,
+        decorator, enum_assignment.value, export_specifier.alias, export_statement,
+        export_statement.value, expression_statement, extends_clause.value,
+        field_definition.value, for_in_statement.right, for_statement.condition,
+        for_statement.increment, for_statement.initializer, import_alias,
+        import_require_clause, instantiation_expression, member_expression.object,
+        nested_identifier.object, new_expression.constructor, non_null_expression, object,
+        object_assignment_pattern.right, optional_parameter.value, pair.value,
+        required_parameter.value, return_statement, satisfies_expression,
+        sequence_expression, spread_element, subscript_expression.index,
+        subscript_expression.object, switch_case.value, template_substitution,
+        ternary_expression.alternative, ternary_expression.condition,
+        ternary_expression.consequence, throw_statement, type_query,
+        unary_expression.argument, variable_declarator.value, yield_expression,
+    ],
+};
 
 pub(super) fn parent(kind: &str) -> &str {
     match kind {
@@ -633,96 +684,15 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
             ],
         },
         "tsx" => roles! {
+            ..TYPESCRIPT_COMMON,
             JsxTag => [jsx_opening_element.name, jsx_self_closing_element.name,],
             ClosingTag => [jsx_closing_element.name,],
-            Write => [
-                lexical_declaration, using_declaration, variable_declaration,
-                arrow_function.parameter, assignment_expression.left, assignment_pattern.left,
-                catch_clause.parameter, for_in_statement.left, formal_parameters, import_clause,
-                import_specifier.alias, namespace_import, object_assignment_pattern.left,
-                optional_parameter, optional_parameter.name, optional_parameter.pattern,
-                required_parameter, required_parameter.name, required_parameter.pattern,
-                variable_declarator.name,
-            ],
-            Update => [
-                augmented_assignment_expression.left, update_expression.argument,
-            ],
-            Inherit => [
-                array_pattern, object_pattern, pair_pattern.value, parenthesized_expression,
-                rest_pattern,
-            ],
-            Other => [
-                enum_declaration.name, export_specifier.name, function_declaration.name,
-                function_expression.name, function_signature.name, generator_function.name,
-                generator_function_declaration.name, import_specifier.name, index_signature.name,
-                internal_module.name, jsx_namespace_name,
-                module.name,
-                namespace_export, nested_type_identifier.module, type_parameter.name,
-                type_parameters,
-            ],
-            Read => [
-                arguments, array, arrow_function.body, as_expression, asserts, type_predicate.name,
-                assignment_expression.right, assignment_pattern.right,
-                augmented_assignment_expression.right, await_expression, binary_expression.left,
-                binary_expression.right, call_expression.function, computed_property_name,
-                decorator, enum_assignment.value, export_specifier.alias, export_statement,
-                export_statement.value, expression_statement, extends_clause.value,
-                field_definition.value, for_in_statement.right, for_statement.condition,
-                for_statement.increment, for_statement.initializer, import_alias,
-                import_require_clause, instantiation_expression, jsx_expression,
-                member_expression.object, nested_identifier.object, new_expression.constructor,
-                non_null_expression, object, object_assignment_pattern.right,
-                optional_parameter.value, pair.value, required_parameter.value, return_statement,
-                satisfies_expression, sequence_expression, spread_element,
-                subscript_expression.index, subscript_expression.object, switch_case.value,
-                template_substitution, ternary_expression.alternative, ternary_expression.condition,
-                ternary_expression.consequence, throw_statement, type_query,
-                unary_expression.argument, variable_declarator.value, yield_expression,
-            ],
+            Other => [jsx_namespace_name,],
+            Read => [jsx_expression,],
         },
         "typescript" => roles! {
-            Write => [
-                lexical_declaration, using_declaration, variable_declaration,
-                arrow_function.parameter, assignment_expression.left, assignment_pattern.left,
-                catch_clause.parameter, for_in_statement.left, formal_parameters, import_clause,
-                import_specifier.alias, namespace_import, object_assignment_pattern.left,
-                optional_parameter, optional_parameter.name, optional_parameter.pattern,
-                required_parameter, required_parameter.name, required_parameter.pattern,
-                variable_declarator.name,
-            ],
-            Update => [
-                augmented_assignment_expression.left, update_expression.argument,
-            ],
-            Inherit => [
-                array_pattern, object_pattern, pair_pattern.value, parenthesized_expression,
-                rest_pattern,
-            ],
-            Other => [
-                enum_declaration.name, export_specifier.name, function_declaration.name,
-                function_expression.name, function_signature.name, generator_function.name,
-                generator_function_declaration.name, import_specifier.name, index_signature.name,
-                internal_module.name, module.name, namespace_export, nested_type_identifier.module,
-                type_parameter.name, type_parameters,
-            ],
-            Read => [
-                arguments, array, arrow_function.body, as_expression, asserts, type_predicate.name,
-                assignment_expression.right, assignment_pattern.right,
-                augmented_assignment_expression.right, await_expression, binary_expression.left,
-                binary_expression.right, call_expression.function, computed_property_name,
-                decorator, enum_assignment.value, export_specifier.alias, export_statement,
-                export_statement.value, expression_statement, extends_clause.value,
-                field_definition.value, for_in_statement.right, for_statement.condition,
-                for_statement.increment, for_statement.initializer, import_alias,
-                import_require_clause, instantiation_expression, member_expression.object,
-                nested_identifier.object, new_expression.constructor, non_null_expression, object,
-                object_assignment_pattern.right, optional_parameter.value, pair.value,
-                required_parameter.value, return_statement, satisfies_expression,
-                sequence_expression, spread_element, subscript_expression.index,
-                subscript_expression.object, switch_case.value, template_substitution,
-                ternary_expression.alternative, ternary_expression.condition,
-                ternary_expression.consequence, throw_statement, type_assertion, type_query,
-                unary_expression.argument, variable_declarator.value, yield_expression,
-            ],
+            ..TYPESCRIPT_COMMON,
+            Read => [type_assertion,],
         },
         "zig" => roles! {
             Write => [
