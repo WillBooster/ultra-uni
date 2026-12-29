@@ -4366,5 +4366,17 @@
     "repository": "https://github.com/google/cadvisor",
     "commit": "e7ac1ef01ef00f37ada9ee6ca523bc7ce41ea6aa",
     "path": "lib/metrics/prometheus.go"
+  },
+  {
+    "file": "typeprof-text.rb",
+    "repository": "https://github.com/ruby/typeprof",
+    "commit": "5b0b841afe2a81f52726b4bfbdac73396edfa842",
+    "path": "lib/typeprof/lsp/text.rb"
+  },
+  {
+    "file": "typeprof-messages.rb",
+    "repository": "https://github.com/ruby/typeprof",
+    "commit": "5b0b841afe2a81f52726b4bfbdac73396edfa842",
+    "path": "lib/typeprof/lsp/messages.rb"
   }
 ]

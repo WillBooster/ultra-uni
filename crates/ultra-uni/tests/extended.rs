@@ -130,8 +130,18 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         ),
         (
             "ruby",
+            include_str!("../../../test/fixtures/oss/typeprof-text.rb"),
+            &[(55, 24)],
+        ),
+        (
+            "ruby",
+            include_str!("../../../test/fixtures/oss/typeprof-messages.rb"),
+            &[(153, 7), (172, 3)],
+        ),
+        (
+            "ruby",
             include_str!("../../../test/fixtures/oss/advent-of-code-2023-2.rb"),
-            &[(34, 3)],
+            &[(8, 4), (24, 2), (34, 3)],
         ),
         (
             "go",

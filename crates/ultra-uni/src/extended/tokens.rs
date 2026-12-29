@@ -272,6 +272,13 @@ fn token_text<'a>(node: Node, category: Kind, source: &'a str) -> Option<&'a str
 fn token_kind<'a>(node: Node<'a>, text: &str, parent: &str, field: Option<&str>) -> &'a str {
     match (node.kind(), text, parent, field) {
         ("identifier", "nameof", "invocation_expression", Some("function")) => "operator",
+        ("hash_key_symbol", _, "keyword_pattern" | "pair", Some("key"))
+            if node
+                .parent()
+                .is_some_and(|p| p.child_by_field_name("value").is_none()) =>
+        {
+            "identifier"
+        }
         (kind, ..) => kind,
     }
 }

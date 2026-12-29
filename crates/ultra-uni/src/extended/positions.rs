@@ -557,7 +557,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 operator_assignment.left,
             ],
             Inherit => [
-                hash_pattern,
+                hash_pattern, keyword_pattern.key, keyword_pattern.value,
                 alternative_pattern.alternatives, array_pattern, find_pattern, left_assignment_list,
                 parenthesized_pattern,
             ],
@@ -574,7 +574,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 elsif.condition, end_block, ensure, exceptions, expression_reference_pattern.value,
                 hash_splat_argument, if.condition, if_guard.condition, if_modifier.body,
                 if_modifier.condition, in, interpolation, keyword_parameter.value,
-                keyword_pattern.value, match_pattern.value, method.body, operator_assignment.right,
+                match_pattern.value, method.body, operator_assignment.right,
                 optional_parameter.value, pair.key, pair.value, parenthesized_statements, pattern,
                 program, range.begin, range.end, rescue_modifier.body, rescue_modifier.handler,
                 right_assignment_list, scope_resolution.scope, singleton_class.value,
