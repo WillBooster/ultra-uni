@@ -239,7 +239,9 @@ debugger;
 
 test('checks installed declarations only on request and keeps them out of lint and fixes', () => {
   const modules = path.join(cwd, 'node_modules');
-  const pkg = path.join(modules, '@demo/time');
+  const pkg = path.join(cwd, 'packages/time');
+  mkdirSync(path.join(modules, '@demo'), { recursive: true });
+  symlinkSync(pkg, path.join(modules, '@demo/time'));
   mkdirSync(path.join(pkg, 'types'), { recursive: true });
   writeFileSync(
     path.join(pkg, 'package.json'),
@@ -256,7 +258,7 @@ export const read = new Clock().now;
 export const text: string = new Clock().now();
 `
   );
-  const args = ['lint', '--json', '.'];
+  const args = ['lint', '--json', 'app.ts'];
   expect(run([...args, '--load-declarations']).status).toBe(2);
   expect(JSON.parse(run([...args, '--type-check']).stdout)).toMatchObject([{ code: 'TS2307' }]);
   args.push('--load-declarations');

@@ -21,15 +21,16 @@ export function checkInstalled(sources, project, lint, shared) {
   const imports = Object.create(null);
   const queue = new Map();
   for (const key of Object.keys(sources)) {
-    if (path.basename(key) !== 'package.json') queue.set(path.resolve(key), key);
+    if (path.basename(key) !== 'package.json') queue.set(path.resolve(key), { key });
   }
-  for (const [file, key] of queue) {
-    imports[key] = resolveImports(file, sources[key] ?? files[key], { options, cache, queue, files });
+  for (const [file, { key, root }] of queue) {
+    const enqueue = (result) => addDeclaration(result, queue, files, root);
+    imports[key] = resolveImports(file, sources[key] ?? files[key], options, cache, enqueue);
   }
   return checkResolved(sources, shared ? { project, lint } : project, shared, { files, imports });
 }
 
-function resolveImports(file, source, { options, cache, queue, files }) {
+function resolveImports(file, source, options, cache, enqueue) {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   ast.impliedNodeFormat = ts.getImpliedNodeFormatForFile(file, cache, host, options);
   const imports = Object.create(null);
@@ -39,17 +40,17 @@ function resolveImports(file, source, { options, cache, queue, files }) {
     if (name.startsWith('node:')) continue;
     const mode = ts.getModeForUsageLocation(ast, specifier, options);
     const result = ts.resolveModuleName(name, file, options, host, cache, undefined, mode);
-    imports[name] ??= enqueue(queue, files, result.resolvedModule);
+    imports[name] ??= enqueue(result.resolvedModule);
   }
   const references = [...ast.typeReferenceDirectives];
   if (names.some(({ text }) => text.startsWith('node:'))) references.push({ fileName: 'node' });
   for (const ref of references) {
     const mode = ref.resolutionMode ?? ts.getDefaultResolutionModeForFileWorker(ast, options);
     const result = ts.resolveTypeReferenceDirective(ref.fileName, file, options, host, undefined, undefined, mode);
-    enqueue(queue, files, result.resolvedTypeReferenceDirective);
+    enqueue(result.resolvedTypeReferenceDirective);
   }
   for (const ref of ast.referencedFiles) {
-    enqueue(queue, files, { resolvedFileName: path.resolve(path.dirname(file), ref.fileName) });
+    enqueue({ resolvedFileName: path.resolve(path.dirname(file), ref.fileName) });
   }
 
   return imports;
@@ -66,16 +67,18 @@ function dependencies(ast) {
   return names;
 }
 
-function enqueue(queue, files, result) {
+function addDeclaration(result, queue, files, root) {
   const file = result?.resolvedFileName;
   if (!file || !['.d.ts', '.d.mts', '.d.cts'].some((extension) => file.endsWith(extension))) return;
-  if (!(result.originalPath ?? file).split(/[\\/]/u).includes('node_modules')) return;
   if (!host.fileExists(file)) return;
   const absolute = realpathSync.native(file);
-  if (queue.has(absolute)) return queue.get(absolute);
+  const installed = ts.parseNodeModuleFromPath(result.originalPath ?? file);
+  if (installed) root = realpathSync.native(installed);
+  if (!root || !absolute.startsWith(root + path.sep)) return;
+  if (queue.has(absolute)) return queue.get(absolute).key;
   const source = host.readFile(absolute);
   if (source === undefined) return;
   files[absolute] = source;
-  queue.set(absolute, absolute);
+  queue.set(absolute, { key: absolute, root });
   return absolute;
 }

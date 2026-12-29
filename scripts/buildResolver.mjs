@@ -34,7 +34,7 @@ ${compiler}
 export {
   createModuleResolutionCache, createSourceFile, forEachDynamicImportOrRequireCall, getExternalModuleName,
   getDefaultResolutionModeForFileWorker, getImpliedNodeFormatForFile, getModeForUsageLocation, isAnyImportOrReExport, isStringLiteralLike,
-  ModuleKind, ModuleResolutionKind, resolveModuleName, resolveTypeReferenceDirective, ScriptTarget, sys
+  ModuleKind, ModuleResolutionKind, parseNodeModuleFromPath, resolveModuleName, resolveTypeReferenceDirective, ScriptTarget, sys
 };
 `;
 }
