@@ -49,6 +49,16 @@ fn counts_reads_through_binding_patterns_and_aliases() {
             &[(1194, 5)],
         ),
         (
+            "ruby",
+            include_str!("../../../test/fixtures/oss/rubygems-specification.rb"),
+            &[(956, 2)],
+        ),
+        (
+            "kotlin",
+            include_str!("../../../test/fixtures/oss/okio-FileSystem.kt"),
+            &[(162, 6)],
+        ),
+        (
             "php",
             include_str!("../../../test/fixtures/oss/wordpress-block.php"),
             &[(19, 40)],

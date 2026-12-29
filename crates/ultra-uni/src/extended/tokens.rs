@@ -32,6 +32,7 @@ struct Context<'a> {
     kind: &'a str,
     role: Role,
     bound: bool,
+    has_receiver: bool,
 }
 
 const COMPOUND: &[&str] = &[
@@ -106,6 +107,7 @@ pub(super) fn collect(source: &str, root: Node) -> Vec<Token> {
                 kind,
                 role,
                 bound: false,
+                has_receiver: false,
             });
             return true;
         }
@@ -247,6 +249,12 @@ impl Context<'_> {
             return Role::Other;
         }
         match (self.kind, field) {
+            ("navigation_expression", None) if self.has_receiver => Role::Other,
+            ("call", Some("method")) if self.has_receiver => Role::Other,
+            ("navigation_expression", None) | ("call", Some("receiver")) => {
+                self.has_receiver = true;
+                Role::Read
+            }
             ("foreach_statement", None) if kind == "as" => {
                 self.bound = true;
                 Role::Other

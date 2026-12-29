@@ -4258,5 +4258,11 @@
     "repository": "https://github.com/shadcn-ui/ui",
     "commit": "00d00f6a6c64c5854dcfa5be1351d9f00c57383c",
     "path": "apps/v4/registry/new-york-v4/examples/field-input.tsx"
+  },
+  {
+    "file": "okio-FileSystem.kt",
+    "repository": "https://github.com/square/okio",
+    "commit": "0ad572ba4029cafea4c29c9749337ee68e8c5ed6",
+    "path": "okio/src/commonMain/kotlin/okio/internal/FileSystem.kt"
   }
 ]
