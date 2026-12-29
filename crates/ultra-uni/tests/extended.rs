@@ -380,16 +380,19 @@ fn counts_reads_in_both_surrogate_implementations() {
 
 #[test]
 fn reads_feasible_branches_once_and_keeps_reported_function_order() {
-    let source = "#if 0\nint dead(){ return 1; }\n#endif\nint f(int x){\n#if A\nreturn x + 1;\n#else\nreturn x - 1;\n#endif\n}";
+    let source = "#if 0\nint dead(){ return 1; }\n#endif\nint f(int x){\n#if A\nreturn x + 1;\n#else\nreturn x - 1;\n#endif\n}\nint g(void){ return 0; }";
     let report = measure_extended_source("c", source).unwrap();
-    assert_eq!(report.function_extras.len(), 1);
-    let f = &report.function_extras[0];
-    assert_eq!(f.dep_degree, Some(2));
-    assert_eq!(report.halstead.length, f.halstead.length);
-    assert_eq!(
-        report.function_tokens(0).unwrap().len(),
-        f.token_end - f.token_start
-    );
+    let functions = report.metrics.complexity.unwrap().functions.unwrap();
+    assert_eq!(functions.len(), 2);
+    assert_eq!(report.function_extras.len(), 2);
+    for (index, (name, reads, operands)) in [("f", 2, 8), ("g", 0, 4)].into_iter().enumerate() {
+        let details = functions[index].details.as_ref().unwrap();
+        assert_eq!(details.name.as_deref(), Some(name));
+        let extra = &report.function_extras[index];
+        assert_eq!(extra.dep_degree, Some(reads));
+        assert_eq!(extra.halstead.total_operands, operands);
+    }
+    assert_eq!(report.halstead.total_operands, 12);
 }
 
 #[test]
