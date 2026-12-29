@@ -1,4 +1,5 @@
 import { realpathSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import path from 'node:path';
 
 import ts from '../dist/resolver.cjs';
@@ -43,7 +44,7 @@ function resolveImports(file, source, options, cache, enqueue) {
     imports[name] ??= enqueue(result.resolvedModule);
   }
   const references = [...ast.typeReferenceDirectives];
-  if (names.some(({ text }) => text.startsWith('node:'))) references.push({ fileName: 'node' });
+  if (names.some(({ text }) => needsNodeTypes(text, imports))) references.push({ fileName: 'node' });
   for (const ref of references) {
     const mode = ref.resolutionMode ?? ts.getDefaultResolutionModeForFileWorker(ast, options);
     const result = ts.resolveTypeReferenceDirective(ref.fileName, file, options, host, undefined, undefined, mode);
@@ -54,6 +55,10 @@ function resolveImports(file, source, options, cache, enqueue) {
   }
 
   return imports;
+}
+
+function needsNodeTypes(name, imports) {
+  return name.startsWith('node:') || (!imports[name] && isBuiltin(name) && isBuiltin(`node:${name}`));
 }
 
 function dependencies(ast) {
