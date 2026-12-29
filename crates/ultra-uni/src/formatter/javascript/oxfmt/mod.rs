@@ -15,7 +15,7 @@ pub use arguments::{arguments, is_in_test_call, is_mapped_element};
 pub use arrows::arrow;
 pub use assignments::{Target, assign, assignment_chain, is_declared};
 pub use chains::{chain, has_comment_line_in_chain};
-pub use jsx::{element, is_text_space};
+pub use jsx::jsx_separator;
 pub use operators::{
     binary, breaks_with_outer_await, conditional, indents_in_parentheses, operands, sequence,
 };

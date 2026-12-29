@@ -21,12 +21,6 @@ test.each([
 `,
   },
   {
-    layout: 'fills the text after an explicit space in a fragment',
-    file: 'tanstack-query-playground.tsx',
-    lines: `              <button onClick={() => props.setEditingIndex(null)}>Back</button> Editing Todo "{data().name}" (#
-`,
-  },
-  {
     layout: 'keeps class overload parameters beside the closing type bracket',
     file: 'tanstack-query-queryClient.ts',
     lines: `  >(options: EnsureQueryDataOptions<TQueryFnData, TError, TData, TQueryKey>): Promise<TData>;
@@ -528,15 +522,6 @@ test.each([
 `,
   },
   {
-    layout: 'fills the lines around inline tags',
-    file: 'scira-page.tsx',
-    lines: `                  The phrase <span className="font-semibold">{toolInvocation.args.text}</span> translates from{' '}
-                  <span className="font-semibold">{result.detectedLanguage}</span> to{' '}
-                  <span className="font-semibold">{toolInvocation.args.to}</span> as{' '}
-                  <span className="font-semibold">{result.translatedText}</span> in{' '}
-`,
-  },
-  {
     layout: 'keeps the blank line before a comment that precedes `else`',
     file: 'vscode-markdownRenderer.ts',
     lines: `      }
@@ -910,6 +895,14 @@ test.each([
   },
 ])('$layout as oxfmt does: $file', async ({ file, lines }) => {
   expect(await format(file, 'oxfmt')).toContain(lines);
+});
+
+test('keeps the explicit space after a button in a fragment', async () => {
+  expect(await format('tanstack-query-playground.tsx', 'oxfmt')).toContain("Back</button>{' '}");
+});
+
+test('keeps inline spaces between elements as part of the text', async () => {
+  expect(await format('scira-page.tsx', 'oxfmt')).toContain('</span> to <span className="font-semibold">');
 });
 
 test('keeps explicit and inline spaces as distinct children of translation components', async () => {

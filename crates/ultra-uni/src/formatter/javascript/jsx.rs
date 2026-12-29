@@ -7,7 +7,7 @@
 
 use super::{bare, child, expressions, has_comments, lists, optional, oxfmt, parentheses};
 use crate::{
-    formatter::{Doc, Formatter, Profile},
+    formatter::{Doc, Formatter},
     syntax::Node,
 };
 
@@ -18,7 +18,7 @@ pub fn is_element(node: Node) -> bool {
 }
 
 /// Whether `node` is an expression such as `{" "}`, which is there to end a line.
-pub fn is_space(node: Node) -> bool {
+fn is_space(node: Node) -> bool {
     let mut values = node.code_children();
     let (Some(value), None) = (values.next(), values.next()) else {
         return false;
@@ -42,7 +42,7 @@ pub enum Item<'a> {
     },
 }
 
-pub fn items(node: Node<'_>) -> Vec<Item<'_>> {
+fn items(node: Node<'_>) -> Vec<Item<'_>> {
     let mut items = Vec::new();
     let mut start = node.start();
     for child in node.children() {
@@ -103,10 +103,7 @@ fn add_edge<'a>(whitespace: &'a str, items: &mut Vec<Item<'a>>) {
 }
 
 /// The text of an element as the page gets it, with a mark for each tag and expression.
-pub fn text_content(node: Node, profile: Profile) -> String {
-    let is_oxfmt = profile == Profile::Oxfmt;
-    // A space that stays although a line ends beside it.
-    let kept_space = |spaces: &str| spaces.replace(' ', "\u{1}");
+pub fn text_content(node: Node) -> String {
     let mut text = String::new();
     let mut starts_line = false;
     for item in items(node) {
@@ -120,16 +117,9 @@ pub fn text_content(node: Node, profile: Profile) -> String {
                 if line_breaks > 0 {
                     text.truncate(text.trim_end_matches(is_trimmed).len());
                 }
-                if is_oxfmt {
-                    text.push_str(&kept_space(spaces));
-                } else {
-                    text.push_str(spaces);
-                }
+                text.push_str(spaces);
                 starts_line = line_breaks > 0;
                 continue;
-            }
-            Item::Node(node) if is_oxfmt && oxfmt::is_text_space(node) => {
-                text.push_str(&kept_space(" "));
             }
             Item::Node(_) => text.push('\0'),
         }
@@ -146,7 +136,7 @@ fn is_trimmed(c: char) -> bool {
 
 /// Whether a line break between two items has to stay as it is, because it decides whether a
 /// space such as a full-width one is dropped.
-pub fn has_fixed_break(previous: Option<&Item>, next: Option<&Item>) -> bool {
+fn has_fixed_break(previous: Option<&Item>, next: Option<&Item>) -> bool {
     matches!(previous, Some(Item::Word(word)) if word.ends_with(is_trimmed))
         || matches!(next, Some(Item::Word(word)) if word.starts_with(is_trimmed))
 }
@@ -222,21 +212,16 @@ fn element_with_children<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     {
         return f.concat([open, f.node(only), close]);
     }
-    if f.oxfmt() {
-        return oxfmt::element(f, node, open, close, &items);
-    }
     let contents = contents(f, &items);
+    let fill = f.fill(children_in_lines(f, &items, &contents, has_text));
     let (first, last) = (items.first(), items.last());
     let lines = f.concat([
         open,
-        f.indent(f.concat([
-            edge(f, first, has_fixed_break(None, first)),
-            f.fill(children_in_lines(f, &items, &contents)),
-        ])),
+        f.indent(f.concat([edge(f, first, has_fixed_break(None, first)), fill])),
         edge(f, last, has_fixed_break(last, None)),
         close,
     ]);
-    if has_structure(node, &items) {
+    if has_structure(f, node, &items, fill) {
         return lines;
     }
     let children = f.concat(contents);
@@ -247,7 +232,7 @@ fn element_with_children<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 /// What is between a tag and `item`, the child beside it, if the children have lines of their own.
-pub fn edge<'a>(f: &Formatter<'a>, item: Option<&Item<'a>>, is_fixed: bool) -> Doc {
+fn edge<'a>(f: &Formatter<'a>, item: Option<&Item<'a>>, is_fixed: bool) -> Doc {
     match item {
         Some(Item::Gap { spaces, .. }) if !spaces.is_empty() => f.text(*spaces),
         Some(Item::Word(_)) if is_fixed => f.empty(),
@@ -256,7 +241,7 @@ pub fn edge<'a>(f: &Formatter<'a>, item: Option<&Item<'a>>, is_fixed: bool) -> D
 }
 
 /// What each item prints on one line.
-pub fn contents<'a>(f: &Formatter<'a>, items: &[Item<'a>]) -> Vec<Doc> {
+fn contents<'a>(f: &Formatter<'a>, items: &[Item<'a>]) -> Vec<Doc> {
     let mut is_ignored = false;
     let content = |item: &Item<'a>| match item {
         Item::Gap { spaces, .. } => f.text(*spaces),
@@ -278,7 +263,22 @@ pub fn contents<'a>(f: &Formatter<'a>, items: &[Item<'a>]) -> Vec<Doc> {
 }
 
 /// Whether the children get lines of their own even if everything fits on one.
-fn has_structure<'a>(node: Node<'a>, items: &[Item<'a>]) -> bool {
+fn has_structure<'a>(f: &Formatter<'a>, node: Node<'a>, items: &[Item<'a>], fill: Doc) -> bool {
+    let mut expression_count = 0;
+    for item in items {
+        if let Item::Node(node) = item {
+            if is_element(*node) {
+                return true;
+            }
+            expression_count += usize::from(!is_space(*node));
+        }
+    }
+    if expression_count > 1 || attribute_count(node) > 1 {
+        return true;
+    }
+    if f.oxfmt() {
+        return f.forces_break(fill);
+    }
     let has_paragraphs = items
         .iter()
         .any(|item| matches!(item, Item::Gap { spaces, line_breaks: 2.. } if !spaces.is_empty()));
@@ -294,19 +294,10 @@ fn has_structure<'a>(node: Node<'a>, items: &[Item<'a>]) -> bool {
             items.get(index + 1),
         )
     });
-    let mut expression_count = 0;
-    for item in items {
-        if let Item::Node(node) = item {
-            if is_element(*node) {
-                return true;
-            }
-            expression_count += usize::from(!is_space(*node));
-        }
-    }
-    has_paragraphs || has_fixed_line || expression_count > 1 || attribute_count(node) > 1
+    has_paragraphs || has_fixed_line
 }
 
-pub fn attribute_count(element: Node) -> usize {
+fn attribute_count(element: Node) -> usize {
     child(element, "open_tag").map_or(0, |open| {
         open.code_children()
             .filter(|part| super::is_field(*part, "attribute"))
@@ -315,24 +306,41 @@ pub fn attribute_count(element: Node) -> usize {
 }
 
 /// Contents and the separators between them, for a fill.
-fn children_in_lines<'a>(f: &Formatter<'a>, items: &[Item<'a>], contents: &[Doc]) -> Vec<Doc> {
+fn children_in_lines<'a>(
+    f: &Formatter<'a>,
+    items: &[Item<'a>],
+    contents: &[Doc],
+    has_text: bool,
+) -> Vec<Doc> {
+    let collapse = f.oxfmt()
+        && (has_text
+            || items
+                .iter()
+                .any(|item| matches!(item, Item::Node(node) if is_space(*node))));
     let mut parts: Vec<Doc> = Vec::new();
     // What stays on one line up to the next separator.
     let mut piece: Vec<Doc> = Vec::new();
     let mut previous: Option<&Item> = None;
     let mut gap = ("", 0);
-    for (item, content) in items.iter().zip(contents) {
+    for (index, (item, content)) in items.iter().zip(contents).enumerate() {
         if let Item::Gap {
             spaces,
             line_breaks,
         } = item
         {
-            gap = (spaces, *line_breaks);
+            gap = (
+                spaces,
+                if collapse {
+                    (*line_breaks).min(1)
+                } else {
+                    *line_breaks
+                },
+            );
             continue;
         }
         let (spaces, line_breaks) = std::mem::replace(&mut gap, ("", 0));
         if let Some(previous) = previous {
-            match separator(f, previous, item, spaces, line_breaks) {
+            match separator(f, previous, item, &items[index + 1..], spaces, line_breaks) {
                 Some(separator) => {
                     parts.extend([f.concat(std::mem::take(&mut piece)), separator]);
                 }
@@ -351,6 +359,7 @@ fn separator<'a>(
     f: &Formatter<'a>,
     previous: &Item<'a>,
     next: &Item<'a>,
+    following: &[Item<'a>],
     spaces: &str,
     line_breaks: usize,
 ) -> Option<Doc> {
@@ -365,6 +374,13 @@ fn separator<'a>(
         (Item::Word(_), Item::Word(_)) => Some(f.line()),
         _ if !spaces.is_empty() => None,
         (_, Item::Node(node)) if is_space(*node) => None,
+        _ if f.oxfmt() => Some(oxfmt::jsx_separator(
+            f,
+            previous,
+            next,
+            following,
+            line_breaks,
+        )),
         (Item::Node(node), _) if is_space(*node) => Some(own_line),
         (Item::Node(_), Item::Node(_)) => Some(own_line),
         _ if line_breaks > 0 => Some(own_line),
