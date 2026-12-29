@@ -3557,3 +3557,25 @@ test('checks assignments inside a defensive null check on a class member', async
     },
   });
 });
+
+test.each([
+  {
+    file: 'group-message-exchanges.ts',
+    files: () => ({ 'group-message-exchanges.ts': fixture('ai-group-message-exchanges.ts') }),
+    line: 359,
+    code: 'TS2722',
+  },
+  {
+    file: 'format/codeframes.ts',
+    files: () => ({ 'format/codeframes.ts': fixture('redocly-codeframes.ts'), 'walk.ts': fixture('redocly-walk.ts') }),
+    line: 141,
+    code: 'TS2322',
+  },
+])('narrows intersected alternatives by their optional member in $file', async ({ file, files, line, code }) => {
+  const { body } = await checkProject(files(), { strict: true });
+  expect(body).toMatchObject({
+    result: {
+      [file]: expect.not.arrayContaining([expect.objectContaining({ code, start: expect.objectContaining({ line }) })]),
+    },
+  });
+});

@@ -109,6 +109,7 @@ names! {
         Escape "escape_sequence",
         Template "template_string",
         TemplateSub "template_substitution",
+        TemplateLiteralType "template_literal_type",
         Regex "regex",
         True "true",
         False "false",

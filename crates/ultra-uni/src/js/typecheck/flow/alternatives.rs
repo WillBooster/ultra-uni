@@ -1,4 +1,4 @@
-use super::{Project, Type, literal_matches};
+use super::{K, Project, Type, literal_matches};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -71,6 +71,67 @@ impl<'a> Project<'a> {
                 })),
             }
         }))
+    }
+
+    pub(super) fn has_discriminant(&self, ty: &Type<'a>, key: &str) -> bool {
+        if let Intersection(parts) = ty {
+            return parts.iter().any(|part| self.has_discriminant(part, key));
+        }
+        let Union(parts) = ty else { return false };
+        let mut first: Option<Type> = None;
+        let mut has_unit = false;
+        let mut differs = false;
+        for part in parts.iter() {
+            let Some(property) = self.property(part, key) else {
+                continue;
+            };
+            has_unit = has_unit || self.has_unit_member(part, key, &property);
+            if let Some(initial) = &first {
+                differs |= !initial.same_evidence(&property);
+            } else {
+                first = Some(property);
+            }
+            if has_unit && differs {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn has_unit_member(&self, owner: &Type<'a>, key: &str, property: &Type<'a>) -> bool {
+        if property
+            .choices()
+            .iter()
+            .all(|part| part.absent() || matches!(part, Literal(..) | Atom("boolean")))
+        {
+            return true;
+        }
+        match owner {
+            Intersection(parts) => parts.iter().any(|part| {
+                self.property(part, key)
+                    .is_some_and(|value| self.has_unit_member(part, key, &value))
+            }),
+            Shape(site) | Applied(site, _) => {
+                let ast = self.ast(*site);
+                let body = ast.field(site.id, super::F::Body).unwrap_or(site.id);
+                ast.children(body).any(|id| {
+                    let member = site.at(id);
+                    ast.kind(id) == K::PropertySignature
+                        && self.member_name(member) == Some(key)
+                        && self
+                            .annotation(member)
+                            .and_then(|annotation| self.first(annotation))
+                            .is_some_and(|ty| match ast.kind(ty.id) {
+                                K::TemplateLiteralType => true,
+                                K::NestedTypeId => {
+                                    self.first(ty).is_some_and(|name| self.is_enum(name))
+                                }
+                                _ => false,
+                            })
+                })
+            }
+            _ => false,
+        }
     }
 
     /// The alternatives of `ty` whose property `key` is one of `values`, or is none of them.

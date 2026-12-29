@@ -3904,5 +3904,23 @@
     "repository": "https://github.com/apache/echarts",
     "commit": "bd490448c3859f90ed204e5894f25f804c643b79",
     "path": "src/data/SeriesDimensionDefine.ts"
+  },
+  {
+    "file": "ai-group-message-exchanges.ts",
+    "repository": "https://github.com/vercel/ai",
+    "commit": "930d69bf34516356d00a940c6203a3f6b0a9f4b9",
+    "path": "packages/ai/src/messages/group-message-exchanges.ts"
+  },
+  {
+    "file": "redocly-codeframes.ts",
+    "repository": "https://github.com/Redocly/redocly-cli",
+    "commit": "b0aaa23ff07a4a2fa8627faea2e022e4282cecbc",
+    "path": "packages/core/src/format/codeframes.ts"
+  },
+  {
+    "file": "redocly-walk.ts",
+    "repository": "https://github.com/Redocly/redocly-cli",
+    "commit": "b0aaa23ff07a4a2fa8627faea2e022e4282cecbc",
+    "path": "packages/core/src/walk.ts"
   }
 ]

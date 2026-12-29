@@ -338,34 +338,11 @@ impl<'a> Project<'a> {
         if self.options.strict
             && has_alternatives(&ty)
             && let Some(key) = self.guard_key(site, subject)
-            && self.has_absent_discriminant(&ty, key, labels)
+            && self.has_discriminant(&ty, key)
         {
             return self.narrow_by_key(ty, key, labels, equal);
         }
         ty
-    }
-
-    fn has_absent_discriminant(&self, ty: &Type<'a>, key: &str, labels: &[(&str, &str)]) -> bool {
-        let mut matches = false;
-        let mut differs = false;
-        for part in ty.choices() {
-            let Some(property) = self.property(part, key) else {
-                continue;
-            };
-            let choices = property.choices();
-            if choices
-                .iter()
-                .all(|ty| ty.absent() || matches!(ty, Literal(..)))
-                && choices
-                    .iter()
-                    .any(|ty| literal_matches(ty, labels) == Some(true))
-            {
-                matches = true;
-            } else {
-                differs = true;
-            }
-        }
-        matches && differs
     }
 
     fn compared_to_value(&self, site: Site, left: Id, right: Id, loose: bool) -> bool {
