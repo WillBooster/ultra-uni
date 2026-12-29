@@ -76,9 +76,10 @@ fn braces(ctx: &mut Ctx, id: Id) {
     });
     let range = ast.range(id);
     let colon = ast.range(colon).end;
-    let line = ast.src[..range.start].rfind('\n').map_or(0, |at| at + 1);
-    let indent = &ast.src[line..range.start];
-    let close = if indent.trim().is_empty() {
+    let prefix = &ast.src[..range.start];
+    let before_indent = prefix.trim_end_matches(|c: char| c != '\n' && c.is_whitespace());
+    let close = if before_indent.is_empty() || before_indent.ends_with('\n') {
+        let indent = &prefix[before_indent.len()..];
         format!("\n{indent}}}")
     } else {
         " }".to_owned()
