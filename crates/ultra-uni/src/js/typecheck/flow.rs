@@ -8,9 +8,9 @@ mod writes;
 use super::{Access, Ast, F, Id, K, Meaning, Project, Site, Type, infer::primitive};
 use Type::*;
 use alternatives::has_alternatives;
-pub(super) use conditions::{Outcome, exits, last_writes, never_names, outcomes};
+pub(super) use conditions::{Outcome, exits, never_names, outcomes};
 use conditions::{accesses, same_value};
-pub(super) use writes::writes;
+pub(super) use writes::{last_writes, writes};
 
 enum Guard<'a> {
     Check(Id, bool),
@@ -32,7 +32,7 @@ impl<'a> Project<'a> {
                 _ if test == conditions::UNKNOWN => Opaque,
                 K::ForIn if ast.contains(test, site.id) => {
                     self.assigned_element(site, test).unwrap_or_else(|| {
-                        if conditions::header_writes(&self.files[site.file], test, site.id) {
+                        if writes::header_writes(&self.files[site.file], test, site.id) {
                             Opaque
                         } else {
                             ty

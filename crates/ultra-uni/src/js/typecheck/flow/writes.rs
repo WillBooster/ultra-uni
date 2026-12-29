@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 
 use super::{
-    super::File, Ast, F, Id, K, Project, Site, Type, conditions::same_reference, definitely_present,
+    super::File, Access, Ast, F, Id, K, Project, Site, Type, conditions::same_reference,
+    definitely_present,
 };
+use crate::js::scope::{Scopes, Symbol};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -107,12 +109,89 @@ pub(in super::super) fn writes<'a>(ast: &Ast<'a>) -> HashMap<&'a str, Vec<Id>> {
     writes
 }
 
+pub(super) fn last_write(file: &File, id: Id) -> Option<Id> {
+    let symbol = file.scopes.as_ref()?.resolve(id)?;
+    file.last_writes.get(&symbol).copied()
+}
+
+/// The last statement that assigns to each `let` or parameter. Those that a nested function
+/// assigns to are left out.
+pub(in super::super) fn last_writes(ast: &Ast, scopes: &Scopes) -> HashMap<usize, Id> {
+    let function_of = |id| ast.near_ancestors(id).find(|&owner| ast.is_function(owner));
+    let last_of = |symbol: &Symbol| {
+        let [declaration] = &symbol.decls[..] else {
+            return None;
+        };
+        let declaration = declaration.node;
+        let is_let = match ast.kind(declaration) {
+            K::Declarator => ast.token(ast.parent(declaration)?, "let").is_some(),
+            kind => matches!(kind, K::RequiredParam | K::OptionalParam),
+        };
+        let function = function_of(declaration);
+        (scopes.refs_of(symbol))
+            .filter(|usage| matches!(usage.access, Access::Write | Access::ReadWrite))
+            .map(|write| {
+                // A loop can run the assignment again after what follows it in the loop.
+                let statement = (ast.near_ancestors(write.id))
+                    .take_while(|&owner| owner > declaration)
+                    .filter(|&owner| ends_assignment(ast.kind(owner)))
+                    .last();
+                (is_let && function_of(write.id) == function).then(|| statement.unwrap_or(write.id))
+            })
+            .try_fold(0, |last, end| Some(last.max(end?)))
+    };
+    (scopes.symbols.iter().enumerate())
+        .filter(|(_, symbol)| symbol.written)
+        .filter_map(|(index, symbol)| Some((index, last_of(symbol)?)))
+        .collect()
+}
+
+fn ends_assignment(kind: K) -> bool {
+    matches!(
+        kind,
+        K::ExpressionStatement
+            | K::LexicalDecl
+            | K::VarDecl
+            | K::If
+            | K::Do
+            | K::While
+            | K::For
+            | K::ForIn
+            | K::Switch
+            | K::Try
+            | K::With
+    )
+}
+
 pub(super) fn name_of<'a>(ast: &Ast<'a>, reference: Id) -> &'a str {
     let id = ast.peel(reference);
     match ast.kind(id) {
         K::Member | K::Subscript => ast.property_name(id).unwrap_or("[]"),
         _ => ast.text(id),
     }
+}
+
+pub(super) fn switch_writes(file: &File, case: Id, id: Id) -> bool {
+    let ast = &file.ast;
+    let Some(body) = ast.parent(case) else {
+        return false;
+    };
+    let Some(switch) = ast.parent(body) else {
+        return false;
+    };
+    ast.field(switch, F::Value)
+        .is_some_and(|value| writes_any_part(file, value, id))
+        || writes_any_part(file, body, id)
+            && ast
+                .children(body)
+                .filter_map(|case| ast.field(case, F::Value))
+                .any(|test| writes_any_part(file, test, id))
+}
+
+pub(super) fn header_writes(file: &File, loop_id: Id, id: Id) -> bool {
+    file.ast
+        .field(loop_id, F::Left)
+        .is_some_and(|left| writes_any_part(file, left, id))
 }
 
 pub(super) fn writes_binding(ast: &Ast, node: Id, id: Id) -> bool {
@@ -146,8 +225,14 @@ pub(super) fn parts_of(ast: &Ast, reference: Id) -> impl Iterator<Item = Id> {
     .take(16)
 }
 
-/// Whether the expression writes to the reference before it reads it.
-pub(super) fn writes_before(file: &File, expression: Id, reference: Id) -> bool {
+pub(super) fn writes_before_increment(file: &File, loop_id: Id, increment: Id, id: Id) -> bool {
+    file.ast
+        .field(loop_id, F::Body)
+        .is_some_and(|body| writes_any_part(file, body, id))
+        || writes_before(file, increment, id)
+}
+
+fn writes_before(file: &File, expression: Id, reference: Id) -> bool {
     let ast = &file.ast;
     (ast.subtree(expression))
         .take_while(|&id| id < reference)

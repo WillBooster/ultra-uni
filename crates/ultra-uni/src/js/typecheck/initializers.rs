@@ -269,8 +269,6 @@ impl<'a> Project<'a> {
         wide
     }
 
-    /// Finds the literal types of an expression, apart by whether they come from a literal or from a
-    /// declaration, and gives `None` if that is not known. Only the former are widened.
     fn collect_literals(
         &self,
         site: Site,
@@ -283,55 +281,74 @@ impl<'a> Project<'a> {
         }
         let ast = self.ast(site);
         let site = site.at(ast.peel(site.id));
-        let mut add_parts = |parts: Vec<Option<Site>>| {
-            (parts.into_iter())
-                .try_for_each(|part| self.collect_literals(part?, fresh, declared, depth + 1))
-        };
+        let mut add = |part| self.collect_literals(part, fresh, declared, depth + 1);
         let is_fresh = match ast.kind(site.id) {
             K::Ternary => {
-                let branches = ast.children(site.id).skip(1);
-                return add_parts(branches.map(|part| Some(site.at(part))).collect());
+                return ast
+                    .children(site.id)
+                    .skip(1)
+                    .try_for_each(|part| add(site.at(part)));
             }
             K::Binary if matches!(ast.operator(site.id), "||" | "&&" | "??") => {
-                return add_parts(vec![self.field(site, F::Left), self.field(site, F::Right)]);
+                add(self.field(site, F::Left)?)?;
+                return add(self.field(site, F::Right)?);
             }
             K::Ident | K::ShorthandProp => {
-                let declaration = self.origin(self.declaration(site)?, Meaning::Value)?;
-                let owner = self.ast(declaration);
-                let is_const = |id| owner.token(id, "const").is_some();
-                let is_inferred = owner.kind(declaration.id) == K::Declarator
-                    && owner.parent(declaration.id).is_some_and(is_const)
-                    && self.field(declaration, F::Type).is_none();
-                if is_inferred {
-                    // A pattern can take a literal of any origin out of a value.
-                    (owner.field(declaration.id, F::Name))
-                        .filter(|&name| owner.kind(name) == K::Ident)?;
-                    return add_parts(vec![self.field(declaration, F::Value)]);
-                }
-                false
+                return self.collect_reference_literals(site, fresh, declared, depth);
             }
-            // A `readonly` field without a type can have the literal type of its value.
-            K::Member => match self.infer(self.field(site, F::Object)?) {
-                Class(_) | Module(_) => return None,
-                Shape(owner) if !self.is_object_literal(&Shape(owner)) => {
-                    if self
-                        .ast(owner)
-                        .is(owner.id, &[K::Class, K::ClassDecl, K::AbstractClassDecl])
-                    {
-                        return None;
-                    }
-                    false
-                }
-                // The literal can come from a getter, unless `as const` declares all of them.
-                Shape(object) if !self.is_constant_object(object) => return None,
-                _ => false,
-            },
+            K::Member if self.has_declared_member_literals(self.field(site, F::Object)?) => false,
             K::Unary => matches!(ast.operator(site.id), "-" | "+"),
             K::Str | K::Template | K::Number | K::True | K::False => true,
             K::AsExpr | K::TypeAssertion => false,
             _ => return None,
         };
-        let literals = if is_fresh { fresh } else { declared };
+        self.append_literals(site, if is_fresh { fresh } else { declared });
+        Some(())
+    }
+
+    fn collect_reference_literals(
+        &self,
+        site: Site,
+        fresh: &mut Vec<Type<'a>>,
+        declared: &mut Vec<Type<'a>>,
+        depth: usize,
+    ) -> Option<()> {
+        let declaration = self.origin(self.declaration(site)?, Meaning::Value)?;
+        let ast = self.ast(declaration);
+        if ast.kind(declaration.id) == K::Declarator
+            && ast
+                .parent(declaration.id)
+                .is_some_and(|id| ast.token(id, "const").is_some())
+            && self.field(declaration, F::Type).is_none()
+        {
+            let name = ast.field(declaration.id, F::Name)?;
+            if ast.kind(name) != K::Ident {
+                return None;
+            }
+            return self.collect_literals(
+                self.field(declaration, F::Value)?,
+                fresh,
+                declared,
+                depth + 1,
+            );
+        }
+        self.append_literals(site, declared);
+        Some(())
+    }
+
+    fn has_declared_member_literals(&self, object: Site) -> bool {
+        match self.infer(object) {
+            Class(_) | Module(_) => false,
+            Shape(owner) if self.is_object_literal(&Shape(owner)) => self.is_constant_object(owner),
+            Shape(owner) => !self
+                .ast(owner)
+                .is(owner.id, &[K::Class, K::ClassDecl, K::AbstractClassDecl]),
+            _ => true,
+        }
+    }
+
+    fn append_literals(&self, site: Site, literals: &mut Vec<Type<'a>>) {
+        let ast = self.ast(site);
         let ty = if ast.kind(site.id) == K::ShorthandProp {
             self.reference(site)
         } else {
@@ -342,7 +359,6 @@ impl<'a> Project<'a> {
                 .filter(|item| matches!(item, Literal(..)))
                 .cloned(),
         );
-        Some(())
     }
 
     fn is_constant_object(&self, object: Site) -> bool {

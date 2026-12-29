@@ -13,39 +13,30 @@ impl<'a> Project<'a> {
         let Some(callee) = ast.callee(test) else {
             return ty;
         };
-        let is_subject = |id| same_value(ast, id, site.id);
         if self.assertions.contains(&site.at(test)) {
             return self.asserted(site, test, callee, ty);
         }
-        let ty = if truth && accesses(ast, callee, site.id) && optional_call(ast, test, callee) {
-            ty.without_null()
-        } else {
-            ty
-        };
-        if ast.args(test).iter().any(|&arg| is_subject(arg)) {
-            // Few predicates take more than the value that they test.
-            if ast.args(test).len() == 1 && self.is_from_missing_module(site.at(callee)) {
-                return undecided(ty);
-            }
-            if self.is_global_method(site.at(callee), "Array", "isArray") {
-                return array_guard(ty, truth);
-            }
-            if self.is_global_method(site.at(callee), "ArrayBuffer", "isView") {
-                return Opaque;
-            }
+        let ty = optional_call_guard(ast, test, callee, site.id, ty, truth);
+        let args = ast.args(test);
+        let is_subject = |id| same_value(ast, id, site.id);
+        let passed = args.iter().any(|&arg| is_subject(arg));
+        if passed && args.len() == 1 && self.is_from_missing_module(site.at(callee)) {
+            return undecided(ty);
+        }
+        if passed && self.is_global_method(site.at(callee), "Array", "isArray") {
+            return array_guard(ty, truth);
+        }
+        if passed && self.is_global_method(site.at(callee), "ArrayBuffer", "isView") {
+            return Opaque;
         }
         let has_part = |&id: &Id| !is_subject(id) && accesses(ast, id, site.id);
         if truth
-            && ast.args(test).first().is_some_and(has_part)
+            && args.first().is_some_and(has_part)
             && self.excludes_missing(site.at(test), callee)
         {
             return ty.without_null();
         }
-        // Only a call that has the value can say what it is.
-        if !(ast.args(test).into_iter())
-            .chain(ast.field(callee, F::Object))
-            .any(is_subject)
-        {
+        if !passed && !ast.field(callee, F::Object).is_some_and(is_subject) {
             return ty;
         }
         match self.predicate(site.at(callee)) {
@@ -583,11 +574,26 @@ fn subject(ast: &Ast, call: Id, index: Option<usize>) -> Option<Id> {
     }
 }
 
-fn optional_call(ast: &Ast, test: Id, callee: Id) -> bool {
-    ast.field(test, F::OptionalChain).is_some()
-        || std::iter::successors(Some(callee), |&id| ast.field(id, F::Object))
-            .take(16)
-            .any(|id| ast.field(id, F::OptionalChain).is_some())
+fn optional_call_guard<'a>(
+    ast: &Ast,
+    test: Id,
+    callee: Id,
+    id: Id,
+    ty: Type<'a>,
+    truth: bool,
+) -> Type<'a> {
+    if !truth || !accesses(ast, callee, id) {
+        return ty;
+    }
+    let chain = std::iter::successors(Some(callee), |&id| ast.field(id, F::Object));
+    if std::iter::once(test)
+        .chain(chain.take(16))
+        .any(|id| ast.field(id, F::OptionalChain).is_some())
+    {
+        ty.without_null()
+    } else {
+        ty
+    }
 }
 
 fn array_guard(ty: Type, truth: bool) -> Type {

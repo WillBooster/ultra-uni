@@ -1,9 +1,12 @@
 use std::collections::HashMap;
 
 use super::super::File;
-use super::writes::{name_of, parts_of, writes_any_part, writes_before, writes_binding, writes_to};
+use super::writes::{
+    header_writes, last_write, name_of, parts_of, switch_writes, writes_any_part,
+    writes_before_increment, writes_binding, writes_to,
+};
 use super::{Access, Ast, F, Id, K, Project, Site, Type};
-use crate::js::scope::{Ref, Scopes, Symbol};
+use crate::js::scope::Ref;
 
 /// How many statements before a reference are searched.
 const MAX_DISTANCE: usize = 16;
@@ -45,60 +48,6 @@ fn keeps_type(file: &File, id: Id, function: Id) -> bool {
     is_expression
         // The function that declares the variable is around the assignments, too.
         && last_write(file, id).is_some_and(|last| ast.last(last) < function)
-}
-
-fn last_write(file: &File, id: Id) -> Option<Id> {
-    let symbol = file.scopes.as_ref()?.resolve(id)?;
-    file.last_writes.get(&symbol).copied()
-}
-
-/// The last statement that assigns to each `let` or parameter. Those that a nested function
-/// assigns to are left out.
-pub(in super::super) fn last_writes(ast: &Ast, scopes: &Scopes) -> HashMap<usize, Id> {
-    let function_of = |id| ast.near_ancestors(id).find(|&owner| ast.is_function(owner));
-    let last_of = |symbol: &Symbol| {
-        let [declaration] = &symbol.decls[..] else {
-            return None;
-        };
-        let declaration = declaration.node;
-        let is_let = match ast.kind(declaration) {
-            K::Declarator => ast.token(ast.parent(declaration)?, "let").is_some(),
-            kind => matches!(kind, K::RequiredParam | K::OptionalParam),
-        };
-        let function = function_of(declaration);
-        (scopes.refs_of(symbol))
-            .filter(|usage| matches!(usage.access, Access::Write | Access::ReadWrite))
-            .map(|write| {
-                // A loop can run the assignment again after what follows it in the loop.
-                let statement = (ast.near_ancestors(write.id))
-                    .take_while(|&owner| owner > declaration)
-                    .filter(|&owner| ends_assignment(ast.kind(owner)))
-                    .last();
-                (is_let && function_of(write.id) == function).then(|| statement.unwrap_or(write.id))
-            })
-            .try_fold(0, |last, end| Some(last.max(end?)))
-    };
-    (scopes.symbols.iter().enumerate())
-        .filter(|(_, symbol)| symbol.written)
-        .filter_map(|(index, symbol)| Some((index, last_of(symbol)?)))
-        .collect()
-}
-
-fn ends_assignment(kind: K) -> bool {
-    matches!(
-        kind,
-        K::ExpressionStatement
-            | K::LexicalDecl
-            | K::VarDecl
-            | K::If
-            | K::Do
-            | K::While
-            | K::For
-            | K::ForIn
-            | K::Switch
-            | K::Try
-            | K::With
-    )
 }
 
 /// Whether the node is in a list of statements, unlike a condition.
@@ -147,13 +96,7 @@ fn controlling_test(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id,
         return match ast.field_of(current) {
             F::Consequence | F::Body => Some(guard(file, condition, true, id)),
             F::Alternative => Some(guard(file, condition, false, id)),
-            // The body runs in between.
-            F::Increment
-                if !ast
-                    .field(parent, F::Body)
-                    .is_some_and(|body| writes_any_part(file, body, id))
-                    && !writes_before(file, current, id) =>
-            {
+            F::Increment if !writes_before_increment(file, parent, current, id) => {
                 Some(guard(file, condition, true, id))
             }
             _ => None,
@@ -166,7 +109,11 @@ fn controlling_test(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id,
         let left = ast.field(parent, F::Left)?;
         return Some(guard(file, left, ast.operator(parent) == "&&", id));
     }
-    // An optional chain evaluates its arguments and indices only if it does not end early.
+    optional_chain_guard(file, parent, current, id)
+}
+
+fn optional_chain_guard(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id, bool)> {
+    let ast = &file.ast;
     let chain = match ast.kind(parent) {
         K::Args => ast.parent(parent)?,
         K::Subscript if ast.field_of(current) == F::Index => parent,
@@ -175,29 +122,6 @@ fn controlling_test(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id,
     depends_on(ast, chain, id).then(|| guard(file, parent, true, id))
 }
 
-/// Whether the value or a test of the `switch` around the case writes to the reference.
-fn switch_writes(file: &File, case: Id, id: Id) -> bool {
-    let ast = &file.ast;
-    let Some((body, switch)) = ast
-        .parent(case)
-        .and_then(|body| Some((body, ast.parent(body)?)))
-    else {
-        return false;
-    };
-    (ast.field(switch, F::Value)).is_some_and(|value| writes_any_part(file, value, id))
-        || writes_any_part(file, body, id)
-            && (ast
-                .children(body)
-                .filter_map(|case| ast.field(case, F::Value)))
-            .any(|test| writes_any_part(file, test, id))
-}
-
-/// Whether the loop assigns each value to the reference or to a part of it.
-pub(super) fn header_writes(file: &File, loop_id: Id, id: Id) -> bool {
-    (file.ast.field(loop_id, F::Left)).is_some_and(|left| writes_any_part(file, left, id))
-}
-
-/// The test as a guard, unless it writes to what it guards.
 fn guard(file: &File, test: Id, truth: bool, id: Id) -> (Id, bool) {
     if writes_any_part(file, test, id) {
         (UNKNOWN, true)
