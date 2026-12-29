@@ -2734,5 +2734,11 @@
     "repository": "https://github.com/vuejs/core",
     "commit": "79fb253e7fc416c8d38f2473cec57aa9527a74df",
     "path": "packages/global.d.ts"
+  },
+  {
+    "file": "weworker-UserFilesSidePanel.jsx",
+    "repository": "https://github.com/WeWorker/WeWorker",
+    "commit": "738f65ed4d74591ab693922d257e72fff101304c",
+    "path": "weworker/renderer/src/components/files/UserFilesSidePanel.jsx"
   }
 ]

@@ -25,7 +25,10 @@ impl Selection {
     // code-gauge-allow functionCognitiveComplexity -- both rules share one pass over the escapes in each literal part
     fn escape_sequences(&self, ctx: &mut Ctx, id: Id) {
         let ast = ctx.ast;
-        if !ast.text(id).contains('\\') || is_raw_template(ast, id) {
+        if ast.parent_kind(id) == K::JsxAttribute
+            || !ast.text(id).contains('\\')
+            || is_raw_template(ast, id)
+        {
             return;
         }
         let is_regex = ast.kind(id) == K::Regex;

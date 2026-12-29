@@ -108,6 +108,13 @@ fn reports_operations_without_prescribing_runtime_changes() {
 }
 
 #[test]
+fn keeps_quoted_jsx_attributes_verbatim() {
+    let source =
+        include_str!("../../../../../../test/fixtures/oss/weworker-UserFilesSidePanel.jsx");
+    assert_no_findings("javascript", source, super::ESCAPES, &[386]);
+}
+
+#[test]
 fn keeps_new_syntax_out_of_safe_fixes() {
     let angular = include_str!("../../../../../../test/fixtures/oss/angularjs-Angular.js");
     let jquery = include_str!("../../../../../../test/fixtures/oss/jquery-selector-append.js");
