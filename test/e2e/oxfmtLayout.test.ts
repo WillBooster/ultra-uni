@@ -15,6 +15,18 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps blank lines before comments that group export specifiers',
+    file: 'sortable-entry-core.js',
+    lines: `  Sortable,
+
+  // Default
+  AutoScroll,
+  OnSpill,
+
+  // Extra
+`,
+  },
+  {
     layout: 'fits several numbers on a line when the last has a block comment',
     file: 'fabric-mergeClipPaths.spec.ts',
     lines: `      0.5877852522924731, 0.2696723314583158, -0.41255083562929973,

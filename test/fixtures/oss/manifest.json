@@ -3238,5 +3238,11 @@
     "repository": "https://github.com/fabricjs/fabric.js",
     "commit": "1aa52bfea98f0b1c2b5f758c42269dd6bc8be009",
     "path": "packages/core/src/util/misc/mergeClipPaths.spec.ts"
+  },
+  {
+    "file": "sortable-entry-core.js",
+    "repository": "https://github.com/SortableJS/Sortable",
+    "commit": "48b626bbc61afbb0f179730c1dd3cca3dcc8b788",
+    "path": "entry/entry-core.js"
   }
 ]

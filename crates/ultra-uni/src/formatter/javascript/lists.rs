@@ -63,12 +63,11 @@ pub fn list<'a>(f: &Formatter<'a>, list: &List<'a, '_>) -> Doc {
         return empty_list(f, list.node, list.open, list.close);
     }
     let mut parts = vec![list.edge];
-    let blank_line = blank_line(f, list.node);
     for (index, &item) in list.items.iter().enumerate() {
         if index > 0 {
             parts.push(f.text(list.separator));
             if f.blank_lines_before(item) > 0 {
-                parts.push(blank_line);
+                parts.push(blank_line(f, list.node, item));
             }
             parts.push(f.line());
         }
@@ -94,12 +93,13 @@ pub fn list<'a>(f: &Formatter<'a>, list: &List<'a, '_>) -> Doc {
     }
 }
 
-fn blank_line(f: &Formatter, node: Node) -> Doc {
+fn blank_line<'a>(f: &Formatter<'a>, node: Node, item: Node<'a>) -> Doc {
     if !f.oxfmt() {
         return f.soft_line();
     }
     match node.kind() {
-        "named_imports" | "export_clause" | "type_parameters" | "type_arguments" => f.empty(),
+        "named_imports" | "export_clause" if !f.has_leading_comments(item) => f.empty(),
+        "type_parameters" | "type_arguments" => f.empty(),
         _ => f.hard_line(),
     }
 }
