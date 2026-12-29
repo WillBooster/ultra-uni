@@ -78,7 +78,54 @@ use(firstParameterLongEnoughToForceTheParametersToBreak,secondParameterLongEnoug
       : 'anonymous user';
 `,
   },
-  { language: 'json', source: '{"key":"value"}', code: '{\n  "key": "value"\n}\n' },
+  {
+    language: 'json',
+    source: '{"key":"value","items":[{"a":1},{"a":2}]}',
+    code: '{ "key": "value", "items": [{ "a": 1 }, { "a": 2 }] }\n',
+  },
+  { language: 'jsonc', source: '{\n"key":{"value":1}}', code: '{\n  "key": { "value": 1 }\n}\n' },
+  { language: 'json5', source: '{"key":"value"}', code: "{ key: 'value' }\n" },
+  {
+    language: 'css',
+    source: '[class="abc"]{content:"text";background:url("abc.png")}',
+    code: "[class='abc'] {\n  content: 'text';\n  background: url('abc.png');\n}\n",
+  },
+  { language: 'scss', source: '$name:"text";', code: "$name: 'text';\n" },
+  { language: 'less', source: '@name:"text";', code: "@name: 'text';\n" },
+  {
+    language: 'html',
+    source: '<script>const x = "text"</script>',
+    code: "<script>\n  const x = 'text';\n</script>\n",
+  },
+  {
+    language: 'vue',
+    source: '<script setup lang="ts">const x="text"</script>\n<style>.a{content:"text"}</style>',
+    code: `<script setup lang="ts">
+const x = 'text';
+</script>
+
+<style>
+.a {
+  content: 'text';
+}
+</style>
+`,
+  },
+  {
+    language: 'markdown',
+    source: '```js\nconst x="abc"\n```\n',
+    code: "```js\nconst x = 'abc';\n```\n",
+  },
+  {
+    language: 'yaml',
+    source: `items: [${'x'.repeat(100)},abc]`,
+    code: `items: [${'x'.repeat(100)}, abc]\n`,
+  },
+  {
+    language: 'graphql',
+    source: `query { user(name:"${'x'.repeat(100)}") { id } }`,
+    code: `query {\n  user(name: "${'x'.repeat(100)}") {\n    id\n  }\n}\n`,
+  },
 ])('applies the oxfmt profile consistently to $language', async ({ language, source, code }) => {
   expect(await call('format', language, source, profile)).toEqual({ status: 200, body: { result: code } });
   expect(await call('formatWithDiagnostics', language, code, profile)).toEqual({
@@ -102,4 +149,31 @@ test('keeps parameters stable after wrapping an object return type', async () =>
   const first = await call('format', 'typescript', source, profile);
   const { result } = z.object({ result: z.string() }).parse(first.body);
   expect(await call('format', 'typescript', result, profile)).toEqual(first);
+});
+
+test('keeps each row of a JSON matrix on its own line', async () => {
+  const source = readFileSync(path.join(import.meta.dirname, '../fixtures/oss/vscode-shaderlab.json'), 'utf8');
+  expect(await call('format', 'json', source, profile)).toMatchObject({
+    body: { result: expect.stringContaining('"brackets": [\n    ["{", "}"],\n    ["[", "]"],\n    ["(", ")"]\n  ]') },
+  });
+});
+
+test('uses the profile quote for interpolated attribute values', async () => {
+  const source = readFileSync(path.join(import.meta.dirname, '../fixtures/oss/hint-theme.scss'), 'utf8');
+  expect(await call('format', 'scss', source, profile)).toMatchObject({
+    body: { result: expect.stringContaining("[class*='#{$hintPrefix}']") },
+  });
+});
+
+test.each(['html', 'vue'])('uses the selected width for tags and prose in %s', async (language) => {
+  const tag = `<section id="heading" data-description="${'x'.repeat(70)}">`;
+  const words = 'word '.repeat(22).trim();
+  const section = `${tag}\n${words}\n</section>`;
+  const source = language === 'vue' ? `<template>\n${section}\n</template>` : section;
+  const narrow = await call('format', language, source);
+  const wide = await call('format', language, source, profile);
+  for (const line of [tag, words]) {
+    expect(narrow).toMatchObject({ status: 200, body: { result: expect.not.stringContaining(line) } });
+    expect(wide).toMatchObject({ status: 200, body: { result: expect.stringContaining(line) } });
+  }
 });

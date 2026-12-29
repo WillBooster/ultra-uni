@@ -35,7 +35,7 @@ impl<'s> Writer<'s> {
         let indent = if self.vue && level == 0 { 0 } else { level + 1 };
         let part = self
             .language(node, open)
-            .and_then(|language| format_embedded(language, body, indent))
+            .and_then(|language| format_embedded(language, body, indent, self.profile))
             .and_then(Result::ok);
         match part {
             Some(code) if !code.is_empty() => {
@@ -106,7 +106,7 @@ mod tests {
             include_str!("../../../../../test/fixtures/oss/workledger-index.html"),
             include_str!("../../../../../test/fixtures/oss/fixinator-index.html"),
         ] {
-            let formatted = super::super::format("html", source, None).unwrap();
+            let formatted = super::super::format("html", source, None, Default::default()).unwrap();
             assert_ne!(source, formatted);
             let expected = inline_bodies(source);
             assert!(!expected.is_empty());
