@@ -2,8 +2,9 @@ use std::ops::ControlFlow::{Break, Continue};
 
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
-use super::super::super::regex::{Tok, parse};
+use super::super::super::regex::{Regex, Tok};
 use super::super::super::scope::MAX_DECLARATIONS;
+use super::super::patterns::literal_parts;
 use super::at;
 use super::shape::{
     ExpressionDistances, MethodCall, arrow_expression, is_call, is_in_chain, is_logical, is_number,
@@ -43,7 +44,7 @@ impl Selection {
         if self.spread {
             spread(ctx, id, &call, &mut self.array_distances);
         }
-        if self.replace_all && ast.kind(call.member) == K::Member {
+        if self.replace_all && ast.kind(call.member) == K::Member && call.name == "replace" {
             replace_all(ctx, id, &call, &mut self.pattern_distances);
         }
         if self.at && ast.kind(call.member) == K::Member {
@@ -57,6 +58,28 @@ impl Selection {
         }
         if self.append {
             append(ctx, id, &call);
+        }
+    }
+
+    pub fn regex_literal(&self, ctx: &mut Ctx, id: Id, regex: &Regex, flags: &str) {
+        let ast = ctx.ast;
+        if self.replace_all
+            && flags.contains('g')
+            && !flags.contains(['i', 'm', 's', 'd', 'y'])
+            && let Some(call) = ast.ancestors(id).nth(1)
+            && replacement_pattern(ast, call) == Some(id)
+            && method_call(ast, call).is_some_and(|method| {
+                ast.kind(method.member) == K::Member && method.name == "replaceAll"
+            })
+            && regex.tokens.iter().all(|token| {
+                matches!(token.tok, Tok::Char { code, .. } if char::from_u32(code).is_some())
+            })
+        {
+            ctx.report(
+                REPLACE_ALL,
+                id,
+                "This global regular expression matches literal text",
+            );
         }
     }
 
@@ -378,23 +401,9 @@ fn array_candidate(ast: &Ast, value: Id, peeled: Id) -> bool {
 }
 
 fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall, patterns: &mut ExpressionDistances) {
-    let ast = ctx.ast;
-    if !matches!(call.name, "replace" | "replaceAll") {
-        return;
-    }
-    let args = ast.args(id);
-    let [pattern, _] = args[..] else {
-        return;
-    };
-    if call.name == "replaceAll" {
-        if is_plain_pattern(ast, pattern) {
-            ctx.report(
-                REPLACE_ALL,
-                pattern,
-                "This global regular expression matches literal text",
-            );
-        }
-    } else if is_global_pattern(ctx, pattern, patterns) {
+    if let Some(pattern) = replacement_pattern(ctx.ast, id)
+        && is_global_pattern(ctx, pattern, patterns)
+    {
         ctx.report(
             REPLACE_ALL,
             call.property,
@@ -403,27 +412,11 @@ fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall, patterns: &mut Expressi
     }
 }
 
-fn is_plain_pattern(ast: &Ast, id: Id) -> bool {
-    let Some((pattern, flags)) = regex_parts(ast, id) else {
-        return false;
-    };
-    if !flags.contains('g') || flags.contains(['i', 'm', 's', 'd', 'y']) {
-        return false;
-    }
-    let Ok(regex) = parse(pattern, flags) else {
-        return false;
-    };
-    regex
-        .tokens
-        .iter()
-        .all(|token| matches!(token.tok, Tok::Char { code, .. } if char::from_u32(code).is_some()))
-}
-
-fn regex_parts<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'a str, &'a str)> {
-    if ast.kind(id) != K::Regex {
-        return None;
-    }
-    ast.text(id).strip_prefix('/')?.rsplit_once('/')
+fn replacement_pattern(ast: &Ast, call: Id) -> Option<Id> {
+    let mut args = ast.arguments(call);
+    let pattern = args.next()?;
+    args.next()?;
+    args.next().is_none().then_some(pattern)
 }
 
 fn is_global_pattern(ctx: &Ctx, pattern: Id, distances: &mut ExpressionDistances) -> bool {
@@ -431,7 +424,7 @@ fn is_global_pattern(ctx: &Ctx, pattern: Id, distances: &mut ExpressionDistances
     distances.matches_within(pattern, MAX_DECLARATIONS, |value| {
         let value = ast.peel_types(value);
         match ast.kind(value) {
-            K::Regex => Break(regex_parts(ast, value).is_some_and(|(_, f)| f.contains('g'))),
+            K::Regex => Break(literal_parts(ast.text(value)).is_some_and(|(_, f)| f.contains('g'))),
             K::New => {
                 let is_regex = ast
                     .field(value, F::Constructor)

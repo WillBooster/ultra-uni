@@ -128,7 +128,7 @@ pub fn run(ctx: &mut Ctx, options: &crate::lint::Options) {
             K::Array => objects::array(ctx, id),
             K::Str | K::Template => literals::string(ctx, id),
             K::Number => literals::number(ctx, id),
-            K::Regex => patterns::literal(ctx, id),
+            K::Regex => patterns::literal(ctx, id, style.as_ref()),
             K::Await => calls::await_expression(ctx, id),
             K::Spread => {
                 expressions::optional_chain(ctx, id);

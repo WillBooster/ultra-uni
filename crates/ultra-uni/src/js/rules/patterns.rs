@@ -6,6 +6,7 @@ use super::super::Ctx;
 use super::super::ast::{F, Id, K};
 use super::super::regex::{Look, Regex, Tok, parse};
 use super::literals::string_value;
+use super::style::Selection;
 
 /// Checks `RegExp("...")` and `new RegExp("...")`.
 pub fn constructor(ctx: &mut Ctx, id: Id) {
@@ -48,13 +49,11 @@ pub fn constructor(ctx: &mut Ctx, id: Id) {
     }
 }
 
-pub fn literal(ctx: &mut Ctx, id: Id) {
+pub fn literal(ctx: &mut Ctx, id: Id, style: Option<&Selection>) {
     let ast = ctx.ast;
-    let text = ast.text(id);
-    let Some(end) = text.rfind('/').filter(|&end| end > 0) else {
+    let Some((pattern, flags)) = literal_parts(ast.text(id)) else {
         return;
     };
-    let (pattern, flags) = (&text[1..end], &text[end + 1..]);
     let regex = match parse(pattern, flags) {
         Ok(regex) => regex,
         Err(error) => {
@@ -66,6 +65,9 @@ pub fn literal(ctx: &mut Ctx, id: Id) {
             return;
         }
     };
+    if let Some(style) = style {
+        style.regex_literal(ctx, id, &regex, flags);
+    }
     let offset = ast.range(id).start + 1;
     let located = |range: &Range<usize>| offset + range.start..offset + range.end;
     backreferences(ctx, &regex, located);
@@ -97,6 +99,10 @@ pub fn literal(ctx: &mut Ctx, id: Id) {
         }
     }
     misleading_class(ctx, id, &regex, pattern, flags, offset);
+}
+
+pub fn literal_parts(text: &str) -> Option<(&str, &str)> {
+    text.strip_prefix('/')?.rsplit_once('/')
 }
 
 /// Reports a visible character that a class splits into parts.
