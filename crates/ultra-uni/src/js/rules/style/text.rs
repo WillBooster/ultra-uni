@@ -25,10 +25,7 @@ impl Selection {
     // code-gauge-allow functionCognitiveComplexity -- both rules share one pass over the escapes in each literal part
     fn escape_sequences(&self, ctx: &mut Ctx, id: Id) {
         let ast = ctx.ast;
-        if ast.parent_kind(id) == K::JsxAttribute
-            || !ast.text(id).contains('\\')
-            || is_raw_template(ast, id)
-        {
+        if ast.parent_kind(id) == K::JsxAttribute || is_raw_template(ast, id) {
             return;
         }
         let is_regex = ast.kind(id) == K::Regex;
@@ -91,7 +88,11 @@ fn is_raw_template(ast: &Ast, id: Id) -> bool {
 fn literal_parts(ast: &Ast, id: Id) -> Vec<Range<usize>> {
     let range = ast.range(id);
     if ast.kind(id) != K::Template {
-        return vec![range];
+        return if ast.text(id).contains('\\') {
+            vec![range]
+        } else {
+            Vec::new()
+        };
     }
     let mut parts = Vec::new();
     let mut start = range.start + 1;
@@ -101,7 +102,9 @@ fn literal_parts(ast: &Ast, id: Id) -> Vec<Range<usize>> {
             start = ast.range(part).end;
         }
     }
-    parts.push(start..range.end - 1);
+    if start < range.end {
+        parts.push(start..range.end - 1);
+    }
     parts
 }
 
