@@ -338,6 +338,15 @@ fn counts_nameof_as_an_operator_in_csharp() {
 }
 
 #[test]
+fn counts_a_cpp_duration_literal_as_one_operand() {
+    let source = include_str!("../../../test/fixtures/oss/bitcoin-time.cpp");
+    let report = measure_extended_source("cpp", source).unwrap();
+    let functions = report.metrics.complexity.unwrap().functions.unwrap();
+    let index = functions.iter().position(|f| f.start.line == 83).unwrap();
+    assert_eq!(report.function_extras[index].halstead.total_operands, 8);
+}
+
+#[test]
 fn counts_sized_and_deduced_types_by_spelling() {
     let c = include_str!("../../../test/fixtures/oss/curl-nonblock.c");
     let report = measure_extended_source("c", c).unwrap();

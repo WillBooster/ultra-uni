@@ -399,6 +399,7 @@ fn is_plain(node: Node) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Comment,
+    UserDefinedLiteral,
     /// A string, a character, a symbol, or a part of one.
     Text,
     Other,
@@ -422,6 +423,8 @@ impl Kind {
         .any(|word| kind.contains(word));
         if kind.contains("comment") || kind == "haddock" {
             Self::Comment
+        } else if kind == "user_defined_literal" {
+            Self::UserDefinedLiteral
         } else if is_text {
             Self::Text
         } else {
@@ -431,6 +434,7 @@ impl Kind {
 
     pub(crate) fn is_token(self, node: Node) -> bool {
         node.child_count() == 0
+            || self == Self::UserDefinedLiteral
             || self == Self::Text && is_plain(node)
             || node.named_child_count() == 0 && is_identifier(node.kind())
     }
@@ -458,7 +462,9 @@ impl Kind {
             return Class::Fixed;
         }
         let digits = text.trim_start_matches(['-', '+', '.']);
-        if self == Self::Text || digits.starts_with(|first: char| first.is_ascii_digit()) {
+        if matches!(self, Self::Text | Self::UserDefinedLiteral)
+            || digits.starts_with(|first: char| first.is_ascii_digit())
+        {
             return Class::Literal;
         }
         // Grammars name some keywords, such as JavaScript's `this`.
