@@ -81,6 +81,9 @@ impl<'a> Project<'a> {
             let (parsed, scopes) = parse_input(path, source, language, checked, lint.as_mut())?;
             project.add_file(path, parsed, checked, esm, scopes);
         }
+        for file in project.files.iter_mut().filter(|file| file.checked) {
+            file.outcomes = super::flow::outcomes(&file.ast, &project.never_names);
+        }
         project.join_fragments();
         project.index_assertions();
         Ok(project)
@@ -128,11 +131,6 @@ impl<'a> Project<'a> {
         } = parsed;
         let file = self.files.len();
         let scopes = checked.then(|| scopes.unwrap_or_else(|| Scopes::new(&ast)));
-        let outcomes = if checked {
-            super::flow::outcomes(&ast)
-        } else {
-            HashMap::new()
-        };
         let writes = super::flow::writes(&ast);
         let last_writes = (scopes.as_ref())
             .map(|scopes| super::flow::last_writes(&ast, scopes))
@@ -143,7 +141,7 @@ impl<'a> Project<'a> {
         let mut input = File {
             path,
             types: RefCell::default(),
-            outcomes,
+            outcomes: HashMap::new(),
             assertion_indexes: HashMap::new(),
             writes,
             last_writes,

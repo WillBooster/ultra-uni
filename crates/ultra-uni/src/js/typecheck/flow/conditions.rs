@@ -1,4 +1,4 @@
-use super::outcomes::{Outcome, call_of, leaving_calls};
+use super::outcomes::{Outcome, call_of, leaving_calls, possible_exit};
 
 use super::super::File;
 use super::writes::{
@@ -375,19 +375,16 @@ impl<'a> Project<'a> {
     /// without the declarations of Node.js.
     fn never_returns(&self, call: Site) -> bool {
         let ast = self.ast(call);
-        let Some(callee) = ast.callee(call.id) else {
+        let Some(exit) = possible_exit(ast, call.id, &self.never_names) else {
             return false;
         };
-        let name = ast.property_name(callee).unwrap_or(ast.text(callee));
-        let is_missing_exit = name == "exit"
-            && ast.field(callee, F::Object).is_some_and(|object| {
-                ast.is_ident(object, "process")
-                    && (self.declaration(call.at(object)).is_none()
-                        || self.is_from_missing_module(call.at(object)))
-            });
+        let is_missing_exit = exit.process.is_some_and(|object| {
+            self.declaration(call.at(object)).is_none()
+                || self.is_from_missing_module(call.at(object))
+        });
         is_missing_exit
-            || self.never_names.contains(name)
-                && matches!(self.infer(call.at(callee)), Type::Function(function)
+            || exit.declared
+                && matches!(self.infer(call.at(exit.callee)), Type::Function(function)
                 if !self.ast(function).is(function.id, &[K::Arrow, K::Function])
                     && matches!(self.returns(function), Type::Atom("never")))
     }

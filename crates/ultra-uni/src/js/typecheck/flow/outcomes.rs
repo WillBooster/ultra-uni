@@ -2,7 +2,7 @@ use super::{
     Ast, F, Id, K,
     conditions::{has_break, statement_list},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub(in super::super) struct Outcome {
     pub(super) test: Id,
@@ -70,13 +70,13 @@ impl Outcome {
 }
 
 /// What the statements in each list tell about the code after them.
-pub(in super::super) fn outcomes(ast: &Ast) -> HashMap<Id, Vec<Outcome>> {
+pub(in super::super) fn outcomes(ast: &Ast, never: &HashSet<&str>) -> HashMap<Id, Vec<Outcome>> {
     let mut outcomes = HashMap::new();
     for (id, node) in ast.nodes.iter().enumerate() {
         if matches!(node.kind, K::If | K::ExpressionStatement)
             && let Some(list) = ast.parent(id)
             && statement_list(ast.kind(list))
-            && let Some(outcome) = outcome(ast, id)
+            && let Some(outcome) = outcome(ast, id, never)
         {
             outcomes.entry(list).or_insert_with(Vec::new).push(outcome);
         }
@@ -84,7 +84,7 @@ pub(in super::super) fn outcomes(ast: &Ast) -> HashMap<Id, Vec<Outcome>> {
     outcomes
 }
 
-fn outcome(ast: &Ast, statement: Id) -> Option<Outcome> {
+fn outcome(ast: &Ast, statement: Id, never: &HashSet<&str>) -> Option<Outcome> {
     if ast.kind(statement) != K::If {
         return Some(Outcome {
             test: call_of(ast, statement)?,
@@ -111,11 +111,36 @@ fn outcome(ast: &Ast, statement: Id) -> Option<Outcome> {
             Some((truth, calls))
         })
         .min_by_key(|(_, calls)| calls.len())
+        .filter(|(_, calls)| {
+            calls
+                .iter()
+                .all(|&id| possible_exit(ast, id, never).is_some())
+        })
         .map(|(truth, calls)| Outcome {
             test,
             truth,
             path: Path::Exit(calls),
         })
+}
+
+pub(super) struct ExitCall {
+    pub(super) callee: Id,
+    pub(super) process: Option<Id>,
+    pub(super) declared: bool,
+}
+
+pub(super) fn possible_exit(ast: &Ast, call: Id, never: &HashSet<&str>) -> Option<ExitCall> {
+    let callee = ast.callee(call)?;
+    let name = ast.property_name(callee).unwrap_or(ast.text(callee));
+    let process = ast
+        .field(callee, F::Object)
+        .filter(|&id| name == "exit" && ast.is_ident(id, "process"));
+    let declared = never.contains(name);
+    (process.is_some() || declared).then_some(ExitCall {
+        callee,
+        process,
+        declared,
+    })
 }
 
 fn collect_exit_tests(ast: &Ast, statement: Id, depth: usize, tests: &mut Vec<Id>) -> bool {
