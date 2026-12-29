@@ -330,17 +330,7 @@ pub fn combined_arrays(ast: &Ast, parents: &ExpressionParents) -> HashSet<Id> {
 
 pub fn top_level_promise(ctx: &mut Ctx, id: Id, combined: &HashSet<Id>) {
     let ast = ctx.ast;
-    if ast.parent(id).is_some_and(|list| combined.contains(&list)) {
-        return;
-    }
-    let in_function = ast.near_ancestors(id).any(|outer| match ast.kind(outer) {
-        K::Arrow | K::ClassBody => true,
-        K::Block => ast
-            .parent(outer)
-            .is_some_and(|owner| ast.is_function(owner)),
-        _ => false,
-    });
-    if in_function || !is_call(ast, id) || is_handled(ast, id) {
+    if !is_call(ast, id) || ast.parent(id).is_some_and(|list| combined.contains(&list)) {
         return;
     }
     let Some(callee) = ast.field(id, F::Function) else {
@@ -362,7 +352,19 @@ pub fn top_level_promise(ctx: &mut Ctx, id: Id, combined: &HashSet<Id>) {
     } else {
         return;
     };
-    ctx.report(TOP_LEVEL, id, message);
+    if !is_handled(ast, id) && !in_function_or_class(ast, id) {
+        ctx.report(TOP_LEVEL, id, message);
+    }
+}
+
+fn in_function_or_class(ast: &Ast, id: Id) -> bool {
+    ast.near_ancestors(id).any(|outer| match ast.kind(outer) {
+        K::Arrow | K::ClassBody => true,
+        K::Block => ast
+            .parent(outer)
+            .is_some_and(|owner| ast.is_function(owner)),
+        _ => false,
+    })
 }
 
 fn value_called_once(ctx: &Ctx, callee: Id) -> Option<Id> {
