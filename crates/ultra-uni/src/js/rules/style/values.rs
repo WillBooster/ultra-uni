@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::super::scope::flag;
@@ -10,13 +12,13 @@ use super::{
 };
 
 impl Selection {
-    pub(super) fn value(&self, ctx: &mut Ctx, id: Id) {
+    pub(super) fn value(&mut self, ctx: &mut Ctx, id: Id) {
         let kind = ctx.ast.kind(id);
         match kind {
             K::Null if self.null => null(ctx, id),
             K::Member if self.length => length(ctx, id, &self.parents),
             K::Await if self.await_member => await_member(ctx, id),
-            K::Binary if self.index_check => index_check(ctx, id),
+            K::Binary if self.index_check => index_check(ctx, id, &mut self.index_searches),
             K::Ident if self.undefined && ctx.is_undefined(id) => undefined(ctx, id),
             _ if self.object_default && ctx.ast.is_function(id) => object_default(ctx, id),
             _ => {}
@@ -227,7 +229,7 @@ fn await_member(ctx: &mut Ctx, id: Id) {
     }
 }
 
-fn index_check(ctx: &mut Ctx, id: Id) {
+fn index_check(ctx: &mut Ctx, id: Id, searches: &mut HashMap<Id, bool>) {
     let ast = ctx.ast;
     let (Some(left), Some(right)) = (ast.field(id, F::Left), ast.field(id, F::Right)) else {
         return;
@@ -243,19 +245,19 @@ fn index_check(ctx: &mut Ctx, id: Id) {
         return;
     };
     let symbol = &ctx.scopes.symbols[symbol];
-    let method = symbol
+    let Some(call) = symbol
         .decls
         .first()
         .filter(|_| symbol.flags & flag::CONST != 0)
         .and_then(|decl| ast.field(decl.node, F::Value))
-        .filter(|&call| ast.kind(call) == K::Call && !is_in_chain(ast, call))
-        .and_then(|call| method_call(ast, call));
-    if !method.is_some_and(|method| {
-        matches!(
-            method.name,
-            "indexOf" | "lastIndexOf" | "findIndex" | "findLastIndex"
-        )
-    }) {
+        .filter(|&call| ast.kind(call) == K::Call)
+    else {
+        return;
+    };
+    if !*searches
+        .entry(call)
+        .or_insert_with(|| is_index_search(ast, call))
+    {
         return;
     }
     let fix = ctx.replace(
@@ -269,6 +271,16 @@ fn index_check(ctx: &mut Ctx, id: Id) {
         format!("Compare the index with `{expected} -1`"),
         fix,
     );
+}
+
+fn is_index_search(ast: &Ast, call: Id) -> bool {
+    !is_in_chain(ast, call)
+        && method_call(ast, call).is_some_and(|method| {
+            matches!(
+                method.name,
+                "indexOf" | "lastIndexOf" | "findIndex" | "findLastIndex"
+            )
+        })
 }
 
 fn object_default(ctx: &mut Ctx, function: Id) {

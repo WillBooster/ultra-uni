@@ -9,7 +9,7 @@ mod shape;
 mod text;
 mod values;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::super::ast::{Ast, F, Id, K};
 use super::super::{Ctx, Fix};
@@ -26,6 +26,8 @@ macro_rules! optional_rules {
             comparison: Option<(Equality, NullComparison)>,
             parents: shape::ExpressionParents,
             combined: HashSet<Id>,
+            index_searches: HashMap<Id, bool>,
+            possible_arrays: HashMap<Id, bool>,
             $($field: bool,)*
         }
 
@@ -138,7 +140,7 @@ impl Selection {
     }
 
     // code-gauge-allow functionNcss -- one arm per kind of syntax
-    pub fn check(&self, ctx: &mut Ctx, id: Id) {
+    pub fn check(&mut self, ctx: &mut Ctx, id: Id) {
         match ctx.ast.kind(id) {
             K::Binary => {
                 if self.equality {
@@ -185,7 +187,7 @@ impl Selection {
         }
     }
 
-    fn check_declaration(&self, ctx: &mut Ctx, id: Id, kind: K) {
+    fn check_declaration(&mut self, ctx: &mut Ctx, id: Id, kind: K) {
         match kind {
             K::TypeAlias if self.interfaces => interface(ctx, id),
             K::Primitive if self.any && ctx.ast.text(id) == "any" => {

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::super::regex::{Tok, parse};
@@ -21,7 +23,7 @@ impl Selection {
         }
     }
 
-    pub(super) fn invocation(&self, ctx: &mut Ctx, id: Id) {
+    pub(super) fn invocation(&mut self, ctx: &mut Ctx, id: Id) {
         let ast = ctx.ast;
         if !is_call(ast, id) {
             return;
@@ -39,7 +41,7 @@ impl Selection {
             query(ctx, id, &call);
         }
         if self.spread {
-            spread(ctx, id, &call);
+            spread(ctx, id, &call, &mut self.possible_arrays);
         }
         if self.replace_all && ast.kind(call.member) == K::Member {
             replace_all(ctx, id, &call);
@@ -272,7 +274,7 @@ fn query(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     }
 }
 
-fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall) {
+fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall, arrays: &mut HashMap<Id, bool>) {
     let ast = ctx.ast;
     if ast.peel(ast.field(id, F::Function).unwrap_or(id)) != call.member {
         return;
@@ -290,8 +292,12 @@ fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall) {
         {
             "This call uses `Array.from` without a mapping function"
         }
-        "concat" if can_be_array(ctx, call.object) => "This call combines values with `concat`",
-        "slice" if copies_all(ctx, call, object, &args) => "This call slices the full range",
+        "concat" if can_be_array(ctx, call.object, arrays) => {
+            "This call combines values with `concat`"
+        }
+        "slice" if copies_all(ast, object, &args) && can_be_array(ctx, call.object, arrays) => {
+            "This call slices the full range"
+        }
         "toSpliced" if args.is_empty() && ast.kind(object) != K::Array => {
             "This call uses `toSpliced` without arguments"
         }
@@ -300,8 +306,7 @@ fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     ctx.report(SPREAD, id, message);
 }
 
-fn copies_all(ctx: &Ctx, call: &MethodCall, object: Id, args: &[Id]) -> bool {
-    let ast = ctx.ast;
+fn copies_all(ast: &Ast, object: Id, args: &[Id]) -> bool {
     let from_start = match args {
         [] => true,
         [start] => is_number(ast, ast.peel(*start), 0.0),
@@ -313,11 +318,7 @@ fn copies_all(ctx: &Ctx, call: &MethodCall, object: Id, args: &[Id]) -> bool {
             .is_some_and(|callee| is_buffer_class(ast.text(callee)));
     let named_buffer = ast.kind(object) == K::Ident
         && matches!(ast.text(object), "arrayBuffer" | "blob" | "buffer" | "file");
-    from_start
-        && !is_buffer
-        && !named_buffer
-        && !ast.is(object, &[K::Array, K::This])
-        && can_be_array(ctx, call.object)
+    from_start && !is_buffer && !named_buffer && !ast.is(object, &[K::Array, K::This])
 }
 
 fn is_buffer_class(name: &str) -> bool {
@@ -325,53 +326,63 @@ fn is_buffer_class(name: &str) -> bool {
         || is_enforced_builtin(name) && name.len() > "Array".len() && name.ends_with("Array")
 }
 
-fn can_be_array(ctx: &Ctx, value: Id) -> bool {
+fn can_be_array(ctx: &Ctx, object: Id, arrays: &mut HashMap<Id, bool>) -> bool {
     let ast = ctx.ast;
-    let mut value = value;
+    let mut value = object;
     for _ in 0..MAX_DECLARATIONS {
         let peeled = ast.peel(value);
-        if ast.is(
-            peeled,
-            &[
-                K::Str,
-                K::Number,
-                K::Regex,
-                K::True,
-                K::False,
-                K::Null,
-                K::Template,
-            ],
-        ) || ast.kind(peeled) == K::Binary && !is_logical(ast, peeled)
-        {
-            return false;
-        }
-        if ast.kind(value) == K::Call {
-            return !ast
-                .callee(value)
-                .is_some_and(|callee| ast.property_name(callee) == Some("join"))
-                || ast.arguments(value).nth(1).is_some();
-        }
-        let name = if ast.kind(peeled) == K::Ident {
-            let initializer = ctx.scopes.resolve(peeled).and_then(|symbol| {
+        if ast.kind(peeled) == K::Ident
+            && let Some(initializer) = ctx.scopes.resolve(peeled).and_then(|symbol| {
                 let decl = ctx.scopes.symbols[symbol].decls.first()?;
                 (ast.kind(decl.node) == K::Declarator)
                     .then(|| ast.field(decl.node, F::Value))
                     .flatten()
-            });
-            if let Some(initializer) = initializer {
-                value = initializer;
-                continue;
-            }
-            Some(ast.text(peeled))
+            })
+        {
+            value = initializer;
+            continue;
+        }
+        let classify = || array_candidate(ast, value, peeled);
+        return if value == object {
+            classify()
         } else {
-            ast.property_name(peeled)
+            *arrays.entry(value).or_insert_with(classify)
         };
-        return !name.is_some_and(|name| {
-            name.starts_with(|c: char| c.is_ascii_uppercase())
-                && name.contains(|c: char| c.is_ascii_lowercase())
-        });
     }
     false
+}
+
+fn array_candidate(ast: &Ast, value: Id, peeled: Id) -> bool {
+    if ast.is(
+        peeled,
+        &[
+            K::Str,
+            K::Number,
+            K::Regex,
+            K::True,
+            K::False,
+            K::Null,
+            K::Template,
+        ],
+    ) || ast.kind(peeled) == K::Binary && !is_logical(ast, peeled)
+    {
+        return false;
+    }
+    if ast.kind(value) == K::Call {
+        return !ast
+            .callee(value)
+            .is_some_and(|callee| ast.property_name(callee) == Some("join"))
+            || ast.arguments(value).nth(1).is_some();
+    }
+    let name = if ast.kind(peeled) == K::Ident {
+        Some(ast.text(peeled))
+    } else {
+        ast.property_name(peeled)
+    };
+    !name.is_some_and(|name| {
+        name.starts_with(|c: char| c.is_ascii_uppercase())
+            && name.contains(|c: char| c.is_ascii_lowercase())
+    })
 }
 
 fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall) {
