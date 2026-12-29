@@ -4,6 +4,19 @@ use super::{
 };
 use Type::*;
 
+#[derive(Clone, Copy)]
+pub(super) struct Selection {
+    signature: Site,
+    ambiguous: bool,
+}
+
+#[derive(Default)]
+struct Failures {
+    arity: Option<Issue>,
+    arguments: Option<Issue>,
+    viable: usize,
+}
+
 impl<'a> Project<'a> {
     pub(super) fn call_result(&self, site: Site) -> Type<'a> {
         let ast = self.ast(site);
@@ -63,10 +76,11 @@ impl<'a> Project<'a> {
     }
 
     fn function_result(&self, site: Site, function: Site) -> Type<'a> {
-        if self.has_undecided_overload(site, function) {
+        let selected = self.resolve_call(site, function);
+        if selected.ambiguous {
             return Opaque;
         }
-        let function = self.resolved_signature(site, function);
+        let function = selected.signature;
         if let Some(indexed) = self.indexed_result(function, site, function) {
             return indexed;
         }
@@ -337,89 +351,92 @@ impl<'a> Project<'a> {
     }
 
     pub(super) fn resolved_signature(&self, site: Site, function: Site) -> Site {
-        if let Some(&(signature, _)) = self.inferences.call_signatures.borrow().get(&site) {
-            return signature;
-        }
-        let (signature, issue) = self.select_signature(site, function);
-        self.inferences
-            .call_signatures
-            .borrow_mut()
-            .insert(site, (signature, issue));
-        signature
+        self.resolve_call(site, function).signature
     }
 
-    fn select_signature(&self, site: Site, function: Site) -> (Site, Option<Issue>) {
+    fn resolve_call(&self, site: Site, function: Site) -> Selection {
+        let cache = &self.inferences.call_signatures;
+        if let Some(&(selected, _)) = cache.borrow().get(&site) {
+            return selected;
+        }
+        let (selected, issue) = self.select_signature(site, function);
+        cache.borrow_mut().insert(site, (selected, issue));
+        selected
+    }
+
+    fn select_signature(&self, site: Site, function: Site) -> (Selection, Option<Issue>) {
         let ast = self.ast(site);
         let args = ast.args(site.id);
-        if args.iter().any(|&id| ast.kind(id) == K::Spread)
+        let unchecked = args.iter().any(|&id| ast.kind(id) == K::Spread)
             || ast
                 .field(site.id, F::Arguments)
-                .is_some_and(|id| ast.kind(id) == K::Template)
-        {
-            return (function, None);
-        }
-        let mut first = None;
-        let mut first_viable = None;
-        let mut viable = 0;
-        let mut is_certain = true;
+                .is_some_and(|id| ast.kind(id) == K::Template);
         let signatures = self.overloads(function);
-        for &candidate in &signatures {
-            let Some(problem) = self.check_arguments(site, candidate, &args) else {
-                if signatures.len() > 1 && self.breaks_constraint(site, candidate, &args) {
-                    is_certain = false;
-                    continue;
-                }
-                return (candidate, None);
-            };
-            if problem.code == 2554 {
-                first.get_or_insert(problem);
-            } else {
-                viable += 1;
-                first_viable.get_or_insert(problem);
-            }
-        }
-        if !is_certain {
-            return (function, None);
-        }
-        let mut first = first_viable.or(first);
-        if signatures.len() > 1
-            && viable != 1
-            && let Some(problem) = &mut first
-        {
-            problem.code = 2769;
-            problem.message = "No overload matches this call.".into();
-        }
-        (function, first)
-    }
-
-    fn has_undecided_overload(&self, site: Site, function: Site) -> bool {
-        let args = self.ast(site).args(site.id);
-        let signatures = self.overloads(function);
-        if signatures.len() < 2 {
-            return false;
-        }
-        let is_opaque =
-            |site| (self.infer(site).choices().iter()).any(|part| matches!(part, Opaque));
-        let has_unknown = args
-            .iter()
-            .any(|&arg| self.infer(site.at(arg)).choices().iter().any(Type::unknown));
-        let takes_opaque =
-            |signature| (self.parameters(signature).into_iter().take(args.len())).any(is_opaque);
-        let mut first: Option<Type> = None;
+        let overloaded = signatures.len() > 1;
+        let mut selected = unchecked.then_some(function);
+        let mut ambiguous = (!overloaded || ast.kind(site.id) == K::New).then_some(false);
+        let mut first_result = None;
+        let mut failures = Failures::default();
+        let mut matched = unchecked;
+        let unknown = ambiguous.is_none()
+            && args
+                .iter()
+                .any(|&arg| self.infer(site.at(arg)).choices().iter().any(Type::unknown));
         for candidate in signatures {
-            if self.check_arguments(site, candidate, &args).is_some() {
+            if selected.is_some() && ambiguous.is_some() {
+                break;
+            }
+            if let Some(problem) = self.check_arguments(site, candidate, &args) {
+                failures.record(problem);
                 continue;
             }
-            let result = self.returns(candidate);
-            if (first.as_ref()).is_some_and(|first| !result.same_evidence(first)) {
-                return true;
+            matched = true;
+            if selected.is_none() && !(overloaded && self.breaks_constraint(site, candidate, &args))
+            {
+                selected = Some(candidate);
             }
-            if !has_unknown && !takes_opaque(candidate) {
-                return false;
-            }
-            first.get_or_insert(result);
+            ambiguous = ambiguous.or_else(|| {
+                self.compare_returns(candidate, args.len(), unknown, &mut first_result)
+            });
         }
-        false
+        let choice = Selection {
+            signature: selected.unwrap_or(function),
+            ambiguous: ambiguous.unwrap_or(false),
+        };
+        let issue = if matched {
+            None
+        } else {
+            failures.issue(overloaded)
+        };
+        (choice, issue)
+    }
+
+    fn compare_returns(
+        &self,
+        candidate: Site,
+        count: usize,
+        unknown: bool,
+        first: &mut Option<Type<'a>>,
+    ) -> Option<bool> {
+        let uncertain = unknown
+            || self
+                .parameters(candidate)
+                .into_iter()
+                .take(count)
+                .any(|param| {
+                    self.infer(param)
+                        .choices()
+                        .iter()
+                        .any(|part| matches!(part, Opaque))
+                });
+        if let Some(previous) = first {
+            if !self.returns(candidate).same_evidence(previous) {
+                return Some(true);
+            }
+        } else if uncertain {
+            *first = Some(self.returns(candidate));
+        }
+        (!uncertain).then_some(false)
     }
 
     pub(super) fn overloads(&self, function: Site) -> Vec<Site> {
@@ -696,5 +713,25 @@ impl<'a> Project<'a> {
                     .unwrap_or(Parameter(key))
             }
         }))
+    }
+}
+
+impl Failures {
+    fn record(&mut self, problem: Issue) {
+        if problem.code == 2554 {
+            self.arity.get_or_insert(problem);
+        } else {
+            self.viable += 1;
+            self.arguments.get_or_insert(problem);
+        }
+    }
+
+    fn issue(self, overloaded: bool) -> Option<Issue> {
+        let mut problem = self.arguments.or(self.arity)?;
+        if overloaded && self.viable != 1 {
+            problem.code = 2769;
+            problem.message = "No overload matches this call.".into();
+        }
+        Some(problem)
     }
 }
