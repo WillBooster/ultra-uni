@@ -317,10 +317,10 @@ pub fn combined_arrays(ast: &Ast, parents: &ExpressionParents) -> HashSet<Id> {
         let Some(call) = parents.outer_parent(ast, list) else {
             continue;
         };
-        if let Some(method) = method_call(ast, call)
+        if ast.arguments(call).take(2).count() == 1
+            && let Some(method) = method_call(ast, call)
             && ast.is_ident(ast.peel_types(method.object), "Promise")
             && matches!(method.name, "all" | "allSettled" | "any" | "race")
-            && ast.arguments(call).take(2).count() == 1
         {
             combined.insert(list);
         }

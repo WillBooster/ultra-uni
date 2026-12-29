@@ -69,13 +69,10 @@ fn error_handler(ast: &Ast, decl: &Decl) -> Option<Id> {
     let wrapped = |&id: &Id| ast.parent(id).filter(|&outer| ast.kind(outer) == K::Paren);
     let argument = std::iter::successors(Some(function), wrapped).last()?;
     let args = ast.parent(argument).filter(|&id| ast.kind(id) == K::Args)?;
+    let position = ast.children(args).take(2).position(|id| id == argument)?;
     let call = ast.parent(args)?;
-    let position = match ast.property_name(ast.field(call, F::Function)?)? {
-        "catch" => 0,
-        "then" => 1,
-        _ => return None,
-    };
-    (ast.children(args).nth(position) == Some(argument)).then_some(function)
+    let method = ast.property_name(ast.field(call, F::Function)?)?;
+    matches!((method, position), ("catch", 0) | ("then", 1)).then_some(function)
 }
 
 struct Taken<'a> {
