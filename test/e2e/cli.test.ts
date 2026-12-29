@@ -237,6 +237,74 @@ debugger;
   expect(quiet.stdout).toMatch(/^app\.ts:3:14 error TS2322 [^\n]+\n$/u);
 });
 
+test('checks installed declarations only on request and keeps them out of lint and fixes', () => {
+  const modules = path.join(cwd, 'node_modules');
+  const pkg = path.join(modules, '@demo/time');
+  mkdirSync(path.join(pkg, 'types'), { recursive: true });
+  writeFileSync(
+    path.join(pkg, 'package.json'),
+    JSON.stringify({ exports: { './clock': { types: './types/index.d.ts' } } })
+  );
+  writeFileSync(path.join(pkg, 'types/index.d.ts'), "export { Clock } from './clock.js';\n");
+  const dependency = path.join(pkg, 'types/clock.d.ts');
+  const declaration = 'export declare class Clock { now(): number }   \n';
+  writeFileSync(dependency, declaration);
+  writeFileSync(
+    path.join(cwd, 'app.ts'),
+    `import { Clock } from '@demo/time/clock';
+export const read = new Clock().now;
+export const text: string = new Clock().now();
+`
+  );
+  const args = ['lint', '--json', '.'];
+  expect(run([...args, '--load-declarations']).status).toBe(2);
+  expect(JSON.parse(run([...args, '--type-check']).stdout)).toMatchObject([{ code: 'TS2307' }]);
+  args.push('--load-declarations');
+  const method = { file: 'app.ts', rule: 'typescript/unbound-method' };
+  expect(JSON.parse(run([...args, '--type-aware'], '', 'bun').stdout)).toMatchObject([method]);
+  for (const flag of [[], ['--fix'], ['--cache']]) {
+    const result = run([...args, '--type-check', ...flag]);
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject([method, { file: 'app.ts', code: 'TS2322' }]);
+  }
+  expect(readFileSync(dependency, 'utf8')).toBe(declaration);
+});
+
+test('resolves nested packages from each importer and follows explicit declaration references', () => {
+  for (const [root, type] of [
+    ['.', 'string'],
+    ['sub', 'number'],
+  ] as const) {
+    const pkg = path.join(cwd, root, 'node_modules/demo');
+    mkdirSync(pkg, { recursive: true });
+    writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ types: './types.d.ts' }));
+    writeFileSync(path.join(pkg, 'types.d.ts'), `export declare const value: ${type};\n`);
+    writeFileSync(
+      path.join(cwd, root, 'app.ts'),
+      `import { value } from 'demo'; export const result: ${type} = value;\n`
+    );
+  }
+  const types = path.join(cwd, 'node_modules/@types/local');
+  mkdirSync(types, { recursive: true });
+  writeFileSync(path.join(types, 'package.json'), JSON.stringify({ types: 'index.d.ts' }));
+  writeFileSync(path.join(types, 'index.d.ts'), '/// <reference path="./globals.d.ts" />\n');
+  writeFileSync(path.join(types, 'globals.d.ts'), 'declare const count: number;\n');
+  const node = path.join(cwd, 'node_modules/@types/node');
+  mkdirSync(node);
+  writeFileSync(path.join(node, 'package.json'), JSON.stringify({ types: 'index.d.ts' }));
+  writeFileSync(path.join(node, 'index.d.ts'), "declare module 'node:os' { export function cpus(): unknown[]; }\n");
+  writeFileSync(
+    path.join(cwd, 'globals.ts'),
+    `/// <reference types="local" />
+import { cpus } from 'node:os';
+export const result: number = count;
+export const cores = cpus();
+`
+  );
+  const result = run(['lint', '--type-check', '--load-declarations', '--json', '.']);
+  expect(result).toEqual({ status: 0, stdout: '[]\n', stderr: '' });
+});
+
 test('honors the configured equality mode and severity', () => {
   writeFileSync(path.join(cwd, 'app.ts'), 'export const ok = x != null && x == y;\n');
   writeFileSync(path.join(cwd, 'rules.json'), JSON.stringify({ rules: { eqeqeq: ['error', 'smart'] } }));

@@ -1,3 +1,5 @@
+mod sources;
+pub(crate) use sources::Declarations;
 pub(super) mod namespaces;
 
 use std::sync::LazyLock;
@@ -24,63 +26,25 @@ impl<'a> Project<'a> {
         files: &'a BTreeMap<String, String>,
         options: Options,
     ) -> Result<Self, String> {
-        Self::load_with_lint(files, options, None)
+        Self::load_with_lint(files, options, None, None)
     }
 
     pub(super) fn load_with_lint(
         files: &'a BTreeMap<String, String>,
         options: Options,
-        mut lint: Option<project_lint::SingleFile<'_>>,
+        lint: Option<project_lint::SingleFile<'_>>,
+        declarations: Option<&'a Declarations>,
     ) -> Result<Self, String> {
         let mut project = Self {
-            paths: HashMap::new(),
-            files: Vec::new(),
-            globals: Exports::default(),
-            augmentations: HashMap::new(),
-            primary_interfaces: HashMap::new(),
-            assignments: HashMap::new(),
-            ambient: BTreeMap::new(),
-            module_augmentations: Vec::new(),
-            never_names: HashSet::new(),
-            assertions: HashSet::new(),
+            declarations,
             options,
-            members: members::Index::default(),
-            depth: Cell::new(0),
-            path_depth: Cell::new(0),
-            inferences: Inferences::default(),
-            height: Cell::new(0),
+            ..Default::default()
         };
         project.add_file("", COLLECTIONS.clone()?, false, false, None);
         if options.browser {
             project.add_file("", BROWSER.clone()?, false, false, None);
         }
-        let mut paths = HashSet::with_capacity(files.len());
-        let mut sources = Vec::new();
-        let mut packages = HashMap::new();
-        for (path, source) in files {
-            let key = normalize(path)?;
-            if key.rsplit('/').next() == Some("package.json") {
-                let module = serde_json::from_str::<serde_json::Value>(source)
-                    .is_ok_and(|json| json["type"] == "module");
-                packages.insert(directory(&key).to_owned(), module);
-            }
-            if !paths.insert(key.clone()) {
-                return Err(format!("More than one file resolves to {key}"));
-            }
-            if let Some((language, checked)) = language(path) {
-                sources.push((key, path, source, language, checked));
-            }
-        }
-        drop(paths);
-        project.files.reserve_exact(sources.len());
-        project.paths.reserve(sources.len());
-        for (key, path, source, language, checked) in sources {
-            let esm =
-                options.module_resolution == ModuleResolution::NodeNext && is_esm(&key, &packages);
-            project.paths.insert(key, project.files.len());
-            let (parsed, scopes) = parse_input(path, source, language, checked, lint.as_mut())?;
-            project.add_file(path, parsed, checked, esm, scopes);
-        }
+        project.add_sources(files, lint)?;
         for file in project.files.iter_mut().filter(|file| file.checked) {
             file.outcomes = super::flow::outcomes(&file.ast, &project.never_names);
         }
@@ -365,6 +329,13 @@ impl<'a> Project<'a> {
             {
                 return Some((module, ""));
             }
+        }
+        if let Some(declarations) = self.declarations
+            && let Some(imports) = declarations.imports.get(self.files[site.file].path)
+            && let Some(target) = imports.get(specifier)
+            && let Some(&file) = self.paths.get(target)
+        {
+            return Some((Site { file, id: 0 }, ""));
         }
         let directory_only = matches!(specifier.rsplit('/').next(), Some("" | "." | ".."));
         if !relative(specifier) {

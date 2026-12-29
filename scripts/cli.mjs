@@ -35,7 +35,7 @@ import { lintOutput } from './lintOutput.mjs';
 const usage = `Usage: ultra-uni <command> [options] <paths...>
   lint     [--cache] [--config file.json] [--fix [--unsafe] | --fix-dangerously]
            [--deny-warnings | --max-warnings N] [--quiet] [--json | --format json]
-           [--type-aware] [--type-check] [--project-config file.json]
+           [--type-aware] [--type-check] [--load-declarations] [--project-config file.json]
   format   [--cache] [--check | --write] [--profile default|oxfmt]
   measure  Print aggregate complexity metrics as JSON
   clones   [--min-tokens N] [--min-similarity N]
@@ -51,7 +51,8 @@ Use --cache to remember clean single-file checks under .cache/ultra-uni.
 
 --type-aware adds project lint rules. --type-check also reports type errors.
 Only selected JS, TS, TSX and package.json files under the current directory
-form the project. --project-config accepts checkProject options.
+form the project. --load-declarations adds referenced dependency types as
+read-only context. --project-config accepts checkProject options.
 
 Use --stdin-filepath <path> instead of paths to read standard input.
 With standard input, format prints the result unless --check is set.
@@ -84,7 +85,7 @@ npm-shrinkwrap.json
 pnpm-lock.yaml`);
 
 try {
-  process.exitCode = main(process.argv.slice(2));
+  process.exitCode = await main(process.argv.slice(2));
 } catch (error) {
   console.error(error.message);
   process.exitCode = 2;
@@ -110,6 +111,7 @@ function main([command, ...args]) {
         format: { ...string, short: 'f' },
         'type-aware': flag,
         'type-check': flag,
+        'load-declarations': flag,
         'project-config': string,
       },
     ],
@@ -272,8 +274,8 @@ function lintFiles(flags, files) {
       else output.add(file, code, findings);
       return 0;
     },
-    finish(status) {
-      project?.report(output, status);
+    async finish(status) {
+      await project?.report(output, status);
       cache?.save();
       return Math.max(status, output.finish());
     },
@@ -291,9 +293,6 @@ function lintProject(flags, files, lintOptions) {
   if (!sources) return;
   const pending = new Map();
   const shared = !flags.fix && !flags.cache;
-  const analyze = shared
-    ? (checks) => verifyFiles(sources, { lint: lintOptions, project: checks })
-    : (checks) => checks && checkProject(sources, checks);
   return {
     defer(file) {
       return shared && Object.hasOwn(sources, file);
@@ -302,8 +301,9 @@ function lintProject(flags, files, lintOptions) {
       if (Object.hasOwn(sources, file)) sources[file] = code;
       pending.set(file, { findings, text: flags.format && findings.length > 0 ? code : undefined });
     },
-    report(output, status) {
-      const result = analyze(status === 2 ? undefined : project);
+    async report(output, status) {
+      const checks = status === 2 ? undefined : project;
+      const result = await analyzeProject(sources, checks, lintOptions, shared, flags['load-declarations']);
       for (const [file, { findings, text }] of pending) {
         output.add(file, text ?? sources[file], combineDiagnostics(file, findings, result));
       }
@@ -311,9 +311,19 @@ function lintProject(flags, files, lintOptions) {
   };
 }
 
+async function analyzeProject(sources, project, lint, shared, dependencies) {
+  if (dependencies && project) {
+    const { checkInstalled } = await import('./declarations.mjs');
+    return checkInstalled(sources, project, lint, shared);
+  }
+  if (shared) return verifyFiles(sources, { lint, project });
+  return project && checkProject(sources, project);
+}
+
 function projectOptions(flags) {
   const config = flags['project-config'];
   if (!flags['type-aware'] && !flags['type-check']) {
+    if (flags['load-declarations']) throw new Error('--load-declarations requires --type-aware or --type-check');
     if (config !== undefined) throw new Error('--project-config requires --type-aware or --type-check');
     return;
   }

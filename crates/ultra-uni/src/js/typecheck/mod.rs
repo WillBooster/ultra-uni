@@ -44,6 +44,7 @@ use crate::{
 };
 use types::Type;
 
+pub(crate) use project::Declarations;
 pub(crate) use project_lint::{ProjectOptions, Results, check_project, verify_project};
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -137,9 +138,11 @@ struct File<'a> {
     esm: bool,
 }
 
+#[derive(Default)]
 struct Project<'a> {
     files: Vec<File<'a>>,
     paths: HashMap<String, usize>,
+    declarations: Option<&'a Declarations>,
     globals: Exports<'a>,
     augmentations: HashMap<Site, Vec<Site>>,
     primary_interfaces: HashMap<Site, Site>,
