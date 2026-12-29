@@ -117,16 +117,20 @@ pub(super) fn collect(source: &str, root: Node) -> Vec<Token> {
             start: lines.position(node.start_byte()),
             symbol,
             term,
-            role: match kind {
-                "self" if parent == "self_parameter" || parent == "parameter" => Role::Write,
-                "self" if !parent.starts_with("scoped_") && !parent.contains("use_") => Role::Read,
-                _ if class == Class::Name && is_variable(kind) => role,
-                _ => Role::Other,
-            },
+            role: variable_role(kind, parent, class, role),
         });
         false
     });
     tokens
+}
+
+fn variable_role(kind: &str, parent: &str, class: Class, role: Role) -> Role {
+    match kind {
+        "self" if matches!(parent, "self_parameter" | "parameter") => Role::Write,
+        "self" if !parent.starts_with("scoped_") && !parent.contains("use_") => Role::Read,
+        _ if class == Class::Name && is_variable(kind) => role,
+        _ => Role::Other,
+    }
 }
 
 fn identity<'a>(
