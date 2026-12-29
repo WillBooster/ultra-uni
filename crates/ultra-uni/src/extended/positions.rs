@@ -547,6 +547,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "python" => roles! {
             Write => [
+                import_statement.name, import_from_statement.name,
                 case_clause, dict_pattern.value, keyword_pattern.value,
                 aliased_import.alias, as_pattern.alias, assignment.left, case_pattern,
                 default_parameter.name, except_clause.alias, for_in_clause.left, for_statement.left,
@@ -558,12 +559,14 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
             ],
             Inherit => [
                 as_pattern, dict_pattern, parenthesized_pattern, union_pattern,
-                dictionary_splat_pattern, dotted_name, expression_list, list, list_pattern,
+                dictionary_splat_pattern, expression_list, list, list_pattern,
                 list_splat_pattern, parenthesized_expression, tuple, tuple_pattern,
             ],
+            Context => [
+                dotted_name,
+            ],
             Other => [
-                aliased_import.name, import_from_statement.module_name, import_from_statement.name,
-                import_statement.name, relative_import,
+                aliased_import.name, import_from_statement.module_name, relative_import,
                 attribute.attribute, class_definition.name, function_definition.name,
                 global_statement, keyword_argument.name, keyword_pattern.name, nonlocal_statement,
                 type, type_alias_statement.name, type_parameter.name, type_parameters,

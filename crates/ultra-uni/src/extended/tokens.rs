@@ -332,7 +332,12 @@ impl<'a> Context<'a> {
             {
                 Role::Other
             }
-            "dotted_name" if node.named_child_count() > 1 => Role::Other,
+            "dotted_name"
+                if node.named_child_count() > 1
+                    && parent.is_none_or(|p| p.kind != "import_statement") =>
+            {
+                Role::Other
+            }
             "literal_value"
                 if literal_type.is_some_and(|ty| {
                     !matches!(
@@ -392,6 +397,7 @@ impl<'a> Context<'a> {
 
     fn contextual_role(&mut self, kind: &str) -> Role {
         match self.kind {
+            "dotted_name" => std::mem::replace(&mut self.role, Role::Other),
             "value_argument" => {
                 if kind == "=" {
                     self.role = Role::Read;

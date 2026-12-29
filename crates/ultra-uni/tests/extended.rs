@@ -45,6 +45,21 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         ),
         (
             "python",
+            include_str!("../../../test/fixtures/oss/django-basehttp.py"),
+            &[(479, 4)],
+        ),
+        (
+            "python",
+            include_str!("../../../test/fixtures/oss/django-management.py"),
+            &[(65, 3)],
+        ),
+        (
+            "python",
+            include_str!("../../../test/fixtures/oss/scons-install.py"),
+            &[(281, 29)],
+        ),
+        (
+            "python",
             include_str!("../../../test/fixtures/oss/django-fields-json.py"),
             &[(521, 4), (804, 3)][..],
         ),
