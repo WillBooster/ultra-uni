@@ -14,8 +14,8 @@ import {
 
 const names = ['.oxfmtrc.json', '.oxfmtrc.jsonc', 'oxfmt.config.ts', 'oxfmt.config.mts'];
 const profiles = {
-  default: { printWidth: 100, singleQuote: false, trailingComma: 'all' },
-  oxfmt: { printWidth: 120, singleQuote: true, trailingComma: 'es5' },
+  default: { printWidth: 100, singleQuote: false, trailingComma: 'all', objectWrap: 'collapse' },
+  oxfmt: { printWidth: 120, singleQuote: true, trailingComma: 'es5', objectWrap: 'preserve' },
 };
 
 /** The values of the options that oxfmt applies to a language, as ultra-uni formats it. */
@@ -36,6 +36,8 @@ const inScripts = {
 const inData = { ...inEveryLanguage, bracketSpacing: true, printWidth: 100, useTabs: false };
 const inStyles = { ...inEveryLanguage, printWidth: 100, singleQuote: false, useTabs: false };
 const inDocuments = { ...inScripts, ...profiles.default, embeddedLanguageFormatting: 'auto' };
+// ultra-uni expands every object of JSON that is not in an array.
+const inJson = { ...inData, objectWrap: [] };
 const layouts = {
   javascript: inScripts,
   typescript: inScripts,
@@ -45,13 +47,13 @@ const layouts = {
   // oxfmt has the same layout for both values.
   scss: { ...inStyles, trailingComma: ['all', 'es5'] },
   graphql: inData,
-  json: inData,
-  json5: { ...inData, quoteProps: 'as-needed', singleQuote: false, trailingComma: 'all' },
-  jsonc: { ...inData, trailingComma: 'none' },
+  json: inJson,
+  json5: { ...inJson, quoteProps: 'as-needed', singleQuote: false, trailingComma: 'all' },
+  jsonc: { ...inJson, trailingComma: 'none' },
   // A tab cannot indent YAML, and ultra-uni keeps its quotes.
   yaml: { ...inEveryLanguage, bracketSpacing: true, printWidth: 100, proseWrap: 'preserve', trailingComma: 'none' },
   html: inDocuments,
-  markdown: { ...inDocuments, proseWrap: 'preserve' },
+  markdown: { ...inDocuments, objectWrap: [], proseWrap: 'preserve' },
   vue: { ...inDocuments, vueIndentScriptAndStyle: false },
 };
 
@@ -64,7 +66,6 @@ const skipped = [
   'experimentalTailwindcss',
   'htmlWhitespaceSensitivity',
   'jsdoc',
-  'objectWrap',
   'sortImports',
   'sortPackageJson',
   'sortTailwindcss',
@@ -180,15 +181,18 @@ function profileOf(options, language, files) {
   if (layouts[language] !== inScripts) {
     return conflicts.length > 0 ? { conflict: `${conflicts.join(', ')} (${files})` } : {};
   }
-  const layout = { ...profiles.default, ...options };
-  const profile = Object.keys(profiles).find((name) => conflictsOf(layout, profiles[name]).length === 0);
-  if (!profile) conflicts.push(...conflictsOf(layout, profiles.default));
+  // The default layout can take the place of the defaults of oxfmt, but not of a value that a project chose.
+  const layout = { ...profiles.default, objectWrap: undefined, ...options };
+  const [closest] = Object.entries(profiles)
+    .map(([profile, expected]) => ({ profile, gaps: conflictsOf(layout, expected) }))
+    .toSorted((a, b) => a.gaps.length - b.gaps.length);
+  conflicts.push(...closest.gaps);
   if (conflicts.length > 0) {
     throw new Error(
       `${files}: ultra-uni cannot format with ${conflicts.join(', ')}. Pass --profile to use one of its layouts`
     );
   }
-  return { options: profile === 'default' ? undefined : { profile } };
+  return { options: closest.profile === 'default' ? undefined : { profile: closest.profile } };
 }
 
 function conflictsOf(options, expected) {
@@ -226,6 +230,7 @@ function schemaShape(z) {
     experimentalOperatorPosition: z.enum(['start', 'end']).optional(),
     insertFinalNewline: flag,
     jsxSingleQuote: flag,
+    objectWrap: z.enum(['preserve', 'collapse']).optional(),
     printWidth: z.int().positive().optional(),
     proseWrap: z.enum(['always', 'never', 'preserve']).optional(),
     quoteProps: z.enum(['as-needed', 'consistent', 'preserve']).optional(),

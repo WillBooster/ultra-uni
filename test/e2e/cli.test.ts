@@ -914,7 +914,26 @@ test('leaves a file as written if an option of oxfmt that applies to its languag
   expect(kept({ singleQuote: true })).toEqual(['a.css', 'a.html', 'a.md', 'a.vue']);
   expect(kept({ semi: false })).toEqual(['a.html', 'a.md', 'a.vue']);
   expect(kept({ useTabs: true })).toEqual(['a.css', 'a.html', 'a.json', 'a.md', 'a.vue']);
+  expect(kept({ objectWrap: 'collapse' })).toEqual(['a.json', 'a.md']);
   expect(kept({ overrides: [{ files: ['*.yaml'], options: { printWidth: 80 } }] })).toEqual(['a.yaml']);
+});
+
+test('selects the layout that keeps or collapses objects as configured', () => {
+  const kept = 'export const x = {\n  a: 1,\n};\n';
+  write('a.tsx', kept);
+  const format = (options: object): ReturnType<typeof run> => {
+    write('.oxfmtrc.json', { overrides: [{ files: ['*.tsx'], options }] });
+    return run(['format', '--stdin-filepath', 'a.tsx'], kept);
+  };
+  const wide = { printWidth: 120, singleQuote: true, trailingComma: 'es5' };
+  expect(format({ ...wide, objectWrap: 'preserve' }).stdout).toBe(kept);
+  expect(format({ objectWrap: 'collapse' }).stdout).toBe('export const x = { a: 1 };\n');
+  for (const options of [{ objectWrap: 'preserve' }, { ...wide, objectWrap: 'collapse' }]) {
+    expect(format(options)).toMatchObject({
+      status: 2,
+      stderr: expect.stringMatching(/^\S+: ultra-uni cannot format with objectWrap \S+\. Pass/u),
+    });
+  }
 });
 
 test('layers the layout of .editorconfig, oxfmt and bunfig.toml and applies it only to languages of oxfmt', () => {
