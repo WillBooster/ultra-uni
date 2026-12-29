@@ -49,6 +49,7 @@ fn leaves_asserted_assignment_targets_indexed() {
 #[test]
 fn reports_operations_without_prescribing_runtime_changes() {
     let typed = include_str!("../../../../../../test/fixtures/oss/babylon-liteTranscoder.ts");
+    let stage = include_str!("../../../../../../test/fixtures/oss/konva-Stage.ts");
     let nodes = include_str!("../../../../../../test/fixtures/oss/angularjs-Angular.js");
     let append = include_str!("../../../../../../test/fixtures/oss/jquery-selector-append.js");
     let query = include_str!("../../../../../../test/fixtures/oss/jquery-selector.js");
@@ -57,6 +58,8 @@ fn reports_operations_without_prescribing_runtime_changes() {
     let migration =
         include_str!("../../../../../../test/fixtures/oss/etherpad-migrateDirtyDBtoRealDB.ts");
     for (language, source, rule, line, operation) in [
+        ("typescript", stage, super::NULL, 330, "API and its callers"),
+        ("typescript", typed, super::NULL, 13, "API and its callers"),
         (
             "typescript",
             typed,

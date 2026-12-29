@@ -40,7 +40,11 @@ fn null(ctx: &mut Ctx, id: Id) {
         _ => false,
     };
     if !is_needed {
-        ctx.report(NULL, id, "Use `undefined` instead of `null`");
+        ctx.report(
+            NULL,
+            id,
+            "Replace `null` only if the API and its callers accept `undefined`",
+        );
     }
 }
 
