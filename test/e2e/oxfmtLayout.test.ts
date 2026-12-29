@@ -14,6 +14,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'puts both object arguments on separate lines when the first is a JSDoc cast',
+    file: 'svelte-legacy-server.js',
+    lines: `    const munged = Object.defineProperties(
+      /** @type {LegacyRenderResult & PromiseLike<LegacyRenderResult>} */ ({}),
+      {
+`,
+  },
+  {
     layout: 'indents a conditional inside a JSDoc cast',
     file: 'svelte-operations.js',
     lines: `    return /** @type {T extends keyof HTMLElementTagNameMap ? HTMLElementTagNameMap[T] : Element} */ (

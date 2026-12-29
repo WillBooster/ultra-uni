@@ -265,8 +265,7 @@ fn hugged_argument<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> Option<usiz
     }
     let last = bare(f, last);
     if can_hug(f, last) {
-        let previous = others.last().map(|previous| bare(f, *previous));
-        return hugs_last(last, previous, others.len()).then_some(others.len());
+        return hugs_last(last, others).then_some(others.len());
     }
     let [first] = others else {
         return None;
@@ -284,17 +283,22 @@ fn hugged_argument<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> Option<usiz
     hugs_first.then_some(0)
 }
 
-fn hugs_last(last: Node, previous: Option<Node>, count_before: usize) -> bool {
-    let Some(previous) = previous else {
+fn hugs_last(last: Node, others: &[Node]) -> bool {
+    let Some(mut previous) = others.last().copied() else {
         return true;
     };
+    while previous.kind() == "parenthesized_expression"
+        && let Some(inner) = previous.code_children().next()
+    {
+        previous = inner;
+    }
     if previous.kind() == last.kind() {
         return false;
     }
     if last.kind() != "array" {
         return true;
     }
-    !(count_before == 1 && previous.kind() == "arrow_function")
+    !(others.len() == 1 && previous.kind() == "arrow_function")
         && !last.code_children().all(expressions::is_number)
 }
 
