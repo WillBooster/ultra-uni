@@ -178,7 +178,6 @@ impl<'a> Chain<'a> {
     }
 
     // code-gauge-allow functionNcss -- the layouts of one kind of node, from the simplest
-    // code-gauge-allow functionCognitiveComplexity -- the layouts of one kind of node, from the simplest
     fn print(&self, f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let docs = |links: &[Link]| f.concat(links.iter().map(|it| it.doc).collect::<Vec<_>>());
         let first_length = self.starts.first().copied().unwrap_or(self.links.len());
@@ -193,12 +192,8 @@ impl<'a> Chain<'a> {
             })
             .collect();
         let one_line = f.concat([first, docs(&self.links[first_length..])]);
-        let has_fixed_lines = self
-            .links
-            .iter()
-            .any(|link| link.comments.is_some() || link.ends_line)
-            || f.has_trailing_comments(self.head)
-            || groups.iter().any(|group| has_gap(&group[0]));
+        let has_fixed_lines =
+            self.has_comment_break(f) || groups.iter().any(|group| has_gap(&group[0]));
         if groups.is_empty() || groups.len() == 1 && !has_fixed_lines {
             return if arguments::is_long_curried_call(node) {
                 one_line
@@ -234,6 +229,13 @@ impl<'a> Chain<'a> {
         } else {
             chosen
         }
+    }
+
+    fn has_comment_break(&self, f: &Formatter<'a>) -> bool {
+        self.links
+            .iter()
+            .any(|link| link.comments.is_some() || link.ends_line)
+            || f.has_trailing_comments(self.head)
     }
 
     fn calls(&self) -> impl DoubleEndedIterator<Item = Node<'a>> {
@@ -296,9 +298,8 @@ fn has_gap(link: &Link) -> bool {
     lines.len() > 2 && lines[1].trim().is_empty()
 }
 
-/// Whether `node`, a call, can take several lines, one for each call.
 pub fn is_breakable_chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    Chain::of(f, node).is_some_and(|chain| chain.starts.len() > 1)
+    Chain::of(f, node).is_some_and(|chain| chain.starts.len() > 1 || chain.has_comment_break(f))
 }
 
 fn member<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

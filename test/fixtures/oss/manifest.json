@@ -3352,5 +3352,11 @@
     "repository": "https://github.com/jquery/jquery-ui",
     "commit": "dcf10556bbcfdf3e10e3ea30966482e201191411",
     "path": "ui/widgets/droppable.js"
+  },
+  {
+    "file": "jquery-testinit.js",
+    "repository": "https://github.com/jquery/jquery",
+    "commit": "1bb74a971d615351d3b9af62ef8a0f0e4b1a6286",
+    "path": "test/data/testinit.js"
   }
 ]

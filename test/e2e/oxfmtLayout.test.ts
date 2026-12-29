@@ -15,6 +15,16 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a chain with a comment before its call beside the assignment operator',
+    file: 'jquery-testinit.js',
+    lines: `  excludedModulesPart = jQuery.fn.jquery
+
+    // Take the flags out of the version string.
+    // Example: "-deprecated,-deprecated/ajax-event-alias,-deprecated/event"
+    .split(' ')[1];
+`,
+  },
+  {
     layout: 'keeps the final operand comment inside the returned expression',
     file: 'jqueryui-droppable.js',
     lines: `              (x1 < l && x2 > r)) // Surrounded horizontally
