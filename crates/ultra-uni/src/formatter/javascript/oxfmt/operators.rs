@@ -178,6 +178,7 @@ fn stands_alone<'a>(f: &Formatter<'a>, operation: Node<'a>) -> bool {
         child(operation, field).is_some_and(|operand| is_same(unparenthesized(f, operand)))
     };
     !(is_logical && is_condition(operation))
+        && !child(operation, "left").is_some_and(|left| f.has_comment_line_after(left))
         && !parentheses::context(operation).is_some_and(is_same)
         && !is_same_operand("left")
         && !is_same_operand("right")

@@ -3088,5 +3088,11 @@
     "repository": "https://github.com/TanStack/query",
     "commit": "cb62f4f2ed3f313f4f82f0bb83075db70fc84ecc",
     "path": "examples/solid/playground/src/index.tsx"
+  },
+  {
+    "file": "cal-diy-AvailableTimeSlots.tsx",
+    "repository": "https://github.com/calcom/cal.diy",
+    "commit": "f54cedca20f59de526c432f06d26e26ecd71b9ee",
+    "path": "apps/web/modules/bookings/components/AvailableTimeSlots.tsx"
   }
 ]

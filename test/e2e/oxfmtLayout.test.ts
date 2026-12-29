@@ -14,6 +14,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a line comment after the logical operator before a JSX callback',
+    file: 'cal-diy-AvailableTimeSlots.tsx',
+    lines: `        {isLoading && // Shows exact amount of days as skeleton.
+          Array.from({ length: 1 + (extraDays ?? 0) }).map((_, i) => <AvailableTimesSkeleton key={i} />)}
+`,
+  },
+  {
     layout: 'fills the text after an explicit space in a fragment',
     file: 'tanstack-query-playground.tsx',
     lines: `              <button onClick={() => props.setEditingIndex(null)}>Back</button> Editing Todo "{data().name}" (#
