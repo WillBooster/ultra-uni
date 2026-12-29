@@ -4360,5 +4360,11 @@
     "repository": "https://github.com/shadcn-ui/ui",
     "commit": "00d00f6a6c64c5854dcfa5be1351d9f00c57383c",
     "path": "apps/v4/registry/new-york-v4/examples/form-tanstack-array.tsx"
+  },
+  {
+    "file": "cadvisor-prometheus.go",
+    "repository": "https://github.com/google/cadvisor",
+    "commit": "e7ac1ef01ef00f37ada9ee6ca523bc7ce41ea6aa",
+    "path": "lib/metrics/prometheus.go"
   }
 ]

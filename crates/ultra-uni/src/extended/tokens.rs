@@ -342,7 +342,7 @@ impl<'a> Context<'a> {
                 Role::Other
             }
             "literal_value"
-                if literal_type.is_some_and(|ty| {
+                if literal_type.is_none_or(|ty| {
                     !matches!(
                         ty.kind(),
                         "array_type" | "implicit_length_array_type" | "slice_type" | "map_type"

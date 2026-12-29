@@ -135,6 +135,11 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         ),
         (
             "go",
+            include_str!("../../../test/fixtures/oss/cadvisor-prometheus.go"),
+            &[(2465, 3)],
+        ),
+        (
+            "go",
             include_str!("../../../test/fixtures/oss/media-sort-search.go"),
             &[(32, 64)],
         ),
