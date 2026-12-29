@@ -3,6 +3,7 @@ use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Rule {
+    RustPattern,
     Read,
     Write,
     Update,
@@ -602,10 +603,11 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
             ],
         },
         "rust" => roles! {
+            RustPattern => [let_condition.pattern, match_arm.pattern,],
             Write => [
                 assignment_expression.left, closure_parameters, const_item.name,
-                for_expression.pattern, let_condition.pattern, let_declaration.pattern,
-                match_arm.pattern, parameter, parameter.pattern, parameters, self_parameter,
+                for_expression.pattern, let_declaration.pattern,
+                parameter, parameter.pattern, parameters, self_parameter,
                 static_item.name, variadic_parameter, variadic_parameter.pattern,
             ],
             Update => [

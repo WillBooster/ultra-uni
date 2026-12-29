@@ -69,6 +69,11 @@ fn counts_reads_through_binding_patterns_and_aliases() {
             &[(27, 18), (56, 6)],
         ),
         (
+            "rust",
+            include_str!("../../../test/fixtures/oss/futures-then.rs"),
+            &[(80, 9)],
+        ),
+        (
             "tsx",
             include_str!("../../../test/fixtures/oss/strapi-CreateLocale.tsx"),
             &[(45, 7)],

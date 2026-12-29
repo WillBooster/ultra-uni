@@ -4324,5 +4324,11 @@
     "repository": "https://github.com/NetCordDev/NetCord",
     "commit": "9a35eea9245cdcde3fd6b62a10ff9ee8a100bf7f",
     "path": "NetCord/Gateway/Message.cs"
+  },
+  {
+    "file": "futures-then.rs",
+    "repository": "https://github.com/rust-lang/futures-rs",
+    "commit": "705e6b5c0f06535b1aac1cb1989a172b3d45be8c",
+    "path": "futures-util/src/stream/stream/then.rs"
   }
 ]

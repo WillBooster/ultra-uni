@@ -23,6 +23,7 @@ pub(super) enum Term {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Role {
+    RustPattern,
     Other,
     Read,
     Write,
@@ -142,7 +143,7 @@ pub(super) fn collect(language: &str, source: &str, root: Node) -> Tokens {
             start: lines.position(node.start_byte()),
             symbol,
             term,
-            role: variable_role(kind, class, role),
+            role: variable_role(kind, class, role, text),
         });
         false
     });
@@ -184,11 +185,16 @@ impl<'a> Accessors<'a> {
     }
 }
 
-fn variable_role(kind: &str, class: Class, role: Role) -> Role {
-    if kind == "self" || class == Class::Name && is_variable(kind) {
-        role
-    } else {
-        Role::Other
+fn variable_role(kind: &str, class: Class, role: Role, text: &str) -> Role {
+    if kind != "self" && !(class == Class::Name && is_variable(kind)) {
+        return Role::Other;
+    }
+    match role {
+        Role::RustPattern if kind == "identifier" && text.starts_with(char::is_uppercase) => {
+            Role::Other
+        }
+        Role::RustPattern => Role::Write,
+        _ => role,
     }
 }
 
@@ -333,6 +339,7 @@ impl<'a> Context<'a> {
 
     fn child_role(&mut self, rules: &Positions, field: &str, kind: &str) -> Role {
         match rules.get(&(self.kind, field)) {
+            Some(Rule::RustPattern) => Role::RustPattern,
             Some(Rule::Write) => Role::Write,
             Some(Rule::Read) => Role::Read,
             Some(Rule::Other) => Role::Other,
