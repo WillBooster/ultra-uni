@@ -111,8 +111,9 @@ function pathMatcher(picomatch, base, glob, configDirectory, dot) {
   pattern = pattern.replace(/\/$/u, '');
   // A name without an extension or a wildcard is a directory with all it contains.
   const isDirectory = !/[*?]|\.[^./]+$/u.test(path.posix.basename(pattern));
-  const options = { dot, nobrace: true, nobracket: true, noext: true, nonegate: true };
-  const matches = picomatch(isDirectory ? [pattern, path.posix.join(pattern, '**/*')] : pattern, options);
+  // Only `*`, `**` and `?` are special to TypeScript.
+  pattern = pattern.replaceAll(/[!"$()+@[\]^{|}]/gu, String.raw`\$&`);
+  const matches = picomatch(isDirectory ? [pattern, path.posix.join(pattern, '**/*')] : pattern, { dot });
   return (target) => matches(path.relative(directory, target).replaceAll(path.sep, '/'));
 }
 

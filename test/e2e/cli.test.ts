@@ -1028,7 +1028,10 @@ test('checks each file with the options of the TypeScript configuration that inc
 });
 
 function typeErrors(...args: string[]): string[] {
-  return run(['lint', '--type-check', ...args]).stdout.match(/TS\d+/gu) ?? [];
+  const { status, stdout } = run(['lint', '--type-check', ...args]);
+  const codes = stdout.match(/TS\d+/gu) ?? [];
+  expect(status).toBe(codes.length > 0 ? 1 : 0);
+  return codes;
 }
 
 test.skipIf(process.platform === 'win32')('refuses a pipe in place of a configuration', () => {
@@ -1073,6 +1076,17 @@ test('looks up an exported TypeScript preset like TypeScript', () => {
   write('node_modules/preset.js/tsconfig.json', { compilerOptions: { noImplicitAny: false } });
   write('tsconfig.json', { extends: 'preset.js' });
   expect(run(['lint', '--type-check', 'id.ts']).status).toBe(0);
+});
+
+test('takes all but wildcards literally in the paths of a TypeScript configuration', () => {
+  const names = ['(app)', 'app', 'a+(b)', 'a!b', '[id]', 'i', '{x,y}', 'x', '@(b)', 'b', '$c^'];
+  for (const name of names) write(`src/${name}/id.ts`, 'export function id(x) { return x; }\n');
+  write('tsconfig.json', { files: [], references: [{ path: './app.json' }] });
+  const literal = names.filter((name) => /\W/u.test(name));
+  const include = literal.map((name, index) => `src/${name}${index % 2 ? '/**/*.ts' : ''}`);
+  write('app.json', { include, compilerOptions: { strict: false } });
+  const { stdout } = run(['lint', '--type-check', 'src']);
+  expect(stdout.match(/^src\/.*(?=\/id\.ts.*TS7006)/gmu)).toEqual(['src/app', 'src/b', 'src/i', 'src/x']);
 });
 
 test('gives options that a TypeScript configuration leaves out the defaults of TypeScript', () => {
