@@ -278,6 +278,28 @@ export const text: string = new Clock().now();
   expect(JSON.parse(cached.stdout)).toMatchObject([method]);
 });
 
+test('inherits methods from interfaces merged with classes in installed Node declarations', () => {
+  const node = path.join(cwd, 'node_modules/@types/node');
+  mkdirSync(node, { recursive: true });
+  writeFileSync(path.join(node, 'package.json'), JSON.stringify({ types: 'index.d.ts' }));
+  writeFileSync(
+    path.join(node, 'index.d.ts'),
+    `declare module "node:events" {
+  class EventEmitter {}
+  interface EventEmitter extends Events {}
+  interface Events { once(name: string, callback: () => void): this; emit(name: string): boolean }
+}`
+  );
+  writeFileSync(path.join(cwd, 'queue.ts'), fixture('linkinator-queue.ts'));
+  const args = ['lint', '--type-check', '--load-declarations', '--json', 'queue.ts'];
+  const findings = JSON.parse(run(args).stdout);
+  for (const line of [52, 72]) {
+    expect(findings).not.toContainEqual(
+      expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) })
+    );
+  }
+});
+
 test('uses installed runtime declarations for JSX without an explicit React import', () => {
   const react = path.join(cwd, 'node_modules/@types/react');
   mkdirSync(react, { recursive: true });

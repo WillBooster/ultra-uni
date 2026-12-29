@@ -186,8 +186,10 @@ impl<'a> Project<'a> {
     fn namespace_interfaces(&mut self, file: usize, ast: &Ast<'a>) {
         let mut interfaces = HashMap::new();
         for (id, node) in ast.nodes.iter().enumerate() {
-            if matches!(node.kind, K::Interface | K::Namespace)
-                && let Some(name) = first_part(ast, id).or_else(|| ast.field(id, F::Name))
+            if matches!(
+                node.kind,
+                K::Interface | K::Namespace | K::ClassDecl | K::AbstractClassDecl
+            ) && let Some(name) = first_part(ast, id).or_else(|| ast.field(id, F::Name))
                 && let Some(block) = ast
                     .ancestors(id)
                     .find(|&parent| !ast.is(parent, &[K::ExportStatement, K::Ambient]))
@@ -195,10 +197,17 @@ impl<'a> Project<'a> {
                 && matches!(ast.parent_kind(block), K::Namespace | K::Module)
             {
                 let site = Site { file, id };
-                let primary = *interfaces
-                    .entry((block, node.kind, ast.text(name)))
+                let primary = interfaces
+                    .entry((block, node.kind == K::Namespace, ast.text(name)))
                     .or_insert(site);
-                self.extend_interface(primary, site);
+                if matches!(node.kind, K::ClassDecl | K::AbstractClassDecl) {
+                    if ast.kind(primary.id) == K::Interface {
+                        self.extend_interface(site, *primary);
+                        *primary = site;
+                    }
+                } else {
+                    self.extend_interface(*primary, site);
+                }
             }
         }
     }
