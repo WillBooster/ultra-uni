@@ -895,7 +895,16 @@ test('reads the indentation of .editorconfig like oxfmt', () => {
   expect(status('indent_size = 4\ntab_width = 2\n')).toBe(2);
 });
 
-test('leaves a file as written if an option of oxfmt that applies to its language asks for another layout', () => {
+test.each<[options: object, kept: string[]]>([
+  [{ printWidth: 100 }, []],
+  [{ singleQuote: true }, ['a.css', 'a.html', 'a.md', 'a.vue']],
+  [{ semi: false }, ['a.html', 'a.md', 'a.vue']],
+  [{ useTabs: true }, ['a.css', 'a.html', 'a.json', 'a.md', 'a.vue']],
+  [{ objectWrap: 'collapse' }, ['a.html', 'a.json', 'a.md', 'a.vue']],
+  [{ htmlWhitespaceSensitivity: 'strict' }, ['a.html', 'a.vue']],
+  [{ htmlWhitespaceSensitivity: 'css' }, []],
+  [{ overrides: [{ files: ['*.yaml'], options: { printWidth: 80 } }] }, ['a.yaml']],
+])('leaves files as written if the oxfmt options %j ask for another layout of their language', (options, kept) => {
   const sources: Record<string, string> = {
     'a.css': "a::before {\n  content: 'x';\n}\n",
     'a.html': "<p><script>const a = 'x'</script></p>\n",
@@ -904,20 +913,11 @@ test('leaves a file as written if an option of oxfmt that applies to its languag
     'a.vue': "<script setup>\nconst a = 'x'\n</script>\n",
     'a.yaml': "a:   'x'\n",
   };
-  const kept = (options: object): string[] => {
-    for (const [name, source] of Object.entries(sources)) writeFileSync(path.join(cwd, name), source);
-    writeFileSync(path.join(cwd, 'oxfmt.config.mts'), `export default ${JSON.stringify(options)};\n`);
-    expect(run(['format', '--write', ...Object.keys(sources)]).status).toBe(0);
-    return Object.keys(sources).filter((name) => readFileSync(path.join(cwd, name), 'utf8') === sources[name]);
-  };
-  expect(kept({ printWidth: 100 })).toEqual([]);
-  expect(kept({ singleQuote: true })).toEqual(['a.css', 'a.html', 'a.md', 'a.vue']);
-  expect(kept({ semi: false })).toEqual(['a.html', 'a.md', 'a.vue']);
-  expect(kept({ useTabs: true })).toEqual(['a.css', 'a.html', 'a.json', 'a.md', 'a.vue']);
-  expect(kept({ objectWrap: 'collapse' })).toEqual(['a.html', 'a.json', 'a.md', 'a.vue']);
-  expect(kept({ htmlWhitespaceSensitivity: 'strict' })).toEqual(['a.html', 'a.vue']);
-  expect(kept({ htmlWhitespaceSensitivity: 'css' })).toEqual([]);
-  expect(kept({ overrides: [{ files: ['*.yaml'], options: { printWidth: 80 } }] })).toEqual(['a.yaml']);
+  for (const [name, source] of Object.entries(sources)) writeFileSync(path.join(cwd, name), source);
+  writeFileSync(path.join(cwd, 'oxfmt.config.mts'), `export default ${JSON.stringify(options)};\n`);
+  expect(run(['format', '--write', ...Object.keys(sources)]).status).toBe(0);
+  const unchanged = Object.keys(sources).filter((name) => readFileSync(path.join(cwd, name), 'utf8') === sources[name]);
+  expect(unchanged).toEqual(kept);
 });
 
 test('refuses an objectWrap that the selected layout does not follow', () => {
