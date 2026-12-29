@@ -158,13 +158,7 @@ impl Profile {
     }
 }
 
-/// The registered [`LanguageFormatter`] for `language`, if any. Use [`format`] to dispatch
-/// to all formatters, including the separate Go, C and C++ printers.
-pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
-    resolve_profile(language, Profile::Default)
-}
-
-fn resolve_profile(language: &str, profile: Profile) -> Option<&'static dyn LanguageFormatter> {
+fn resolve(language: &str, profile: Profile) -> Option<&'static dyn LanguageFormatter> {
     Some(match language {
         "css" | "less" => profile.select(
             &css::CSS,
@@ -474,7 +468,7 @@ fn format_with_rules(
     directives: Option<&preprocessor::Directives>,
     profile: Profile,
 ) -> Option<Result<String, Rejection>> {
-    let rules = resolve_profile(language, profile)?;
+    let rules = resolve(language, profile)?;
     if language == "php"
         && let Some(cleaned) = php::keep_line_offsets(source, tree)
     {
@@ -623,7 +617,7 @@ pub fn format_embedded(
     levels: usize,
     profile: Profile,
 ) -> Option<Result<String, Rejection>> {
-    let rules = resolve_profile(language, profile)?;
+    let rules = resolve(language, profile)?;
     let normalized = source.replace("\r\n", "\n");
     Some(format_twice(&normalized, |source| {
         with_syntax(language, source, |tree| {
@@ -1465,7 +1459,7 @@ mod tests {
     #[test]
     fn reuses_the_tree_for_an_unchanged_layout() {
         let expected = "const data = [1, 2];\n";
-        let rules = resolve("typescript").unwrap();
+        let rules = resolve("typescript", Profile::Default).unwrap();
         let printed = with_syntax("typescript", expected, |tree| {
             format_part(rules, tree, tree.root(), 0, |_, _| {
                 panic!("unchanged code was parsed twice")
