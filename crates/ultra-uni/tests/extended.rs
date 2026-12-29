@@ -94,6 +94,11 @@ fn counts_reads_through_binding_patterns_and_aliases() {
             &[(33, 4)],
         ),
         (
+            "tsx",
+            include_str!("../../../test/fixtures/oss/shadcn-ui-form-tanstack-array.tsx"),
+            &[(46, 31)],
+        ),
+        (
             "dart",
             include_str!("../../../test/fixtures/oss/dart-async-stream_zip.dart"),
             &[(20, 72)],

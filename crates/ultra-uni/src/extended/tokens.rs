@@ -24,6 +24,7 @@ pub(super) enum Term {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Role {
     JsxTag,
+    ClosingTag,
     RustPattern,
     Other,
     Read,
@@ -193,7 +194,7 @@ fn variable_role(kind: &str, class: Class, role: Role, text: &str) -> Role {
     }
     match role {
         Role::JsxTag if text.starts_with(char::is_uppercase) => Role::Read,
-        Role::JsxTag => Role::Other,
+        Role::JsxTag | Role::ClosingTag => Role::Other,
         Role::RustPattern if kind == "identifier" && text.starts_with(char::is_uppercase) => {
             Role::Other
         }
@@ -366,7 +367,11 @@ impl<'a> Context<'a> {
     }
 
     fn child_role(&mut self, rules: &Positions, field: &str, kind: &str) -> Role {
+        if self.role == Role::ClosingTag {
+            return Role::ClosingTag;
+        }
         match rules.get(&(self.kind, field)) {
+            Some(Rule::ClosingTag) => Role::ClosingTag,
             Some(Rule::JsxTag) => Role::JsxTag,
             Some(Rule::RustPattern) => Role::RustPattern,
             Some(Rule::Write) => Role::Write,

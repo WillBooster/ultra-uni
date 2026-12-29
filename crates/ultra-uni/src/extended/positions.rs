@@ -4,6 +4,7 @@ use std::sync::LazyLock;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Rule {
     JsxTag,
+    ClosingTag,
     RustPattern,
     Read,
     Write,
@@ -424,6 +425,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "javascript" => roles! {
             JsxTag => [jsx_opening_element.name, jsx_self_closing_element.name,],
+            ClosingTag => [jsx_closing_element.name,],
             Write => [
                 lexical_declaration, using_declaration, variable_declaration,
                 arrow_function.parameter, assignment_expression.left, assignment_pattern.left,
@@ -442,7 +444,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 class.name, class_declaration.name, export_specifier.name,
                 function_declaration.name, function_expression.name, generator_function.name,
                 generator_function_declaration.name, import_specifier.name,
-                jsx_closing_element.name, jsx_namespace_name, namespace_export,
+                jsx_namespace_name, namespace_export,
             ],
             Read => [
                 arguments, array, arrow_function.body, assignment_expression.right,
@@ -678,6 +680,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "tsx" => roles! {
             JsxTag => [jsx_opening_element.name, jsx_self_closing_element.name,],
+            ClosingTag => [jsx_closing_element.name,],
             Write => [
                 lexical_declaration, using_declaration, variable_declaration,
                 arrow_function.parameter, assignment_expression.left, assignment_pattern.left,
@@ -698,7 +701,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 enum_declaration.name, export_specifier.name, function_declaration.name,
                 function_expression.name, function_signature.name, generator_function.name,
                 generator_function_declaration.name, import_specifier.name, index_signature.name,
-                internal_module.name, jsx_closing_element.name, jsx_namespace_name,
+                internal_module.name, jsx_namespace_name,
                 module.name,
                 namespace_export, nested_type_identifier.module, type_parameter.name,
                 type_parameters, type_predicate.name,

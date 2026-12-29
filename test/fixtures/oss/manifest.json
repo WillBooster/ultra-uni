@@ -4360,5 +4360,11 @@
     "repository": "https://github.com/Humanizr/Humanizer",
     "commit": "241317e35b8c13362aebe9035af62d5bcf9333f7",
     "path": "src/Humanizer/FractionalizeExtensions.cs"
+  },
+  {
+    "file": "shadcn-ui-form-tanstack-array.tsx",
+    "repository": "https://github.com/shadcn-ui/ui",
+    "commit": "00d00f6a6c64c5854dcfa5be1351d9f00c57383c",
+    "path": "apps/v4/registry/new-york-v4/examples/form-tanstack-array.tsx"
   }
 ]
