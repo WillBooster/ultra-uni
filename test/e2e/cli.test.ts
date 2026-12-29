@@ -524,7 +524,8 @@ test('keys format cache by sorting options and sorts only package manifests', ()
   const stdin = ['format', '--sort-package-json', '--stdin-filepath'];
   expect(run([...stdin, 'package.json'], json).stdout).toBe('{\n  "name": "x",\n  "version": "1"\n}\n');
   const manifest = readFileSync(new URL('../fixtures/oss/better-auth-api-key-package.json', import.meta.url), 'utf8');
-  const expected = run([...stdin, 'src/package.json'], manifest).stdout;
+  const expected = run([...stdin, 'package.json'], manifest).stdout;
+  expect(run([...stdin, 'src/package.json'], manifest)).toMatchObject({ status: 0, stdout: expected });
   expect(run([...stdin, String.raw`src\package.json`], manifest)).toMatchObject({ status: 0, stdout: expected });
   expect(run([...stdin, 'data.json'], json).stdout).toBe('{\n  "version": "1",\n  "name": "x"\n}\n');
 });
