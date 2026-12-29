@@ -14,24 +14,9 @@ fn counts_reads_through_binding_patterns_and_aliases() {
             &[(82, 60)],
         ),
         (
-            "haskell",
-            include_str!("../../../test/fixtures/oss/hls-Hlint.hs"),
-            &[(410, 16), (462, 10), (474, 12)][..],
-        ),
-        (
-            "haskell",
-            include_str!("../../../test/fixtures/oss/sheaf-lang-Lambda.hs"),
-            &[(245, 5), (256, 3)],
-        ),
-        (
             "ruby",
             include_str!("../../../test/fixtures/oss/fileutils-fileutils.rb"),
             &[(1690, 33)],
-        ),
-        (
-            "haskell",
-            include_str!("../../../test/fixtures/oss/ghcide-Env.hs"),
-            &[(159, 2)][..],
         ),
         (
             "csharp",
@@ -149,11 +134,6 @@ fn counts_reads_through_binding_patterns_and_aliases() {
             &[(34, 3)],
         ),
         (
-            "haskell",
-            include_str!("../../../test/fixtures/oss/constrained-monads-Constrained.hs"),
-            &[(852, 2), (964, 3), (1160, 5)],
-        ),
-        (
             "go",
             include_str!("../../../test/fixtures/oss/media-sort-search.go"),
             &[(32, 64)],
@@ -224,7 +204,8 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         for &(line, expected) in reads {
             let index = functions.iter().position(|f| f.start.line == line).unwrap();
             assert_eq!(
-                report.function_extras[index].dep_degree, expected,
+                report.function_extras[index].dep_degree,
+                Some(expected),
                 "{language}:{line}"
             );
         }
@@ -258,11 +239,11 @@ fn counts_operators_operands_and_repeated_uses() {
     );
     let f = &report.function_extras[0];
     assert_eq!(f.halstead.volume, file.volume);
-    assert_eq!(f.dep_degree, 2);
+    assert_eq!(f.dep_degree, Some(2));
 }
 
 #[test]
-fn counts_bound_reads_for_each_complexity_language() {
+fn reports_halstead_and_available_dependency_counts() {
     for (language, source) in [
         ("c", "int add(int x,int y){int z=x+y;return z;}"),
         ("cpp", "int add(int& x,int y){int z=x+y;return z;}"),
@@ -296,7 +277,11 @@ fn counts_bound_reads_for_each_complexity_language() {
         let report = measure_extended_source(language, source).unwrap();
         assert_eq!(report.function_extras.len(), 1, "{language}");
         let f = &report.function_extras[0];
-        assert_eq!(f.dep_degree, 3, "{language}");
+        assert_eq!(
+            f.dep_degree,
+            (language != "haskell").then_some(3),
+            "{language}"
+        );
         assert!(f.halstead.total_operators > 0, "{language}");
         assert!(f.halstead.total_operands >= 6, "{language}");
     }
@@ -309,8 +294,8 @@ fn counts_captures_only_for_an_enclosing_definition_and_discards_local_bindings(
     let [outer, inner] = report.function_extras.as_slice() else {
         panic!()
     };
-    assert_eq!(outer.dep_degree, 3);
-    assert_eq!(inner.dep_degree, 1);
+    assert_eq!(outer.dep_degree, Some(3));
+    assert_eq!(inner.dep_degree, Some(1));
     assert_eq!(outer.halstead.distinct_operands, 4);
     assert_eq!(inner.halstead.distinct_operands, 2);
     assert_eq!(inner.halstead.total_operands, 3);
@@ -349,7 +334,7 @@ fn compound_assignments_read_the_previous_value_and_plain_writes_do_not() {
         ("rust", "fn f(mut x: i32) -> i32 {x = 1; x += 2; x}"),
     ] {
         let report = measure_extended_source(language, source).unwrap();
-        assert_eq!(report.function_extras[0].dep_degree, 2, "{language}");
+        assert_eq!(report.function_extras[0].dep_degree, Some(2), "{language}");
     }
 }
 
@@ -360,7 +345,7 @@ fn counts_reads_in_both_surrogate_implementations() {
     let functions = report.metrics.complexity.unwrap().functions.unwrap();
     for line in [288, 297] {
         let index = functions.iter().position(|f| f.start.line == line).unwrap();
-        assert_eq!(report.function_extras[index].dep_degree, 3);
+        assert_eq!(report.function_extras[index].dep_degree, Some(3));
     }
 }
 
@@ -370,7 +355,7 @@ fn reads_feasible_branches_once_and_keeps_reported_function_order() {
     let report = measure_extended_source("c", source).unwrap();
     assert_eq!(report.function_extras.len(), 1);
     let f = &report.function_extras[0];
-    assert_eq!(f.dep_degree, 2);
+    assert_eq!(f.dep_degree, Some(2));
     assert_eq!(report.halstead.length, f.halstead.length);
     assert_eq!(
         report.function_tokens(0).unwrap().len(),
@@ -383,13 +368,13 @@ fn distinguishes_optional_parameters_from_ternaries() {
     let source = "function pick(x?: number) { return x ? 1 : 0; }";
     let report = measure_extended_source("typescript", source).unwrap();
     assert_eq!(report.halstead.total_operators, 2);
-    assert_eq!(report.function_extras[0].dep_degree, 1);
+    assert_eq!(report.function_extras[0].dep_degree, Some(1));
 }
 
 #[test]
 fn separates_a_lambdas_single_parameter_from_its_capture() {
     let source = "class C { IntUnaryOperator offset(int by) { return n -> n + by; } }";
     let report = measure_extended_source("java", source).unwrap();
-    assert_eq!(report.function_extras[0].dep_degree, 2);
-    assert_eq!(report.function_extras[1].dep_degree, 1);
+    assert_eq!(report.function_extras[0].dep_degree, Some(2));
+    assert_eq!(report.function_extras[1].dep_degree, Some(1));
 }

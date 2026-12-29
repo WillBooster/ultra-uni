@@ -107,7 +107,7 @@ export interface ExtendedMetrics extends DetailedMetrics {
 
 export interface FunctionExtras {
   halstead: Halstead;
-  depDegree: number;
+  depDegree?: number;
   tokenStart: number;
   tokenEnd: number;
 }

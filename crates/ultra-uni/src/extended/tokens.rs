@@ -325,13 +325,6 @@ impl<'a> Context<'a> {
             "value_argument" if node.children(&mut node.walk()).any(|n| n.kind() == "=") => {
                 Role::Other
             }
-            "field_update" if node.child_by_field_name("expression").is_some() => Role::Other,
-            "field_pattern"
-                if node.child_by_field_name("pattern").is_some()
-                    && node.child_by_field_name("field").is_some() =>
-            {
-                Role::Other
-            }
             "dotted_name"
                 if node.named_child_count() > 1
                     && parent.is_none_or(|p| p.kind != "import_statement") =>

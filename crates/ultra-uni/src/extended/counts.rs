@@ -31,7 +31,11 @@ struct Counts {
 #[derive(Default)]
 struct Ranges(Vec<Counts>);
 
-pub(super) fn measure(tokens: &Tokens, functions: &mut [FunctionExtras]) -> Halstead {
+pub(super) fn measure(
+    tokens: &Tokens,
+    functions: &mut [FunctionExtras],
+    dependencies: bool,
+) -> Halstead {
     let mut sweep = Sweep {
         ranges: Ranges(vec![Counts::default(); functions.len() + 2]),
         ..Sweep::default()
@@ -44,7 +48,7 @@ pub(super) fn measure(tokens: &Tokens, functions: &mut [FunctionExtras]) -> Hals
         while let Some(i) = ends.next_if(|&i| functions[i].token_end == index) {
             let counts = sweep.ranges.sum(functions.len() - i);
             functions[i].halstead = counts.halstead();
-            functions[i].dep_degree = counts.reads;
+            functions[i].dep_degree = dependencies.then_some(counts.reads);
         }
         if let Some(token) = tokens.items.get(index) {
             while let Some(function) = functions.get(started).filter(|f| f.token_start == index) {

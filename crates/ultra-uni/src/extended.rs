@@ -23,7 +23,8 @@ pub struct ExtendedMetrics {
 #[serde(rename_all = "camelCase")]
 pub struct FunctionExtras {
     pub halstead: Halstead,
-    pub dep_degree: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dep_degree: Option<u32>,
     pub token_start: usize,
     pub token_end: usize,
 }
@@ -81,7 +82,7 @@ fn measure(
         clones,
         Some(&mut tokens),
     )?;
-    Ok(tokens.finish(metrics))
+    Ok(tokens.finish(metrics, language))
 }
 
 impl<'a> Configurations<'a> {
@@ -113,14 +114,15 @@ impl Tokens {
         tokens::collect(language, source, root, &mut HashMap::new())
     }
 
-    fn finish(self, metrics: Metrics) -> ExtendedMetrics {
+    fn finish(self, metrics: Metrics, language: &str) -> ExtendedMetrics {
         let functions = metrics
             .complexity
             .as_ref()
             .and_then(|complexity| complexity.functions.as_deref())
             .unwrap_or_default();
         let mut function_extras: Vec<_> = functions.iter().map(|f| self.span(f)).collect();
-        let halstead = counts::measure(&self, &mut function_extras);
+        let dependencies = !positions::for_language(language).is_empty();
+        let halstead = counts::measure(&self, &mut function_extras, dependencies);
         ExtendedMetrics {
             metrics,
             halstead,
@@ -133,7 +135,7 @@ impl Tokens {
         let offset = |at: Position| self.items.partition_point(|token| token.start < at);
         FunctionExtras {
             halstead: Halstead::default(),
-            dep_degree: 0,
+            dep_degree: None,
             token_start: offset(function.start),
             token_end: offset(function.end),
         }

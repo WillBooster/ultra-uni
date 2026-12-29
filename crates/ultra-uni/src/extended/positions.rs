@@ -336,52 +336,6 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 unary_expression.operand, variadic_argument,
             ],
         },
-        "haskell" => roles! {
-            Write => [
-                alternative.pattern, bind.name, bind.pattern, field_pattern.pattern, generator.pattern,
-                implicit_parameter.name, pattern_guard.pattern, patterns,
-            ],
-            Inherit => [
-                apply.argument, apply.function, as.bind, as.pattern, field_name,
-                field_pattern.field, field_update.field, infix_chain.operand,
-                irrefutable.pattern, list.element, or_pattern.alternative, parens.pattern,
-                record.field, signature.pattern, strict.pattern, tuple.element, unboxed_sum.element,
-                view_pattern.pattern,
-            ],
-            Other => [
-                field.name, field_path.field, field_path.subfield, projection.field, quote,
-                annotated.kind, apply.constructor, bind.type, binding_list.name, children.element,
-                constructor_synonym.name, constructor_synonym.type, context.context, context.type,
-                data_family.kind, data_type.head, data_type.kind, default_types.type,
-                deriving.classes, deriving_instance.head, equation, equation.head,
-                explicit_type.type, export.variable, field, field.type, forall.type, function.name,
-                function.parameter, function.result, implicit_parameter.type, instance.head,
-                kind_application.type, kind_signature.kind, lazy_field.type, modifier, newtype.head,
-                newtype.kind, parens.type, prefix.field, prefix.type, projection_selector.field,
-                qualified.id, quoted_type, quoter, record.constructor, record.type, signature.kind,
-                signature.name, signature.type, strict_field.type, th_quoted_name.name,
-                th_quoted_name.type, type_application.type, type_binder.type, type_family.kind,
-                type_family_result.result, type_instance, type_instance.head, type_synonym.type,
-                unboxed_sum.type, via.type,
-            ],
-            Read => [
-                annotated.bind, arithmetic_sequence.from, arithmetic_sequence.step,
-                arithmetic_sequence.to, arrow_form.expression, bind.expression, boolean, case,
-                conditional.else, conditional.if, conditional.then, constructor_synonym.pattern,
-                equation.pattern, equation.synonym, exp, field_update.expression, fundep.determined,
-                fundep.matched, generator.expression, group.classifier, group.key,
-                import_name.variable, inferred.bind, infix.bind, infix.left_operand,
-                infix.right_operand, infix_id, invisible.bind, lambda.expression,
-                left_section.left_operand, let_in.expression, list_comprehension.expression,
-                match.expression, namespaced_child.variable, operator_chain.operand, parens.bind,
-                parens.expression, pattern_guard.expression, proc.command, proc.pattern,
-                projection.expression, quantified_variables.bind, quoted_expression, quoted_pattern,
-                record.expression, right_section.right_operand, signature.expression,
-                splice.expression, top_splice, transform.key, transform.transformation,
-                type_family_injectivity.determined, type_family_injectivity.result,
-                type_params.bind, view_pattern.expression,
-            ],
-        },
         "java" => roles! {
             Write => [
                 field_declaration.declarator, local_variable_declaration.declarator,
@@ -825,7 +779,6 @@ mod tests {
             ("csharp", tree_sitter_c_sharp::NODE_TYPES),
             ("dart", tree_sitter_dart::NODE_TYPES),
             ("go", tree_sitter_go::NODE_TYPES),
-            ("haskell", tree_sitter_haskell::NODE_TYPES),
             ("java", tree_sitter_java::NODE_TYPES),
             ("javascript", tree_sitter_javascript::NODE_TYPES),
             ("kotlin", tree_sitter_kotlin::NODE_TYPES),
@@ -913,8 +866,6 @@ mod tests {
                 "pattern"
                     | "pattern_list"
                     | "parameter"
-                    | "field_name"
-                    | "field_update"
                     | "dotted_name"
                     | "left_assignment_list"
                     | "expression_list"
