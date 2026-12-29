@@ -37,6 +37,7 @@ const usage = `Usage: ultra-uni <command> [options] <paths...>
            [--deny-warnings | --max-warnings N] [--quiet] [--json | --format json]
            [--type-aware] [--type-check] [--project-config file.json]
   format   [--cache] [--check | --write] [--profile default|oxfmt]
+           [--sort-imports] [--sort-package-json]
   measure  Print aggregate complexity metrics as JSON
   clones   [--min-tokens N] [--min-similarity N]
            Print groups of copied code as JSON, the most redundant lines first
@@ -113,7 +114,10 @@ function main([command, ...args]) {
         'project-config': string,
       },
     ],
-    ['format', { cache: flag, check: flag, write: flag, profile: string }],
+    [
+      'format',
+      { cache: flag, check: flag, write: flag, profile: string, 'sort-imports': flag, 'sort-package-json': flag },
+    ],
     ['measure', {}],
     ['clones', { 'min-tokens': string, 'min-similarity': string }],
   ]);
@@ -222,13 +226,20 @@ function readInteger(flags, name) {
 }
 
 function formatFiles(flags) {
-  const options = flags.profile === undefined ? undefined : { profile: flags.profile };
-  if (options) format('text', '', options);
+  const options = {
+    ...(flags.profile === undefined ? {} : { profile: flags.profile }),
+    sortImports: Boolean(flags['sort-imports']),
+    sortPackageJson: Boolean(flags['sort-package-json']),
+  };
+  if (flags.profile !== undefined) format('text', '', options);
   const cache = flags.cache ? cleanFiles('format', options) : undefined;
   return {
     process(file, language, source) {
       if (cache?.hit(file, language, source)) return 0;
-      const formatted = format(language, source, options);
+      const formatted = format(language, source, {
+        ...options,
+        sortPackageJson: options.sortPackageJson && path.basename(file) === 'package.json',
+      });
       if (flags['stdin-filepath'] !== undefined && !flags.check) {
         process.stdout.write(formatted);
         return 0;

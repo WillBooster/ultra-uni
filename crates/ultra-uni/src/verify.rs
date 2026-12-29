@@ -33,7 +33,8 @@ pub(super) fn run(
             lint.insert(path.clone(), Vec::new());
             continue;
         };
-        if let Some(format) = options.format {
+        if let Some(mut format) = options.format {
+            format.sort_package_json &= path.rsplit(['/', '\\']).next() == Some("package.json");
             *source = format_edit(language, source, format)?.code;
         }
         if shared && js::supports(language) {

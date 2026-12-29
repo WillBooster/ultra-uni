@@ -14,6 +14,7 @@ mod lint;
 mod merge;
 mod metrics;
 mod ncss;
+mod ordering;
 mod packed;
 mod paged;
 mod parse;
@@ -196,6 +197,10 @@ export interface FixOptions extends LintOptions {
 export interface FormatOptions {
   /** For standalone JS, JSX, TS and TSX, 'oxfmt' targets 120 columns, single quotes and ES5 trailing commas. */
   profile?: 'default' | 'oxfmt';
+  /** Reorders groups of static imports. This can change module evaluation order. */
+  sortImports?: boolean;
+  /** Treat JSON input as a package manifest. verifyFiles applies this only to package.json. */
+  sortPackageJson?: boolean;
 }
 
 export interface CloneOptions {
@@ -682,13 +687,15 @@ fn diagnose(
 }
 
 #[derive(Clone, Copy, Default, serde::Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 struct FormatOptions {
     profile: formatter::Profile,
+    sort_imports: bool,
+    sort_package_json: bool,
 }
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
-/// and `jsonc`, even where `lint` reports them. Syntax-aware layout edits must preserve the parse
+/// and `jsonc`, even where `lint` reports them. After optional sorting, layout edits must preserve the parse
 /// tree. HTML and Vue compare normalized markup, so indentation can add or remove whitespace-only
 /// text nodes from `syntaxTree`. In C and C++ the edits preserve tokens, and comments can move behind an operator or
 /// brace. There, a syntax error of the grammar throws only if the code also looks incomplete at the
@@ -749,6 +756,24 @@ fn format_source(language: &str, source: &str, options: FormatOptions) -> Result
         _ => {}
     }
     let (_, written) = parse(language, source)?;
+    if let Some(sorted) = ordering::order(language, source, written.as_ref(), options) {
+        drop(written);
+        return format_ordered(
+            language,
+            &sorted,
+            parse(language, &sorted)?.1,
+            options.profile,
+        );
+    }
+    format_ordered(language, source, written, options.profile)
+}
+
+fn format_ordered(
+    language: &str,
+    source: &str,
+    written: Option<Tree>,
+    profile: formatter::Profile,
+) -> Result<String, JsError> {
     let (code, tree) = parse_code(language, source, written)?;
     // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
@@ -758,7 +783,7 @@ fn format_source(language: &str, source: &str, options: FormatOptions) -> Result
         original,
         tree.as_ref(),
         directives.as_ref(),
-        options.profile,
+        profile,
     ) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
