@@ -83,7 +83,9 @@ async function readConfiguration(file) {
   const directory = path.dirname(file);
   const { default: picomatch } = await import('picomatch');
   const matcher = ({ base, globs }, dot) => {
-    const matchers = globs.map((glob) => pathMatcher(picomatch, base, glob, directory, dot));
+    // TypeScript takes backslashes for separators on every system.
+    const paths = globs.map((glob) => glob.replaceAll('\\', '/'));
+    const matchers = paths.map((glob) => pathMatcher(picomatch, base, glob, directory, dot));
     return (target) => matchers.some((matches) => matches(target));
   };
   const everything = files === undefined ? { base: directory, globs: ['**/*'] } : { base: directory, globs: [] };

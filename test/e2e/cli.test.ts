@@ -1083,7 +1083,9 @@ test('takes all but wildcards literally in the paths of a TypeScript configurati
   for (const name of names) write(`src/${name}/id.ts`, 'export function id(x) { return x; }\n');
   write('tsconfig.json', { files: [], references: [{ path: './app.json' }] });
   const literal = names.filter((name) => /\W/u.test(name));
-  const include = literal.map((name, index) => `src/${name}${index % 2 ? '/**/*.ts' : ''}`);
+  const include = literal.map(
+    (name, index) => [`src/${name}`, `src/${name}/**/*.ts`, ['src', name, '**', '*.ts'].join('\\')][index % 3]
+  );
   write('app.json', { include, compilerOptions: { strict: false } });
   const { stdout } = run(['lint', '--type-check', 'src']);
   expect(stdout.match(/^src\/.*(?=\/id\.ts.*TS7006)/gmu)).toEqual(['src/app', 'src/b', 'src/i', 'src/x']);
