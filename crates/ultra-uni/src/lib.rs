@@ -191,11 +191,16 @@ export interface VerifyResults {
   types: ProjectResults['types'];
 }
 
+type LintLevel = Severity | 'off';
+type EqualitySetting = LintLevel | readonly [LintLevel] | readonly [LintLevel, 'always' | 'smart']
+  | readonly [LintLevel, 'smart', Record<string, never>]
+  | readonly [LintLevel, 'always', { null?: 'always' | 'ignore' | 'never' }];
+
 export interface LintOptions {
   /** Check top-level JavaScript, TypeScript and TSX bindings as module-local even without imports or exports. Defaults to 'auto'. */
   sourceType?: 'auto' | 'module';
   /** Set the severity of a rule, including opt-in style rules, or turn it off. */
-  rules?: Partial<Record<Rule, Severity | 'off'>>;
+  rules?: Partial<Record<Exclude<Rule, 'eqeqeq'>, LintLevel>> & { eqeqeq?: EqualitySetting };
 }
 
 export interface FixOptions extends LintOptions {
@@ -371,7 +376,40 @@ export type Rule =
   | 'unicorn/prefer-string-trim-start-end'
   | 'unicorn/require-array-join-separator'
   | 'unicorn/require-number-to-fixed-digits-argument'
-  | 'unicorn/throw-new-error';
+  | 'unicorn/throw-new-error'
+  | 'promise/param-names'
+  | 'typescript/consistent-type-imports'
+  | 'typescript/explicit-function-return-type'
+  | 'unicorn/catch-error-name'
+  | 'unicorn/consistent-existence-index-check'
+  | 'unicorn/consistent-function-scoping'
+  | 'unicorn/escape-case'
+  | 'unicorn/explicit-length-check'
+  | 'unicorn/new-for-builtins'
+  | 'unicorn/no-array-method-this-argument'
+  | 'unicorn/no-array-reduce'
+  | 'unicorn/no-await-expression-member'
+  | 'unicorn/no-hex-escape'
+  | 'unicorn/no-lonely-if'
+  | 'unicorn/no-null'
+  | 'unicorn/no-object-as-default-parameter'
+  | 'unicorn/no-useless-undefined'
+  | 'unicorn/numeric-separators-style'
+  | 'unicorn/prefer-at'
+  | 'unicorn/prefer-code-point'
+  | 'unicorn/prefer-dom-node-append'
+  | 'unicorn/prefer-global-this'
+  | 'unicorn/prefer-optional-catch-binding'
+  | 'unicorn/prefer-query-selector'
+  | 'unicorn/prefer-spread'
+  | 'unicorn/prefer-string-raw'
+  | 'unicorn/prefer-string-replace-all'
+  | 'unicorn/prefer-structured-clone'
+  | 'unicorn/prefer-ternary'
+  | 'unicorn/prefer-top-level-await'
+  | 'unicorn/prefer-type-error'
+  | 'unicorn/switch-case-braces'
+  | 'unicorn/text-encoding-identifier-case';
 "#;
 
 #[wasm_bindgen(js_name = supportedLanguages, unchecked_return_type = "Language[]")]

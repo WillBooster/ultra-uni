@@ -116,8 +116,7 @@ function applyOverrides(levels, overrides, categoryLevels, base) {
     }
     const active = pluginSet([...base, ...(plugins ?? [])]);
     for (const [rule, value] of Object.entries(normalizeRules(rules))) {
-      if (categories.has(rule) && isActive(rule, categories.get(rule), active))
-        levels[rule] = severities.get(severityOf(value));
+      if (categories.has(rule) && isActive(rule, categories.get(rule), active)) levels[rule] = ruleSetting(rule, value);
     }
   }
 }
@@ -140,7 +139,7 @@ function isProjectRule([rule]) {
 function levelOf(rule, category, rules, categoryLevels, active) {
   const plugin = pluginOf(rule);
   if (!isActive(rule, category, active)) return 'off';
-  if (rules[rule] !== undefined) return severities.get(severityOf(rules[rule]));
+  if (rules[rule] !== undefined) return ruleSetting(rule, rules[rule]);
   const level = categoryLevels[category];
   if (level !== undefined) return severities.get(level);
   return ['react', 'jsx-a11y'].includes(plugin) && category === 'correctness' ? 'warning' : undefined;
@@ -149,6 +148,11 @@ function levelOf(rule, category, rules, categoryLevels, active) {
 function isActive(rule, category, active) {
   const plugin = pluginOf(rule);
   return category === 'uncategorized' || plugin === 'eslint' || active.has(plugin);
+}
+
+function ruleSetting(rule, value) {
+  const level = severities.get(severityOf(value));
+  return rule === 'eqeqeq' && Array.isArray(value) ? [level, ...value.slice(1)] : level;
 }
 
 function severityOf(value) {
@@ -185,7 +189,7 @@ function reportGaps(file, config, note) {
   const missing = new Set(enabled.map(([rule]) => rule).filter((rule) => !categories.has(rule)));
   const known = enabled.filter(([rule]) => categories.has(rule));
   const withOptions = new Set(
-    known.filter(([, value]) => Array.isArray(value) && value.length > 1).map(([rule]) => rule)
+    known.filter(([rule, value]) => rule !== 'eqeqeq' && Array.isArray(value) && value.length > 1).map(([rule]) => rule)
   );
   const gaps = [];
   if (missing.size > 0) gaps.push(`does not have ${missing.size} of the enabled rules (${summarize(missing)})`);

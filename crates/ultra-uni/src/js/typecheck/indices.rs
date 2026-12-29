@@ -1,5 +1,5 @@
 use super::{
-    F, Issue, K, Project, Site, Type,
+    F, Issue, K, Meaning, Project, Site, Type,
     diagnostics::{is_builtin, issue},
 };
 use Type::*;
@@ -10,7 +10,7 @@ impl<'a> Project<'a> {
         let object = self.field(site, F::Object)?;
         let receiver = self.infer(object);
         if ast.field(site.id, F::OptionalChain).is_none()
-            && !self.short_circuits.borrow().contains(&object)
+            && !self.inferences.short_circuits.borrow().contains(&object)
             && let Some(issue) = self.nullable_operand(object, &receiver)
         {
             return Some(issue);
@@ -90,13 +90,22 @@ impl<'a> Project<'a> {
         if self.options.no_implicit_any() && self.invalid_index(site, &ty).is_some() {
             return Opaque;
         }
-        if let Some(key) = self.field(site, F::Index)
-            && let Some(symbol) = self.symbol_binding(key)
+        let Some(key) = self.field(site, F::Index) else {
+            return Opaque;
+        };
+        if let Some(symbol) = self.symbol_binding(key)
             && let Some(member) = self.symbol_property(&ty, symbol)
         {
             return member;
         }
-        let index = || self.text(self.field(site, F::Index)?).parse::<usize>().ok();
+        if matches!(ty, Array(_) | Tuple(_))
+            && let Some(object) = self.field(key, F::Object)
+            && self.ast(key).is_ident(object.id, "Symbol")
+            && self.declaration(object).is_none()
+        {
+            return Opaque;
+        }
+        let index = || self.text(key).parse::<usize>().ok();
         match ty {
             Array(item) | Dictionary(item) => (*item).clone(),
             Tuple(items) if items.is_empty() => Opaque,
@@ -124,11 +133,7 @@ impl<'a> Project<'a> {
         if self.ast(key).kind(key.id) != K::Ident {
             return None;
         }
-        let mut decl = self.declaration(key)?;
-        if self.ast(decl).kind(decl.id) == K::ImportSpecifier {
-            let (module, name) = self.imported(decl)?;
-            decl = self.exported(module, name)?.declaration()?;
-        }
+        let decl = self.origin(self.declaration(key)?, Meaning::Value)?;
         let ast = self.ast(decl);
         if ast.kind(decl.id) != K::Declarator || ast.token(ast.parent(decl.id)?, "const").is_none()
         {
@@ -197,8 +202,35 @@ impl<'a> Project<'a> {
     fn closed_literal(&self, owner: Site) -> bool {
         let ast = self.ast(owner);
         ast.kind(owner.id) == K::Object
-            && ast
-                .children(owner.id)
-                .all(|id| ast.kind(id) != K::Spread && self.member_name(owner.at(id)).is_some())
+            && ast.children(owner.id).all(|id| {
+                let member = owner.at(id);
+                ast.kind(id) != K::Spread
+                    && self.member_name(member).is_some()
+                    && self.index_key_type(member).is_none_or(|key| {
+                        key.choices()
+                            .iter()
+                            .all(|part| matches!(part, Atom("number") | Literal("number", _)))
+                    })
+            })
+    }
+
+    pub(super) fn is_fallback_property(&self, ty: &Type<'a>, key: &str) -> bool {
+        match ty {
+            Dictionary(_) => true,
+            Function(site) => self.function_property(*site, key).is_none(),
+            Shape(owner) | Applied(owner, _) => {
+                self.has_index_signature(*owner)
+                    && (self.structural_members(*owner))
+                        .is_some_and(|members| members.iter().all(|(name, _)| *name != key))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether an interface or an object type has an index signature of its own.
+    pub(super) fn has_index_signature(&self, owner: Site) -> bool {
+        let ast = self.ast(owner);
+        let body = ast.field(owner.id, F::Body).unwrap_or(owner.id);
+        ast.children(body).any(|id| ast.kind(id) == K::IndexSig)
     }
 }

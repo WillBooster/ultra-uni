@@ -1,6 +1,13 @@
+mod shapes;
+
 use std::rc::Rc;
 
-use super::{F, K, Project, Site};
+use super::{
+    F, K, Meaning, Project, Site,
+    alternatives::flat_parts,
+    exports::Export,
+    members::{object_member, parameter_properties},
+};
 
 #[derive(Clone)]
 pub(super) enum Type<'a> {
@@ -38,25 +45,28 @@ impl<'a> Type<'a> {
         }
     }
 
-    pub(super) fn awaited(self) -> Self {
-        match self {
-            Self::Promise(item) | Self::PromiseLike(item) => (*item).clone(),
-            Self::Union(items) => Type::union(items.iter().map(|item| {
-                if let Self::Promise(inner) | Self::PromiseLike(inner) = item {
-                    (**inner).clone()
-                } else {
-                    item.clone()
-                }
-            })),
-            other => other,
-        }
-    }
-
     pub(super) fn wide(&self) -> Self {
         match self {
             Self::Literal(kind, _) => Self::Atom(kind),
             _ => self.clone(),
         }
+    }
+
+    pub(super) fn is_primitive(&self) -> bool {
+        matches!(
+            self,
+            Self::Literal(..)
+                | Self::Atom(
+                    "number"
+                        | "string"
+                        | "bigint"
+                        | "boolean"
+                        | "symbol"
+                        | "null"
+                        | "undefined"
+                        | "void"
+                )
+        )
     }
 
     pub(super) fn unknown(&self) -> bool {
@@ -107,6 +117,49 @@ impl<'a> Type<'a> {
 }
 
 impl<'a> Project<'a> {
+    pub(super) fn awaited(&self, ty: Type<'a>) -> Type<'a> {
+        if let Type::Union(items) = &ty {
+            return Type::union(items.iter().map(|item| {
+                self.fulfilled(item, &mut Vec::new())
+                    .unwrap_or_else(|| item.clone())
+            }));
+        }
+        self.fulfilled(&ty, &mut Vec::new()).unwrap_or(ty)
+    }
+
+    /// What a promise or a type that extends one resolves to. `None` is a value that `await` gives
+    /// back. `seen` has the declarations looked at so far, as interfaces can share many bases.
+    fn fulfilled(&self, ty: &Type<'a>, seen: &mut Vec<Site>) -> Option<Type<'a>> {
+        let (owner, args) = match ty {
+            Type::Promise(item) | Type::PromiseLike(item) => return Some((**item).clone()),
+            Type::Shape(owner) => (*owner, &[][..]),
+            Type::Applied(owner, args) => (*owner, args.as_ref()),
+            _ => return None,
+        };
+        if seen.contains(&owner) || seen.len() == 256 {
+            return None;
+        }
+        let is_first = seen.is_empty();
+        seen.push(owner);
+        let ast = self.ast(owner);
+        let base = (ast.children(owner.id))
+            .filter(|&id| ast.kind(id) == K::ExtendsType)
+            .flat_map(|clause| ast.children(clause))
+            .find_map(|base| self.fulfilled(&self.infer(owner.at(base)), seen));
+        if let Some(value) = base {
+            return Some(value.substitute(|key| {
+                self.type_parameter_index(owner, key)
+                    .and_then(|index| args.get(index).cloned())
+                    .unwrap_or(Type::Opaque)
+            }));
+        }
+        // This looks at the bases itself.
+        is_first
+            .then(|| self.property(ty, "then"))
+            .flatten()
+            .map(|_| Type::Opaque)
+    }
+
     pub(super) fn compatible(&self, actual: &Type<'a>, expected: &Type<'a>) -> bool {
         let mut budget = 1024;
         self.compare(actual, expected, 0, &mut budget)
@@ -137,7 +190,20 @@ impl<'a> Project<'a> {
             (Atom("null" | "undefined"), _) if !self.options.strict_null_checks() => true,
             (Atom("undefined"), Atom("void")) => true,
             (Union(types), _) => types.iter().all(|a| compare(a, expected)),
-            (_, Union(types)) => types.iter().any(|b| compare(actual, b)),
+            // `A & (B | C)` is a `B | C`, but may be neither a `B` nor a `C`.
+            (Intersection(parts), Union(_))
+                if (parts.iter()).any(|part| {
+                    matches!(part, Union(_) | Intersection(_)) && compare(part, expected)
+                }) =>
+            {
+                true
+            }
+            // Comparing the members of each alternative takes much longer.
+            (_, Union(types)) => {
+                types.iter().any(|b| actual.same_evidence(b))
+                    || types.iter().any(|b| compare(actual, b))
+                    || self.matches_combinations(actual, types, &mut compare)
+            }
             (_, Intersection(types)) => types.iter().all(|b| compare(actual, b)),
             (Intersection(types), _) => types.iter().any(|a| compare(a, expected)),
             (Atom(a) | Literal(a, _), Atom(b)) => a == b,
@@ -152,81 +218,84 @@ impl<'a> Project<'a> {
                 a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| compare(x, y))
             }
             (Class(a), Class(b)) | (Shape(a), Shape(b)) | (Module(a), Module(b)) if a == b => true,
-            (Generator(a), Generator(b)) => compare(&a[0], &b[0]) && compare(&a[1], &b[1]),
-            (_, Shape(b) | Applied(b, _)) => self.matches_shape(actual, expected, *b, &mut compare),
+            (Applied(a, x), Applied(b, y))
+                if a == b
+                    && x.len() == y.len()
+                    && (x.iter().zip(y.iter()))
+                        .all(|(x, y)| x.unknown() || y.unknown() || x.same_evidence(y)) =>
+            {
+                true
+            }
+            (Generator(a), Generator(b)) | (Iteration(a), Iteration(b)) => {
+                compare(&a[0], &b[0]) && compare(&a[1], &b[1])
+            }
+            (Shape(_) | Applied(..), Generator(_)) => self.property(actual, "next").is_some(),
+            (Shape(_) | Applied(..), Iteration(_)) => {
+                (["value", "done"].iter()).any(|key| self.property(actual, key).is_some())
+            }
+            (_, Shape(b) | Applied(b, _)) => {
+                self.matches_shape(actual, expected, *b, &[], &mut compare)
+            }
             (_, Class(target)) => {
                 self.constructor_compatible(actual, *target, &mut compare)
-                    && self.matches_shape(actual, expected, *target, &mut compare)
+                    && self.matches_shape(actual, expected, *target, &[], &mut compare)
             }
-            (_, Function(_)) => self.callable(actual).is_some(),
+            (_, Function(_)) => self.can_be_called(actual),
             (Window, Window) => true,
-            (_, Atom("object")) => !matches!(
-                actual,
-                Atom(
-                    "number"
-                        | "string"
-                        | "bigint"
-                        | "boolean"
-                        | "symbol"
-                        | "void"
-                        | "null"
-                        | "undefined"
-                ) | Literal(_, _)
-            ),
+            (_, Atom("object")) => !actual.is_primitive(),
             _ => false,
         }
     }
 
-    fn matches_shape(
-        &self,
-        actual: &Type<'a>,
-        expected: &Type<'a>,
-        b: Site,
-        compare: &mut impl FnMut(&Type<'a>, &Type<'a>) -> bool,
-    ) -> bool {
-        let Some(members) = self.members_for(b, matches!(expected, Type::Class(_))) else {
-            return true;
-        };
-        members
-            .into_iter()
-            .all(|(key, optional)| match self.property(actual, key) {
-                Some(value) => compare(
-                    &value,
-                    &self.property(expected, key).unwrap_or(Type::Opaque),
-                ),
-                None => optional,
-            })
-    }
-
-    pub(super) fn structural_members(&self, target: Site) -> Option<Vec<(&'a str, bool)>> {
+    pub(super) fn structural_members(&self, target: Site) -> Option<Rc<[(&'a str, bool)]>> {
         self.members_for(target, false)
     }
 
-    fn members_for(&self, target: Site, class_value: bool) -> Option<Vec<(&'a str, bool)>> {
+    fn members_for(&self, target: Site, class_value: bool) -> Option<Rc<[(&'a str, bool)]>> {
+        let known = (self
+            .inferences
+            .member_lists
+            .borrow()
+            .get(&(target, class_value)))
+        .cloned();
+        if known.is_some() {
+            return known;
+        }
         let mut members = Vec::new();
         let complete = self.visit_hierarchy(target, class_value, &mut |owner, partial| {
             let ast = self.ast(owner);
             let body = ast.field(owner.id, F::Body).unwrap_or(owner.id);
             for member in ast.children(body) {
-                if ast.is(
+                if !class_value && self.class_constructor(owner.at(member)) {
+                    members.extend(
+                        parameter_properties(ast, member)
+                            .map(|(name, id)| (name, partial || ast.kind(id) == K::OptionalParam)),
+                    );
+                } else if ast.is(
                     member,
                     &[K::PropertySignature, K::Field, K::MethodSig, K::Method],
                 ) && let Some(key) = self.structural_key(owner.at(member), class_value)
                 {
                     members.push((key, partial || ast.token(member, "?").is_some()));
-                    if members.len() > 1024 {
-                        return false;
-                    }
+                }
+                if members.len() > 1024 {
+                    return false;
                 }
             }
             true
         });
-        complete.then_some(members)
+        // Otherwise a base may still be inferred.
+        complete.then(|| {
+            let members: Rc<[_]> = members.into();
+            (self.inferences.member_lists.borrow_mut())
+                .insert((target, class_value), members.clone());
+            members
+        })
     }
 
     pub(super) fn receiver(&self, site: Site, object: Site, ty: &Type<'a>) -> (Type<'a>, bool) {
         if self.ast(site).field(site.id, F::OptionalChain).is_some()
-            || self.short_circuits.borrow().contains(&object)
+            || self.inferences.short_circuits.borrow().contains(&object)
         {
             (ty.clone().without_null(), true)
         } else {
@@ -251,16 +320,40 @@ impl<'a> Project<'a> {
         *budget -= 1;
         let mut nested = |ty: &Type<'a>| self.project_property(ty, key, depth + 1, budget);
         if let Type::Union(options) = ty {
-            let mut results = Vec::new();
-            for option in options.iter() {
-                if !matches!(option, Type::Atom("null" | "undefined")) {
-                    results.push(nested(option)?);
-                }
-            }
-            return Some(Type::union(results));
+            return self.union_property(options, &mut nested);
         }
         if let Type::Intersection(parts) = ty {
-            return intersection_member(parts.iter().filter_map(nested));
+            let Some(parts) = flat_parts(parts) else {
+                return Some(Type::Opaque);
+            };
+            let (declaring, indexed): (Vec<_>, Vec<_>) =
+                (parts.iter()).partition(|part| !self.is_fallback_property(part, key));
+            let member = (declaring.into_iter().filter_map(|part| nested(part)))
+                .reduce(Type::meet)
+                .or_else(|| {
+                    (indexed.into_iter().filter_map(|part| nested(part))).reduce(Type::meet)
+                });
+            return member.or_else(|| {
+                // `(A | B) & { type: 'a' }` can leave only the alternatives that have the property.
+                let mut has_member = |ty: &Type<'a>, key: &str| {
+                    (ty.choices().iter()).any(|option| {
+                        self.project_property(option, key, depth + 1, budget)
+                            .is_some()
+                    })
+                };
+                let is_undecided = parts.iter().any(|part| {
+                    matches!(part, Type::Union(_))
+                        && has_member(part, key)
+                        && parts.iter().any(|other| {
+                            matches!(other, Type::Shape(site) | Type::Applied(site, _) if self
+                            .structural_members(*site)
+                            .is_some_and(|members| {
+                                members.iter().any(|(shared, _)| has_member(part, shared))
+                            }))
+                        })
+                });
+                is_undecided.then_some(Type::Opaque)
+            });
         }
         if let Type::Shape(owner) = ty
             && let Some(clause) = self.mapped_clause(*owner)
@@ -272,20 +365,106 @@ impl<'a> Project<'a> {
             return nested(&source);
         }
         if let Type::Module(module) = ty {
-            return self
-                .resolve_export(*module, key, false, nested)
-                .map(|binding| binding.infer(self));
+            return self.module_property(*module, key, &mut nested);
         }
         self.direct_property(ty, key)
     }
 
+    fn union_property(
+        &self,
+        options: &[Type<'a>],
+        nested: &mut dyn FnMut(&Type<'a>) -> Option<Type<'a>>,
+    ) -> Option<Type<'a>> {
+        let mut results = Vec::new();
+        let mut is_missing = false;
+        for option in options.iter() {
+            if matches!(option, Type::Atom("null" | "undefined")) {
+                continue;
+            }
+            match nested(option) {
+                Some(result) => results.push(result),
+                // The literals of `[{ a: 1 }, { b: 1 }]` get each other's properties.
+                None if self.is_object_literal(option) => is_missing = true,
+                None => return None,
+            }
+        }
+        if is_missing {
+            let is_shared = (options.iter()).any(|option| {
+                option.has_unknown_part()
+                    || self.is_object_literal(option) && nested(option).is_some()
+            });
+            if !is_shared {
+                return None;
+            }
+            // The type that is not known can be `any`, which includes `undefined`.
+            if !results.iter().any(Type::unknown) {
+                results.push(Type::Atom("undefined"));
+            }
+        }
+        Some(Type::union(results))
+    }
+
+    fn module_property(
+        &self,
+        module: Site,
+        key: &str,
+        nested: &mut dyn FnMut(&Type<'a>) -> Option<Type<'a>>,
+    ) -> Option<Type<'a>> {
+        let binding = self.resolve_export(module, key, Meaning::Value, |value| {
+            nested(&self.infer(value))
+        });
+        if self.extends_library(module) {
+            let is_type = |site: Site| self.ast(site).is(site.id, &[K::Interface, K::TypeAlias]);
+            return match binding {
+                Some(Export::Declaration(site)) if is_type(site) => Some(Type::Opaque),
+                Some(binding) => Some(binding.infer(self)),
+                None => Some(Type::Opaque),
+            };
+        }
+        binding.map(|binding| binding.infer(self))
+    }
+
+    pub(super) fn is_object_literal(&self, ty: &Type<'a>) -> bool {
+        matches!(ty, Type::Shape(site) if self.ast(*site).kind(site.id) == K::Object)
+    }
+
+    /// Whether the namespace adds to one of the library, such as `Intl`, whose members are not known.
+    fn extends_library(&self, module: Site) -> bool {
+        self.field(module, F::Name).is_some_and(|name| {
+            let name = self.text(name);
+            self.globals.namespaces.get(name) == Some(&module)
+                && super::diagnostics::is_builtin(name, self.options.browser)
+        })
+    }
+
     fn direct_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
+        (self.declared_property(ty, key)).or_else(|| self.augmented_property(ty, key))
+    }
+
+    /// A member that the project adds to the interface that all values of this kind have.
+    fn augmented_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
+        let kind = match ty {
+            Type::Atom("string") | Type::Literal("string", _) => "String",
+            Type::Atom("number") | Type::Literal("number", _) => "Number",
+            Type::Atom("boolean") | Type::Literal("boolean", _) => "Boolean",
+            Type::Atom("bigint") => "BigInt",
+            Type::Class(_) => "Function",
+            Type::Shape(_) | Type::Applied(..) => "Object",
+            _ => return None,
+        };
+        [kind, "Object"].iter().find_map(|&name| {
+            let &interface = self.globals.types.get(name)?;
+            self.find_member(interface, key, false).0
+        })
+    }
+
+    fn declared_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
         use Type::*;
         match ty {
             Dictionary(value) => Some((**value).clone()),
             UnknownProperty(name) => (*name == key).then_some(Atom("unknown")),
             Shape(site) => self.member(*site, key, false),
-            Class(site) => self.member(*site, key, true),
+            Class(site) => (self.member(*site, key, true)).or_else(|| function_member(key)),
             Augmented(site) => self.member(*site, key, false).or(Some(Opaque)),
             Applied(site, args) => {
                 let value = self.member(*site, key, false)?;
@@ -302,32 +481,15 @@ impl<'a> Project<'a> {
 
     fn builtin_property(&self, ty: &Type<'a>, key: &str) -> Option<Type<'a>> {
         use Type::*;
-        let library = |name: &str| {
-            self.globals
-                .types
-                .get(name)
-                .and_then(|&owner| self.member(owner, key, false))
-        };
         match ty {
             Iteration(_) if key == "done" => Some(Atom("boolean")),
             Iteration(values) if key == "value" => Some(Type::union(values.iter().cloned())),
-            Window => library("Window").or_else(|| {
+            Window => self.library_property("Window", key).or_else(|| {
                 (super::diagnostics::is_builtin(key, self.options.browser)
                     || self.globals.values.contains_key(key))
                 .then_some(Opaque)
             }),
-            Function(site) => Some(
-                self.merged_value(*site, key)
-                    .map(|member| self.infer(member))
-                    .or_else(|| {
-                        self.options
-                            .strict_bind_call_apply()
-                            .then(|| library("CallableFunction"))
-                            .flatten()
-                    })
-                    .or_else(|| library("Function"))
-                    .unwrap_or(Opaque),
-            ),
+            Function(site) => self.function_property(*site, key).or(Some(Opaque)),
             Array(_) | Tuple(_) | Atom("string") | Literal("string", _) if key == "length" => {
                 Some(Atom("number"))
             }
@@ -342,143 +504,48 @@ impl<'a> Project<'a> {
         }
     }
 
-    fn member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
-        let mut found = None;
-        let complete = self.visit_hierarchy(site, class_value, &mut |owner, partial| {
-            let static_members = class_value
-                && self
-                    .ast(owner)
-                    .is(owner.id, &[K::Class, K::ClassDecl, K::AbstractClassDecl]);
-            found = if class_value && let Some(member) = self.merged_value(owner, key) {
-                Some(self.infer(member))
-            } else {
-                self.own_member(owner, key, static_members)
-                    .map(|value| if partial { value.optional() } else { value })
-            };
-            found.is_none()
-        });
-        found.or_else(|| (!complete || object_member(key)).then_some(Type::Opaque))
+    pub(super) fn function_property(&self, site: Site, key: &str) -> Option<Type<'a>> {
+        self.merged_value(site, key)
+            .map(|member| self.infer(member))
+            .or_else(|| {
+                self.options
+                    .strict_bind_call_apply()
+                    .then(|| self.library_property("CallableFunction", key))
+                    .flatten()
+            })
+            .or_else(|| self.library_property("Function", key))
     }
 
-    pub(super) fn visit_hierarchy(
-        &self,
-        site: Site,
-        class_value: bool,
-        visit: &mut dyn FnMut(Site, bool) -> bool,
-    ) -> bool {
-        let mut pending = vec![(site, false)];
-        let mut visited = Vec::new();
-        let mut complete = true;
-        while let Some((owner, partial)) = pending.pop() {
-            if visited.contains(&(owner, partial)) {
-                continue;
-            }
-            if visited.len() == 256 || !visit(owner, partial) {
-                return false;
-            }
-            visited.push((owner, partial));
-            if !class_value {
-                if let Some(primary) = self.primary_interfaces.get(&owner) {
-                    pending.push((*primary, partial));
-                } else if let Some(extra) = self.augmentations.get(&owner) {
-                    pending.extend(extra.iter().map(|item| (*item, partial)));
-                }
-            }
-            complete &= self.complete_owner(owner);
-            complete &= self.add_bases(owner, &mut pending, class_value, partial);
-        }
-        complete
+    fn library_property(&self, name: &str, key: &str) -> Option<Type<'a>> {
+        let &owner = self.globals.types.get(name)?;
+        self.member(owner, key, false)
     }
 
-    fn complete_owner(&self, owner: Site) -> bool {
-        if !self.files[owner.file].path.is_empty() {
-            return true;
-        }
-        static COMPLETE: std::sync::LazyLock<Vec<&str>> =
-            std::sync::LazyLock::new(|| include_str!("browser-complete.txt").lines().collect());
-        self.field(owner, F::Name)
-            .is_some_and(|name| COMPLETE.binary_search(&self.text(name)).is_ok())
-    }
-
-    fn add_bases(
-        &self,
-        site: Site,
-        pending: &mut Vec<(Site, bool)>,
-        class_value: bool,
-        optional: bool,
-    ) -> bool {
-        let ast = self.ast(site);
-        if !ast.is(
-            site.id,
-            &[K::Interface, K::ClassDecl, K::Class, K::AbstractClassDecl],
-        ) {
-            return true;
-        }
-        let mut complete = true;
-        for clause in ast.children(site.id) {
-            let instance = ast.kind(clause) == K::ClassHeritage && !class_value;
-            let mut add = |id| {
-                complete &= self.collect_bases(site.at(id), instance, optional, pending);
-            };
-            match ast.kind(clause) {
-                K::ExtendsType => ast.children(clause).for_each(add),
-                K::ClassHeritage => {
-                    if let Some(value) = ast
-                        .extends_clause(clause)
-                        .and_then(|id| ast.field(id, F::Value))
-                    {
-                        add(value)
-                    }
-                }
-                _ => {}
+    /// Only `None` permits falling back to the read type. A setter gives `Some` even when its
+    /// parameter has the same type, or `Some(Type::Opaque)` when the write type is unresolved.
+    pub(super) fn setter_type(&self, object: &Type<'a>, key: &str) -> Option<Type<'a>> {
+        let (site, class_value) = match object {
+            Type::Shape(site) | Type::Applied(site, _) => (*site, false),
+            Type::Class(site) => (*site, true),
+            Type::Union(items) | Type::Intersection(items) => {
+                // Which of the setters apply depends on the value.
+                let has_setter = items
+                    .iter()
+                    .any(|item| self.setter_type(item, key).is_some());
+                return has_setter.then_some(Type::Opaque);
             }
-        }
-        complete
-    }
-
-    fn collect_bases(
-        &self,
-        site: Site,
-        instance: bool,
-        optional: bool,
-        pending: &mut Vec<(Site, bool)>,
-    ) -> bool {
-        let inner = self.partial_base(site);
-        let ty = self.infer(inner.unwrap_or(site));
-        let base = if instance {
-            let Some(base) = self.instance(ty, None) else {
-                return false;
-            };
-            base
-        } else {
-            ty
+            _ => return None,
         };
-        let mut work = vec![&base];
-        let mut complete = true;
-        for _ in 0..256 {
-            match work.pop() {
-                None => return complete,
-                Some(Type::Intersection(parts)) if work.len() + parts.len() <= 256 => {
-                    work.extend(parts.iter())
-                }
-                Some(Type::Applied(owner, _) | Type::Shape(owner) | Type::Class(owner)) => {
-                    pending.push((*owner, optional || inner.is_some()))
-                }
-                _ => complete = false,
-            }
-        }
-        false
-    }
-
-    fn partial_base(&self, site: Site) -> Option<Site> {
-        let ast = self.ast(site);
-        if ast.kind(site.id) != K::GenericType || ast.text(ast.first(site.id)?) != "Partial" {
-            return None;
-        }
-        let args = ast
-            .children(site.id)
-            .find(|&id| ast.kind(id) == K::TypeArgs)?;
-        Some(site.at(ast.first(args)?))
+        let mut found = None;
+        self.visit_hierarchy(site, class_value, &mut |owner, _| {
+            let own = self.own_setter(owner, key, class_value);
+            found = own.flatten();
+            own.is_none()
+        });
+        let (Type::Shape(_) | Type::Class(_)) = object else {
+            return found.map(|_| Type::Opaque);
+        };
+        found.map(|setter| self.infer(setter))
     }
 
     pub(super) fn member_type(&self, site: Site) -> Type<'a> {
@@ -526,17 +593,14 @@ impl<'a> Project<'a> {
     }
 }
 
-fn object_member(name: &str) -> bool {
-    matches!(
-        name,
-        "valueOf"
-            | "toString"
-            | "toLocaleString"
-            | "constructor"
-            | "hasOwnProperty"
-            | "isPrototypeOf"
-            | "propertyIsEnumerable"
-    )
+/// What a class has as a function.
+pub(super) fn function_member<'a>(name: &str) -> Option<Type<'a>> {
+    match name {
+        "name" => Some(Type::Atom("string")),
+        "length" => Some(Type::Atom("number")),
+        "apply" | "arguments" | "bind" | "call" | "caller" => Some(Type::Opaque),
+        _ => object_member(name).then_some(Type::Opaque),
+    }
 }
 
 fn primitive_method(kind: &str, name: &str) -> bool {
@@ -605,15 +669,4 @@ fn number_value(text: &str) -> Option<f64> {
     u128::from_str_radix(&token[2..], radix)
         .ok()
         .map(|n| n as f64)
-}
-
-fn intersection_member<'a>(members: impl Iterator<Item = Type<'a>>) -> Option<Type<'a>> {
-    let mut fallback = None;
-    for member in members {
-        if !matches!(member, Type::Opaque) {
-            return Some(member);
-        }
-        fallback = Some(member)
-    }
-    fallback
 }

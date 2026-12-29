@@ -1,8 +1,20 @@
+mod at;
+mod branches;
 mod jsx;
+mod methods;
+mod names;
+mod returns;
+mod scoping;
+mod shape;
+mod text;
+mod values;
+
+use std::collections::{HashMap, HashSet};
 
 use super::super::ast::{Ast, F, Id, K};
 use super::super::{Ctx, Fix};
 use super::objects::static_key;
+use crate::lint::{Equality, NullComparison};
 
 macro_rules! optional_rules {
     ($($field:ident $name:ident $rule:literal,)*) => {
@@ -11,17 +23,31 @@ macro_rules! optional_rules {
 
         #[derive(Default)]
         pub struct Selection {
+            comparison: Option<(Equality, NullComparison)>,
+            parents: shape::ExpressionParents,
+            combined: HashSet<Id>,
+            function_distances: shape::ExpressionDistances,
+            index_searches: HashMap<Id, bool>,
+            array_distances: shape::ExpressionDistances,
+            pattern_distances: shape::ExpressionDistances,
+            length_context: values::LengthContext,
             $($field: bool,)*
         }
 
         impl Selection {
-            pub fn new(options: &crate::lint::Options) -> Option<Self> {
-                let mut selection = Self::default();
+            pub fn new(options: &crate::lint::Options, ast: &Ast) -> Option<Self> {
+                let mut selection = Self { comparison: options.equality(), ..Self::default() };
                 for rule in options.requested_rules() {
                     match rule {
                         $($name => selection.$field = true,)*
                         _ => {}
                     }
+                }
+                if selection.length || selection.top_level {
+                    selection.parents = shape::ExpressionParents::new(ast);
+                }
+                if selection.top_level {
+                    selection.combined = branches::combined_arrays(ast, &selection.parents);
                 }
                 ($(selection.$field ||)* false).then_some(selection)
             }
@@ -65,22 +91,131 @@ optional_rules! {
     join JOIN "unicorn/require-array-join-separator",
     digits DIGITS "unicorn/require-number-to-fixed-digits-argument",
     throw THROW "unicorn/throw-new-error",
+    param_names PARAM_NAMES "promise/param-names",
+    type_imports TYPE_IMPORTS "typescript/consistent-type-imports",
+    return_type RETURN_TYPE "typescript/explicit-function-return-type",
+    catch_name CATCH_NAME "unicorn/catch-error-name",
+    index_check INDEX_CHECK "unicorn/consistent-existence-index-check",
+    scoping SCOPING "unicorn/consistent-function-scoping",
+    escapes ESCAPES "unicorn/escape-case",
+    length LENGTH "unicorn/explicit-length-check",
+    new NEW "unicorn/new-for-builtins",
+    this_argument THIS_ARGUMENT "unicorn/no-array-method-this-argument",
+    reduce REDUCE "unicorn/no-array-reduce",
+    await_member AWAIT_MEMBER "unicorn/no-await-expression-member",
+    hex HEX "unicorn/no-hex-escape",
+    lonely LONELY "unicorn/no-lonely-if",
+    null NULL "unicorn/no-null",
+    object_default OBJECT_DEFAULT "unicorn/no-object-as-default-parameter",
+    undefined UNDEFINED "unicorn/no-useless-undefined",
+    separators SEPARATORS "unicorn/numeric-separators-style",
+    at AT "unicorn/prefer-at",
+    code_point CODE_POINT "unicorn/prefer-code-point",
+    append APPEND "unicorn/prefer-dom-node-append",
+    global_this GLOBAL_THIS "unicorn/prefer-global-this",
+    optional_catch OPTIONAL_CATCH "unicorn/prefer-optional-catch-binding",
+    query QUERY "unicorn/prefer-query-selector",
+    spread SPREAD "unicorn/prefer-spread",
+    raw RAW "unicorn/prefer-string-raw",
+    replace_all REPLACE_ALL "unicorn/prefer-string-replace-all",
+    clone CLONE "unicorn/prefer-structured-clone",
+    ternary TERNARY "unicorn/prefer-ternary",
+    top_level TOP_LEVEL "unicorn/prefer-top-level-await",
+    type_error TYPE_ERROR "unicorn/prefer-type-error",
+    braces BRACES "unicorn/switch-case-braces",
+    encoding ENCODING "unicorn/text-encoding-identifier-case",
 }
 
 impl Selection {
-    pub fn check(&self, ctx: &mut Ctx, id: Id) {
+    pub fn check_file(&self, ctx: &mut Ctx) {
+        if self.catch_name {
+            names::caught_errors(ctx);
+        }
+        if self.optional_catch {
+            names::unused_catch_bindings(ctx);
+        }
+        if self.type_imports {
+            names::type_imports(ctx);
+        }
+        if self.scoping {
+            scoping::check(ctx);
+        }
+    }
+
+    // code-gauge-allow functionNcss -- one arm per kind of syntax
+    pub fn check(&mut self, ctx: &mut Ctx, id: Id) {
         match ctx.ast.kind(id) {
-            K::Binary if self.equality => equality(ctx, id),
+            K::Binary => {
+                if self.equality {
+                    equality(ctx, id, self.comparison);
+                }
+                self.value(ctx, id);
+            }
             K::Pair if self.shorthand => shorthand(ctx, id),
             K::JsxOpening | K::JsxSelfClosing => self.jsx(ctx, id),
-            K::JsxText if self.comment => jsx::comment(ctx, id),
+            K::JsxText => {
+                if self.comment {
+                    jsx::comment(ctx, id);
+                }
+                self.text(ctx, id);
+            }
+            K::Str => {
+                if self.protocol {
+                    protocol(ctx, id);
+                }
+                self.text(ctx, id);
+            }
+            K::Number | K::Template | K::Regex => self.text(ctx, id),
+            K::Call => {
+                self.call(ctx, id);
+                self.invocation(ctx, id);
+                if self.top_level {
+                    branches::top_level_promise(
+                        ctx,
+                        id,
+                        &self.combined,
+                        &mut self.function_distances,
+                    );
+                }
+            }
+            K::New => self.construction(ctx, id),
+            K::Ident => {
+                if self.numbers && ctx.global(id, "NaN") {
+                    number(ctx, id, "NaN");
+                }
+                self.value(ctx, id);
+            }
+            K::Member | K::Subscript => {
+                self.member(ctx, id);
+                self.value(ctx, id);
+            }
+            K::Null | K::Await | K::ShorthandProp => self.value(ctx, id),
+            K::If | K::Case | K::Default | K::Throw => self.branch(ctx, id),
+            kind => self.check_declaration(ctx, id, kind),
+        }
+    }
+
+    fn check_declaration(&mut self, ctx: &mut Ctx, id: Id, kind: K) {
+        match kind {
             K::TypeAlias if self.interfaces => interface(ctx, id),
             K::Primitive if self.any && ctx.ast.text(id) == "any" => {
                 ctx.report(ANY, id, "Specify a type or use `unknown` instead of `any`");
             }
-            K::Str if self.protocol => protocol(ctx, id),
-            K::Call => self.call(ctx, id),
-            K::Ident if self.numbers && ctx.global(id, "NaN") => number(ctx, id, "NaN"),
+            K::ImportType if self.type_imports && ctx.typescript => ctx.report(
+                TYPE_IMPORTS,
+                id,
+                "Import the type at the top of the file with `import type`",
+            ),
+            K::FunctionSig | K::MethodSig | K::AbstractMethodSig if self.return_type => {
+                returns::check(ctx, id);
+            }
+            K::Params if self.undefined => values::parameter_defaults(ctx, id),
+            _ if ctx.ast.is_function(id) => {
+                if self.return_type {
+                    returns::check(ctx, id);
+                }
+                self.value(ctx, id);
+            }
             _ => {}
         }
     }
@@ -167,27 +302,62 @@ impl Selection {
     }
 }
 
-fn equality(ctx: &mut Ctx, id: Id) {
+fn equality(ctx: &mut Ctx, id: Id, policy: Option<(Equality, NullComparison)>) {
+    let (mode, null) = policy.unwrap_or_default();
     let ast = ctx.ast;
-    let Some(operator) = ast.field(id, F::Operator) else {
+    let (Some(operator), Some(left), Some(right)) = (
+        ast.field(id, F::Operator),
+        ast.field(id, F::Left),
+        ast.field(id, F::Right),
+    ) else {
         return;
     };
-    let strict = match ast.text(operator) {
-        "==" => "===",
-        "!=" => "!==",
+    let compares_null = [left, right]
+        .into_iter()
+        .any(|operand| ast.kind(ast.peel(operand)) == K::Null);
+    if compares_null && matches!(null, NullComparison::Ignore) {
+        return;
+    }
+    let loose = compares_null && matches!(null, NullComparison::Never);
+    let replacement = match (ast.text(operator), loose) {
+        ("==", false) => "===",
+        ("!=", false) => "!==",
+        ("===", true) => "==",
+        ("!==", true) => "!=",
         _ => return,
     };
-    let (Some(left), Some(right)) = (ast.field(id, F::Left), ast.field(id, F::Right)) else {
+    if matches!(mode, Equality::Smart) && (compares_null || smart_exception(ast, left, right)) {
         return;
+    }
+    let safe = policy.is_none()
+        && primitive(ast, left).is_some_and(|kind| Some(kind) == primitive(ast, right));
+    let fix = ctx.replace(safe, ast.range(operator), replacement);
+    let reason = if loose {
+        "to check both null and undefined"
+    } else {
+        "to compare without coercion"
     };
-    let safe = primitive(ast, left).is_some_and(|kind| Some(kind) == primitive(ast, right));
-    let fix = ctx.replace(safe, ast.range(operator), strict);
     ctx.report_fix(
         EQUALITY,
         operator,
-        format!("Use `{strict}` to compare without coercion"),
+        format!("Use `{replacement}` {reason}"),
         fix,
     );
+}
+
+fn smart_exception(ast: &Ast, left: Id, right: Id) -> bool {
+    if ast.operator(left) == "typeof" || ast.operator(right) == "typeof" {
+        return true;
+    }
+    match ast.kind(left) {
+        K::True | K::False => ast.is(right, &[K::True, K::False]),
+        K::Number => {
+            ast.kind(right) == K::Number
+                && ast.text(left).ends_with('n') == ast.text(right).ends_with('n')
+        }
+        kind @ (K::Str | K::Template | K::Regex) => ast.kind(right) == kind,
+        _ => false,
+    }
 }
 
 fn primitive(ast: &Ast, value: Id) -> Option<K> {
@@ -517,20 +687,12 @@ fn slice(ctx: &mut Ctx, prop: Id, args: Id) {
 }
 
 #[cfg(test)]
+mod diagnostics;
+
+#[cfg(test)]
 mod tests {
     use crate::{lint, parse};
     use serde_json::json;
-
-    #[test]
-    fn leaves_query_sort_specifications_alone() {
-        let source = include_str!("../../../../../test/fixtures/oss/librechat-message.ts");
-        let options = serde_json::from_value(json!({"rules": {(super::SORT):"error"}})).unwrap();
-        let tree = parse::parse("typescript", source).unwrap().1;
-        let diagnostics = lint::lint("typescript", source, source, &[], tree, &options);
-        assert!(!diagnostics.iter().any(|d| d.rule == "syntax-error"
-            || d.rule == super::SORT
-                && [2989, 3006, 5161, 5162, 5166, 5309, 5336, 5740].contains(&d.start.line)));
-    }
 
     #[test]
     fn recognizes_library_helpers_with_builtin_method_names() {
@@ -613,6 +775,66 @@ export function run(items, parseInt) {
 }"#;
         assert_eq!(fix(source, &rules, false), source);
         assert_eq!(fix(source, &rules, true), expected);
+    }
+
+    #[test]
+    fn renames_and_rewrites_without_changing_behavior() {
+        let rules = json!({
+            "unicorn/catch-error-name":"error",
+            "unicorn/no-useless-undefined":"error",
+            "unicorn/prefer-optional-catch-binding":"error",
+            "unicorn/prefer-string-raw":"error",
+            "unicorn/switch-case-braces":"error"
+        });
+        let source = r#"'a\\b';
+try { run(); } catch (e) { run({ e }, () => e); }
+try { run(); } catch (e) { const error = e; run(error); }
+try { run(); } catch (e) { run(e, error); }
+try { run(); } catch (e) { var e = 1; }
+run().catch(function (e) { var e = 1; run(e); });
+try { run(); } catch /* why */ (unused) {}
+const names = { 'a\\b': 'a\\b' };
+switch (names) { case 1: let shared = undefined; break; default: shared = 1; }
+switch (names) { case 1: run(); }"#;
+        let expected = r#"'a\\b';
+try { run(); } catch (error) { run({ e: error }, () => error); }
+try { run(); } catch (e) { const error = e; run(error); }
+try { run(); } catch (e) { run(e, error); }
+try { run(); } catch (e) { var e = 1; }
+run().catch(function (e) { var e = 1; run(e); });
+try { run(); } catch /* why */ (error) {}
+const names = { 'a\\b': 'a\\b' };
+switch (names) { case 1: let shared; break; default: { shared = 1; } }
+switch (names) { case 1: { run(); } }"#;
+        assert_eq!(fix(source, &rules, false), expected);
+    }
+
+    #[test]
+    fn preserves_inferred_undefined_return_types_in_safe_fixes() {
+        let rules = json!({(super::UNDEFINED): "error"});
+        let registry = include_str!("../../../../../test/fixtures/oss/playwright-registry.ts");
+        let batch = include_str!("../../../../../test/fixtures/oss/t3code-ProviderCommitBatch.ts");
+        for (source, line) in [(registry, 796), (registry, 814), (batch, 150)] {
+            let fixed = fix(source, &rules, false);
+            assert_eq!(fixed.lines().nth(line - 1), source.lines().nth(line - 1));
+        }
+    }
+
+    #[test]
+    fn separates_types_from_values_in_an_import() {
+        let rules = json!({"typescript/consistent-type-imports":"error"});
+        let source = "import Base, { First, second } from 'a';
+import { Both } from 'b';
+import { Kept, /* why */ used } from 'c';
+export const made: [First, Both, Kept] = second(Base, used);";
+        let expected = "import type { First } from 'a';
+import Base, { second } from 'a';
+import type { Both } from 'b';
+import { Kept, /* why */ used } from 'c';
+export const made: [First, Both, Kept] = second(Base, used);";
+        for (unsafe_edits, fixed) in [(false, source), (true, expected)] {
+            assert_eq!(fix(source, &rules, unsafe_edits), fixed);
+        }
     }
 
     fn fix(source: &str, rules: &serde_json::Value, unsafe_edits: bool) -> String {

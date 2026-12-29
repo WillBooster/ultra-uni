@@ -1,4 +1,4 @@
-use super::{F, Issue, K, Project, Site, Type, diagnostics::issue};
+use super::{F, Issue, K, Meaning, Project, Site, Type, diagnostics::issue};
 
 impl<'a> Project<'a> {
     pub(super) fn check_jsx(&self, tag: Site, issues: &mut Vec<Issue>) {
@@ -48,7 +48,7 @@ impl<'a> Project<'a> {
     fn jsx_intrinsics(&self, tag: Site) -> Option<Type<'a>> {
         let names = &self.files[tag.file].names;
         let imported = names
-            .lookup("JSX", true)
+            .lookup("JSX", Meaning::Type)
             .and_then(|site| self.imported(site));
         let runtime = self.module(tag, "react/jsx-runtime");
         let declarations = |module, name| {

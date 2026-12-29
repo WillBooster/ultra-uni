@@ -1,4 +1,4 @@
-use super::{Access, Ast, F, Id, Issue, K, Project, Site, Type};
+use super::{Access, Ast, F, Id, Issue, K, Meaning, Project, Site, Type};
 use Type::*;
 
 struct Library {
@@ -125,7 +125,14 @@ impl<'a> Project<'a> {
         if is_builtin(name, self.options.browser) {
             return None;
         }
-        if access == Access::Namespace && self.globals.lookup(name, true).is_none() {
+        let meaning = meaning_of(access);
+        if self.files[site.file].has_namespaces {
+            let has = |meaning| self.enclosing_declaration(site, name, meaning).is_some();
+            if has(meaning) || access == Access::Any && has(Meaning::Value) {
+                return None;
+            }
+        }
+        if meaning == Meaning::Namespace && self.globals.lookup(name, Meaning::Type).is_none() {
             return Some(issue(
                 ast,
                 id,
@@ -133,17 +140,13 @@ impl<'a> Project<'a> {
                 format!("Cannot find namespace '{name}'."),
             ));
         }
-        let value = matches!(
-            access,
-            Access::Read | Access::Write | Access::ReadWrite | Access::TypeOf
-        );
         if self.globals.values.contains_key(name) {
             return None;
         }
         let type_name = self.globals.types.contains_key(name)
             || name == "object"
-            || libraries(self.options.browser).any(|lib| lib.types.binary_search(&name).is_ok());
-        if !value && type_name {
+            || is_library_type(name, self.options.browser);
+        if type_name && meaning != Meaning::Value {
             return None;
         }
         if type_name {
@@ -293,7 +296,19 @@ impl<'a> Project<'a> {
                 ));
             }
         }
-        self.assignment(right, &self.expression(left), left.id)
+        let expected = self
+            .assigned_member(left)
+            .unwrap_or_else(|| self.expression(left));
+        self.assignment(right, &expected, left.id)
+    }
+
+    fn assigned_member(&self, target: Site) -> Option<Type<'a>> {
+        let ast = self.ast(target);
+        if ast.kind(target.id) != K::Member {
+            return None;
+        }
+        let key = ast.property_name(target.id)?;
+        self.setter_type(&self.infer(self.field(target, F::Object)?), key)
     }
 
     pub(super) fn nullable_operand(&self, object: Site, ty: &Type) -> Option<Issue> {
@@ -400,8 +415,8 @@ impl<'a> Project<'a> {
             target = types[1].clone();
         }
         if ast.token(function.id, "async").is_some() {
-            target = target.awaited();
-            let actual = self.infer(value).awaited();
+            target = self.awaited(target);
+            let actual = self.awaited(self.infer(value));
             if self.compatible(&actual, &target) {
                 return self.extra_property(value, &target);
             }
@@ -472,7 +487,9 @@ impl<'a> Project<'a> {
 
     fn array_error(&self, value: Site, expected: &Type<'a>) -> Option<Issue> {
         let ast = self.ast(value);
-        for (index, child) in ast.children(value.id).enumerate() {
+        // The positions behind a spread element are not looked up.
+        let children = (ast.children(value.id)).take_while(|&child| ast.kind(child) != K::Spread);
+        for (index, child) in children.enumerate() {
             let target = match expected {
                 Array(item) => Some(item.as_ref()),
                 Tuple(items) => items.get(index),
@@ -496,7 +513,7 @@ impl<'a> Project<'a> {
             return None;
         };
         let actual = self.infer(value);
-        for (key, optional) in self.structural_members(target)? {
+        for &(key, optional) in self.structural_members(target)?.iter() {
             if !optional && self.property(&actual, key).is_none() {
                 return Some(issue(
                     ast,
@@ -733,9 +750,21 @@ fn missing_extension(specifier: &str, suffix: Option<&str>) -> Option<(u32, Stri
     Some((code, format!(" Did you mean '{suggestion}'?")))
 }
 
+fn meaning_of(access: Access) -> Meaning {
+    match access {
+        Access::Namespace => Meaning::Namespace,
+        Access::Read | Access::Write | Access::ReadWrite | Access::TypeOf => Meaning::Value,
+        _ => Meaning::Type,
+    }
+}
+
 pub(super) fn is_builtin(name: &str, browser: bool) -> bool {
     matches!(name, "globalThis" | "arguments" | "undefined")
         || libraries(browser).any(|lib| lib.values.binary_search(&name).is_ok())
+}
+
+pub(super) fn is_library_type(name: &str, browser: bool) -> bool {
+    libraries(browser).any(|lib| lib.types.binary_search(&name).is_ok())
 }
 
 fn libraries(browser: bool) -> impl Iterator<Item = &'static Library> {

@@ -11,37 +11,116 @@ impl<'a> Project<'a> {
     ) -> Type<'a> {
         let ast = self.ast(site);
         if !same_value(ast, left, site.id) {
-            if success
-                && accesses(ast, left, site.id)
-                && self.standard_instance_test(site.at(right))
-            {
-                return ty.without_null();
-            }
-            return ty;
+            let is_accessed = success && accesses(ast, left, site.id);
+            return if is_accessed { ty.without_null() } else { ty };
         }
         let constructor = site.at(right);
-        if ast.is_ident(right, "Promise") && self.standard_builtin_constructor(constructor) {
-            return filter(ty, success, native_promise);
+        if let Some(narrowed) = self.builtin_guard(constructor, &ty, success) {
+            return narrowed;
         }
         let Some(target) = self.instance(self.infer(constructor), None) else {
-            return if success && self.standard_instance_test(constructor) {
-                filter(ty, true, |part| primitive_value(part).then_some(false))
+            return if success {
+                self.instance_of_unknown(ty, constructor)
             } else {
                 ty
             };
         };
         if success {
-            return target;
+            return self.instance_of(ty, &target);
         }
-        if !self.standard_instance_test(constructor) {
-            return ty;
-        }
-        filter(ty, false, |part| match (part, &target) {
-            (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) => {
-                Some(self.primary_interface(*a) == self.primary_interface(*b))
+        let is_target = |part: &Type<'a>| match (part, &target) {
+            (Shape(_) | Applied(..), Shape(_) | Applied(..)) => {
+                Some(self.is_instance(part, &target) == Some(true))
             }
             _ => None,
-        })
+        };
+        if self.standard_instance_test(constructor) {
+            filter(ty, false, is_target)
+        } else if let Union(parts) = &ty
+            && parts.iter().any(|part| is_target(part) == Some(true))
+        {
+            Opaque
+        } else {
+            ty
+        }
+    }
+
+    /// `ty` after a test for a class of the language whose instances have types of their own.
+    fn builtin_guard(&self, constructor: Site, ty: &Type<'a>, success: bool) -> Option<Type<'a>> {
+        let is_instance = match self.text(constructor) {
+            "Promise" => native_promise,
+            "Array" => native_array,
+            _ => return None,
+        };
+        let is_known = ty
+            .choices()
+            .iter()
+            .any(|part| is_instance(part) == Some(true));
+        if success && !is_known || !self.standard_builtin_constructor(constructor) {
+            return None;
+        }
+        Some(filter(ty.clone(), success, |part| {
+            is_instance(part).or((success && !part.unknown()).then_some(false))
+        }))
+    }
+
+    /// `ty` after a successful test. Like TypeScript, looks at the classes before the structure.
+    fn instance_of(&self, ty: Type<'a>, target: &Type<'a>) -> Type<'a> {
+        let parts = ty.choices();
+        let instances = |expected| {
+            let mut found = (parts.iter())
+                .filter(|part| self.is_instance(part, target) == expected)
+                .peekable();
+            found.peek().is_some().then(|| Type::union(found.cloned()))
+        };
+        if let Some(known) = instances(Some(true)) {
+            return known;
+        }
+        if (parts.iter()).any(|part| self.extends(target, part) == Some(true)) {
+            return target.clone();
+        }
+        if let Some(possible) = instances(None) {
+            return Type::union(
+                possible
+                    .choices()
+                    .iter()
+                    .map(|part| Type::intersection([part.clone(), target.clone()].into())),
+            );
+        }
+        if parts.iter().any(|part| self.has_shape_of(target, part)) {
+            return target.clone();
+        }
+        self.is_a(ty, target)
+    }
+
+    /// Whether the class of `part` is the one of `target` or extends it, if that is known.
+    fn is_instance(&self, part: &Type<'a>, target: &Type<'a>) -> Option<bool> {
+        match (part, target) {
+            (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _))
+                if self.primary_interface(*a) == self.primary_interface(*b) =>
+            {
+                Some(true)
+            }
+            _ => self.extends(part, target),
+        }
+    }
+
+    /// `ty` after a test for a constructor whose instances have no known type.
+    fn instance_of_unknown(&self, ty: Type<'a>, constructor: Site) -> Type<'a> {
+        if self.standard_instance_test(constructor) {
+            let objects = filter(ty, true, |part| part.is_primitive().then_some(false));
+            if objects.choices().iter().any(|part| !part.is_primitive()) {
+                Opaque
+            } else {
+                objects
+            }
+        } else if (self.infer(constructor).choices().iter())
+            .any(|part| matches!(part, Opaque | Atom("any")))
+        {
+            Opaque
+        } else {
+            ty.without_null()
+        }
     }
 
     fn standard_instance_test(&self, constructor: Site) -> bool {
@@ -52,24 +131,32 @@ impl<'a> Project<'a> {
         {
             return true;
         }
-        let Class(class) = self.infer(constructor) else {
-            return false;
-        };
-        let ast = self.ast(class);
-        if ast
-            .children(class.id)
-            .any(|id| ast.extends_clause(id).is_some())
-        {
-            return false;
+        let mut constructor = constructor;
+        for _ in 0..32 {
+            let Class(class) = self.infer(constructor) else {
+                return false;
+            };
+            let ast = self.ast(class);
+            let is_customized = ast.field(class.id, F::Body).is_none_or(|body| {
+                ast.children(body).any(|item| {
+                    ast.token(item, "static").is_some()
+                        && ast
+                            .field(item, F::Name)
+                            .is_some_and(|key| ast.kind(key) == K::Computed)
+                })
+            });
+            if is_customized {
+                return false;
+            }
+            let Some(base) = (ast.children(class.id)).find_map(|id| ast.extends_clause(id)) else {
+                return true;
+            };
+            let Some(base) = ast.field(base, F::Value) else {
+                return false;
+            };
+            constructor = class.at(base);
         }
-        ast.field(class.id, F::Body).is_some_and(|body| {
-            !ast.children(body).any(|item| {
-                ast.token(item, "static").is_some()
-                    && ast
-                        .field(item, F::Name)
-                        .is_some_and(|key| ast.kind(key) == K::Computed)
-            })
-        })
+        false
     }
 
     fn standard_builtin_constructor(&self, constructor: Site) -> bool {
@@ -123,6 +210,13 @@ impl<'a> Project<'a> {
     }
 }
 
+fn native_array(part: &Type) -> Option<bool> {
+    match part {
+        Array(_) | Tuple(_) => Some(true),
+        _ => part.is_primitive().then_some(false),
+    }
+}
+
 fn native_promise(part: &Type) -> Option<bool> {
     let parts = match part {
         Intersection(items) => items.as_ref(),
@@ -130,24 +224,7 @@ fn native_promise(part: &Type) -> Option<bool> {
     };
     parts.iter().find_map(|ty| match ty {
         Promise(_) => Some(true),
-        _ if primitive_value(ty) => Some(false),
+        _ if ty.is_primitive() => Some(false),
         _ => None,
     })
-}
-
-fn primitive_value(part: &Type) -> bool {
-    matches!(
-        part,
-        Literal(..)
-            | Atom(
-                "number"
-                    | "string"
-                    | "bigint"
-                    | "boolean"
-                    | "symbol"
-                    | "null"
-                    | "undefined"
-                    | "void"
-            )
-    )
 }

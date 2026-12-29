@@ -1,12 +1,22 @@
+mod alternatives;
 mod conditions;
 mod discriminants;
+mod history;
 mod instances;
+mod outcomes;
 mod predicates;
+mod writes;
 
-use super::{Access, Ast, F, Id, K, Project, Site, Type, infer::primitive};
+use super::{Access, Ast, F, Id, K, Meaning, Project, Site, Type, infer::primitive};
 use Type::*;
-use conditions::{accesses, conditions, same_value};
-pub(super) use conditions::{exit_tests, exits};
+use alternatives::has_alternatives;
+use conditions::{accesses, same_value};
+pub(super) use history::Histories;
+pub(super) use outcomes::{GuardIndex, Outcome, exits, never_names, outcomes};
+pub(super) use writes::{last_writes, writes};
+
+const NULL: (&str, &str) = ("null", "");
+const UNDEFINED: (&str, &str) = ("undefined", "");
 
 enum Guard<'a> {
     Check(Id, bool),
@@ -22,12 +32,21 @@ impl<'a> Project<'a> {
     fn narrow_at(&self, read: Site, site: Site, mut ty: Type<'a>) -> Type<'a> {
         let ast = self.ast(site);
         let declared = ty.clone();
-        let guards = conditions(&self.files[read.file], read.id, self.stable_reference(read));
+        let guards = self.conditions(read, self.stable_reference(read));
         for (test, positive) in guards.into_iter().rev() {
             ty = match ast.kind(test) {
-                K::ForIn => self.assigned_element(site, test).unwrap_or(ty),
+                _ if test == conditions::UNKNOWN => Opaque,
+                K::ForIn if ast.contains(test, site.id) => {
+                    self.assigned_element(site, test).unwrap_or_else(|| {
+                        if writes::header_writes(&self.files[site.file], test, site.id) {
+                            Opaque
+                        } else {
+                            ty
+                        }
+                    })
+                }
                 K::Default => self.switch_default(site, test, ty),
-                K::If | K::Try => self
+                _ if conditions::is_statement(ast, test) => self
                     .after_branch(site, test, ty, &declared, 0)
                     .unwrap_or(Atom("never")),
                 _ => self.assume(site, ty, test, positive),
@@ -71,20 +90,28 @@ impl<'a> Project<'a> {
             "==" | "===" | "!=" | "!==" | "instanceof" | "in" => self.refine(site, ty, test, truth),
             _ if ast.kind(test) == K::Case => self.case_type(site, test, ty),
             _ if ast.kind(test) == K::Call => self.call_guard(site, test, ty, truth),
-            _ if conditions::writes_binding(ast, test, site.id) => {
+            _ if ast.kind(test) == K::Args => ty.without_null(),
+            _ if writes::writes_binding(ast, test, site.id) => {
                 self.after_write(site, test, ty.clone(), &ty)
             }
             _ if same_value(ast, test, site.id) => ty.when(truth),
             _ if let Some(key) = self.guard_key(site, test) => {
-                let value = if truth { ty.without_null() } else { ty };
-                if !truth && !self.options.strict_null_checks() {
-                    return value;
-                }
-                filter(value, truth, |part| self.property(part, key)?.truth())
+                self.property_guard(site, ty, key, truth)
             }
             _ if truth && accesses(ast, test, site.id) => ty.without_null(),
             _ => ty,
         }
+    }
+
+    fn property_guard(&self, site: Site, ty: Type<'a>, key: &str, truth: bool) -> Type<'a> {
+        let value = if truth { ty.without_null() } else { ty };
+        if !truth && !self.options.strict_null_checks() {
+            return value;
+        }
+        if self.is_undecided(&value, key) && self.has_discriminant(&value, key) {
+            return Opaque;
+        }
+        self.narrow_by(site, value, key, truth, &Type::truth)
     }
 
     pub(super) fn assigned_element(&self, site: Site, loop_id: Id) -> Option<Type<'a>> {
@@ -123,28 +150,39 @@ impl<'a> Project<'a> {
             return ty;
         };
         let subject = ast.peel(subject);
-        if !accesses(ast, subject, site.id) && self.guard_key(site, subject).is_none() {
+        let value = match ast.operator(subject) {
+            "typeof" => ast.field(subject, F::Argument).unwrap_or(subject),
+            _ => subject,
+        };
+        let key = self.guard_key(site, value);
+        if !accesses(ast, value, site.id) && key.is_none() {
             return ty;
         }
         let mut choices = Vec::new();
         let mut label = case;
-        loop {
+        for _ in 0..128 {
             let Some(literal) = ast.field(label, F::Value) else {
                 return ty;
             };
-            choices.push(self.equal_guard(site, ty.clone(), subject, literal, true, false));
-            let Some(previous) = ast.previous(label) else {
-                break;
+            if self.options.strict_null_checks()
+                || key.is_none()
+                || absent_label(ast, ast.peel(literal)).is_none()
+            {
+                choices.push(self.equal_guard(site, ty.clone(), subject, literal, true, false));
+            }
+            let Some(previous) = ast
+                .previous(label)
+                .filter(|&id| ast.kind(id) == K::Case && ast.field(id, F::Body).is_none())
+            else {
+                return if choices.is_empty() {
+                    ty
+                } else {
+                    Type::alternatives(choices)
+                };
             };
-            if ast.kind(previous) != K::Case || ast.field(previous, F::Body).is_some() {
-                break;
-            }
-            if choices.len() >= 128 {
-                return ty;
-            }
             label = previous;
         }
-        Type::alternatives(choices)
+        ty
     }
 
     fn switch_default(&self, site: Site, default: Id, ty: Type<'a>) -> Type<'a> {
@@ -156,33 +194,33 @@ impl<'a> Project<'a> {
             return ty;
         };
         let subject = ast.peel(subject);
-        if !accesses(ast, subject, site.id) && self.guard_key(site, subject).is_none() {
+        let key = self.guard_key(site, subject);
+        if !accesses(ast, subject, site.id) && key.is_none() {
             return ty;
         }
-        let labels = excluded_labels(ast, body, default);
+        let labels = excluded_labels(ast, body, default, |id| {
+            key.and_then(|_| absent_label(ast, id))
+                .or_else(|| self.singleton(site.at(id)))
+        });
         if same_value(ast, subject, site.id) {
-            return filter(ty, false, |part| literal_matches(part, &labels));
+            return exclude_labels(ty, &labels);
         }
-        if let Some(key) = self.guard_key(site, subject) {
-            return filter(ty, false, |part| {
-                literal_matches(&self.property(part, key)?, &labels)
-            });
+        if let Some(key) = key {
+            return self.narrow_by_key(site, ty, key, &labels, false);
         }
         ty
     }
 
     pub(super) fn yielded(&self, site: Site, object: Site) -> bool {
         let ast = self.ast(site);
-        conditions(&self.files[site.file], site.id, false)
-            .iter()
-            .any(|&(guard, truth)| {
-                let check = ast.peel(guard);
-                !truth
-                    && ast.property_name(check) == Some("done")
-                    && ast
-                        .field(check, F::Object)
-                        .is_some_and(|id| same_value(ast, id, object.id))
-            })
+        self.conditions(site, false).iter().any(|&(guard, truth)| {
+            let check = ast.peel(guard);
+            !truth
+                && ast.property_name(check) == Some("done")
+                && ast
+                    .field(check, F::Object)
+                    .is_some_and(|id| same_value(ast, id, object.id))
+        })
     }
 
     fn guard_alias(&self, site: Site) -> Option<Id> {
@@ -199,66 +237,6 @@ impl<'a> Project<'a> {
             .then_some(expr)
     }
 
-    fn call_guard(&self, site: Site, test: Id, ty: Type<'a>, truth: bool) -> Type<'a> {
-        let ast = self.ast(site);
-        let Some(callee) = ast.callee(test) else {
-            return ty;
-        };
-        let ty = if truth && accesses(ast, callee, site.id) && optional_call(ast, test, callee) {
-            ty.without_null()
-        } else {
-            ty
-        };
-        let Some(index) = ast
-            .args(test)
-            .iter()
-            .position(|&arg| same_value(ast, arg, site.id))
-        else {
-            return ty;
-        };
-        if ast.property_name(callee) == Some("isArray")
-            && ast.field(callee, F::Object).is_some_and(|id| {
-                ast.is_ident(id, "Array") && self.declaration(site.at(id)).is_none()
-            })
-        {
-            return array_guard(ty, truth);
-        }
-        self.predicate_guard(site.at(callee), index, ty, truth)
-    }
-
-    fn after_write(&self, site: Site, test: Id, ty: Type<'a>, declared: &Type<'a>) -> Type<'a> {
-        let ast = self.ast(site);
-        let Some(right) = ast.field(test, F::Right) else {
-            return ty;
-        };
-        let rhs = self.infer(site.at(right));
-        let op = ast.operator(test);
-        if matches!(op, "??=" | "||=" | "&&=") {
-            return self.logical_result(op, ty, rhs, declared);
-        }
-        if ast.kind(test) == K::Assign && self.compatible(&rhs, declared) {
-            let target = declared.clone().without_null();
-            if ast.kind(ast.peel(right)) == K::Object {
-                if matches!(
-                    target,
-                    Shape(_) | Applied(_, _) | Intersection(_) | Dictionary(_)
-                ) {
-                    return target;
-                }
-                if let Union(parts) = &target {
-                    let mut matching = parts.iter().filter(|part| self.normalizes_to(&rhs, part));
-                    if let Some(first) = matching.next()
-                        && matching.next().is_none()
-                    {
-                        return first.clone();
-                    }
-                }
-            }
-            return rhs;
-        }
-        declared.clone()
-    }
-
     fn refine(&self, site: Site, ty: Type<'a>, test: Id, truth: bool) -> Type<'a> {
         let ast = self.ast(site);
         let op = ast.operator(test);
@@ -267,11 +245,13 @@ impl<'a> Project<'a> {
             return ty;
         };
         let equal = truth != matches!(op, "!=" | "!==");
-        if op == "in"
-            && same_value(ast, right, site.id)
-            && let Some(key) = ast.plain_string(left)
-        {
-            return self.in_guard(ty, key, equal);
+        if op == "in" && same_value(ast, right, site.id) {
+            return match self.singleton(site.at(ast.peel(left))) {
+                Some(("string", key)) => self.in_guard(ty, key, equal),
+                // Which alternatives have the key is not looked up.
+                _ if has_alternatives(&ty) => Opaque,
+                _ => ty,
+            };
         }
         if op == "instanceof" {
             return self.instance_guard(site, ty, (ast.peel(left), ast.peel(right)), equal);
@@ -279,8 +259,7 @@ impl<'a> Project<'a> {
         let (left, right) = (ast.peel(left), ast.peel(right));
         let (subject, literal) = if is_value_literal(ast, left)
             || same_value(ast, right, site.id)
-            || ast.kind(left) == K::Null
-            || ast.is_ident(left, "undefined")
+            || absent_label(ast, left).is_some()
         {
             (right, left)
         } else {
@@ -289,26 +268,24 @@ impl<'a> Project<'a> {
         self.equal_guard(site, ty, subject, literal, equal, op.len() == 2)
     }
 
-    fn in_guard(&self, ty: Type<'a>, key: &'a str, truth: bool) -> Type<'a> {
-        let declared = |part: &Type<'a>| {
-            self.property(part, key)
-                .map_or(Some(false), |value| (!value.unknown()).then_some(true))
-        };
-        if truth
-            && ty
-                .choices()
-                .iter()
-                .all(|part| declared(part) == Some(false))
-        {
-            let mut parts = match ty {
-                Intersection(parts) if parts.len() >= 128 => return Opaque,
-                Intersection(parts) => parts.to_vec(),
-                other => vec![other],
-            };
-            parts.push(UnknownProperty(key));
-            return Intersection(parts.into());
+    fn typeof_guard(&self, ty: Type<'a>, kind: &str, positive: bool) -> Type<'a> {
+        let narrowed = primitive(kind);
+        if !positive || matches!(narrowed, Opaque | Atom("object")) {
+            return filter(ty, positive, |part| has_typeof(part, kind));
         }
-        filter(ty, truth, declared)
+        // The members of an enum are strings or numbers.
+        let is_enum =
+            |part: &Type| matches!(part, Shape(site) if self.ast(*site).kind(site.id) == K::Enum);
+        let test = |part: &Type| (!is_enum(part)).then(|| has_typeof(part, kind)).flatten();
+        let parts = ty.choices();
+        if !parts.iter().any(|part| test(part) == Some(true)) {
+            return narrowed;
+        }
+        Type::union(parts.iter().filter_map(|part| match test(part) {
+            Some(true) => Some(part.clone()),
+            Some(false) => None,
+            None => Some(Opaque),
+        }))
     }
 
     fn equal_guard(
@@ -326,7 +303,7 @@ impl<'a> Project<'a> {
             && let Some(kind) = ast.plain_string(literal)
         {
             if same_value(ast, value, site.id) {
-                return typeof_guard(ty, kind, equal);
+                return self.typeof_guard(ty, kind, equal);
             }
             return if equal && kind != "undefined" && accesses(ast, value, site.id) {
                 ty.without_null()
@@ -334,18 +311,54 @@ impl<'a> Project<'a> {
                 ty
             };
         }
-        if ast.kind(literal) == K::Null || ast.is_ident(literal, "undefined") {
-            return null_guard(ast, site.id, ty, (subject, literal), equal, loose);
+        if let Some(label) = absent_label(ast, literal) {
+            let labels = if loose {
+                &[NULL, UNDEFINED][..]
+            } else {
+                std::slice::from_ref(&label)
+            };
+            return self.null_guard(site, ty, subject, labels, equal);
         }
         let ty = if equal && self.compared_to_value(site, subject, literal, loose) {
             ty.without_null()
         } else {
             ty
         };
-        if loose {
-            return ty;
-        }
         self.discriminant(site, ty, subject, literal, equal)
+    }
+
+    fn null_guard(
+        &self,
+        site: Site,
+        ty: Type<'a>,
+        subject: Id,
+        labels: &[(&'static str, &'static str)],
+        equal: bool,
+    ) -> Type<'a> {
+        let ast = self.ast(site);
+        if same_value(ast, subject, site.id) {
+            if ty
+                .choices()
+                .iter()
+                .any(|part| matches!(part, Atom("unknown")))
+            {
+                return Opaque;
+            }
+            return filter(ty, equal, |part| {
+                Some(literal_matches(part, labels).unwrap_or(false))
+            });
+        }
+        let ty = if !equal && labels.contains(&UNDEFINED) && accesses(ast, subject, site.id) {
+            ty.without_null()
+        } else {
+            ty
+        };
+        if self.options.strict_null_checks()
+            && let Some(key) = self.guard_key(site, subject)
+        {
+            return self.narrow_by_key(site, ty, key, labels, equal);
+        }
+        ty
     }
 
     fn compared_to_value(&self, site: Site, left: Id, right: Id, loose: bool) -> bool {
@@ -355,7 +368,10 @@ impl<'a> Project<'a> {
             .any(|(tested, other)| {
                 accesses(ast, tested, site.id)
                     && (is_value_literal(ast, other)
-                        || !loose && definitely_present(&self.infer(site.at(other))))
+                        || !loose && {
+                            let other = self.infer(site.at(other));
+                            matches!(other, Opaque | Atom("any")) || definitely_present(&other)
+                        })
             })
     }
 
@@ -369,54 +385,86 @@ impl<'a> Project<'a> {
     ) -> Type<'a> {
         let ast = self.ast(site);
         let Some((kind, value)) = self.singleton(site.at(literal)) else {
-            return ty;
+            let is_undecided = self.is_unresolved_constant(site.at(literal))
+                && self.guard_key(site, subject).is_some()
+                && has_alternatives(&ty);
+            return if is_undecided { Opaque } else { ty };
         };
         if same_value(ast, subject, site.id) {
             return if equal {
                 Literal(kind, value)
             } else {
-                filter(ty, false, |part| literal_matches(part, &[(kind, value)]))
+                exclude_labels(ty, &[(kind, value)])
             };
         }
         if let Some(key) = self.guard_key(site, subject) {
-            return filter(ty, equal, |part| {
-                literal_matches(&self.property(part, key)?, &[(kind, value)])
-            });
+            return self.narrow_by_key(site, ty, key, &[(kind, value)], equal);
         }
         ty
     }
 
+    /// Whether the value is a member of an enum, a constant with one, or cannot be resolved.
+    fn is_unresolved_constant(&self, mut site: Site) -> bool {
+        for _ in 0..16 {
+            if let Some(object) = self.field(site, F::Object) {
+                return self.is_enum(object)
+                    || self.declaration(object).is_none() && self.infer(object).unknown();
+            }
+            let Some(declaration) = self.declaration(site) else {
+                return false;
+            };
+            let Some(origin) = self.origin(declaration, Meaning::Value) else {
+                return true;
+            };
+            let ast = self.ast(origin);
+            let is_const = ast.kind(origin.id) == K::Declarator
+                && (ast.parent(origin.id)).is_some_and(|id| ast.token(id, "const").is_some());
+            let Some(value) = self.field(origin, F::Value).filter(|_| is_const) else {
+                return false;
+            };
+            site = value.at(ast.peel(value.id));
+        }
+        false
+    }
+
     fn singleton(&self, site: Site) -> Option<(&'static str, &'a str)> {
         let ast = self.ast(site);
-        if ast.kind(site.id) != K::Ident {
+        if self.options.strict_null_checks()
+            && let Some(label) = absent_label(ast, site.id)
+        {
+            return Some(label);
+        }
+        if !ast.is(site.id, &[K::Ident, K::Member, K::Subscript]) {
             return guard_literal(ast, site.id);
         }
-        let decl = self.declaration(site)?;
-        let ast = self.ast(decl);
-        if ast.kind(decl.id) != K::Declarator || ast.token(ast.parent(decl.id)?, "const").is_none()
-        {
-            return None;
+        match self.infer(site) {
+            Literal(kind, value) => Some((kind, value)),
+            _ => None,
         }
-        let Literal(kind, value) = self.infer(decl) else {
-            return None;
-        };
-        Some((kind, value))
     }
 }
 
-fn optional_call(ast: &Ast, test: Id, callee: Id) -> bool {
-    ast.field(test, F::OptionalChain).is_some()
-        || std::iter::successors(Some(callee), |&id| ast.field(id, F::Object))
-            .take(16)
-            .any(|id| ast.field(id, F::OptionalChain).is_some())
-}
-
-fn definitely_present(ty: &Type) -> bool {
+pub(super) fn definitely_present(ty: &Type) -> bool {
     match ty {
         Type::Union(items) => items.iter().all(definitely_present),
+        Type::Intersection(items) => items.iter().any(definitely_present),
         Type::Literal(..) | Type::Atom("number" | "bigint" | "string" | "boolean") => true,
         other => other.truth() == Some(true),
     }
+}
+
+fn absent_label(ast: &Ast, id: Id) -> Option<(&'static str, &'static str)> {
+    if ast.kind(id) == K::Null {
+        Some(NULL)
+    } else {
+        is_undefined(ast, id).then_some(UNDEFINED)
+    }
+}
+
+fn is_undefined(ast: &Ast, id: Id) -> bool {
+    let is_literal = |value| is_value_literal(ast, ast.peel(value));
+    ast.is_ident(id, "undefined")
+        || ast.operator(id) == "void" && ast.field(id, F::Argument).is_some_and(is_literal)
 }
 
 fn is_value_literal(ast: &Ast, id: Id) -> bool {
@@ -431,7 +479,12 @@ fn guard_literal<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'static str, &'a str)> {
     }
 }
 
-fn excluded_labels<'a>(ast: &Ast<'a>, body: Id, default: Id) -> Vec<(&'static str, &'a str)> {
+fn excluded_labels<'a>(
+    ast: &Ast,
+    body: Id,
+    default: Id,
+    value: impl Fn(Id) -> Option<(&'static str, &'a str)>,
+) -> Vec<(&'static str, &'a str)> {
     let mut labels = Vec::new();
     let mut fallthrough_start = 0;
     for item in ast.children(body) {
@@ -439,10 +492,7 @@ fn excluded_labels<'a>(ast: &Ast<'a>, body: Id, default: Id) -> Vec<(&'static st
             labels.truncate(fallthrough_start);
             continue;
         }
-        let Some(literal) = ast
-            .field(item, F::Value)
-            .and_then(|id| guard_literal(ast, id))
-        else {
+        let Some(literal) = ast.field(item, F::Value).and_then(|id| value(ast.peel(id))) else {
             continue;
         };
         labels.push(literal);
@@ -465,15 +515,40 @@ fn excluded_labels<'a>(ast: &Ast<'a>, body: Id, default: Id) -> Vec<(&'static st
     labels
 }
 
+fn exclude_labels<'a>(ty: Type<'a>, labels: &[(&str, &str)]) -> Type<'a> {
+    let ty = if labels.iter().any(|(kind, _)| *kind == "boolean") {
+        ty.split_boolean()
+    } else {
+        ty
+    };
+    filter(ty, false, |part| literal_matches(part, labels))
+}
+
 fn literal_matches(ty: &Type, values: &[(&str, &str)]) -> Option<bool> {
     let mut result = None;
     for choice in ty.choices() {
-        let Literal(kind, text) = choice else {
-            return None;
+        let equal = match choice {
+            Literal(kind, text) => (values.iter()).any(|(other, value)| {
+                kind == other && super::types::same_literal(kind, text, value)
+            }),
+            Atom("boolean") => {
+                let [yes, no] = ["true", "false"].map(|flag| values.contains(&("boolean", flag)));
+                if yes != no {
+                    return None;
+                }
+                yes
+            }
+            Atom("null") => values.contains(&NULL),
+            Atom("undefined" | "void") => values.contains(&UNDEFINED),
+            _ if definitely_present(choice)
+                && values
+                    .iter()
+                    .all(|label| matches!(*label, NULL | UNDEFINED)) =>
+            {
+                false
+            }
+            _ => return None,
         };
-        let equal = values
-            .iter()
-            .any(|(other, value)| kind == other && super::types::same_literal(kind, text, value));
         if result.is_some_and(|prev| prev != equal) {
             return None;
         }
@@ -482,31 +557,11 @@ fn literal_matches(ty: &Type, values: &[(&str, &str)]) -> Option<bool> {
     result
 }
 
-fn null_guard<'a>(
-    ast: &Ast,
-    id: Id,
+fn filter<'a>(
     ty: Type<'a>,
-    (subject, literal): (Id, Id),
-    equal: bool,
-    loose: bool,
+    positive: bool,
+    mut check: impl FnMut(&Type<'a>) -> Option<bool>,
 ) -> Type<'a> {
-    if same_value(ast, subject, id) {
-        return filter(ty, equal, |part| {
-            Some(match part {
-                Atom("null") => loose || ast.kind(literal) == K::Null,
-                Atom("undefined") => loose || ast.is_ident(literal, "undefined"),
-                _ => false,
-            })
-        });
-    }
-    if !equal && (loose || ast.is_ident(literal, "undefined")) && accesses(ast, subject, id) {
-        ty.without_null()
-    } else {
-        ty
-    }
-}
-
-fn filter<'a>(ty: Type<'a>, positive: bool, check: impl Fn(&Type<'a>) -> Option<bool>) -> Type<'a> {
     Type::union(
         ty.choices()
             .iter()
@@ -515,23 +570,8 @@ fn filter<'a>(ty: Type<'a>, positive: bool, check: impl Fn(&Type<'a>) -> Option<
     )
 }
 
-fn array_guard(ty: Type, truth: bool) -> Type {
-    if truth && matches!(ty, Atom("unknown")) {
-        return Array(std::rc::Rc::new(Atom("any")));
-    }
-    filter(ty, truth, |item| match item {
-        Array(_) | Tuple(_) => Some(true),
-        _ if item.unknown() => None,
-        _ => Some(false),
-    })
-}
-
-fn typeof_guard<'a>(ty: Type<'a>, kind: &str, positive: bool) -> Type<'a> {
-    let narrowed = primitive(kind);
-    if positive && !matches!(narrowed, Opaque | Atom("object")) {
-        return narrowed;
-    }
-    filter(ty, positive, |part| match part {
+fn has_typeof(part: &Type, kind: &str) -> Option<bool> {
+    match part {
         Atom("null")
         | Shape(_)
         | Applied(_, _)
@@ -541,8 +581,9 @@ fn typeof_guard<'a>(ty: Type<'a>, kind: &str, positive: bool) -> Type<'a> {
         | PromiseLike(_) => Some(kind == "object"),
         Function(_) => Some(kind == "function"),
         Atom(name) | Literal(name, _) if !part.unknown() => Some(*name == kind),
+        Intersection(parts) => parts.iter().find_map(|part| has_typeof(part, kind)),
         _ => None,
-    })
+    }
 }
 
 fn expand_boolean<'a>(

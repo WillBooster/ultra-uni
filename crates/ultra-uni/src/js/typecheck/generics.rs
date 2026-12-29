@@ -1,4 +1,5 @@
 use super::{F, K, Project, Site, Type};
+use crate::js::{Ast, Id};
 use Type::*;
 use std::rc::Rc;
 
@@ -53,8 +54,13 @@ impl<'a> Project<'a> {
         }
         *budget -= 1;
         match ty {
-            Shape(decl) => Applied(decl, args.to_vec().into()),
-            Intersection(parts) => Intersection(
+            Shape(decl) => Applied(
+                decl,
+                self.complete_arguments(decl, args)
+                    .unwrap_or_else(|| args.to_vec())
+                    .into(),
+            ),
+            Intersection(parts) => Type::intersection(
                 parts
                     .iter()
                     .map(|part| match part {
@@ -70,6 +76,32 @@ impl<'a> Project<'a> {
                 .unwrap_or(Opaque),
             _ => ty,
         }
+    }
+
+    /// The type that the name of a generic type stands for without arguments.
+    pub(super) fn with_default_arguments(&self, ty: Type<'a>) -> Type<'a> {
+        match ty {
+            Shape(decl) => match self.complete_arguments(decl, &[]) {
+                Some(args) if !args.is_empty() => Applied(decl, args.into()),
+                _ => ty,
+            },
+            _ => ty,
+        }
+    }
+
+    /// The arguments followed by the defaults of the other type parameters, if all have one.
+    fn complete_arguments(&self, declaration: Site, args: &[Type<'a>]) -> Option<Vec<Type<'a>>> {
+        let mut complete = args.to_vec();
+        for parameter in self.type_parameters(declaration).skip(args.len()) {
+            let default = self.first(self.field(parameter, F::Value)?)?;
+            let ty = self.infer(default).substitute(|key| {
+                self.type_parameter_index(declaration, key)
+                    .and_then(|index| complete.get(index).cloned())
+                    .unwrap_or(Opaque)
+            });
+            complete.push(ty);
+        }
+        Some(complete)
     }
 
     fn alias_argument(&self, param: Site, args: &[Type<'a>]) -> Option<Type<'a>> {
@@ -133,6 +165,10 @@ impl<'a> Project<'a> {
             .find(|&id| ast.kind(id) == K::TypeAlias)?);
         let subject = self.field(test, F::Left)?;
         let left = self.infer(subject);
+        // What a type parameter of a function stands for decides, not its constraint.
+        if matches!(self.bind_alias(alias, &left, args), Parameter(_)) {
+            return None;
+        }
         let checked = self.conditional_operand(alias, &left, args)?;
         let parameter = match left {
             Parameter(key) if ast.kind(subject.id) == K::TypeId => {
@@ -156,7 +192,7 @@ impl<'a> Project<'a> {
             resolved
         };
         if value.unknown()
-            || matches!(&value,Union(items)|Tuple(items) if items.iter().any(Type::unknown))
+            || matches!(&value, Union(items) | Tuple(items) | Intersection(items) if items.iter().any(Type::unknown))
         {
             return None;
         }
@@ -247,7 +283,7 @@ impl<'a> Project<'a> {
         &self,
         callback: Site,
         args: super::Id,
-        position: usize,
+        (parameter, position): (Site, usize),
     ) -> Option<Type<'a>> {
         let ast = self.ast(callback);
         let call = callback.at(ast.parent(args)?);
@@ -281,9 +317,9 @@ impl<'a> Project<'a> {
         let index = ast.children(args).position(|arg| arg == callback.id)?;
         let listener = *self.parameters(function).get(index)?;
         let signature = self.callable(&self.infer(listener))?;
-        let value = *self.parameters(signature).get(position)?;
-        self.indexed_result(function, call, value)
-            .or_else(|| Some(self.infer(value)))
+        (self.parameters(signature).get(position))
+            .and_then(|&value| self.indexed_result(function, call, value))
+            .or_else(|| self.supplied_parameter(signature, position, parameter))
     }
 
     pub(super) fn indexed_result(
@@ -338,9 +374,88 @@ impl<'a> Project<'a> {
             .into_iter()
             .zip(ast.args(call.id))
             .find_map(|(parameter, arg)| {
-                self.inferred_argument(self.infer(parameter), self.infer(call.at(arg)), key)
+                let argument = call.at(arg);
+                let value = self.infer(argument);
+                let value = if self.keeps_literals(function, key) {
+                    value
+                } else {
+                    self.expected_argument(call, argument, value)
+                };
+                self.inferred_argument(self.infer(parameter), value, key)
             })
             .unwrap_or(Opaque)
+    }
+
+    /// The type of an argument, without its literals unless what surrounds the call expects them.
+    fn expected_argument(&self, call: Site, argument: Site, value: Type<'a>) -> Type<'a> {
+        let widened = self.widened_argument(argument, value.clone());
+        if widened.same_evidence(&value) {
+            return value;
+        }
+        match self.has_expected_type(call) {
+            Some(true) => value,
+            Some(false) => widened,
+            None => Opaque,
+        }
+    }
+
+    /// Whether an annotation says what type the value has, or `None` if that takes more than a look
+    /// at what surrounds it.
+    pub(super) fn has_expected_type(&self, site: Site) -> Option<bool> {
+        let ast = self.ast(site);
+        let mut value = site.id;
+        let mut path = ast.near_ancestors(site.id);
+        while let Some(owner) = path.next() {
+            let mut function = ast.is_function(owner).then_some(owner);
+            if function.is_none() {
+                match expectation(ast, owner, value) {
+                    Expectation::Outer => {}
+                    Expectation::Known(answer) => return Some(answer),
+                    Expectation::Unknown => return None,
+                    Expectation::Result => function = path.find(|&id| ast.is_function(id)),
+                }
+            }
+            if let Some(function) = function {
+                if self.annotation(site.at(function)).is_some() {
+                    return Some(true);
+                }
+                if ast.is(function, &[K::FunctionDecl, K::GeneratorDecl])
+                    || ast.parent_kind(function) == K::ClassBody
+                {
+                    return Some(false);
+                }
+            }
+            value = function.unwrap_or(owner);
+        }
+        None
+    }
+
+    /// Whether `T` stands for `1` rather than `number` after a call with `1`. It does not where the
+    /// result only contains `T`, as in `<T>(value: T): Signal<T>`.
+    fn keeps_literals(&self, function: Site, parameter: Site) -> bool {
+        let holds_parameter = |ty: &Type<'a>| matches!(ty, Parameter(id) if *id == parameter);
+        let is_result = self.annotation(function).is_none_or(|annotation| {
+            (self.infer(annotation).choices().iter()).any(holds_parameter)
+        });
+        !self.is_unbounded(parameter) || is_result
+    }
+
+    /// Whether the type parameter has neither a constraint nor `const`.
+    pub(super) fn is_unbounded(&self, parameter: Site) -> bool {
+        let ast = self.ast(parameter);
+        (ast.children(parameter.id)).all(|id| ast.kind(id) != K::Constraint)
+            && ast.token(parameter.id, "const").is_none()
+    }
+
+    /// The type of an argument without its literals, unless an annotation declares them.
+    fn widened_argument(&self, argument: Site, ty: Type<'a>) -> Type<'a> {
+        let ast = self.ast(argument);
+        match ty {
+            Tuple(items) if ast.kind(ast.peel(argument.id)) == K::Array => {
+                Array(Rc::new(Type::union(items.iter().map(Type::wide))))
+            }
+            ty => self.mutable_initializer(argument, ty),
+        }
     }
 
     fn inferred_argument(
@@ -406,16 +521,21 @@ impl<'a> Project<'a> {
         if declaration.file != parameter.file {
             return None;
         }
+        self.type_parameters(declaration)
+            .position(|item| item == parameter)
+    }
+
+    fn type_parameters(&self, declaration: Site) -> impl Iterator<Item = Site> + use<'_, 'a> {
         let ast = self.ast(declaration);
-        let mut id = declaration.id;
-        if ast.parent_kind(id) == K::TypeAlias {
-            id = ast.parent(id)?;
-        }
-        let parameters = ast
-            .children(id)
-            .find(|&child| ast.kind(child) == K::TypeParams)?;
-        ast.children(parameters)
-            .position(|item| item == parameter.id)
+        let owner = match ast.parent(declaration.id) {
+            Some(alias) if ast.kind(alias) == K::TypeAlias => alias,
+            _ => declaration.id,
+        };
+        (ast.children(owner))
+            .find(|&child| ast.kind(child) == K::TypeParams)
+            .into_iter()
+            .flat_map(move |parameters| ast.children(parameters))
+            .map(move |id| declaration.at(id))
     }
 }
 
@@ -448,5 +568,35 @@ impl<'a> Type<'a> {
             Generator(args) => Generator(Rc::new([resolve(&args[0]), resolve(&args[1])])),
             _ => self.clone(),
         }
+    }
+}
+
+/// What a node says about the type that is expected of a value in it.
+enum Expectation {
+    /// The same as what surrounds the node.
+    Outer,
+    /// The value is what the function around it returns.
+    Result,
+    Known(bool),
+    Unknown,
+}
+
+fn expectation(ast: &Ast, owner: Id, value: Id) -> Expectation {
+    match ast.kind(owner) {
+        K::Paren | K::Ternary | K::NonNull | K::Await | K::Object | K::Pair | K::Array => {
+            Expectation::Outer
+        }
+        K::Return => Expectation::Result,
+        K::Declarator | K::Field => Expectation::Known(ast.field(owner, F::Type).is_some()),
+        K::RequiredParam | K::OptionalParam if ast.field(owner, F::Type).is_some() => {
+            Expectation::Known(true)
+        }
+        K::AsExpr | K::Satisfies | K::TypeAssertion => Expectation::Known(true),
+        K::ExpressionStatement | K::ExportStatement => Expectation::Known(false),
+        K::Member | K::Subscript if ast.field(owner, F::Object) == Some(value) => {
+            Expectation::Known(false)
+        }
+        K::Call if ast.callee(owner) == Some(value) => Expectation::Known(false),
+        _ => Expectation::Unknown,
     }
 }
