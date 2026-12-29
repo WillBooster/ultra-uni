@@ -226,7 +226,7 @@ impl<'a, 'p> Uses<'a, 'p> {
         refs[first..]
             .iter()
             .take_while(|reference| reference.id <= ast.last(id))
-            .filter(|reference| !is_ignored(ast, id, reference.id))
+            .filter(|reference| in_parameters_or_body(ast, id, reference.id))
             .filter_map(|reference| reference.symbol)
             .any(|symbol| seen.insert(symbol) && self.captures_symbol(ctx, id, scope, symbol))
     }
@@ -333,16 +333,9 @@ fn uses_of_this(ast: &Ast) -> HashSet<Id> {
     seen
 }
 
-fn is_ignored(ast: &Ast, function: Id, id: Id) -> bool {
-    let part = [F::Parameters, F::Parameter, F::Body]
+fn in_parameters_or_body(ast: &Ast, function: Id, id: Id) -> bool {
+    [F::Parameters, F::Parameter, F::Body]
         .into_iter()
         .filter_map(|field| ast.field(function, field))
-        .find(|&part| ast.contains(part, id));
-    let mut name = id;
-    while ast.parent_kind(name) == K::Member {
-        name = ast.parent(name).unwrap_or(0);
-    }
-    part.is_none()
-        || ast.field_of(name) == F::Name
-            && matches!(ast.parent_kind(name), K::JsxOpening | K::JsxSelfClosing)
+        .any(|part| ast.contains(part, id))
 }

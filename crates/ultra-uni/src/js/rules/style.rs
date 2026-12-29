@@ -633,12 +633,27 @@ mod tests {
     #[test]
     fn leaves_query_sort_specifications_alone() {
         let source = include_str!("../../../../../test/fixtures/oss/librechat-message.ts");
-        let options = serde_json::from_value(json!({"rules": {(super::SORT):"error"}})).unwrap();
-        let tree = parse::parse("typescript", source).unwrap().1;
-        let diagnostics = lint::lint("typescript", source, source, &[], tree, &options);
-        assert!(!diagnostics.iter().any(|d| d.rule == "syntax-error"
-            || d.rule == super::SORT
-                && [2989, 3006, 5161, 5162, 5166, 5309, 5336, 5740].contains(&d.start.line)));
+        assert_no_findings(
+            "typescript",
+            source,
+            super::SORT,
+            &[2989, 3006, 5161, 5162, 5166, 5309, 5336, 5740],
+        );
+    }
+
+    #[test]
+    fn keeps_functions_that_capture_local_jsx_components_in_scope() {
+        let source = include_str!("../../../../../test/fixtures/oss/scira-page.tsx");
+        assert_no_findings("tsx", source, super::SCOPING, &[1281, 1331]);
+    }
+
+    fn assert_no_findings(language: &str, source: &str, rule: &str, lines: &[u32]) {
+        let options = serde_json::from_value(json!({"rules": {(rule):"error"}})).unwrap();
+        let tree = parse::parse(language, source).unwrap().1;
+        let diagnostics = lint::lint(language, source, source, &[], tree, &options);
+        assert!(!diagnostics.iter().any(|d| {
+            d.rule == "syntax-error" || d.rule == rule && lines.contains(&d.start.line)
+        }));
     }
 
     #[test]
