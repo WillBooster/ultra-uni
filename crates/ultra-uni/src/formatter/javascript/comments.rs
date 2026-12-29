@@ -56,9 +56,6 @@ fn place_as_oxfmt<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     if matches!(kind, "switch_body" | "switch_case" | "switch_default") {
         return place_in_oxfmt_switch(context);
     }
-    if context.starts_line && context.following.is_none() {
-        return None;
-    }
     if matches!(kind, "array" | "array_pattern")
         && !is_line_comment(context.comment)
         && let Some(comma) =
@@ -84,6 +81,9 @@ fn place_as_oxfmt<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         return Some(Placement::Trailing(consequence));
     }
     let following = context.following?;
+    if kind == "call_expression" && following.kind() == "template_string" {
+        return Some(Placement::Leading(following));
+    }
     let is_body = is_field(following, "body") || is_field(following, "consequence");
     let is_controlled = is_body
         && matches!(

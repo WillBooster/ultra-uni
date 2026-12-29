@@ -523,11 +523,19 @@ pub fn chain_links<'a>(
 }
 
 pub fn call_link<'a>(f: &Formatter<'a>, call: Node<'a>, chain: Doc) -> Doc {
-    let types = optional(f, child(call, "type_arguments"));
-    let arguments = optional(f, child(call, "arguments"));
+    let types = child(call, "type_arguments");
+    let arguments = match child(call, "arguments") {
+        Some(args)
+            if f.oxfmt() && args.kind() == "template_string" && f.has_leading_comments(args) =>
+        {
+            f.concat([f.space(), f.node(args)])
+        }
+        args => optional(f, args),
+    };
     let types_first = child(call, "optional_chain")
-        .zip(child(call, "type_arguments"))
+        .zip(types)
         .is_some_and(|(chain, types)| types.start() < chain.start());
+    let types = optional(f, types);
     if types_first {
         f.concat([types, chain, arguments])
     } else {

@@ -294,9 +294,7 @@ fn array_with_holes<'a>(f: &Formatter<'a>, node: Node<'a>, ends_with_rest: bool)
                 if needs_line && !after_element {
                     parts.push(f.line());
                 }
-                let comments = f.dangling(child).into_iter().map(|(_, comment)| comment);
-                parts.push(f.join(f.space(), comments.collect::<Vec<_>>()));
-                parts.push(f.text(","));
+                parts.push(array_comma(f, child));
                 after_element = false;
                 needs_line = true;
             }
@@ -318,6 +316,26 @@ fn array_with_holes<'a>(f: &Formatter<'a>, node: Node<'a>, ends_with_rest: bool)
         f.concat(parts),
         f.text("]"),
     ))
+}
+
+fn array_comma<'a>(f: &Formatter<'a>, comma: Node<'a>) -> Doc {
+    let comments = f.dangling(comma);
+    if comments.is_empty() {
+        return f.text(",");
+    }
+    let starts_line = comments
+        .iter()
+        .any(|(node, _)| f.newlines_before(node.start()) > 0);
+    let comments = f.join(f.space(), comments.into_iter().map(|(_, doc)| doc));
+    f.concat([
+        if starts_line {
+            f.break_parent()
+        } else {
+            f.empty()
+        },
+        comments,
+        f.text(","),
+    ])
 }
 
 pub fn is_substitution(node: &Node) -> bool {

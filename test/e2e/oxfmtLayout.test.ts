@@ -15,6 +15,29 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'preserves the line of a comment naming a skipped element',
+    file: 'playwright-page-basic.spec.ts',
+    lines: `  const [
+    part1,
+    /* part2 */,
+    part3,
+`,
+  },
+  {
+    layout: 'breaks a named import beside a default import before the attribute',
+    file: 'openui5-generate.ts',
+    lines: `import vscodeHtmlData, {
+  ValueSetValue,
+} from '@vscode/web-custom-data/data/browsers.html-data.json' with { type: 'json' };
+`,
+  },
+  {
+    layout: 'separates a template tag from the language comment',
+    file: 'storybook-outlineCSS.ts',
+    lines: `  return dedent /* css */ \`
+`,
+  },
+  {
     layout: 'keeps negated logical conditions with comments beside the statement',
     file: 'excalidraw-interactiveScene.ts',
     lines: `        if (!(

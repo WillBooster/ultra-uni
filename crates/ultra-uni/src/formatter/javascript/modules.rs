@@ -14,13 +14,15 @@ pub fn import_clause<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.join(f.text(", "), node.code_children().map(|part| f.node(part)))
 }
 
-// code-gauge-allow duplicateLines -- the list has different delimiters and spacing from function parameters
 pub fn specifiers<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let specifiers: Vec<Node> = node.code_children().collect();
-    // Breaking the line for one name would only make the statement longer.
     if let [only] = specifiers[..]
         && !f.has_dangling_comments(node)
         && !has_comments(f, only)
+        && !(f.oxfmt()
+            && node.parent().is_some_and(|parent| {
+                parent.kind() == "import_clause" && parent.code_children().nth(1).is_some()
+            }))
     {
         return f.concat([f.text("{ "), f.node(only), f.text(" }")]);
     }
