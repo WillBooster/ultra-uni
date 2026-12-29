@@ -3118,5 +3118,11 @@
     "repository": "https://github.com/backstage/backstage",
     "commit": "f597a0c769dde1f09badf86d57254f752269f58e",
     "path": "plugins/catalog-backend-module-bitbucket-cloud/src/providers/BitbucketCloudEntityProvider.ts"
+  },
+  {
+    "file": "backstage-TitleFieldTemplate.tsx",
+    "repository": "https://github.com/backstage/backstage",
+    "commit": "f597a0c769dde1f09badf86d57254f752269f58e",
+    "path": "plugins/scaffolder-react/src/next/components/Form/BuiTheme/templates/TitleFieldTemplate.tsx"
   }
 ]

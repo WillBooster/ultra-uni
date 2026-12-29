@@ -14,6 +14,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a line break after an explicit space before a single character',
+    file: 'backstage-TitleFieldTemplate.tsx',
+    lines: `            {' '}
+            *
+`,
+  },
+  {
     layout: 'breaks a chain ending in two adjacent object arguments',
     file: 'backstage-BitbucketCloudEntityProvider.ts',
     lines: `    const pages = this.client

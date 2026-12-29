@@ -374,6 +374,9 @@ fn separator<'a>(
         (Item::Word(_), Item::Word(_)) => Some(f.line()),
         _ if !spaces.is_empty() => None,
         (_, Item::Node(node)) if is_space(*node) => None,
+        (Item::Node(node), _) if is_space(*node) && (!f.oxfmt() || line_breaks > 0) => {
+            Some(own_line)
+        }
         _ if f.oxfmt() => Some(oxfmt::jsx_separator(
             f,
             previous,
@@ -381,7 +384,6 @@ fn separator<'a>(
             following,
             line_breaks,
         )),
-        (Item::Node(node), _) if is_space(*node) => Some(own_line),
         (Item::Node(_), Item::Node(_)) => Some(own_line),
         _ if line_breaks > 0 => Some(own_line),
         _ => (!holds_together(previous, next)).then(|| f.soft_line()),
