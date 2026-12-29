@@ -368,10 +368,7 @@ fn report_type_import(ctx: &mut Ctx, statement: Id, types: &[Id]) {
     let named = ast
         .children(clause)
         .find(|&part| !is_default(part) && ast.kind(part) != K::NamespaceImport);
-    let all: Vec<Id> = named
-        .into_iter()
-        .flat_map(|list| ast.children(list))
-        .collect();
+    let named_count = named.map_or(0, |list| ast.children(list).count());
     let others = ast
         .children(clause)
         .filter(|&part| Some(part) != named)
@@ -379,7 +376,7 @@ fn report_type_import(ctx: &mut Ctx, statement: Id, types: &[Id]) {
     let has_attributes = ast
         .children(statement)
         .any(|child| child != clause && ast.field_of(child) != F::Source);
-    let only_types = types.len() == all.len() + others;
+    let only_types = types.len() == named_count + others;
     if only_types && has_attributes {
         return;
     }
@@ -435,28 +432,27 @@ fn split_import(ctx: &Ctx, statement: Id, list: Id, types: &[Id]) -> Option<Fix>
     if !types.iter().all(is_named) || ast.has_comment(range.clone()) {
         return None;
     }
-    let join = |specifiers: Vec<Id>| {
-        let texts: Vec<_> = specifiers.into_iter().map(|id| ast.text(id)).collect();
-        texts.join(", ")
-    };
-    let kept: Vec<Id> = ast
+    let type_ids: HashSet<_> = types.iter().copied().collect();
+    let kept: Vec<_> = ast
         .children(list)
-        .filter(|specifier| !types.contains(specifier))
+        .filter(|specifier| !type_ids.contains(specifier))
+        .map(|id| ast.text(id))
         .collect();
     let removed = if kept.is_empty() {
         let comma = ast.previous(list).filter(|&comma| ast.text(comma) == ",")?;
         (ast.range(comma).start..ast.range(list).end, String::new())
     } else {
-        (ast.range(list), format!("{{ {} }}", join(kept)))
+        (ast.range(list), format!("{{ {} }}", kept.join(", ")))
     };
     let end = if ast.text(statement).ends_with(';') {
         ";"
     } else {
         ""
     };
+    let imported: Vec<_> = types.iter().map(|&id| ast.text(id)).collect();
     let line = format!(
         "import type {{ {} }} from {}{end}\n",
-        join(types.to_vec()),
+        imported.join(", "),
         ast.text(source)
     );
     Some(Fix {
