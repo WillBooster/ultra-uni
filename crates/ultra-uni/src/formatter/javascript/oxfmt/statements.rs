@@ -9,12 +9,15 @@ use crate::{
 /// What is before `clause`, such as `else`, with its comments. `follows_block` tells whether that is
 /// a block, whose brace it can be beside.
 pub fn before_clause<'a>(f: &Formatter<'a>, clause: Node<'a>, follows_block: bool) -> Doc {
-    let needs_line =
-        |comment: Node| comment.text().starts_with("//") || super::starts_line(comment);
-    let last = f.last_leading_comment(clause);
-    let stays = follows_block && !last.is_some_and(needs_line);
-    let gap = if stays { f.space() } else { f.hard_line() };
-    f.concat([f.comments_beside(clause), gap])
+    let mut parts = Vec::new();
+    let mut stays = follows_block;
+    for (comment, doc) in f.printed_comments(clause, |attached| &attached.leading) {
+        let breaks = f.newlines_before(comment.start());
+        parts.extend([f.comment_separator(breaks), doc]);
+        stays = follows_block && breaks == 0 && !comment.text().starts_with("//");
+    }
+    parts.push(if stays { f.space() } else { f.hard_line() });
+    f.concat(parts)
 }
 
 /// Whether `condition` is `!(a && b)`, whose parentheses are beside those of the statement.

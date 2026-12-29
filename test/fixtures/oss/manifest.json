@@ -3178,5 +3178,11 @@
     "repository": "https://github.com/microsoft/vscode",
     "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
     "path": "extensions/copilot/src/extension/prompt/vscode-node/requestLoggerImpl.ts"
+  },
+  {
+    "file": "babylon-renderTargetWrapper.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "cc99b71222e954067cf162e66cdbea74ea72db56",
+    "path": "packages/dev/core/src/Engines/renderTargetWrapper.ts"
   }
 ]

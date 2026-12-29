@@ -15,6 +15,15 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a multiline block comment before the next branch',
+    file: 'babylon-renderTargetWrapper.ts',
+    lines: `            } /*else if (texture.isCubeArray) {
+                            targetTypes.push(Constants.TEXTURE_CUBE_MAP_ARRAY);
+                            layerCounts.push(texture.depth);
+                        }*/ else if (texture.is3D) {
+`,
+  },
+  {
     layout: 'prints a single pair of parentheses around a type assertion in a condition',
     file: 'vscode-requestLoggerImpl.ts',
     lines: `    result.push(\`isModelLab       : \${(requestMetadata as { type: string; isModelLab?: boolean }) ? 'yes' : 'no'}\`);
