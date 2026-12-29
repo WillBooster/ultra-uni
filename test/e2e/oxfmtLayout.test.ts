@@ -15,6 +15,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a qualified type name together in an assertion',
+    file: 'strapi-components.ts',
+    lines: `      const dynamiczoneValues = data[
+        attributeName as keyof TData
+      ] as Modules.EntityService.Params.Attribute.GetValue<Schema.Attribute.DynamicZone>;
+`,
+  },
+  {
     layout: 'wraps a broken union in parentheses within a multi-element tuple',
     file: 'strapi-index.ts',
     lines: `      (

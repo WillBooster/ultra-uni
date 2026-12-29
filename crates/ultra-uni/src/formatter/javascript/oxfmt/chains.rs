@@ -17,7 +17,7 @@ use crate::{
 pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     match node.kind() {
         "call_expression" => call(f, node),
-        "member_expression" if is_in_type_query(node) => super::super::joined(f, node),
+        "member_expression" if is_type_name(node) => super::super::joined(f, node),
         "member_expression" => member(f, node),
         _ => {
             let (inner, link) = chain_links(f, node, 1);
@@ -27,11 +27,10 @@ pub fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     }
 }
 
-/// Whether `node` is a part of `typeof a.b.c` as a type.
-fn is_in_type_query(node: Node) -> bool {
-    node.first_answer("is_in_type_query", Node::parent, |part| match part.kind() {
-        "type_query" => Some(true),
-        "member_expression" => None,
+fn is_type_name(node: Node) -> bool {
+    node.first_answer("is_type_name", Node::parent, |part| match part.kind() {
+        "type_query" | "nested_type_identifier" => Some(true),
+        "member_expression" | "nested_identifier" => None,
         _ => Some(false),
     })
 }

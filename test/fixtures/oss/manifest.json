@@ -3190,5 +3190,11 @@
     "repository": "https://github.com/strapi/strapi",
     "commit": "862c8f90d601e750d03f7453a6ccdc7daedacc40",
     "path": "packages/core/types/src/modules/entity-service/index.ts"
+  },
+  {
+    "file": "strapi-components.ts",
+    "repository": "https://github.com/strapi/strapi",
+    "commit": "862c8f90d601e750d03f7453a6ccdc7daedacc40",
+    "path": "packages/core/data-transfer/src/utils/components.ts"
   }
 ]
