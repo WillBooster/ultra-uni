@@ -3166,5 +3166,11 @@
     "repository": "https://github.com/payloadcms/payload",
     "commit": "e2ef403795f40adaa150f53263b49c0adc86c5cf",
     "path": "packages/richtext-lexical/src/features/converters/lexicalToPlaintext/shared/findConverterForNode.ts"
+  },
+  {
+    "file": "tiptap-Extendable.ts",
+    "repository": "https://github.com/ueberdosis/tiptap",
+    "commit": "f988c605362293abf96961a290852a95de79ad61",
+    "path": "packages/core/src/Extendable.ts"
   }
 ]

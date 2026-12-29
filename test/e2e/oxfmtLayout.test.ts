@@ -15,6 +15,16 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps line breaks in the receiver type of a function type',
+    file: 'tiptap-Extendable.ts',
+    lines: `  addStorage?: (this: {
+    name: string;
+    options: Options;
+    parent: ParentConfig<Config>['addStorage'];
+  }) => Storage;
+`,
+  },
+  {
     layout: 'keeps a blank line between members of a destructured parameter',
     file: 'payload-findConverterForNode.ts',
     lines: `>({

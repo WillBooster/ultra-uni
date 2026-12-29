@@ -71,13 +71,7 @@ pub fn signature<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
     } else {
         f.empty()
     };
-    if f.oxfmt()
-        && match node.kind() {
-            "function_type" | "call_signature" | "construct_signature" => true,
-            "method_signature" => node.parent().is_none_or(|p| p.kind() != "class_body"),
-            _ => false,
-        }
-    {
+    if f.oxfmt() && is_type_signature(node) {
         let parameters = f.concat([type_parameters, parameters]);
         return before_result(f, node, [parameters, arrow, result]);
     }
@@ -89,6 +83,14 @@ pub fn signature<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
         },
         before_result(f, node, [parameters, arrow, result]),
     ])
+}
+
+pub fn is_type_signature(node: Node) -> bool {
+    match node.kind() {
+        "function_type" | "call_signature" | "construct_signature" => true,
+        "method_signature" => node.parent().is_none_or(|p| p.kind() != "class_body"),
+        _ => false,
+    }
 }
 
 /// Whether the parameters of a function, or of the arrow functions that it returns, need several
