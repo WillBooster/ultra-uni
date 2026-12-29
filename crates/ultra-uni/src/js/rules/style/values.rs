@@ -91,9 +91,12 @@ fn length(ctx: &mut Ctx, id: Id, parents: &ExpressionParents) {
     };
     if !matches!(name, "length" | "size")
         || ast.kind(object) == K::This
-        || parents.outer_parent(ast, id).is_some_and(|parent| {
-            matches!(ast.kind(parent), K::Member | K::Subscript)
-                || ast.kind(parent) == K::Call && !is_boolean_call(ast, parent)
+        || !parents.outer_parent(ast, id).is_some_and(|parent| {
+            matches!(
+                ast.kind(parent),
+                K::Binary | K::If | K::While | K::Do | K::For | K::Ternary
+            ) || is_not(ast, parent)
+                || is_boolean_call(ast, parent)
         })
         || is_in_chain(ast, id)
     {
