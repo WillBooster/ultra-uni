@@ -8,9 +8,16 @@ use crate::tree::walk_cursor;
 #[derive(Clone, Copy)]
 struct Scope {
     owner: usize,
-    start: usize,
+    start: Start,
     end: usize,
     result: Option<(usize, usize)>,
+}
+
+#[derive(Clone, Copy)]
+enum Start {
+    At(usize),
+    Binder,
+    Pattern { end: usize, resume: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -71,7 +78,10 @@ fn child_role(path: &[Frame], field: &str) -> Role {
     match (node.kind(), field) {
         ("match", _) | ("lambda" | "view_pattern" | "splice" | "bind", "expression") => Role::Read,
         ("lambda" | "function" | "alternative" | "proc", "patterns" | "pattern" | "head") => {
-            Role::Bind(Scope::whole(node))
+            Role::Bind(Scope {
+                start: Start::Binder,
+                ..Scope::whole(node)
+            })
         }
         ("infix", "operator") => ancestors.last().map_or(Role::Ignore, |f| f.role),
         ("where_clause", "binds") => ancestors
@@ -95,7 +105,7 @@ impl Scope {
     fn whole(node: Node) -> Self {
         Self {
             owner: node.start_byte(),
-            start: node.start_byte(),
+            start: Start::At(node.start_byte()),
             end: node.end_byte(),
             result: None,
         }
@@ -125,10 +135,12 @@ fn sequence(statement: Node, ancestors: &[Frame]) -> Role {
         }
         _ => {}
     }
-    scope.start = if statement.kind() == "let" {
-        statement.start_byte()
-    } else {
-        statement.end_byte()
+    scope.start = match statement.child_by_field_name("pattern") {
+        Some(pattern) => Start::Pattern {
+            end: pattern.end_byte(),
+            resume: statement.end_byte(),
+        },
+        None => Start::At(statement.start_byte()),
     };
     Role::Bind(scope)
 }
@@ -149,7 +161,15 @@ fn record<'a>(events: &mut Vec<Event<'a>>, name: &'a str, at: usize, role: Role)
                     binding: Some((scope.owner, end)),
                 })
             };
-            bind((scope.start, scope.end));
+            let start = match scope.start {
+                Start::At(start) => start,
+                Start::Binder => at,
+                Start::Pattern { end, resume } => {
+                    bind((at, end));
+                    resume
+                }
+            };
+            bind((start, scope.end));
             if let Some(result) = scope.result {
                 bind(result);
             }

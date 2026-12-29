@@ -194,6 +194,11 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         ),
         (
             "haskell",
+            include_str!("../../../test/fixtures/oss/hls-QualifyImportedNames.hs"),
+            &[(192, 38)],
+        ),
+        (
+            "haskell",
             include_str!("../../../test/fixtures/oss/plutus-IsData-TH.hs"),
             &[(174, 14)],
         ),

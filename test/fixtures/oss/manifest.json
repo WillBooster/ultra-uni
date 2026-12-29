@@ -4426,5 +4426,11 @@
     "repository": "https://github.com/IntersectMBO/plutus",
     "commit": "f239a9af8d18b67761e6092cad76672dc741652e",
     "path": "plutus-tx/src/PlutusTx/IsData/TH.hs"
+  },
+  {
+    "file": "hls-QualifyImportedNames.hs",
+    "repository": "https://github.com/haskell/haskell-language-server",
+    "commit": "eeef29e6b888c265aff857da88c04fd4e5751e6b",
+    "path": "plugins/hls-qualify-imported-names-plugin/src/Ide/Plugin/QualifyImportedNames.hs"
   }
 ]
