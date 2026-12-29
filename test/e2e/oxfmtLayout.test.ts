@@ -15,6 +15,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps an indexed result with the last call in an assigned chain',
+    file: 'openui5-NotificationListGroup.qunit.js',
+    lines: `      sInvisibleACCTextRendered = this.notificationListGroup
+        .getDomRef()
+        .getElementsByClassName('sapUiInvisibleText')[3].innerText;
+`,
+  },
+  {
     layout: 'keeps the arrow body beside its parameters across a line directive',
     file: 'compatible-comment.tsx',
     lines: `        {actions.map((action, index) => (

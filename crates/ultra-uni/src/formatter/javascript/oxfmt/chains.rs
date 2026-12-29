@@ -66,11 +66,7 @@ impl<'a> Chain<'a> {
     fn of(f: &Formatter<'a>, node: Node<'a>) -> Option<Self> {
         let function = bare(f, child(node, "function")?);
         let list = child(node, "arguments")?;
-        if !matches!(
-            function.kind(),
-            "member_expression" | "subscript_expression"
-        ) || list.kind() != "arguments"
-        {
+        if !is_member_access(function) || list.kind() != "arguments" {
             return None;
         }
         let values: Vec<Node> = list.code_children().collect();
@@ -285,10 +281,7 @@ fn has_gap(link: &Link) -> bool {
     };
     let is_first_call = object.kind() == "call_expression"
         && child(object, "function").is_some_and(|function| {
-            !matches!(
-                function.kind(),
-                "member_expression" | "subscript_expression" | "call_expression"
-            )
+            !is_member_access(function) && function.kind() != "call_expression"
         });
     if is_first_call {
         return false;
@@ -320,7 +313,6 @@ fn member<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 }
 
 fn breaks_before_member<'a>(f: &Formatter<'a>, node: Node<'a>, object: Node<'a>) -> bool {
-    let is_link = |node: Node| matches!(node.kind(), "member_expression" | "subscript_expression");
     let mut current = parentheses::outermost(node);
     while let Some(parent) = current
         .parent()
@@ -338,16 +330,16 @@ fn breaks_before_member<'a>(f: &Formatter<'a>, node: Node<'a>, object: Node<'a>)
         let call = without_assertions(f, object);
         let has_arguments = is_call(call)
             && child(call, "arguments").is_some_and(|it| it.code_children().next().is_some());
-        if has_arguments || ends_with_breakable_chain(f, object) {
+        if has_arguments || ends_with_breakable_chain(f, call) {
             return false;
         }
     }
-    if !is_link(parent) && matches!(object.kind(), "identifier" | "this" | "super") {
+    if !is_member_access(parent) && matches!(object.kind(), "identifier" | "this" | "super") {
         return false;
     }
     let mut parent = Some(parent);
     while let Some(link) =
-        parent.filter(|parent| is_link(*parent) || parent.kind() == "non_null_expression")
+        parent.filter(|parent| is_member_access(*parent) || parent.kind() == "non_null_expression")
     {
         current = parentheses::outermost(link);
         parent = current.parent();
@@ -361,15 +353,17 @@ fn breaks_before_member<'a>(f: &Formatter<'a>, node: Node<'a>, object: Node<'a>)
     }
 }
 
-/// Whether `node` is a chain of calls with members after it.
-fn ends_with_breakable_chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
-    let mut current = node;
-    while current.kind() == "member_expression"
+fn ends_with_breakable_chain<'a>(f: &Formatter<'a>, mut current: Node<'a>) -> bool {
+    while is_member_access(current)
         && let Some(object) = child(current, "object")
     {
-        current = bare(f, object);
+        current = without_assertions(f, object);
     }
     current.kind() == "call_expression" && is_breakable_chain(f, current)
+}
+
+fn is_member_access(node: Node) -> bool {
+    matches!(node.kind(), "member_expression" | "subscript_expression")
 }
 
 /// `node` without `!` after it.

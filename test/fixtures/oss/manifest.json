@@ -3436,5 +3436,11 @@
     "repository": "https://github.com/ant-design/compatible",
     "commit": "e14787d5469e1d8a7d0b58bb1b0254541e5ef50a",
     "path": "src/comment/index.tsx"
+  },
+  {
+    "file": "openui5-NotificationListGroup.qunit.js",
+    "repository": "https://github.com/SAP/openui5",
+    "commit": "e3efbd9bf3779c0530696dcb26fe65ab4c74f973",
+    "path": "src/sap.m/test/sap/m/qunit/NotificationListGroup.qunit.js"
   }
 ]
