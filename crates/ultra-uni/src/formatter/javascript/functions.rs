@@ -170,20 +170,36 @@ fn result_type(function: Node) -> Option<Node> {
 
 /// Whether `node` is a type like `Promise<{ a: b }>` or `{ a: b }[]`.
 fn wraps_object(node: Node) -> bool {
-    if matches!(node.kind(), "array_type" | "readonly_type" | "union_type") {
-        return node.code_children().any(|part| {
-            part.kind() == "object_type" && part.code_children().next().is_some()
-                || wraps_object(part)
-        });
+    let mut pending = vec![node];
+    while let Some(value) = pending.pop() {
+        match value.kind() {
+            "array_type" | "readonly_type" | "union_type" => {
+                for part in value.code_children() {
+                    if part.kind() == "object_type" && part.code_children().next().is_some() {
+                        return true;
+                    }
+                    pending.push(part);
+                }
+            }
+            "generic_type" => {
+                let Some(only) = single_type_argument(value) else {
+                    continue;
+                };
+                if only.kind() == "object_type" {
+                    return true;
+                }
+                pending.push(only);
+            }
+            _ => {}
+        }
     }
-    node.kind() == "generic_type"
-        && child(node, "type_arguments").is_some_and(|arguments| {
-            let mut arguments = arguments.code_children();
-            arguments
-                .next()
-                .is_some_and(|only| only.kind() == "object_type" || wraps_object(only))
-                && arguments.next().is_none()
-        })
+    false
+}
+
+fn single_type_argument(node: Node) -> Option<Node> {
+    let mut arguments = child(node, "type_arguments")?.code_children();
+    let first = arguments.next()?;
+    arguments.next().is_none().then_some(first)
 }
 
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {

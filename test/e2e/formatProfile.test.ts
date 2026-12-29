@@ -109,6 +109,11 @@ test('uses the default profile unless selected and rejects unknown options even 
   }
 });
 
+test('formats a long return union without exhausting the Wasm stack', async () => {
+  const source = `declare function f(x: number): ${'A|'.repeat(10_000)}B;`;
+  expect(await call('format', 'typescript', source, profile)).toMatchObject({ status: 200 });
+});
+
 test('keeps parameters stable after wrapping an object return type', async () => {
   const source = readFileSync(path.join(import.meta.dirname, '../fixtures/oss/vscode-markdownRenderer.ts'), 'utf8');
   const first = await call('format', 'typescript', source, profile);
