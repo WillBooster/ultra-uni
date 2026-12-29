@@ -3286,5 +3286,11 @@
     "repository": "https://github.com/webpack/webpack",
     "commit": "39c878180fc9da8e5e55466d481864adb070b731",
     "path": "lib/dependencies/css/CssIcssExportDependency.js"
+  },
+  {
+    "file": "nx-run-migration-process.js",
+    "repository": "https://github.com/nrwl/nx",
+    "commit": "5b44b0856fcd177feb6c67d30a409a00acc53a6a",
+    "path": "packages/nx/src/command-line/migrate/run-migration-process.js"
   }
 ]

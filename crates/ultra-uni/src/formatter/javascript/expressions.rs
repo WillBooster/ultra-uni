@@ -162,8 +162,12 @@ pub fn enum_body<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let elements: Vec<Node> = node.code_children().collect();
+    let ends_with_rest = node.kind() == "array_pattern"
+        && elements
+            .last()
+            .is_some_and(|last| last.kind() == "rest_pattern");
     if has_holes(node) {
-        return array_with_holes(f, node);
+        return array_with_holes(f, node, ends_with_rest);
     }
     let is_container = |element: &&Node<'a>| {
         let element = bare(f, **element);
@@ -172,10 +176,6 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             "object" | "array" | "object_type" | "tuple_type"
         ) && element.code_children().next().is_some()
     };
-    let ends_with_rest = node.kind() == "array_pattern"
-        && elements
-            .last()
-            .is_some_and(|last| last.kind() == "rest_pattern");
     if elements.len() > 1
         && !f.has_dangling_comments(node)
         && elements.iter().all(|element| is_number(*element))
@@ -275,7 +275,7 @@ fn has_holes(node: Node) -> bool {
 }
 
 /// An array such as `[, a, , b]`, whose last comma also counts.
-fn array_with_holes<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
+fn array_with_holes<'a>(f: &Formatter<'a>, node: Node<'a>, ends_with_rest: bool) -> Doc {
     let mut parts = Vec::new();
     let mut after_element = false;
     let mut needs_line = false;
@@ -308,6 +308,9 @@ fn array_with_holes<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 after_element = true;
             }
         }
+    }
+    if f.oxfmt() && after_element && !ends_with_rest {
+        parts.push(f.if_break(f.text(","), f.empty()));
     }
     f.group(lists::bracketed(
         f,

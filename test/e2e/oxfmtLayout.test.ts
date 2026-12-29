@@ -15,6 +15,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'prints a trailing comma when a pattern with holes breaks after its last binding',
+    file: 'nx-run-migration-process.js',
+    lines: `    commitPrefix,
+  ] = process.argv;
+`,
+  },
+  {
     layout: 'keeps a short method chain with a cast inside an indexed argument on one line',
     file: 'webpack-CssIcssExportDependency.js',
     lines: `  const keywords = getCssData().getCssModulesKeywords().get(/** @type {string[]} */ (entry.value)[3]);
