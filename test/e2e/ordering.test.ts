@@ -33,7 +33,8 @@ test.each(['typescript', 'tsx'])(
   async (language) => {
     expect(await call('format', language, imports)).toMatchObject({ body: { result: imports } });
     expect(await call('format', language, imports, options)).toMatchObject({ body: { result: sorted } });
-    expect(await call('formatWithDiagnostics', language, sorted, options)).toMatchObject({
+    expect(await call('format', language, sorted, options)).toMatchObject({ body: { result: sorted } });
+    expect(await call('formatWithDiagnostics', language, imports, options)).toMatchObject({
       body: { result: { code: sorted, diagnostics: [] } },
     });
   }
