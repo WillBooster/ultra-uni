@@ -63,8 +63,10 @@ const KEYWORDS: &[&str] = &[
     "bitor",
     "not_eq",
     "in",
+    "not in",
     "!in",
     "is",
+    "is not",
     "!is",
     "as",
     "as?",
@@ -119,12 +121,11 @@ pub(super) fn collect(language: &str, source: &str, root: Node) -> Tokens {
         let role = path.last_mut().map_or(Role::Other, |parent| {
             parent.child_role(rules, cursor.field_name().unwrap_or_default(), kind)
         });
-        if !atomic(node, category) {
+        let Some(text) = token_text(node, category, source) else {
             accessors.enter(node, source, tokens.items.len());
             path.push(Context::new(node, role, path.last(), cursor.field_name()));
             return true;
-        }
-        let text = &source[node.byte_range()];
+        };
         let class = classify(node, category, text);
         let parent = path.last().map_or("", |context| context.kind);
         let (symbol, term) = identity(
@@ -254,13 +255,17 @@ fn is_operator(kind: &str, text: &str, parent: &str) -> bool {
     }
 }
 
-fn atomic(node: Node, category: Kind) -> bool {
-    node.child_count() == 0
+fn token_text<'a>(node: Node<'a>, category: Kind, source: &'a str) -> Option<&'a str> {
+    if matches!(node.kind(), "not in" | "is not") {
+        return Some(node.kind());
+    }
+    (node.child_count() == 0
         || category == Kind::Text && is_plain(node)
         || is_builtin(node.kind())
         || node.kind() == "variable_name"
             && node.named_child_count() == 1
-            && node.named_child(0).is_some_and(|n| n.kind() == "name")
+            && node.named_child(0).is_some_and(|n| n.kind() == "name"))
+    .then(|| &source[node.byte_range()])
 }
 
 fn classify(node: Node, category: Kind, text: &str) -> Class {

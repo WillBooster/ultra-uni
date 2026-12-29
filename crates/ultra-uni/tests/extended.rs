@@ -217,6 +217,20 @@ fn counts_reads_through_binding_patterns_and_aliases() {
 }
 
 #[test]
+fn counts_multiword_comparisons_as_single_operators() {
+    let source = include_str!("../../../test/fixtures/oss/pytest-approx.py");
+    let report = measure_extended_source("python", source).unwrap();
+    let functions = report.metrics.complexity.unwrap().functions.unwrap();
+    for (line, expected) in [(409, 9), (492, 21)] {
+        let index = functions.iter().position(|f| f.start.line == line).unwrap();
+        assert_eq!(
+            report.function_extras[index].halstead.total_operators,
+            expected
+        );
+    }
+}
+
+#[test]
 fn counts_operators_operands_and_repeated_uses() {
     let report = measure_extended_source("javascript", "function f(x) { return x + x; }").unwrap();
     let file = report.halstead;
