@@ -4276,5 +4276,17 @@
     "repository": "https://github.com/haskell/haskell-language-server",
     "commit": "67019e45ecaad293388d05dc21a03939394ee7ce",
     "path": "ghcide/src/Development/IDE/GHC/Compat/Env.hs"
+  },
+  {
+    "file": "pydantic-ai-image_codec.py",
+    "repository": "https://github.com/pydantic/pydantic-ai",
+    "commit": "3ab4894bcb9284157f2c81db196d73a69d3de374",
+    "path": "src/pydantic_ai_pax/pydantic_ai_pax/runtime/image_codec.py"
+  },
+  {
+    "file": "pydantic-ai-_mcp_apps.py",
+    "repository": "https://github.com/pydantic/pydantic-ai",
+    "commit": "3ab4894bcb9284157f2c81db196d73a69d3de374",
+    "path": "pydantic_ai_slim/pydantic_ai/_mcp_apps.py"
   }
 ]

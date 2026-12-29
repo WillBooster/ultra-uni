@@ -355,9 +355,11 @@ impl<'a> Context<'a> {
                 Role::Other
             }
             ("foreach_statement", None) if self.bound => Role::Write,
-            ("aliased_import" | "except_clause" | "type_switch_statement", Some("alias")) => {
-                Role::Write
-            }
+            (
+                "aliased_import" | "as_pattern" | "except_clause" | "type_switch_statement",
+                Some("alias"),
+            ) => Role::Write,
+            ("with_item", Some("target")) => Role::Write,
             ("exception_variable" | "payload", None) => Role::Write,
             (
                 "augmented_assignment"
@@ -382,6 +384,7 @@ impl<'a> Context<'a> {
             ) => Role::Write,
             (
                 "variable_declarator"
+                | "named_expression"
                 | "initialized_variable_definition"
                 | "var_spec"
                 | "const_spec"

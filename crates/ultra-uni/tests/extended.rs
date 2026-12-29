@@ -26,7 +26,17 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         (
             "python",
             include_str!("../../../test/fixtures/oss/pytest-approx.py"),
-            &[(253, 11), (269, 13)],
+            &[(253, 11), (269, 13), (1123, 3)],
+        ),
+        (
+            "python",
+            include_str!("../../../test/fixtures/oss/pydantic-ai-image_codec.py"),
+            &[(59, 4)],
+        ),
+        (
+            "python",
+            include_str!("../../../test/fixtures/oss/pydantic-ai-_mcp_apps.py"),
+            &[(152, 9)],
         ),
         (
             "php",
