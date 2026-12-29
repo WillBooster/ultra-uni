@@ -59,12 +59,29 @@ function resolveImports(file, source, options, cache, enqueue) {
 function dependencies(ast) {
   const names = [];
   for (const statement of ast.statements) {
-    if (!ts.isAnyImportOrReExport(statement)) continue;
-    const name = ts.getExternalModuleName(statement);
-    if (name && ts.isStringLiteralLike(name)) names.push(name);
+    if (ts.isModuleDeclaration(statement) && ts.isStringLiteralLike(statement.name)) {
+      if (ts.isExternalModule(ast)) names.push(statement.name);
+      else collectAmbientImports(statement, names);
+    } else {
+      const name = importName(statement);
+      if (name) names.push(name);
+    }
   }
   ts.forEachDynamicImportOrRequireCall(ast, true, true, (_, name) => names.push(name));
   return names;
+}
+
+function collectAmbientImports(statement, names) {
+  for (const member of statement.body?.statements ?? []) {
+    const name = importName(member);
+    if (name && !ts.isExternalModuleNameRelative(name.text)) names.push(name);
+  }
+}
+
+function importName(statement) {
+  if (!ts.isAnyImportOrReExport(statement)) return;
+  const name = ts.getExternalModuleName(statement);
+  if (name && ts.isStringLiteralLike(name)) return name;
 }
 
 function addDeclaration(result, queue, files, root) {
