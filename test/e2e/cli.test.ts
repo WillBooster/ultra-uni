@@ -249,7 +249,7 @@ test('checks installed declarations only on request and keeps them out of lint a
   );
   writeFileSync(path.join(pkg, 'types/index.d.ts'), "export { Clock } from './clock.js';\n");
   const dependency = path.join(pkg, 'types/clock.d.ts');
-  const declaration = 'export declare class Clock { now(): number }   \n';
+  const declaration = 'export declare class Clock { now(): number }\nexport declare const zone: String;\n';
   writeFileSync(dependency, declaration);
   writeFileSync(
     path.join(cwd, 'app.ts'),
@@ -264,12 +264,18 @@ export const text: string = new Clock().now();
   args.push('--load-declarations');
   const method = { file: 'app.ts', rule: 'typescript/unbound-method' };
   expect(JSON.parse(run([...args, '--type-aware'], '', 'bun').stdout)).toMatchObject([method]);
-  for (const flag of [[], ['--fix'], ['--cache']]) {
+  for (const flag of [[], ['--fix-dangerously'], ['--cache']]) {
     const result = run([...args, '--type-check', ...flag]);
     expect(result.status).toBe(1);
     expect(JSON.parse(result.stdout)).toMatchObject([method, { file: 'app.ts', code: 'TS2322' }]);
   }
   expect(readFileSync(dependency, 'utf8')).toBe(declaration);
+  expect(run(['lint', '--fix-dangerously', dependency]).status).toBe(0);
+  expect(readFileSync(dependency, 'utf8')).toBe(declaration.replace('String', 'string'));
+  writeFileSync(dependency, 'export declare class Clock { now(): string }\n');
+  const cached = runWithCachedInputs([...args, '--type-check', '--cache']);
+  expect(cached).toMatchObject({ status: 0, stderr: '' });
+  expect(JSON.parse(cached.stdout)).toMatchObject([method]);
 });
 
 test('keeps imports and other diagnostics when generated data exceeds the declaration parser stack', () => {
@@ -469,7 +475,7 @@ test('checks project dependencies even for cached single-file inputs', () => {
   expect(run(['format', '--cache', '--stdin-filepath', 'app.ts'], 'let x=0').status).toBe(2);
 });
 
-function runWithCachedInputs(args: string[]): { status: number | null; stderr: string } {
+function runWithCachedInputs(args: string[]): { status: number | null; stderr: string; stdout: string } {
   const probe = `
     import { registerHooks } from 'node:module';
     import { pathToFileURL } from 'node:url';
