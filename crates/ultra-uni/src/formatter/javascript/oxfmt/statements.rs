@@ -11,6 +11,7 @@ use crate::{
 pub fn before_clause<'a>(f: &Formatter<'a>, clause: Node<'a>, follows_block: bool) -> Doc {
     let mut parts = Vec::new();
     let mut stays = follows_block;
+    let mut has_new_line = false;
     for (comment, doc) in f.printed_comments(clause, |attached| &attached.leading) {
         let breaks = f.newlines_before(comment.start());
         let line_comment = comments::is_line_comment(comment);
@@ -19,7 +20,13 @@ pub fn before_clause<'a>(f: &Formatter<'a>, clause: Node<'a>, follows_block: boo
         } else {
             parts.extend([f.comment_separator(breaks), doc]);
         }
-        stays = follows_block && breaks == 0 && !line_comment;
+        has_new_line |= breaks > 0;
+        stays = !line_comment
+            && if has_new_line {
+                f.newlines_after(comment.end()) == 0
+            } else {
+                follows_block
+            };
     }
     parts.push(if stays { f.space() } else { f.hard_line() });
     f.concat(parts)

@@ -15,6 +15,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a block comment that labels an else branch on its line',
+    file: 'protobufjs-descriptor.js',
+    lines: `    /* Types */ else if (this._nestedArray[i] instanceof Type)
+      descriptor.nestedType.push(this._nestedArray[i].toDescriptor(edition));
+`,
+  },
+  {
     layout: 'keeps a chain with a comment before its call beside the assignment operator',
     file: 'jquery-testinit.js',
     lines: `  excludedModulesPart = jQuery.fn.jquery
