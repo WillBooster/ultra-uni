@@ -16,7 +16,7 @@ pub type Id = usize;
 macro_rules! names {
     ($(#[$meta:meta])* $name:ident { $($variant:ident $text:literal,)* } else $other:ident) => {
         $(#[$meta])*
-        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
         pub enum $name { $($variant,)* $other }
 
         impl $name {
@@ -109,6 +109,7 @@ names! {
         Escape "escape_sequence",
         Template "template_string",
         TemplateSub "template_substitution",
+        TemplateLiteralType "template_literal_type",
         Regex "regex",
         True "true",
         False "false",
@@ -164,6 +165,7 @@ names! {
         TypeAnnotation "type_annotation",
         TypePredicate "type_predicate",
         PredicateAnnotation "type_predicate_annotation",
+        Asserts "asserts",
         AssertsAnnotation "asserts_annotation",
         Primitive "predefined_type",
         ParenthesizedType "parenthesized_type",
@@ -180,6 +182,8 @@ names! {
         TypeArgs "type_arguments",
         LiteralType "literal_type",
         TupleType "tuple_type",
+        OptionalType "optional_type",
+        RestType "rest_type",
         FunctionType "function_type",
         ConstructorType "constructor_type",
         CallSig "call_signature",
@@ -607,18 +611,19 @@ impl<'a> Ast<'a> {
 
     /// Whether both subtrees consist of the same tokens, whatever their whitespace and comments.
     pub fn same(&self, a: Id, b: Id) -> bool {
-        let leaves = |id: Id| {
-            self.subtree(id).filter(|&leaf| {
-                self.last(leaf) == leaf && self.nodes[leaf].end > self.nodes[leaf].start
-            })
-        };
         // A string without a fragment node has only its quotes as leaves, so compare whole texts first.
         self.text(a) == self.text(b)
             // The first leaf of a long `a || b || ...` is deep, so finding it for each operator is quadratic.
             || self.last(a) - a == self.last(b) - b
-                && leaves(a)
-                    .map(|id| self.text(id))
-                    .eq(leaves(b).map(|id| self.text(id)))
+                && self.leaf_texts(a).eq(self.leaf_texts(b))
+    }
+
+    pub(super) fn leaf_texts(&self, id: Id) -> impl Iterator<Item = &'a str> {
+        self.subtree(id)
+            .filter(|&leaf| {
+                self.last(leaf) == leaf && self.nodes[leaf].end > self.nodes[leaf].start
+            })
+            .map(|leaf| self.text(leaf))
     }
 
     /// The quotation mark of the first string.
