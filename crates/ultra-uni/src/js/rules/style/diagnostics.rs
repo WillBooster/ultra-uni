@@ -108,12 +108,20 @@ fn reports_operations_without_prescribing_runtime_changes() {
 }
 
 #[test]
-fn keeps_tagged_templates_out_of_safe_fixes() {
-    let source = include_str!("../../../../../../test/fixtures/oss/angularjs-Angular.js");
-    let diagnostics = findings("javascript", source, super::RAW);
-    for line in [731, 733] {
-        let literal = diagnostics.iter().find(|d| d.start.line == line).unwrap();
-        assert!(literal.fix == Some(lint::Safety::Unsafe));
+fn keeps_new_syntax_out_of_safe_fixes() {
+    let angular = include_str!("../../../../../../test/fixtures/oss/angularjs-Angular.js");
+    let jquery = include_str!("../../../../../../test/fixtures/oss/jquery-selector-append.js");
+    for (source, rule, lines) in [
+        (angular, super::RAW, &[731, 733][..]),
+        (angular, super::OPTIONAL_CATCH, &[1155, 1379]),
+        (angular, super::SEPARATORS, &[1348]),
+        (jquery, super::SEPARATORS, &[134]),
+    ] {
+        let diagnostics = findings("javascript", source, rule);
+        for &line in lines {
+            let diagnostic = diagnostics.iter().find(|d| d.start.line == line).unwrap();
+            assert!(diagnostic.fix == Some(lint::Safety::Unsafe));
+        }
     }
 }
 

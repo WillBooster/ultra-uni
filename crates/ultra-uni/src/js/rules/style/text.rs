@@ -143,11 +143,11 @@ fn separators(ctx: &mut Ctx, id: Id) {
     let text = ctx.ast.text(id);
     let formatted = separated(text);
     if formatted != text {
-        let fix = ctx.replace(true, ctx.ast.range(id), formatted);
+        let fix = ctx.replace(text.contains('_'), ctx.ast.range(id), formatted);
         ctx.report_fix(
             SEPARATORS,
             id,
-            "Group the digits of this number with `_`",
+            "Group the digits with `_` if the target supports numeric separators",
             fix,
         );
     }

@@ -167,11 +167,11 @@ pub fn unused_catch_bindings(ctx: &mut Ctx) {
             continue;
         }
         let keyword = ast.range(id).start + "catch".len();
-        let fix = ctx.replace(true, keyword..ast.range(body).start, " ");
+        let fix = ctx.replace(false, keyword..ast.range(body).start, " ");
         ctx.report_fix(
             OPTIONAL_CATCH,
             parameter,
-            "Omit the parameter of `catch`, which nothing uses",
+            "Omit the unused parameter if the target supports optional catch bindings",
             fix,
         );
     }
