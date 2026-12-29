@@ -192,7 +192,7 @@ impl<'a> Project<'a> {
             return exclude_labels(ty, &labels);
         }
         if let Some(key) = self.guard_key(site, subject) {
-            return self.narrow_by_key(ty, key, &labels, false);
+            return self.narrow_by_key(site, ty, key, &labels, false);
         }
         ty
     }
@@ -340,11 +340,9 @@ impl<'a> Project<'a> {
             ty
         };
         if self.options.strict
-            && has_alternatives(&ty)
             && let Some(key) = self.guard_key(site, subject)
-            && self.has_discriminant(&ty, key)
         {
-            return self.narrow_by_key(ty, key, labels, equal);
+            return self.narrow_by_key(site, ty, key, labels, equal);
         }
         ty
     }
@@ -386,7 +384,7 @@ impl<'a> Project<'a> {
             };
         }
         if let Some(key) = self.guard_key(site, subject) {
-            return self.narrow_by_key(ty, key, &[(kind, value)], equal);
+            return self.narrow_by_key(site, ty, key, &[(kind, value)], equal);
         }
         ty
     }

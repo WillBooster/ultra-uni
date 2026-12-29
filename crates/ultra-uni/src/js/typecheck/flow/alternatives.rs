@@ -1,4 +1,4 @@
-use super::{K, Project, Type, literal_matches};
+use super::{K, NULL, Project, Site, Type, UNDEFINED, literal_matches};
 use Type::*;
 
 impl<'a> Project<'a> {
@@ -133,17 +133,37 @@ impl<'a> Project<'a> {
     /// The alternatives of `ty` whose property `key` is one of `values`, or is none of them.
     pub(super) fn narrow_by_key(
         &self,
+        site: Site,
         ty: Type<'a>,
         key: &str,
         values: &[(&'static str, &'a str)],
         equal: bool,
     ) -> Type<'a> {
         if self.is_undecided(&ty, key) {
-            return Opaque;
+            let checks_presence = !values.is_empty()
+                && values
+                    .iter()
+                    .all(|label| matches!(*label, NULL | UNDEFINED));
+            return if checks_presence && !self.has_discriminant(&ty, key) {
+                ty
+            } else {
+                Opaque
+            };
+        }
+        if !self.has_discriminant(&ty, key) && !self.was_discriminated(site, &ty, key) {
+            return ty;
         }
         self.narrow_by(ty, key, equal, &|property| {
             literal_matches(property, values)
         })
+    }
+
+    fn was_discriminated(&self, site: Site, ty: &Type<'a>, key: &str) -> bool {
+        matches!(ty, Shape(_) | Applied(..))
+            && self.ast(site).kind(site.id) == K::Ident
+            && self
+                .declaration(site)
+                .is_some_and(|decl| self.has_discriminant(&self.infer(decl), key))
     }
 
     /// Whether a test of the property `key` narrows `ty` to alternatives that are not known. Members
