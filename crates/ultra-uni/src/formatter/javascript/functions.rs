@@ -134,19 +134,21 @@ fn before_result<'a>(
     function: Node<'a>,
     [parameters, arrow, result]: [Doc; 3],
 ) -> Doc {
-    let below = f.group(f.concat([parameters, arrow, result]));
-    let beside = f.group(f.concat([f.group(parameters), arrow, result]));
+    let beside = || f.group(f.concat([f.group(parameters), arrow, result]));
     if breaks_result_first(f, function, result) {
-        return beside;
+        return beside();
     }
-    let has_one_parameter = child(function, "parameters").and_then(only_child).is_some();
-    if f.oxfmt() && has_one_parameter && result_type(function).is_some_and(wraps_object) {
-        // Once the lines of the object break, oxfmt keeps the parameters on theirs.
+    let below = f.group(f.concat([parameters, arrow, result]));
+    if f.oxfmt()
+        && child(function, "parameters").and_then(only_child).is_some()
+        && let Some(value) = result_type(function).filter(|value| wraps_object(*value))
+    {
+        let beside = beside();
         let head = f.concat([f.text(")"), arrow, result]);
         let mut in_lines = beside;
-        if let Some(union) = result_type(function).filter(|it| it.kind() == "union_type") {
+        if value.kind() == "union_type" {
             in_lines = below;
-            for part in union
+            for part in value
                 .code_children()
                 .filter(|part| part.kind() == "object_type")
             {
