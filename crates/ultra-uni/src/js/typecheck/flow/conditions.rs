@@ -1,5 +1,5 @@
 use super::history::{MAX_DISTANCE, previous_statements};
-use super::outcomes::{Outcome, call_of, leaving_calls, possible_exit};
+use super::outcomes::{Outcome, Path, call_of, leaving_calls, possible_exit};
 
 use super::super::File;
 use super::writes::{
@@ -48,9 +48,10 @@ fn stable_guards(
     if let Some(outcomes) = file.outcomes.get(&parent) {
         let end = outcomes.partition_point(|outcome| outcome.test < current);
         let index = file
-            .assertion_indexes
+            .guard_indexes
             .get(&parent)
-            .filter(|_| file.ast.last(id) == id);
+            .filter(|_| file.ast.last(id) == id)
+            .filter(|index| index.resolve_before(end, outcomes, is_certain));
         let mut candidates = index.map(|index| index.before(file.ast.text(id), end));
         let mut all = (0..end).rev();
         let before = std::iter::from_fn(|| match &mut candidates {
@@ -60,7 +61,9 @@ fn stable_guards(
         guards.extend(
             before
                 .map(|i| &outcomes[i])
-                .filter(|outcome| is_certain(outcome))
+                .filter(|outcome| {
+                    index.is_some() && matches!(outcome.path, Path::Exit(_)) || is_certain(outcome)
+                })
                 .take(32 - guards.len())
                 .map(|outcome| guard(file, outcome.test, outcome.truth, id)),
         );
@@ -304,7 +307,6 @@ impl<'a> Project<'a> {
     /// Whether what follows the outcome runs only with its test decided.
     fn is_certain(&self, read: Site, outcome: &Outcome) -> bool {
         let ast = self.ast(read);
-        use super::outcomes::Path;
         let mentions = |&test: &Id| ast.subtree(test).any(|part| accesses(ast, part, read.id));
         match &outcome.path {
             Path::Assertion => mentions(&outcome.test),

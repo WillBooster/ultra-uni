@@ -213,15 +213,13 @@ impl<'a> Project<'a> {
         for (file, list, outcome) in self.find_assertions() {
             let file = &mut self.files[file];
             file.outcomes.entry(list).or_default().push(outcome);
-            file.assertion_indexes.entry(list).or_default();
         }
         // What was inferred so far lacks what the calls assert.
         self.inferences = Inferences::default();
         for file in &mut self.files {
-            for (&list, index) in &mut file.assertion_indexes {
-                let entries = file.outcomes.entry(list).or_default();
+            for (&list, entries) in &mut file.outcomes {
                 entries.sort_unstable_by_key(|entry| entry.test);
-                index.build(&file.ast, entries);
+                index_guards(&file.ast, &mut file.guard_indexes, list, entries);
             }
             file.types.take();
         }
@@ -572,8 +570,20 @@ fn take_calls(file: &mut File) -> Vec<(Id, Outcome)> {
         calls.extend(
             (outcomes.extract_if(.., |outcome| outcome.call().is_some())).map(|call| (list, call)),
         );
+        index_guards(&file.ast, &mut file.guard_indexes, list, outcomes);
     }
     calls
+}
+
+fn index_guards<'a>(
+    ast: &Ast<'a>,
+    indexes: &mut std::collections::HashMap<Id, super::GuardIndex<'a>>,
+    list: Id,
+    entries: &[Outcome],
+) {
+    if entries.len() > 16 {
+        indexes.insert(list, super::GuardIndex::build(ast, entries));
+    }
 }
 
 /// The alternatives of a value of which it is not known what a test says about them.

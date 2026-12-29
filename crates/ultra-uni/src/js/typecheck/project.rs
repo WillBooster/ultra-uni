@@ -142,7 +142,7 @@ impl<'a> Project<'a> {
             path,
             types: RefCell::default(),
             outcomes: HashMap::new(),
-            assertion_indexes: HashMap::new(),
+            guard_indexes: HashMap::new(),
             histories: Default::default(),
             writes,
             last_writes,

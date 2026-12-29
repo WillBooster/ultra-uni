@@ -12,7 +12,7 @@ use Type::*;
 use alternatives::has_alternatives;
 use conditions::{accesses, same_value};
 pub(super) use history::Histories;
-pub(super) use outcomes::{AssertionIndex, Outcome, exits, never_names, outcomes};
+pub(super) use outcomes::{GuardIndex, Outcome, exits, never_names, outcomes};
 pub(super) use writes::{last_writes, writes};
 
 const NULL: (&str, &str) = ("null", "");

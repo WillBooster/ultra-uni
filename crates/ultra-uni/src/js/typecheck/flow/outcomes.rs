@@ -2,7 +2,10 @@ use super::{
     Ast, F, Id, K,
     conditions::{has_break, statement_list},
 };
-use std::collections::{HashMap, HashSet};
+use std::{
+    cell::{Cell, RefCell},
+    collections::{HashMap, HashSet},
+};
 
 pub(in super::super) struct Outcome {
     pub(super) test: Id,
@@ -17,25 +20,56 @@ pub(super) enum Path {
 }
 
 #[derive(Default)]
-pub(in super::super) struct AssertionIndex<'a> {
+pub(in super::super) struct GuardIndex<'a> {
     by_name: HashMap<&'a str, Vec<usize>>,
-    branches: Vec<usize>,
+    exits: Vec<usize>,
+    confirmed: RefCell<Vec<usize>>,
+    next: Cell<usize>,
+    resolving: Cell<bool>,
 }
 
-impl<'a> AssertionIndex<'a> {
-    pub(super) fn build(&mut self, ast: &Ast<'a>, entries: &[Outcome]) {
+impl<'a> GuardIndex<'a> {
+    pub(super) fn build(ast: &Ast<'a>, entries: &[Outcome]) -> Self {
+        let mut result = Self::default();
         for (index, outcome) in entries.iter().enumerate() {
-            let Some(call) = outcome.call() else {
-                self.branches.push(index);
-                continue;
+            let tests = match &outcome.path {
+                Path::Exit(_) => {
+                    result.exits.push(index);
+                    continue;
+                }
+                Path::Branches(tests) => &tests[..],
+                Path::Assertion => std::slice::from_ref(&outcome.test),
             };
-            for leaf in ast.subtree(call).filter(|&node| ast.last(node) == node) {
-                let calls = self.by_name.entry(ast.text(leaf)).or_default();
-                if calls.last() != Some(&index) {
-                    calls.push(index);
+            for &test in tests {
+                for leaf in ast.subtree(test).filter(|&node| ast.last(node) == node) {
+                    let calls = result.by_name.entry(ast.text(leaf)).or_default();
+                    if calls.last() != Some(&index) {
+                        calls.push(index);
+                    }
                 }
             }
         }
+        result
+    }
+
+    pub(super) fn resolve_before(
+        &self,
+        end: usize,
+        entries: &[Outcome],
+        is_certain: &dyn Fn(&Outcome) -> bool,
+    ) -> bool {
+        while let Some(&i) = self.exits.get(self.next.get()).filter(|&&i| i < end) {
+            // Inferring the callee can itself ask for guards in this list.
+            if self.resolving.replace(true) {
+                return false;
+            }
+            if is_certain(&entries[i]) {
+                self.confirmed.borrow_mut().push(i);
+            }
+            self.resolving.set(false);
+            self.next.set(self.next.get() + 1);
+        }
+        true
     }
 
     pub(super) fn before(&self, name: &str, end: usize) -> impl Iterator<Item = usize> {
@@ -46,17 +80,20 @@ impl<'a> AssertionIndex<'a> {
             .unwrap_or_default();
         let mut calls = calls[..calls.partition_point(|&i| i < end)]
             .iter()
+            .copied()
             .rev()
             .peekable();
-        let mut branches = self.branches[..self.branches.partition_point(|&i| i < end)]
-            .iter()
-            .rev()
-            .peekable();
+        let mut count = self.confirmed.borrow().partition_point(|&i| i < end);
+        let mut branches = std::iter::from_fn(move || {
+            count = count.checked_sub(1)?;
+            Some(self.confirmed.borrow()[count])
+        })
+        .peekable();
         std::iter::from_fn(move || {
             if calls.peek() > branches.peek() {
-                calls.next().copied()
+                calls.next()
             } else {
-                branches.next().copied()
+                branches.next()
             }
         })
     }

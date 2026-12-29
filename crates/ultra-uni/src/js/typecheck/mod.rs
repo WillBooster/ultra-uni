@@ -130,7 +130,7 @@ struct File<'a> {
     checked: bool,
     lintable: bool,
     outcomes: HashMap<Id, Vec<flow::Outcome>>,
-    assertion_indexes: HashMap<Id, flow::AssertionIndex<'a>>,
+    guard_indexes: HashMap<Id, flow::GuardIndex<'a>>,
     histories: flow::Histories<'a>,
     writes: HashMap<&'a str, Vec<Id>>,
     last_writes: HashMap<usize, Id>,
