@@ -282,6 +282,8 @@ fn is_builtin(kind: &str) -> bool {
     matches!(
         kind,
         "primitive_type"
+            | "sized_type_specifier"
+            | "auto"
             | "predefined_type"
             | "integral_type"
             | "floating_point_type"

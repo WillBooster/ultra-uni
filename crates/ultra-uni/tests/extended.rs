@@ -213,6 +213,25 @@ fn counts_reads_through_binding_patterns_and_aliases() {
 }
 
 #[test]
+fn counts_sized_and_deduced_types_by_spelling() {
+    let c = include_str!("../../../test/fixtures/oss/curl-nonblock.c");
+    let report = measure_extended_source("c", c).unwrap();
+    let operands = &report.function_extras[0].halstead;
+    assert_eq!(
+        (operands.total_operands, operands.distinct_operands),
+        (69, 28)
+    );
+
+    let cpp = include_str!("../../../test/fixtures/oss/bitcoin-url.cpp");
+    let report = measure_extended_source("cpp", cpp).unwrap();
+    let operands = &report.function_extras[1].halstead;
+    assert_eq!(
+        (operands.total_operands, operands.distinct_operands),
+        (58, 29)
+    );
+}
+
+#[test]
 fn counts_multiword_comparisons_as_single_operators() {
     let source = include_str!("../../../test/fixtures/oss/pytest-approx.py");
     let report = measure_extended_source("python", source).unwrap();
