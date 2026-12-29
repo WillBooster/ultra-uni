@@ -225,7 +225,12 @@ impl LanguageFormatter for JavaScript {
             "jsx_text" | "html_character_reference" if parent_kind == "jsx_element" => {
                 Normalized::Skip
             }
-            "jsx_element" => Normalized::KeepWith(Cow::Owned(jsx::text_content(node))),
+            "jsx_expression" if self.profile == Profile::Oxfmt && oxfmt::is_text_space(node) => {
+                Normalized::Skip
+            }
+            "jsx_element" => {
+                Normalized::KeepWith(Cow::Owned(jsx::text_content(node, self.profile)))
+            }
             _ => Normalized::Keep,
         }
     }

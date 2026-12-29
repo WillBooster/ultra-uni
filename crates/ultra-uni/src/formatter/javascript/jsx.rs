@@ -5,9 +5,9 @@
 //! space beside a tag. Writing it as `{" "}` would allow that, but would give the element another
 //! child, which a component that takes a string rejects.
 
-use super::{bare, child, has_comments, lists, optional, oxfmt, parentheses};
+use super::{bare, child, expressions, has_comments, lists, optional, oxfmt, parentheses};
 use crate::{
-    formatter::{Doc, Formatter},
+    formatter::{Doc, Formatter, Profile},
     syntax::Node,
 };
 
@@ -18,7 +18,7 @@ pub fn is_element(node: Node) -> bool {
 }
 
 /// Whether `node` is an expression such as `{" "}`, which is there to end a line.
-fn is_space(node: Node) -> bool {
+pub fn is_space(node: Node) -> bool {
     let mut values = node.code_children();
     let (Some(value), None) = (values.next(), values.next()) else {
         return false;
@@ -31,7 +31,7 @@ fn is_space(node: Node) -> bool {
 }
 
 /// What is between the tags of an element.
-enum Item<'a> {
+pub enum Item<'a> {
     /// Text without a place to break. It can have several spaces in a row.
     Word(&'a str),
     Node(Node<'a>),
@@ -42,7 +42,7 @@ enum Item<'a> {
     },
 }
 
-fn items(node: Node<'_>) -> Vec<Item<'_>> {
+pub fn items(node: Node<'_>) -> Vec<Item<'_>> {
     let mut items = Vec::new();
     let mut start = node.start();
     for child in node.children() {
@@ -103,7 +103,10 @@ fn add_edge<'a>(whitespace: &'a str, items: &mut Vec<Item<'a>>) {
 }
 
 /// The text of an element as the page gets it, with a mark for each tag and expression.
-pub fn text_content(node: Node) -> String {
+pub fn text_content(node: Node, profile: Profile) -> String {
+    let is_oxfmt = profile == Profile::Oxfmt;
+    // A space that stays although a line ends beside it.
+    let kept_space = |spaces: &str| spaces.replace(' ', "\u{1}");
     let mut text = String::new();
     let mut starts_line = false;
     for item in items(node) {
@@ -117,9 +120,16 @@ pub fn text_content(node: Node) -> String {
                 if line_breaks > 0 {
                     text.truncate(text.trim_end_matches(is_trimmed).len());
                 }
-                text.push_str(spaces);
+                if is_oxfmt {
+                    text.push_str(&kept_space(spaces));
+                } else {
+                    text.push_str(spaces);
+                }
                 starts_line = line_breaks > 0;
                 continue;
+            }
+            Item::Node(node) if is_oxfmt && oxfmt::is_text_space(node) => {
+                text.push_str(&kept_space(" "));
             }
             Item::Node(_) => text.push('\0'),
         }
@@ -136,7 +146,7 @@ fn is_trimmed(c: char) -> bool {
 
 /// Whether a line break between two items has to stay as it is, because it decides whether a
 /// space such as a full-width one is dropped.
-fn has_fixed_break(previous: Option<&Item>, next: Option<&Item>) -> bool {
+pub fn has_fixed_break(previous: Option<&Item>, next: Option<&Item>) -> bool {
     matches!(previous, Some(Item::Word(word)) if word.ends_with(is_trimmed))
         || matches!(next, Some(Item::Word(word)) if word.starts_with(is_trimmed))
 }
@@ -202,27 +212,25 @@ fn element_with_children<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         && (!f.oxfmt() || items.len() == 1)
         && only.kind() == "jsx_expression"
         && !has_comments(f, only)
-        && only
-            .code_children()
-            .next()
-            .is_some_and(|value| bare(f, value).kind() == "template_string")
+        && only.code_children().next().is_some_and(|value| {
+            let value = bare(f, value);
+            value.kind() == "template_string" || f.oxfmt() && expressions::is_template(value)
+        })
     {
         return f.concat([open, f.node(only), close]);
     }
+    if f.oxfmt() {
+        return oxfmt::element(f, node, open, close);
+    }
     let contents = contents(f, &items);
-    let edge = |item: Option<&Item<'a>>, is_fixed: bool| match item {
-        Some(Item::Gap { spaces, .. }) if !spaces.is_empty() => f.text(*spaces),
-        Some(Item::Word(_)) if is_fixed => f.empty(),
-        _ => f.hard_line(),
-    };
     let (first, last) = (items.first(), items.last());
     let lines = f.concat([
         open,
         f.indent(f.concat([
-            edge(first, has_fixed_break(None, first)),
+            edge(f, first, has_fixed_break(None, first)),
             f.fill(children_in_lines(f, &items, &contents)),
         ])),
-        edge(last, has_fixed_break(last, None)),
+        edge(f, last, has_fixed_break(last, None)),
         close,
     ]);
     if has_structure(node, &items) {
@@ -235,8 +243,17 @@ fn element_with_children<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.conditional_group([f.group(f.concat([open, children, close])), lines])
 }
 
+/// What is between a tag and `item`, the child beside it, if the children have lines of their own.
+pub fn edge<'a>(f: &Formatter<'a>, item: Option<&Item<'a>>, is_fixed: bool) -> Doc {
+    match item {
+        Some(Item::Gap { spaces, .. }) if !spaces.is_empty() => f.text(*spaces),
+        Some(Item::Word(_)) if is_fixed => f.empty(),
+        _ => f.hard_line(),
+    }
+}
+
 /// What each item prints on one line.
-fn contents<'a>(f: &Formatter<'a>, items: &[Item<'a>]) -> Vec<Doc> {
+pub fn contents<'a>(f: &Formatter<'a>, items: &[Item<'a>]) -> Vec<Doc> {
     let mut is_ignored = false;
     let content = |item: &Item<'a>| match item {
         Item::Gap { spaces, .. } => f.text(*spaces),
@@ -283,12 +300,15 @@ fn has_structure<'a>(node: Node<'a>, items: &[Item<'a>]) -> bool {
             expression_count += usize::from(!is_space(*node));
         }
     }
-    let attribute_count = child(node, "open_tag").map_or(0, |open| {
+    has_paragraphs || has_fixed_line || expression_count > 1 || attribute_count(node) > 1
+}
+
+pub fn attribute_count(element: Node) -> usize {
+    child(element, "open_tag").map_or(0, |open| {
         open.code_children()
             .filter(|part| super::is_field(*part, "attribute"))
             .count()
-    });
-    has_paragraphs || has_fixed_line || expression_count > 1 || attribute_count > 1
+    })
 }
 
 /// Contents and the separators between them, for a fill.
@@ -311,9 +331,6 @@ fn children_in_lines<'a>(f: &Formatter<'a>, items: &[Item<'a>], contents: &[Doc]
         if let Some(previous) = previous {
             match separator(f, previous, item, spaces, line_breaks) {
                 Some(separator) => {
-                    if f.oxfmt() && matches!(previous, Item::Node(node) if is_space(*node)) {
-                        overhang(f, &mut piece);
-                    }
                     parts.extend([f.concat(std::mem::take(&mut piece)), separator]);
                 }
                 None => piece.push(f.text(spaces)),
@@ -322,18 +339,8 @@ fn children_in_lines<'a>(f: &Formatter<'a>, items: &[Item<'a>], contents: &[Doc]
         piece.push(*content);
         previous = Some(item);
     }
-    if f.oxfmt() && matches!(previous, Some(Item::Node(node)) if is_space(*node)) {
-        overhang(f, &mut piece);
-    }
     parts.push(f.concat(piece));
     parts
-}
-
-/// Leaves the `{" "}` that ends the line of `piece` out of the width of that line.
-fn overhang(f: &Formatter, piece: &mut [Doc]) {
-    if let [.., _, space] = piece {
-        *space = f.line_suffix(*space);
-    }
 }
 
 /// Where the line can break between two items.
@@ -356,11 +363,6 @@ fn separator<'a>(
         _ if !spaces.is_empty() => None,
         (_, Item::Node(node)) if is_space(*node) => None,
         (Item::Node(node), _) if is_space(*node) => Some(own_line),
-        (Item::Word(word), _) | (_, Item::Word(word))
-            if f.oxfmt() && line_breaks > 0 && word.chars().nth(1).is_none() =>
-        {
-            Some(f.soft_line())
-        }
         (Item::Node(_), Item::Node(_)) => Some(own_line),
         _ if line_breaks > 0 => Some(own_line),
         _ => (!holds_together(previous, next)).then(|| f.soft_line()),
@@ -400,7 +402,7 @@ pub fn opening_element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                     && value.code_children().next().is_some_and(|value| {
                         let value = bare(f, value);
                         value.kind() == "template_string"
-                            && super::expressions::is_multiline_template(value)
+                            && expressions::is_multiline_template(value)
                     })
         })
     {

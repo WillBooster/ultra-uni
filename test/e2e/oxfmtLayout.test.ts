@@ -469,6 +469,15 @@ test.each([
   (home ? preconnectHomeLinks : preconnectLinks).forEach((link) => {
 `,
   },
+  {
+    layout: 'fills the lines around inline tags',
+    file: 'scira-page.tsx',
+    lines: `                  The phrase <span className="font-semibold">{toolInvocation.args.text}</span> translates from{' '}
+                  <span className="font-semibold">{result.detectedLanguage}</span> to{' '}
+                  <span className="font-semibold">{toolInvocation.args.to}</span> as{' '}
+                  <span className="font-semibold">{result.translatedText}</span> in{' '}
+`,
+  },
 ])('$layout as oxfmt does: $file', async ({ file, lines }) => {
   expect(await format(file, 'oxfmt')).toContain(lines);
 });
