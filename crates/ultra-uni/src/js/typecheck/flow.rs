@@ -93,14 +93,15 @@ impl<'a> Project<'a> {
                 self.after_write(site, test, ty.clone(), &ty)
             }
             _ if same_value(ast, test, site.id) => ty.when(truth),
-            _ if let Some(key) = self.guard_key(site, test) => self.property_guard(ty, key, truth),
+            _ if let Some(key) = self.guard_key(site, test) => {
+                self.property_guard(site, ty, key, truth)
+            }
             _ if truth && accesses(ast, test, site.id) => ty.without_null(),
             _ => ty,
         }
     }
 
-    /// `ty` after a test of the property `key` on its own.
-    fn property_guard(&self, ty: Type<'a>, key: &str, truth: bool) -> Type<'a> {
+    fn property_guard(&self, site: Site, ty: Type<'a>, key: &str, truth: bool) -> Type<'a> {
         let value = if truth { ty.without_null() } else { ty };
         if !truth && !self.options.strict {
             return value;
@@ -108,7 +109,7 @@ impl<'a> Project<'a> {
         if self.is_undecided(&value, key) && self.has_discriminant(&value, key) {
             return Opaque;
         }
-        self.narrow_by(value, key, truth, &|property| property.truth())
+        self.narrow_by(site, value, key, truth, &Type::truth)
     }
 
     pub(super) fn assigned_element(&self, site: Site, loop_id: Id) -> Option<Type<'a>> {
