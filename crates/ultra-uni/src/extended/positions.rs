@@ -169,6 +169,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "csharp" => roles! {
             Write => [
+                bracketed_parameter_list, is_pattern_expression.pattern, parameter_list,
                 assignment_expression.left, catch_declaration.name, declaration_expression.name,
                 declaration_pattern.name, foreach_statement.left, from_clause.name,
                 lambda_expression.parameters, list_pattern.name, parameter, parameter.name,
@@ -177,6 +178,8 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 variable_declarator.name,
             ],
             Inherit => [
+                and_pattern.left, and_pattern.right, negated_pattern, or_pattern.left,
+                or_pattern.right, parenthesized_pattern, recursive_pattern,
                 list_pattern, parenthesized_expression, slice_pattern, tuple_pattern,
             ],
             Other => [
@@ -210,6 +213,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 variable_declaration.type,
             ],
             Read => [
+                switch_section,
                 anonymous_object_creation_expression, argument, array_rank_specifier,
                 arrow_expression_clause, as_expression.left, assignment_expression.right,
                 attribute_argument, await_expression, binary_expression.left,
@@ -309,6 +313,8 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 type_parameter_declaration.name,
             ],
             Read => [
+                assignment_statement.right, const_spec.value, expression_case.value,
+                return_statement, short_var_declaration.right, var_spec.value,
                 argument_list, array_type.length, binary_expression.left, binary_expression.right,
                 call_expression.function, dec_statement, defer_statement, expression_statement,
                 expression_switch_statement.value, for_clause.condition, for_statement,
@@ -333,6 +339,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 view_pattern.pattern,
             ],
             Other => [
+                field.name, field_path.field, field_path.subfield, projection.field, quote,
                 annotated.kind, apply.constructor, bind.type, binding_list.name, children.element,
                 constructor_synonym.name, constructor_synonym.type, context.context, context.type,
                 data_family.kind, data_type.head, data_type.kind, default_types.type,
@@ -367,6 +374,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "java" => roles! {
             Write => [
+                instanceof_expression.pattern, pattern, record_pattern_body,
                 assignment_expression.left, catch_formal_parameter, catch_formal_parameter.name,
                 enhanced_for_statement.name, formal_parameter, formal_parameter.name,
                 formal_parameters, inferred_parameters, instanceof_expression.name,
@@ -526,6 +534,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "python" => roles! {
             Write => [
+                case_clause, dict_pattern.value, keyword_pattern.value,
                 aliased_import.alias, as_pattern.alias, assignment.left, case_pattern,
                 default_parameter.name, except_clause.alias, for_in_clause.left, for_statement.left,
                 lambda_parameters, named_expression.name, parameters, splat_pattern,
@@ -535,15 +544,19 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 augmented_assignment.left,
             ],
             Inherit => [
+                as_pattern, dict_pattern, parenthesized_pattern, union_pattern,
                 dictionary_splat_pattern, dotted_name, expression_list, list, list_pattern,
                 list_splat_pattern, parenthesized_expression, tuple, tuple_pattern,
             ],
             Other => [
+                aliased_import.name, import_from_statement.module_name, import_from_statement.name,
+                import_statement.name, relative_import,
                 attribute.attribute, class_definition.name, function_definition.name,
                 global_statement, keyword_argument.name, keyword_pattern.name, nonlocal_statement,
                 type, type_alias_statement.name, type_parameter.name, type_parameters,
             ],
             Read => [
+                class_pattern, dict_pattern.key,
                 argument_list, assert_statement, assignment.right, attribute.object,
                 augmented_assignment.right, await, binary_operator.left, binary_operator.right,
                 boolean_operator.left, boolean_operator.right, call.function,
@@ -562,6 +575,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "ruby" => roles! {
             Write => [
+                rescue.variable,
                 as_pattern.name, assignment.left, block_parameter.name, block_parameters,
                 block_parameters.locals, destructured_left_assignment, destructured_parameter,
                 exception_variable, for.pattern, hash_splat_parameter.name, in_clause.pattern,
@@ -573,6 +587,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 operator_assignment.left,
             ],
             Inherit => [
+                hash_pattern,
                 alternative_pattern.alternatives, array_pattern, find_pattern, left_assignment_list,
                 parenthesized_pattern,
             ],
@@ -584,6 +599,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 singleton_method.name, undef, variable_reference_pattern.name,
             ],
             Read => [
+                when.pattern,
                 argument_list, array, as_pattern.value, assignment.right, begin, begin_block,
                 binary.left, binary.right, block_argument, block_body, body_statement, case.value,
                 case_match.value, conditional.alternative, conditional.condition,
@@ -620,6 +636,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 tuple_struct_pattern,
             ],
             Other => [
+                decl_macro.parameters, macro_rule.arguments, macro_rule.left, type_arguments,
                 attribute, const_parameter.name, decl_macro.name, enum_variant.name,
                 extern_crate_declaration.name, function_item.name, function_signature_item.name,
                 label, lifetime, lifetime_parameter.name, macro_definition.name,
@@ -630,6 +647,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 use_list, use_wildcard.path, visibility_modifier,
             ],
             Read => [
+                field_initializer_list,
                 arguments, array_expression, array_expression.length, array_type.length,
                 assignment_expression.right, attribute.value, attributed_expression.value,
                 await_expression, base_field_initializer, become_expression, binary_expression.left,
@@ -809,7 +827,7 @@ mod tests {
 
     fn check(language: &str, nodes: &[Value]) {
         let table = for_language(language);
-        let identifiers = identifier_types(language, nodes);
+        let identifiers = role_bearing_types(language, nodes);
         let mut positions = HashSet::new();
         for node in nodes {
             let kind = parent(node["type"].as_str().unwrap());
@@ -842,11 +860,13 @@ mod tests {
     }
 
     // node-types.json already inlines hidden productions. Expand the remaining supertypes too.
-    fn identifier_types<'a>(language: &str, nodes: &'a [Value]) -> HashSet<&'a str> {
+    fn role_bearing_types<'a>(language: &str, nodes: &'a [Value]) -> HashSet<&'a str> {
         let mut kinds: HashSet<_> = nodes
             .iter()
             .filter_map(|n| n["type"].as_str())
-            .filter(|&kind| is_variable(kind) || language == "rust" && kind == "self")
+            .filter(|&kind| {
+                is_variable(kind) || language == "rust" && kind == "self" || binding_wrapper(kind)
+            })
             .collect();
         loop {
             let before = kinds.len();
@@ -864,5 +884,23 @@ mod tests {
                 return kinds;
             }
         }
+    }
+
+    fn binding_wrapper(kind: &str) -> bool {
+        kind.ends_with("_pattern") && kind != "regex_pattern"
+            || matches!(
+                kind,
+                "pattern"
+                    | "pattern_list"
+                    | "parameter"
+                    | "field_name"
+                    | "field_update"
+                    | "dotted_name"
+                    | "left_assignment_list"
+                    | "expression_list"
+                    | "by_ref"
+                    | "exception_variable"
+                    | "structured_binding_declarator"
+            )
     }
 }
