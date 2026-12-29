@@ -3427,18 +3427,26 @@ export const bad = (g: A) => (g instanceof A ? g.el.length : 0);`,
     absent: [['source/as-promise/index.ts', 'is possibly']],
   },
   {
-    name: 'the result of an overloaded function for an argument of type any',
+    name: 'overloads with an argument of type any, a type parameter or a conditional type',
     files: {
       'src/data/selector/format_selector_value.ts': fixture('ha-format-selector-value.ts'),
       'src/common/array/ensure-array.ts': fixture('ha-ensure-array.ts'),
+      'src/vanilla.ts': fixture('jotai-vanilla.ts'),
+      'src/vanilla/atom.ts': fixture('jotai-atom.ts'),
+      'src/vanilla/utils/atomWithLazy.ts': fixture('jotai-atom-with-lazy.ts'),
     },
     use: `declare function pick(value: string): number;
 declare function pick(value: any): { a: 1 };
 export const any = (value: any) => pick(value).a;
 export const member = (x: Record<string, any>) => pick(x.value).a;
+export const constrained = <T extends object>(value: T) => pick(value).a;
+export const conditional = <T>(value: T extends string ? { x: T } : { y: T }) => pick(value).a;
 export const bad = (value: string) => pick(value).a;`,
-    useError: { code: 'TS2339', start: { line: 5 } },
-    absent: [['src/data/selector/format_selector_value.ts', "does not exist on type 'undefined'"]],
+    useError: { code: 'TS2339', start: { line: 7 } },
+    absent: [
+      ['src/data/selector/format_selector_value.ts', "does not exist on type 'undefined'"],
+      ['src/vanilla/utils/atomWithLazy.ts', 'TS2322'],
+    ],
   },
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });

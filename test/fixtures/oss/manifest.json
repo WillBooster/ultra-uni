@@ -3832,5 +3832,23 @@
     "repository": "https://github.com/home-assistant/frontend",
     "commit": "36e51322b85097f54f075a9a1a77a35282539620",
     "path": "src/common/array/ensure-array.ts"
+  },
+  {
+    "file": "jotai-vanilla.ts",
+    "repository": "https://github.com/pmndrs/jotai",
+    "commit": "40d93a0f7dcbc61a46da86ba7c3de16bd6c5d152",
+    "path": "src/vanilla.ts"
+  },
+  {
+    "file": "jotai-atom.ts",
+    "repository": "https://github.com/pmndrs/jotai",
+    "commit": "40d93a0f7dcbc61a46da86ba7c3de16bd6c5d152",
+    "path": "src/vanilla/atom.ts"
+  },
+  {
+    "file": "jotai-atom-with-lazy.ts",
+    "repository": "https://github.com/pmndrs/jotai",
+    "commit": "40d93a0f7dcbc61a46da86ba7c3de16bd6c5d152",
+    "path": "src/vanilla/utils/atomWithLazy.ts"
   }
 ]

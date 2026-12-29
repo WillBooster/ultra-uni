@@ -392,23 +392,19 @@ impl<'a> Project<'a> {
         (function, first)
     }
 
-    /// Whether an argument or a parameter without a known type leaves several overloads that return
-    /// different types.
     fn has_undecided_overload(&self, site: Site, function: Site) -> bool {
         let args = self.ast(site).args(site.id);
         let signatures = self.overloads(function);
         if signatures.len() < 2 {
             return false;
         }
-        let is_unknown =
+        let is_opaque =
             |site| (self.infer(site).choices().iter()).any(|part| matches!(part, Opaque));
-        // An `any` fits every parameter, but TypeScript first looks for an overload that takes it as it is.
-        let has_unknown = (args.iter()).any(|&arg| {
-            (self.infer(site.at(arg)).choices().iter())
-                .any(|part| matches!(part, Opaque | Atom("any")))
-        });
-        let takes_unknown =
-            |signature| (self.parameters(signature).into_iter().take(args.len())).any(is_unknown);
+        let has_unknown = args
+            .iter()
+            .any(|&arg| self.infer(site.at(arg)).choices().iter().any(Type::unknown));
+        let takes_opaque =
+            |signature| (self.parameters(signature).into_iter().take(args.len())).any(is_opaque);
         let mut first: Option<Type> = None;
         for candidate in signatures {
             if self.check_arguments(site, candidate, &args).is_some() {
@@ -418,8 +414,7 @@ impl<'a> Project<'a> {
             if (first.as_ref()).is_some_and(|first| !result.same_evidence(first)) {
                 return true;
             }
-            // The overloads after one that certainly fits are not looked at.
-            if !has_unknown && !takes_unknown(candidate) {
+            if !has_unknown && !takes_opaque(candidate) {
                 return false;
             }
             first.get_or_insert(result);
