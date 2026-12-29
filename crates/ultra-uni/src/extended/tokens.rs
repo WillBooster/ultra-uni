@@ -34,6 +34,7 @@ pub(super) enum Role {
 struct Context<'a> {
     kind: &'a str,
     role: Role,
+    literal_type: Option<Node<'a>>,
     bound: bool,
     has_receiver: bool,
 }
@@ -118,7 +119,7 @@ pub(super) fn collect(language: &str, source: &str, root: Node) -> Tokens {
         });
         if !atomic(node, category) {
             accessors.enter(node, source, tokens.items.len());
-            path.push(Context::new(node, role));
+            path.push(Context::new(node, role, path.last(), cursor.field_name()));
             return true;
         }
         let text = &source[node.byte_range()];
@@ -302,8 +303,14 @@ pub(super) fn is_variable(kind: &str) -> bool {
 }
 
 impl<'a> Context<'a> {
-    fn new(node: Node<'a>, inherited: Role) -> Self {
+    fn new(node: Node<'a>, inherited: Role, parent: Option<&Self>, field: Option<&str>) -> Self {
         let kind = positions::parent(node.kind());
+        let literal_type = match kind {
+            "composite_literal" => node.child_by_field_name("type"),
+            "literal_value" | "keyed_element" => parent.and_then(|p| p.literal_type),
+            "literal_element" => parent.and_then(|p| p.element_type(field)),
+            _ => None,
+        };
         let role = match kind {
             "for_statement" if node.child_by_field_name("value").is_some() => Role::Write,
             "value_argument" if node.children(&mut node.walk()).any(|n| n.kind() == "=") => {
@@ -317,8 +324,8 @@ impl<'a> Context<'a> {
                 Role::Other
             }
             "dotted_name" if node.named_child_count() > 1 => Role::Other,
-            "composite_literal"
-                if node.child_by_field_name("type").is_some_and(|ty| {
+            "literal_value"
+                if literal_type.is_some_and(|ty| {
                     !matches!(
                         ty.kind(),
                         "array_type" | "implicit_length_array_type" | "slice_type" | "map_type"
@@ -327,13 +334,31 @@ impl<'a> Context<'a> {
             {
                 Role::Other
             }
+            "literal_value" => Role::Read,
             _ => inherited,
         };
         Self {
             kind,
             role,
+            literal_type,
             bound: false,
             has_receiver: false,
+        }
+    }
+
+    fn element_type(&self, field: Option<&str>) -> Option<Node<'a>> {
+        let container = self.literal_type?;
+        let ty = match container.kind() {
+            "map_type" => container.child_by_field_name(field.unwrap_or("value"))?,
+            "slice_type" | "array_type" | "implicit_length_array_type" if field != Some("key") => {
+                container.child_by_field_name("element")?
+            }
+            _ => return None,
+        };
+        if ty.kind() == "pointer_type" {
+            crate::tree::first_code_child(ty)
+        } else {
+            Some(ty)
         }
     }
 

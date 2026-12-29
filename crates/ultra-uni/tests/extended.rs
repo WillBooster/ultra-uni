@@ -124,6 +124,11 @@ fn counts_reads_through_binding_patterns_and_aliases() {
             &[(32, 64)],
         ),
         (
+            "go",
+            include_str!("../../../test/fixtures/oss/projecteru2-field.go"),
+            &[(60, 2)],
+        ),
+        (
             "java",
             include_str!("../../../test/fixtures/oss/spring-framework-AbstractBindingResult.java"),
             &[(168, 2)],

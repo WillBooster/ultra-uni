@@ -4330,5 +4330,11 @@
     "repository": "https://github.com/rust-lang/futures-rs",
     "commit": "705e6b5c0f06535b1aac1cb1989a172b3d45be8c",
     "path": "futures-util/src/stream/stream/then.rs"
+  },
+  {
+    "file": "projecteru2-field.go",
+    "repository": "https://github.com/projecteru2/core",
+    "commit": "dc94d3d8ef97453c70f55db41c11033e89713164",
+    "path": "log/field.go"
   }
 ]
