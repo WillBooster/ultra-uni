@@ -10,6 +10,7 @@ enum Group {
     External,
     Internal,
     Relative,
+    Style,
 }
 
 struct Import<'a> {
@@ -68,7 +69,25 @@ fn read_import<'a>(node: Node, source: &'a str) -> Option<Import<'a>> {
         return None;
     }
     let name = &source[part.byte_range()];
-    let group = if name.starts_with("node:") || name.starts_with("bun:") || js::node_builtin(name) {
+    Some(Import {
+        group: group(name),
+        name: name.to_ascii_lowercase(),
+        text: &source[node.byte_range()],
+        start: node.start_byte(),
+    })
+}
+
+fn group(name: &str) -> Group {
+    let path = name.split_once('?').map_or(name, |(path, _)| path);
+    if matches!(
+        path.rsplit_once('.'),
+        Some((
+            _,
+            "css" | "scss" | "sass" | "less" | "styl" | "pcss" | "sss"
+        ))
+    ) {
+        Group::Style
+    } else if name.starts_with("node:") || name.starts_with("bun:") || js::node_builtin(name) {
         Group::Builtin
     } else if matches!(name, "." | "..") || name.starts_with("./") || name.starts_with("../") {
         Group::Relative
@@ -76,13 +95,7 @@ fn read_import<'a>(node: Node, source: &'a str) -> Option<Import<'a>> {
         Group::Internal
     } else {
         Group::External
-    };
-    Some(Import {
-        group,
-        name: name.to_ascii_lowercase(),
-        text: &source[node.byte_range()],
-        start: node.start_byte(),
-    })
+    }
 }
 
 fn flush(source: &str, imports: &mut Vec<Import>, output: &mut String, offset: &mut usize) {

@@ -1,11 +1,15 @@
 use super::{
-    Doc, Formatter, Indent, LanguageFormatter, Normalized, Preserved, directives, layouts,
+    Doc, Formatter, Indent, LanguageFormatter, Normalized, Preserved, Profile, directives, layouts,
 };
 use crate::syntax::{Node, SyntaxTree};
 
-pub struct Graphql;
+pub struct Graphql(pub Profile);
 
 impl LanguageFormatter for Graphql {
+    fn profile(&self) -> Profile {
+        self.0
+    }
+
     // A series of 4096 operations nested 32 levels deep takes 153 MiB with full layout.
     fn wasm_node_limit(&self) -> usize {
         300_000

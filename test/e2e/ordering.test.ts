@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { expect, test } from 'vitest';
 
 import { call, verifyFiles } from '../helpers/worker';
@@ -76,22 +78,7 @@ test('sorts package metadata and dependencies without changing conditional expor
   expect(await call('format', 'json', input, options)).toMatchObject({ body: { result: formatted } });
   expect(await call('format', 'json', formatted, options)).toMatchObject({ body: { result: formatted } });
   const files = { 'src/package.json': input, 'data.json': input };
-  const originalOrder = `{
-  "dependencies": {
-    "z": "1",
-    "a": "2"
-  },
-  "scripts": {
-    "z": "first",
-    "a": "last"
-  },
-  "exports": {
-    "node": "./x",
-    "default": "./y"
-  },
-  "name": "pkg"
-}
-`;
+  const originalOrder = JSON.stringify(JSON.parse(input), undefined, 2) + '\n';
   expect(await verifyFiles(files, { format: options })).toMatchObject({
     body: { result: { files: { 'src/package.json': formatted, 'data.json': originalOrder } } },
   });
@@ -103,5 +90,12 @@ test('leaves duplicate package fields in order and returns the original text for
   const broken = imports + 'const missing =';
   expect(await call('formatWithDiagnostics', 'typescript', broken, options)).toMatchObject({
     body: { result: { code: broken } },
+  });
+});
+
+test('groups CSS module imports after relative code imports', async () => {
+  const input = readFileSync(new URL('../fixtures/oss/lexical-GalleryCards.tsx', import.meta.url), 'utf8');
+  expect(await call('format', 'tsx', input, options)).toMatchObject({
+    body: { result: expect.stringContaining('from "./utils";\n\nimport styles from "./styles.module.css";') },
   });
 });
