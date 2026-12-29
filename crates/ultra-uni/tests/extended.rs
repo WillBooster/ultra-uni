@@ -4,6 +4,16 @@ use ultra_uni::extended::measure_extended_source;
 fn counts_reads_through_binding_patterns_and_aliases() {
     for (language, source, reads) in [
         (
+            "csharp",
+            include_str!("../../../test/fixtures/oss/dotnet-Point.cs"),
+            &[(63, 0), (64, 1)][..],
+        ),
+        (
+            "csharp",
+            include_str!("../../../test/fixtures/oss/newtonsoft-json-JArray.cs"),
+            &[(290, 1), (291, 2)],
+        ),
+        (
             "python",
             include_str!("../../../test/fixtures/oss/django-fields-json.py"),
             &[(521, 4), (804, 3)][..],

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 use tree_sitter::Node;
@@ -42,7 +42,10 @@ pub struct Halstead {
 }
 
 #[derive(Default)]
-pub(crate) struct Tokens(Vec<tokens::Token>);
+pub(crate) struct Tokens {
+    items: Vec<tokens::Token>,
+    implicit: HashMap<usize, HashSet<i32>>,
+}
 
 pub fn measure_extended_source(language: &str, source: &str) -> Result<ExtendedMetrics, String> {
     measure(language, source, None)
@@ -75,7 +78,7 @@ fn measure(
 
 impl Tokens {
     pub(crate) fn read(source: &str, root: Node) -> Self {
-        Self(tokens::collect(source, root))
+        tokens::collect(source, root)
     }
 
     fn finish(self, metrics: Metrics) -> ExtendedMetrics {
@@ -85,17 +88,17 @@ impl Tokens {
             .and_then(|complexity| complexity.functions.as_deref())
             .unwrap_or_default();
         let mut function_extras: Vec<_> = functions.iter().map(|f| self.span(f)).collect();
-        let halstead = counts::measure(&self.0, &mut function_extras);
+        let halstead = counts::measure(&self, &mut function_extras);
         ExtendedMetrics {
             metrics,
             halstead,
             function_extras,
-            tokens: self.0.into_iter().map(|token| token.symbol).collect(),
+            tokens: self.items.into_iter().map(|token| token.symbol).collect(),
         }
     }
 
     fn span(&self, function: &FunctionMetrics) -> FunctionExtras {
-        let offset = |at: Position| self.0.partition_point(|token| token.start < at);
+        let offset = |at: Position| self.items.partition_point(|token| token.start < at);
         FunctionExtras {
             halstead: Halstead::default(),
             dep_degree: 0,

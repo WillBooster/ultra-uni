@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::tokens::{Role, Term, Token};
-use super::{FunctionExtras, Halstead};
+use super::{FunctionExtras, Halstead, Tokens};
 
 #[derive(Default)]
 struct Sweep {
@@ -31,7 +31,7 @@ struct Counts {
 #[derive(Default)]
 struct Ranges(Vec<Counts>);
 
-pub(super) fn measure(tokens: &[Token], functions: &mut [FunctionExtras]) -> Halstead {
+pub(super) fn measure(tokens: &Tokens, functions: &mut [FunctionExtras]) -> Halstead {
     let mut sweep = Sweep {
         ranges: Ranges(vec![Counts::default(); functions.len() + 2]),
         ..Sweep::default()
@@ -40,16 +40,19 @@ pub(super) fn measure(tokens: &[Token], functions: &mut [FunctionExtras]) -> Hal
     ends.sort_unstable_by_key(|&index| functions[index].token_end);
     let mut ends = ends.into_iter().peekable();
     let mut started = 0;
-    for index in 0..=tokens.len() {
+    for index in 0..=tokens.items.len() {
         while let Some(i) = ends.next_if(|&i| functions[i].token_end == index) {
             let counts = sweep.ranges.sum(functions.len() - i);
             functions[i].halstead = counts.halstead();
             functions[i].dep_degree = counts.reads;
         }
-        if let Some(token) = tokens.get(index) {
+        if let Some(token) = tokens.items.get(index) {
             while let Some(function) = functions.get(started).filter(|f| f.token_start == index) {
                 sweep.scopes.push(function.token_end);
                 started += 1;
+                for &name in tokens.implicit.get(&index).into_iter().flatten() {
+                    sweep.variable(index, name, Role::Write, functions.len() + 1 - started);
+                }
             }
             sweep.record(index, token, functions.len() + 1 - started);
         }
@@ -76,30 +79,30 @@ impl Sweep {
             }
         });
         if token.role != Role::Other {
-            self.variable(index, token, bucket);
+            self.variable(index, token.symbol, token.role, bucket);
         }
     }
 
-    fn variable(&mut self, index: usize, token: &Token, bucket: usize) {
+    fn variable(&mut self, index: usize, symbol: i32, role: Role, bucket: usize) {
         while self.scopes.last().is_some_and(|&end| end <= index) {
             self.scopes.pop();
         }
         let Some(&scope_end) = self.scopes.last() else {
             return;
         };
-        let bindings = self.bindings.entry(token.symbol).or_default();
+        let bindings = self.bindings.entry(symbol).or_default();
         while bindings.last().is_some_and(|d| d.scope_end <= index) {
             bindings.pop();
         }
         // Charge the definition's bucket so a closure read of a captured name
         // counts in the enclosing function but not in the closure on its own.
-        if token.role != Role::Write
+        if role != Role::Write
             && let Some(definition) = bindings.last()
         {
             self.ranges
                 .update(definition.bucket, |counts| counts.reads += 1);
         }
-        if token.role != Role::Read {
+        if role != Role::Read {
             if bindings.last().is_some_and(|d| d.scope_end == scope_end) {
                 bindings.pop();
             }

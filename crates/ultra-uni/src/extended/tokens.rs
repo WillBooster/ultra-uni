@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use tree_sitter::Node;
 
+use super::Tokens;
 use crate::clones::units::{Class, Hash, Kind, is_plain};
 use crate::lint::{LineIndex, Position};
 use crate::tree::{KindCache, walk_cursor};
@@ -85,12 +86,22 @@ const KEYWORDS: &[&str] = &[
     "defined?",
 ];
 
-pub(super) fn collect(source: &str, root: Node) -> Vec<Token> {
+#[derive(Default)]
+struct Accessors<'a> {
+    parameters: HashSet<&'a str>,
+    indexer_end: usize,
+    start: usize,
+    end: usize,
+    takes_value: bool,
+}
+
+pub(super) fn collect(source: &str, root: Node) -> Tokens {
     let lines = LineIndex::new(source);
     let mut kinds = KindCache::new();
     let mut path: Vec<Context> = Vec::new();
     let mut terms = HashMap::new();
-    let mut tokens: Vec<Token> = Vec::new();
+    let mut tokens = Tokens::default();
+    let mut accessors = Accessors::default();
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
         let node = cursor.node();
@@ -103,6 +114,7 @@ pub(super) fn collect(source: &str, root: Node) -> Vec<Token> {
             parent.child_role(cursor.field_name(), kind)
         });
         if !atomic(node, category) {
+            accessors.enter(node, source, tokens.items.len());
             path.push(Context {
                 kind,
                 role,
@@ -114,8 +126,22 @@ pub(super) fn collect(source: &str, root: Node) -> Vec<Token> {
         let text = &source[node.byte_range()];
         let class = classify(node, category, text);
         let parent = path.last().map_or("", |context| context.kind);
-        let (symbol, term) = identity(kind, class, text, parent, &mut terms, tokens.last_mut());
-        tokens.push(Token {
+        let (symbol, term) = identity(
+            kind,
+            class,
+            text,
+            parent,
+            &mut terms,
+            tokens.items.last_mut(),
+        );
+        if class == Class::Name && accessors.binds(node.start_byte(), text) {
+            tokens
+                .implicit
+                .entry(accessors.start)
+                .or_default()
+                .insert(symbol);
+        }
+        tokens.items.push(Token {
             start: lines.position(node.start_byte()),
             symbol,
             term,
@@ -124,6 +150,41 @@ pub(super) fn collect(source: &str, root: Node) -> Vec<Token> {
         false
     });
     tokens
+}
+
+impl<'a> Accessors<'a> {
+    fn enter(&mut self, node: Node, source: &'a str, start: usize) {
+        match node.kind() {
+            "indexer_declaration" => {
+                self.parameters.clear();
+                self.indexer_end = node.end_byte();
+                if let Some(list) = node.child_by_field_name("parameters") {
+                    for parameter in list.named_children(&mut list.walk()) {
+                        if let Some(name) = parameter.child_by_field_name("name") {
+                            self.parameters.insert(&source[name.byte_range()]);
+                        }
+                    }
+                }
+            }
+            "accessor_declaration" => {
+                self.start = start;
+                self.end = node.end_byte();
+                self.takes_value = node.child_by_field_name("name").is_some_and(|name| {
+                    matches!(
+                        &source[name.byte_range()],
+                        "set" | "init" | "add" | "remove"
+                    )
+                });
+            }
+            _ => {}
+        }
+    }
+
+    fn binds(&self, at: usize, name: &str) -> bool {
+        at < self.end
+            && (self.takes_value && name == "value"
+                || at < self.indexer_end && self.parameters.contains(name))
+    }
 }
 
 fn variable_role(kind: &str, parent: &str, class: Class, role: Role) -> Role {
