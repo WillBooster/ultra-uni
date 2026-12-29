@@ -210,6 +210,24 @@ impl<'a> Project<'a> {
     /// Finds the calls that assert something before any type is narrowed. Otherwise the type of each
     /// callee would depend on the calls before it.
     pub(in super::super) fn index_assertions(&mut self) {
+        for (file, list, outcome) in self.find_assertions() {
+            let file = &mut self.files[file];
+            file.outcomes.entry(list).or_default().push(outcome);
+            file.assertion_indexes.entry(list).or_default();
+        }
+        // What was inferred so far lacks what the calls assert.
+        self.inferences = Inferences::default();
+        for file in &mut self.files {
+            for (&list, index) in &mut file.assertion_indexes {
+                let entries = file.outcomes.entry(list).or_default();
+                entries.sort_unstable_by_key(|entry| entry.test);
+                index.build(&file.ast, entries);
+            }
+            file.types.take();
+        }
+    }
+
+    fn find_assertions(&mut self) -> Vec<(usize, Id, Outcome)> {
         let has_any = (self.files.iter())
             .any(|file| (file.ast.nodes.iter()).any(|node| node.kind == K::Asserts));
         let calls: Vec<_> = self.files.iter_mut().map(take_calls).collect();
@@ -220,9 +238,7 @@ impl<'a> Project<'a> {
                 continue;
             }
             for (list, outcome) in calls {
-                let Some(id) = outcome.call() else {
-                    continue;
-                };
+                let id = outcome.test;
                 let call = Site { file, id };
                 let can_assert = (self.ast(call).callee(id)).is_some_and(|callee| {
                     let callee = call.at(callee);
@@ -237,16 +253,7 @@ impl<'a> Project<'a> {
                 }
             }
         }
-        for (file, list, outcome) in found {
-            let outcomes = self.files[file].outcomes.entry(list).or_default();
-            let index = outcomes.partition_point(|other| other.is_before(&outcome));
-            outcomes.insert(index, outcome);
-        }
-        // What was inferred so far lacks what the calls assert.
-        self.inferences = Inferences::default();
-        for file in &mut self.files {
-            file.types.take();
-        }
+        found
     }
 
     fn has_missing_import(&self, file: usize) -> bool {

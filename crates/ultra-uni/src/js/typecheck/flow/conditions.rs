@@ -50,8 +50,19 @@ fn stable_guards(
 ) {
     if let Some(outcomes) = file.outcomes.get(&parent) {
         let end = outcomes.partition_point(|outcome| outcome.test < current);
+        let index = file
+            .assertion_indexes
+            .get(&parent)
+            .filter(|_| file.ast.last(id) == id);
+        let mut candidates = index.map(|index| index.before(file.ast.text(id), end));
+        let mut all = (0..end).rev();
+        let before = std::iter::from_fn(|| match &mut candidates {
+            Some(indices) => indices.next(),
+            None => all.next(),
+        });
         guards.extend(
-            (outcomes[..end].iter().rev())
+            before
+                .map(|i| &outcomes[i])
                 .filter(|outcome| is_certain(outcome))
                 .take(32 - guards.len())
                 .map(|outcome| guard(file, outcome.test, outcome.truth, id)),

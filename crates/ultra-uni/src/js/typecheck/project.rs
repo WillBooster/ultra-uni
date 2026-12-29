@@ -144,6 +144,7 @@ impl<'a> Project<'a> {
             path,
             types: RefCell::default(),
             outcomes,
+            assertion_indexes: HashMap::new(),
             writes,
             last_writes,
             ast,

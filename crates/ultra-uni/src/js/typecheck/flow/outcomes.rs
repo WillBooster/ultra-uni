@@ -16,11 +16,53 @@ pub(super) enum Path {
     Branches(Vec<Id>),
 }
 
-impl Outcome {
-    pub(super) fn is_before(&self, other: &Self) -> bool {
-        self.test < other.test
+#[derive(Default)]
+pub(in super::super) struct AssertionIndex<'a> {
+    by_name: HashMap<&'a str, Vec<usize>>,
+    branches: Vec<usize>,
+}
+
+impl<'a> AssertionIndex<'a> {
+    pub(super) fn build(&mut self, ast: &Ast<'a>, entries: &[Outcome]) {
+        for (index, outcome) in entries.iter().enumerate() {
+            let Some(call) = outcome.call() else {
+                self.branches.push(index);
+                continue;
+            };
+            for leaf in ast.subtree(call).filter(|&node| ast.last(node) == node) {
+                let calls = self.by_name.entry(ast.text(leaf)).or_default();
+                if calls.last() != Some(&index) {
+                    calls.push(index);
+                }
+            }
+        }
     }
 
+    pub(super) fn before(&self, name: &str, end: usize) -> impl Iterator<Item = usize> {
+        let calls = self
+            .by_name
+            .get(name)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let mut calls = calls[..calls.partition_point(|&i| i < end)]
+            .iter()
+            .rev()
+            .peekable();
+        let mut branches = self.branches[..self.branches.partition_point(|&i| i < end)]
+            .iter()
+            .rev()
+            .peekable();
+        std::iter::from_fn(move || {
+            if calls.peek() > branches.peek() {
+                calls.next().copied()
+            } else {
+                branches.next().copied()
+            }
+        })
+    }
+}
+
+impl Outcome {
     /// The call that is a statement of its own, unlike the condition of an `if`.
     pub(super) fn call(&self) -> Option<Id> {
         matches!(self.path, Path::Assertion).then_some(self.test)
