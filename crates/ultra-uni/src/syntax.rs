@@ -160,8 +160,8 @@ impl<'t> Node<'t> {
     }
 
     /// The first answer to `question` that `own_answer` gives for this node or the ones that
-    /// follow it by `next`, or `false`. Answers are kept, so each node is asked once, however many
-    /// nodes lead to it.
+    /// follow it by `next`, or `false`. A direct answer needs no cache lookup. Traversals share
+    /// cached answers for the rest of the path.
     pub fn first_answer(
         self,
         question: &'static str,
@@ -185,7 +185,9 @@ impl<'t> Node<'t> {
                 break answer;
             }
             path.push(node.index);
-            if let Some(answer) = own_answer(node) {
+            if node.index != self.index
+                && let Some(answer) = own_answer(node)
+            {
                 break answer;
             }
             current = next(node);
