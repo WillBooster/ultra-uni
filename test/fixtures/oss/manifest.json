@@ -3112,5 +3112,11 @@
     "repository": "https://github.com/calcom/cal.diy",
     "commit": "f54cedca20f59de526c432f06d26e26ecd71b9ee",
     "path": "apps/web/modules/bookings/components/AvailableTimeSlots.tsx"
+  },
+  {
+    "file": "backstage-BitbucketCloudEntityProvider.ts",
+    "repository": "https://github.com/backstage/backstage",
+    "commit": "f597a0c769dde1f09badf86d57254f752269f58e",
+    "path": "plugins/catalog-backend-module-bitbucket-cloud/src/providers/BitbucketCloudEntityProvider.ts"
   }
 ]

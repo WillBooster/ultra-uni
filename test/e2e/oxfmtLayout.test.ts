@@ -14,6 +14,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'breaks a chain ending in two adjacent object arguments',
+    file: 'backstage-BitbucketCloudEntityProvider.ts',
+    lines: `    const pages = this.client
+      .withSignal(signal)
+      .searchWorkspaceCode(
+`,
+  },
+  {
     layout: 'keeps a line comment after the logical operator before a JSX callback',
     file: 'cal-diy-AvailableTimeSlots.tsx',
     lines: `        {isLoading && // Shows exact amount of days as skeleton.

@@ -263,25 +263,28 @@ impl<'a> Chain<'a> {
             })
     }
 
-    /// Whether the last argument is an object, or a function that returns one.
     fn ends_with_object(&self, f: &Formatter<'a>) -> bool {
-        let last = self
+        let Some(list) = self
             .calls()
             .next_back()
             .and_then(|call| child(call, "arguments"))
-            .and_then(|arguments| arguments.code_children().last());
-        let mut waiting: Vec<Node> = last.into_iter().collect();
-        while let Some(value) = waiting.pop() {
-            let value = super::core(f, value);
-            let fields: &[&str] = match value.kind() {
-                "object" => return value.code_children().next().is_some(),
-                "arrow_function" => &["body"],
-                "ternary_expression" => &["consequence", "alternative"],
-                _ => &[],
+        else {
+            return false;
+        };
+        let arguments: Vec<_> = list.code_children().collect();
+        let Some((&last, others)) = arguments.split_last() else {
+            return false;
+        };
+        let mut value = super::core(f, last);
+        while value.kind() == "arrow_function" {
+            let Some(body) = child(value, "body") else {
+                return false;
             };
-            waiting.extend(fields.iter().filter_map(|field| child(value, field)));
+            value = super::core(f, body);
         }
-        false
+        value.kind() == "object"
+            && value.code_children().next().is_some()
+            && arguments::hugged_argument(f, &arguments) == Some(others.len())
     }
 
     /// Whether a call before the last one takes a function.
