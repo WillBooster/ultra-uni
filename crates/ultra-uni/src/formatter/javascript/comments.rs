@@ -176,16 +176,26 @@ fn terminated_statement(comment: Node) -> Option<Node> {
             next = token.next_sibling();
         }
         let kind = parent.kind();
-        if kind.ends_with("_statement")
-            || kind.ends_with("_declaration")
-                && (!super::statements::is_in_for(parent) || is_field(parent, "body"))
-            || matches!(kind, "field_definition" | "property_signature")
+        if matches!(kind, "return_statement" | "throw_statement")
+            && current.kind() == "binary_expression"
+            && is_line_comment(comment)
         {
+            return None;
+        }
+        if can_take_semicolon(parent) {
             return is_closed.then_some(parent);
         }
         current = parent;
     }
     None
+}
+
+fn can_take_semicolon(node: Node) -> bool {
+    let kind = node.kind();
+    kind.ends_with("_statement")
+        || kind.ends_with("_declaration")
+            && (!super::statements::is_in_for(node) || is_field(node, "body"))
+        || matches!(kind, "field_definition" | "property_signature")
 }
 
 fn comments_can_follow(node: Node) -> bool {

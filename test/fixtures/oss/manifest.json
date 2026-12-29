@@ -3346,5 +3346,11 @@
     "repository": "https://github.com/novuhq/novu",
     "commit": "4041f91576c0fcbabe6b1256dda1eb733ee814d7",
     "path": "libs/internal-sdk/src/lib/primitives.ts"
+  },
+  {
+    "file": "jqueryui-droppable.js",
+    "repository": "https://github.com/jquery/jquery-ui",
+    "commit": "dcf10556bbcfdf3e10e3ea30966482e201191411",
+    "path": "ui/widgets/droppable.js"
   }
 ]

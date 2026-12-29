@@ -15,6 +15,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps the final operand comment inside the returned expression',
+    file: 'jqueryui-droppable.js',
+    lines: `              (x1 < l && x2 > r)) // Surrounded horizontally
+          );
+`,
+  },
+  {
     layout: 'keeps a mapped type key comment inside the brackets',
     file: 'novu-primitives.ts',
     lines: `        : k /* otherwise keep the key as-is */
