@@ -23,6 +23,7 @@ pub(super) struct Results {
 pub(super) fn run(
     mut files: BTreeMap<String, String>,
     mut options: Options,
+    declarations: Option<&typecheck::Declarations>,
 ) -> Result<Results, JsError> {
     options.lint.validate().map_err(js_error)?;
     options.lint.allows_unsafe = options.fix == Some(lint::Safety::Unsafe);
@@ -52,10 +53,14 @@ pub(super) fn run(
         lint.insert(path.clone(), findings);
     }
     let checks = match options.project {
-        Some(project) => {
-            typecheck::verify_project(&files, project, shared.then_some(&options.lint), lint)
-                .map_err(js_error)?
-        }
+        Some(project) => typecheck::verify_project(
+            &files,
+            project,
+            shared.then_some(&options.lint),
+            lint,
+            declarations,
+        )
+        .map_err(js_error)?,
         None => typecheck::Results {
             types: files
                 .keys()

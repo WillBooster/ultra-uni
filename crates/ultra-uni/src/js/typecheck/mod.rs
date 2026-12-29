@@ -44,6 +44,7 @@ use crate::{
 };
 use types::Type;
 
+pub(crate) use project::Declarations;
 pub(crate) use project_lint::{ProjectOptions, Results, check_project, verify_project};
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -105,7 +106,6 @@ struct Exports<'a> {
     types: HashMap<&'a str, Site>,
     values: HashMap<&'a str, Site>,
     namespaces: HashMap<&'a str, Site>,
-    stars: Vec<&'a str>,
 }
 
 /// What a name is used as, which decides among declarations that share it.
@@ -137,13 +137,16 @@ struct File<'a> {
     esm: bool,
 }
 
+#[derive(Default)]
 struct Project<'a> {
     files: Vec<File<'a>>,
     paths: HashMap<String, usize>,
+    declarations: Option<&'a Declarations>,
     globals: Exports<'a>,
     augmentations: HashMap<Site, Vec<Site>>,
     primary_interfaces: HashMap<Site, Site>,
     assignments: HashMap<Site, exports::Assignment>,
+    stars: HashMap<Site, Vec<&'a str>>,
     ambient: BTreeMap<&'a str, Site>,
     module_augmentations: Vec<(&'a str, Site)>,
     never_names: HashSet<&'a str>,

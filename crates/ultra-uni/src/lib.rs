@@ -552,6 +552,25 @@ pub fn check_project(
     to_js(&typecheck::check_project(&files, options).map_err(js_error)?).map_err(Into::into)
 }
 
+#[wasm_bindgen(js_name = checkResolved, skip_typescript)]
+pub fn check_resolved(
+    files: JsValue,
+    options: JsValue,
+    shared: bool,
+    declarations: JsValue,
+) -> Result<JsValue, JsValue> {
+    let files = project_files(&files, shared)?;
+    let context = read_options(&declarations)?;
+    if shared {
+        let result = verify::run(files, read_options(&options)?, Some(&context))?;
+        return to_js(&result).map_err(Into::into);
+    }
+    let project = read_options(&options)?;
+    let result = typecheck::verify_project(&files, project, None, BTreeMap::new(), Some(&context))
+        .map_err(js_error)?;
+    to_js(&result).map_err(Into::into)
+}
+
 /// Lint files by path, optionally formatting and fixing them before reporting diagnostics.
 /// Paths and contents must be well-formed UTF-16. Unknown file types pass through unchanged.
 #[wasm_bindgen(js_name = verifyFiles, unchecked_return_type = "VerifyResults")]
@@ -561,7 +580,7 @@ pub fn verify_files(
 ) -> Result<JsValue, JsValue> {
     let files = project_files(&files, true)?;
     let options = read_options(&options)?;
-    to_js(&verify::run(files, options)?).map_err(Into::into)
+    to_js(&verify::run(files, options, None)?).map_err(Into::into)
 }
 
 /// Finds copied code within and across files, with the most redundant lines first. Copies can

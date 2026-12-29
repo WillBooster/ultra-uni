@@ -1,3 +1,5 @@
+mod sources;
+pub(crate) use sources::Declarations;
 pub(super) mod namespaces;
 
 use std::sync::LazyLock;
@@ -24,63 +26,25 @@ impl<'a> Project<'a> {
         files: &'a BTreeMap<String, String>,
         options: Options,
     ) -> Result<Self, String> {
-        Self::load_with_lint(files, options, None)
+        Self::load_with_lint(files, options, None, None)
     }
 
     pub(super) fn load_with_lint(
         files: &'a BTreeMap<String, String>,
         options: Options,
-        mut lint: Option<project_lint::SingleFile<'_>>,
+        lint: Option<project_lint::SingleFile<'_>>,
+        declarations: Option<&'a Declarations>,
     ) -> Result<Self, String> {
         let mut project = Self {
-            paths: HashMap::new(),
-            files: Vec::new(),
-            globals: Exports::default(),
-            augmentations: HashMap::new(),
-            primary_interfaces: HashMap::new(),
-            assignments: HashMap::new(),
-            ambient: BTreeMap::new(),
-            module_augmentations: Vec::new(),
-            never_names: HashSet::new(),
-            assertions: HashSet::new(),
+            declarations,
             options,
-            members: members::Index::default(),
-            depth: Cell::new(0),
-            path_depth: Cell::new(0),
-            inferences: Inferences::default(),
-            height: Cell::new(0),
+            ..Default::default()
         };
         project.add_file("", COLLECTIONS.clone()?, false, false, None);
         if options.browser {
             project.add_file("", BROWSER.clone()?, false, false, None);
         }
-        let mut paths = HashSet::with_capacity(files.len());
-        let mut sources = Vec::new();
-        let mut packages = HashMap::new();
-        for (path, source) in files {
-            let key = normalize(path)?;
-            if key.rsplit('/').next() == Some("package.json") {
-                let module = serde_json::from_str::<serde_json::Value>(source)
-                    .is_ok_and(|json| json["type"] == "module");
-                packages.insert(directory(&key).to_owned(), module);
-            }
-            if !paths.insert(key.clone()) {
-                return Err(format!("More than one file resolves to {key}"));
-            }
-            if let Some((language, checked)) = language(path) {
-                sources.push((key, path, source, language, checked));
-            }
-        }
-        drop(paths);
-        project.files.reserve_exact(sources.len());
-        project.paths.reserve(sources.len());
-        for (key, path, source, language, checked) in sources {
-            let esm =
-                options.module_resolution == ModuleResolution::NodeNext && is_esm(&key, &packages);
-            project.paths.insert(key, project.files.len());
-            let (parsed, scopes) = parse_input(path, source, language, checked, lint.as_mut())?;
-            project.add_file(path, parsed, checked, esm, scopes);
-        }
+        project.add_sources(files, lint)?;
         for file in project.files.iter_mut().filter(|file| file.checked) {
             file.outcomes = super::flow::outcomes(&file.ast, &project.never_names);
         }
@@ -160,7 +124,7 @@ impl<'a> Project<'a> {
         self.index(file, &mut input);
         if nested_bindings {
             self.namespace_interfaces(file, &input.ast);
-            self.index_assignments(file, &input);
+            self.index_module_exports(file, &input);
         }
         self.files.push(input);
     }
@@ -171,9 +135,6 @@ impl<'a> Project<'a> {
             self.augment_globals(file, &input.ast, statement);
             let export = input.ast.kind(statement) == K::ExportStatement;
             input.module |= export || input.ast.kind(statement) == K::ImportStatement;
-            if let Some(specifier) = star_export(&input.ast, statement) {
-                input.exports.stars.push(specifier);
-            }
             for (name, id) in declarations(&input.ast, statement) {
                 let site = Site { file, id };
                 let kind = input.ast.kind(id);
@@ -188,14 +149,19 @@ impl<'a> Project<'a> {
             }
         }
         for (name, site) in modules {
-            self.index_module(name, site, input.module);
+            self.index_module(name, site, input);
         }
         self.index_script(input);
     }
 
     /// `declare module 'x'` declares a module in a script and extends one in a module.
-    fn index_module(&mut self, name: &'a str, site: Site, extends: bool) {
-        if extends || relative(name) {
+    fn index_module(&mut self, name: &'a str, site: Site, input: &File<'a>) {
+        if let Some(body) = input.ast.field(site.id, F::Body) {
+            for statement in input.ast.children(body) {
+                self.augment_globals(site.file, &input.ast, statement);
+            }
+        }
+        if input.module || relative(name) {
             self.module_augmentations.push((name, site));
         } else {
             let primary = *self.ambient.entry(name).or_insert(site);
@@ -222,8 +188,10 @@ impl<'a> Project<'a> {
     fn namespace_interfaces(&mut self, file: usize, ast: &Ast<'a>) {
         let mut interfaces = HashMap::new();
         for (id, node) in ast.nodes.iter().enumerate() {
-            if matches!(node.kind, K::Interface | K::Namespace)
-                && let Some(name) = first_part(ast, id).or_else(|| ast.field(id, F::Name))
+            if matches!(
+                node.kind,
+                K::Interface | K::Namespace | K::ClassDecl | K::AbstractClassDecl
+            ) && let Some(name) = first_part(ast, id).or_else(|| ast.field(id, F::Name))
                 && let Some(block) = ast
                     .ancestors(id)
                     .find(|&parent| !ast.is(parent, &[K::ExportStatement, K::Ambient]))
@@ -231,10 +199,17 @@ impl<'a> Project<'a> {
                 && matches!(ast.parent_kind(block), K::Namespace | K::Module)
             {
                 let site = Site { file, id };
-                let primary = *interfaces
-                    .entry((block, node.kind, ast.text(name)))
+                let primary = interfaces
+                    .entry((block, node.kind == K::Namespace, ast.text(name)))
                     .or_insert(site);
-                self.extend_interface(primary, site);
+                if matches!(node.kind, K::ClassDecl | K::AbstractClassDecl) {
+                    if ast.kind(primary.id) == K::Interface {
+                        self.extend_interface(site, *primary);
+                        *primary = site;
+                    }
+                } else {
+                    self.extend_interface(*primary, site);
+                }
             }
         }
     }
@@ -365,6 +340,13 @@ impl<'a> Project<'a> {
             {
                 return Some((module, ""));
             }
+        }
+        if let Some(declarations) = self.declarations
+            && let Some(imports) = declarations.imports.get(self.files[site.file].path)
+            && let Some(target) = imports.get(specifier)
+            && let Some(&file) = self.paths.get(target)
+        {
+            return Some((Site { file, id: 0 }, ""));
         }
         let directory_only = matches!(specifier.rsplit('/').next(), Some("" | "." | ".."));
         if !relative(specifier) {
@@ -643,13 +625,6 @@ pub(super) fn language(path: &str) -> Option<(&'static str, bool)> {
         "javascript" => Some(("javascript", false)),
         _ => None,
     }
-}
-
-fn star_export<'a>(ast: &Ast<'a>, statement: Id) -> Option<&'a str> {
-    if ast.kind(statement) != K::ExportStatement || ast.token(statement, "*").is_none() {
-        return None;
-    }
-    ast.plain_string(ast.field(statement, F::Source)?)
 }
 
 // code-gauge-allow functionNcss -- one table selects the names of each kind of declaration

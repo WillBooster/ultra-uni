@@ -641,6 +641,21 @@ test.each([
   }
 );
 
+test('a namespace import sees star exports inside an ambient module', async () => {
+  const { body } = await checkProject({
+    'pathTransform.ts': fixture('babylon-pathTransform.ts'),
+    'fs.d.ts': `declare module 'node:fs' {
+      export function existsSync(path: string): boolean;
+      export function writeFileSync(path: string, text: string): void;
+    }
+    declare module 'fs' { export * from 'node:fs'; }`,
+  });
+  for (const line of [227, 228]) {
+    const missing = expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) });
+    expect(body).toMatchObject({ result: { 'pathTransform.ts': expect.not.arrayContaining([missing]) } });
+  }
+});
+
 test('named imports and re-exports see merged declarations in an assigned namespace', async () => {
   const files = {
     'src/consumer.ts': `import type { Node } from './index';
@@ -1229,6 +1244,22 @@ test('checks implicit declarations, nullable physics objects and merged namespac
     expect(body).toMatchObject({
       result: { 'PlayerController.ts': expect.not.arrayContaining([item]) },
     });
+  }
+});
+
+test('resolves the global Buffer declaration and its value inside an ambient module', async () => {
+  const { body } = await checkProject({
+    'redis.ts': fixture('socketio-redis.ts'),
+    'node_modules/@types/node/buffer.d.ts': `declare module "node:buffer" {
+      global {
+        interface Buffer extends Uint8Array {}
+        var Buffer: { from(data: unknown): Buffer };
+      }
+    }`,
+  });
+  const missing = expect.objectContaining({ code: 'TS2591', message: expect.stringContaining("'Buffer'") });
+  for (const diagnostic of [missing, ...lines('TS2693', 177)]) {
+    expect(body).toMatchObject({ result: { 'redis.ts': expect.not.arrayContaining([diagnostic]) } });
   }
 });
 

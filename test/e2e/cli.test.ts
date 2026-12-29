@@ -237,6 +237,171 @@ debugger;
   expect(quiet.stdout).toMatch(/^app\.ts:3:14 error TS2322 [^\n]+\n$/u);
 });
 
+const clockArgs = ['lint', '--json', 'app.ts', '--load-declarations'];
+const clockMethod = { file: 'app.ts', rule: 'typescript/unbound-method' };
+const clockMismatch = [clockMethod, { file: 'app.ts', code: 'TS2322' }];
+
+test('loads installed declarations only when requested for project checks', () => {
+  clockProject();
+  expect(run(clockArgs).status).toBe(2);
+  expect(JSON.parse(run(['lint', '--json', 'app.ts', '--type-check']).stdout)).toMatchObject([{ code: 'TS2307' }]);
+  expect(JSON.parse(run([...clockArgs, '--type-aware'], '', 'bun').stdout)).toMatchObject([clockMethod]);
+});
+
+test('resolves linked packages even when their entry is also selected', () => {
+  clockProject();
+  for (const paths of [[], ['packages/time/types/index.d.ts']]) {
+    const result = run([...clockArgs, '--type-check', ...paths]);
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject(clockMismatch);
+  }
+});
+
+test('keeps installed declarations out of lint and fixes', () => {
+  const { dependency, declaration } = clockProject();
+  const result = run([...clockArgs, '--type-check', '--fix-dangerously']);
+  expect(JSON.parse(result.stdout)).toMatchObject(clockMismatch);
+  expect(readFileSync(dependency, 'utf8')).toBe(declaration);
+  expect(run(['lint', '--fix-dangerously', dependency]).status).toBe(0);
+  expect(readFileSync(dependency, 'utf8')).toBe(declaration.replace('String', 'string'));
+});
+
+test('reads updated installed declarations even for cached importers', () => {
+  const { dependency } = clockProject();
+  const args = [...clockArgs, '--type-check', '--cache'];
+  expect(JSON.parse(run(args).stdout)).toMatchObject(clockMismatch);
+  writeFileSync(dependency, 'export declare class Clock { now(): string }\n');
+  const cached = runWithCachedInputs(args);
+  expect(cached).toMatchObject({ status: 0, stderr: '' });
+  expect(JSON.parse(cached.stdout)).toMatchObject([clockMethod]);
+});
+
+function clockProject(): { dependency: string; declaration: string } {
+  const modules = path.join(cwd, 'node_modules');
+  const pkg = path.join(cwd, 'packages/time');
+  mkdirSync(path.join(modules, '@demo'), { recursive: true });
+  symlinkSync(pkg, path.join(modules, '@demo/time'));
+  mkdirSync(path.join(pkg, 'types'), { recursive: true });
+  writeFileSync(
+    path.join(pkg, 'package.json'),
+    JSON.stringify({ exports: { './clock': { types: './types/index.d.ts' } } })
+  );
+  writeFileSync(path.join(pkg, 'types/index.d.ts'), "export { Clock } from './clock.js';\n");
+  const dependency = path.join(pkg, 'types/clock.d.ts');
+  const declaration = 'export declare class Clock { now(): number }\nexport declare const zone: String;\n';
+  writeFileSync(dependency, declaration);
+  writeFileSync(
+    path.join(cwd, 'app.ts'),
+    `import { Clock } from '@demo/time/clock';
+export const read = new Clock().now;
+export const text: string = new Clock().now();
+`
+  );
+  return { dependency, declaration };
+}
+
+test('inherits methods from interfaces merged with classes in installed Node declarations', () => {
+  const node = path.join(cwd, 'node_modules/@types/node');
+  mkdirSync(node, { recursive: true });
+  writeFileSync(path.join(node, 'package.json'), JSON.stringify({ types: 'index.d.ts' }));
+  writeFileSync(
+    path.join(node, 'index.d.ts'),
+    `declare module "node:events" {
+  class EventEmitter {}
+  interface EventEmitter extends Events {}
+  interface Events { once(name: string, callback: () => void): this; emit(name: string): boolean }
+}`
+  );
+  writeFileSync(path.join(cwd, 'queue.ts'), fixture('linkinator-queue.ts'));
+  const args = ['lint', '--type-check', '--load-declarations', '--json', 'queue.ts'];
+  const findings = JSON.parse(run(args).stdout);
+  for (const line of [52, 72]) {
+    expect(findings).not.toContainEqual(
+      expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) })
+    );
+  }
+});
+
+test('uses installed runtime declarations for JSX without an explicit React import', () => {
+  const react = path.join(cwd, 'node_modules/@types/react');
+  mkdirSync(react, { recursive: true });
+  for (const name of ['index', 'global', 'jsx-runtime']) {
+    writeFileSync(path.join(react, `${name}.d.ts`), fixture(`definitely-typed-react-${name}.d.ts`));
+  }
+  writeFileSync(path.join(cwd, 'App.tsx'), fixture('nono-not-found.tsx'));
+  writeFileSync(path.join(cwd, 'options.json'), JSON.stringify({ moduleResolution: 'bundler' }));
+  const args = ['lint', '--type-check', '--project-config', 'options.json', '--json', 'App.tsx'];
+  const missing = expect.objectContaining({ code: 'TS7026' });
+  expect(JSON.parse(run(args).stdout)).toContainEqual(missing);
+  args.push('--load-declarations');
+  expect(JSON.parse(run(args).stdout)).not.toContainEqual(missing);
+  writeFileSync(
+    path.join(react, 'index.d.ts'),
+    'export namespace JSX { interface IntrinsicElements { div: { className: number } } }\n'
+  );
+  expect(JSON.parse(run(args).stdout)).toContainEqual(
+    expect.objectContaining({ code: 'TS2322', start: { line: 6, column: 10 } })
+  );
+});
+
+function fixture(name: string): Buffer {
+  return readFileSync(path.join(root, 'test/fixtures/oss', name));
+}
+
+test('keeps imports and other diagnostics when generated data exceeds the declaration parser stack', () => {
+  const pkg = path.join(cwd, 'node_modules/count');
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ types: 'index.d.ts' }));
+  writeFileSync(path.join(pkg, 'index.d.ts'), 'export declare const count: number;\n');
+  const nested = '['.repeat(2000) + '1' + ']'.repeat(2000);
+  writeFileSync(
+    path.join(cwd, 'deep.ts'),
+    `import { count } from 'count'; export const data = ${nested}; export const text: string = count;\n`
+  );
+  writeFileSync(path.join(cwd, 'other.ts'), 'export const value: string = 1;\n');
+  const result = run(['lint', '--type-check', '--load-declarations', '--json', '.']);
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout)).toMatchObject([
+    { file: 'deep.ts', code: 'TS2322' },
+    { file: 'other.ts', code: 'TS2322' },
+  ]);
+});
+
+test('resolves nested packages from each importer and follows explicit declaration references', () => {
+  for (const [root, type] of [
+    ['.', 'string'],
+    ['sub', 'number'],
+  ] as const) {
+    const pkg = path.join(cwd, root, 'node_modules/demo');
+    mkdirSync(pkg, { recursive: true });
+    writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ types: './types.d.ts' }));
+    writeFileSync(path.join(pkg, 'types.d.ts'), `export declare const value: ${type};\n`);
+    writeFileSync(
+      path.join(cwd, root, 'app.ts'),
+      `import { value } from 'demo'; export const result: ${type} = value;\n`
+    );
+  }
+  const types = path.join(cwd, 'node_modules/@types/local');
+  mkdirSync(types, { recursive: true });
+  writeFileSync(path.join(types, 'package.json'), JSON.stringify({ types: 'index.d.ts' }));
+  writeFileSync(path.join(types, 'index.d.ts'), '/// <reference path="./globals.d.ts" />\n');
+  writeFileSync(path.join(types, 'globals.d.ts'), 'declare const count: number;\n');
+  const node = path.join(cwd, 'node_modules/@types/node');
+  mkdirSync(node);
+  writeFileSync(path.join(node, 'package.json'), JSON.stringify({ types: 'index.d.ts' }));
+  writeFileSync(path.join(node, 'index.d.ts'), "declare module 'node:os' { export function cpus(): unknown[]; }\n");
+  writeFileSync(
+    path.join(cwd, 'globals.ts'),
+    `/// <reference types="local" />
+import { cpus } from 'node:os';
+export const result: number = count;
+export const cores = cpus();
+`
+  );
+  const result = run(['lint', '--type-check', '--load-declarations', '--json', '.']);
+  expect(result).toEqual({ status: 0, stdout: '[]\n', stderr: '' });
+});
+
 test('honors the configured equality mode and severity', () => {
   writeFileSync(path.join(cwd, 'app.ts'), 'export const ok = x != null && x == y;\n');
   writeFileSync(path.join(cwd, 'rules.json'), JSON.stringify({ rules: { eqeqeq: ['error', 'smart'] } }));
@@ -359,7 +524,7 @@ test('caches only clean checks for the same contents and options', () => {
 });
 
 test('checks uppercase TypeScript extensions while preserving project keys', () => {
-  const source = readFileSync(path.join(root, 'test/fixtures/oss/blog-project-FutureSelfCard.tsx'));
+  const source = fixture('blog-project-FutureSelfCard.tsx');
   writeFileSync(path.join(cwd, 'App.TSX'), source);
   const result = run(['lint', '--type-check', '--quiet', '--json', 'App.TSX']);
   expect(result.status).toBe(1);
@@ -380,7 +545,7 @@ test('checks project dependencies even for cached single-file inputs', () => {
   expect(run(['format', '--cache', '--stdin-filepath', 'app.ts'], 'let x=0').status).toBe(2);
 });
 
-function runWithCachedInputs(args: string[]): { status: number | null; stderr: string } {
+function runWithCachedInputs(args: string[]): { status: number | null; stderr: string; stdout: string } {
   const probe = `
     import { registerHooks } from 'node:module';
     import { pathToFileURL } from 'node:url';

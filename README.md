@@ -101,6 +101,7 @@ Install `ultra-uni` in the project and run the CLI with Node.js 20 or newer or B
 ```sh
 bunx ultra-uni lint --deny-warnings src/*.ts
 bunx ultra-uni lint --type-check --max-warnings 0 src package.json
+bunx ultra-uni lint --type-check --load-declarations src
 bunx ultra-uni lint --config rules.json --fix src/app.ts
 bunx ultra-uni lint --type-aware --format=json src
 bunx ultra-uni format --check --language typescript --language tsx src
@@ -125,7 +126,8 @@ Use `--stdin-filepath` with any command to read standard input and infer the lan
 
 - `lint` runs single-file checks. The optional JSON configuration takes the same `rules` and `sourceType` as `lint`. For example, `{"rules":{"eqeqeq":"error","no-debugger":"off"}}` enables strict equality checks and disables debugger warnings. `--fix` edits files and reports the remaining findings. Use `--fix --unsafe` or `--fix-dangerously` to permit changes that can affect behavior.
 - `lint --json` prints an array of diagnostics with a `file` field and UTF-16 positions. For tools that read oxlint JSON, use `--format json` or `-f json`. This prints an object with `number_of_files` and `diagnostics`. Each diagnostic includes `filename`, `severity`, `message`, a code such as `eslint(no-unused-vars)` or `typescript(TS2322)`, and a primary `labels[0].span`. The span uses a zero-based UTF-8 byte offset and byte length, a one-based line and a one-based byte column. Rules specific to ultra-uni have codes such as `ultra-uni(syntax-error)`.
-- `lint --type-aware` also runs the project lint rules on the selected files after fixes. `--type-check` includes these rules and TypeScript errors. Use `--project-config <file>` for a JSON object of `checkProject` options. Pass all relevant sources, declaration files and package manifests under the working directory. The CLI does not load additional dependencies or infer settings from `tsconfig.json`. Project checks require files on disk.
+- `lint --type-aware` also runs the project lint rules on the selected files after fixes. `--type-check` includes these rules and TypeScript errors. Use `--project-config <file>` for a JSON object of `checkProject` options. Pass all relevant project sources, declarations and package manifests under the working directory. Project checks require files on disk and do not infer settings from `tsconfig.json`.
+- Add `--load-declarations` to either project check to read referenced `.d.ts`, `.d.mts` and `.d.cts` files in `node_modules` as type context. The CLI follows imports, re-exports and explicit triple-slash references using TypeScript package resolution with the project's `moduleResolution` setting. It reads package manifests from disk for this lookup and looks up `@types/node` for Node built-ins such as `node:fs` and `path`. Dependencies added this way are never linted, diagnosed or edited. The CLI does not scan installed packages for ambient types, load dependency implementations or add local source files to your selection. Without this option the checker sees only selected files.
 - `lint --quiet` hides warnings. `--max-warnings N` counts them across all files even when hidden. `--deny-warnings` is equivalent to `--max-warnings 0`.
 - `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
 - `measure` prints JSON with the sums of the counts and complexity scores from `measureSummary`, the maximum nesting depth across files and a `directivesIgnored` array of file paths. An input failure suppresses the aggregate.

@@ -1,7 +1,8 @@
 mod promises;
 
 use super::{
-    Ast, BTreeMap, Diagnostic, F, Id, K, LineIndex, Options, Project, Severity, Site, Type, project,
+    Ast, BTreeMap, Declarations, Diagnostic, F, Id, K, LineIndex, Options, Project, Severity, Site,
+    Type, project,
 };
 use crate::{
     js::directives,
@@ -54,7 +55,7 @@ pub(crate) fn check_project(
     files: &BTreeMap<String, String>,
     options: ProjectOptions,
 ) -> Result<Results, String> {
-    verify_project(files, options, None, BTreeMap::new())
+    verify_project(files, options, None, BTreeMap::new(), None)
 }
 
 pub(crate) fn verify_project(
@@ -62,12 +63,13 @@ pub(crate) fn verify_project(
     options: ProjectOptions,
     single: Option<&crate::lint::Options>,
     mut lint: BTreeMap<String, Vec<Finding>>,
+    declarations: Option<&Declarations>,
 ) -> Result<Results, String> {
     let checks = single.map(|options| SingleFile {
         options,
         results: &mut lint,
     });
-    let project = Project::load_with_lint(files, options.types, checks)?;
+    let project = Project::load_with_lint(files, options.types, checks, declarations)?;
     let types = if options.type_check == Some(false) {
         files
             .keys()
