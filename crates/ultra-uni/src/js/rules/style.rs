@@ -12,7 +12,7 @@ macro_rules! optional_rules {
 
         #[derive(Default)]
         pub struct Selection {
-            comparison: (Equality, NullComparison),
+            comparison: Option<(Equality, NullComparison)>,
             $($field: bool,)*
         }
 
@@ -169,12 +169,14 @@ impl Selection {
     }
 }
 
-fn equality(ctx: &mut Ctx, id: Id, (mode, null): (Equality, NullComparison)) {
+fn equality(ctx: &mut Ctx, id: Id, policy: Option<(Equality, NullComparison)>) {
+    let (mode, null) = policy.unwrap_or_default();
     let ast = ctx.ast;
-    let Some(operator) = ast.field(id, F::Operator) else {
-        return;
-    };
-    let (Some(left), Some(right)) = (ast.field(id, F::Left), ast.field(id, F::Right)) else {
+    let (Some(operator), Some(left), Some(right)) = (
+        ast.field(id, F::Operator),
+        ast.field(id, F::Left),
+        ast.field(id, F::Right),
+    ) else {
         return;
     };
     let compares_null = ast.kind(left) == K::Null || ast.kind(right) == K::Null;
@@ -192,7 +194,8 @@ fn equality(ctx: &mut Ctx, id: Id, (mode, null): (Equality, NullComparison)) {
     if matches!(mode, Equality::Smart) && (compares_null || smart_exception(ast, left, right)) {
         return;
     }
-    let safe = primitive(ast, left).is_some_and(|kind| Some(kind) == primitive(ast, right));
+    let safe = policy.is_none()
+        && primitive(ast, left).is_some_and(|kind| Some(kind) == primitive(ast, right));
     let fix = ctx.replace(safe, ast.range(operator), replacement);
     let reason = if loose {
         "to check both null and undefined"

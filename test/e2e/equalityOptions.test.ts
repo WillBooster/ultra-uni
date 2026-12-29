@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { expect, test } from 'vitest';
 import { z } from 'zod';
 
@@ -63,4 +65,11 @@ test('reports the rule and invalid keyword in single and batch options', async (
   const error = expect.stringMatching(/no-debugger.*warn.*warning/u);
   expect(await call('lint', 'javascript', source, lint)).toMatchObject({ status: 400, body: { error } });
   expect(await verifyFiles({ 'app.js': source }, { lint })).toMatchObject({ status: 400, body: { error } });
+});
+
+test('reserves configured operator edits for unsafe fixes on known primitives', async () => {
+  const input = readFileSync(new URL('../fixtures/oss/codemirror5-methods.js', import.meta.url), 'utf8');
+  const { body } = await call('fix', 'javascript', input, { rules: { eqeqeq: ['error', 'always'] } });
+  const { result } = z.object({ result: z.string() }).parse(body);
+  expect(result).toContain(input.split('\n')[90]);
 });

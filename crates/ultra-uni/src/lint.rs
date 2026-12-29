@@ -174,11 +174,10 @@ impl Options {
         }
     }
 
-    pub(crate) fn equality(&self) -> (Equality, NullComparison) {
+    pub(crate) fn equality(&self) -> Option<(Equality, NullComparison)> {
         self.rules
             .get("eqeqeq")
             .and_then(|setting| setting.equality)
-            .unwrap_or_default()
     }
 
     pub(crate) fn is_enabled(&self, rule: &str) -> bool {
