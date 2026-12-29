@@ -21,6 +21,7 @@ impl CloneSource {
                 let class = match token.class {
                     Class::Fixed => 1,
                     Class::Name => 2,
+                    Class::Literal if token.jsx_text => 4,
                     Class::Literal => 3,
                 };
                 words.extend([
@@ -74,7 +75,7 @@ fn decode_token(words: &mut &[u32]) -> Option<Token> {
     let class = match tag {
         1 => Class::Fixed,
         2 => Class::Name,
-        3 => Class::Literal,
+        3 | 4 => Class::Literal,
         _ => return None,
     };
     let mut last = first;
@@ -84,6 +85,7 @@ fn decode_token(words: &mut &[u32]) -> Option<Token> {
     }
     Some(Token {
         class,
+        jsx_text: tag == 4,
         text: u64::from(low) | (u64::from(high) << 32),
         lines: (first, last),
     })

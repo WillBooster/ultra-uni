@@ -88,6 +88,7 @@ fn is_wrapper(kind: &str) -> bool {
 
 pub(super) struct Token {
     pub class: Class,
+    pub jsx_text: bool,
     /// Identifies the spelling.
     pub text: u64,
     pub lines: (u32, u32),
@@ -370,6 +371,7 @@ fn owned_tokens(
             let class = kind.class(node, text);
             owned[owner].push(Token {
                 class,
+                jsx_text: node.kind() == "jsx_text",
                 text: Hash::token(class, text),
                 lines: (
                     node.start_position().row as u32 + 1,

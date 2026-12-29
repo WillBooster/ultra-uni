@@ -88,6 +88,15 @@ fn reindenting_a_field_group_keeps_the_copy() {
 }
 
 #[test]
+fn dialogs_with_different_jsx_descriptions_still_match_after_transfer() {
+    let source = include_str!("../../../../test/fixtures/oss/shadcn-ui-dialog.tsx");
+    let data = CloneSource::read("tsx", source).unwrap().encode();
+    let files = BTreeMap::from([("dialog.tsx".to_owned(), CloneSource::decode(&data).unwrap())]);
+    let groups = find_clones(&files, CloneOptions::default()).unwrap();
+    assert!(matches_lines(&groups, 54, 77));
+}
+
+#[test]
 fn wrapping_different_multiline_queries_does_not_make_a_copy() {
     let source =
         include_str!("../../../../test/fixtures/oss/cloudflare-claude-managed-agents-storage.ts");

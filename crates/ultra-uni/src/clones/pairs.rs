@@ -538,13 +538,15 @@ impl Comparison<'_> {
     }
 
     fn shares_multiline_text(&self, aligned: &Aligned) -> bool {
-        let multiline =
-            |token: &Token| token.class == Class::Literal && token.lines.0 != token.lines.1;
+        let multiline = |token: &Token| {
+            token.class == Class::Literal && !token.jsx_text && token.lines.0 != token.lines.1
+        };
         let [a, b] = self.tokens(aligned.units);
         !a.iter().chain(b).any(multiline)
             || aligned.common.iter().any(|&(left, right)| {
                 let token = &self.files[0].tokens[left as usize];
-                multiline(token) && token.text == self.files[1].tokens[right as usize].text
+                let other = &self.files[1].tokens[right as usize];
+                multiline(token) && multiline(other) && token.text == other.text
             })
     }
 
