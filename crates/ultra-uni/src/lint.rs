@@ -120,9 +120,6 @@ fn parse_setting(name: &str, value: &Value) -> Result<Setting, String> {
         [] | [_] => NullComparison::Always,
         [_, Value::Object(map)] if map.is_empty() => NullComparison::Always,
         [_, Value::Object(map)] if map.len() == 1 && map.contains_key("null") => {
-            if matches!(mode, Equality::Smart) {
-                return Err("the null option requires always mode".into());
-            }
             keyword(&map["null"])?
         }
         _ => return Err("expected only a null policy object after the mode".into()),

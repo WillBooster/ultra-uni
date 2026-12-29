@@ -326,7 +326,10 @@ fn equality(ctx: &mut Ctx, id: Id, policy: Option<(Equality, NullComparison)>) {
         ("!==", true) => "!=",
         _ => return,
     };
-    if matches!(mode, Equality::Smart) && (compares_null || smart_exception(ast, left, right)) {
+    if !loose
+        && matches!(mode, Equality::Smart)
+        && (compares_null || smart_exception(ast, left, right))
+    {
         return;
     }
     let safe = policy.is_none()
