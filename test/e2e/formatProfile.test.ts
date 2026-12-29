@@ -164,3 +164,16 @@ test('uses the profile quote for interpolated attribute values', async () => {
     body: { result: expect.stringContaining("[class*='#{$hintPrefix}']") },
   });
 });
+
+test.each(['html', 'vue'])('uses the selected width for tags and prose in %s', async (language) => {
+  const tag = `<section id="heading" data-description="${'x'.repeat(70)}">`;
+  const words = 'word '.repeat(22).trim();
+  const section = `${tag}\n${words}\n</section>`;
+  const source = language === 'vue' ? `<template>\n${section}\n</template>` : section;
+  const narrow = await call('format', language, source);
+  const wide = await call('format', language, source, profile);
+  for (const line of [tag, words]) {
+    expect(narrow).toMatchObject({ status: 200, body: { result: expect.not.stringContaining(line) } });
+    expect(wide).toMatchObject({ status: 200, body: { result: expect.stringContaining(line) } });
+  }
+});
