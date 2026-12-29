@@ -169,9 +169,14 @@ function packageCandidates(base, file) {
       return exported === undefined ? [] : [exported];
     }
     const isPreset = base === name && typeof manifest.tsconfig === 'string';
-    const preset = isPreset ? configCandidates(besideScript(path.join(root, name, manifest.tsconfig))) : [];
-    return [...preset, ...configCandidates(besideScript(path.join(root, base)))];
+    const preset = isPreset ? packagedCandidates(path.join(root, name, manifest.tsconfig)) : [];
+    return [...preset, ...packagedCandidates(path.join(root, base))];
   });
+}
+
+function packagedCandidates(target) {
+  const [file, ...others] = configCandidates(target);
+  return [besideScript(file), ...others];
 }
 
 /**

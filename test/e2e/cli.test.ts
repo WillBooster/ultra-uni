@@ -1070,6 +1070,9 @@ test('looks up an exported TypeScript preset like TypeScript', () => {
   write('node_modules/preset/loose.js', '');
   write('tsconfig.json', { extends: ['preset', 'preset/loose.js'] });
   expect(run(['lint', '--type-check', 'id.ts']).status).toBe(0);
+  write('node_modules/preset.js/tsconfig.json', { compilerOptions: { noImplicitAny: false } });
+  write('tsconfig.json', { extends: 'preset.js' });
+  expect(run(['lint', '--type-check', 'id.ts']).status).toBe(0);
 });
 
 test('gives options that a TypeScript configuration leaves out the defaults of TypeScript', () => {
