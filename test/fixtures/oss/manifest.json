@@ -2734,5 +2734,11 @@
     "repository": "https://github.com/facebook/react",
     "commit": "599f5cd016e136d27f191af4312be13d20284397",
     "path": "package.json"
+  },
+  {
+    "file": "findup-sync-package.json",
+    "repository": "https://github.com/gulpjs/findup-sync",
+    "commit": "72089724ba94bd655ed3bfe259cf6bb184c3db8d",
+    "path": "package.json"
   }
 ]

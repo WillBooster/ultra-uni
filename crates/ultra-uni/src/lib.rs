@@ -761,7 +761,12 @@ fn format_source(language: &str, source: &str, options: FormatOptions) -> Result
         _ => {}
     }
     let formatted = format_layout(language, source, options.profile)?;
-    Ok(ordering::order(language, &formatted, options).unwrap_or(formatted))
+    match ordering::order(language, &formatted, options) {
+        // Moving the last field forward adds a comma that counts towards the line width.
+        Some(sorted) if language == "json" => format_layout(language, &sorted, options.profile),
+        Some(sorted) => Ok(sorted),
+        None => Ok(formatted),
+    }
 }
 
 fn format_layout(

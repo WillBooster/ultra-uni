@@ -134,3 +134,11 @@ test('places Jest configuration before the package manager', async () => {
   const keys = Object.keys(z.record(z.string(), z.unknown()).parse(JSON.parse(result)));
   expect(keys.slice(-2)).toEqual(['jest', 'packageManager']);
 });
+
+test('counts the comma when moving the last manifest field to an earlier line', async () => {
+  const input = readFileSync(new URL('../fixtures/oss/findup-sync-package.json', import.meta.url), 'utf8');
+  const { body } = await call('format', 'json', input, options);
+  const { result } = z.object({ result: z.string() }).parse(body);
+  expect(result).toContain('"keywords": [\n');
+  expect(await call('format', 'json', result, options)).toMatchObject({ body: { result } });
+});
