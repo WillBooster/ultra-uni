@@ -141,17 +141,22 @@ fn before_result<'a>(
     let below = f.group(f.concat([parameters, arrow, result]));
     if f.oxfmt()
         && child(function, "parameters").and_then(only_child).is_some()
-        && let Some(value) = result_type(function).filter(|value| wraps_object(*value))
+        && let Some(value) = result_type(function)
     {
+        let union = value.kind() == "union_type";
+        let mut objects = value
+            .code_children()
+            .filter(|part| part.kind() == "object_type")
+            .peekable();
+        if union && objects.peek().is_none() || !wraps_object(value) {
+            return below;
+        }
         let beside = beside();
         let head = f.concat([f.text(")"), arrow, result]);
         let mut in_lines = beside;
-        if value.kind() == "union_type" {
+        if union {
             in_lines = below;
-            for part in value
-                .code_children()
-                .filter(|part| part.kind() == "object_type")
-            {
+            for part in objects {
                 let part = f.concat([f.text("  | "), f.node(part)]);
                 in_lines = f.if_fits_below(part, in_lines, beside);
             }
