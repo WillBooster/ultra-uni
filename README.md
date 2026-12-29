@@ -138,7 +138,7 @@ Use `--stdin-filepath` with any command to read standard input and infer the lan
 - `lint --type-check -A all` reports syntax and type errors only. `-A all` (or `--allow all`) excludes other findings from the output and warning count and prevents fixes. Without `--type-check` it reports only syntax diagnostics.
 - `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
 - `measure` prints JSON with the sums of the counts and complexity scores from `measureSummary`, the maximum nesting depth across files and a `directivesIgnored` array of file paths. An input failure suppresses the aggregate.
-- `clones` prints the result of [`findClones`](#copied-code) as JSON. `--min-tokens` and `--min-similarity` set its options. An input failure suppresses the result.
+- `clones` prints the result of [`findClones`](#copied-code) as JSON. `--min-tokens`, `--min-similarity` and `--max-gap-tokens` set its options. An input failure suppresses the result.
 
 The CLI stages changes in the file's directory, checks the staged file's owner, group and mode and renames it into place. This requires a writable directory. It uses `cp -p` on Unix to copy file permissions, including ACLs where the platform supports them. On Windows the replacement can inherit directory permissions. The CLI refuses to split hard links. An error on one file does not undo changes to other files.
 
@@ -183,6 +183,32 @@ Computed method names such as `[Symbol.iterator]` retain their written brackets.
 
 Each detailed function also has `cognitiveContributions` in source order. Their `points` sum to that function's cognitive complexity. Each `start` locates a construct (`syntax`), an operator in a logical sequence (`logical`), a directive including its condition (`directive`), or a nested function with its cost at the enclosing depth (`nested-function`). Inspect the nested function's own entry for its breakdown. When different preprocessor views prevent a consistent breakdown, one `function` entry gives the total.
 
+To locate the parts worth extracting, read `cognitiveBlocks`. The list gives up to three non-overlapping control structures or nested functions with their ranges and cognitive costs in this function, highest cost first. Ties follow source order. A control structure that accounts for more than half the function's cost gives way to its children when they account for at least three quarters of its cost. Nested functions stay whole. Merging preprocessor configurations leaves the list empty.
+
+#### Extended metrics
+
+Use `measureExtended(language, source)` for detailed metrics with Halstead counts, variable dependencies and function tokens. For conditional compilation it uses the same configurations as complexity, counting each code token once at its original position. This excludes directive lines and unreachable branches. Syntax errors can limit token recovery. When `directivesIgnored` is true, only tokens exposed by the original parse count, so opaque C# branches can be missing. Languages without complexity metrics return zero counts and empty arrays.
+
+```ts
+import { functionTokens, measureExtended } from 'ultra-uni';
+
+const report = measureExtended('javascript', 'function add(x, y) { return x + y }');
+const { halstead, depDegree } = report.functionExtras[0];
+const sequence = functionTokens(report, 0);
+```
+
+Halstead counts and dependency degree are syntactic estimates for ranking refactoring candidates. On shared languages they target the level of approximation used by code-gauge. Individual counts can differ. For example, `not in` counts as one Python comparison. Compare results from the same analyzer version when tracking trends.
+
+- `halstead` at file level and in each entry of `functionExtras` counts operators and operands by spelling. Operators include arithmetic, assignments, comparisons, member access and keywords such as `return`. In C#, an unqualified `nameof(...)` counts as an operator even when it resolves to a user-defined callable. Operands include identifiers and literals. Vocabulary is the sum of distinct counts and length is the sum of total counts. Volume is length times log₂(vocabulary), difficulty is half the distinct operator count times the ratio of total to distinct operands, and effort is volume times difficulty. Empty counts give zero.
+- `functionExtras` follows `functions` in order. Each entry covers the entire range including nested functions. `depDegree` counts variable reads with a preceding parameter, declaration or assignment of that name in the range. Haskell omits `depDegree` because the analysis cannot reliably distinguish bindings from reads in infix patterns. C# accessors inherit indexer parameters and receive an implicit `value` in `set`, `init`, `add` and `remove`. This syntactic approximation tracks function scopes and ignores control flow. A captured read counts for the enclosing function that defines the variable.
+- In Rust `match` arms and `if let` or `while let` conditions, a bare name starting with an uppercase letter is assumed to denote a constant or unit variant. A local with an unconventional uppercase name can therefore be missed.
+- In Go, a bare identifier used as a key is treated as a field name in a composite literal with a named type or a nested literal whose element type cannot be inferred from the syntax. This can miss a read when a named type denotes a map or slice. Other key expressions and keys in explicit map, slice and array literals count as expressions.
+- `tokenStart` and `tokenEnd` select a half-open slice of the file's `tokens` array. `functionTokens(report, index)` returns an `Int32Array` for one function, numbering names by first occurrence within it and comparing literals by token kind. Use these sequences for similarity comparisons within one package version.
+
+The native equivalents are `ultra_uni::extended::measure_extended_source` and `ExtendedMetrics::function_tokens`.
+
+#### Rust API
+
 Rust callers can depend on the `ultra-uni` crate in this repository and use `measure_source` directly. `Detail::Summary`, `Detail::Full` and `Detail::Detailed` correspond to the three JavaScript measurement functions. The result exposes typed fields and implements `serde::Serialize` with the same JSON keys as the JavaScript API.
 
 ```rust
@@ -204,11 +230,26 @@ const [group] = findClones({ 'a.ts': first, 'b.ts': second }, { minTokens: 50, m
 // group.copies[0] => { path: 'a.ts', start, end, tokens: 61, lineNumbers: [1, 2, 3, 5, 6] }
 ```
 
+For a streaming scan, call `prepareFile(language, source)` independently on each file. It returns `metrics` as in `measureDetailed` and an opaque `cloneData` array. Use `prepareExtendedFile` to get `measureExtended` results with the same clone data. You can release the source, send the array from a worker by transferring its buffer, and replace only the entries for changed paths. Keep all the arrays from the same version of ultra-uni. Each call to `findPreparedClones` compares the entire supplied set.
+
+```ts
+import { detectLanguage, findPreparedClones, prepareFile } from 'ultra-uni';
+
+const prepared = new Map<string, Uint32Array>();
+for (const [path, source] of entries) {
+  const language = detectLanguage(path);
+  if (language) prepared.set(path, prepareFile(language, source).cloneData);
+}
+const groups = findPreparedClones(Object.fromEntries(prepared));
+```
+
 A copy is a run of sibling statements or of sibling JSX elements, because that is what can move into a function or a component. Two of them are copies when their tokens match in order as follows.
 
 - A variable matches another one if it stands for that one throughout the copy. Literals match only the same spelling, so `16` does not match `0x10`. At least half of the names and literals must be spelled alike, so tables and lists of similar calls are not copies.
+- When a statement contains a multiline string or string fragment, the two statements must share at least one such fragment or string. Comparison ignores leading and trailing ASCII whitespace on each line. This keeps wrappers around different SQL queries from counting as copies just because the queries use the same database API. JSX text can differ, so components with edited labels can still match.
 - Edited, added and removed statements lower the similarity, which is the share of matching tokens in the larger copy. `minSimilarity` sets the least percentage. `lineNumbers` lists only lines with matching tokens.
 - `minTokens` sets the least number of matching tokens. Statements of one shape count once, so a long list of similar assignments does not reach it by repetition.
+- `maxGapTokens` limits the tokens in consecutive skipped statements between matches on either side. Zero disallows skipped statements. Edits within a matched statement still count toward similarity. By default there is no additional gap limit.
 - Dependencies do not count, because every module has to state its own. These are the import, include, package and re-export declarations of each language, Rust's `mod a;`, and statements that only load modules with `import()`, `require`, `require_relative`, `autoload`, PHP's `include`, or Zig's `@import` and `@cImport`, however they write its path and wherever they store the module or a member of it. Everything else counts, such as `require('a')(b)` and the body of a Rust macro, which is compared as plain tokens. Reordered statements do not match.
 
 Code with conditional directives is compared as written.

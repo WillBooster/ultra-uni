@@ -4210,5 +4210,209 @@
     "repository": "https://github.com/JustinBeckwith/linkinator",
     "commit": "14f3c1026bbbe5bee00b733e1baeae215d844026",
     "path": "src/queue.ts"
+  },
+  {
+    "file": "cloudflare-claude-managed-agents-storage.ts",
+    "repository": "https://github.com/cloudflare/claude-managed-agents",
+    "commit": "22d60e7e297e8444a8a581496ce797ef9c49e674",
+    "path": "src/storage.ts"
+  },
+  {
+    "file": "futures-read_until.rs",
+    "repository": "https://github.com/rust-lang/futures-rs",
+    "commit": "705e6b5c0f06535b1aac1cb1989a172b3d45be8c",
+    "path": "futures-util/src/io/read_until.rs"
+  },
+  {
+    "file": "go-splice_linux.go",
+    "repository": "https://github.com/golang/go",
+    "commit": "3901409b5d0fb7c85a3e6730a59943cc93b2835c",
+    "path": "src/net/splice_linux.go"
+  },
+  {
+    "file": "zig-Fmt.zig",
+    "repository": "https://github.com/ziglang/zig",
+    "commit": "cf90dfd3098bef5b3c22d5ab026173b3c357f2dd",
+    "path": "lib/std/Build/Step/Fmt.zig"
+  },
+  {
+    "file": "bitcoin-url.cpp",
+    "repository": "https://github.com/bitcoin/bitcoin",
+    "commit": "f7a9dbf0e304a0aed1e237c1f3c29571954fbc9d",
+    "path": "src/common/url.cpp"
+  },
+  {
+    "file": "bitcoin-coin.cpp",
+    "repository": "https://github.com/bitcoin/bitcoin",
+    "commit": "f7a9dbf0e304a0aed1e237c1f3c29571954fbc9d",
+    "path": "src/node/coin.cpp"
+  },
+  {
+    "file": "shadcn-ui-aria-field-input.tsx",
+    "repository": "https://github.com/shadcn-ui/ui",
+    "commit": "00d00f6a6c64c5854dcfa5be1351d9f00c57383c",
+    "path": "apps/v4/examples/aria/field-input.tsx"
+  },
+  {
+    "file": "shadcn-ui-new-york-field-input.tsx",
+    "repository": "https://github.com/shadcn-ui/ui",
+    "commit": "00d00f6a6c64c5854dcfa5be1351d9f00c57383c",
+    "path": "apps/v4/registry/new-york-v4/examples/field-input.tsx"
+  },
+  {
+    "file": "okio-FileSystem.kt",
+    "repository": "https://github.com/square/okio",
+    "commit": "0ad572ba4029cafea4c29c9749337ee68e8c5ed6",
+    "path": "okio/src/commonMain/kotlin/okio/internal/FileSystem.kt"
+  },
+  {
+    "file": "dart-equality.dart",
+    "repository": "https://github.com/dart-lang/tools",
+    "commit": "23cb6c3dc0c6ab6199b12f989ed804cd4341e96d",
+    "path": "pkgs/yaml_edit/lib/src/equality.dart"
+  },
+  {
+    "file": "pydantic-ai-image_codec.py",
+    "repository": "https://github.com/pydantic/pydantic-ai",
+    "commit": "3ab4894bcb9284157f2c81db196d73a69d3de374",
+    "path": "src/pydantic_ai_pax/pydantic_ai_pax/runtime/image_codec.py"
+  },
+  {
+    "file": "pydantic-ai-_mcp_apps.py",
+    "repository": "https://github.com/pydantic/pydantic-ai",
+    "commit": "3ab4894bcb9284157f2c81db196d73a69d3de374",
+    "path": "pydantic_ai_slim/pydantic_ai/_mcp_apps.py"
+  },
+  {
+    "file": "zig-ecs-cache.zig",
+    "repository": "https://github.com/prime31/zig-ecs",
+    "commit": "b8defed8f4837fad1426b9421ea67a12c6d03407",
+    "path": "src/resources/cache.zig"
+  },
+  {
+    "file": "bukkitbootstrap-Main.java",
+    "repository": "https://github.com/LXGaming/BukkitBootstrap",
+    "commit": "c0afee59a9ee3b03319439102533fccf3d221e26",
+    "path": "src/main/java/io/github/lxgaming/bukkitbootstrap/Main.java"
+  },
+  {
+    "file": "dart-pubspec.dart",
+    "repository": "https://github.com/dart-lang/tools",
+    "commit": "23cb6c3dc0c6ab6199b12f989ed804cd4341e96d",
+    "path": "pkgs/pubspec_parse/lib/src/pubspec.dart"
+  },
+  {
+    "file": "go-errors.go",
+    "repository": "https://github.com/golang/go",
+    "commit": "3901409b5d0fb7c85a3e6730a59943cc93b2835c",
+    "path": "src/fmt/errors.go"
+  },
+  {
+    "file": "kafka-PropertiesUtils.java",
+    "repository": "https://github.com/apache/kafka",
+    "commit": "56f70ed34ca882c8fc4ea68b4c83851630dc5686",
+    "path": "server-common/src/main/java/org/apache/kafka/metadata/properties/PropertiesUtils.java"
+  },
+  {
+    "file": "netcord-Message.cs",
+    "repository": "https://github.com/NetCordDev/NetCord",
+    "commit": "9a35eea9245cdcde3fd6b62a10ff9ee8a100bf7f",
+    "path": "NetCord/Gateway/Message.cs"
+  },
+  {
+    "file": "futures-then.rs",
+    "repository": "https://github.com/rust-lang/futures-rs",
+    "commit": "705e6b5c0f06535b1aac1cb1989a172b3d45be8c",
+    "path": "futures-util/src/stream/stream/then.rs"
+  },
+  {
+    "file": "projecteru2-field.go",
+    "repository": "https://github.com/projecteru2/core",
+    "commit": "dc94d3d8ef97453c70f55db41c11033e89713164",
+    "path": "log/field.go"
+  },
+  {
+    "file": "shadcn-ui-dialog.tsx",
+    "repository": "https://github.com/shadcn-ui/ui",
+    "commit": "00d00f6a6c64c5854dcfa5be1351d9f00c57383c",
+    "path": "apps/v4/registry/new-york-v4/examples/dropdown-menu-dialog.tsx"
+  },
+  {
+    "file": "shadcn-ui-breadcrumb.tsx",
+    "repository": "https://github.com/shadcn-ui/ui",
+    "commit": "00d00f6a6c64c5854dcfa5be1351d9f00c57383c",
+    "path": "apps/v4/registry/new-york-v4/ui/breadcrumb.tsx"
+  },
+  {
+    "file": "benchmarkdotnet-ScottPlotExporter.cs",
+    "repository": "https://github.com/dotnet/BenchmarkDotNet",
+    "commit": "8905ee695955ec2b6d8417fa2674ea11fc878dc6",
+    "path": "src/BenchmarkDotNet.Exporters.Plotting/ScottPlotExporter.cs"
+  },
+  {
+    "file": "humanizer-FractionalizeExtensions.cs",
+    "repository": "https://github.com/Humanizr/Humanizer",
+    "commit": "241317e35b8c13362aebe9035af62d5bcf9333f7",
+    "path": "src/Humanizer/FractionalizeExtensions.cs"
+  },
+  {
+    "file": "shadcn-ui-form-tanstack-array.tsx",
+    "repository": "https://github.com/shadcn-ui/ui",
+    "commit": "00d00f6a6c64c5854dcfa5be1351d9f00c57383c",
+    "path": "apps/v4/registry/new-york-v4/examples/form-tanstack-array.tsx"
+  },
+  {
+    "file": "cadvisor-prometheus.go",
+    "repository": "https://github.com/google/cadvisor",
+    "commit": "e7ac1ef01ef00f37ada9ee6ca523bc7ce41ea6aa",
+    "path": "lib/metrics/prometheus.go"
+  },
+  {
+    "file": "typeprof-text.rb",
+    "repository": "https://github.com/ruby/typeprof",
+    "commit": "5b0b841afe2a81f52726b4bfbdac73396edfa842",
+    "path": "lib/typeprof/lsp/text.rb"
+  },
+  {
+    "file": "typeprof-messages.rb",
+    "repository": "https://github.com/ruby/typeprof",
+    "commit": "5b0b841afe2a81f52726b4bfbdac73396edfa842",
+    "path": "lib/typeprof/lsp/messages.rb"
+  },
+  {
+    "file": "coroutines-TickerChannels.kt",
+    "repository": "https://github.com/Kotlin/kotlinx.coroutines",
+    "commit": "c4b492a719ab8e944c183cb7f00d8ba494fc2715",
+    "path": "kotlinx-coroutines-core/jvm/src/channels/TickerChannels.kt"
+  },
+  {
+    "file": "anthropic-hash_of.rb",
+    "repository": "https://github.com/anthropics/anthropic-sdk-ruby",
+    "commit": "c6cc73a5cf7fcaa15aa9ef3ad67d988609efe776",
+    "path": "lib/anthropic/internal/type/hash_of.rb"
+  },
+  {
+    "file": "zig-riscv.zig",
+    "repository": "https://github.com/ziglang/zig",
+    "commit": "18ce961fca33704095d3d09ddbc34703164812d0",
+    "path": "src/link/riscv.zig"
+  },
+  {
+    "file": "symfony-AppVariable.php",
+    "repository": "https://github.com/symfony/symfony",
+    "commit": "699687254d641d93e0db0e81395eb84c1f81360f",
+    "path": "src/Symfony/Bridge/Twig/AppVariable.php"
+  },
+  {
+    "file": "kotlinx-io-WasmUtils.kt",
+    "repository": "https://github.com/Kotlin/kotlinx-io",
+    "commit": "5de4b86fd9ede22f50096b2df48cd68bc7d0be17",
+    "path": "core/wasmWasi/src/-WasmUtils.kt"
+  },
+  {
+    "file": "bitcoin-time.cpp",
+    "repository": "https://github.com/bitcoin/bitcoin",
+    "commit": "f7a9dbf0e304a0aed1e237c1f3c29571954fbc9d",
+    "path": "src/util/time.cpp"
   }
 ]

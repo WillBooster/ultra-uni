@@ -216,6 +216,52 @@ fn detailed(language: &str, source: &str) -> serde_json::Value {
 }
 
 #[test]
+fn ranks_three_disjoint_blocks_beneath_a_wrapper_at_their_enclosing_depth() {
+    let source = "function run(items) {
+  for (const item of items) {
+    if (a) b();
+    if (c) d();
+    if (e) f();
+    if (g && h) i('🌊');
+  }
+}";
+    let function = function_at("javascript", source, 1);
+    assert_eq!(function["cognitiveComplexity"], 10);
+    assert_eq!(
+        function["cognitiveBlocks"],
+        serde_json::json!([
+            {"start": {"line": 6, "column": 5}, "end": {"line": 6, "column": 25}, "cognitiveComplexity": 3},
+            {"start": {"line": 3, "column": 5}, "end": {"line": 3, "column": 16}, "cognitiveComplexity": 2},
+            {"start": {"line": 4, "column": 5}, "end": {"line": 4, "column": 16}, "cognitiveComplexity": 2}
+        ])
+    );
+}
+
+#[test]
+fn ranks_a_nested_function_as_one_named_block() {
+    let source = "function run() {
+  function find() {
+    if (x) return 1;
+    if (y) return 2;
+  }
+  return find();
+}";
+    let result = detailed("javascript", source);
+    assert_eq!(
+        result["functions"][0]["cognitiveBlocks"],
+        serde_json::json!([{
+            "start": {"line": 2, "column": 3}, "end": {"line": 5, "column": 4},
+            "name": "find", "cognitiveComplexity": 4
+        }])
+    );
+    let blocks = result["functions"][1]["cognitiveBlocks"]
+        .as_array()
+        .unwrap();
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0]["cognitiveComplexity"], 1);
+}
+
+#[test]
 fn charges_the_nested_function_at_its_enclosing_depth() {
     let source = "function f(x) {\n  if (x) {\n    return y => y && x && z ? 1 : 0;\n  }\n}";
     let result = detailed("javascript", source);
@@ -244,6 +290,7 @@ fn attributes_directive_conditions_and_shared_statements_once() {
     let result = detailed("c", source);
     let function = &result["functions"][0];
     assert_eq!(function["cognitiveComplexity"], 6);
+    assert_eq!(function["cognitiveBlocks"], serde_json::json!([]));
     assert_eq!(
         function["cognitiveContributions"],
         serde_json::json!([

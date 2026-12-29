@@ -103,6 +103,17 @@ pub struct FunctionDetails {
     pub node_type: Box<str>,
     pub parameter_count: u32,
     pub cognitive_contributions: Vec<Contribution>,
+    pub cognitive_blocks: Vec<CognitiveBlock>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CognitiveBlock {
+    pub start: Position,
+    pub end: Position,
+    pub cognitive_complexity: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<Box<str>>,
 }
 
 #[derive(Serialize)]
@@ -124,6 +135,7 @@ impl FunctionDetails {
             node_type: function.kind().into(),
             parameter_count,
             cognitive_contributions: Vec::new(),
+            cognitive_blocks: Vec::new(),
         }
     }
 }

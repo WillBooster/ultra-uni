@@ -11,6 +11,10 @@ use super::units::{Class, CloneSource, Hash, Token};
 /// agree in their names are stronger evidence than those that agree in their shape.
 const TEXT_SEED_TOKENS: u32 = 12;
 const SHAPE_SEED_TOKENS: u32 = 30;
+// An edit inside a statement can change both seeds. Matching one edge still requires a
+// token alignment, so limit the size of the statements it puts into the quadratic comparison.
+const EDGE_TOKENS: usize = 20;
+const MAX_EDGE_STATEMENT: usize = 120;
 /// A seed is compared with this many earlier ones of its kind, so boilerplate that repeats
 /// throughout a project takes linear time. Copies further apart are linked through those between.
 const LINKS: usize = 8;
@@ -78,9 +82,11 @@ fn links(files: &[&CloneSource], min_tokens: u32) -> Vec<Link> {
     // A longer seed would reach beyond the smallest copies.
     let [text_tokens, shape_tokens] =
         [TEXT_SEED_TOKENS, SHAPE_SEED_TOKENS].map(|tokens| tokens.min(min_tokens));
-    let mut seeds: Vec<(u64, u32, u32)> = Vec::new();
+    let mut seeds = Vec::new();
+    let mut edges = Vec::new();
     for (file, source) in files.iter().enumerate() {
         for (unit, _) in source.units.iter().enumerate() {
+            let location = |key| (key, file as u32, unit as u32);
             seeds.extend(
                 [
                     source.seed(unit, text_tokens, true),
@@ -88,13 +94,32 @@ fn links(files: &[&CloneSource], min_tokens: u32) -> Vec<Link> {
                 ]
                 .into_iter()
                 .flatten()
-                .map(|key| (key, file as u32, unit as u32)),
+                .map(location),
+            );
+            edges.extend(
+                [source.edge(unit, false), source.edge(unit, true)]
+                    .into_iter()
+                    .flatten()
+                    .map(location),
             );
         }
     }
-    seeds.sort_unstable();
     let mut links = Vec::new();
+    link_seeds(&mut links, seeds, usize::MAX);
+    // A common prefix alone can link each statement in a long copy to the wrong repetition.
+    // Use edges only where all occurrences can see each other.
+    link_seeds(&mut links, edges, LINKS);
+    links.sort_unstable();
+    links.dedup();
+    links
+}
+
+fn link_seeds(links: &mut Vec<Link>, mut seeds: Vec<(u64, u32, u32)>, max_count: usize) {
+    seeds.sort_unstable();
     for group in seeds.chunk_by(|a, b| a.0 == b.0) {
+        if group.len() > max_count {
+            continue;
+        }
         for (index, &(_, file, unit)) in group.iter().enumerate() {
             let earlier = &group[index.saturating_sub(LINKS)..index];
             links.extend(earlier.iter().map(|&(_, other, start)| Link {
@@ -103,9 +128,6 @@ fn links(files: &[&CloneSource], min_tokens: u32) -> Vec<Link> {
             }));
         }
     }
-    links.sort_unstable();
-    links.dedup();
-    links
 }
 
 impl CloneSource {
@@ -121,6 +143,24 @@ impl CloneSource {
             }
         }
         None
+    }
+
+    fn edge(&self, unit: usize, suffix: bool) -> Option<u64> {
+        let tokens = self.tokens_of(unit as u32);
+        if tokens.len() <= EDGE_TOKENS || tokens.len() > MAX_EDGE_STATEMENT {
+            return None;
+        }
+        let mut key = Hash::default();
+        key.add(u64::from(suffix));
+        let start = if suffix {
+            tokens.len() - EDGE_TOKENS
+        } else {
+            0
+        };
+        for token in &tokens[start..start + EDGE_TOKENS] {
+            key.add(token.text);
+        }
+        Some(key.0)
     }
 
     fn tokens_of(&self, unit: u32) -> &[Token] {
@@ -393,11 +433,13 @@ impl Comparison<'_> {
             };
             work = left;
             let matched = self.matched(&covered);
-            let inner = trimmed(&aligned, &group, &matched);
-            if inner.len() < group.len() {
-                if !inner.is_empty() {
-                    candidates.push(inner.to_vec());
-                }
+            if let Some(parts) = self.narrow(&aligned, &group, &matched) {
+                candidates.extend(
+                    parts
+                        .into_iter()
+                        .filter(|part| !part.is_empty())
+                        .map(<[_]>::to_vec),
+                );
             } else if let Some(pair) = self.pair(&matched, runs) {
                 found.push(pair.runs.clone());
                 pairs.push(pair);
@@ -406,6 +448,35 @@ impl Comparison<'_> {
                 candidates.push(second.to_vec());
             }
         }
+    }
+
+    fn narrow<'g>(
+        &self,
+        aligned: &[Aligned],
+        group: &'g [usize],
+        matched: &[(&Aligned, Vec<Match>)],
+    ) -> Option<[&'g [usize]; 2]> {
+        let inner = trimmed(aligned, group, matched);
+        if inner.len() < group.len() {
+            return Some([inner, &[]]);
+        }
+        let limit = self.options.max_gap_tokens;
+        if limit == u32::MAX {
+            return None;
+        }
+        let (_, after) = matched
+            .windows(2)
+            .enumerate()
+            .filter_map(|(index, pair)| {
+                let (a, b) = pair[0].0.units;
+                let after = pair[1].0.units;
+                (self.gap(0, a, after.0).max(self.gap(1, b, after.1)) > limit)
+                    .then_some((index.abs_diff(matched.len() / 2), after))
+            })
+            .min()?;
+        let cut = group.partition_point(|&index| aligned[index].units < after);
+        // A gap inside the last sibling disqualifies that sibling.
+        Some([&group[..cut.min(group.len() - 1)], &group[cut..]])
     }
 
     /// The indexes of the matches in the same lists of statements.
@@ -457,12 +528,26 @@ impl Comparison<'_> {
         let mut names = Renamings::default();
         covered
             .iter()
+            .filter(|it| self.shares_multiline_text(it))
             .map(|&it| (it, self.agreeing(it, &mut names)))
             .filter(|(it, tokens)| {
                 let [a, b] = self.tokens(it.units);
                 tokens.len() * 2 > a.len().max(b.len())
             })
             .collect()
+    }
+
+    fn shares_multiline_text(&self, aligned: &Aligned) -> bool {
+        let multiline = |token: &Token| {
+            token.class == Class::Literal && !token.jsx_text && token.lines.0 != token.lines.1
+        };
+        let [a, b] = self.tokens(aligned.units);
+        !a.iter().chain(b).any(multiline)
+            || aligned.common.iter().any(|&(left, right)| {
+                let token = &self.files[0].tokens[left as usize];
+                let other = &self.files[1].tokens[right as usize];
+                multiline(token) && multiline(other) && token.text == other.text
+            })
     }
 
     fn agreeing(&self, aligned: &Aligned, names: &mut Renamings) -> Vec<Match> {

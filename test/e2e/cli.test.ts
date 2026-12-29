@@ -694,6 +694,9 @@ test('lists copies across files and fails without a result when a file cannot be
     },
   ]);
   expect(run(['clones', '--min-tokens', '500', '.'])).toMatchObject({ status: 0, stdout: '[]\n' });
+  writeFileSync(path.join(cwd, 'b.ts'), load.replace('  const item', '  notify();\n  const item'));
+  expect(run(['clones', '.']).stdout).toContain('redundantLines');
+  expect(run(['clones', '--max-gap-tokens', '0', '.'])).toMatchObject({ status: 0, stdout: '[]\n' });
   for (const value of ['0', '-1', 'x']) {
     expect(run(['clones', `--min-tokens=${value}`, '.'])).toMatchObject({ status: 2, stdout: '' });
   }

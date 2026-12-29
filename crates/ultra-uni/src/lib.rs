@@ -3,6 +3,7 @@ pub mod clones;
 mod conditional;
 mod csharp;
 mod detect;
+pub mod extended;
 mod format;
 pub mod formatter;
 mod functions;
@@ -28,7 +29,8 @@ mod worker;
 
 use std::{cell::OnceCell, collections::BTreeMap, ops::Range};
 
-pub use functions::{Contribution, FunctionDetails};
+pub use clones::wasm::{find_prepared_clones, prepare_extended_file, prepare_file};
+pub use functions::{CognitiveBlock, Contribution, FunctionDetails};
 pub use js::typecheck;
 pub use lines::LineMetrics;
 pub use lint::Position;
@@ -90,6 +92,38 @@ export interface ProjectMetrics {
   clones: CloneGroup[];
 }
 
+export interface PreparedFile<T extends DetailedMetrics = DetailedMetrics> {
+  metrics: T;
+  /** Opaque input to findPreparedClones. Transfer its buffer between workers. */
+  cloneData: Uint32Array;
+}
+
+export interface ExtendedMetrics extends DetailedMetrics {
+  halstead: Halstead;
+  /** In functions order. Nested functions share slices of tokens. */
+  functionExtras: FunctionExtras[];
+  tokens: number[];
+}
+
+export interface FunctionExtras {
+  halstead: Halstead;
+  depDegree?: number;
+  tokenStart: number;
+  tokenEnd: number;
+}
+
+export interface Halstead {
+  distinctOperators: number;
+  distinctOperands: number;
+  totalOperators: number;
+  totalOperands: number;
+  vocabulary: number;
+  length: number;
+  volume: number;
+  difficulty: number;
+  effort: number;
+}
+
 export interface DetailedFunctionMetrics extends FunctionMetrics {
   /** The declared name, or the name of the variable, field, or key that a function written as a value is bound to. */
   name?: string;
@@ -103,6 +137,14 @@ export interface DetailedFunctionMetrics extends FunctionMetrics {
   parameterCount: number;
   /** In source order. The points sum to this function's cognitive complexity. */
   cognitiveContributions: CognitiveContribution[];
+  cognitiveBlocks: CognitiveBlock[];
+}
+
+export interface CognitiveBlock {
+  start: Position;
+  end: Position;
+  cognitiveComplexity: number;
+  name?: string;
 }
 
 export interface CognitiveContribution {
@@ -220,6 +262,8 @@ export interface FormatOptions {
 export interface CloneOptions {
   /** The least number of matching tokens in a copy, where statements of one shape count once. Defaults to 50. */
   minTokens?: number;
+  /** Maximum tokens in consecutive skipped statements on either side. Edits within matched statements do not count. Defaults to unlimited. */
+  maxGapTokens?: number;
   /** The least percentage of the tokens of the larger copy that must match, from 1 to 100. Defaults to 70. */
   minSimilarity?: number;
 }
@@ -467,6 +511,15 @@ pub fn measure_detailed(
     to_js(&measure_source(language, source, Detail::Detailed).map_err(js_error)?)
 }
 
+/// Detailed results with Halstead metrics, dependency degrees and a shared token sequence.
+#[wasm_bindgen(js_name = measureExtended, unchecked_return_type = "ExtendedMetrics")]
+pub fn measure_extended(
+    #[wasm_bindgen(unchecked_param_type = "Language")] language: &str,
+    source: &str,
+) -> Result<JsValue, JsError> {
+    to_js(&extended::measure_extended_source(language, source).map_err(js_error)?)
+}
+
 /// File totals without line counts or per-function results. Languages without
 /// complexity metrics contribute zero to every total.
 #[wasm_bindgen(js_name = measureSummary, unchecked_return_type = "MetricsSummary")]
@@ -493,7 +546,7 @@ pub struct Metrics {
 }
 
 pub fn measure_source(language: &str, source: &str, detail: Detail) -> Result<Metrics, String> {
-    read_metrics(language, source, detail, None)
+    read_metrics(language, source, detail, None, None)
 }
 
 pub fn measure_source_with_clones(
@@ -501,7 +554,7 @@ pub fn measure_source_with_clones(
     source: &str,
 ) -> Result<(Metrics, CloneSource), String> {
     let mut clones = CloneSource::default();
-    let metrics = read_metrics(language, source, Detail::Detailed, Some(&mut clones))?;
+    let metrics = read_metrics(language, source, Detail::Detailed, Some(&mut clones), None)?;
     Ok((metrics, clones))
 }
 
@@ -510,13 +563,9 @@ fn read_metrics(
     source: &str,
     detail: Detail,
     clones: Option<&mut CloneSource>,
+    mut tokens: Option<&mut extended::Tokens>,
 ) -> Result<Metrics, String> {
-    let detailed = detail == Detail::Detailed;
-    let mut metrics = Metrics {
-        bytes: detailed.then_some(source.len()),
-        code_line_numbers: detailed.then(Vec::new),
-        ..Metrics::default()
-    };
+    let mut metrics = Metrics::new(source, detail);
     if detail == Detail::Summary {
         if parse::spec(language)?.profile.is_none() {
             metrics.complexity = Some(Complexity::default());
@@ -546,7 +595,14 @@ fn read_metrics(
         preprocessor::read(source, language, root, Recovery::Repair).and_then(|directives| {
             directives
                 .map(|directives| {
-                    conditional::complexity(language, source, root, &directives, profile, detail)
+                    conditional::complexity(
+                        source,
+                        root,
+                        &directives,
+                        profile,
+                        detail,
+                        tokens.as_deref_mut(),
+                    )
                 })
                 .transpose()
         });
@@ -558,9 +614,25 @@ fn read_metrics(
             }
             complexity
         }
-        None => metrics::complexity(source, tree, profile, detail, clones),
+        None => {
+            if let Some(tokens) = tokens {
+                *tokens = extended::Tokens::read(language, source, root);
+            }
+            metrics::complexity(source, tree, profile, detail, clones)
+        }
     });
     Ok(metrics)
+}
+
+impl Metrics {
+    fn new(source: &str, detail: Detail) -> Self {
+        let detailed = detail == Detail::Detailed;
+        Self {
+            bytes: detailed.then_some(source.len()),
+            code_line_numbers: detailed.then(Vec::new),
+            ..Self::default()
+        }
+    }
 }
 
 /// Check an in-memory TypeScript project. Keys are paths relative to the project root.
@@ -682,22 +754,46 @@ fn project_files(
     files: &JsValue,
     returns_source: bool,
 ) -> Result<BTreeMap<String, String>, JsValue> {
+    project_inputs(
+        files,
+        |value| {
+            if !value.is_string() {
+                return Err(JsError::new("Expected a string for each project file").into());
+            }
+            Ok(string_bytes(value))
+        },
+        |path, value| {
+            let text = value.as_string().unwrap();
+            if returns_source
+                && text.contains(char::REPLACEMENT_CHARACTER)
+                && *value != text.as_str()
+            {
+                return Err(
+                    JsError::new(&format!("{path}: Expected well-formed UTF-16 source")).into(),
+                );
+            }
+            Ok(text)
+        },
+    )
+}
+
+fn project_inputs<T>(
+    files: &JsValue,
+    input_bytes: impl Fn(&JsValue) -> Result<usize, JsValue>,
+    read: impl Fn(&str, &JsValue) -> Result<T, JsValue>,
+) -> Result<BTreeMap<String, T>, JsValue> {
     if !files.is_object() || is_array(files).map_err(worker::caught)? {
         return Err(JsError::new("Expected a map of project files").into());
     }
     let mut bytes = 0usize;
     let mut inputs = Vec::new();
-    // Reserve the caller's strings before copying any of them into Wasm.
+    // Reserve the caller's inputs before copying any of them into Wasm.
     // A getter can return a different value if read a second time.
     for key in object_keys(files).map_err(worker::caught)? {
         let source = get_property(files, &key).map_err(worker::caught)?;
-        for value in [&key, &source] {
-            if !value.is_string() {
-                return Err(JsError::new("Expected a string for each project file").into());
-            }
-            let units = value.unchecked_ref::<ProjectString>().length();
-            bytes = bytes.saturating_add(units.saturating_mul(2));
-        }
+        bytes = bytes
+            .saturating_add(string_bytes(&key))
+            .saturating_add(input_bytes(&source)?);
         inputs.push((key, source));
     }
     worker::project_input(bytes)?;
@@ -709,18 +805,17 @@ fn project_files(
             if key != path.as_str() {
                 return Err(JsError::new("Expected a well-formed UTF-16 project path").into());
             }
-            let text = value.as_string().unwrap();
-            if returns_source
-                && text.contains(char::REPLACEMENT_CHARACTER)
-                && value != text.as_str()
-            {
-                return Err(
-                    JsError::new(&format!("{path}: Expected well-formed UTF-16 source")).into(),
-                );
-            }
-            Ok((path, text))
+            let input = read(&path, &value)?;
+            Ok((path, input))
         })
         .collect()
+}
+
+fn string_bytes(value: &JsValue) -> usize {
+    value
+        .unchecked_ref::<ProjectString>()
+        .length()
+        .saturating_mul(2)
 }
 
 #[wasm_bindgen(unchecked_return_type = "Diagnostic[]")]
@@ -1154,8 +1249,12 @@ extern "C" {
 }
 
 fn to_js(value: &impl Serialize) -> Result<JsValue, JsError> {
+    to_js_with_buffer(value, 0)
+}
+
+fn to_js_with_buffer(value: &impl Serialize, extra: usize) -> Result<JsValue, JsError> {
     let json = serde_json::to_string(value)?;
     // The decoded JSON and the JS objects built from it coexist during parsing.
-    worker::response(json.len().saturating_mul(3))?;
+    worker::response(json.len().saturating_mul(3).saturating_add(extra))?;
     Ok(parse_json(&json))
 }
