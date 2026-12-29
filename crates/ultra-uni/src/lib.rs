@@ -262,7 +262,7 @@ export interface FormatOptions {
 export interface CloneOptions {
   /** The least number of matching tokens in a copy, where statements of one shape count once. Defaults to 50. */
   minTokens?: number;
-  /** Maximum unmatched tokens between matches. Defaults to unlimited. */
+  /** Maximum tokens in consecutive skipped statements on either side. Edits within matched statements do not count. Defaults to unlimited. */
   maxGapTokens?: number;
   /** The least percentage of the tokens of the larger copy that must match, from 1 to 100. Defaults to 70. */
   minSimilarity?: number;
