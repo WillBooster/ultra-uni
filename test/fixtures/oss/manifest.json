@@ -4852,5 +4852,11 @@
     "repository": "https://github.com/microsoft/playwright",
     "commit": "602ecb864aa7e1c362406cc23ed9820346c556d1",
     "path": "tests/page/page-basic.spec.ts"
+  },
+  {
+    "file": "azure-sdk-features-models.ts",
+    "repository": "https://github.com/Azure/azure-sdk-for-js",
+    "commit": "d21789d4690c9ac264a5680a02382686dc89ff9d",
+    "path": "sdk/features/arm-features/src/models/index.ts"
   }
 ]

@@ -15,6 +15,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'wraps an interface before a qualified base type',
+    file: 'azure-sdk-features-models.ts',
+    lines: `export interface SubscriptionFeatureRegistrationsListAllBySubscriptionOptionalParams
+  extends coreClient.OperationOptions {}
+`,
+  },
+  {
     layout: 'preserves the line of a comment naming a skipped element',
     file: 'playwright-page-basic.spec.ts',
     lines: `  const [

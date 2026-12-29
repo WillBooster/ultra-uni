@@ -68,7 +68,6 @@ fn declaration<'a>(
         extends_one_generic(heritage)
     };
     if hugs && !f.has_comment_line_before(heritage) {
-        // The brackets of its arguments give lines to break.
         parts.extend([f.space(), f.node(heritage), f.space(), body]);
         return f.concat(parts);
     }
@@ -88,7 +87,6 @@ fn declaration<'a>(
     ])
 }
 
-/// Whether `heritage` is one type that is not a member of another one without arguments.
 fn extends_one_name(heritage: Node) -> bool {
     let mut bases = Vec::new();
     let mut has_arguments = false;
@@ -104,8 +102,7 @@ fn extends_one_name(heritage: Node) -> bool {
             }
         }
     }
-    matches!(bases[..], [only] if heritage.kind() == "extends_type_clause"
-        || has_arguments
+    matches!(bases[..], [only] if has_arguments
         || !matches!(only.kind(), "member_expression" | "nested_type_identifier"))
 }
 
