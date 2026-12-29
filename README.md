@@ -159,7 +159,7 @@ For `format`, the nearest `bunfig.toml` from the working directory up to the rep
 
 The CLI selects the [formatting profile](#formatting) that fits the options for the file's language. Script files use the `default` profile with `printWidth` 100, double quotes and `trailingComma` `all`, or the `oxfmt` profile with `printWidth` 120, `singleQuote` and `trailingComma` `es5`. The `oxfmt` profile keeps objects expanded like `objectWrap` `preserve`. The `default` profile decides by the width of an object, so a configuration for it cannot set `objectWrap`. An unsupported script layout, such as `semi: false` or `useTabs: true`, stops the command before it writes a file.
 
-Other languages use the same widths for the options that apply to them. For example, `singleQuote` affects stylesheets, JSON5 and code in HTML, Markdown and Vue but not JSON. A conflicting option, such as `trailingComma: "es5"` in JSONC or YAML, leaves the file as written with a note. Use `--profile` to choose a layout regardless. Options that sort or rewrite content, such as `sortImports`, and unknown ones are named on standard error and have no effect.
+Other languages use the same widths for the options that apply to them. For example, `singleQuote` affects stylesheets, JSON5 and code in HTML, Markdown and Vue but not JSON. A conflicting option leaves the file as written with a note. For example, JSONC and YAML require `trailingComma: "none"` when an oxfmt configuration or a `[fmt]` section is present, because both default to `"all"`. Use `--profile` to choose a layout regardless. Options that sort or rewrite content, such as `sortImports`, and unknown ones are named on standard error and have no effect.
 
 ### Preprocessor configurations
 

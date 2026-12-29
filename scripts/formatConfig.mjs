@@ -102,14 +102,16 @@ export function formatConfigs(rootOf, note) {
 }
 
 function resolveLayout(own, shared, editor) {
-  // An empty `[fmt]` section still means the defaults of `bun fmt`.
+  // An empty formatter configuration still selects the formatter's defaults.
   const sources = [editor, own, shared].filter(
-    (layer) => layer && (layer === shared || Object.keys(layer.options).length > 0)
+    (layer) => layer && (layer !== editor || Object.keys(layer.options).length > 0)
   );
   if (sources.length === 0) return;
   // Without a configuration of oxfmt, `bun fmt` starts from the defaults of Prettier.
   const prettier = !own && shared && shared.options.flavor !== 'oxfmt';
-  const options = Object.assign(prettier ? { printWidth: 80 } : {}, ...sources.map((layer) => layer.options));
+  const defaults = own || shared ? { trailingComma: 'all' } : {};
+  if (prettier) defaults.printWidth = 80;
+  const options = Object.assign(defaults, ...sources.map((layer) => layer.options));
   if (!prettier && options.printWidth === 'off') delete options.printWidth;
   const files = sources.map(({ file }) => path.relative('.', file)).join(', ');
   return (language) => (profiles.default[language] ? profileOf(options, language, files) : {});

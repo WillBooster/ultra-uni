@@ -935,7 +935,7 @@ test.each<[options: object, kept: string[]]>([
   [{ objectWrap: 'collapse' }, ['a.html', 'a.json', 'a.md', 'a.vue']],
   [{ htmlWhitespaceSensitivity: 'strict' }, ['a.html', 'a.vue']],
   [{ htmlWhitespaceSensitivity: 'css' }, []],
-  [{ overrides: [{ files: ['*.yaml'], options: { printWidth: 80 } }] }, ['a.yaml']],
+  [{ overrides: [{ files: ['*.json'], options: { printWidth: 80 } }] }, ['a.json']],
 ])('leaves files as written if the oxfmt options %j ask for another layout of their language', (options, kept) => {
   write('.editorconfig', 'root = true\n');
   const sources: Record<string, string> = {
@@ -944,13 +944,26 @@ test.each<[options: object, kept: string[]]>([
     'a.json': '{ "a":1 }\n',
     'a.md': "```js\nconst a = 'x'\n```\n",
     'a.vue': "<script setup>\nconst a = 'x'\n</script>\n",
-    'a.yaml': "a:   'x'\n",
   };
   for (const [name, source] of Object.entries(sources)) writeFileSync(path.join(cwd, name), source);
   writeFileSync(path.join(cwd, 'oxfmt.config.mts'), `export default ${JSON.stringify(options)};\n`);
   expect(run(['format', '--write', ...Object.keys(sources)]).status).toBe(0);
   const unchanged = Object.keys(sources).filter((name) => readFileSync(path.join(cwd, name), 'utf8') === sources[name]);
   expect(unchanged).toEqual(kept);
+});
+
+test('keeps JSONC and YAML when formatter defaults require trailing commas', () => {
+  write('.editorconfig', 'root = true\n[*]\nmax_line_length = 100\n');
+  write('a.jsonc', '{\n  "a": 1,\n}\n');
+  write('a.yaml', `k: [\n  ${'x'.repeat(60)},\n  ${'y'.repeat(60)},\n]\n`);
+  const check = ['format', '--check', 'a.jsonc', 'a.yaml'];
+  expect(run(check)).toMatchObject({ status: 1, stderr: '' });
+  const kept = { status: 0, stdout: '', stderr: expect.stringContaining('trailingComma "all"') };
+  write('.oxfmtrc.json', {});
+  expect(run(check)).toMatchObject(kept);
+  rmSync(path.join(cwd, '.oxfmtrc.json'));
+  write('bunfig.toml', '[fmt]\nflavor = "oxfmt"\n');
+  expect(run(check)).toMatchObject(kept);
 });
 
 test('refuses an objectWrap that the selected layout does not follow', () => {
