@@ -67,6 +67,21 @@ export const id = window`;
   });
 });
 
+test('keeps checking the file when repeated tuple spreads expand exponentially', async () => {
+  const tuples = Array.from({ length: 8 }, (_, i) => `const a${i + 1} = [${`...a${i},`.repeat(10)}] as const;`);
+  const project = await checkProject({
+    'a.ts': `const a0 = [1, 'a'] as const;
+${tuples.join('\n')}
+export const expanded: [boolean] = a8;
+export const wrong: number = 'a';`,
+  });
+  expect(project.body).toMatchObject({
+    result: {
+      'a.ts': expect.arrayContaining([expect.objectContaining({ code: 'TS2322', start: { line: 11, column: 14 } })]),
+    },
+  });
+});
+
 test('reads a member of deeply nested intersections with index signatures', async () => {
   const types = Array.from(
     { length: 10 },
