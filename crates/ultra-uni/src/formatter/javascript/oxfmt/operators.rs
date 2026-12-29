@@ -27,7 +27,7 @@ pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let inlines = |operation: Node<'a>| !operators::is_breakable_binary(f, operation);
     let is_flat = parent.is_some_and(indents)
         || if inlines(node) {
-            chain(f, node).into_iter().all(inlines)
+            chain(f, node).all(inlines)
         } else {
             is_indented_value(node)
         };
@@ -102,32 +102,33 @@ pub fn operands<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.concat(binary_parts(f, node))
 }
 
-/// `node` and the operations that it starts with, from left to right.
-fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Node<'a>> {
-    let mut chain = vec![node];
-    while let Some(left) = child(chain[chain.len() - 1], "left") {
-        let left = bare(f, left);
-        if left.kind() != "binary_expression"
-            || has_comments(f, left)
-            || !parentheses::is_flat_pair(parentheses::operator(node), parentheses::operator(left))
-        {
-            break;
-        }
-        chain.push(left);
-    }
-    chain.reverse();
-    chain
+fn chain<'f, 'a>(f: &'f Formatter<'a>, node: Node<'a>) -> impl Iterator<Item = Node<'a>> + 'f {
+    std::iter::successors(Some(node), move |operation| {
+        let left = bare(f, child(*operation, "left")?);
+        (left.kind() == "binary_expression"
+            && !has_comments(f, left)
+            && parentheses::is_flat_pair(parentheses::operator(node), parentheses::operator(left)))
+        .then_some(left)
+    })
 }
 
 /// The first operand of `node`, and the others with their operators and the line breaks after them.
 fn binary_parts<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Doc> {
-    let mut operands = Vec::new();
-    push_operands(f, node, None, &mut operands);
-    let mut parts = Vec::new();
-    for (operation, right) in operands {
-        let Some(operation) = operation else {
-            parts.push(f.group(f.node(right)));
+    let mut pending = Vec::new();
+    let first = queue_chain(f, node, &mut pending);
+    let mut parts = vec![f.group(optional(f, first))];
+    while let Some(operation) = pending.pop() {
+        let Some(right) = child(operation, "right") else {
             continue;
+        };
+        let inner = unparenthesized(f, right);
+        let right = if inner.index() != right.index()
+            && operators::is_logical(inner)
+            && parentheses::operator(inner) == parentheses::operator(operation)
+        {
+            queue_chain(f, inner, &mut pending).unwrap_or(right)
+        } else {
+            right
         };
         let separator = if operators::is_breakable_binary(f, operation) {
             f.line()
@@ -156,30 +157,14 @@ fn binary_parts<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Doc> {
     parts
 }
 
-/// Collects the operands of `node`, each with the operation whose operator is before it. `outer` is
-/// that of the first one.
-fn push_operands<'a>(
+/// In `a && (b && c) && d`, the nested chain starts with `b` and leaves `&& c` above `&& d`.
+fn queue_chain<'a>(
     f: &Formatter<'a>,
     node: Node<'a>,
-    outer: Option<Node<'a>>,
-    operands: &mut Vec<(Option<Node<'a>>, Node<'a>)>,
-) {
-    let chain = chain(f, node);
-    operands.extend(child(chain[0], "left").map(|left| (outer, left)));
-    for operation in chain {
-        let Some(right) = child(operation, "right") else {
-            continue;
-        };
-        let inner = unparenthesized(f, right);
-        if inner.index() != right.index()
-            && operators::is_logical(inner)
-            && parentheses::operator(inner) == parentheses::operator(operation)
-        {
-            push_operands(f, inner, Some(operation), operands);
-        } else {
-            operands.push((Some(operation), right));
-        }
-    }
+    pending: &mut Vec<Node<'a>>,
+) -> Option<Node<'a>> {
+    pending.extend(chain(f, node));
+    child(*pending.last()?, "left")
 }
 
 /// Whether no operation of the same kind is beside `operation`, so that it needs no line break if

@@ -109,6 +109,11 @@ test('uses the default profile unless selected and rejects unknown options even 
   }
 });
 
+test('formats deeply nested logical operands without exhausting the Wasm stack', async () => {
+  const source = `let x=${'a&&('.repeat(5000)}b${')'.repeat(5000)};`;
+  expect(await call('format', 'javascript', source, profile)).toMatchObject({ status: 200 });
+});
+
 test('formats a long return union without exhausting the Wasm stack', async () => {
   const source = `declare function f(x: number): ${'A|'.repeat(10_000)}B;`;
   expect(await call('format', 'typescript', source, profile)).toMatchObject({ status: 200 });
