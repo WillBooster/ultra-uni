@@ -20,7 +20,10 @@ const metadata = JSON.parse(
 const languageCrate = metadata.packages.find((pkg) => pkg.name === 'tree-sitter-language');
 const wasmHeadersDir = path.join(path.dirname(languageCrate.manifest_path), 'wasm', 'include');
 
-execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'ultra-uni'], {
+const grammarFlags = metadata.packages.flatMap(({ name }) =>
+  name.startsWith('willbooster-tree-sitter-') ? ['--config', `profile.release.package.${name}.opt-level="s"`] : []
+);
+execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'ultra-uni', ...grammarFlags], {
   cwd: rootDir,
   env: {
     ...process.env,
@@ -53,6 +56,9 @@ const binary = path.join(distDir, 'ultra_uni_bg.wasm');
 const bindings = workerBindings();
 runTool('worker-memory', binary);
 await buildResolver(distDir);
+for (const helper of ['oxlintDiagnostics', 'summary']) {
+  fs.copyFileSync(path.join(import.meta.dirname, `${helper}.mjs`), path.join(distDir, `${helper}.js`));
+}
 for (const notice of ['typescript-LICENSE.txt', 'typescript-ThirdPartyNoticeText.txt']) {
   fs.copyFileSync(path.join(rootDir, 'test/fixtures/oss/LICENSES', notice), path.join(distDir, notice));
 }
@@ -63,11 +69,13 @@ const operations = [
   'findClones',
   'fix',
   'format',
+  'formatFiles',
   'formatWithDiagnostics',
   'lint',
   'lintAndFix',
   'measure',
   'measureDetailed',
+  'measureFiles',
   'measureSummary',
   'supportedLanguages',
   'syntaxTree',
@@ -75,6 +83,10 @@ const operations = [
   'verifyFiles',
 ];
 const exports = `export { ${operations.join(', ')} } from './ultra_uni.js';\n`;
+const helpers = `import { createSummarizeFiles } from './summary.js';
+export { oxlintDiagnostics } from './oxlintDiagnostics.js';
+export const summarizeFiles = createSummarizeFiles(detectMetricLanguage, measureSummary);
+`;
 const entryPoints = {
   // Wrangler turns a `.wasm` import into a compiled WebAssembly.Module.
   'workerd.js': `import wasmModule from './ultra_uni_bg.wasm';
@@ -83,6 +95,7 @@ let memory;
 let initial;
 let active = false;
 let api = start();
+const detectMetricLanguage = checked('detectMetricLanguage');
 ${operations.map((name) => `export const ${name} = checked('${name}');`).join('\n')}
 
 function start() {
@@ -146,7 +159,12 @@ await init({ module_or_path: new URL('./ultra_uni_bg.wasm', import.meta.url) });
 `,
 };
 for (const [fileName, setup] of Object.entries(entryPoints)) {
-  fs.writeFileSync(path.join(distDir, fileName), fileName === 'workerd.js' ? setup : `${setup}\n${exports}`);
+  const bindings =
+    fileName === 'workerd.js'
+      ? ''
+      : `import { detectMetricLanguage, measureSummary } from './ultra_uni.js';
+${exports}`;
+  fs.writeFileSync(path.join(distDir, fileName), `${setup}\n${bindings}${helpers}`);
 }
 fs.writeFileSync(
   path.join(distDir, 'index.d.ts'),
@@ -161,12 +179,14 @@ fs.writeFileSync(
   EditResult,
   FixOptions,
   FormatOptions,
+  FormatResults,
   FunctionMetrics,
   Language,
   LintOptions,
   Metrics,
   MetricsSummary,
   Position,
+  ProjectMetrics,
   ProjectOptions,
   ProjectResults,
   ProjectRule,
@@ -177,6 +197,30 @@ fs.writeFileSync(
   VerifyOptions,
   VerifyResults,
 } from './ultra_uni.js';
+
+import type { MetricsSummary, Severity, TypeDiagnostic, VerifyResults } from './ultra_uni.js';
+
+export interface ProjectSummary extends Omit<MetricsSummary, 'directivesIgnored'> {
+  directivesIgnored: string[];
+}
+
+/** Aggregate a sequence of [path, source] pairs, counting repeated paths each time. */
+export function summarizeFiles(files: Iterable<readonly [path: string, source: string]>): ProjectSummary;
+
+export interface OxlintDiagnostic {
+  filename: string;
+  message: string;
+  severity: Severity;
+  code: string;
+  labels: [{ span: { offset: number; length: number; line: number; column: number } }];
+}
+
+/** Convert findings for the supplied source to oxlint JSON with UTF-8 byte spans. */
+export function oxlintDiagnostics(
+  filename: string,
+  source: string,
+  findings: readonly (VerifyResults['lint'][string][number] | TypeDiagnostic)[]
+): OxlintDiagnostic[];
 `
 );
 

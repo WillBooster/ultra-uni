@@ -13,6 +13,9 @@ export const call = callIn.bind(undefined, miniflare);
 export const checkProject = checkProjectIn.bind(undefined, miniflare, 'typeCheck');
 export const projectDiagnostics = checkProjectIn.bind(undefined, miniflare, 'checkProject');
 export const verifyFiles = checkProjectIn.bind(undefined, miniflare, 'verifyFiles');
+export const formatFiles = checkProjectIn.bind(undefined, miniflare, 'formatFiles');
+export const measureFiles = checkProjectIn.bind(undefined, miniflare, 'measureFiles');
+export const summarizeFiles = checkProjectIn.bind(undefined, miniflare, 'summarizeFiles');
 
 export async function withFreshWorker(
   run: (invoke: typeof call, check: typeof checkProject) => Promise<void>
@@ -49,7 +52,7 @@ async function callIn(
 
 function checkProjectIn(
   worker: Miniflare,
-  operation: 'typeCheck' | 'checkProject' | 'verifyFiles',
+  operation: 'typeCheck' | 'checkProject' | 'verifyFiles' | 'formatFiles' | 'measureFiles' | 'summarizeFiles',
   files: Record<string, string>,
   options?: object
 ): Promise<{ status: number; body: unknown }> {

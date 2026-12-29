@@ -1,9 +1,26 @@
 import { expect, test } from 'vitest';
 
-import { projectDiagnostics, verifyFiles } from '../helpers/worker';
+import { formatFiles, projectDiagnostics, verifyFiles } from '../helpers/worker';
 
 const service = 'export const get = async () => 1;\n';
 const floating = 'typescript/no-floating-promises';
+
+test('formats a batch without linting and isolates syntax rejections', async () => {
+  const files = { 'a.ts': 'debugger;', 'bad.json': '{"x":', 'notes.unknown': 'text  ' };
+  expect(await formatFiles(files)).toMatchObject({
+    status: 200,
+    body: {
+      result: {
+        files: { ...files, 'a.ts': 'debugger;\n' },
+        diagnostics: {
+          'a.ts': [],
+          'bad.json': expect.arrayContaining([expect.objectContaining({ rule: 'syntax-error' })]),
+          'notes.unknown': [],
+        },
+      },
+    },
+  });
+});
 
 test('rejects lossy source conversion even without edits and preserves literal replacement characters', async () => {
   for (const file of ['raw.unknown', 'app.js']) {

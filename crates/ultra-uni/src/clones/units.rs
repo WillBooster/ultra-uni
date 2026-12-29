@@ -7,7 +7,7 @@ use tree_sitter::Node;
 
 use crate::language::Profile;
 use crate::lint::{LineIndex, Position};
-use crate::metrics::{self, ScanMode, Step};
+use crate::metrics::{self, Detail, Scan, ScanMode, Step};
 use crate::parse;
 use crate::tree::{KindCache, code_children, first_code_child, walk, wrapped_value};
 
@@ -114,34 +114,47 @@ impl CloneSource {
         }))
     }
 
-    fn from_tree(source: &str, root: Node, profile: &Profile) -> Self {
-        let scan = metrics::scan(source, root, profile, &|_| 0, &[], ScanMode::Statements);
-        let statements = scan.statements.unwrap_or_default();
+    pub(crate) fn from_tree(source: &str, root: Node, profile: &Profile) -> Self {
+        Self::scan(source, root, profile, Detail::Summary).0
+    }
+
+    pub(crate) fn scan(
+        source: &str,
+        root: Node,
+        profile: &Profile,
+        detail: Detail,
+    ) -> (Self, Scan) {
+        let mode = ScanMode::Statements(detail);
+        let mut scan = metrics::scan(source, root, profile, &|_| 0, &[], mode);
+        let statements = scan.statements.take().unwrap_or_default();
         let owned = owned_tokens(source, root, &statements, profile);
         let lines = LineIndex::new(source);
         let mut open: Vec<u32> = Vec::new();
         let mut lists = HashMap::new();
-        let mut read = Self::default();
+        let mut read = Self {
+            units: Vec::with_capacity(statements.len()),
+            tokens: Vec::with_capacity(owned.iter().map(Vec::len).sum()),
+        };
         for (Statement { range, list }, tokens) in statements.into_iter().zip(owned) {
             let index = read.units.len() as u32;
-            let end = lines.position(range.end);
+            let start = lines.position(range.start);
             while let Some(&last) = open.last()
-                && read.units[last as usize].end <= lines.position(range.start)
+                && read.units[last as usize].end <= start
             {
                 read.units[last as usize].subtree_end = index;
                 open.pop();
             }
             let count = lists.len() as u32;
             let list = *lists.entry((open.last().copied(), list)).or_insert(count);
-            let start = read.tokens.len() as u32;
+            let offset = read.tokens.len() as u32;
             let (shape, text) = fingerprints(&tokens);
             read.tokens.extend(tokens);
             read.units.push(Unit {
-                start: lines.position(range.start),
-                end,
+                start,
+                end: lines.position(range.end),
                 list,
                 subtree_end: index + 1,
-                tokens: start..read.tokens.len() as u32,
+                tokens: offset..read.tokens.len() as u32,
                 shape,
                 text,
             });
@@ -151,7 +164,7 @@ impl CloneSource {
         for last in open {
             read.units[last as usize].subtree_end = count;
         }
-        read
+        (read, scan)
     }
 }
 

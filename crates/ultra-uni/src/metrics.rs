@@ -25,8 +25,7 @@ pub enum Detail {
 pub enum ScanMode {
     Single(Detail),
     Configuration(Detail),
-    /// A summary that also lists the statements.
-    Statements,
+    Statements(Detail),
 }
 
 /// The written code that causes an increment, by its byte offsets, which every view of a file
@@ -157,16 +156,21 @@ struct LogicalOperator<'t> {
     place: Nesting,
 }
 
-/// The complexity of `tree`, parsed from `source`.
-pub fn complexity(source: &str, tree: Tree, profile: &Profile, detail: Detail) -> Complexity {
-    let scan = scan(
-        source,
-        tree.root_node(),
-        profile,
-        &|_| 0,
-        &[],
-        ScanMode::Single(detail),
-    );
+pub fn complexity(
+    source: &str,
+    tree: Tree,
+    profile: &Profile,
+    detail: Detail,
+    clones: Option<&mut clones::CloneSource>,
+) -> Complexity {
+    let root = tree.root_node();
+    let scan = if let Some(clones) = clones {
+        let (read, scan) = clones::CloneSource::scan(source, root, profile, detail);
+        *clones = read;
+        scan
+    } else {
+        scan(source, root, profile, &|_| 0, &[], ScanMode::Single(detail))
+    };
     drop(tree);
     Merged::single(scan, source, detail)
 }
@@ -267,9 +271,10 @@ impl<'a> Scanner<'a> {
         mode: ScanMode,
     ) -> Self {
         let (detail, running) = match mode {
-            ScanMode::Single(detail) => (detail, Some(Totals::new(detail, 0))),
+            ScanMode::Single(detail) | ScanMode::Statements(detail) => {
+                (detail, Some(Totals::new(detail, 0)))
+            }
             ScanMode::Configuration(detail) => (detail, None),
-            ScanMode::Statements => (Detail::Summary, Some(Totals::new(Detail::Summary, 0))),
         };
         let mut scanner = Self {
             source,
@@ -280,7 +285,7 @@ impl<'a> Scanner<'a> {
             orders: running.is_none().then(HashMap::new),
             found: Scan {
                 running,
-                statements: matches!(mode, ScanMode::Statements).then(Vec::new),
+                statements: matches!(mode, ScanMode::Statements(_)).then(Vec::new),
                 ..Scan::default()
             },
         };
