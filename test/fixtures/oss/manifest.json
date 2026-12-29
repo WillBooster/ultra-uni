@@ -3202,5 +3202,11 @@
     "repository": "https://github.com/Kong/insomnia",
     "commit": "7058f1044b4410c38b68cd4fa7b34a9152ae407b",
     "path": "packages/insomnia/src/routes/organization.$organizationId.project.$projectId.update-ruleset.tsx"
+  },
+  {
+    "file": "ace-hash_handler.js",
+    "repository": "https://github.com/ajaxorg/ace",
+    "commit": "2e1b35190636654b14b089383e031ff3f065369b",
+    "path": "src/keyboard/hash_handler.js"
   }
 ]

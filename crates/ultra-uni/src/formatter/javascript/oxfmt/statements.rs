@@ -1,6 +1,6 @@
 //! Statements.
 
-use super::super::{bare, child, has_comments, operators, parentheses, unparenthesized};
+use super::super::{bare, child, comments, has_comments, operators, parentheses, unparenthesized};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -13,8 +13,13 @@ pub fn before_clause<'a>(f: &Formatter<'a>, clause: Node<'a>, follows_block: boo
     let mut stays = follows_block;
     for (comment, doc) in f.printed_comments(clause, |attached| &attached.leading) {
         let breaks = f.newlines_before(comment.start());
-        parts.extend([f.comment_separator(breaks), doc]);
-        stays = follows_block && breaks == 0 && !comment.text().starts_with("//");
+        let line_comment = comments::is_line_comment(comment);
+        if line_comment && breaks == 0 {
+            parts.push(f.comments_after(&[(comment, doc)]));
+        } else {
+            parts.extend([f.comment_separator(breaks), doc]);
+        }
+        stays = follows_block && breaks == 0 && !line_comment;
     }
     parts.push(if stays { f.space() } else { f.hard_line() });
     f.concat(parts)

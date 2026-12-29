@@ -15,6 +15,12 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'ignores the width of a trailing line comment before else',
+    file: 'ace-hash_handler.js',
+    lines: `      if ((!hashId || hashId == 4) && keyString.length == 1) data.$keyChain = data.$keyChain.slice(0, -key.length - 1); // wait for input
+`,
+  },
+  {
     layout: 'keeps a curried callback body inside the function with the typed parameter',
     file: 'insomnia-update-ruleset.tsx',
     lines: `    }) => {

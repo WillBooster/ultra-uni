@@ -333,7 +333,7 @@ fn unterminated_statement(comment: Node, starts_line: bool) -> Option<Node> {
     statement
 }
 
-fn is_line_comment(comment: Node) -> bool {
+pub fn is_line_comment(comment: Node) -> bool {
     !comment.text().starts_with("/*")
 }
 
