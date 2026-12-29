@@ -4300,5 +4300,11 @@
     "repository": "https://github.com/LXGaming/BukkitBootstrap",
     "commit": "c0afee59a9ee3b03319439102533fccf3d221e26",
     "path": "src/main/java/io/github/lxgaming/bukkitbootstrap/Main.java"
+  },
+  {
+    "file": "dart-pubspec.dart",
+    "repository": "https://github.com/dart-lang/tools",
+    "commit": "23cb6c3dc0c6ab6199b12f989ed804cd4341e96d",
+    "path": "pkgs/pubspec_parse/lib/src/pubspec.dart"
   }
 ]

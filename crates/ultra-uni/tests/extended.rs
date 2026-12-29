@@ -69,6 +69,11 @@ fn counts_reads_through_binding_patterns_and_aliases() {
             &[(95, 7)],
         ),
         (
+            "dart",
+            include_str!("../../../test/fixtures/oss/dart-pubspec.dart"),
+            &[(300, 3)],
+        ),
+        (
             "go",
             include_str!("../../../test/fixtures/oss/media-sort-search.go"),
             &[(32, 64)],

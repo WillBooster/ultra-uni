@@ -296,7 +296,10 @@ fn is_variable(kind: &str) -> bool {
 
 impl<'a> Context<'a> {
     fn new(node: Node<'a>, inherited: Role) -> Self {
-        let kind = node.kind();
+        let kind = match node.kind() {
+            "for_element" => "for_statement",
+            kind => kind,
+        };
         let role = match kind {
             "for_statement" if node.child_by_field_name("value").is_some() => Role::Write,
             "value_argument" if node.children(&mut node.walk()).any(|n| n.kind() == "=") => {
