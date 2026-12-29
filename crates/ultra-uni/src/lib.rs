@@ -194,7 +194,11 @@ export interface FixOptions extends LintOptions {
 }
 
 export interface FormatOptions {
-  /** 'oxfmt' targets 120 columns in scripts, style sheets, JSON, GraphQL, YAML and markup, including supported code blocks in Markdown. */
+  /**
+   * 'oxfmt' targets 120 columns in JavaScript, JSX, TypeScript, TSX, CSS, Less, SCSS, JSON, JSONC,
+   * JSON5, GraphQL, YAML flow collections, HTML and Vue. Supported Markdown code fences and
+   * script and style blocks in HTML and Vue use the same profile.
+   */
   profile?: 'default' | 'oxfmt';
 }
 
