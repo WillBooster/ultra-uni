@@ -521,7 +521,8 @@ impl<'a> Project<'a> {
         self.member(owner, key, false)
     }
 
-    /// The type that a member of `object` takes, if it differs from the one it has.
+    /// Only `None` permits falling back to the read type. A setter gives `Some` even when its
+    /// parameter has the same type, or `Some(Type::Opaque)` when the write type is unresolved.
     pub(super) fn setter_type(&self, object: &Type<'a>, key: &str) -> Option<Type<'a>> {
         let (site, class_value) = match object {
             Type::Shape(site) | Type::Applied(site, _) => (*site, false),
