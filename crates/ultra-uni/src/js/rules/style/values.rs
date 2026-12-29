@@ -36,9 +36,7 @@ fn null(ctx: &mut Ctx, id: Id) {
     let is_needed = match ast.kind(parent) {
         K::LiteralType => true,
         K::Binary => matches!(ast.operator(parent), "===" | "!=="),
-        K::Args => ast
-            .parent(parent)
-            .is_some_and(|call| takes_null(ast, call, outer)),
+        K::Args => takes_null(ast, parent, outer),
         _ => false,
     };
     if !is_needed {
@@ -46,16 +44,26 @@ fn null(ctx: &mut Ctx, id: Id) {
     }
 }
 
-fn takes_null(ast: &Ast, call: Id, null: Id) -> bool {
+fn takes_null(ast: &Ast, list: Id, null: Id) -> bool {
+    let Some(call) = ast.parent(list) else {
+        return false;
+    };
     if !is_call(ast, call) || ast.field(call, F::OptionalChain).is_some() {
         return false;
     }
-    let args = ast.args(call);
+    let mut args = ast.children(list);
+    let Some(first) = args.next() else {
+        return false;
+    };
+    let second = args.next();
+    if args.next().is_some() {
+        return false;
+    }
     if ast
         .field(call, F::Function)
         .is_some_and(|callee| ast.is_ident(callee, "useRef"))
     {
-        return args.len() == 1;
+        return second.is_none();
     }
     let Some(method) = method_call(ast, call) else {
         return false;
@@ -63,11 +71,9 @@ fn takes_null(ast: &Ast, call: Id, null: Id) -> bool {
     let is_plain = ast.kind(method.member) == K::Member;
     let on = |name| ast.is_ident(ast.peel_types(method.object), name);
     match method.name {
-        "create" => is_plain && on("Object") && args.len() <= 2 && args[0] == null,
-        "useRef" => on("React") && args.len() == 1,
-        "insertBefore" => {
-            is_plain && args.len() == 2 && args[1] == null && ast.kind(args[0]) != K::Spread
-        }
+        "create" => is_plain && on("Object") && first == null,
+        "useRef" => on("React") && second.is_none(),
+        "insertBefore" => is_plain && second == Some(null) && ast.kind(first) != K::Spread,
         _ => false,
     }
 }
@@ -301,6 +307,8 @@ fn object_default(ctx: &mut Ctx, function: Id) {
     }
 }
 
+const OMIT_UNDEFINED: &str = "Omit `undefined` if the types and behavior stay the same";
+
 // code-gauge-allow functionNcss -- one arm per place where `undefined` can be omitted
 fn undefined(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
@@ -339,11 +347,9 @@ fn undefined(ctx: &mut Ctx, id: Id) {
             };
             after(ast.field(parent, F::Type).unwrap_or(name))
         }
-        K::AssignPattern | K::ObjectAssignPattern | K::RequiredParam | K::OptionalParam => {
-            if !is_useless_default(ast, parent, outer) {
-                return;
-            }
-            // TypeScript would require the argument, and a function counts it in its `length`.
+        K::AssignPattern | K::ObjectAssignPattern
+            if ast.parent_kind(parent) != K::Params && ast.field_of(outer) == F::Right =>
+        {
             None
         }
         K::Args => {
@@ -352,12 +358,7 @@ fn undefined(ctx: &mut Ctx, id: Id) {
         }
         _ => return,
     };
-    ctx.report_fix(
-        UNDEFINED,
-        id,
-        "Omit `undefined` if the types and behavior stay the same",
-        fix,
-    );
+    ctx.report_fix(UNDEFINED, id, OMIT_UNDEFINED, fix);
 }
 
 fn returns_value(ast: &Ast, id: Id) -> bool {
@@ -385,19 +386,20 @@ pub fn return_type(ast: &Ast, function: Id) -> Option<Id> {
     })
 }
 
-fn is_useless_default(ast: &Ast, target: Id, value: Id) -> bool {
-    let Some(list) = ast.parent(target) else {
-        return false;
-    };
-    if parameter_default(ast, target).or_else(|| ast.field(target, F::Right)) != Some(value) {
-        return false;
+pub(super) fn parameter_defaults(ctx: &mut Ctx, list: Id) {
+    let ast = ctx.ast;
+    for parameter in ast.children(list) {
+        if let Some(value) = parameter_default(ast, parameter).map(|value| ast.peel(value))
+            && ctx.is_undefined(value)
+        {
+            // Removing the default can change the function's arity.
+            ctx.report(UNDEFINED, value, OMIT_UNDEFINED);
+        }
+        // A required parameter cannot follow an optional one.
+        if ast.kind(parameter) == K::OptionalParam {
+            break;
+        }
     }
-    // A required parameter cannot follow an optional one.
-    ast.kind(list) != K::Params
-        || !ast
-            .children(list)
-            .take_while(|&other| other != target)
-            .any(|other| ast.kind(other) == K::OptionalParam)
 }
 
 fn trailing_undefined(ctx: &mut Ctx, args: Id, id: Id) {

@@ -185,6 +185,7 @@ impl Selection {
                 "Import the type at the top of the file with `import type`",
             ),
             K::MethodSig | K::AbstractMethodSig if self.return_type => returns::check(ctx, id),
+            K::Params if self.undefined => values::parameter_defaults(ctx, id),
             _ if ctx.ast.is_function(id) => {
                 if self.return_type {
                     returns::check(ctx, id);
