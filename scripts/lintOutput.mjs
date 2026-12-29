@@ -1,3 +1,5 @@
+import { oxlintDiagnostics } from '../dist/oxlintDiagnostics.js';
+
 export function lintOutput(flags, count) {
   if (flags.format !== undefined && flags.format !== 'json') throw new Error('--format expects json');
   if (flags.format && flags.json) throw new Error('Choose one of --json and --format json');
@@ -7,13 +9,15 @@ export function lintOutput(flags, count) {
   const report = reporter(flags, count);
   return {
     add(file, source, findings) {
-      const emit = report.forFile(file, source, findings);
-      for (const finding of findings) {
-        const error = finding.severity === 'error';
-        hasErrors ||= error;
-        warnings += Number(!error);
-        if (error || !flags.quiet) emit(finding);
+      if (flags.allow === 'all') {
+        findings = findings.filter(({ rule }) => rule === undefined || rule === 'syntax-error');
       }
+      for (const finding of findings) {
+        if (finding.severity === 'error') hasErrors = true;
+        else warnings++;
+      }
+      const visible = flags.quiet ? findings.filter((finding) => finding.severity === 'error') : findings;
+      report.add(file, source, visible);
     },
     finish() {
       report.finish();
@@ -25,73 +29,21 @@ export function lintOutput(flags, count) {
 function reporter(flags, count) {
   const diagnostics = [];
   return {
-    forFile(file, source, findings) {
-      if (flags.json) return (finding) => diagnostics.push({ file, ...finding });
-      if (!flags.format) return (finding) => printDiagnostic(file, finding);
-      const spans = byteSpans(source, findings);
-      return (finding) => diagnostics.push(oxlintDiagnostic(file, finding, spans));
+    add(file, source, visible) {
+      if (flags.format) {
+        for (const diagnostic of oxlintDiagnostics(file, source, visible)) diagnostics.push(diagnostic);
+        return;
+      }
+      for (const finding of visible) {
+        if (flags.json) diagnostics.push({ file, ...finding });
+        else printDiagnostic(file, finding);
+      }
     },
     finish() {
       if (flags.format) console.log(JSON.stringify({ diagnostics, number_of_files: count }));
       else if (flags.json) console.log(JSON.stringify(diagnostics));
     },
   };
-}
-
-function byteSpans(source, findings) {
-  const positions = findings.flatMap(({ start, end }) => [start, end]);
-  const offsets = new Map();
-  let line = 1;
-  let lineStart = 0;
-  let lineByte = 0;
-  let index = 0;
-  let offset = 0;
-  for (const point of positions.toSorted((a, b) => a.line - b.line || a.column - b.column)) {
-    if (line < point.line) {
-      while (line < point.line) {
-        lineStart = source.indexOf('\n', lineStart) + 1;
-        line++;
-      }
-      offset += Buffer.byteLength(source.slice(index, lineStart));
-      index = lineStart;
-      lineByte = offset;
-    }
-    const next = lineStart + point.column - 1;
-    offset += Buffer.byteLength(source.slice(index, next));
-    index = next;
-    offsets.set(point, { offset, line, column: offset - lineByte + 1 });
-  }
-  return offsets;
-}
-
-function oxlintDiagnostic(filename, finding, spans) {
-  const { message, severity, rule, start, end } = finding;
-  const span = spans.get(start);
-  const length = spans.get(end).offset - span.offset;
-  return {
-    filename,
-    message,
-    severity,
-    code: diagnosticCode(rule, finding.code),
-    labels: [{ span: { ...span, length } }],
-  };
-}
-
-function diagnosticCode(rule, code) {
-  if (code) return `typescript(${code})`;
-  const [plugin, name] = rule.split('/');
-  if (name) return `${plugin}(${name})`;
-  const common = [
-    'bare-except',
-    'duplicate-attribute',
-    'duplicate-case',
-    'duplicate-key',
-    'empty-conditional',
-    'syntax-error',
-    'trailing-whitespace',
-    'unreachable-code',
-  ];
-  return `${common.includes(rule) ? 'ultra-uni' : 'eslint'}(${rule})`;
 }
 
 function lintStatus(hasErrors, warnings, limit, quiet) {

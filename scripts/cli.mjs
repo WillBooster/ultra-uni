@@ -29,13 +29,14 @@ import {
   supportedLanguages,
   verifyFiles,
 } from '../dist/node.js';
+import { createSummary } from '../dist/summary.js';
 import { cleanFiles } from './cleanFiles.mjs';
 import { lintOutput } from './lintOutput.mjs';
 
 const usage = `Usage: ultra-uni <command> [options] <paths...>
   lint     [--cache] [--config file.json] [--fix [--unsafe] | --fix-dangerously]
            [--deny-warnings | --max-warnings N] [--quiet] [--json | --format json]
-           [--type-aware] [--type-check] [--load-declarations] [--project-config file.json]
+           [--type-aware] [--type-check] [-A all] [--load-declarations] [--project-config file.json]
   format   [--cache] [--check | --write] [--profile default|oxfmt]
            [--sort-imports] [--sort-package-json]
   measure  Print aggregate complexity metrics as JSON
@@ -51,6 +52,7 @@ Automatic ignore files must be regular files. A linked ignore file stops the sea
 Use --cache to remember clean single-file checks under .cache/ultra-uni.
 
 --type-aware adds project lint rules. --type-check also reports type errors.
+-A all or --allow all keeps only syntax and type diagnostics and skips fixes.
 Only selected JS, TS, TSX and package.json files under the current directory
 form the project. --load-declarations adds referenced dependency types as
 read-only context. --project-config accepts checkProject options.
@@ -100,6 +102,7 @@ function main([command, ...args]) {
     [
       'lint',
       {
+        allow: { ...string, short: 'A' },
         config: string,
         cache: flag,
         fix: flag,
@@ -139,12 +142,14 @@ function main([command, ...args]) {
     },
   });
   if (values.help) return help();
+  if (values.allow !== undefined && values.allow !== 'all') throw new Error('--allow expects all');
   if (values['fix-dangerously']) {
     if (values.fix) throw new Error('Choose one of --fix and --fix-dangerously');
     values.fix = true;
     values.unsafe = true;
   }
   validateOptions(values, positionals);
+  if (values.allow === 'all') values.fix = false;
   const stdin = values['stdin-filepath'];
   const files = stdin === undefined ? collect(positionals, command, values) : new Map([[stdin, languageOf(stdin)]]);
   if (files.size === 0 && !values['no-error-on-unmatched-pattern']) throw new Error('No supported files selected');
@@ -184,20 +189,14 @@ function run(action, files, stdin) {
 }
 
 function measureFiles() {
-  const totals = { functionCount: 0, cyclomaticComplexity: 0, cognitiveComplexity: 0, ncss: 0, maxNestingDepth: 0 };
-  const directivesIgnored = [];
+  const summary = createSummary();
   return {
     process(file, language, source) {
-      const metrics = measureSummary(language, source);
-      for (const key of ['functionCount', 'cyclomaticComplexity', 'cognitiveComplexity', 'ncss']) {
-        totals[key] += metrics[key];
-      }
-      totals.maxNestingDepth = Math.max(totals.maxNestingDepth, metrics.maxNestingDepth);
-      if (metrics.directivesIgnored) directivesIgnored.push(file);
+      summary.add(file, measureSummary(language, source));
       return 0;
     },
     finish(status) {
-      if (!status) console.log(JSON.stringify({ ...totals, directivesIgnored }));
+      if (!status) console.log(JSON.stringify(summary.totals));
     },
   };
 }

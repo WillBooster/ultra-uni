@@ -85,6 +85,11 @@ export interface DetailedMetrics extends Metrics {
   functions?: DetailedFunctionMetrics[];
 }
 
+export interface ProjectMetrics {
+  metrics: Record<string, DetailedMetrics>;
+  clones: CloneGroup[];
+}
+
 export interface DetailedFunctionMetrics extends FunctionMetrics {
   /** The declared name, or the name of the variable, field, or key that a function written as a value is bound to. */
   name?: string;
@@ -208,7 +213,7 @@ export interface FormatOptions {
   profile?: 'default' | 'oxfmt';
   /** Reorders groups of static imports. This can change module evaluation order. */
   sortImports?: boolean;
-  /** Treat valid JSON in json or jsonc input as a package manifest. verifyFiles applies this only to package.json. */
+  /** Treat JSON as a package manifest. formatFiles and verifyFiles apply this only to package.json. */
   sortPackageJson?: boolean;
 }
 
@@ -239,6 +244,11 @@ export interface CloneCopy {
 export interface EditResult {
   code: string;
   diagnostics: Diagnostic[];
+}
+
+export interface FormatResults {
+  files: Record<string, string>;
+  diagnostics: Record<string, Diagnostic[]>;
 }
 
 export type Rule =
@@ -419,6 +429,12 @@ pub fn detect_language(path: &str) -> Option<String> {
     detect::detect(path).map(str::to_owned)
 }
 
+#[wasm_bindgen(js_name = detectMetricLanguage, skip_typescript)]
+pub fn detect_metric_language(path: &str) -> Option<String> {
+    let id = detect::detect(path)?;
+    language::resolve(id)?.profile.map(|_| id.to_owned())
+}
+
 /// Parses `source` and returns its syntax tree as an S-expression.
 #[wasm_bindgen(js_name = syntaxTree)]
 pub fn syntax_tree(
@@ -477,28 +493,41 @@ pub struct Metrics {
 }
 
 pub fn measure_source(language: &str, source: &str, detail: Detail) -> Result<Metrics, String> {
-    let mut metrics = Metrics::default();
-    match detail {
-        Detail::Summary
-            if language::resolve(language).is_some_and(|spec| spec.profile.is_none()) =>
-        {
+    read_metrics(language, source, detail, None)
+}
+
+pub fn measure_source_with_clones(
+    language: &str,
+    source: &str,
+) -> Result<(Metrics, CloneSource), String> {
+    let mut clones = CloneSource::default();
+    let metrics = read_metrics(language, source, Detail::Detailed, Some(&mut clones))?;
+    Ok((metrics, clones))
+}
+
+fn read_metrics(
+    language: &str,
+    source: &str,
+    detail: Detail,
+    clones: Option<&mut CloneSource>,
+) -> Result<Metrics, String> {
+    let detailed = detail == Detail::Detailed;
+    let mut metrics = Metrics {
+        bytes: detailed.then_some(source.len()),
+        code_line_numbers: detailed.then(Vec::new),
+        ..Metrics::default()
+    };
+    if detail == Detail::Summary {
+        if parse::spec(language)?.profile.is_none() {
             metrics.complexity = Some(Complexity::default());
             return Ok(metrics);
         }
-        Detail::Full | Detail::Detailed => {
-            if detail == Detail::Detailed {
-                metrics.bytes = Some(source.len());
-                metrics.code_line_numbers = Some(Vec::new());
-            }
-            if let Some(tree) = parse::custom_syntax(language, source) {
-                metrics.lines = Some(lines::measure_syntax_lines(
-                    &tree,
-                    &mut metrics.code_line_numbers,
-                ));
-                return Ok(metrics);
-            }
-        }
-        Detail::Summary => {}
+    } else if let Some(tree) = parse::custom_syntax(language, source) {
+        metrics.lines = Some(lines::measure_syntax_lines(
+            &tree,
+            &mut metrics.code_line_numbers,
+        ));
+        return Ok(metrics);
     }
     let (spec, tree) = parse::parse(language, source)?;
     if detail != Detail::Summary {
@@ -522,10 +551,15 @@ pub fn measure_source(language: &str, source: &str, detail: Detail) -> Result<Me
                 .transpose()
         });
     metrics.directives_ignored = configured.is_err();
-    metrics.complexity = Some(
-        (configured.ok().flatten())
-            .unwrap_or_else(|| metrics::complexity(source, tree, profile, detail)),
-    );
+    metrics.complexity = Some(match configured.ok().flatten() {
+        Some(complexity) => {
+            if let Some(clones) = clones {
+                *clones = CloneSource::from_tree(source, root, profile);
+            }
+            complexity
+        }
+        None => metrics::complexity(source, tree, profile, detail, clones),
+    });
     Ok(metrics)
 }
 
@@ -571,6 +605,16 @@ pub fn check_resolved(
     to_js(&result).map_err(Into::into)
 }
 
+/// Format recognized paths and report syntax rejections alongside the unchanged originals.
+#[wasm_bindgen(js_name = formatFiles, unchecked_return_type = "FormatResults")]
+pub fn format_files(
+    #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "FormatOptions")] options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let files = project_files(&files, true)?;
+    to_js(&verify::format(files, read_options(&options)?)?).map_err(Into::into)
+}
+
 /// Lint files by path, optionally formatting and fixing them before reporting diagnostics.
 /// Paths and contents must be well-formed UTF-16. Unknown file types pass through unchanged.
 #[wasm_bindgen(js_name = verifyFiles, unchecked_return_type = "VerifyResults")]
@@ -590,16 +634,48 @@ pub fn find_clones(
     #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
     #[wasm_bindgen(unchecked_optional_param_type = "CloneOptions")] options: JsValue,
 ) -> Result<JsValue, JsValue> {
-    let files = project_files(&files, false)?;
-    let options = read_options(&options)?;
-    let sources = (files.into_iter())
-        .filter_map(|(path, source)| {
-            let language = detect::detect(&path)?;
-            Some(CloneSource::read(language, &source).map(|read| (path, read)))
-        })
-        .collect::<Result<_, _>>()
-        .map_err(js_error)?;
-    to_js(&clones::find_clones(&sources, options).map_err(js_error)?).map_err(Into::into)
+    to_js(&compare_files(&files, &options, None)?).map_err(Into::into)
+}
+
+#[derive(Serialize)]
+struct ProjectMetrics {
+    metrics: BTreeMap<String, Metrics>,
+    clones: Vec<clones::CloneGroup>,
+}
+
+/// Detailed metrics for each recognized path and copies within and across those files.
+#[wasm_bindgen(js_name = measureFiles, unchecked_return_type = "ProjectMetrics")]
+pub fn measure_files(
+    #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
+    #[wasm_bindgen(unchecked_optional_param_type = "CloneOptions")] options: JsValue,
+) -> Result<JsValue, JsValue> {
+    let mut metrics = BTreeMap::new();
+    let clones = compare_files(&files, &options, Some(&mut metrics))?;
+    to_js(&ProjectMetrics { metrics, clones }).map_err(Into::into)
+}
+
+fn compare_files(
+    files: &JsValue,
+    options: &JsValue,
+    mut metrics: Option<&mut BTreeMap<String, Metrics>>,
+) -> Result<Vec<clones::CloneGroup>, JsValue> {
+    let files = project_files(files, false)?;
+    let options = read_options(options)?;
+    let mut sources = BTreeMap::new();
+    for (path, source) in files {
+        let Some(language) = detect::detect(&path) else {
+            continue;
+        };
+        let read = if let Some(metrics) = &mut metrics {
+            let (result, read) = measure_source_with_clones(language, &source).map_err(js_error)?;
+            metrics.insert(path.clone(), result);
+            read
+        } else {
+            CloneSource::read(language, &source).map_err(js_error)?
+        };
+        sources.insert(path, read);
+    }
+    clones::find_clones(&sources, options).map_err(|message| js_error(message).into())
 }
 
 fn project_files(

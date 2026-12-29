@@ -1,4 +1,7 @@
-use ultra_uni::{Detail, detect_language, measure_source};
+use std::collections::BTreeMap;
+
+use ultra_uni::clones::{CloneOptions, CloneSource, find_clones};
+use ultra_uni::{Detail, detect_language, measure_source, measure_source_with_clones};
 
 #[test]
 fn reads_native_metrics_at_each_detail_level() {
@@ -24,6 +27,30 @@ fn reads_native_metrics_at_each_detail_level() {
     assert_eq!(details.node_type.as_ref(), "function_declaration");
     assert_eq!(details.name.as_deref(), Some("double"));
     assert_eq!(details.parameter_count, 1);
+}
+
+#[test]
+fn combined_measurement_compares_written_code_even_in_inactive_arms() {
+    let function = "int f(int x) { if (x) return 1; return 0; }";
+    for (source, line, count, ignored) in [
+        (function.to_owned(), 1, 1, false),
+        (format!("#if 0\n{function}\n#endif\n"), 2, 0, false),
+        (format!("#if 1 / 0\n{function}\n#endif\n"), 2, 1, true),
+    ] {
+        let (metrics, clones) = measure_source_with_clones("c", &source).unwrap();
+        assert_eq!(metrics.directives_ignored, ignored);
+        assert_eq!(metrics.complexity.unwrap().function_count, count);
+        let sources = BTreeMap::from([
+            ("a.c".to_owned(), clones),
+            ("b.c".to_owned(), CloneSource::read("c", function).unwrap()),
+        ]);
+        let options = CloneOptions {
+            min_tokens: 10,
+            ..CloneOptions::default()
+        };
+        let groups = find_clones(&sources, options).unwrap();
+        assert_eq!(groups[0].copies[0].line_numbers, [line]);
+    }
 }
 
 #[test]

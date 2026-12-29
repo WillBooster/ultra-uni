@@ -233,8 +233,23 @@ debugger;
   const checked = run([...args, '--type-check'], '', 'bun');
   expect(checked.status).toBe(1);
   expect(JSON.parse(checked.stdout)).toMatchObject([method, typeError, single]);
+  const types = run([...args, '--type-aware', '--type-check', '-A', 'all']);
+  expect(types.status).toBe(1);
+  expect(JSON.parse(types.stdout)).toMatchObject([typeError]);
   const quiet = run(['lint', '.', '--type-aware', '--type-check', '--quiet']);
   expect(quiet.stdout).toMatch(/^app\.ts:3:14 error TS2322 [^\n]+\n$/u);
+});
+
+test('allowing all rules keeps syntax errors and prevents writes and warning counts', () => {
+  const source = 'if (!!ready) run();\n';
+  writeFileSync(path.join(cwd, 'app.js'), source);
+  const args = ['lint', '--allow', 'all', '--deny-warnings', '--fix', '--json', '.'];
+  expect(run(args)).toMatchObject({ status: 0, stdout: '[]\n' });
+  expect(readFileSync(path.join(cwd, 'app.js'), 'utf8')).toBe(source);
+  writeFileSync(path.join(cwd, 'bad.json'), '{');
+  const syntax = run(args);
+  expect(syntax.status).toBe(1);
+  expect(JSON.parse(syntax.stdout)).toMatchObject([{ file: 'bad.json', rule: 'syntax-error' }]);
 });
 
 const clockArgs = ['lint', '--json', 'app.ts', '--load-declarations'];

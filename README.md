@@ -66,10 +66,12 @@ For editors and services, two operations return an `EditResult` with `code` and 
 - `lintAndFix(language, source, options)` accepts the options of `fix`. The code is the result of `fix`, and the diagnostics are what `lint` reports on that result. The last fix pass can supply both, even when there was nothing to fix.
 - `formatWithDiagnostics(language, source)` returns formatted code with an empty diagnostics array on success. When formatting fails and the linter can locate syntax errors, it returns the original code and those syntax errors. The formatter can accept code that the linter flags, including JSON5 syntax in JSON. Run `lint` for a separate validity check. Failures without syntax diagnostics and Worker budget errors still throw.
 
-Use `verifyFiles` to process an in-memory map of paths to source strings. Paths and contents must be well-formed UTF-16. The call rejects unpaired surrogates because a round trip through UTF-8 would change the returned text. It always runs single-file lint. Formatting, fixes and project checks are opt-in.
+Use `formatFiles(files, options)` to format an in-memory map of paths to source strings. The options match `format`. The result contains two maps keyed by every input path, `files` for the resulting text and `diagnostics` for syntax errors that prevented formatting. A syntax rejection keeps that file intact as in `formatWithDiagnostics`. Unknown file types pass through unchanged with no diagnostics. Other failures, including Worker memory limits, throw.
+
+Use `verifyFiles` for single-file lint with optional formatting, fixes and project checks. Both batch operations require well-formed UTF-16 paths and contents. They reject unpaired surrogates because a round trip through UTF-8 would change the returned text. Both apply `sortPackageJson` only to files named `package.json`.
 
 ```ts
-import { verifyFiles } from 'ultra-uni';
+import { oxlintDiagnostics, verifyFiles } from 'ultra-uni';
 
 const { files, lint, types } = verifyFiles(
   {
@@ -83,10 +85,14 @@ const { files, lint, types } = verifyFiles(
     project: { rules: { 'typescript/no-floating-promises': 'error' } },
   }
 );
-// lint['app.ts'] locates the unhandled promise on line 2 of files['app.ts'].
+const path = 'app.ts';
+const findings = oxlintDiagnostics(path, files[path], [...lint[path], ...types[path]]);
+// findings[0].labels[0].span locates the unhandled promise on line 2.
 ```
 
 Processing runs in order. `format` accepts formatter options and keeps the original text on syntax rejection as in `formatWithDiagnostics`. A `fix` of `'safe'` applies safe fixes, while `'unsafe'` also permits changes to behavior. The `lint` and `project` settings match `lint` and `checkProject`. All diagnostics refer to the returned files. Project lint appears alongside single-file findings in `lint`, and type errors appear in `types`. Each map includes every input path, with unknown file types preserved and empty arrays for checks that did not run. With `project`, all paths must be project-relative and distinct after normalization. Without fixes, the two lint passes share JavaScript and TypeScript syntax and bindings.
+
+`oxlintDiagnostics(filename, source, findings)` takes lint or type diagnostics in any order and returns the corresponding entries of the CLI's `lint --format json` output in that order. Pass the exact source the findings describe. The helper uses it to convert UTF-16 columns to UTF-8 byte offsets, lengths and columns.
 
 Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `markdown`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, `vue`, `yaml`, and `zig`.
 
@@ -129,6 +135,7 @@ Use `--stdin-filepath` with any command to read standard input and infer the lan
 - `lint --type-aware` also runs the project lint rules on the selected files after fixes. `--type-check` includes these rules and TypeScript errors. Use `--project-config <file>` for a JSON object of `checkProject` options. Pass all relevant project sources, declarations and package manifests under the working directory. Project checks require files on disk and do not infer settings from `tsconfig.json`.
 - Add `--load-declarations` to either project check to read referenced `.d.ts`, `.d.mts` and `.d.cts` files in `node_modules` as type context. The CLI follows imports, re-exports and explicit triple-slash references using TypeScript package resolution with the project's `moduleResolution` setting. It reads package manifests from disk for this lookup and looks up `@types/node` for Node built-ins such as `node:fs` and `path`. Dependencies added this way are never linted, diagnosed or edited. The CLI does not scan installed packages for ambient types, load dependency implementations or add local source files to your selection. Without this option the checker sees only selected files.
 - `lint --quiet` hides warnings. `--max-warnings N` counts them across all files even when hidden. `--deny-warnings` is equivalent to `--max-warnings 0`.
+- `lint --type-check -A all` reports syntax and type errors only. `-A all` (or `--allow all`) excludes other findings from the output and warning count and prevents fixes. Without `--type-check` it reports only syntax diagnostics.
 - `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
 - `measure` prints JSON with the sums of the counts and complexity scores from `measureSummary`, the maximum nesting depth across files and a `directivesIgnored` array of file paths. An input failure suppresses the aggregate.
 - `clones` prints the result of [`findClones`](#copied-code) as JSON. `--min-tokens` and `--min-similarity` set its options. An input failure suppresses the result.
@@ -152,6 +159,21 @@ The search for configurations has a fixed limit on the total work of each call, 
 For C and C++, `format` tries the search when brackets do not balance in one of the initial combinations of arms. If the search fails, it can still format the balanced combinations and leave the remaining arms as written. When none balance or the code looks incomplete, the syntax check can still throw. In all three languages, `format` throws when conditional directives do not pair up, such as on a missing `#endif`.
 
 ### Metrics
+
+For project totals, `summarizeFiles(entries)` consumes an iterable of `[path, source]` pairs once. Each occurrence counts, including repeated paths. Unknown file types and languages without complexity metrics contribute nothing. The result matches the CLI's `measure` output, including the paths of files with ignored directives in input order.
+
+For a project report, `measureFiles(files, cloneOptions)` takes a map of paths to sources and optional [clone settings](#copied-code). It returns `metrics`, the result of `measureDetailed` for each recognized path, and `clones`, the groups returned by `findClones`. Conditional directives affect complexity as usual. Clone detection uses the code as written.
+
+```ts
+import { measureFiles, summarizeFiles } from 'ultra-uni';
+
+const files = {
+  'one.ts': 'export const f = (x: number) => x + 1;',
+  'two.ts': 'export const g = (x: number) => x + 1;',
+};
+const totals = summarizeFiles(Object.entries(files));
+const { metrics, clones } = measureFiles(files, { minTokens: 10 });
+```
 
 Use `measure(language, source)` for line counts and per-function results. For a project total, `measureSummary(language, source)` skips those details and returns `functionCount`, `cyclomaticComplexity`, `cognitiveComplexity`, `ncss` and `maxNestingDepth`. It sets `directivesIgnored` under the same conditions as `measure`. Languages without complexity metrics contribute zero to every field.
 
@@ -191,7 +213,7 @@ A copy is a run of sibling statements or of sibling JSX elements, because that i
 
 Code with conditional directives is compared as written.
 
-Rust callers can use the `clones` module. `CloneSource::read` handles one file and can run in parallel, and `find_clones` compares the results.
+Rust callers can use the `clones` module. `CloneSource::read` handles one file and can run in parallel, and `find_clones` compares the results. For detailed metrics and clone detection together, `ultra_uni::measure_source_with_clones(language, source)` returns the pair `(Metrics, CloneSource)` from the same parse.
 
 #### Definitions
 

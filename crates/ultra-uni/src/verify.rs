@@ -20,6 +20,27 @@ pub(super) struct Results {
     checks: typecheck::Results,
 }
 
+#[derive(Serialize)]
+pub(super) struct Formatted {
+    files: BTreeMap<String, String>,
+    diagnostics: BTreeMap<String, Vec<lint::Diagnostic>>,
+}
+
+pub(super) fn format(
+    mut files: BTreeMap<String, String>,
+    options: FormatOptions,
+) -> Result<Formatted, JsError> {
+    let mut diagnostics = BTreeMap::new();
+    for (path, source) in &mut files {
+        let findings = match detect::detect(path) {
+            Some(language) => format_file(path, language, source, options)?,
+            None => Vec::new(),
+        };
+        diagnostics.insert(path.clone(), findings);
+    }
+    Ok(Formatted { files, diagnostics })
+}
+
 pub(super) fn run(
     mut files: BTreeMap<String, String>,
     mut options: Options,
@@ -34,9 +55,8 @@ pub(super) fn run(
             lint.insert(path.clone(), Vec::new());
             continue;
         };
-        if let Some(mut format) = options.format {
-            format.sort_package_json &= is_package_manifest(path);
-            *source = format_edit(language, source, format)?.code;
+        if let Some(format) = options.format {
+            format_file(path, language, source, format)?;
         }
         if shared && js::supports(language) {
             continue;
@@ -70,6 +90,18 @@ pub(super) fn run(
         },
     };
     Ok(Results { files, checks })
+}
+
+fn format_file(
+    path: &str,
+    language: &str,
+    source: &mut String,
+    mut options: FormatOptions,
+) -> Result<Vec<lint::Diagnostic>, JsError> {
+    options.sort_package_json &= is_package_manifest(path);
+    let edit = format_edit(language, source, options)?;
+    *source = edit.code;
+    Ok(edit.diagnostics)
 }
 
 fn is_package_manifest(path: &str) -> bool {
