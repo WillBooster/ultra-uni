@@ -189,7 +189,7 @@ impl<'a> Project<'a> {
         }
         let labels = excluded_labels(ast, body, default, |id| self.singleton(site.at(id)));
         if same_value(ast, subject, site.id) {
-            return filter(ty, false, |part| literal_matches(part, &labels));
+            return exclude_labels(ty, &labels);
         }
         if let Some(key) = self.guard_key(site, subject) {
             return self.narrow_by_key(ty, key, &labels, false);
@@ -382,12 +382,7 @@ impl<'a> Project<'a> {
             return if equal {
                 Literal(kind, value)
             } else {
-                let ty = if kind == "boolean" {
-                    ty.split_boolean()
-                } else {
-                    ty
-                };
-                filter(ty, false, |part| literal_matches(part, &[(kind, value)]))
+                exclude_labels(ty, &[(kind, value)])
             };
         }
         if let Some(key) = self.guard_key(site, subject) {
@@ -508,6 +503,15 @@ fn excluded_labels<'a>(
     labels
 }
 
+fn exclude_labels<'a>(ty: Type<'a>, labels: &[(&str, &str)]) -> Type<'a> {
+    let ty = if labels.iter().any(|(kind, _)| *kind == "boolean") {
+        ty.split_boolean()
+    } else {
+        ty
+    };
+    filter(ty, false, |part| literal_matches(part, labels))
+}
+
 fn literal_matches(ty: &Type, values: &[(&str, &str)]) -> Option<bool> {
     let mut result = None;
     for choice in ty.choices() {
@@ -515,6 +519,13 @@ fn literal_matches(ty: &Type, values: &[(&str, &str)]) -> Option<bool> {
             Literal(kind, text) => (values.iter()).any(|(other, value)| {
                 kind == other && super::types::same_literal(kind, text, value)
             }),
+            Atom("boolean") => {
+                let [yes, no] = ["true", "false"].map(|flag| values.contains(&("boolean", flag)));
+                if yes != no {
+                    return None;
+                }
+                yes
+            }
             Atom("null") => values.contains(&NULL),
             Atom("undefined" | "void") => values.contains(&UNDEFINED),
             _ if definitely_present(choice)

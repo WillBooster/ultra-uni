@@ -4090,5 +4090,11 @@
     "repository": "https://github.com/payloadcms/payload",
     "commit": "e2ef403795f40adaa150f53263b49c0adc86c5cf",
     "path": "packages/ui/src/utilities/reduceFieldsToOptions.tsx"
+  },
+  {
+    "file": "typescript-eslint-no-misused-promises.ts",
+    "repository": "https://github.com/typescript-eslint/typescript-eslint",
+    "commit": "37d6b6177ffe900c0190a71e4de7c088e4903132",
+    "path": "packages/eslint-plugin/src/rules/no-misused-promises.ts"
   }
 ]

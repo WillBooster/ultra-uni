@@ -3750,3 +3750,15 @@ test('keeps undefined alongside an unresolved type across compound guards', asyn
   const { body } = await checkProject({ [file]: fixture('payload-reduceFieldsToOptions.tsx') });
   expect(body).toMatchObject({ result: { [file]: expect.arrayContaining(lines('TS2322', 258)) } });
 });
+
+test('excludes all boolean cases and undefined from the default options branch', async () => {
+  const file = 'no-misused-promises.ts';
+  const { body } = await checkProject({ [file]: fixture('typescript-eslint-no-misused-promises.ts') });
+  for (const line of [76, 77, 78, 79, 80, 81]) {
+    expect(body).toMatchObject({
+      result: {
+        [file]: expect.not.arrayContaining([expect.objectContaining({ start: expect.objectContaining({ line }) })]),
+      },
+    });
+  }
+});
