@@ -835,9 +835,7 @@ test('formats with the layout that an oxfmt configuration describes and refuses 
   writeFileSync(config, JSON.stringify({ ...layout, ...shared, sortImports: true }));
   expect(run(['format', '--write', '.'])).toMatchObject({
     status: 0,
-    stderr: expect.stringMatching(
-      /^\.oxfmtrc\.json: ultra-uni does not support sortImports\nLeft \.oxfmtrc\.json as written: ultra-uni cannot format jsonc with trailingComma "es5" /u
-    ),
+    stderr: '.oxfmtrc.json: ultra-uni does not support sortImports\n',
   });
   expect(read('data.json')).toBe('{ "key": 1 }\n');
   expect([read('app.ts'), read('other.ts'), read('skip.ts')]).toEqual([
@@ -964,6 +962,20 @@ test('keeps JSONC and YAML when formatter defaults require trailing commas', () 
   rmSync(path.join(cwd, '.oxfmtrc.json'));
   write('bunfig.toml', '[fmt]\nflavor = "oxfmt"\n');
   expect(run(check)).toMatchObject(kept);
+});
+
+test('distinguishes JSON configurations with comments from files that oxfmt formats with trailing commas', () => {
+  write('.oxfmtrc.json', {});
+  const input = '{\n    "a": 1\n}\n';
+  const plain = ['tsconfig.json', '.vscode/settings.json', '.babelrc'];
+  const trailing = ['app.jsonc', 'project.code-workspace'];
+  for (const name of [...plain, ...trailing]) write(name, input);
+  expect(run(['format', '--write', ...plain, ...trailing])).toMatchObject({
+    status: 0,
+    stderr: expect.stringContaining('Left 2 files as written'),
+  });
+  for (const name of plain) expect(read(name)).toBe('{\n  "a": 1\n}\n');
+  for (const name of trailing) expect(read(name)).toBe(input);
 });
 
 test('checks embedded JSONC against the formatter settings of the Markdown file', () => {

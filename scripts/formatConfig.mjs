@@ -93,15 +93,15 @@ export function formatConfigs(rootOf, note) {
       const own = await oxfmt.settings(target);
       const shared = await section?.settings(target);
       if (own === ignored || shared === ignored) return ignored;
-      if (shared?.options.editorconfig === false) return resolveLayout(own, shared);
+      if (shared?.options.editorconfig === false) return resolveLayout(target, own, shared);
       editorconfig ??= await editorconfigOptions(cwd);
       const useTabs = shared?.options.useTabs ?? own?.options.useTabs;
-      return resolveLayout(own, shared, editorconfig(target, useTabs));
+      return resolveLayout(target, own, shared, editorconfig(target, useTabs));
     },
   };
 }
 
-function resolveLayout(own, shared, editor) {
+function resolveLayout(target, own, shared, editor) {
   // An empty formatter configuration still selects the formatter's defaults.
   const sources = [editor, own, shared].filter(
     (layer) => layer && (layer !== editor || Object.keys(layer.options).length > 0)
@@ -114,7 +114,7 @@ function resolveLayout(own, shared, editor) {
   const options = Object.assign(defaults, ...sources.map((layer) => layer.options));
   if (!prettier && options.printWidth === 'off') delete options.printWidth;
   const files = sources.map(({ file }) => path.relative('.', file)).join(', ');
-  return (language) => layoutForLanguage(options, language, files);
+  return (language) => layoutForLanguage(options, language, files, target);
 }
 
 async function readLayout(file, config, note, section) {
@@ -186,8 +186,12 @@ function numberOf(value) {
   return typeof value === 'number' ? value : undefined;
 }
 
-function layoutForLanguage(options, language, files) {
+function layoutForLanguage(options, language, files, target) {
   if (!profiles.default[language]) return {};
+  // oxfmt accepts comments in tsconfig.json and .babelrc but still writes them without trailing commas.
+  if (language === 'jsonc' && ['', '.json'].includes(path.extname(target).toLowerCase())) {
+    return profileOf(options, 'json', files);
+  }
   const layout = profileOf(options, language, files);
   if (language === 'markdown' && !layout.conflict) {
     const { conflict } = profileOf(options, 'jsonc', files);
