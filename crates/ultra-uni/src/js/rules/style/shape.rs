@@ -43,6 +43,15 @@ pub fn is_call(ast: &Ast, id: Id) -> bool {
             .is_some_and(|callee| ast.kind(callee) != K::Other || ast.text(callee) != "import")
 }
 
+pub fn exact_arguments<const N: usize>(ast: &Ast, call: Id) -> Option<[Id; N]> {
+    let mut arguments = ast.arguments(call);
+    let mut result = [0; N];
+    for argument in &mut result {
+        *argument = arguments.next()?;
+    }
+    arguments.next().is_none().then_some(result)
+}
+
 pub fn is_optional_link(ast: &Ast, id: Id) -> bool {
     ast.field(id, F::OptionalChain).is_some()
 }

@@ -7,8 +7,8 @@ use super::super::super::scope::MAX_DECLARATIONS;
 use super::super::patterns::literal_parts;
 use super::at;
 use super::shape::{
-    ExpressionDistances, MethodCall, arrow_expression, is_call, is_in_chain, is_logical, is_number,
-    is_optional_link, method_call, parameter_pattern, parameters,
+    ExpressionDistances, MethodCall, arrow_expression, exact_arguments, is_call, is_in_chain,
+    is_logical, is_number, is_optional_link, method_call, parameter_pattern, parameters,
 };
 use super::{
     APPEND, CLONE, NEW, PARAM_NAMES, QUERY, REDUCE, REPLACE_ALL, SPREAD, Selection, THIS_ARGUMENT,
@@ -32,10 +32,11 @@ impl Selection {
         if self.new {
             called_builtin(ctx, id);
         }
+        let call = method_call(ast, id);
         if self.clone {
-            clone(ctx, id);
+            clone(ctx, id, call.as_ref());
         }
-        let Some(call) = method_call(ast, id) else {
+        let Some(call) = call else {
             return;
         };
         if self.query {
@@ -67,10 +68,10 @@ impl Selection {
             && flags.contains('g')
             && !flags.contains(['i', 'm', 's', 'd', 'y'])
             && let Some(call) = ast.ancestors(id).nth(1)
-            && replacement_pattern(ast, call) == Some(id)
             && method_call(ast, call).is_some_and(|method| {
                 ast.kind(method.member) == K::Member && method.name == "replaceAll"
             })
+            && exact_arguments(ast, call).is_some_and(|[pattern, _]| pattern == id)
             && regex.tokens.iter().all(|token| {
                 matches!(token.tok, Tok::Char { code, .. } if char::from_u32(code).is_some())
             })
@@ -98,7 +99,7 @@ fn append(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     if call.name != "appendChild"
         || ast.kind(call.member) != K::Member
         || is_optional_link(ast, id)
-        || !matches!(ast.args(id)[..], [node] if ast.kind(node) != K::Spread)
+        || !exact_arguments(ast, id).is_some_and(|[node]| ast.kind(node) != K::Spread)
     {
         return;
     }
@@ -193,11 +194,13 @@ fn param_names(ctx: &mut Ctx, id: Id) {
     let is_promise = ast
         .field(id, F::Constructor)
         .is_some_and(|callee| ast.is_ident(callee, "Promise"));
-    let args = ast.args(id);
-    let [executor] = args[..] else {
+    if !is_promise {
+        return;
+    }
+    let Some([executor]) = exact_arguments(ast, id) else {
         return;
     };
-    if !is_promise || !ast.is(executor, &[K::Arrow, K::Function, K::Generator]) {
+    if !ast.is(executor, &[K::Arrow, K::Function, K::Generator]) {
         return;
     }
     for (parameter, expected) in parameters(ast, executor).zip(["resolve", "reject"]) {
@@ -213,25 +216,22 @@ fn param_names(ctx: &mut Ctx, id: Id) {
     }
 }
 
-fn clone(ctx: &mut Ctx, id: Id) {
+fn clone(ctx: &mut Ctx, id: Id, call: Option<&MethodCall>) {
     let ast = ctx.ast;
-    let args = ast.args(id);
-    let [arg] = args[..] else {
-        return;
-    };
     if is_optional_link(ast, id) {
         return;
     }
-    let is_json = |call: Id, name: &str| {
-        method_call(ast, call).is_some_and(|method| {
-            method.name == name && ast.is_ident(ast.peel_types(method.object), "JSON")
-        })
+    let is_json = |method: &MethodCall, name: &str| {
+        method.name == name && ast.is_ident(ast.peel_types(method.object), "JSON")
     };
-    if is_json(id, "parse") {
+    if call.is_some_and(|method| is_json(method, "parse")) {
+        let Some([arg]) = exact_arguments(ast, id) else {
+            return;
+        };
         let inner = ast.peel(arg);
-        if is_json(inner, "stringify")
+        if method_call(ast, inner).is_some_and(|method| is_json(&method, "stringify"))
             && !is_optional_link(ast, inner)
-            && matches!(ast.args(inner)[..], [value] if ast.kind(value) != K::Spread)
+            && exact_arguments(ast, inner).is_some_and(|[value]| ast.kind(value) != K::Spread)
         {
             ctx.report(
                 CLONE,
@@ -239,19 +239,21 @@ fn clone(ctx: &mut Ctx, id: Id) {
                 "This expression makes a JSON serialization round trip",
             );
         }
-    } else if ast.kind(arg) != K::Spread && calls_clone_deep(ast, id) {
+    } else if calls_clone_deep(ast, id, call)
+        && exact_arguments(ast, id).is_some_and(|[arg]| ast.kind(arg) != K::Spread)
+    {
         ctx.report(CLONE, id, "This call uses a deep clone helper");
     }
 }
 
-fn calls_clone_deep(ast: &Ast, id: Id) -> bool {
+fn calls_clone_deep(ast: &Ast, id: Id, call: Option<&MethodCall>) -> bool {
     if ast
         .field(id, F::Function)
         .is_some_and(|callee| ast.is_ident(callee, "cloneDeep"))
     {
         return true;
     }
-    method_call(ast, id).is_some_and(|method| {
+    call.is_some_and(|method| {
         let object = ast.peel_types(method.object);
         method.name == "cloneDeep"
             || ast.is_ident(object, "cloneDeep")
@@ -267,14 +269,9 @@ fn query(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     ) {
         return;
     }
-    let args = ast.args(id);
-    let [arg] = args[..] else {
-        return;
-    };
     let is_dom_query = ast.kind(call.member) == K::Member
         && !is_optional_link(ast, call.member)
         && !is_optional_link(ast, id)
-        && ast.kind(arg) != K::Spread
         && !ast.is(
             call.object,
             &[
@@ -288,7 +285,7 @@ fn query(ctx: &mut Ctx, id: Id, call: &MethodCall) {
                 K::Str,
             ],
         );
-    if is_dom_query {
+    if is_dom_query && exact_arguments(ast, id).is_some_and(|[arg]| ast.kind(arg) != K::Spread) {
         ctx.report(
             QUERY,
             call.property,
@@ -306,22 +303,22 @@ fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall, arrays: &mut ExpressionDista
     if ast.kind(object) == K::Super {
         return;
     }
-    let args = ast.args(id);
     let message = match call.name {
         "from"
             if ast.kind(call.member) == K::Member
                 && ast.is_ident(object, "Array")
-                && matches!(args[..], [arg] if !ast.is(ast.peel(arg), &[K::Object, K::Spread])) =>
+                && exact_arguments(ast, id)
+                    .is_some_and(|[arg]| !ast.is(ast.peel(arg), &[K::Object, K::Spread])) =>
         {
             "This call uses `Array.from` without a mapping function"
         }
         "concat" if can_be_array(ctx, call.object, arrays) => {
             "This call combines values with `concat`"
         }
-        "slice" if copies_all(ast, object, &args) && can_be_array(ctx, call.object, arrays) => {
+        "slice" if copies_all(ast, object, id) && can_be_array(ctx, call.object, arrays) => {
             "This call slices the full range"
         }
-        "toSpliced" if args.is_empty() && ast.kind(object) != K::Array => {
+        "toSpliced" if ast.kind(object) != K::Array && ast.arguments(id).next().is_none() => {
             "This call uses `toSpliced` without arguments"
         }
         _ => return,
@@ -329,19 +326,19 @@ fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall, arrays: &mut ExpressionDista
     ctx.report(SPREAD, id, message);
 }
 
-fn copies_all(ast: &Ast, object: Id, args: &[Id]) -> bool {
-    let from_start = match args {
-        [] => true,
-        [start] => is_number(ast, ast.peel(*start), 0.0),
-        _ => false,
-    };
+fn copies_all(ast: &Ast, object: Id, call: Id) -> bool {
     let is_buffer = ast.kind(object) == K::New
         && ast
             .field(object, F::Constructor)
             .is_some_and(|callee| is_buffer_class(ast.text(callee)));
     let named_buffer = ast.kind(object) == K::Ident
         && matches!(ast.text(object), "arrayBuffer" | "blob" | "buffer" | "file");
-    from_start && !is_buffer && !named_buffer && !ast.is(object, &[K::Array, K::This])
+    if is_buffer || named_buffer || ast.is(object, &[K::Array, K::This]) {
+        return false;
+    }
+    let mut args = ast.arguments(call);
+    args.next()
+        .is_none_or(|start| is_number(ast, ast.peel(start), 0.0) && args.next().is_none())
 }
 
 fn is_buffer_class(name: &str) -> bool {
@@ -401,7 +398,7 @@ fn array_candidate(ast: &Ast, value: Id, peeled: Id) -> bool {
 }
 
 fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall, patterns: &mut ExpressionDistances) {
-    if let Some(pattern) = replacement_pattern(ctx.ast, id)
+    if let Some([pattern, _]) = exact_arguments(ctx.ast, id)
         && is_global_pattern(ctx, pattern, patterns)
     {
         ctx.report(
@@ -410,13 +407,6 @@ fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall, patterns: &mut Expressi
             "This call uses `replace` with a global regular expression",
         );
     }
-}
-
-fn replacement_pattern(ast: &Ast, call: Id) -> Option<Id> {
-    let mut args = ast.arguments(call);
-    let pattern = args.next()?;
-    args.next()?;
-    args.next().is_none().then_some(pattern)
 }
 
 fn is_global_pattern(ctx: &Ctx, pattern: Id, distances: &mut ExpressionDistances) -> bool {
@@ -475,12 +465,14 @@ fn reduce(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     if ast.kind(call.member) != K::Member || is_optional_link(ast, id) {
         return;
     }
-    let args = ast.args(id);
     let is_reduce = |name: &str| matches!(name, "reduce" | "reduceRight");
     let reported = if is_reduce(call.name) {
-        matches!(args.len(), 1 | 2)
-            && ast.kind(args[0]) != K::Spread
-            && !is_simple_operation(ast, args[0])
+        let mut args = ast.arguments(id);
+        args.next().is_some_and(|callback| {
+            args.nth(1).is_none()
+                && ast.kind(callback) != K::Spread
+                && !is_simple_operation(ast, callback)
+        })
     } else {
         matches!(call.name, "call" | "apply")
             && !is_optional_link(ast, call.member)
@@ -530,19 +522,19 @@ fn this_argument(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     if is_optional_link(ast, id) {
         return;
     }
-    let args = ast.args(id);
     let is_static = matches!(call.name, "from" | "fromAsync")
         && ast.is_ident(ast.peel_types(call.object), "Array");
-    let (callback, this) = match args[..] {
-        [callback, this] if takes_this_argument(call.name) && !is_helper(ast, call) => {
-            (callback, this)
-        }
-        [items, callback, this]
-            if is_static && ast.kind(items) != K::Spread && !is_optional_link(ast, call.member) =>
-        {
-            (callback, this)
-        }
-        _ => return,
+    let arguments = if is_static && !is_optional_link(ast, call.member) {
+        exact_arguments(ast, id).and_then(|[items, callback, this]| {
+            (ast.kind(items) != K::Spread).then_some([callback, this])
+        })
+    } else if takes_this_argument(call.name) && !is_helper(ast, call) {
+        exact_arguments(ast, id)
+    } else {
+        None
+    };
+    let Some([callback, this]) = arguments else {
+        return;
     };
     if ast.kind(this) == K::Spread || !can_be_function(ctx, callback) {
         return;

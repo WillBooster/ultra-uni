@@ -1,7 +1,8 @@
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::shape::{
-    MethodCall, is_call, is_in_chain, is_number, is_optional_link, method_call, same_expression,
+    MethodCall, exact_arguments, is_call, is_in_chain, is_number, is_optional_link, method_call,
+    same_expression,
 };
 use super::{AT, CODE_POINT};
 
@@ -42,7 +43,7 @@ pub fn at_index(ctx: &mut Ctx, id: Id) {
         && method_call(ast, ast.peel_types(object)).is_some_and(|call| {
             call.name == "slice"
                 && ast.kind(call.member) == K::Member
-                && takes_from_end(ast, ast.peel_types(object))
+                && slice_bounds(ast, ast.peel_types(object)).is_some()
         })
     {
         ctx.report(
@@ -53,17 +54,22 @@ pub fn at_index(ctx: &mut Ctx, id: Id) {
     }
 }
 
-fn takes_from_end(ast: &Ast, slice: Id) -> bool {
-    let args = ast.args(slice);
-    if is_optional_link(ast, slice) || args.iter().any(|&arg| ast.kind(arg) == K::Spread) {
-        return false;
+fn slice_bounds(ast: &Ast, slice: Id) -> Option<(f64, Option<Id>)> {
+    if is_optional_link(ast, slice) {
+        return None;
     }
-    match args[..] {
-        [start] => negative_integer(ast, start).is_some_and(|start| start >= -5.0),
-        [start, end] => {
-            negative_integer(ast, start).is_some() && !is_number(ast, ast.peel_types(end), 0.0)
+    let mut args = ast.arguments(slice);
+    let start = negative_integer(ast, args.next()?)?;
+    match args.next() {
+        None if start >= -5.0 => Some((start, None)),
+        Some(end)
+            if args.next().is_none()
+                && ast.kind(end) != K::Spread
+                && !is_number(ast, ast.peel_types(end), 0.0) =>
+        {
+            Some((start, Some(end)))
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -89,30 +95,35 @@ fn is_written(ast: &Ast, id: Id) -> bool {
 
 pub fn at_call(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     let ast = ctx.ast;
-    let args = ast.args(id);
     let is_optional = is_optional_link(ast, id);
     let message = match call.name {
-        "charAt" if !is_optional && args.len() == 1 && from_end(ast, args[0], call.object) => {
+        "charAt"
+            if !is_optional
+                && exact_arguments(ast, id)
+                    .is_some_and(|[arg]| from_end(ast, arg, call.object)) =>
+        {
             "This call to `charAt` counts back from `length`"
         }
-        "substring" if args.len() == 2 && takes_one_character(ast, args[0], args[1]) => {
+        "substring"
+            if exact_arguments(ast, id)
+                .is_some_and(|[first, second]| takes_one_character(ast, first, second)) =>
+        {
             "The substring bounds differ by one"
         }
         "pop" | "shift"
-            if args.is_empty()
-                && !is_optional
+            if !is_optional
                 && !is_optional_link(ast, call.member)
+                && ast.arguments(id).next().is_none()
                 && takes_one_element(ast, call) =>
         {
             "This expression takes a single element from a slice"
         }
         "last"
-            if args.len() == 1
-                && ast.kind(args[0]) != K::Spread
-                && ast.kind(call.object) == K::Ident
+            if ast.kind(call.object) == K::Ident
                 && matches!(ast.text(call.object), "_" | "lodash" | "underscore")
                 && !is_optional
-                && !is_optional_link(ast, call.member) =>
+                && !is_optional_link(ast, call.member)
+                && exact_arguments(ast, id).is_some_and(|[arg]| ast.kind(arg) != K::Spread) =>
         {
             "This call uses a `last` helper"
         }
@@ -130,18 +141,15 @@ fn takes_one_element(ast: &Ast, call: &MethodCall) -> bool {
             && ast.kind(inner.member) == K::Member
             && !is_optional_link(ast, inner.member)
     });
-    if !is_slice || !takes_from_end(ast, slice) {
+    if !is_slice {
         return false;
     }
-    let bounds: Vec<_> = ast
-        .args(slice)
-        .iter()
-        .map(|&arg| negative_integer(ast, arg))
-        .collect();
-    match bounds[..] {
-        [start] => start == Some(-1.0),
-        [Some(start), end] => call.name == "shift" || end == Some(start + 1.0),
-        _ => false,
+    match slice_bounds(ast, slice) {
+        Some((start, None)) => start == -1.0,
+        Some((start, Some(end))) => {
+            call.name == "shift" || negative_integer(ast, end) == Some(start + 1.0)
+        }
+        None => false,
     }
 }
 
