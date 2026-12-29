@@ -14,6 +14,8 @@ a == undefined;`;
 
 test.each([
   { eqeqeq: 'error', lines: [1, 2, 4, 5, 6, 7, 8] },
+  { eqeqeq: ['error'], lines: [1, 2, 4, 5, 6, 7, 8] },
+  { eqeqeq: ['error', 'always', {}], lines: [1, 2, 4, 5, 6, 7, 8] },
   { eqeqeq: ['error', 'always'], lines: [1, 2, 4, 5, 6, 7, 8] },
   { eqeqeq: ['error', 'smart'], lines: [1, 6, 8] },
   { eqeqeq: ['error', 'always', { null: 'ignore' }], lines: [1, 4, 5, 6, 7, 8] },
@@ -40,12 +42,25 @@ test('keeps null comparisons in smart fixes and gates looser null checks behind 
 });
 
 test('rejects unsupported equality settings and options on other rules', async () => {
+  // oxlint-disable-next-line unicorn/no-null -- Serde represents an externally tagged unit variant with JSON null.
+  const unit = null;
   for (const rules of [
     { eqeqeq: ['error', 'unknown'] },
+    { eqeqeq: ['error', 'always', ['never']] },
+    { eqeqeq: ['error', { smart: unit }] },
+    { eqeqeq: ['error', 'always', { null: { never: unit } }] },
+    { eqeqeq: [{ error: unit }, 'always'] },
     { eqeqeq: ['warning', 'smart', { null: 'ignore' }] },
     { eqeqeq: ['warning', 'always', { null: 'sometimes' }] },
     { 'no-debugger': ['error', 'smart'] },
   ]) {
     expect(await call('lint', 'javascript', source, { rules })).toMatchObject({ status: 400 });
   }
+});
+
+test('reports the rule and invalid keyword in single and batch options', async () => {
+  const lint = { rules: { 'no-debugger': 'warn' } };
+  const error = expect.stringMatching(/no-debugger.*warn.*warning/u);
+  expect(await call('lint', 'javascript', source, lint)).toMatchObject({ status: 400, body: { error } });
+  expect(await verifyFiles({ 'app.js': source }, { lint })).toMatchObject({ status: 400, body: { error } });
 });

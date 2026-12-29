@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::{cell::OnceCell, ops::Range};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tree_sitter::{Node, Tree};
 
 use crate::format::{protected_ranges, trailing_whitespace};
@@ -79,26 +80,64 @@ pub(crate) enum NullComparison {
     Never,
 }
 
-#[derive(Clone, Copy, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NullOptions {
-    null: NullComparison,
+struct Setting {
+    level: Level,
+    equality: Option<(Equality, NullComparison)>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
-#[serde(untagged)]
-enum Setting {
-    Level(Level),
-    Equality(Level, Equality),
-    WithNull(Level, Equality, NullOptions),
+fn deserialize_rules<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<HashMap<String, Setting>, D::Error> {
+    HashMap::<String, Value>::deserialize(deserializer)?
+        .into_iter()
+        .map(|(name, value)| {
+            let setting = parse_setting(&name, &value)
+                .map_err(|error| serde::de::Error::custom(format!("Rule {name}: {error}")))?;
+            Ok((name, setting))
+        })
+        .collect()
 }
 
-impl Setting {
-    fn level(&self) -> Level {
-        match *self {
-            Self::Level(level) | Self::Equality(level, _) | Self::WithNull(level, _, _) => level,
-        }
+fn parse_setting(name: &str, value: &Value) -> Result<Setting, String> {
+    let Value::Array(items) = value else {
+        return Ok(Setting {
+            level: keyword(value)?,
+            equality: None,
+        });
+    };
+    if name != "eqeqeq" {
+        return Err("does not accept options".into());
     }
+    let Some((level, options)) = items.split_first() else {
+        return Err("expected a severity".into());
+    };
+    let mode = options
+        .first()
+        .map(keyword)
+        .transpose()?
+        .unwrap_or_default();
+    let null = match options {
+        [] | [_] => NullComparison::Always,
+        [_, Value::Object(map)] if map.is_empty() => NullComparison::Always,
+        [_, Value::Object(map)] if map.len() == 1 && map.contains_key("null") => {
+            if matches!(mode, Equality::Smart) {
+                return Err("the null option requires always mode".into());
+            }
+            keyword(&map["null"])?
+        }
+        _ => return Err("expected only a null policy object after the mode".into()),
+    };
+    Ok(Setting {
+        level: keyword(level)?,
+        equality: Some((mode, null)),
+    })
+}
+
+fn keyword<'a, T: Deserialize<'a>>(value: &'a Value) -> Result<T, String> {
+    if !value.is_string() {
+        return Err(format!("expected a string, got {value}"));
+    }
+    T::deserialize(value).map_err(|error| error.to_string())
 }
 
 /// The options of `lint` and `fix`.
@@ -107,7 +146,7 @@ impl Setting {
 pub struct Options {
     #[serde(default, rename = "sourceType")]
     pub source_type: js::SourceType,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_rules")]
     rules: HashMap<String, Setting>,
     /// Whether `fix` also applies the fixes that may change what the program does.
     #[serde(default, rename = "unsafe")]
@@ -129,42 +168,33 @@ const COMMON_RULES: &[&str] = &[
 impl Options {
     pub fn validate(&self) -> Result<(), String> {
         let known = |name: &str| known_rules().any(|rule| rule == name);
-        for (name, setting) in &self.rules {
-            if !known(name) {
-                return Err(format!("Unknown rule: {name}"));
-            }
-            if !matches!(setting, Setting::Level(_)) && name != "eqeqeq" {
-                return Err(format!("Rule {name} does not accept options"));
-            }
-            if matches!(setting, Setting::WithNull(_, Equality::Smart, _)) {
-                return Err("The eqeqeq null option requires always mode".to_owned());
-            }
+        match self.rules.keys().find(|name| !known(name)) {
+            Some(name) => Err(format!("Unknown rule: {name}")),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     pub(crate) fn equality(&self) -> (Equality, NullComparison) {
-        match self.rules.get("eqeqeq") {
-            Some(Setting::Equality(_, mode)) => (*mode, NullComparison::Always),
-            Some(Setting::WithNull(_, mode, options)) => (*mode, options.null),
-            _ => Default::default(),
-        }
+        self.rules
+            .get("eqeqeq")
+            .and_then(|setting| setting.equality)
+            .unwrap_or_default()
     }
 
     pub(crate) fn is_enabled(&self, rule: &str) -> bool {
-        self.rules.get(rule).map(Setting::level) != Some(Level::Off)
+        self.rules.get(rule).map(|setting| setting.level) != Some(Level::Off)
     }
 
     pub(crate) fn requested_rules(&self) -> impl Iterator<Item = &str> {
         self.rules
             .iter()
-            .filter_map(|(rule, level)| (level.level() != Level::Off).then_some(rule.as_str()))
+            .filter_map(|(rule, setting)| (setting.level != Level::Off).then_some(rule.as_str()))
     }
 
     /// Drops the diagnostics of disabled rules and sets the severity of the others.
     pub fn apply(&self, diagnostics: &mut Vec<Diagnostic>) {
         diagnostics.retain_mut(|diagnostic| {
-            match self.rules.get(diagnostic.rule).map(Setting::level) {
+            match self.rules.get(diagnostic.rule).map(|setting| setting.level) {
                 Some(Level::Off) => return false,
                 Some(Level::Warning) => diagnostic.severity = Severity::Warning,
                 Some(Level::Error) => diagnostic.severity = Severity::Error,
