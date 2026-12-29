@@ -109,17 +109,7 @@ impl<'a> Type<'a> {
 
     pub(super) fn alternatives(types: impl IntoIterator<Item = Self>) -> Self {
         let mut dynamic = false;
-        let mut seen = Vec::new();
-        let distinct = types.into_iter().filter(|ty| {
-            if seen.iter().any(|prior| ty.same_evidence(prior)) {
-                return false;
-            }
-            if seen.len() < 128 {
-                seen.push(ty.clone());
-            }
-            true
-        });
-        let result = Self::union(distinct.inspect(|ty| {
+        let result = Self::union(types.into_iter().inspect(|ty| {
             dynamic |= match ty {
                 Self::Union(parts) => {
                     parts.iter().any(|part| matches!(part, Self::Opaque))
@@ -227,15 +217,14 @@ impl<'a> Type<'a> {
     pub(super) fn union(types: impl IntoIterator<Item = Self>) -> Self {
         let mut combined = Vec::new();
         for ty in types {
-            match ty {
-                Self::Atom("any") => return Self::Atom("any"),
-                Self::Atom("never") => continue,
-                Self::Union(choices) => combined.extend(choices.iter().cloned()),
-                other => combined.push(other),
-            }
-            // A sequence of conditional expressions can double the number of paths at each step.
-            if combined.len() > 128 {
-                return Self::Opaque;
+            for part in ty.choices() {
+                match part {
+                    Self::Atom("any") => return Self::Atom("any"),
+                    Self::Atom("never") => continue,
+                    _ if combined.iter().any(|previous| part.same_evidence(previous)) => continue,
+                    _ if combined.len() == 128 => return Self::Opaque,
+                    _ => combined.push(part.clone()),
+                }
             }
         }
         match combined.len() {

@@ -4024,5 +4024,53 @@
     "repository": "https://github.com/puppeteer/puppeteer",
     "commit": "61c42544a6f5a783d14f502ffea25fec96437cf3",
     "path": "packages/puppeteer-core/src/cdp/HTTPRequest.ts"
+  },
+  {
+    "file": "fluentui-analyze.ts",
+    "repository": "https://github.com/microsoft/fluentui",
+    "commit": "2a7b620d972da33efc97f8f19030cb7d6e41910b",
+    "path": "tools/react-compiler-analyzer/src/commands/analyze.ts"
+  },
+  {
+    "file": "fluentui-shared.ts",
+    "repository": "https://github.com/microsoft/fluentui",
+    "commit": "2a7b620d972da33efc97f8f19030cb7d6e41910b",
+    "path": "tools/react-compiler-analyzer/src/commands/shared.ts"
+  },
+  {
+    "file": "fluentui-types.ts",
+    "repository": "https://github.com/microsoft/fluentui",
+    "commit": "2a7b620d972da33efc97f8f19030cb7d6e41910b",
+    "path": "tools/react-compiler-analyzer/src/types.ts"
+  },
+  {
+    "file": "vscode-abstractSynchronizer.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/platform/userDataSync/common/abstractSynchronizer.ts"
+  },
+  {
+    "file": "vscode-userDataSync.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/platform/userDataSync/common/userDataSync.ts"
+  },
+  {
+    "file": "vscode-callStackView.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/workbench/contrib/debug/browser/callStackView.ts"
+  },
+  {
+    "file": "vscode-debug.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/workbench/contrib/debug/common/debug.ts"
+  },
+  {
+    "file": "vscode-debugModel.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "5a56265bc564145b0f4ca5a774abff090fe89144",
+    "path": "src/vs/workbench/contrib/debug/common/debugModel.ts"
   }
 ]

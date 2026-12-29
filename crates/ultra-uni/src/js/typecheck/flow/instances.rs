@@ -80,7 +80,12 @@ impl<'a> Project<'a> {
             return target.clone();
         }
         if let Some(possible) = instances(None) {
-            return possible;
+            return Type::union(
+                possible
+                    .choices()
+                    .iter()
+                    .map(|part| Type::intersection([part.clone(), target.clone()].into())),
+            );
         }
         if parts.iter().any(|part| self.has_shape_of(target, part)) {
             return target.clone();

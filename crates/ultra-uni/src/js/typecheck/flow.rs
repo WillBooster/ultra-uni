@@ -440,6 +440,7 @@ impl<'a> Project<'a> {
 pub(super) fn definitely_present(ty: &Type) -> bool {
     match ty {
         Type::Union(items) => items.iter().all(definitely_present),
+        Type::Intersection(items) => items.iter().any(definitely_present),
         Type::Literal(..) | Type::Atom("number" | "bigint" | "string" | "boolean") => true,
         other => other.truth() == Some(true),
     }

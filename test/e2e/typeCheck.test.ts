@@ -3703,3 +3703,34 @@ test('preserves a nullable reference across branches that both continue', async 
     result: { 'NetworkManager.ts': expect.not.arrayContaining(lines('TS18048', 839)) },
   });
 });
+
+test.each([
+  {
+    file: 'commands/analyze.ts',
+    source: 'fluentui-analyze.ts',
+    dependencies: { 'commands/shared.ts': 'fluentui-shared.ts', 'types.ts': 'fluentui-types.ts' },
+    code: 'TS2339',
+    at: [100],
+  },
+  {
+    file: 'abstractSynchronizer.ts',
+    source: 'vscode-abstractSynchronizer.ts',
+    dependencies: { 'userDataSync.ts': 'vscode-userDataSync.ts' },
+    code: 'TS2322',
+    at: [316],
+  },
+  {
+    file: 'browser/callStackView.ts',
+    source: 'vscode-callStackView.ts',
+    dependencies: { 'common/debug.ts': 'vscode-debug.ts', 'common/debugModel.ts': 'vscode-debugModel.ts' },
+    code: 'TS2345',
+    at: [91, 93],
+  },
+])('keeps the known members of narrowed alternatives in $file', async ({ file, source, dependencies, code, at }) => {
+  const files: Record<string, string> = { [file]: fixture(source) };
+  for (const [name, dependency] of Object.entries(dependencies)) files[name] = fixture(dependency);
+  const { body } = await checkProject(files);
+  for (const member of lines(code, ...at)) {
+    expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining([member]) } });
+  }
+});
