@@ -71,7 +71,32 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         (
             "dart",
             include_str!("../../../test/fixtures/oss/dart-pubspec.dart"),
-            &[(300, 3)],
+            &[(125, 10), (300, 3)],
+        ),
+        (
+            "go",
+            include_str!("../../../test/fixtures/oss/go-errors.go"),
+            &[(22, 28)],
+        ),
+        (
+            "csharp",
+            include_str!("../../../test/fixtures/oss/netcord-Message.cs"),
+            &[(11, 6)],
+        ),
+        (
+            "java",
+            include_str!("../../../test/fixtures/oss/kafka-PropertiesUtils.java"),
+            &[(41, 15), (75, 4)],
+        ),
+        (
+            "ruby",
+            include_str!("../../../test/fixtures/oss/advent-of-code-2023-2.rb"),
+            &[(34, 3)],
+        ),
+        (
+            "haskell",
+            include_str!("../../../test/fixtures/oss/constrained-monads-Constrained.hs"),
+            &[(852, 2), (964, 3), (1160, 5)],
         ),
         (
             "go",

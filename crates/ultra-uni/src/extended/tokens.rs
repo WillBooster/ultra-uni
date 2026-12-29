@@ -365,6 +365,7 @@ impl<'a> Context<'a> {
                 Some("alias"),
             ) => Role::Write,
             ("with_item", Some("target")) => Role::Write,
+            ("catch_clause", Some("exception" | "stack_trace")) => Role::Write,
             ("exception_variable" | "payload", None) => Role::Write,
             (
                 "augmented_assignment"
@@ -389,6 +390,8 @@ impl<'a> Context<'a> {
             ) => Role::Write,
             (
                 "variable_declarator"
+                | "resource"
+                | "tuple_pattern"
                 | "named_expression"
                 | "initialized_variable_definition"
                 | "var_spec"
@@ -410,7 +413,8 @@ impl<'a> Context<'a> {
                 Role::Write
             }
             (
-                "let_declaration" | "let_condition" | "match_arm" | "for_expression" | "for",
+                "let_declaration" | "let_condition" | "match_arm" | "for_expression" | "for"
+                | "bind",
                 Some("pattern"),
             ) => Role::Write,
             ("arrow_function" | "catch_clause", Some("parameter")) => Role::Write,
@@ -425,6 +429,9 @@ impl<'a> Context<'a> {
                 Role::Write
             }
             ("pair_pattern", Some("value")) => self.role,
+            ("parens" | "strict" | "irrefutable", Some("pattern"))
+            | ("tuple" | "list", Some("element"))
+            | ("apply", Some("function" | "argument")) => self.role,
             ("field_pattern", Some("name" | "pattern")) => self.role,
             (
                 "pair"
@@ -433,6 +440,7 @@ impl<'a> Context<'a> {
                 | "list_splat_pattern"
                 | "dictionary_splat_pattern"
                 | "expression_list"
+                | "left_assignment_list"
                 | "pattern_list"
                 | "tuple"
                 | "list"
@@ -471,10 +479,9 @@ impl<'a> Context<'a> {
 }
 
 fn is_parameter(kind: &str) -> bool {
-    matches!(
-        kind,
-        "parameter" | "parameter_declaration" | "patterns" | "optional_parameter_declaration"
-    ) || kind.ends_with("_parameter")
+    matches!(kind, "parameter" | "parameter_declaration" | "patterns")
+        || kind.ends_with("_parameter")
+        || kind.ends_with("_parameter_declaration")
         || kind.ends_with("_parameters")
         || kind == "parameters"
 }
