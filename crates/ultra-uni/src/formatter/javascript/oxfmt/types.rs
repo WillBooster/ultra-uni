@@ -88,7 +88,10 @@ pub fn assertion<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let (annotation, core) = (f.node(annotation), bare(f, value));
     let doc = f.node(value);
     let line = f.concat([annotation, doc]);
-    if matches!(core.kind(), "array" | "object") || f.forces_break(doc) {
+    if matches!(core.kind(), "array" | "object")
+        || f.forces_break(annotation)
+        || f.forces_break(doc)
+    {
         return line;
     }
     let ends_with_object = child(core, "arguments")
@@ -99,7 +102,7 @@ pub fn assertion<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return f.concat([annotation, f.wrap_if_fits(doc, doc)]);
     }
     let lines = f.concat([
-        annotation,
+        f.flat(annotation),
         f.text("("),
         f.indent(f.concat([f.hard_line(), doc])),
         f.hard_line(),

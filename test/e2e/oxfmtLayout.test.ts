@@ -15,6 +15,13 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a value beside the closing bracket of a multiline type assertion',
+    file: 'nx-cypress-component-configuration.ts',
+    lines: `    typeof import('@nx/cypress/internal')
+  >require('@nx/cypress/internal');
+`,
+  },
+  {
     layout: 'prints a trailing comma when a pattern with holes breaks after its last binding',
     file: 'nx-run-migration-process.js',
     lines: `    commitPrefix,

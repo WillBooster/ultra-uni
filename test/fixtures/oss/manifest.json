@@ -3292,5 +3292,11 @@
     "repository": "https://github.com/nrwl/nx",
     "commit": "5b44b0856fcd177feb6c67d30a409a00acc53a6a",
     "path": "packages/nx/src/command-line/migrate/run-migration-process.js"
+  },
+  {
+    "file": "nx-cypress-component-configuration.ts",
+    "repository": "https://github.com/nrwl/nx",
+    "commit": "5b44b0856fcd177feb6c67d30a409a00acc53a6a",
+    "path": "packages/angular/src/generators/cypress-component-configuration/cypress-component-configuration.ts"
   }
 ]
