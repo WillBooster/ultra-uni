@@ -56,7 +56,7 @@ const binary = path.join(distDir, 'ultra_uni_bg.wasm');
 const bindings = workerBindings();
 runTool('worker-memory', binary);
 await buildResolver(distDir);
-for (const helper of ['functionTokens', 'oxlintDiagnostics', 'summary']) {
+for (const helper of ['cloneData', 'functionTokens', 'oxlintDiagnostics', 'summary']) {
   fs.copyFileSync(path.join(import.meta.dirname, `${helper}.mjs`), path.join(distDir, `${helper}.js`));
 }
 for (const notice of ['typescript-LICENSE.txt', 'typescript-ThirdPartyNoticeText.txt']) {
@@ -67,7 +67,6 @@ const operations = [
   'checkProject',
   'detectLanguage',
   'findClones',
-  'findPreparedClones',
   'fix',
   'format',
   'formatFiles',
@@ -87,7 +86,8 @@ const operations = [
   'verifyFiles',
 ];
 const exports = `export { ${operations.join(', ')} } from './ultra_uni.js';\n`;
-const helpers = `import { createSummarizeFiles } from './summary.js';
+const helpers = `import { cloneData } from './cloneData.js';
+import { createSummarizeFiles } from './summary.js';
 export { functionTokens } from './functionTokens.js';
 export { oxlintDiagnostics } from './oxlintDiagnostics.js';
 export const summarizeFiles = createSummarizeFiles(detectMetricLanguage, measureSummary);
@@ -101,6 +101,7 @@ let initial;
 let active = false;
 let api = start();
 const detectMetricLanguage = checked('detectMetricLanguage');
+export const findPreparedClones = checked('findPreparedClones');
 ${operations.map((name) => `export const ${name} = checked('${name}');`).join('\n')}
 
 function start() {
@@ -127,10 +128,13 @@ function checked(operation) {
         api ??= start();
         if (!api.reserve_worker_input(bytes)) throw new Error('Worker memory budget exceeded');
         active = true;
+        let invoked = false;
         try {
+            if (operation === 'findPreparedClones') args[0] = cloneData(args[0]);
+            invoked = true;
             return api[operation](...args);
         } catch (error) {
-            if ('returnedError' in marker && Object.is(error, marker.returnedError)) throw error;
+            if (!invoked || ('returnedError' in marker && Object.is(error, marker.returnedError))) throw error;
             // An exception crossing Wasm can leave an allocator or binding
             // halfway through an update. Never use that instance again.
             api = undefined;
@@ -167,13 +171,15 @@ for (const [fileName, setup] of Object.entries(entryPoints)) {
   const bindings =
     fileName === 'workerd.js'
       ? ''
-      : `import { detectMetricLanguage, measureSummary } from './ultra_uni.js';
+      : `import { detectMetricLanguage, findPreparedClones as compare, measureSummary } from './ultra_uni.js';
+export const findPreparedClones = (files, options) => compare(cloneData(files), options);
 ${exports}`;
   fs.writeFileSync(path.join(distDir, fileName), `${setup}\n${bindings}${helpers}`);
 }
 fs.writeFileSync(
   path.join(distDir, 'index.d.ts'),
-  `${exports}export type {
+  `${exports}export { findPreparedClones } from './ultra_uni.js';
+export type {
   CloneCopy,
   CloneGroup,
   CloneOptions,

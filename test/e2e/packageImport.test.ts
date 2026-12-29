@@ -53,6 +53,7 @@ test('compares transferred data without keeping source strings or sharing a Wasm
     import assert from 'node:assert/strict';
     import { Worker } from 'node:worker_threads';
     import { once } from 'node:events';
+    import { runInNewContext } from 'node:vm';
     import { findPreparedClones, measureExtended, measureFiles, prepareExtendedFile } from 'ultra-uni';
 
     const source = 'function f(x){ if (x) return x + 1; return 0; }';
@@ -69,8 +70,9 @@ test('compares transferred data without keeping source strings or sharing a Wasm
     const expected = measureFiles({ 'a.js': source, 'b.js': source }, options);
     assert.deepEqual(a.metrics, expected.metrics['a.js']);
     assert.equal(expected.clones.length, 1);
-    assert.deepEqual(findPreparedClones({ 'b.js': b.cloneData, 'a.js': a.cloneData }, options), expected.clones);
-    for (const bad of [[], a.cloneData.slice(1), a.cloneData.slice(0, -1)]) {
+    const foreign = runInNewContext('new Uint32Array([0, ...data]).subarray(1)', { data: a.cloneData });
+    assert.deepEqual(findPreparedClones({ 'b.js': b.cloneData, 'a.js': foreign }, options), expected.clones);
+    for (const bad of [[], new Int32Array(a.cloneData), a.cloneData.slice(1), a.cloneData.slice(0, -1)]) {
       assert.throws(() => findPreparedClones({ 'a.js': bad }), /clone data/);
     }
   `;
