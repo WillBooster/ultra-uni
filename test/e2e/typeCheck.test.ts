@@ -3622,3 +3622,15 @@ test.each([
     result: { [file]: expect.not.arrayContaining(lines(code, line)) },
   });
 });
+
+test('checks each possible tag of an object returned from grouped switch cases', async () => {
+  const file = 'internal/schema/representation.ts';
+  const { body } = await checkProject({
+    [file]: fixture('effect-smol-representation.ts'),
+    'SchemaAST.ts': fixture('effect-smol-SchemaAST.ts'),
+    'SchemaRepresentation.ts': fixture('effect-smol-SchemaRepresentation.ts'),
+  });
+  for (const member of lines('TS2322', 131, 146)) {
+    expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining([member]) } });
+  }
+});

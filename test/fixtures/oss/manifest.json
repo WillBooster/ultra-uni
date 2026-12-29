@@ -3952,5 +3952,23 @@
     "repository": "https://github.com/vercel/vercel",
     "commit": "1171826449869b98c484b5932583f70cace3f924",
     "path": "packages/container/src/buildpacks/lifecycle/lifecycle.ts"
+  },
+  {
+    "file": "effect-smol-representation.ts",
+    "repository": "https://github.com/Effect-TS/effect-smol",
+    "commit": "3a1128c7684e04d34d9f541f77adaac38a513056",
+    "path": "packages/effect/src/internal/schema/representation.ts"
+  },
+  {
+    "file": "effect-smol-SchemaAST.ts",
+    "repository": "https://github.com/Effect-TS/effect-smol",
+    "commit": "3a1128c7684e04d34d9f541f77adaac38a513056",
+    "path": "packages/effect/src/SchemaAST.ts"
+  },
+  {
+    "file": "effect-smol-SchemaRepresentation.ts",
+    "repository": "https://github.com/Effect-TS/effect-smol",
+    "commit": "3a1128c7684e04d34d9f541f77adaac38a513056",
+    "path": "packages/effect/src/SchemaRepresentation.ts"
   }
 ]

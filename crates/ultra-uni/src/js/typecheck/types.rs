@@ -1,3 +1,5 @@
+mod shapes;
+
 use std::rc::Rc;
 
 use super::{
@@ -200,6 +202,7 @@ impl<'a> Project<'a> {
             (_, Union(types)) => {
                 types.iter().any(|b| actual.same_evidence(b))
                     || types.iter().any(|b| compare(actual, b))
+                    || self.matches_combinations(actual, types, &mut compare)
             }
             (_, Intersection(types)) => types.iter().all(|b| compare(actual, b)),
             (Intersection(types), _) => types.iter().any(|a| compare(a, expected)),
@@ -230,41 +233,18 @@ impl<'a> Project<'a> {
             (Shape(_) | Applied(..), Iteration(_)) => {
                 (["value", "done"].iter()).any(|key| self.property(actual, key).is_some())
             }
-            (_, Shape(b) | Applied(b, _)) => self.matches_shape(actual, expected, *b, &mut compare),
+            (_, Shape(b) | Applied(b, _)) => {
+                self.matches_shape(actual, expected, *b, &[], &mut compare)
+            }
             (_, Class(target)) => {
                 self.constructor_compatible(actual, *target, &mut compare)
-                    && self.matches_shape(actual, expected, *target, &mut compare)
+                    && self.matches_shape(actual, expected, *target, &[], &mut compare)
             }
             (_, Function(_)) => self.can_be_called(actual),
             (Window, Window) => true,
             (_, Atom("object")) => !actual.is_primitive(),
             _ => false,
         }
-    }
-
-    fn matches_shape(
-        &self,
-        actual: &Type<'a>,
-        expected: &Type<'a>,
-        b: Site,
-        compare: &mut impl FnMut(&Type<'a>, &Type<'a>) -> bool,
-    ) -> bool {
-        if self.adds_to_library(b) && !actual.is_primitive() {
-            return true;
-        }
-        let Some(members) = self.members_for(b, matches!(expected, Type::Class(_))) else {
-            return true;
-        };
-        members
-            .iter()
-            .all(|&(key, optional)| match self.property(actual, key) {
-                Some(_) if self.only_computed(actual, key) => optional,
-                Some(value) => compare(
-                    &value,
-                    &self.property(expected, key).unwrap_or(Type::Opaque),
-                ),
-                None => optional,
-            })
     }
 
     pub(super) fn structural_members(&self, target: Site) -> Option<Rc<[(&'a str, bool)]>> {
