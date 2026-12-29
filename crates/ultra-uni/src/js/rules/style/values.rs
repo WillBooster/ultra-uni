@@ -89,7 +89,14 @@ fn length(ctx: &mut Ctx, id: Id, parents: &ExpressionParents) {
     let (Some(name), Some(object)) = (ast.property_name(id), ast.field(id, F::Object)) else {
         return;
     };
-    if !matches!(name, "length" | "size") || ast.kind(object) == K::This {
+    if !matches!(name, "length" | "size")
+        || ast.kind(object) == K::This
+        || parents.outer_parent(ast, id).is_some_and(|parent| {
+            matches!(ast.kind(parent), K::Member | K::Subscript)
+                || ast.kind(parent) == K::Call && !is_boolean_call(ast, parent)
+        })
+        || is_in_chain(ast, id)
+    {
         return;
     }
     let compared = ast
@@ -98,8 +105,7 @@ fn length(ctx: &mut Ctx, id: Id, parents: &ExpressionParents) {
     let (start, checks_zero) = compared.unwrap_or((id, false));
     let (check, negated) = boolean_ancestor(ast, start, parents);
     let checks_zero = checks_zero != negated;
-    let is_boolean = compared.is_some() || is_boolean(ast, check, parents);
-    if !is_boolean && !guards_value(ast, id) {
+    if compared.is_none() && !guards_value(ast, id) && !is_boolean(ast, check, parents) {
         return;
     }
     let operator = if checks_zero { "===" } else { ">" };
@@ -108,7 +114,7 @@ fn length(ctx: &mut Ctx, id: Id, parents: &ExpressionParents) {
         && ast
             .field(check, F::Right)
             .is_some_and(|right| is_number(ast, right, 0.0));
-    if !is_explicit && !is_in_chain(ast, id) {
+    if !is_explicit {
         ctx.report(
             LENGTH,
             check,
