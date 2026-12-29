@@ -14,6 +14,16 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps an inline language marker beside a multiline template',
+    file: 'fluentui-switch.spec.ts',
+    lines: `    await fastPage.setTemplate(/* html */ \`
+      <form>
+        <\${tagName} required></\${tagName}>
+      </form>
+    \`);
+`,
+  },
+  {
     layout: 'keeps a placeholder with a conditional on its own lines',
     file: 'hono-jsx-components.ts',
     lines: `        \`<template data-hono-target="E:\${index}">\${fallbackResString}</template><script\${

@@ -203,10 +203,11 @@ pub fn is_multiline_template<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> b
         return false;
     };
     let template = bare(f, *only);
-    !has_comments(f, *only)
-        && expressions::is_template(template)
+    expressions::is_template(template)
         && expressions::is_multiline_template(template)
         && !super::starts_line(template)
+        && !f.has_comment_line_before(*only)
+        && !f.has_trailing_comments(*only)
 }
 
 /// Whether a call takes a function without parameters and a list, as React's hooks do:
