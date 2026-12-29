@@ -49,12 +49,14 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 update_expression.argument,
             ],
             Inherit => [
+                attributed_declarator,
                 array_declarator, array_declarator.declarator, attributed_declarator.declarator,
                 function_declarator, function_declarator.declarator, parenthesized_declarator,
                 parenthesized_declarator.declarator, parenthesized_expression, pointer_declarator,
                 pointer_declarator.declarator,
             ],
             Other => [
+                field_declaration.declarator, function_definition, type_definition.declarator,
                 attribute.name, attribute.prefix, attribute_specifier.name, enumerator.name,
                 function_definition.declarator, gnu_asm_goto_list.label,
                 gnu_asm_input_operand.symbol, gnu_asm_output_operand.symbol, goto_statement.label,
@@ -101,6 +103,8 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 update_expression.argument,
             ],
             Inherit => [
+                preproc_elif.declarator, preproc_elifdef.declarator, preproc_else.declarator,
+                preproc_if.declarator, preproc_ifdef.declarator,
                 array_declarator, array_declarator.declarator, attributed_declarator,
                 function_declarator, function_declarator.declarator, parenthesized_declarator,
                 parenthesized_declarator.declarator, parenthesized_expression, pointer_declarator,
@@ -111,6 +115,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 qualified_identifier.name,
             ],
             Other => [
+                field_declaration.declarator, lambda_expression.declarator, type_definition.declarator,
                 attribute.name, attribute.prefix, attribute_declaration.namespace,
                 attribute_specifier.name, class_member_label.name, concept_definition.name,
                 destructor_name, enumerator.name, function_definition.declarator,
@@ -169,6 +174,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "csharp" => roles! {
             Write => [
+                variable_declaration,
                 bracketed_parameter_list, is_pattern_expression.pattern, parameter_list,
                 assignment_expression.left, catch_declaration.name, declaration_expression.name,
                 declaration_pattern.name, foreach_statement.left, from_clause.name,
@@ -374,6 +380,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "java" => roles! {
             Write => [
+                field_declaration.declarator, local_variable_declaration.declarator,
                 instanceof_expression.pattern, pattern, record_pattern_body,
                 assignment_expression.left, catch_formal_parameter, catch_formal_parameter.name,
                 enhanced_for_statement.name, formal_parameter, formal_parameter.name,
@@ -414,6 +421,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "javascript" => roles! {
             Write => [
+                lexical_declaration, using_declaration, variable_declaration,
                 arrow_function.parameter, assignment_expression.left, assignment_pattern.left,
                 catch_clause.parameter, for_in_clause.left, formal_parameters, import_clause,
                 import_specifier.alias, namespace_import, object_assignment_pattern.left,
@@ -667,6 +675,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "tsx" => roles! {
             Write => [
+                lexical_declaration, using_declaration, variable_declaration,
                 arrow_function.parameter, assignment_expression.left, assignment_pattern.left,
                 catch_clause.parameter, for_in_statement.left, formal_parameters, import_clause,
                 import_specifier.alias, namespace_import, object_assignment_pattern.left,
@@ -712,6 +721,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
         },
         "typescript" => roles! {
             Write => [
+                lexical_declaration, using_declaration, variable_declaration,
                 arrow_function.parameter, assignment_expression.left, assignment_pattern.left,
                 catch_clause.parameter, for_in_statement.left, formal_parameters, import_clause,
                 import_specifier.alias, namespace_import, object_assignment_pattern.left,
@@ -888,6 +898,9 @@ mod tests {
 
     fn binding_wrapper(kind: &str) -> bool {
         kind.ends_with("_pattern") && kind != "regex_pattern"
+            || kind.ends_with("_declarator")
+                && !kind.contains("abstract")
+                && kind != "new_declarator"
             || matches!(
                 kind,
                 "pattern"
@@ -900,7 +913,6 @@ mod tests {
                     | "expression_list"
                     | "by_ref"
                     | "exception_variable"
-                    | "structured_binding_declarator"
             )
     }
 }
