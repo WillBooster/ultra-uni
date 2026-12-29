@@ -1,8 +1,13 @@
-use std::{cell::RefCell, collections::HashMap};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
+};
 
 use super::{
     super::File,
-    Access, Ast, Id, K,
+    Access, Ast, F, Id, K,
+    conditions::same_reference,
     writes::{name_of, parts_of, writes_any_part},
 };
 use crate::js::scope::{Scopes, SymbolId};
@@ -12,8 +17,11 @@ pub(super) const MAX_DISTANCE: usize = 16;
 #[derive(Default)]
 pub(in super::super) struct Histories<'a> {
     symbols: RefCell<HashMap<(Id, SymbolId), History>>,
-    first_member_writes: RefCell<HashMap<(Id, &'a str), Option<Id>>>,
+    first_member_writes: RefCell<HashMap<(Id, &'a str), FirstWrites>>,
 }
+
+#[derive(Default)]
+struct FirstWrites(HashMap<u64, Vec<(Id, Id)>>);
 
 struct History {
     statements: Vec<Id>,
@@ -115,30 +123,69 @@ fn member_writes(file: &File, list: Id, id: Id, mut end: Id) -> Vec<Id> {
         end = owner;
         result.push(owner);
         if result.len() == MAX_DISTANCE {
-            let mut cache = file.histories.first_member_writes.borrow_mut();
-            let first = cache
-                .entry((list, ast.text(id)))
-                .or_insert_with(|| first_member_write(file, list, id, &sources));
-            result.extend(first.filter(|&write| write < owner));
+            result.extend(first_member_write(file, list, id).filter(|&write| write < owner));
             break;
         }
     }
     result
 }
 
-fn first_member_write(file: &File, list: Id, id: Id, sources: &[&[Id]]) -> Option<Id> {
+fn first_member_write(file: &File, list: Id, id: Id) -> Option<Id> {
     let ast = &file.ast;
-    sources
-        .iter()
-        .filter_map(|writes| {
-            let start = writes.partition_point(|&write| write <= list);
-            writes[start..]
-                .iter()
-                .take_while(|&&write| write <= ast.last(list))
-                .filter_map(|&write| statement(ast, list, write))
-                .find(|&owner| writes_any_part(file, owner, id))
+    let mut cache = file.histories.first_member_writes.borrow_mut();
+    parts_of(ast, id)
+        .filter_map(|part| {
+            let name = name_of(ast, part);
+            let writes = file.writes.get(name)?;
+            cache
+                .entry((list, name))
+                .or_insert_with(|| FirstWrites::new(ast, list, writes))
+                .get(ast, part)
         })
         .min()
+}
+
+impl FirstWrites {
+    fn new(ast: &Ast, list: Id, writes: &[Id]) -> Self {
+        let start = writes.partition_point(|&write| write <= list);
+        let end = writes.partition_point(|&write| write <= ast.last(list));
+        let mut index = Self::default();
+        for &write in &writes[start..end] {
+            let bucket = index.0.entry(reference_hash(ast, write)).or_default();
+            if !bucket
+                .iter()
+                .any(|&(other, _)| same_reference(ast, other, write, false))
+                && let Some(owner) = statement(ast, list, write)
+            {
+                bucket.push((write, owner));
+            }
+        }
+        index
+    }
+
+    fn get(&self, ast: &Ast, part: Id) -> Option<Id> {
+        self.0
+            .get(&reference_hash(ast, part))?
+            .iter()
+            .find(|&&(write, _)| same_reference(ast, write, part, false))
+            .map(|&(_, owner)| owner)
+    }
+}
+
+fn reference_hash(ast: &Ast, reference: Id) -> u64 {
+    let mut hash = DefaultHasher::new();
+    for part in parts_of(ast, reference) {
+        if let Some(name) = ast.property_name(part) {
+            name.hash(&mut hash);
+        } else {
+            let expr = ast.field(part, F::Index).map_or(part, |id| ast.peel(id));
+            (ast.last(expr) - expr).hash(&mut hash);
+            for text in ast.leaf_texts(expr) {
+                text.hash(&mut hash);
+            }
+        }
+    }
+    hash.finish()
 }
 
 fn statement(ast: &Ast, list: Id, id: Id) -> Option<Id> {

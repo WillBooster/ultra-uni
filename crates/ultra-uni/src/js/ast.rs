@@ -611,18 +611,19 @@ impl<'a> Ast<'a> {
 
     /// Whether both subtrees consist of the same tokens, whatever their whitespace and comments.
     pub fn same(&self, a: Id, b: Id) -> bool {
-        let leaves = |id: Id| {
-            self.subtree(id).filter(|&leaf| {
-                self.last(leaf) == leaf && self.nodes[leaf].end > self.nodes[leaf].start
-            })
-        };
         // A string without a fragment node has only its quotes as leaves, so compare whole texts first.
         self.text(a) == self.text(b)
             // The first leaf of a long `a || b || ...` is deep, so finding it for each operator is quadratic.
             || self.last(a) - a == self.last(b) - b
-                && leaves(a)
-                    .map(|id| self.text(id))
-                    .eq(leaves(b).map(|id| self.text(id)))
+                && self.leaf_texts(a).eq(self.leaf_texts(b))
+    }
+
+    pub(super) fn leaf_texts(&self, id: Id) -> impl Iterator<Item = &'a str> {
+        self.subtree(id)
+            .filter(|&leaf| {
+                self.last(leaf) == leaf && self.nodes[leaf].end > self.nodes[leaf].start
+            })
+            .map(|leaf| self.text(leaf))
     }
 
     /// The quotation mark of the first string.
