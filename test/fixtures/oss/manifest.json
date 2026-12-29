@@ -2706,6 +2706,12 @@
     "path": "src/hint-theme.scss"
   },
   {
+    "file": "formatjs-bigdecimal-index.ts",
+    "repository": "https://github.com/formatjs/formatjs",
+    "commit": "3c9fa4d4e7982bfd5307811070ee56459ed8b928",
+    "path": "packages/bigdecimal/index.ts"
+  },
+  {
     "file": "SkyOffice-ComputerStore.ts",
     "repository": "https://github.com/kevinshen56714/SkyOffice",
     "commit": "3f66b8bffad889ee9fc2340f9bcad28146299f47",
