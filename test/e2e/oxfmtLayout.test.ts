@@ -15,6 +15,17 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'breaks a call before a callback following a spread when another argument has a comment',
+    file: 'webpack-ModuleGraph.js',
+    lines: `        return memCache.provide(
+          /** @type {Dependency} */ (dependency),
+          this._cacheStage,
+          ...keys,
+          () => fn(this, dependency, ...keys)
+        );
+`,
+  },
+  {
     layout: 'keeps a value beside the closing bracket of a multiline type assertion',
     file: 'nx-cypress-component-configuration.ts',
     lines: `    typeof import('@nx/cypress/internal')

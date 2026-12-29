@@ -288,7 +288,12 @@ fn hugged_argument<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> Option<usiz
     let (&last, others) = arguments.split_last()?;
     let is_commented =
         |argument: Node<'a>| f.has_leading_comments(argument) || f.has_trailing_comments(argument);
-    if is_commented(last) {
+    if is_commented(last)
+        || others
+            .last()
+            .is_some_and(|arg| arg.kind() == "spread_element")
+            && others.iter().copied().any(is_commented)
+    {
         return None;
     }
     let last = bare(f, last);
