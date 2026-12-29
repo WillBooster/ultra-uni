@@ -332,7 +332,7 @@ fn undefined(ctx: &mut Ctx, id: Id) {
         {
             None
         }
-        K::Args => {
+        K::Args if outer == id => {
             trailing_undefined(ctx, parent, id);
             return;
         }

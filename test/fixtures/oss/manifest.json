@@ -2770,5 +2770,11 @@
     "repository": "https://github.com/ti-broish/api",
     "commit": "5bc94331450d183a25b20778d76fab3c07175a34",
     "path": "src/users/api/user.dto.ts"
+  },
+  {
+    "file": "webpack-config-cli.js",
+    "repository": "https://github.com/webpack/webpack",
+    "commit": "39c878180fc9da8e5e55466d481864adb070b731",
+    "path": "lib/config/cli.js"
   }
 ]

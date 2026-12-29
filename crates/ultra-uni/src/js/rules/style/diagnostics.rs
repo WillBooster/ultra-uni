@@ -154,6 +154,12 @@ fn keeps_new_syntax_out_of_safe_fixes() {
 }
 
 #[test]
+fn preserves_parenthesized_reduce_accumulators() {
+    let source = include_str!("../../../../../../test/fixtures/oss/webpack-config-cli.js");
+    assert_no_findings("javascript", source, super::UNDEFINED, &[487, 514]);
+}
+
+#[test]
 fn checks_whether_undefined_arguments_can_be_omitted() {
     let source =
         include_str!("../../../../../../test/fixtures/oss/typescript-moduleNameResolver.ts");
