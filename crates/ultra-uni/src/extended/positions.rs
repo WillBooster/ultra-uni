@@ -604,17 +604,14 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 alternative_pattern.alternatives, array_pattern, find_pattern, left_assignment_list,
                 parenthesized_pattern,
             ],
-            Context => [
-                call.method, call.receiver,
-            ],
             Other => [
-                alias.alias, alias.name, invalid_expression, method.name, setter.name,
+                alias.alias, alias.name, call.method, invalid_expression, method.name, setter.name,
                 singleton_method.name, undef, variable_reference_pattern.name,
             ],
             Read => [
                 when.pattern,
                 argument_list, array, as_pattern.value, assignment.right, begin, begin_block,
-                binary.left, binary.right, block_argument, block_body, body_statement, case.value,
+                binary.left, binary.right, block_argument, block_body, body_statement, call.receiver, case.value,
                 case_match.value, conditional.alternative, conditional.condition,
                 conditional.consequence, do, element_reference, element_reference.object, else,
                 elsif.condition, end_block, ensure, exceptions, expression_reference_pattern.value,

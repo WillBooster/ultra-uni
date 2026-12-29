@@ -384,13 +384,13 @@ impl<'a> Context<'a> {
             Some(Rule::Other) => Role::Other,
             Some(Rule::Update) => Role::Update,
             Some(Rule::Inherit) => self.role,
-            Some(Rule::Context) => self.contextual_role(field, kind),
+            Some(Rule::Context) => self.contextual_role(kind),
             None if is_variable(kind) || kind == "self" || self.kind == "ERROR" => Role::Other,
             None => Role::Read,
         }
     }
 
-    fn contextual_role(&mut self, field: &str, kind: &str) -> Role {
+    fn contextual_role(&mut self, kind: &str) -> Role {
         match self.kind {
             "value_argument" => {
                 if kind == "=" {
@@ -401,8 +401,7 @@ impl<'a> Context<'a> {
             "literal_value" if kind == "keyed_element" => self.role,
             "literal_element" if kind == "identifier" => self.role,
             "navigation_expression" | "method_reference" if self.has_receiver => Role::Other,
-            "call" if field == "method" && self.has_receiver => Role::Other,
-            "navigation_expression" | "method_reference" | "call" => {
+            "navigation_expression" | "method_reference" => {
                 self.has_receiver = true;
                 Role::Read
             }

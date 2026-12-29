@@ -26,7 +26,7 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         (
             "ruby",
             include_str!("../../../test/fixtures/oss/fileutils-fileutils.rb"),
-            &[(1690, 35)],
+            &[(1690, 33)],
         ),
         (
             "haskell",
