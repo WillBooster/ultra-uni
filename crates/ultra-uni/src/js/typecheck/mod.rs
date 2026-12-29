@@ -131,6 +131,7 @@ struct File<'a> {
     lintable: bool,
     outcomes: HashMap<Id, Vec<flow::Outcome>>,
     assertion_indexes: HashMap<Id, flow::AssertionIndex<'a>>,
+    histories: flow::Histories<'a>,
     writes: HashMap<&'a str, Vec<Id>>,
     last_writes: HashMap<usize, Id>,
     esm: bool,

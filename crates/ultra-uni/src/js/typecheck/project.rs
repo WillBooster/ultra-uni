@@ -143,6 +143,7 @@ impl<'a> Project<'a> {
             types: RefCell::default(),
             outcomes: HashMap::new(),
             assertion_indexes: HashMap::new(),
+            histories: Default::default(),
             writes,
             last_writes,
             ast,

@@ -1,6 +1,7 @@
 mod alternatives;
 mod conditions;
 mod discriminants;
+mod history;
 mod instances;
 mod outcomes;
 mod predicates;
@@ -10,6 +11,7 @@ use super::{Access, Ast, F, Id, K, Meaning, Project, Site, Type, infer::primitiv
 use Type::*;
 use alternatives::has_alternatives;
 use conditions::{accesses, same_value};
+pub(super) use history::Histories;
 pub(super) use outcomes::{AssertionIndex, Outcome, exits, never_names, outcomes};
 pub(super) use writes::{last_writes, writes};
 

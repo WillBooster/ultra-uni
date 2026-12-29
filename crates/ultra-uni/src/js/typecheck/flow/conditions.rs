@@ -1,15 +1,12 @@
+use super::history::{MAX_DISTANCE, previous_statements};
 use super::outcomes::{Outcome, call_of, leaving_calls, possible_exit};
 
 use super::super::File;
 use super::writes::{
-    header_writes, last_write, name_of, parts_of, switch_writes, writes_any_part,
-    writes_before_increment, writes_binding, writes_to,
+    header_writes, last_write, parts_of, switch_writes, writes_any_part, writes_before_increment,
+    writes_binding, writes_to,
 };
-use super::{Access, Ast, F, Id, K, Project, Site, Type};
-use crate::js::scope::Ref;
-
-/// How many statements before a reference are searched.
-const MAX_DISTANCE: usize = 16;
+use super::{Ast, F, Id, K, Project, Site, Type};
 
 /// Stands for a condition that was not looked at. The root of a file is no condition.
 pub(super) const UNKNOWN: Id = 0;
@@ -179,61 +176,6 @@ fn outcome_of<'f>(file: &'f File, statement: Id) -> Option<&'f Outcome> {
     outcomes
         .get(index)
         .filter(|entry| file.ast.contains(statement, entry.test))
-}
-
-/// The statements before `current` in its list, the nearest first. Far back, only those that have
-/// the variable `id` in more than an expression that reads it, or that assign to the member `id`.
-fn previous_statements(file: &File, current: Id, id: Id) -> impl Iterator<Item = Id> {
-    let ast = &file.ast;
-    let near =
-        std::iter::successors(ast.previous(current), |&at| ast.previous(at)).take(MAX_DISTANCE);
-    let window = near.clone();
-    let far = std::iter::once_with(move || {
-        let end = window.last().filter(|&end| ast.previous(end).is_some());
-        distant_statements(file, current, id, end)
-    });
-    near.chain(far.flatten())
-}
-
-fn distant_statements(file: &File, current: Id, id: Id, end: Option<Id>) -> Vec<Id> {
-    let ast = &file.ast;
-    let mut far: Vec<_> = end
-        .and_then(|end| {
-            let list = ast.parent(current)?;
-            let statement = |id| {
-                std::iter::once(id)
-                    .chain(ast.near_ancestors(id))
-                    .find(|&owner| ast.parent(owner) == Some(list))
-            };
-            if ast.is(ast.peel(id), &[K::Member, K::Subscript]) {
-                let writes = parts_of(ast, id)
-                    .filter_map(|part| file.writes.get(name_of(ast, part)))
-                    .flatten();
-                return Some(
-                    writes
-                        .filter(|&&write| list < write && write < end)
-                        .filter_map(|&write| statement(write))
-                        .collect(),
-                );
-            }
-            let scopes = file.scopes.as_ref()?;
-            let symbol = &scopes.symbols[scopes.resolve(id)?];
-            Some(
-                (scopes.refs_of(symbol))
-                    .filter(|usage| usage.id < end)
-                    .filter_map(|usage: &Ref| {
-                        let owner = statement(usage.id)?;
-                        let is_read = usage.access == Access::Read
-                            && ast.is(owner, &[K::ExpressionStatement, K::LexicalDecl]);
-                        (!is_read).then_some(owner)
-                    })
-                    .collect(),
-            )
-        })
-        .unwrap_or_default();
-    far.sort_unstable_by(|a, b| b.cmp(a));
-    far.dedup();
-    far
 }
 
 /// Whether the statement decides what the reference is after it.
