@@ -34,7 +34,7 @@ pub(super) fn run(
             continue;
         };
         if let Some(mut format) = options.format {
-            format.sort_package_json &= path.rsplit(['/', '\\']).next() == Some("package.json");
+            format.sort_package_json &= is_package_manifest(path);
             *source = format_edit(language, source, format)?.code;
         }
         if shared && js::supports(language) {
@@ -65,4 +65,13 @@ pub(super) fn run(
         },
     };
     Ok(Results { files, checks })
+}
+
+fn is_package_manifest(path: &str) -> bool {
+    let Some(prefix) = path.strip_suffix("package.json") else {
+        return false;
+    };
+    prefix.is_empty()
+        || prefix.ends_with(['/', '\\'])
+        || matches!(prefix.as_bytes(), [drive, b':'] if drive.is_ascii_alphabetic())
 }

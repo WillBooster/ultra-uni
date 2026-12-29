@@ -79,10 +79,24 @@ test('sorts package metadata and dependencies without changing conditional expor
 `;
   expect(await call('format', 'json', input, options)).toMatchObject({ body: { result: formatted } });
   expect(await call('format', 'json', formatted, options)).toMatchObject({ body: { result: formatted } });
-  const files = { 'src/package.json': input, 'data.json': input };
+  const files = {
+    'src/package.json': input,
+    'C:package.json': input,
+    'config:package.json': input,
+    'data.json': input,
+  };
   const originalOrder = JSON.stringify(JSON.parse(input), undefined, 2) + '\n';
   expect(await verifyFiles(files, { format: options })).toMatchObject({
-    body: { result: { files: { 'src/package.json': formatted, 'data.json': originalOrder } } },
+    body: {
+      result: {
+        files: {
+          'src/package.json': formatted,
+          'C:package.json': formatted,
+          'config:package.json': originalOrder,
+          'data.json': originalOrder,
+        },
+      },
+    },
   });
 });
 
