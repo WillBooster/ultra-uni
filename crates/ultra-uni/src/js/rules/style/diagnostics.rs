@@ -47,74 +47,61 @@ fn leaves_asserted_assignment_targets_indexed() {
 }
 
 #[test]
-fn avoids_array_edits_on_typed_arrays_and_array_like_objects() {
+fn reports_operations_without_prescribing_runtime_changes() {
     let typed = include_str!("../../../../../../test/fixtures/oss/babylon-liteTranscoder.ts");
     let nodes = include_str!("../../../../../../test/fixtures/oss/angularjs-Angular.js");
-    for (language, source, rule, line) in [
-        ("typescript", typed, super::SPREAD, 75),
-        ("javascript", nodes, super::AT, 2039),
-    ] {
-        let diagnostics = findings(language, source, rule);
-        assert!(
-            !diagnostics
-                .iter()
-                .any(|d| d.start.line == line && d.fix.is_some())
-        );
-    }
-}
-
-#[test]
-fn explains_when_a_builtin_substitution_changes_the_result() {
     let append = include_str!("../../../../../../test/fixtures/oss/jquery-selector-append.js");
     let query = include_str!("../../../../../../test/fixtures/oss/jquery-selector.js");
     let units = include_str!("../../../../../../test/fixtures/oss/zod-util.ts");
     let json = include_str!("../../../../../../test/fixtures/oss/zod-from-json-schema.ts");
-    for (language, source, rule, line, condition) in [
+    let migration =
+        include_str!("../../../../../../test/fixtures/oss/etherpad-migrateDirtyDBtoRealDB.ts");
+    for (language, source, rule, line, operation) in [
+        (
+            "typescript",
+            typed,
+            super::SPREAD,
+            75,
+            "slices the full range",
+        ),
+        ("javascript", nodes, super::AT, 2039, "counts back"),
+        ("javascript", nodes, super::LENGTH, 193, "check omits"),
+        ("javascript", append, super::APPEND, 548, "appends a child"),
+        ("javascript", append, super::APPEND, 705, "appends a child"),
         (
             "javascript",
-            append,
-            super::APPEND,
-            548,
-            "reference to the child",
+            query,
+            super::QUERY,
+            416,
+            "getElementsByClassName",
         ),
-        (
-            "javascript",
-            append,
-            super::APPEND,
-            705,
-            "reference to the child",
-        ),
-        ("javascript", query, super::QUERY, 416, "live collection"),
         (
             "typescript",
             units,
             super::CODE_POINT,
             1010,
-            "UTF-16 code units",
+            "UTF-16 code unit",
         ),
-        ("typescript", json, super::CLONE, 926, "JSON normalization"),
+        ("typescript", json, super::CLONE, 926, "JSON serialization"),
+        (
+            "typescript",
+            migration,
+            super::TOP_LEVEL,
+            13,
+            "runs immediately",
+        ),
     ] {
         let diagnostics = findings(language, source, rule);
-        let call = diagnostics.iter().find(|d| d.start.line == line).unwrap();
-        assert!(call.message.contains(condition), "{}", call.message);
+        let mut matched = diagnostics
+            .iter()
+            .filter(|d| d.start.line == line)
+            .peekable();
+        assert!(matched.peek().is_some(), "{rule} on line {line}");
+        for call in matched {
+            assert!(call.message.contains(operation), "{}", call.message);
+            assert!(call.fix.is_none());
+        }
     }
-}
-
-#[test]
-fn preserves_the_numeric_result_of_logical_expressions() {
-    let source = include_str!("../../../../../../test/fixtures/oss/angularjs-Angular.js");
-    let diagnostics = findings("javascript", source, super::LENGTH);
-    let length = diagnostics.iter().find(|d| d.start.line == 193).unwrap();
-    assert!(length.message.contains("only if you need a boolean"));
-}
-
-#[test]
-fn qualifies_top_level_await_advice_for_commonjs_targets() {
-    let source =
-        include_str!("../../../../../../test/fixtures/oss/etherpad-migrateDirtyDBtoRealDB.ts");
-    let diagnostics = findings("typescript", source, super::TOP_LEVEL);
-    let iife = diagnostics.iter().find(|d| d.start.line == 13).unwrap();
-    assert!(iife.message.contains("If your module target supports"));
 }
 
 #[test]

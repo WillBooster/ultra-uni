@@ -4,8 +4,8 @@ use super::super::super::regex::{Tok, parse};
 use super::super::super::scope::MAX_DECLARATIONS;
 use super::at;
 use super::shape::{
-    MethodCall, arrow_expression, is_array_literal, is_call, is_in_chain, is_logical, is_number,
-    is_optional_link, method_call, parameter_pattern, parameters,
+    MethodCall, arrow_expression, is_call, is_in_chain, is_logical, is_number, is_optional_link,
+    method_call, parameter_pattern, parameters,
 };
 use super::{
     APPEND, CLONE, NEW, PARAM_NAMES, QUERY, REDUCE, REPLACE_ALL, SPREAD, Selection, THIS_ARGUMENT,
@@ -77,22 +77,11 @@ fn append(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     {
         return;
     }
-    let is_unused = ast.parent_kind(id) == K::ExpressionStatement;
-    if is_unused {
-        let fix = ctx.replace(false, ast.range(call.property), "append");
-        ctx.report_fix(
-            APPEND,
-            call.property,
-            "Use `append` instead of `appendChild`",
-            fix,
-        );
-    } else {
-        ctx.report(
-            APPEND,
-            call.property,
-            "Keep a reference to the child before using `append`, which returns nothing",
-        );
-    }
+    ctx.report(
+        APPEND,
+        call.property,
+        "This call appends a child with `appendChild`",
+    );
 }
 
 fn is_enforced_builtin(name: &str) -> bool {
@@ -161,12 +150,7 @@ fn called_builtin(ctx: &mut Ctx, id: Id) {
     if is_object_check {
         return;
     }
-    let message = if name == "Date" {
-        "`Date()` returns a string; write `String(new Date())`".to_owned()
-    } else {
-        format!("Write `new {name}()` to create an object")
-    };
-    ctx.report(NEW, id, message);
+    ctx.report(NEW, id, format!("`{name}` is called without `new`"));
 }
 
 fn new_builtin(ctx: &mut Ctx, id: Id) {
@@ -175,7 +159,7 @@ fn new_builtin(ctx: &mut Ctx, id: Id) {
         .field(id, F::Constructor)
         .and_then(|callee| builtin(ctx, callee));
     if let Some(name @ ("BigInt" | "Boolean" | "Number" | "Symbol" | "String")) = name {
-        ctx.report(NEW, id, format!("Write `{name}()` without `new`"));
+        ctx.report(NEW, id, format!("`{name}` is invoked with `new`"));
     }
 }
 
@@ -227,11 +211,11 @@ fn clone(ctx: &mut Ctx, id: Id) {
             ctx.report(
                 CLONE,
                 id,
-                "Use `structuredClone` for a deep copy only if the value supports it and you do not need JSON normalization",
+                "This expression makes a JSON serialization round trip",
             );
         }
     } else if ast.kind(arg) != K::Spread && calls_clone_deep(ast, id) {
-        ctx.report(CLONE, id, "Use `structuredClone` to create a deep clone");
+        ctx.report(CLONE, id, "This call uses a deep clone helper");
     }
 }
 
@@ -252,13 +236,12 @@ fn calls_clone_deep(ast: &Ast, id: Id) -> bool {
 
 fn query(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     let ast = ctx.ast;
-    let method = match call.name {
-        "getElementById" => "querySelector",
-        "getElementsByClassName" | "getElementsByTagName" | "getElementsByName" => {
-            "querySelectorAll"
-        }
-        _ => return,
-    };
+    if !matches!(
+        call.name,
+        "getElementById" | "getElementsByClassName" | "getElementsByTagName" | "getElementsByName"
+    ) {
+        return;
+    }
     let args = ast.args(id);
     let [arg] = args[..] else {
         return;
@@ -280,36 +263,13 @@ fn query(ctx: &mut Ctx, id: Id, call: &MethodCall) {
                 K::Str,
             ],
         );
-    if !is_dom_query {
-        return;
+    if is_dom_query {
+        ctx.report(
+            QUERY,
+            call.property,
+            format!("Element lookup uses `{}`", call.name),
+        );
     }
-    // A selector reads other characters differently, and only `getElementById` returns no live list.
-    let name = ast.plain_string(arg).filter(|name| {
-        call.name == "getElementById"
-            && name.starts_with(|c: char| c.is_ascii_alphabetic())
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-    });
-    let fix = name.and_then(|_| {
-        let quote = ast.range(arg).start + 1;
-        ctx.surround(
-            false,
-            ast.range(call.property).start..ast.range(arg).end,
-            ast.range(call.property).end..quote,
-            method,
-            format!("#{}", &ast.src[quote..ast.range(arg).end]),
-        )
-    });
-    let message = match method {
-        "querySelector" => {
-            "Use `querySelector` if your target browsers support the equivalent CSS selector"
-        }
-        _ => {
-            "Use `querySelectorAll` if your target browsers support the equivalent CSS selector and you do not need a live collection"
-        }
-    };
-    ctx.report_fix(QUERY, call.property, message, fix);
 }
 
 fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall) {
@@ -322,51 +282,22 @@ fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall) {
         return;
     }
     let args = ast.args(id);
-    let copied = match call.name {
-        "from" => {
-            let [arg] = args[..] else {
-                return;
-            };
-            if ast.kind(call.member) != K::Member
-                || !ast.is_ident(object, "Array")
-                || ast.is(ast.peel(arg), &[K::Object, K::Spread])
-            {
-                return;
-            }
-            Some(arg)
+    let message = match call.name {
+        "from"
+            if ast.kind(call.member) == K::Member
+                && ast.is_ident(object, "Array")
+                && matches!(args[..], [arg] if !ast.is(ast.peel(arg), &[K::Object, K::Spread])) =>
+        {
+            "This call uses `Array.from` without a mapping function"
         }
-        "concat" if can_be_array(ctx, call.object) => None,
-        "slice" if copies_all(ctx, call, object, &args) => {
-            is_array_literal(ctx, object).then_some(object)
-        }
+        "concat" if can_be_array(ctx, call.object) => "This call combines values with `concat`",
+        "slice" if copies_all(ctx, call, object, &args) => "This call slices the full range",
         "toSpliced" if args.is_empty() && ast.kind(object) != K::Array => {
-            is_array_literal(ctx, object).then_some(object)
+            "This call uses `toSpliced` without arguments"
         }
         _ => return,
     };
-    let starts_statement = ast
-        .near_ancestors(id)
-        .take_while(|&outer| ast.range(outer).start == ast.range(id).start)
-        .any(|outer| ast.kind(outer) == K::ExpressionStatement);
-    // A string or an object with a `length` can have the same method. `[` after a statement
-    // without a semicolon would continue it.
-    let fix = copied
-        .filter(|&copied| {
-            !starts_statement
-                && !is_optional_link(ast, id)
-                && !is_optional_link(ast, call.member)
-                && !(ast.kind(copied) == K::Call && is_in_chain(ast, copied))
-        })
-        .and_then(|copied| ctx.surround(false, ast.range(id), ast.range(copied), "[...", "]"));
-    ctx.report_fix(
-        SPREAD,
-        id,
-        format!(
-            "Use a spread (`...`) instead of `{}` if an ordinary array is intended",
-            call.name
-        ),
-        fix,
-    );
+    ctx.report(SPREAD, id, message);
 }
 
 fn copies_all(ctx: &Ctx, call: &MethodCall, object: Id, args: &[Id]) -> bool {
@@ -452,39 +383,37 @@ fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     let [pattern, _] = args[..] else {
         return;
     };
-    let literal = plain_pattern(ast, pattern);
-    let quoted = literal.as_ref().map(|text| ctx.quoted(text));
-    let at = ast.range(pattern);
     if call.name == "replaceAll" {
-        if let Some(quoted) = quoted {
-            let message = format!("Use the string `{quoted}` instead of this pattern");
-            let fix = ctx.replace(false, at, quoted);
-            ctx.report_fix(REPLACE_ALL, pattern, message, fix);
+        if is_plain_pattern(ast, pattern) {
+            ctx.report(
+                REPLACE_ALL,
+                pattern,
+                "This global regular expression matches literal text",
+            );
         }
     } else if is_global_pattern(ctx, pattern) {
-        // An object other than a string can have a method called `replace`.
-        let mut fix = ctx.replace(false, ast.range(call.property), "replaceAll");
-        if let (Some(fix), Some(quoted)) = (&mut fix, quoted) {
-            fix.edits.push((at, quoted));
-        }
-        let message = "Use `replaceAll` to replace every match";
-        ctx.report_fix(REPLACE_ALL, call.property, message, fix);
+        ctx.report(
+            REPLACE_ALL,
+            call.property,
+            "This call uses `replace` with a global regular expression",
+        );
     }
 }
 
-fn plain_pattern(ast: &Ast, id: Id) -> Option<String> {
-    let (pattern, flags) = regex_parts(ast, id)?;
+fn is_plain_pattern(ast: &Ast, id: Id) -> bool {
+    let Some((pattern, flags)) = regex_parts(ast, id) else {
+        return false;
+    };
     if !flags.contains('g') || flags.contains(['i', 'm', 's', 'd', 'y']) {
-        return None;
+        return false;
     }
-    let tokens = parse(pattern, flags).ok()?.tokens;
-    tokens
+    let Ok(regex) = parse(pattern, flags) else {
+        return false;
+    };
+    regex
+        .tokens
         .iter()
-        .map(|token| match token.tok {
-            Tok::Char { code, .. } => char::from_u32(code),
-            _ => None,
-        })
-        .collect()
+        .all(|token| matches!(token.tok, Tok::Char { code, .. } if char::from_u32(code).is_some()))
 }
 
 fn regex_parts<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'a str, &'a str)> {
@@ -566,7 +495,7 @@ fn reduce(ctx: &mut Ctx, id: Id, call: &MethodCall) {
             && is_array_prototype(ast, call.object)
     };
     if reported {
-        ctx.report(REDUCE, call.property, "Prefer a loop to `reduce`");
+        ctx.report(REDUCE, call.property, "This call uses a reduction callback");
     }
 }
 
@@ -627,7 +556,7 @@ fn this_argument(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     ctx.report(
         THIS_ARGUMENT,
         reported,
-        "Use an arrow function instead of the argument that sets `this`",
+        "This call passes an explicit `this` argument for the callback",
     );
 }
 

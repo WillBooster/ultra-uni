@@ -1,8 +1,7 @@
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::shape::{
-    MethodCall, is_array_literal, is_call, is_in_chain, is_number, is_optional_link, method_call,
-    same_expression,
+    MethodCall, is_call, is_in_chain, is_number, is_optional_link, method_call, same_expression,
 };
 use super::{AT, CODE_POINT};
 
@@ -37,25 +36,7 @@ pub fn at_index(ctx: &mut Ctx, id: Id) {
         return;
     }
     if from_end(ast, index, object) {
-        let offset = ast
-            .field(ast.peel_types(index), F::Right)
-            .map(|offset| ast.text(ast.peel_types(offset)));
-        let dot = if is_optional_link(ast, id) { "?." } else { "." };
-        let fix = offset
-            .filter(|_| is_array_literal(ctx, object))
-            .and_then(|offset| {
-                ctx.replace(
-                    false,
-                    ast.range(object).end..ast.range(id).end,
-                    format!("{dot}at(-{offset})"),
-                )
-            });
-        ctx.report_fix(
-            AT,
-            id,
-            "Use `at` with a negative index if the receiver supports it",
-            fix,
-        );
+        ctx.report(AT, id, "This index counts back from `length`");
     } else if is_number(ast, ast.peel_types(index), 0.0)
         && !is_optional_link(ast, id)
         && method_call(ast, ast.peel_types(object)).is_some_and(|call| {
@@ -64,7 +45,11 @@ pub fn at_index(ctx: &mut Ctx, id: Id) {
                 && takes_from_end(ast, ast.peel_types(object))
         })
     {
-        ctx.report(AT, id, "Use `at` instead of a slice with one used element");
+        ctx.report(
+            AT,
+            id,
+            "This expression takes a single element from a slice",
+        );
     }
 }
 
@@ -108,10 +93,10 @@ pub fn at_call(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     let is_optional = is_optional_link(ast, id);
     let message = match call.name {
         "charAt" if !is_optional && args.len() == 1 && from_end(ast, args[0], call.object) => {
-            "Use `at` with a negative index"
+            "This call to `charAt` counts back from `length`"
         }
         "substring" if args.len() == 2 && takes_one_character(ast, args[0], args[1]) => {
-            "Use `at` to get one character"
+            "The substring bounds differ by one"
         }
         "pop" | "shift"
             if args.is_empty()
@@ -119,7 +104,7 @@ pub fn at_call(ctx: &mut Ctx, id: Id, call: &MethodCall) {
                 && !is_optional_link(ast, call.member)
                 && takes_one_element(ast, call) =>
         {
-            "Use `at` instead of a slice with one used element"
+            "This expression takes a single element from a slice"
         }
         "last"
             if args.len() == 1
@@ -129,7 +114,7 @@ pub fn at_call(ctx: &mut Ctx, id: Id, call: &MethodCall) {
                 && !is_optional
                 && !is_optional_link(ast, call.member) =>
         {
-            "Use `at(-1)` to get the last element"
+            "This call uses a `last` helper"
         }
         _ => return,
     };
@@ -194,8 +179,10 @@ pub fn code_point(ctx: &mut Ctx, id: Id) {
     ) else {
         return;
     };
-    let replacement = match name {
-        "fromCharCode" if ast.is_ident(object, "String") => "fromCodePoint",
+    let message = match name {
+        "fromCharCode" if ast.is_ident(object, "String") => {
+            "`String.fromCharCode` constructs a string from UTF-16 code units"
+        }
         "charCodeAt" => {
             let call = ast
                 .parent(id)
@@ -203,13 +190,9 @@ pub fn code_point(ctx: &mut Ctx, id: Id) {
             if call.is_none() || ast.field_of(id) != F::Function {
                 return;
             }
-            "codePointAt"
+            "This call reads a UTF-16 code unit"
         }
         _ => return,
     };
-    ctx.report(
-        CODE_POINT,
-        property,
-        format!("Use `{replacement}` for Unicode code points. Keep `{name}` for UTF-16 code units"),
-    );
+    ctx.report(CODE_POINT, property, message);
 }

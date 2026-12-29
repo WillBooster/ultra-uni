@@ -1,6 +1,6 @@
+use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
 use super::super::super::scope::flag;
-use super::super::super::{Ctx, Fix};
 use super::shape::{
     arrow_expression, is_call, is_in_chain, is_number, method_call, outer_parent,
     parameter_default, parameters,
@@ -96,44 +96,19 @@ fn length(ctx: &mut Ctx, id: Id) {
     if !is_boolean && !guards_value(ast, id) {
         return;
     }
-    let expected = if checks_zero { "=== 0" } else { "> 0" };
-    let operator = expected.trim_end_matches(" 0");
+    let operator = if checks_zero { "===" } else { ">" };
     let is_explicit = ast.kind(check) == K::Binary
         && ast.operator(check) == operator
         && ast
             .field(check, F::Right)
             .is_some_and(|right| is_number(ast, right, 0.0));
-    if is_explicit {
-        return;
-    }
-    let message = format!("Compare the {name} explicitly with `.{name} {expected}`");
-    if is_boolean {
-        ctx.report_fix(LENGTH, check, message, compare(ctx, check, id, expected));
-    } else {
+    if !is_explicit {
         ctx.report(
             LENGTH,
             check,
-            format!("{message} only if you need a boolean result"),
+            format!("This `{name}` check omits an explicit `{operator} 0` comparison"),
         );
     }
-}
-
-fn compare(ctx: &Ctx, check: Id, length: Id, expected: &str) -> Option<Fix> {
-    let ast = ctx.ast;
-    let is_operand =
-        ast.kind(check) == K::Unary && matches!(ast.parent_kind(check), K::Unary | K::Await);
-    let (open, close) = if is_operand { ("(", ")") } else { ("", "") };
-    let range = ast.range(check);
-    let follows_word = ast.src[..range.start].ends_with(|c: char| c.is_ascii_alphanumeric());
-    let space = if follows_word { " " } else { "" };
-    // The property may be no number, such as the size "large".
-    ctx.surround(
-        false,
-        range,
-        ast.range(length),
-        format!("{space}{open}"),
-        format!(" {expected}{close}"),
-    )
 }
 
 /// Whether a comparison tells zero from other lengths, and if so whether it holds for zero.
@@ -498,7 +473,10 @@ fn global_this(ctx: &mut Ctx, id: Id) {
     ctx.report(
         GLOBAL_THIS,
         id,
-        "Use `globalThis`, which exists in every environment",
+        format!(
+            "This expression references the environment-specific global `{}`",
+            ast.text(id)
+        ),
     );
 }
 
