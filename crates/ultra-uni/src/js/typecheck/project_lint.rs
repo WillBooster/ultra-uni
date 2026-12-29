@@ -298,9 +298,13 @@ impl<'a> Project<'a> {
                 .field(owner, F::Name)
                 .is_none_or(|name| ast.text(name) != "Console");
         }
-        !self.fragments(decl.at(owner)).any(|part| {
-            self.files[part.file].path.is_empty() && self.builtin_detached_method(part, decl)
-        })
+        let global_math = ast
+            .field(owner, F::Name)
+            .is_some_and(|name| ast.text(name) == "Math")
+            && self
+                .fragments(decl.at(owner))
+                .any(|part| self.files[part.file].path.is_empty());
+        !global_math || !self.standard_math_method(decl)
     }
 
     fn void_receiver(&self, receiver: Site) -> bool {
@@ -310,30 +314,31 @@ impl<'a> Project<'a> {
             .is_some_and(|ty| ast.text(ty) == "void")
     }
 
-    fn builtin_detached_method(&self, owner: Site, decl: Site) -> bool {
-        let Some(Type::Function(method)) = self
-            .member_name(decl)
-            .and_then(|key| self.own_member(owner, key, false))
-        else {
+    fn standard_math_method(&self, decl: Site) -> bool {
+        let Some(name) = self.member_name(decl) else {
             return false;
         };
-        self.explicit_receiver(method)
-            .is_some_and(|receiver| self.void_receiver(receiver))
-            && self
-                .parameters(method)
-                .into_iter()
-                .map(|param| self.parameter_shape(param))
-                .eq(self
-                    .parameters(decl)
-                    .into_iter()
-                    .map(|param| self.parameter_shape(param)))
-    }
-
-    fn parameter_shape(&self, param: Site) -> (K, bool, Option<&'a str>) {
-        let ast = self.ast(param);
-        let rest = ast.children(param.id).any(|id| ast.kind(id) == K::Rest);
-        let ty = ast.field(param.id, F::Type).and_then(|ty| ast.first(ty));
-        (ast.kind(param.id), rest, ty.map(|ty| ast.text(ty)))
+        let (arity, rest) = match name {
+            "min" | "max" | "hypot" => (1, true),
+            "atan2" | "imul" | "pow" => (2, false),
+            "abs" | "acos" | "acosh" | "asin" | "asinh" | "atan" | "atanh" | "cbrt" | "ceil"
+            | "clz32" | "cos" | "cosh" | "exp" | "expm1" | "floor" | "fround" | "f16round"
+            | "log" | "log1p" | "log2" | "log10" | "round" | "sign" | "sin" | "sinh" | "sqrt"
+            | "tan" | "tanh" | "trunc" => (1, false),
+            "random" => (0, false),
+            _ => return false,
+        };
+        let params = self.parameters(decl);
+        let ast = self.ast(decl);
+        let expected = if rest { "number[]" } else { "number" };
+        params.len() == arity
+            && params.iter().all(|param| {
+                ast.children(param.id).any(|id| ast.kind(id) == K::Rest) == rest
+                    && ast
+                        .field(param.id, F::Type)
+                        .and_then(|ty| ast.first(ty))
+                        .is_some_and(|ty| ast.text(ty) == expected)
+            })
     }
 
     fn destructured_methods(&self, site: Site, mut report: impl FnMut(Id)) {
