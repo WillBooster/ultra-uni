@@ -63,11 +63,16 @@ pub fn list<'a>(f: &Formatter<'a>, list: &List<'a, '_>) -> Doc {
         return empty_list(f, list.node, list.open, list.close);
     }
     let mut parts = vec![list.edge];
+    let blank_line = if f.oxfmt() {
+        f.hard_line()
+    } else {
+        f.soft_line()
+    };
     for (index, &item) in list.items.iter().enumerate() {
         if index > 0 {
             parts.push(f.text(list.separator));
             if f.blank_lines_before(item) > 0 {
-                parts.push(f.soft_line());
+                parts.push(blank_line);
             }
             parts.push(f.line());
         }
@@ -88,8 +93,7 @@ pub fn list<'a>(f: &Formatter<'a>, list: &List<'a, '_>) -> Doc {
     match list.grouping {
         Grouping::Own => f.group(content),
         Grouping::Within(width) if f.is_within(content, width) => f.group(content),
-        Grouping::Within(_) => f.broken_group(content),
-        Grouping::Broken => f.broken_group(content),
+        Grouping::Within(_) | Grouping::Broken => f.broken_group(content),
         Grouping::Outer => content,
     }
 }

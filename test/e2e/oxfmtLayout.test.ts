@@ -15,6 +15,16 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a blank line between members of a destructured parameter',
+    file: 'payload-findConverterForNode.ts',
+    lines: `>({
+  converters,
+
+  node,
+}: {
+`,
+  },
+  {
     layout: 'keeps the arguments of a tag together before a multiline template',
     file: 'mattermost-themes-body.jsx',
     lines: `\${breakpoint('md', 'lg')\`

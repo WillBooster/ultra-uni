@@ -3160,5 +3160,11 @@
     "repository": "https://github.com/avasconcelos114/mattermost-themes",
     "commit": "d446abe02498ffd608593404caae8af254e4e4b2",
     "path": "src/components/body.jsx"
+  },
+  {
+    "file": "payload-findConverterForNode.ts",
+    "repository": "https://github.com/payloadcms/payload",
+    "commit": "e2ef403795f40adaa150f53263b49c0adc86c5cf",
+    "path": "packages/richtext-lexical/src/features/converters/lexicalToPlaintext/shared/findConverterForNode.ts"
   }
 ]
