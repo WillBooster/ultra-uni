@@ -67,6 +67,16 @@ export const id = window`;
   });
 });
 
+test('keeps checking a call whose missing import comes from a global augmentation', async () => {
+  const project = await checkProject({
+    'a.d.ts': "export {}; declare global { import { ok } from 'missing'; }",
+    'b.ts': "import 'unresolved'; const x = 1; const y = 2; const z = 3; ok(x); const bad: string = x;",
+  });
+  expect(project.body).toMatchObject({
+    result: { 'b.ts': expect.arrayContaining([expect.objectContaining({ code: 'TS2322' })]) },
+  });
+});
+
 test('keeps checking the file when repeated tuple spreads expand exponentially', async () => {
   const tuples = Array.from({ length: 8 }, (_, i) => `const a${i + 1} = [${`...a${i},`.repeat(10)}] as const;`);
   const project = await checkProject({

@@ -275,14 +275,11 @@ impl<'a> Project<'a> {
         let module = ast
             .ancestors(import.id)
             .find(|&id| ast.kind(id) == K::ImportStatement)
-            .and_then(|id| ast.field(id, F::Source));
-        [Some(callee.id), Some(import.id), module]
-            .into_iter()
-            .flatten()
-            .any(|id| {
-                let name = ast.text(id).to_ascii_lowercase();
-                name.contains("assert") || name.contains("invariant")
-            })
+            .and_then(|id| self.field(import.at(id), F::Source));
+        [callee, import].into_iter().chain(module).any(|site| {
+            let name = self.text(site).to_ascii_lowercase();
+            name.contains("assert") || name.contains("invariant")
+        })
     }
 
     /// Whether the callee is an import, or a member of one, whose module is missing. Such a function
