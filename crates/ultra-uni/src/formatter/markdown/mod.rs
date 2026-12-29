@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use pulldown_cmark::{CodeBlockKind, CowStr, Event, HeadingLevel, Tag};
 
-use super::Rejection;
+use super::{Profile, Rejection};
 use crate::syntax::markdown::parser;
 
 type Token<'a> = (Event<'a>, Range<usize>);
@@ -13,6 +13,7 @@ type CodeChange = (Range<usize>, Range<usize>);
 
 #[derive(Default)]
 struct Layout {
+    profile: Profile,
     output: String,
     code: Vec<CodeChange>,
     keep_gap: bool,
@@ -21,25 +22,28 @@ struct Layout {
     ignore_region: bool,
 }
 
-pub(super) fn format(source: &str) -> Result<String, Rejection> {
+pub(super) fn format(source: &str, profile: Profile) -> Result<String, Rejection> {
     let normalized = source.replace("\r\n", "\n");
     if normalized.contains('\r') {
         return Err(Rejection::MixedLineEndings);
     }
-    let layout = print(&normalized)?;
+    let layout = print(&normalized, profile)?;
     if layout.output != normalized {
         if !layout.valid(&normalized) {
             return Err(Rejection::CodeChanged);
         }
-        if print(&layout.output)?.output != layout.output {
+        if print(&layout.output, profile)?.output != layout.output {
             return Err(Rejection::Unstable);
         }
     }
     Ok(layout.output)
 }
 
-fn print(source: &str) -> Result<Layout, Rejection> {
-    let mut layout = Layout::default();
+fn print(source: &str, profile: Profile) -> Result<Layout, Rejection> {
+    let mut layout = Layout {
+        profile,
+        ..Layout::default()
+    };
     let mut tokens = parser(source).into_offset_iter();
     let mut end = 0;
     while let Some((event, range)) = tokens.next() {
@@ -205,7 +209,7 @@ impl Layout {
             | "less" => info,
             _ => return false,
         };
-        let Some(formatted) = example(language, &code) else {
+        let Some(formatted) = example(language, &code, self.profile) else {
             return false;
         };
         self.output.push_str(&source[range.start..body.start]);
@@ -235,7 +239,7 @@ impl Layout {
     }
 }
 
-fn example(language: &str, code: &str) -> Option<String> {
+fn example(language: &str, code: &str, profile: Profile) -> Option<String> {
     let (spec, tree) = crate::parse::parse(language, code).ok()?;
     if spec
         .parser
@@ -254,7 +258,7 @@ fn example(language: &str, code: &str) -> Option<String> {
             return None;
         }
     }
-    super::format_tree(language, code, tree.as_ref())?.ok()
+    super::format_prepared(language, code, tree.as_ref(), None, profile)?.ok()
 }
 
 fn heading<'a>(

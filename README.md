@@ -397,7 +397,13 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 ### Formatting
 
-For standalone JavaScript, JSX, TypeScript and TSX, pass `{ profile: 'oxfmt' }` as the third argument to `format` or `formatWithDiagnostics`, or use `format --profile oxfmt`. This profile targets 120 columns, prefers single quotes where practical, uses double quotes for JSX attributes and adds trailing commas in ES5 positions. It preserves import order because changing evaluation order can change behavior. It does not read configuration files or sort package manifests. Expect some layout differences from oxfmt. Omit the option or select `default` for the layouts described below.
+Pass `{ profile: 'oxfmt' }` as the third argument to `format` or `formatWithDiagnostics`, or use `format --profile oxfmt`. Omit the option or select `default` for the layouts described below.
+
+The `oxfmt` profile targets 120 columns in JavaScript, JSX, TypeScript, TSX, CSS, Less, SCSS, JSON, JSONC, JSON5, GraphQL, YAML flow collections, HTML and Vue. Supported code fences in Markdown and script and style blocks in HTML and Vue use the same profile. The profile prefers single quotes in scripts, style sheets and JSON5 where practical, uses double quotes for JSX attributes and adds trailing commas in ES5 positions in scripts.
+
+In JSON, JSONC and JSON5, the profile preserves an existing line break before the first member of an object. Otherwise it puts the object on one line when space permits.
+
+Expect some layout differences from oxfmt. For example, Vue keeps a blank line between top-level blocks to separate the component's script, template and styles. The profile preserves import order because changing evaluation order can change behavior. It does not sort package manifests.
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
 
