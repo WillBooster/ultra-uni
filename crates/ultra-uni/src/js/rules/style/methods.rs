@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::ops::ControlFlow::{self, Break, Continue};
 
 use super::super::super::Ctx;
 use super::super::super::ast::{Ast, F, Id, K};
@@ -12,6 +13,8 @@ use super::shape::{
 use super::{
     APPEND, CLONE, NEW, PARAM_NAMES, QUERY, REDUCE, REPLACE_ALL, SPREAD, Selection, THIS_ARGUMENT,
 };
+
+pub(super) type AliasDistances = HashMap<Id, Option<usize>>;
 
 impl Selection {
     pub(super) fn construction(&self, ctx: &mut Ctx, id: Id) {
@@ -44,7 +47,7 @@ impl Selection {
             spread(ctx, id, &call, &mut self.array_distances);
         }
         if self.replace_all && ast.kind(call.member) == K::Member {
-            replace_all(ctx, id, &call);
+            replace_all(ctx, id, &call, &mut self.pattern_distances);
         }
         if self.at && ast.kind(call.member) == K::Member {
             at::at_call(ctx, id, &call);
@@ -274,7 +277,7 @@ fn query(ctx: &mut Ctx, id: Id, call: &MethodCall) {
     }
 }
 
-fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall, arrays: &mut HashMap<Id, Option<usize>>) {
+fn spread(ctx: &mut Ctx, id: Id, call: &MethodCall, arrays: &mut AliasDistances) {
     let ast = ctx.ast;
     if ast.peel(ast.field(id, F::Function).unwrap_or(id)) != call.member {
         return;
@@ -326,11 +329,9 @@ fn is_buffer_class(name: &str) -> bool {
         || is_enforced_builtin(name) && name.len() > "Array".len() && name.ends_with("Array")
 }
 
-fn can_be_array(ctx: &Ctx, object: Id, distances: &mut HashMap<Id, Option<usize>>) -> bool {
+fn can_be_array(ctx: &Ctx, object: Id, distances: &mut AliasDistances) -> bool {
     let ast = ctx.ast;
-    let mut value = object;
-    let mut path = Vec::new();
-    let mut distance = loop {
+    matches_through_aliases(object, distances, |value| {
         let peeled = ast.peel(value);
         if ast.kind(peeled) == K::Ident
             && let Some(initializer) = ctx.scopes.resolve(peeled).and_then(|symbol| {
@@ -340,21 +341,10 @@ fn can_be_array(ctx: &Ctx, object: Id, distances: &mut HashMap<Id, Option<usize>
                     .flatten()
             })
         {
-            value = initializer;
-            path.push(value);
-            // A cycle reaches a pending entry before the reverse walk can fill it.
-            if let Some(cached) = distances.insert(value, None) {
-                break cached;
-            }
-            continue;
+            return Continue(initializer);
         }
-        break array_candidate(ast, value, peeled).then_some(0);
-    };
-    for alias in path.into_iter().rev() {
-        distances.insert(alias, distance);
-        distance = distance.map(|steps| steps + 1);
-    }
-    distance.is_some_and(|steps| steps < MAX_DECLARATIONS)
+        Break(array_candidate(ast, value, peeled))
+    })
 }
 
 fn array_candidate(ast: &Ast, value: Id, peeled: Id) -> bool {
@@ -390,7 +380,7 @@ fn array_candidate(ast: &Ast, value: Id, peeled: Id) -> bool {
     })
 }
 
-fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall) {
+fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall, patterns: &mut AliasDistances) {
     let ast = ctx.ast;
     if !matches!(call.name, "replace" | "replaceAll") {
         return;
@@ -407,7 +397,7 @@ fn replace_all(ctx: &mut Ctx, id: Id, call: &MethodCall) {
                 "This global regular expression matches literal text",
             );
         }
-    } else if is_global_pattern(ctx, pattern) {
+    } else if is_global_pattern(ctx, pattern, patterns) {
         ctx.report(
             REPLACE_ALL,
             call.property,
@@ -439,35 +429,58 @@ fn regex_parts<'a>(ast: &Ast<'a>, id: Id) -> Option<(&'a str, &'a str)> {
     ast.text(id).strip_prefix('/')?.rsplit_once('/')
 }
 
-fn is_global_pattern(ctx: &Ctx, pattern: Id) -> bool {
+fn is_global_pattern(ctx: &Ctx, pattern: Id, distances: &mut AliasDistances) -> bool {
     let ast = ctx.ast;
-    let mut value = ast.peel_types(pattern);
-    for _ in 0..MAX_DECLARATIONS {
+    matches_through_aliases(pattern, distances, |value| {
+        let value = ast.peel_types(value);
         match ast.kind(value) {
-            K::Regex => return regex_parts(ast, value).is_some_and(|(_, f)| f.contains('g')),
+            K::Regex => Break(regex_parts(ast, value).is_some_and(|(_, f)| f.contains('g'))),
             K::New => {
                 let is_regex = ast
                     .field(value, F::Constructor)
                     .and_then(|callee| builtin(ctx, callee))
                     == Some("RegExp");
                 let mut args = ast.arguments(value);
-                return is_regex
-                    && args.next().is_some_and(|arg| ast.kind(arg) != K::Spread)
-                    && args
-                        .next()
-                        .and_then(|flags| ast.plain_string(flags))
-                        .is_some_and(|flags| flags.contains('g'));
+                Break(
+                    is_regex
+                        && args.next().is_some_and(|arg| ast.kind(arg) != K::Spread)
+                        && args
+                            .next()
+                            .and_then(|flags| ast.plain_string(flags))
+                            .is_some_and(|flags| flags.contains('g')),
+                )
             }
-            K::Ident if !changes_member(ctx, value) => {
-                let Some(initial) = ctx.scopes.constant_value(ast, value) else {
-                    return false;
-                };
-                value = ast.peel_types(initial);
-            }
-            _ => return false,
+            K::Ident if !changes_member(ctx, value) => ctx
+                .scopes
+                .constant_value(ast, value)
+                .map_or(Break(false), Continue),
+            _ => Break(false),
         }
+    })
+}
+
+fn matches_through_aliases(
+    mut value: Id,
+    distances: &mut AliasDistances,
+    classify: impl Fn(Id) -> ControlFlow<bool, Id>,
+) -> bool {
+    let mut path = Vec::new();
+    let mut distance = loop {
+        match classify(value) {
+            Break(matches) => break matches.then_some(0),
+            Continue(initializer) => value = initializer,
+        }
+        path.push(value);
+        // A cycle reaches a pending entry before the reverse walk can fill it.
+        if let Some(cached) = distances.insert(value, None) {
+            break cached;
+        }
+    };
+    for alias in path.into_iter().rev() {
+        distances.insert(alias, distance);
+        distance = distance.map(|steps| steps + 1);
     }
-    false
+    distance.is_some_and(|steps| steps < MAX_DECLARATIONS)
 }
 
 fn changes_member(ctx: &Ctx, id: Id) -> bool {
