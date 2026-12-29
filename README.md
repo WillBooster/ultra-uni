@@ -385,7 +385,9 @@ Enable any of these rules with `warning` or `error` in `rules`. They use syntax 
 
 These rules target oxlint's default options. For example, `typescript/explicit-function-return-type` checks function expressions without a contextual type, and `unicorn/no-useless-undefined` checks trailing arguments and guarded reads such as `index < 0 ? undefined : items[index]`. The guard gets a diagnostic only. Reading an out-of-range property can invoke a getter or return a value.
 
-The rules for newer or clearer built-ins, `unicorn/explicit-length-check` and `unicorn/prefer-top-level-await` report the operation they find and leave the edit to the caller. For example, a full-range `slice()` on a typed array preserves its type, while array spread creates an ordinary array.
+The rules for newer or clearer built-ins, `unicorn/explicit-length-check`, `unicorn/prefer-top-level-await` and `unicorn/prefer-type-error` report the operation they find and leave the edit to the caller. For example, a full-range `slice()` on a typed array preserves its type, while array spread creates an ordinary array.
+
+`unicorn/prefer-type-error` skips checks that compare `typeof` on an undeclared name with `"undefined"`, `"function"` or `"object"`. These checks often test whether a runtime feature is available. A check on a member can also test whether a plugin is installed. Replacing `Error` with `TypeError` can change which exceptions a caller handles.
 
 `unicorn/throw-new-error` skips `Data.TaggedError` and calls whose result is itself called, such as `Schema.TaggedError<T>()(...)`. These can be factories for an error class.
 

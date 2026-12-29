@@ -129,6 +129,17 @@ fn reports_operations_without_prescribing_runtime_changes() {
 }
 
 #[test]
+fn preserves_errors_from_feature_checks() {
+    let valtio = include_str!("../../../../../../test/fixtures/oss/valtio-vanilla.ts");
+    assert_no_findings("typescript", valtio, super::TYPE_ERROR, &[940]);
+    let librechat = include_str!("../../../../../../test/fixtures/oss/librechat-message.ts");
+    let diagnostics = findings("typescript", librechat, super::TYPE_ERROR);
+    let plugin = diagnostics.iter().find(|d| d.start.line == 5810).unwrap();
+    assert!(plugin.message.contains("throws a generic `Error`"));
+    assert!(plugin.fix.is_none());
+}
+
+#[test]
 fn avoids_suggesting_a_shadowing_catch_name() {
     let source = include_str!("../../../../../../test/fixtures/oss/hono-jsx-components.ts");
     let diagnostics = findings("typescript", source, super::CATCH_NAME);

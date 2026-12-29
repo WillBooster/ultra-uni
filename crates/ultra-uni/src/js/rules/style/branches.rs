@@ -218,28 +218,26 @@ fn type_error(ctx: &mut Ctx, id: Id) {
     let test = ast
         .parent(branch)
         .and_then(|outer| ast.field(outer, F::Condition));
-    if test.is_some_and(|test| checks_type(ast, test, MAX_CONDITIONS)) {
-        // Code can tell the two classes apart.
-        let fix = ctx.replace(false, ast.range(callee), "TypeError");
-        ctx.report_fix(
+    if test.is_some_and(|test| checks_type(ctx, test, MAX_CONDITIONS)) {
+        ctx.report(
             TYPE_ERROR,
             callee,
-            "Throw a `TypeError` after a check of a type",
-            fix,
+            "This type check throws a generic `Error`",
         );
     }
 }
 
 const MAX_CONDITIONS: usize = 100;
 
-fn checks_type(ast: &Ast, test: Id, depth: usize) -> bool {
+fn checks_type(ctx: &Ctx, test: Id, depth: usize) -> bool {
     let Some(depth) = depth.checked_sub(1) else {
         return false;
     };
+    let ast = ctx.ast;
     let test = ast.peel(test);
     let field = |name| {
         ast.field(test, name)
-            .is_some_and(|operand| checks_type(ast, operand, depth))
+            .is_some_and(|operand| checks_type(ctx, operand, depth))
     };
     match ast.kind(test) {
         K::Member | K::Subscript => {
@@ -253,9 +251,34 @@ fn checks_type(ast: &Ast, test: Id, depth: usize) -> bool {
             _ => false,
         },
         K::Binary if is_logical(ast, test) => field(F::Left) && field(F::Right),
+        K::Binary if checks_global_availability(ctx, test) => false,
         K::Binary => ast.operator(test) == "instanceof" || field(F::Left) || field(F::Right),
         _ => false,
     }
+}
+
+fn checks_global_availability(ctx: &Ctx, test: Id) -> bool {
+    let ast = ctx.ast;
+    if !matches!(ast.operator(test), "===" | "!==" | "==" | "!=") {
+        return false;
+    }
+    let (Some(left), Some(right)) = (ast.field(test, F::Left), ast.field(test, F::Right)) else {
+        return false;
+    };
+    [(left, right), (right, left)]
+        .into_iter()
+        .any(|(operand, value)| {
+            let operand = ast.peel_types(operand);
+            ast.kind(operand) == K::Unary
+                && ast.operator(operand) == "typeof"
+                && ast
+                    .field(operand, F::Argument)
+                    .is_some_and(|arg| ctx.scopes.is_unresolved(ast.peel_types(arg)))
+                && matches!(
+                    ast.plain_string(ast.peel_types(value)),
+                    Some("undefined" | "function" | "object")
+                )
+        })
 }
 
 fn calls_type_check(ast: &Ast, call: Id) -> bool {
