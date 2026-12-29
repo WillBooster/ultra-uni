@@ -68,10 +68,11 @@ impl Selection {
             && flags.contains('g')
             && !flags.contains(['i', 'm', 's', 'd', 'y'])
             && let Some(call) = ast.ancestors(id).nth(1)
+            // Resolving a computed method name for every literal would rescan the same key.
+            && exact_arguments(ast, call).is_some_and(|[pattern, _]| pattern == id)
             && method_call(ast, call).is_some_and(|method| {
                 ast.kind(method.member) == K::Member && method.name == "replaceAll"
             })
-            && exact_arguments(ast, call).is_some_and(|[pattern, _]| pattern == id)
             && regex.tokens.iter().all(|token| {
                 matches!(token.tok, Tok::Char { code, .. } if char::from_u32(code).is_some())
             })
