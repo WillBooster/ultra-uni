@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use super::super::normalize_quotes;
+use super::super::quotes::preferred_quotes;
 use crate::syntax::Node;
 
 /// The units that CSS defines, in their usual letter case.
@@ -15,7 +15,7 @@ const UNITS: [&str; 57] = [
 ];
 const MORE_UNITS: [&str; 5] = ["vi", "vmax", "vmin", "vw", "x"];
 
-pub fn token<'a>(node: Node<'a>) -> Cow<'a, str> {
+pub fn token<'a>(node: Node<'a>, preferred: char) -> Cow<'a, str> {
     let text = node.text();
     match node.kind() {
         "space" => Cow::Borrowed(" "),
@@ -26,7 +26,7 @@ pub fn token<'a>(node: Node<'a>) -> Cow<'a, str> {
         }
         "number" => number(text),
         "filter" => single_spaced(text),
-        "string" => Cow::Owned(normalize_quotes(text)),
+        "string" => Cow::Owned(preferred_quotes(text, preferred)),
         "url" => {
             let (name, rest) = text.split_at(text.find('(').map_or(0, |open| open + 1));
             let inner = &rest[..rest.len() - 1];
@@ -36,7 +36,7 @@ pub fn token<'a>(node: Node<'a>) -> Cow<'a, str> {
                 inner.trim_ascii()
             ))
         }
-        "attribute" => attribute(text),
+        "attribute" => attribute(text, preferred),
         "nth" => nth(text),
         _ => Cow::Borrowed(text),
     }
@@ -71,25 +71,15 @@ fn lowercase(text: &str) -> Cow<'_, str> {
     }
 }
 
-/// A number with a digit before its point, no zeros at the end of its fraction, and its unit in
-/// the usual letter case.
 fn number(text: &str) -> Cow<'_, str> {
-    let digits_start = text.len() - text.trim_start_matches(['+', '-']).len();
-    let (sign, rest) = text.split_at(digits_start);
-    let is_digit = |c: char| c.is_ascii_digit();
+    let (sign, rest) = text.split_at(text.len() - text.trim_start_matches(['+', '-']).len());
     let after_integer = rest.trim_start_matches(is_digit);
     let integer = &rest[..rest.len() - after_integer.len()];
     let (fraction, suffix) = match after_integer.strip_prefix('.') {
         Some(rest) => rest.split_at(rest.len() - rest.trim_start_matches(is_digit).len()),
         None => ("", after_integer),
     };
-    let after_exponent = suffix
-        .strip_prefix(['e', 'E'])
-        .map(|rest| rest.strip_prefix(['+', '-']).unwrap_or(rest))
-        .filter(|rest| rest.starts_with(is_digit))
-        .map(|rest| rest.trim_start_matches(is_digit));
-    let unit = after_exponent.unwrap_or(suffix);
-    let exponent = suffix[..suffix.len() - unit.len()].to_ascii_lowercase();
+    let (exponent, unit) = exponent_and_unit(suffix);
     let integer = if integer.is_empty() { "0" } else { integer };
     let has_fraction = !fraction.is_empty();
     let fraction = fraction.trim_end_matches('0');
@@ -100,11 +90,6 @@ fn number(text: &str) -> Cow<'_, str> {
         fraction
     };
     let point = if fraction.is_empty() { "" } else { "." };
-    let unit = UNITS
-        .iter()
-        .chain(&MORE_UNITS)
-        .find(|known| known.eq_ignore_ascii_case(unit))
-        .unwrap_or(&unit);
     let number = format!("{sign}{integer}{point}{fraction}{exponent}{unit}");
     if number == text {
         Cow::Borrowed(text)
@@ -113,12 +98,30 @@ fn number(text: &str) -> Cow<'_, str> {
     }
 }
 
-// code-gauge-allow functionNcss -- one step per part of an attribute selector
-/// An attribute selector without needless whitespace and with quotes around its value.
-fn attribute(text: &str) -> Cow<'_, str> {
+fn exponent_and_unit(suffix: &str) -> (String, &str) {
+    let unit = suffix
+        .strip_prefix(['e', 'E'])
+        .map(|rest| rest.strip_prefix(['+', '-']).unwrap_or(rest))
+        .filter(|rest| rest.starts_with(is_digit))
+        .map_or(suffix, |rest| rest.trim_start_matches(is_digit));
+    let exponent = suffix[..suffix.len() - unit.len()].to_ascii_lowercase();
+    let unit = UNITS
+        .iter()
+        .chain(&MORE_UNITS)
+        .copied()
+        .find(|known| known.eq_ignore_ascii_case(unit))
+        .unwrap_or(unit);
+    (exponent, unit)
+}
+
+fn is_digit(c: char) -> bool {
+    c.is_ascii_digit()
+}
+
+fn attribute(text: &str, preferred: char) -> Cow<'_, str> {
     if text.contains("#{") || text.contains("@{") || text.contains("/*") {
         let is_quoted_once = text.matches('\'').count() == 2 && !text.contains('"');
-        return if is_quoted_once {
+        return if is_quoted_once && preferred == '"' {
             Cow::Owned(text.replace('\'', "\""))
         } else {
             Cow::Borrowed(text)
@@ -139,21 +142,25 @@ fn attribute(text: &str) -> Cow<'_, str> {
             .unwrap_or(after.len()),
     };
     let (value, flag) = after.split_at(value_end);
-    let is_name = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
-    let value = match quote {
-        Some(quote) if value.len() > 1 && !value[1..value.len() - 1].contains(quote) => {
-            Cow::Owned(normalize_quotes(value))
-        }
-        // Browsers drop a rule with another value, such as a number, unless it has quotes.
-        None if value.chars().all(is_name) && starts_identifier(value) => {
-            Cow::Owned(format!("\"{value}\""))
-        }
-        _ => Cow::Borrowed(value),
-    };
+    let value = attribute_value(value, quote, preferred);
     let flag = flag.trim_ascii();
     let space = if flag.is_empty() { "" } else { " " };
     let name = name.trim_ascii_end();
     Cow::Owned(format!("[{name}{operator}={value}{space}{flag}]"))
+}
+
+fn attribute_value(value: &str, quote: Option<char>, preferred: char) -> Cow<'_, str> {
+    let is_name = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
+    match quote {
+        Some(quote) if value.len() > 1 && !value[1..value.len() - 1].contains(quote) => {
+            Cow::Owned(preferred_quotes(value, preferred))
+        }
+        // Browsers drop a rule with another value, such as a number, unless it has quotes.
+        None if value.chars().all(is_name) && starts_identifier(value) => {
+            Cow::Owned(format!("{preferred}{value}{preferred}"))
+        }
+        _ => Cow::Borrowed(value),
+    }
 }
 
 fn starts_identifier(text: &str) -> bool {

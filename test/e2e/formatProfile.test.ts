@@ -78,7 +78,54 @@ use(firstParameterLongEnoughToForceTheParametersToBreak,secondParameterLongEnoug
       : 'anonymous user';
 `,
   },
-  { language: 'json', source: '{"key":"value"}', code: '{\n  "key": "value"\n}\n' },
+  {
+    language: 'json',
+    source: '{"key":"value","items":[{"a":1},{"a":2}]}',
+    code: '{ "key": "value", "items": [{ "a": 1 }, { "a": 2 }] }\n',
+  },
+  { language: 'jsonc', source: '{\n"key":{"value":1}}', code: '{\n  "key": { "value": 1 }\n}\n' },
+  { language: 'json5', source: '{"key":"value"}', code: "{ key: 'value' }\n" },
+  {
+    language: 'css',
+    source: '[class="abc"]{content:"text";background:url("abc.png")}',
+    code: "[class='abc'] {\n  content: 'text';\n  background: url('abc.png');\n}\n",
+  },
+  { language: 'scss', source: '$name:"text";', code: "$name: 'text';\n" },
+  { language: 'less', source: '@name:"text";', code: "@name: 'text';\n" },
+  {
+    language: 'html',
+    source: '<script>const x = "text"</script>',
+    code: "<script>\n  const x = 'text';\n</script>\n",
+  },
+  {
+    language: 'vue',
+    source: '<script setup lang="ts">const x="text"</script>\n<style>.a{content:"text"}</style>',
+    code: `<script setup lang="ts">
+const x = 'text';
+</script>
+
+<style>
+.a {
+  content: 'text';
+}
+</style>
+`,
+  },
+  {
+    language: 'markdown',
+    source: '```js\nconst x="abc"\n```\n',
+    code: "```js\nconst x = 'abc';\n```\n",
+  },
+  {
+    language: 'yaml',
+    source: `items: [${'x'.repeat(100)},abc]`,
+    code: `items: [${'x'.repeat(100)}, abc]\n`,
+  },
+  {
+    language: 'graphql',
+    source: `query { user(name:"${'x'.repeat(100)}") { id } }`,
+    code: `query {\n  user(name: "${'x'.repeat(100)}") {\n    id\n  }\n}\n`,
+  },
 ])('applies the oxfmt profile consistently to $language', async ({ language, source, code }) => {
   expect(await call('format', language, source, profile)).toEqual({ status: 200, body: { result: code } });
   expect(await call('formatWithDiagnostics', language, code, profile)).toEqual({

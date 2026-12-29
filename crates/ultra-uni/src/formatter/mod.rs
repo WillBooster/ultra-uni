@@ -141,6 +141,23 @@ pub enum Profile {
     Oxfmt,
 }
 
+impl Profile {
+    fn line_width(self) -> usize {
+        self.select(LINE_WIDTH, 120)
+    }
+
+    fn quote(self) -> char {
+        self.select('"', '\'')
+    }
+
+    fn select<T>(self, default: T, oxfmt: T) -> T {
+        match self {
+            Self::Default => default,
+            Self::Oxfmt => oxfmt,
+        }
+    }
+}
+
 /// The registered [`LanguageFormatter`] for `language`, if any. Use [`format`] to dispatch
 /// to all formatters, including the separate Go, C and C++ printers.
 pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
@@ -149,13 +166,38 @@ pub fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
 
 fn resolve_profile(language: &str, profile: Profile) -> Option<&'static dyn LanguageFormatter> {
     Some(match language {
-        "css" | "less" => &css::CSS,
-        "scss" => &css::SCSS,
-        // JSON with comments has the same layout: a trailing comma would break its parsers that
-        // accept only comments.
-        "json" | "jsonc" => &json::Json { json5: false },
-        "json5" => &json::Json { json5: true },
-        "graphql" => &graphql::Graphql,
+        "css" | "less" => profile.select(
+            &css::CSS,
+            &css::Css {
+                profile: Profile::Oxfmt,
+                ..css::CSS
+            },
+        ),
+        "scss" => profile.select(
+            &css::SCSS,
+            &css::Css {
+                profile: Profile::Oxfmt,
+                ..css::SCSS
+            },
+        ),
+        "json" | "jsonc" => profile.select(
+            &json::JSON,
+            &json::Json {
+                profile: Profile::Oxfmt,
+                ..json::JSON
+            },
+        ),
+        "json5" => profile.select(
+            &json::JSON5,
+            &json::Json {
+                profile: Profile::Oxfmt,
+                ..json::JSON5
+            },
+        ),
+        "graphql" => profile.select(
+            &graphql::Graphql(Profile::Default),
+            &graphql::Graphql(Profile::Oxfmt),
+        ),
         "java" => &java::Java,
         "csharp" => &csharp::CSharp { has_arms: false },
         "javascript" | "typescript" | "tsx" => javascript::standalone(language == "tsx", profile),
@@ -187,10 +229,7 @@ pub trait LanguageFormatter: Sync {
     }
 
     fn line_width(&self) -> usize {
-        match self.profile() {
-            Profile::Default => LINE_WIDTH,
-            Profile::Oxfmt => 120,
-        }
+        self.profile().line_width()
     }
 
     fn wasm_node_limit(&self) -> usize {
@@ -420,10 +459,10 @@ pub(super) fn format_prepared(
 ) -> Option<Result<String, Rejection>> {
     match language {
         "go" => Some(format_go(source, tree)),
-        "html" | "vue" => Some(markup::format(language, source, tree)),
-        "markdown" => Some(markdown::format(source)),
+        "html" | "vue" => Some(markup::format(language, source, tree, profile)),
+        "markdown" => Some(markdown::format(source, profile)),
         "rust" => Some(rust::format(source, tree)),
-        "yaml" => Some(yaml::format(source)),
+        "yaml" => Some(yaml::format(source, profile.line_width())),
         _ => format_with_rules(language, source, tree, directives, profile),
     }
 }
@@ -583,7 +622,16 @@ pub fn format_embedded(
     source: &str,
     levels: usize,
 ) -> Option<Result<String, Rejection>> {
-    let rules = resolve(language)?;
+    format_embedded_with_profile(language, source, levels, Profile::Default)
+}
+
+fn format_embedded_with_profile(
+    language: &str,
+    source: &str,
+    levels: usize,
+    profile: Profile,
+) -> Option<Result<String, Rejection>> {
+    let rules = resolve_profile(language, profile)?;
     let normalized = source.replace("\r\n", "\n");
     Some(format_twice(&normalized, |source| {
         with_syntax(language, source, |tree| {

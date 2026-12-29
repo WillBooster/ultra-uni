@@ -194,7 +194,7 @@ export interface FixOptions extends LintOptions {
 }
 
 export interface FormatOptions {
-  /** For standalone JS, JSX, TS and TSX, 'oxfmt' targets 120 columns, single quotes and ES5 trailing commas. */
+  /** 'oxfmt' targets 120 columns in scripts, style sheets, JSON, GraphQL, YAML and markup, including supported code blocks in Markdown. */
   profile?: 'default' | 'oxfmt';
 }
 
