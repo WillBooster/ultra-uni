@@ -58,10 +58,15 @@ pub fn method<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 pub fn signature<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
     let parameters = child(node, "parameters").map_or(f.empty(), |parameters| {
-        if is_flat && !has_comments(f, parameters) {
-            flat_parameters(f, parameters)
+        if !is_flat || has_comments(f, parameters) {
+            return f.node(parameters);
+        }
+        let items: Vec<Node> = parameters.code_children().collect();
+        let doc = inline_parameters(f, &items);
+        if f.oxfmt() || !hugs_parameter(f, &items) {
+            f.flat(doc)
         } else {
-            f.node(parameters)
+            doc
         }
     });
     let result = optional(f, child(node, "return_type"));
@@ -161,18 +166,14 @@ fn only_child(node: Node) -> Option<Node> {
 
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let parameters: Vec<Node> = node.code_children().collect();
-    if hugs_parameter(f, &parameters) {
-        return flat_parameters(f, node);
-    }
-    if f.oxfmt()
-        && !parameters.is_empty()
-        && node
-            .parent()
-            .is_some_and(|function| oxfmt::is_in_test_call(f, function))
+    if hugs_parameter(f, &parameters)
+        || f.oxfmt()
+            && !parameters.is_empty()
+            && node
+                .parent()
+                .is_some_and(|function| oxfmt::is_in_test_call(f, function))
     {
-        let parameters = parameters.iter().map(|parameter| f.node(*parameter));
-        let parameters = f.join(f.text(", "), parameters);
-        return f.concat([f.text("("), parameters, f.text(")")]);
+        return inline_parameters(f, &parameters);
     }
     // Such parameters are fields of the class.
     let declares_fields = parameters.len() > 1
@@ -201,19 +202,10 @@ pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     )
 }
 
-fn flat_parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
-    let parameters: Vec<Node> = node.code_children().collect();
-    let separator = f.text(", ");
-    let printed = f.join(
-        separator,
-        parameters.iter().map(|parameter| f.node(*parameter)),
-    );
-    let printed = if hugs_parameter(f, &parameters) {
-        printed
-    } else {
-        f.flat(printed)
-    };
-    f.concat([f.text("("), printed, f.text(")")])
+fn inline_parameters<'a>(f: &Formatter<'a>, parameters: &[Node<'a>]) -> Doc {
+    let parameters = parameters.iter().map(|parameter| f.node(*parameter));
+    let parameters = f.join(f.text(", "), parameters);
+    f.concat([f.text("("), parameters, f.text(")")])
 }
 
 pub fn is_rest(parameter: Node) -> bool {

@@ -3442,5 +3442,17 @@
     "repository": "https://github.com/SAP/openui5",
     "commit": "e3efbd9bf3779c0530696dcb26fe65ab4c74f973",
     "path": "src/sap.m/test/sap/m/qunit/NotificationListGroup.qunit.js"
+  },
+  {
+    "file": "playwright-screenshot.spec.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "602ecb864aa7e1c362406cc23ed9820346c556d1",
+    "path": "tests/library/screenshot.spec.ts"
+  },
+  {
+    "file": "excalidraw-interactiveScene.ts",
+    "repository": "https://github.com/excalidraw/excalidraw",
+    "commit": "65d0ecd9010eb5aaba3e504ca7c5bf851e36489e",
+    "path": "packages/excalidraw/renderer/interactiveScene.ts"
   }
 ]

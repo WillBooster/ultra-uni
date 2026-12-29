@@ -15,6 +15,25 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps negated logical conditions with comments beside the statement',
+    file: 'excalidraw-interactiveScene.ts',
+    lines: `        if (!(
+          // Elbow arrow elements cannot be selected when bound on either end
+          isSingleLinearElementSelected &&
+          isElbowArrow(element) &&
+          (element.startBinding || element.endBinding)
+        )) {
+`,
+  },
+  {
+    layout: 'wraps arguments before splitting a final callback pattern',
+    file: 'playwright-screenshot.spec.ts',
+    lines: `  browserTest(
+    'SS-094 page screenshot should capture css transform with device pixels',
+    async function ({ browser, browserName }) {
+`,
+  },
+  {
     layout: 'keeps an indexed result with the last call in an assigned chain',
     file: 'openui5-NotificationListGroup.qunit.js',
     lines: `      sInvisibleACCTextRendered = this.notificationListGroup

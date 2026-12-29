@@ -1,6 +1,6 @@
 //! Statements.
 
-use super::super::{bare, child, comments, has_comments, operators, parentheses, unparenthesized};
+use super::super::{bare, child, comments, has_comments, operators, parentheses};
 use crate::{
     formatter::{Doc, Formatter},
     syntax::Node,
@@ -38,7 +38,7 @@ pub fn is_negated_choice<'a>(f: &Formatter<'a>, condition: Node<'a>) -> bool {
         (node.kind() == "unary_expression" && parentheses::operator(node) == "!")
             .then(|| child(node, "argument"))
             .flatten()
-            .map(|argument| unparenthesized(f, argument))
+            .map(parentheses::innermost)
     };
     !has_comments(f, condition)
         && operand(bare(f, condition))

@@ -291,7 +291,7 @@ pub fn context(node: Node) -> Option<Node> {
     parent
 }
 
-fn innermost(mut node: Node) -> Node {
+pub(super) fn innermost(mut node: Node) -> Node {
     while is_ordinary(node)
         && let Some(inner) = node.code_children().next()
         && !is_cast(inner)
