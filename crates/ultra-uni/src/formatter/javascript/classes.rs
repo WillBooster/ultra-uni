@@ -143,7 +143,7 @@ pub fn heritage<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     }
     let types = match types[..] {
         [only] => only,
-        _ if f.oxfmt() && node.kind() == "extends_type_clause" => {
+        _ if f.oxfmt() => {
             let types = f.join(f.concat([f.text(","), f.line()]), types);
             return f.group(f.concat([f.text(keyword), f.indent(f.concat([f.line(), types]))]));
         }

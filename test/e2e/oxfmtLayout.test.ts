@@ -275,18 +275,6 @@ test.each([
 `,
   },
   {
-    layout: 'indents a union in a conditional type',
-    file: 'mantine-styles-api.types.ts',
-    lines: `    ?
-        | StylesRecord<Payload['stylesNames'], DataType>
-        | ((
-            theme: MantineTheme,
-            props: Payload['props'],
-            ctx: Payload['ctx']
-          ) => StylesRecord<Payload['stylesNames'], DataType>)
-`,
-  },
-  {
     layout: 'has each member of a union with an object on its own line',
     file: 'drizzle-session.ts',
     lines: `    queryMetadata:
@@ -470,6 +458,13 @@ test.each([
 `,
   },
   {
+    layout: 'keeps a trailing JSX space on the line of the last word',
+    file: 'react-spring-HomeBlockSSR.tsx',
+    lines: `          you.{' '}
+        </p>
+`,
+  },
+  {
     layout: 'fills the lines around inline tags',
     file: 'scira-page.tsx',
     lines: `                  The phrase <span className="font-semibold">{toolInvocation.args.text}</span> translates from{' '}
@@ -504,6 +499,338 @@ test.each([
     layout: 'leaves out the parentheses around a conditional type after `as`',
     file: 'drizzle-sql.ts',
     lines: `      query: query as TExisting extends true ? undefined : SQL,
+`,
+  },
+  {
+    layout: 'leaves a comment beside the first result of a conditional',
+    file: 'angularjs-Angular.js',
+    lines: `    ? window.jQuery // use jQuery (if present)
+    : !jqName
+      ? undefined // use jqLite
+      : window[jqName]; // use jQuery specified by \`ngJq\`
+`,
+  },
+  {
+    layout: 'leaves a comment beside `default:`',
+    file: 'node10-util.js',
+    lines: `          default: // any other character is not a correct placeholder
+            continue;
+`,
+  },
+  {
+    layout: 'leaves a comment beside an empty `default:` at the end',
+    file: 'vscode-mainThreadTunnelService.ts',
+    lines: `          default: // Do nothing, the defaults for these settings should be used.
+        }
+`,
+  },
+  {
+    layout: 'leaves comments in the holes of an array',
+    file: 'playwright-installation-registry.ts',
+    lines: `      let [/* empty */, userSuppliedPackageName, /* empty */, userSuppliedTarName] = url.pathname.split('/');
+`,
+  },
+  {
+    layout: 'puts a comment before a semicolon behind it',
+    file: 'vscode-shellEnv.ts',
+    lines: `          timeoutValue = clamp(configuredTimeoutValue, 1, 120) * 1000; /* convert from seconds */
+`,
+  },
+  {
+    layout: 'puts a comment at the end of parentheses behind them',
+    file: 'vscode-textModelResolverService.ts',
+    lines: `    | (ResourceModelCollection & ReferenceCollection<Promise<IResolvedTextEditorModel>>) /* TS Fail */
+    | undefined = undefined;
+`,
+  },
+  {
+    layout: 'puts a comment behind a comma before it',
+    file: 'nuxt-renderer-app.ts',
+    lines: `    nuxt: undefined! /* NuxtApp */,
+`,
+  },
+  {
+    layout: 'starts the lines of a chain after a comment',
+    file: 'vscode-standaloneQuickInputService.ts',
+    lines: `    return (this.activeService as unknown as QuickInputController) /* TS fail */
+      .pick(picks, options, token);
+`,
+  },
+  {
+    layout: 'gives the parameter of a decorator with a line of its own a line',
+    file: 'nest-photo.service.ts',
+    lines: `  constructor(
+    @InjectRepository(Photo)
+    private readonly photoRepository: MongoRepository<Photo>
+  ) {}
+`,
+  },
+  {
+    layout: 'breaks the parameters of a signature with its type parameters',
+    file: 'typescript-es5.d.ts',
+    lines: `    U extends string | bigint | number | boolean | symbol,
+  >(
+    o: T
+  ): Readonly<T>;
+`,
+  },
+  {
+    layout: 'indents a union after `extends`',
+    file: 'definitely-typed-react-index.d.ts',
+    lines: `    type LibraryManagedAttributes<C, P> = C extends
+      | React.MemoExoticComponent<infer T>
+      | React.LazyExoticComponent<infer T>
+`,
+  },
+  {
+    layout: 'starts a union beside the `?` of a conditional type',
+    file: 'mantine-styles-api.types.ts',
+    lines: `    ? | StylesRecord<Payload['stylesNames'], DataType>
+      | ((
+          theme: MantineTheme,
+`,
+  },
+  {
+    layout: 'leaves out the parentheses around a function type after `extends`',
+    file: 'typescript-es5.d.ts',
+    lines: 'F extends (value: infer V, ...args: infer _) => any',
+  },
+  {
+    layout: 'leaves out the parentheses around an intersection in a tuple',
+    file: 'drizzle-libsql-node.ts',
+    lines: `        DrizzleConfig<TSchema> &
+          (
+`,
+  },
+  {
+    layout: 'puts a conditional type in a constraint in parentheses',
+    file: 'elysia-context.ts',
+    lines: `          T extends (Code extends keyof Route['response']
+            ? Route['response'][Code]
+            : Code extends keyof StatusMap
+              ? // @ts-ignore StatusMap[Code] always valid because Code generic check
+                Route['response'][StatusMap[Code]]
+`,
+  },
+  {
+    layout: 'breaks before the constraint of an inferred type',
+    file: 'supabase-js-rpc.ts',
+    lines: `type FindMatchingFunctionByArgs<FnUnion, Args extends GenericFunction['Args']> = FnUnion extends infer Fn extends
+  GenericFunction
+`,
+  },
+  {
+    layout: 'breaks the type parameters of an alias before its union',
+    file: 'effect-AtomHttpApi.ts',
+    lines: `type ErrorByMode<
+  Error extends Schema.Constraint,
+  Middleware,
+  ResponseMode extends HttpApiEndpoint.ClientResponseMode,
+> =
+  | HttpApiMiddleware.Error<Middleware>
+  | HttpApiMiddleware.ClientError<Middleware>
+  | ([ResponseMode] extends ['response-only'] ? never : Error['Type']);
+`,
+  },
+  {
+    layout: 'prints `declare` before the other modifiers',
+    file: 'vscode-dataTree.ts',
+    lines: `  declare protected model: ObjectTreeModel<T, TFilterData>;
+`,
+  },
+  {
+    layout: 'gives several implemented interfaces lines of their own',
+    file: 'vscode-fileUserDataProvider.ts',
+    lines: `  implements
+    IFileSystemProviderWithFileReadWriteCapability,
+    IFileSystemProviderWithOpenReadWriteCloseCapability,
+    IFileSystemProviderWithFileReadStreamCapability,
+`,
+  },
+  {
+    layout: 'puts the inner type assertion in parentheses',
+    file: 'vscode-mouseEvent.ts',
+    lines: `      const e1 = <IWebKitMouseWheelEvent>(<any>e);
+`,
+  },
+  {
+    layout: 'puts the value of a type assertion on a line in parentheses',
+    file: 'vscode-mainThreadTreeViews.ts',
+    lines: `    const viewDescriptor: ITreeViewDescriptor = <ITreeViewDescriptor>(
+      Registry.as<IViewsRegistry>(Extensions.ViewsRegistry).getView(treeViewId)
+    );
+`,
+  },
+  {
+    layout: 'starts an object that breaks beside its type assertion',
+    file: 'vscode-allowedExtensionsService.test.ts',
+    lines: `    const galleryExtension = <IGalleryExtension>Object.create({
+      type: 'gallery',
+      name,
+`,
+  },
+  {
+    layout: 'keeps the parameters on their line before the lines of a returned object',
+    file: 'vscode-sessionBrowsersControl.test.ts',
+    lines: `function sections(control: SessionBrowsersControl): readonly {
+  readonly title: string;
+  readonly entries: readonly { readonly label: string; readonly icon: string }[];
+`,
+  },
+  {
+    layout: 'keeps the parameters on their line before the lines of a returned union',
+    file: 'vscode-sessionsGridContent.ts',
+    lines: `  private _findTargetView(child: HTMLElement):
+    | {
+`,
+  },
+  {
+    layout: 'leaves out the parentheses in `a && (b && c)`',
+    file: 'typescript-moduleNameResolver.ts',
+    lines: `    ModuleResolutionKind.Node16 <= moduleResolution &&
+    moduleResolution <= ModuleResolutionKind.NodeNext
+`,
+  },
+  {
+    layout: 'puts the parentheses of `!` beside those of `if`',
+    file: 'vscode-gitUtils.ts',
+    lines: `    if (!(
+      equalsIgnoreCase(repoUrl.scheme, 'ssh') ||
+      equalsIgnoreCase(repoUrl.scheme, 'https') ||
+      equalsIgnoreCase(repoUrl.scheme, 'http')
+    )) {
+`,
+  },
+  {
+    layout: 'puts returned expressions on lines in parentheses',
+    file: 'playwright-react-17.production.min.js',
+    lines: `          (d = a),
+          (f = f(d)),
+          (a = '' === l ? '.' + N(d, 0) : l),
+          Array.isArray(f)
+`,
+  },
+  {
+    layout: 'puts a list of expressions below the name that gets it',
+    file: 'vue-apiSetupHelpers.spec.ts',
+    lines: `          const msg =
+            (([__temp, __restore] = withAsyncContext(
+              () =>
+                new Promise((r) => {
+                  resolve = r;
+                })
+            )),
+            (__temp = await __temp),
+            __restore(),
+            __temp);
+`,
+  },
+  {
+    layout: 'gives each target of a value a line',
+    file: 'vscode-history.ts',
+    lines: `    this.head =
+      this.tail =
+      this.cursor =
+        {
+          value: history[0],
+          previous: undefined,
+          next: undefined,
+        };
+`,
+  },
+  {
+    layout: 'gives each target in a declaration a line',
+    file: 'solid-graph.ts',
+    lines: `  const newLink =
+    (sub._depsTail =
+    dep._subsTail =
+      {
+        _dep: dep,
+`,
+  },
+  {
+    layout: 'puts an element among expressions in parentheses',
+    file: 'solid-record-writes.spec.tsx',
+    lines: `    const dispose = hydrate(() => <Comp item={() => (mounted++, (<li>a</li>))} />, page.container);
+`,
+  },
+  {
+    layout: 'gives an awaited module in an awaited call lines of its own',
+    file: 'vite-css-proxy-server.js',
+    lines: `  const vite = await (
+    await import('vite')
+  ).createServer({
+`,
+  },
+  {
+    layout: 'keeps the arguments of a constructor together when calling its result',
+    file: 'vue-global-index.ts',
+    lines: "new Function('Vue', code)(runtimeDom)",
+  },
+  {
+    layout: 'gives a function that imports a module a line of its own',
+    file: 'nest-socket-module.ts',
+    lines: `    const { IoAdapter } = await loadAdapter(
+      '@nestjs/platform-socket.io',
+      'WebSockets',
+      () => import('@nestjs/platform-socket.io')
+    );
+`,
+  },
+  {
+    layout: 'starts a template on the line below an arrow as in the source',
+    file: 'effect-SqlEventJournalSharedTest.ts',
+    lines: `    pg: () =>
+      sql<{ n: number }>\`
+`,
+  },
+  {
+    layout: 'keeps an object beside the parentheses after a commented argument',
+    file: 'pyright-vfs-factory.ts',
+    lines: `    localCIFSCache = new TestFileSystem(/* ignoreCase */ true, {
+      files,
+      cwd,
+`,
+  },
+  {
+    layout: 'breaks the parameters of the function that a call takes before its chain',
+    file: 'babylon-saveSnippetScript.test.ts',
+    lines: `  const requestSpy = vi.spyOn(https, 'request').mockImplementation(((
+    options: RequestOptions,
+    callback: (response: IncomingMessage) => void
+  ) => {
+    const request = new EventEmitter() as EventEmitter & {
+`,
+  },
+  {
+    layout: 'keeps the parameter of a test callback on the opening line',
+    file: 'fastify-handler-timeout.test.js',
+    lines: `test('handlerTimeout discards the handler result while an async error handler produces the timeout response', async (t) => {
+`,
+  },
+  {
+    layout: 'puts an element with a type in parentheses once',
+    file: 'solid-optimistic-retoggle.spec.tsx',
+    lines: `      <section>
+        <Loading>
+          <For each={rows as any[]}>{(r) => <i>{show(r)}</i>}</For>
+        </Loading>
+      </section>
+    ) as any;
+`,
+  },
+  {
+    layout: 'keeps the start of a chain on its line if an object breaks',
+    file: 'vscode-sessionsServiceNavigationService.ts',
+    lines: `    this.sessionsPartService.getSessionView(this.mainWindowHost.session.get()?.sessionId)?.selectWorkspace(folderUri, {
+      providerId,
+      selectionOrigin: WorkspaceSelectionOrigin.User,
+`,
+  },
+  {
+    layout: 'keeps the type of an imported module on its line',
+    file: 'prisma-stale-contract.test.ts',
+    lines: `import staleContractJson from './fixtures/emitted-before-capabilities-by-version/contract.json' with { type: 'json' };
 `,
   },
 ])('$layout as oxfmt does: $file', async ({ file, lines }) => {

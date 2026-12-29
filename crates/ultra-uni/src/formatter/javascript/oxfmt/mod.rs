@@ -13,14 +13,16 @@ mod types;
 
 pub use arguments::{arguments, is_in_test_call, is_mapped_element};
 pub use arrows::arrow;
-pub use assignments::{Target, assign};
+pub use assignments::{Target, assign, assignment_chain, is_declared};
 pub use chains::{chain, has_comment_line_in_chain};
 pub use jsx::{element, is_text_space};
-pub use operators::{binary, conditional, indents_in_parentheses, operands};
+pub use operators::{
+    binary, breaks_with_outer_await, conditional, indents_in_parentheses, operands, sequence,
+};
 pub use parameters::{has_modifier, has_nested_pattern, hugs_parameter, shares_lines};
-pub use statements::before_clause;
+pub use statements::{before_clause, is_negated_choice};
 pub use templates::{substitution, template};
-pub use types::{hugs_type_argument, is_optional_object};
+pub use types::{assertion, hugs_type_argument, infer, is_optional_object, type_parameter_part};
 
 use super::{child, is_field, parentheses, unparenthesized, without_dropped};
 use crate::{formatter::Formatter, syntax::Node};
@@ -65,4 +67,11 @@ fn is_call(node: Node) -> bool {
 /// that have no comments.
 pub fn core<'a>(f: &Formatter<'a>, node: Node<'a>) -> Node<'a> {
     unparenthesized(f, without_dropped(node))
+}
+
+/// Whether nothing is before `node` on its line of the source.
+fn starts_line(node: Node) -> bool {
+    node.source()[..node.start()]
+        .trim_end_matches([' ', '\t', '\r'])
+        .ends_with('\n')
 }

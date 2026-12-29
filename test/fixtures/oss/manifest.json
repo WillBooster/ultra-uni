@@ -2836,5 +2836,203 @@
     "repository": "https://github.com/drizzle-team/drizzle-orm",
     "commit": "fa9aa1e0d0eb1c394b012f90d26970d89d9edd19",
     "path": "drizzle-orm/src/sql/sql.ts"
+  },
+  {
+    "file": "nest-photo.service.ts",
+    "repository": "https://github.com/nestjs/nest",
+    "commit": "1c046aeea7e477edbe28fc475a37caccb74457cf",
+    "path": "sample/13-mongo-typeorm/src/photo/photo.service.ts"
+  },
+  {
+    "file": "prisma-stale-contract.test.ts",
+    "repository": "https://github.com/prisma/prisma",
+    "commit": "9fe5cd956105c57dbe1a337616221b0448cee7b3",
+    "path": "packages/3-targets/postgres/9-facade/test/stale-contract.test.ts"
+  },
+  {
+    "file": "drizzle-libsql-node.ts",
+    "repository": "https://github.com/drizzle-team/drizzle-orm",
+    "commit": "16ce08fbf789c95f7b3319fd29e936efea3cb2a5",
+    "path": "drizzle-orm/src/libsql/node/index.ts"
+  },
+  {
+    "file": "vite-css-proxy-server.js",
+    "repository": "https://github.com/vitejs/vite",
+    "commit": "7becf5f8fe9041cff60f495ef975faaba68f9eb2",
+    "path": "playground/css-lightningcss-proxy/server.js"
+  },
+  {
+    "file": "solid-record-writes.spec.tsx",
+    "repository": "https://github.com/solidjs/solid",
+    "commit": "5c6574e3bc57e3ac277b191694d1f4e911aa8ba3",
+    "path": "packages/web/test/consistency/record-writes-walk-once.spec.tsx"
+  },
+  {
+    "file": "solid-optimistic-retoggle.spec.tsx",
+    "repository": "https://github.com/solidjs/solid",
+    "commit": "fab8bd9a4130311972724794bc59a3996660d168",
+    "path": "packages/web/test/optimistic-retoggle-after-refetch-4869.spec.tsx"
+  },
+  {
+    "file": "nuxt-renderer-app.ts",
+    "repository": "https://github.com/nuxt/nuxt",
+    "commit": "efea28a0b6b367be03abba5272a828a46c33df25",
+    "path": "packages/nuxt/src/runtime/server/renderer/app.ts"
+  },
+  {
+    "file": "elysia-context.ts",
+    "repository": "https://github.com/elysiajs/elysia",
+    "commit": "df452136b38dae131c8b8d4970288c006c3044ef",
+    "path": "src/context.ts"
+  },
+  {
+    "file": "supabase-js-rpc.ts",
+    "repository": "https://github.com/supabase/supabase-js",
+    "commit": "b9753a1e3a8ad867b5c1dbefaf9a5a41cd4ce147",
+    "path": "packages/core/postgrest-js/src/types/common/rpc.ts"
+  },
+  {
+    "file": "effect-AtomHttpApi.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "7e9e5dfee02553f2c3dc9d51d69ccde6874fe2fe",
+    "path": "packages/effect/src/reactivity/AtomHttpApi.ts"
+  },
+  {
+    "file": "vscode-dataTree.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "2039aa60e4ffa0c436570705228a70be823aae9b",
+    "path": "src/vs/base/browser/ui/tree/dataTree.ts"
+  },
+  {
+    "file": "vscode-history.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "08b8ea2f3807ca8772294f5d7e871530f2187d57",
+    "path": "src/vs/base/common/history.ts"
+  },
+  {
+    "file": "solid-graph.ts",
+    "repository": "https://github.com/solidjs/solid",
+    "commit": "e024e16aa61ae567592bcdd2eff955245ef38367",
+    "path": "packages/signals/src/core/graph.ts"
+  },
+  {
+    "file": "vue-apiSetupHelpers.spec.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "f1663535a163057788d3285dec54a245c3efb3ad",
+    "path": "packages/runtime-core/__tests__/apiSetupHelpers.spec.ts"
+  },
+  {
+    "file": "vscode-gitUtils.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "230959cf0843f68a15d46b1dbc3eceb8ff31fec4",
+    "path": "src/vs/workbench/contrib/git/common/utils.ts"
+  },
+  {
+    "file": "babylon-saveSnippetScript.test.ts",
+    "repository": "https://github.com/BabylonJS/Babylon.js",
+    "commit": "b9df513fed23875fe4a078aeeaf706da2a575940",
+    "path": "packages/tools/tests/test/unit/saveSnippetScript.test.ts"
+  },
+  {
+    "file": "nest-socket-module.ts",
+    "repository": "https://github.com/nestjs/nest",
+    "commit": "5fd6ad098e0bf2178cd0347ab9667e5667878803",
+    "path": "packages/websockets/socket-module.ts"
+  },
+  {
+    "file": "effect-SqlEventJournalSharedTest.ts",
+    "repository": "https://github.com/Effect-TS/effect",
+    "commit": "561d2a1ddfa3c4340510f23da7adc50c89d97863",
+    "path": "packages/effect/test/eventlog/SqlEventJournalSharedTest.ts"
+  },
+  {
+    "file": "pyright-vfs-factory.ts",
+    "repository": "https://github.com/microsoft/pyright",
+    "commit": "34c556b79362cc527431de819ce77925b49c5e1d",
+    "path": "packages/pyright-internal/src/tests/harness/vfs/factory.ts"
+  },
+  {
+    "file": "vscode-mouseEvent.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "1b34f4d4173578ae198eddf44267ca85f73940fe",
+    "path": "src/vs/base/browser/mouseEvent.ts"
+  },
+  {
+    "file": "vscode-mainThreadTreeViews.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "ffdc25e87ac9ab54de97c1ccda90502370c8f8e8",
+    "path": "src/vs/workbench/api/browser/mainThreadTreeViews.ts"
+  },
+  {
+    "file": "vscode-fileUserDataProvider.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "7dbc18ad84239bdbd9cb066c4ad57fc1c85521ad",
+    "path": "src/vs/platform/userData/common/fileUserDataProvider.ts"
+  },
+  {
+    "file": "vscode-mainThreadTunnelService.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "9562ac0f246b8ea3b84658a6caeb3ba301d2400c",
+    "path": "src/vs/workbench/api/browser/mainThreadTunnelService.ts"
+  },
+  {
+    "file": "playwright-installation-registry.ts",
+    "repository": "https://github.com/microsoft/playwright",
+    "commit": "09a1261b764fc5c106fa8ca1e3c0bee4e8ddb3d1",
+    "path": "tests/installation/registry.ts"
+  },
+  {
+    "file": "vscode-standaloneQuickInputService.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "10c7c9ede3739c3699bedb276bc3f1577eee033f",
+    "path": "src/vs/editor/standalone/browser/quickInput/standaloneQuickInputService.ts"
+  },
+  {
+    "file": "fastify-handler-timeout.test.js",
+    "repository": "https://github.com/fastify/fastify",
+    "commit": "9132a24c558607a6b1f555c857265dcd01e486b1",
+    "path": "test/handler-timeout.test.js"
+  },
+  {
+    "file": "vscode-sessionBrowsersControl.test.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "951e5eb2121037fe72fa7154119f4705576a118e",
+    "path": "src/vs/workbench/contrib/sessions/test/browser/chat/sessionBrowsersControl.test.ts"
+  },
+  {
+    "file": "vscode-sessionsGridContent.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "40f199abb2b6e34e7c22285421dc6dec5cc96c62",
+    "path": "src/vs/workbench/contrib/sessions/browser/parts/sessionsGridContent.ts"
+  },
+  {
+    "file": "vscode-sessionsServiceNavigationService.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "82ef0d31fdf314a2c6ceaa33881bd5dcfe26e838",
+    "path": "src/vs/workbench/contrib/sessions/browser/sessionsServiceNavigationService.ts"
+  },
+  {
+    "file": "vscode-allowedExtensionsService.test.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "0b29fac4db82c16c6e2dfd151692c1645b27031c",
+    "path": "src/vs/platform/extensionManagement/test/common/allowedExtensionsService.test.ts"
+  },
+  {
+    "file": "vscode-shellEnv.ts",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "17fae012733fb8fbc1dd5ae725fe788c73f807bf",
+    "path": "src/vs/platform/shell/node/shellEnv.ts"
+  },
+  {
+    "file": "vue-global-index.ts",
+    "repository": "https://github.com/vuejs/core",
+    "commit": "37bf752bf1ff3df023f38fe43a8f12564db23b85",
+    "path": "packages/vue/src/index.ts"
+  },
+  {
+    "file": "react-spring-HomeBlockSSR.tsx",
+    "repository": "https://github.com/pmndrs/react-spring",
+    "commit": "655bb4c47039e09161bb4085fee19ab63791ef52",
+    "path": "docs/app/components/HomeBlocks/HomeBlockSSR.tsx"
   }
 ]

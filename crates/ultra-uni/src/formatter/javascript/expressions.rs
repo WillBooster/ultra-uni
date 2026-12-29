@@ -12,6 +12,16 @@ pub fn object<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let ends_with_rest = members
         .last()
         .is_some_and(|last| last.kind() == "rest_pattern");
+    if f.oxfmt()
+        && let [only] = members[..]
+        && node
+            .parent()
+            .is_some_and(|parent| parent.kind() == "import_attribute")
+        && child(only, "key").is_some_and(|key| key.text() == "type")
+        && !super::has_comments(f, only)
+    {
+        return f.concat([f.text("{ "), f.node(only), f.text(" }")]);
+    }
     let (open, close) = if node.text().starts_with("{|") {
         ("{|", "|}")
     } else {
@@ -273,6 +283,8 @@ fn array_with_holes<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
                 if needs_line && !after_element {
                     parts.push(f.line());
                 }
+                let comments = f.dangling(child).into_iter().map(|(_, comment)| comment);
+                parts.push(f.join(f.space(), comments.collect::<Vec<_>>()));
                 parts.push(f.text(","));
                 after_element = false;
                 needs_line = true;

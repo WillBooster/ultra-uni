@@ -39,6 +39,9 @@ pub fn assignment_expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         }
         current = next;
     };
+    if f.oxfmt() && (targets.len() > 2 || targets.len() == 2 && oxfmt::is_declared(node)) {
+        return oxfmt::assignment_chain(f, targets, value, oxfmt::is_declared(node));
+    }
     if targets.len() > 2 {
         let mut lines = targets
             .into_iter()
@@ -216,6 +219,10 @@ pub fn field<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .children()
         .take_while(|child| child.kind() != "=")
         .filter(|child| !child.is_extra() && !is_field(*child, "decorator"));
+    let mut before: Vec<Node> = before.collect();
+    if f.oxfmt() {
+        before.sort_by_key(|part| part.kind() != "declare");
+    }
     let left = super::join_pieces(f, before);
     match child(node, "value") {
         Some(value) => assign(f, node, left, " =", value),

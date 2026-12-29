@@ -95,11 +95,12 @@ impl LanguageFormatter for JavaScript {
     }
 
     fn can_continue_after(&self, comment: Node) -> bool {
-        // A comment after a comma has to wait for that comma.
+        // A comment after a comma has to wait for that comma, which oxfmt prints behind it.
         self.is_block_comment(comment.text())
-            && !comment.source()[..comment.start()]
-                .trim_end()
-                .ends_with(',')
+            && (self.profile == Profile::Oxfmt
+                || !comment.source()[..comment.start()]
+                    .trim_end()
+                    .ends_with(','))
     }
 
     // With 236,012 nodes a layout of the TypeScript compiler already needs 123 MiB of
@@ -199,6 +200,13 @@ impl LanguageFormatter for JavaScript {
             {
                 Normalized::Skip
             }
+            // `protected declare a` is `declare protected a`.
+            "declare" if self.profile == Profile::Oxfmt && parent_kind == "field_definition" => {
+                Normalized::Skip
+            }
+            "field_definition" if self.profile == Profile::Oxfmt && has_token(node, "declare") => {
+                Normalized::KeepWith(Cow::Borrowed("declare"))
+            }
             // `a => b` is `(a) => b`.
             "identifier" if parent_kind == "arrow_function" && is_field(node, "parameter") => {
                 Normalized::Text(Cow::Borrowed(node.text()))
@@ -219,6 +227,17 @@ impl LanguageFormatter for JavaScript {
             "sequence_expression"
                 if parentheses::context(node)
                     .is_some_and(|owner| owner.kind() == "sequence_expression") =>
+            {
+                Normalized::Unwrap
+            }
+            // `a && (b && c)` is `a && b && c`.
+            "binary_expression"
+                if self.profile == Profile::Oxfmt
+                    && operators::is_logical(node)
+                    && parentheses::context(node).is_some_and(|owner| {
+                        owner.kind() == "binary_expression"
+                            && parentheses::operator(owner) == parentheses::operator(node)
+                    }) =>
             {
                 Normalized::Unwrap
             }
@@ -447,7 +466,10 @@ fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         "unary_expression" | "update_expression" => operators::unary(f, node),
         "sequence_expression" => operators::sequence(f, node),
         "as_expression" | "satisfies_expression" => pieces(f, node),
+        "type_assertion" if f.oxfmt() => oxfmt::assertion(f, node),
         "type_assertion" => pieces(f, node),
+        "infer_type" if f.oxfmt() => oxfmt::infer(f, node),
+        "constraint" | "default_type" if f.oxfmt() => oxfmt::type_parameter_part(f, node),
 
         "object" | "object_pattern" | "object_type" | "interface_body" => {
             expressions::object(f, node)

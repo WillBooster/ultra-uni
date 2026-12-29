@@ -38,6 +38,9 @@ pub fn sequence<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             expressions.push(f.node(expression));
         }
     }
+    if f.oxfmt() {
+        return oxfmt::sequence(f, node, expressions);
+    }
     let rest = expressions.split_off(1);
     let rest = rest
         .into_iter()

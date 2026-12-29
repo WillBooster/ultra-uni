@@ -735,7 +735,6 @@ fn restore_data(
 /// Prints `root`, which has all comments of `tree` in it, with its lines after the first one
 /// indented by `levels`, and checks the result with `reparse`, which runs a check on the tree of a
 /// text.
-// code-gauge-allow functionNcss -- one verification loop covers both directive preservation and moving comments
 fn format_part<'t>(
     rules: &dyn LanguageFormatter,
     tree: &'t SyntaxTree<'t>,
@@ -752,19 +751,21 @@ fn format_part<'t>(
     if !rules.is_sound(tree, false) {
         return Err(Rejection::Unsound);
     }
-    let mut printed = print_node(rules, tree, root, levels, &[])?;
+    let print = |keep: &[Preserved]| print_node(rules, tree, root, levels, keep);
+    let printed = print(&[])?;
     if root.index() == 0 && printed.text == tree.source {
         return rules
             .is_sound(tree, true)
-            .then(|| Output::new(rules, tree, root, printed))
+            .then(|| Output::new(printed, false))
             .ok_or(Rejection::Unsound);
     }
     // The second pass of a draft can read the tree that the safety check needs anyway, but in a
     // Worker a large file leaves no memory for a layout beside two trees.
-    let checks_draft = levels == 0
+    let has_omissions = leaves_out(rules, tree, root);
+    let checks_draft = has_omissions
+        && levels == 0
         && root.index() == 0
-        && tree.len() <= rules.wasm_node_limit() / 4
-        && leaves_out(rules, tree, root);
+        && tree.len() <= rules.wasm_node_limit() / 4;
     let check = |text: &str| {
         let mut next = None;
         let mut moved = Vec::new();
@@ -778,24 +779,37 @@ fn format_part<'t>(
         })?;
         Ok((next, moved))
     };
-    let (mut next, moved) = check(&printed.text)?;
-    if !moved.is_empty() {
-        printed = print_node(rules, tree, root, levels, &moved)?;
-        let (retry, remaining) = check(&printed.text)?;
-        if !remaining.is_empty() {
-            return Err(Rejection::CommentsChanged);
-        }
-        next = retry;
+    let (mut printed, next) = preserve_directives(printed, print, &check)?;
+    let stable = checks_draft && next.as_ref().is_some_and(|it| it.text == printed.text);
+    if rules.moves_comments() {
+        printed = settle_comments(printed, next, check);
     }
-    if checks_draft && next.as_ref().is_some_and(|it| it.text == printed.text) {
-        return Ok(Output {
-            is_draft: false,
-            ..Output::new(rules, tree, root, printed)
-        });
+    let is_draft = has_omissions && !stable && printed.text != tree.source;
+    Ok(Output::new(printed, is_draft))
+}
+
+fn preserve_directives(
+    printed: Printed,
+    print: impl Fn(&[Preserved]) -> Result<Printed, Rejection>,
+    check: impl Fn(&str) -> Result<(Option<Printed>, Vec<Preserved>), Rejection>,
+) -> Result<(Printed, Option<Printed>), Rejection> {
+    let (next, moved) = check(&printed.text)?;
+    if moved.is_empty() {
+        return Ok((printed, next));
     }
-    if !rules.moves_comments() {
-        return Ok(Output::new(rules, tree, root, printed));
+    let retry = print(&moved)?;
+    let (next, remaining) = check(&retry.text)?;
+    if !remaining.is_empty() {
+        return Err(Rejection::CommentsChanged);
     }
+    Ok((retry, next))
+}
+
+fn settle_comments(
+    mut printed: Printed,
+    mut next: Option<Printed>,
+    check: impl Fn(&str) -> Result<(Option<Printed>, Vec<Preserved>), Rejection>,
+) -> Printed {
     for _ in 0..MAX_REPEATS {
         let Some(changed) = next.filter(|next| next.text != printed.text) else {
             break;
@@ -810,13 +824,13 @@ fn format_part<'t>(
         printed = changed;
         next = after_changed;
     }
-    Ok(Output::new(rules, tree, root, printed))
+    printed
 }
 
 impl Output {
-    fn new(rules: &dyn LanguageFormatter, tree: &SyntaxTree, root: Node, printed: Printed) -> Self {
+    fn new(printed: Printed, is_draft: bool) -> Self {
         Self {
-            is_draft: printed.text != tree.source && leaves_out(rules, tree, root),
+            is_draft,
             text: printed.text,
             has_multiline_literal: printed.has_multiline_literal,
         }

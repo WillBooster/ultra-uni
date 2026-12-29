@@ -48,6 +48,15 @@ pub fn binary<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     }
 }
 
+pub fn sequence<'a>(f: &Formatter<'a>, node: Node<'a>, expressions: Vec<Doc>) -> Doc {
+    let lines = f.join(f.concat([f.text(","), f.line()]), expressions);
+    match parentheses::context(node).map_or("", Node::kind) {
+        "arrow_function" | "unary_expression" | "return_statement" | "throw_statement" => lines,
+        "expression_statement" | "for_statement" | "for_clause" => f.group(f.indent(lines)),
+        _ => f.group(lines),
+    }
+}
+
 /// Whether `node` is in the parentheses of a statement such as `if`, which indent its lines and
 /// break them together.
 fn is_condition(node: Node) -> bool {
@@ -112,10 +121,12 @@ fn chain<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Node<'a>> {
 
 /// The first operand of `node`, and the others with their operators and the line breaks after them.
 fn binary_parts<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Doc> {
-    let chain = chain(f, node);
-    let mut parts = vec![f.group(optional(f, child(chain[0], "left")))];
-    for operation in chain {
-        let Some(right) = child(operation, "right") else {
+    let mut operands = Vec::new();
+    push_operands(f, node, None, &mut operands);
+    let mut parts = Vec::new();
+    for (operation, right) in operands {
+        let Some(operation) = operation else {
+            parts.push(f.group(f.node(right)));
             continue;
         };
         let separator = if operators::is_breakable_binary(f, operation) {
@@ -143,6 +154,32 @@ fn binary_parts<'a>(f: &Formatter<'a>, node: Node<'a>) -> Vec<Doc> {
         });
     }
     parts
+}
+
+/// Collects the operands of `node`, each with the operation whose operator is before it. `outer` is
+/// that of the first one.
+fn push_operands<'a>(
+    f: &Formatter<'a>,
+    node: Node<'a>,
+    outer: Option<Node<'a>>,
+    operands: &mut Vec<(Option<Node<'a>>, Node<'a>)>,
+) {
+    let chain = chain(f, node);
+    operands.extend(child(chain[0], "left").map(|left| (outer, left)));
+    for operation in chain {
+        let Some(right) = child(operation, "right") else {
+            continue;
+        };
+        let inner = unparenthesized(f, right);
+        if inner.index() != right.index()
+            && operators::is_logical(inner)
+            && parentheses::operator(inner) == parentheses::operator(operation)
+        {
+            push_operands(f, inner, Some(operation), operands);
+        } else {
+            operands.push((Some(operation), right));
+        }
+    }
 }
 
 /// Whether no operation of the same kind is beside `operation`, so that it needs no line break if
@@ -360,9 +397,24 @@ pub fn indents_in_parentheses(node: Node) -> bool {
             is_object(node) || is_callee(node)
         }
         "ternary_expression" => indents_chain(node) || Place::of(node) == Place::Condition,
-        "sequence_expression" => {
-            parentheses::context(node).is_some_and(|parent| parent.kind() != "expression_statement")
-        }
+        "sequence_expression" => parentheses::context(node).is_some_and(|parent| {
+            matches!(
+                parent.kind(),
+                "arrow_function" | "unary_expression" | "return_statement" | "throw_statement"
+            )
+        }),
         _ => jsx::is_element(node),
     }
+}
+
+/// Whether `node` is the `await a` of `await (await a).b()`, whose parentheses have lines of their
+/// own as soon as the rest of the outer value has several.
+pub fn breaks_with_outer_await(node: Node) -> bool {
+    if node.kind() != "await_expression" || !(is_object(node) || is_callee(node)) {
+        return false;
+    }
+    let start = parentheses::outermost(node).start();
+    std::iter::successors(node.parent(), |outer| outer.parent())
+        .find(|outer| outer.start() < start)
+        .is_some_and(|outer| outer.kind() == "await_expression")
 }

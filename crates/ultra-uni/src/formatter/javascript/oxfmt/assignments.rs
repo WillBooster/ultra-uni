@@ -18,6 +18,8 @@ enum Layout {
     Inline,
     /// On the same line, below a target that may take several.
     AfterBrokenTarget,
+    /// The same for a union, whose lines start on the next one.
+    BelowBrokenTarget,
     /// On the next line if it does not fit on this one as a whole.
     Below,
     /// On the next line only if even its first part does not fit on this one.
@@ -41,6 +43,10 @@ pub fn assign<'a>(f: &Formatter<'a>, target: &Target<'a>, operator: &str, right:
     f.group(match layout(f, target, right) {
         Layout::Inline => f.concat([left, f.space(), value]),
         Layout::AfterBrokenTarget => f.concat([target.doc, operator, f.space(), f.group(value)]),
+        Layout::BelowBrokenTarget => {
+            let below = f.group(f.indent(f.concat([f.soft_line(), value])));
+            f.concat([target.doc, operator, f.space(), below])
+        }
         Layout::Below => {
             let below = f.indent(f.concat([f.line(), value]));
             f.concat([left, f.group(below)])
@@ -68,10 +74,15 @@ fn layout<'a>(f: &Formatter<'a>, target: &Target<'a>, right: Node<'a>) -> Layout
     if breaks_target(f, target, value) {
         return Layout::AfterBrokenTarget;
     }
+    let is_elaborate = has_elaborate_type_parameters(target.owner);
     if breaks_after_operator(f, target, value) {
-        return Layout::Below;
+        return if is_elaborate && value.kind() == "union_type" {
+            Layout::BelowBrokenTarget
+        } else {
+            Layout::Below
+        };
     }
-    if has_elaborate_type_parameters(target.owner) {
+    if is_elaborate {
         return Layout::AfterBrokenTarget;
     }
     let stays = target.is_short
@@ -81,6 +92,40 @@ fn layout<'a>(f: &Formatter<'a>, target: &Target<'a>, right: Node<'a>) -> Layout
         return Layout::Inline;
     }
     Layout::Fluid
+}
+
+/// Whether `node` is the value of a variable.
+pub fn is_declared(node: Node) -> bool {
+    parentheses::context(node).is_some_and(|parent| parent.kind() == "variable_declarator")
+}
+
+/// `a = b = value`, with a line for each target if they do not fit on one.
+pub fn assignment_chain<'a>(
+    f: &Formatter<'a>,
+    targets: Vec<(Node<'a>, &str)>,
+    value: Node<'a>,
+    is_nested: bool,
+) -> Doc {
+    let targets = targets.into_iter().map(|(target, operator)| {
+        f.concat([f.node(target), f.space(), f.text(operator.to_owned())])
+    });
+    let mut targets = targets.collect::<Vec<_>>().into_iter();
+    let first = targets.next().unwrap_or(f.empty());
+    let mut rest: Vec<Doc> = targets.flat_map(|target| [f.line(), target]).collect();
+    let arrow = bare(f, value);
+    let returns_arrow = arrow.kind() == "arrow_function"
+        && child(arrow, "body").is_some_and(|body| bare(f, body).kind() == "arrow_function");
+    rest.push(if returns_arrow {
+        f.concat([f.space(), f.node(value)])
+    } else {
+        f.indent(f.concat([f.line(), f.node(value)]))
+    });
+    let rest = f.concat(rest);
+    if is_nested {
+        f.concat([first, rest])
+    } else {
+        f.group(f.concat([first, f.group(f.indent(rest))]))
+    }
 }
 
 /// Whether the lines of the target break before those of the value.
@@ -137,11 +182,21 @@ fn has_elaborate_type_parameters(owner: Node) -> bool {
 }
 
 fn breaks_after_operator<'a>(f: &Formatter<'a>, target: &Target<'a>, value: Node<'a>) -> bool {
+    let value = match super::core(f, value) {
+        core if matches!(core.kind(), "sequence_expression" | "assignment_expression") => core,
+        _ => value,
+    };
     match value.kind() {
         _ if jsx::is_element(value) => false,
         "binary_expression" => operators::is_breakable_binary(f, value),
         "ternary_expression" => operators::has_breakable_condition(f, value),
         "class" => classes::is_decorated(value),
+        "sequence_expression" => true,
+        "assignment_expression" => {
+            target.owner.kind() == "variable_declarator"
+                && child(value, "right")
+                    .is_some_and(|right| bare(f, right).kind() == "assignment_expression")
+        }
         "union_type" => !types::hugs_union(f, value),
         "conditional_type" => value
             .code_children()

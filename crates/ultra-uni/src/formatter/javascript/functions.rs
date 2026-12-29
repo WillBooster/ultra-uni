@@ -71,6 +71,16 @@ pub fn signature<'a>(f: &Formatter<'a>, node: Node<'a>, is_flat: bool) -> Doc {
     } else {
         f.empty()
     };
+    if f.oxfmt()
+        && matches!(
+            node.kind(),
+            "function_type" | "call_signature" | "construct_signature" | "method_signature"
+        )
+    {
+        // Lines of the type parameters break the parameters, too.
+        let parameters = f.concat([type_parameters, parameters]);
+        return before_result(f, node, [parameters, arrow, result]);
+    }
     f.concat([
         if is_flat {
             f.flat(type_parameters)
@@ -132,7 +142,19 @@ fn before_result<'a>(
         .is_some_and(|parameters| parameters.code_children().count() == 1);
     if f.oxfmt() && has_one_parameter && result_type(function).is_some_and(wraps_object) {
         // Once the lines of the object break, oxfmt keeps the parameters on theirs.
-        return f.if_fits_below(f.concat([f.text(")"), arrow, result]), below, beside);
+        let head = f.concat([f.text(")"), arrow, result]);
+        let mut in_lines = beside;
+        if let Some(union) = result_type(function).filter(|it| it.kind() == "union_type") {
+            in_lines = below;
+            for part in union
+                .code_children()
+                .filter(|part| part.kind() == "object_type")
+            {
+                let part = f.concat([f.text("  | "), f.node(part)]);
+                in_lines = f.if_fits_below(part, in_lines, beside);
+            }
+        }
+        return f.if_fits_below(head, below, in_lines);
     }
     below
 }
@@ -146,8 +168,14 @@ fn result_type(function: Node) -> Option<Node> {
     }
 }
 
-/// Whether `node` is a type like `Promise<{ a: b }>`.
+/// Whether `node` is a type like `Promise<{ a: b }>` or `{ a: b }[]`.
 fn wraps_object(node: Node) -> bool {
+    if matches!(node.kind(), "array_type" | "readonly_type" | "union_type") {
+        return node.code_children().any(|part| {
+            part.kind() == "object_type" && part.code_children().next().is_some()
+                || wraps_object(part)
+        });
+    }
     node.kind() == "generic_type"
         && child(node, "type_arguments").is_some_and(|arguments| {
             let mut arguments = arguments.code_children();
@@ -257,12 +285,27 @@ pub fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .children()
         .take_while(|child| child.kind() != "=")
         .filter(|child| !child.is_extra() && !is_field(*child, "decorator"));
-    let mut parts = Vec::new();
-    for decorator in node
+    let decorators = node
         .code_children()
-        .filter(|child| is_field(*child, "decorator"))
-    {
+        .filter(|child| is_field(*child, "decorator"));
+    let mut parts = Vec::new();
+    let mut ends_line = false;
+    for decorator in decorators {
         parts.extend([f.node(decorator), f.line()]);
+        ends_line |= decorator.source()[decorator.end()..]
+            .trim_start_matches([' ', '\t', '\r'])
+            .starts_with('\n');
+    }
+    if f.oxfmt() && !parts.is_empty() {
+        let decorators = f.concat(parts);
+        parts = vec![if ends_line {
+            f.concat([f.break_parent(), f.broken_group(decorators)])
+        } else {
+            f.group(decorators)
+        }];
+        let rest = f.concat([join_pieces(f, before), default_of(f, node)]);
+        parts.push(f.group(rest));
+        return f.concat(parts);
     }
     parts.push(join_pieces(f, before));
     let is_hugged_alone = f.oxfmt()
@@ -270,19 +313,21 @@ pub fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             .parent()
             .is_some_and(|list| list.code_children().count() == 1)
         && oxfmt::hugs_parameter(f, node);
-    if f.oxfmt() && !is_hugged_alone {
+    if f.oxfmt() && !(is_hugged_alone && child(node, "value").is_none()) {
         // A broken value must not break the pattern before it.
         parts = vec![f.group(f.concat(parts))];
     }
-    if let Some(value) = child(node, "value") {
-        parts.extend([f.text(" = "), f.node(value)]);
-    }
+    parts.push(default_of(f, node));
     let content = f.concat(parts);
     if is_hugged_alone {
         content
     } else {
         f.group(content)
     }
+}
+
+fn default_of<'a>(f: &Formatter<'a>, parameter: Node<'a>) -> Doc {
+    child(parameter, "value").map_or(f.empty(), |value| f.concat([f.text(" = "), f.node(value)]))
 }
 
 /// Whether all of `parameters` are names without types.

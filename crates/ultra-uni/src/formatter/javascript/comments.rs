@@ -47,16 +47,40 @@ pub fn place<'a>(context: &CommentContext<'a>, profile: Profile) -> Option<Place
 
 fn place_as_oxfmt<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
     let kind = context.enclosing.kind();
-    // Below the last statement of a case, a comment is beside `case`.
+    if !context.starts_line
+        && let Some(placement) = place_after_value(context)
+    {
+        return Some(placement);
+    }
+    if matches!(kind, "switch_body" | "switch_case" | "switch_default") {
+        return place_in_oxfmt_switch(context);
+    }
     if context.starts_line && context.following.is_none() {
-        let case = match kind {
-            "switch_case" | "switch_default" => Some(context.enclosing),
-            "switch_body" => context.preceding,
-            _ => None,
-        };
-        return case
-            .filter(|case| child(*case, "body").is_some())
-            .map(Placement::Trailing);
+        return None;
+    }
+    if matches!(kind, "array" | "array_pattern")
+        && !is_line_comment(context.comment)
+        && let Some(comma) =
+            std::iter::successors(context.comment.next_sibling(), |it| it.next_sibling())
+                .find(|next| !next.is_extra())
+        && comma.kind() == ","
+        && super::is_hole(comma)
+    {
+        return Some(Placement::Dangling(comma));
+    }
+    if kind == "ternary_expression"
+        && !context.starts_line
+        && context.ends_line
+        && is_line_comment(context.comment)
+        && let Some(consequence) = context
+            .preceding
+            .filter(|preceding| is_field(*preceding, "consequence"))
+            .filter(|preceding| {
+                let between = preceding.end()..context.comment.start();
+                !context.comment.source()[between].contains('\n')
+            })
+    {
+        return Some(Placement::Trailing(consequence));
     }
     let following = context.following?;
     let is_body = is_field(following, "body") || is_field(following, "consequence");
@@ -68,6 +92,106 @@ fn place_as_oxfmt<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
         && !is_controlled_body(context.enclosing, following);
     (is_controlled && !context.precedes_token && is_line_comment(context.comment))
         .then_some(Placement::Leading(following))
+}
+
+fn place_in_oxfmt_switch<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
+    let kind = context.enclosing.kind();
+    if context.starts_line && context.following.is_none() {
+        let case = match kind {
+            "switch_body" => context.preceding,
+            _ => Some(context.enclosing),
+        };
+        return case.map(Placement::Trailing);
+    }
+    if kind == "switch_body"
+        && !context.starts_line
+        && context.following.is_none()
+        && let Some(case) = context
+            .preceding
+            .filter(|case| case.kind() == "switch_default" && case.code_children().next().is_none())
+    {
+        return Some(Placement::Trailing(case));
+    }
+    if kind == "switch_default" && context.preceding.is_none() && !context.starts_line {
+        let is_block = |body: Node| body.kind() == "statement_block";
+        return match context.following {
+            Some(body) if is_block(body) => None,
+            Some(_) => Some(Placement::Dangling(context.enclosing)),
+            None => Some(Placement::Trailing(context.enclosing)),
+        };
+    }
+    None
+}
+
+/// The place of a comment after a value: behind the semicolon if nothing else is before that, or
+/// behind the closing parenthesis.
+fn place_after_value<'a>(context: &CommentContext<'a>) -> Option<Placement<'a>> {
+    context.preceding.filter(|_| context.following.is_none())?;
+    if let Some(statement) = terminated_statement(context.comment) {
+        return Some(Placement::Trailing(statement));
+    }
+    let parentheses = context.enclosing;
+    let is_kept = match parentheses.kind() {
+        "parenthesized_expression" => {
+            parentheses::is_grouping(parentheses)
+                && parentheses::context(parentheses).is_none_or(|owner| {
+                    !matches!(
+                        owner.kind(),
+                        "unary_expression"
+                            | "arrow_function"
+                            | "return_statement"
+                            | "throw_statement"
+                    )
+                })
+        }
+        "parenthesized_type" => parentheses
+            .code_children()
+            .next()
+            .is_some_and(|inner| inner.kind() != "union_type"),
+        _ => false,
+    };
+    is_kept.then_some(Placement::Trailing(parentheses))
+}
+
+/// The statement or member that ends after `comment`, apart from closing parentheses that only
+/// group and a semicolon.
+fn terminated_statement(comment: Node) -> Option<Node> {
+    let mut current = comment;
+    let mut is_closed = false;
+    while let Some(parent) = current.parent() {
+        let mut next = current.next_sibling();
+        while let Some(token) = next {
+            let is_end = token.kind() == ";"
+                || token.kind() == ")"
+                    && parentheses::is_grouping(parent)
+                    && !parentheses::context(parent).is_some_and(|owner| {
+                        matches!(owner.kind(), "return_statement" | "throw_statement")
+                    })
+                    && !parent.code_children().any(holds_comments);
+            if !token.is_extra() && !is_end {
+                return None;
+            }
+            is_closed |= !token.is_extra();
+            next = token.next_sibling();
+        }
+        let kind = parent.kind();
+        if kind.ends_with("_statement")
+            || kind.ends_with("_declaration")
+            || matches!(kind, "field_definition" | "property_signature")
+        {
+            return is_closed.then_some(parent);
+        }
+        current = parent;
+    }
+    None
+}
+
+/// Whether the parentheses around `value` stay, with the comments in them.
+fn holds_comments(value: Node) -> bool {
+    matches!(
+        value.kind(),
+        "sequence_expression" | "assignment_expression" | "augmented_assignment_expression"
+    )
 }
 
 // code-gauge-allow functionNcss -- one arm per kind of parent

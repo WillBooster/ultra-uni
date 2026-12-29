@@ -57,7 +57,10 @@ pub fn parenthesized<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 /// Puts `doc`, the printed form of `node`, in parentheses.
 pub fn wrap<'a>(f: &Formatter<'a>, node: Node<'a>, doc: Doc) -> Doc {
     if f.oxfmt() {
-        return if oxfmt::indents_in_parentheses(innermost(node)) {
+        let inner = innermost(node);
+        return if oxfmt::breaks_with_outer_await(inner) {
+            lists::bracketed(f, f.text("("), doc, f.text(")"))
+        } else if oxfmt::indents_in_parentheses(inner) {
             lists::parenthesized(f, doc)
         } else {
             f.concat([f.text("("), doc, f.text(")")])
@@ -103,6 +106,8 @@ pub fn oxfmt_adds(node: Node) -> bool {
             "ternary_expression" => is_choice || await_value && is_field(operand, "condition"),
             "spread_element" => await_value || is_spread_value,
             "as_expression" | "satisfies_expression" => await_value || is_element,
+            "sequence_expression" => is_element,
+            "type_assertion" => node.kind() == "type_assertion",
             _ => false,
         })
 }
@@ -204,6 +209,11 @@ fn is_doubled(node: Node) -> bool {
 /// Parentheses that are only for grouping.
 fn is_ordinary(node: Node) -> bool {
     node.kind() == "parenthesized_expression" && !is_syntax(node)
+}
+
+/// The same without those that give their content a type.
+pub fn is_grouping(node: Node) -> bool {
+    is_ordinary(node) && !is_cast(node)
 }
 
 /// Parentheses that belong to the syntax around them, as in `if (a)`.

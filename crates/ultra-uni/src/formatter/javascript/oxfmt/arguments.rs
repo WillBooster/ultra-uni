@@ -203,15 +203,10 @@ pub fn is_multiline_template<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> b
         return false;
     };
     let template = bare(f, *only);
-    let starts_line = || {
-        only.source()[..template.start()]
-            .trim_end_matches([' ', '\t', '\r'])
-            .ends_with('\n')
-    };
     !has_comments(f, *only)
         && expressions::is_template(template)
         && expressions::is_multiline_template(template)
-        && !starts_line()
+        && !super::starts_line(template)
 }
 
 /// Whether a call takes a function without parameters and a list, as React's hooks do:
@@ -252,7 +247,8 @@ pub fn is_long_curried_call(call: Node) -> bool {
     let count = |call: Node| {
         child(call, "arguments").map_or(0, |arguments| arguments.code_children().count())
     };
-    super::is_callee(call)
+    call.kind() == "call_expression"
+        && super::is_callee(call)
         && parentheses::context(call).is_some_and(|outer| {
             outer.kind() == "call_expression" && (1..count(call)).contains(&count(outer))
         })
@@ -261,10 +257,9 @@ pub fn is_long_curried_call(call: Node) -> bool {
 /// The index of the argument whose brackets stay next to those of the call.
 fn hugged_argument<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> Option<usize> {
     let (&last, others) = arguments.split_last()?;
-    if arguments
-        .iter()
-        .any(|argument| f.has_leading_comments(*argument) || f.has_trailing_comments(*argument))
-    {
+    let is_commented =
+        |argument: Node<'a>| f.has_leading_comments(argument) || f.has_trailing_comments(argument);
+    if is_commented(last) {
         return None;
     }
     let last = bare(f, last);
@@ -275,6 +270,9 @@ fn hugged_argument<'a>(f: &Formatter<'a>, arguments: &[Node<'a>]) -> Option<usiz
     let [first] = others else {
         return None;
     };
+    if is_commented(*first) {
+        return None;
+    }
     let first = bare(f, *first);
     let hugs_first = is_function(first)
         && !has_comments(f, first)
@@ -327,7 +325,12 @@ fn hugs_arrow<'a>(f: &Formatter<'a>, arrow: Node<'a>, is_returned: bool) -> bool
         "arrow_function" => hugs_arrow(f, body, true),
         _ if jsx::is_element(body) => true,
         "ternary_expression" => !is_returned,
-        _ => !is_returned && is_call(chains::without_assertions(f, body)),
+        _ => {
+            let call = chains::without_assertions(f, body);
+            !is_returned
+                && is_call(call)
+                && child(call, "function").is_none_or(|function| function.kind() != "import")
+        }
     }
 }
 
@@ -385,28 +388,32 @@ fn is_simple_type(mut annotation: Node) -> bool {
 
 /// Keeps the brackets of one argument next to those of the call if only it needs several lines.
 fn hug<'a>(f: &Formatter<'a>, arguments: &[Node<'a>], index: usize, broken: Doc) -> Doc {
-    let mut parts = Vec::new();
+    let (mut flat, mut expanded) = (Vec::new(), Vec::new());
     for (at, &argument) in arguments.iter().enumerate() {
         if at == index {
             let Some(doc) = hugged(f, argument, index > 0 || arguments.len() == 1) else {
                 return broken;
             };
-            parts.push(doc);
+            flat.push(doc);
+            expanded.push(f.broken_group(doc));
             continue;
         }
         let doc = f.node(argument);
         if f.forces_break(doc) {
             return broken;
         }
-        parts.push(f.flat(doc));
+        flat.push(f.flat(doc));
+        expanded.push(f.flat(doc));
     }
-    let line = f.concat([f.text("("), f.join(f.text(", "), parts), f.text(")")]);
-    let chosen = f.conditional_group([line, line, broken]);
-    // A conditional group hides the lines that it needs from the groups around it.
-    if f.forces_break(line) || f.forces_break(f.node(arguments[index])) {
+    let in_parentheses =
+        |parts: Vec<Doc>| f.concat([f.text("("), f.join(f.text(", "), parts), f.text(")")]);
+    let (flat, expanded) = (in_parentheses(flat), in_parentheses(expanded));
+    if f.forces_break(flat) || f.forces_break(f.node(arguments[index])) {
+        // A conditional group hides the lines that it needs from the groups around it.
+        let chosen = f.conditional_group([expanded, expanded, broken]);
         f.concat([f.break_parent(), chosen])
     } else {
-        chosen
+        f.conditional_group([flat, expanded, broken])
     }
 }
 

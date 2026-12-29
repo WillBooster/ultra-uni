@@ -87,7 +87,7 @@ impl<'a> Chain<'a> {
             head,
             links,
         };
-        let first = chain.first_length();
+        let first = chain.first_length(f);
         chain.starts = chain.starts_after(first);
         if chain.merges_first(f, node) {
             chain.starts.remove(0);
@@ -96,7 +96,10 @@ impl<'a> Chain<'a> {
     }
 
     /// How many links the first line has whatever their length.
-    fn first_length(&self) -> usize {
+    fn first_length(&self, f: &Formatter<'a>) -> usize {
+        if f.has_trailing_comments(self.head) {
+            return 0;
+        }
         let called = self.called_length();
         let rest = &self.links[called..];
         let calls = called + rest.iter().take_while(|link| continues(link)).count();
@@ -150,7 +153,7 @@ impl<'a> Chain<'a> {
         let Some(first) = self.starts.first().map(|start| &self.links[*start]) else {
             return false;
         };
-        if first.comments.is_some() {
+        if first.comments.is_some() || f.has_trailing_comments(self.head) {
             return false;
         }
         let is_index = first.kind == LinkKind::Index;
@@ -195,6 +198,7 @@ impl<'a> Chain<'a> {
             .links
             .iter()
             .any(|link| link.comments.is_some() || link.ends_line)
+            || f.has_trailing_comments(self.head)
             || groups.iter().any(|group| has_gap(&group[0]));
         if groups.is_empty() || groups.len() == 1 && !has_fixed_lines {
             return if arguments::is_long_curried_call(node) {
@@ -224,6 +228,14 @@ impl<'a> Chain<'a> {
         {
             return f.group(expanded);
         }
+        let expanded = if !breaks(last) && !self.takes_function_early() && self.ends_with_object(f)
+        {
+            // An object that breaks stays broken, and then the chain starts on the first line.
+            let beside = f.conditional_group([one_line, one_line, expanded]);
+            f.if_fits_below(docs(last), expanded, beside)
+        } else {
+            expanded
+        };
         let chosen = f.conditional_group([one_line, f.flat(one_line), expanded]);
         // A conditional group hides the lines that it needs from the groups around it.
         if breaks(last) {
@@ -249,6 +261,27 @@ impl<'a> Chain<'a> {
                         .any(|argument| !is_simple_at(f, argument, 0))
                 })
             })
+    }
+
+    /// Whether the last argument is an object, or a function that returns one.
+    fn ends_with_object(&self, f: &Formatter<'a>) -> bool {
+        let last = self
+            .calls()
+            .next_back()
+            .and_then(|call| child(call, "arguments"))
+            .and_then(|arguments| arguments.code_children().last());
+        let mut waiting: Vec<Node> = last.into_iter().collect();
+        while let Some(value) = waiting.pop() {
+            let value = super::core(f, value);
+            let fields: &[&str] = match value.kind() {
+                "object" => return value.code_children().next().is_some(),
+                "arrow_function" => &["body"],
+                "ternary_expression" => &["consequence", "alternative"],
+                _ => &[],
+            };
+            waiting.extend(fields.iter().filter_map(|field| child(value, field)));
+        }
+        false
     }
 
     /// Whether a call before the last one takes a function.

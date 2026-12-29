@@ -120,6 +120,9 @@ fn condition<'a>(f: &Formatter<'a>, node: Option<Node<'a>>) -> Doc {
         return f.node(node);
     };
     let inner = bare(f, content);
+    if f.oxfmt() && oxfmt::is_negated_choice(f, content) {
+        return f.concat([f.text("("), f.node(content), f.text(")")]);
+    }
     // Once a condition breaks, each operand gets a line.
     let content_doc = if inner.kind() == "binary_expression"
         && !has_comments(f, content)
@@ -282,10 +285,14 @@ pub fn switch_case<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         .code_children()
         .filter(|child| is_field(*child, "body") && !is_removable(*child))
         .collect();
+    let is_commented = f.has_dangling_comments(node);
+    let label = if f.oxfmt() && is_commented && !statements.is_empty() {
+        f.concat([label, f.space(), f.dangling_comments(node)])
+    } else {
+        label
+    };
     let body = match statements[..] {
-        [] if f.has_dangling_comments(node) => {
-            f.indent(f.concat([f.hard_line(), f.dangling_comments(node)]))
-        }
+        [] if is_commented => f.indent(f.concat([f.hard_line(), f.dangling_comments(node)])),
         [] => f.empty(),
         [only]
             if only.kind() == "statement_block"

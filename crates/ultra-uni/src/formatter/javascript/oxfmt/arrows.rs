@@ -71,7 +71,12 @@ pub fn head<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     };
     let signature = match child(node, "parameter") {
         Some(parameter) => {
-            super::super::lists::bracketed(f, f.text("("), f.node(parameter), f.text(")"))
+            let doc = f.node(parameter);
+            if super::is_in_test_call(f, node) {
+                f.concat([f.text("("), doc, f.text(")")])
+            } else {
+                super::super::lists::bracketed(f, f.text("("), doc, f.text(")"))
+            }
         }
         None => f.concat([
             optional(f, child(node, "type_parameters")),
@@ -88,7 +93,9 @@ fn hugs_body(body: Node) -> bool {
         body.kind(),
         "statement_block" | "object" | "array" | "sequence_expression"
     ) || jsx::is_element(body)
-        || expressions::is_template(body) && expressions::is_multiline_template(body)
+        || expressions::is_template(body)
+            && expressions::is_multiline_template(body)
+            && !super::starts_line(body)
 }
 
 /// A conditional body on the line of the arrow is in parentheses.

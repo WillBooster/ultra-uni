@@ -80,7 +80,7 @@ pub fn union<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         };
         let doc = f.node_without_leading_comments(operand);
         // As in `(a && b) || c`.
-        let doc = if operand.kind() == "intersection_type" {
+        let doc = if operand.kind() == "intersection_type" && !f.oxfmt() {
             // A line suffix will follow the closing parenthesis.
             let inside = f
                 .trailing(operand)
@@ -118,7 +118,7 @@ fn place_union<'a>(f: &Formatter<'a>, node: Node<'a>, content: Doc) -> Doc {
             | "parenthesized_type"
             | "tuple_type"
             | "type_arguments"
-    ) && !(f.oxfmt() && is_result)
+    ) && !(f.oxfmt() && parent_kind == "conditional_type" && !is_result)
         || f.has_leading_comments(node);
     if is_placed {
         // A type alias breaks all lines of a union together with the one after `=`.
@@ -248,22 +248,49 @@ pub fn oxfmt_drops(node: Node) -> bool {
     );
     let is_conditional = inner.kind() == "conditional_type";
     match parent.kind() {
-        "as_expression" | "satisfies_expression" | "default_type" | "type_predicate" => {
-            is_function || is_operation || is_conditional
-        }
+        "as_expression"
+        | "satisfies_expression"
+        | "default_type"
+        | "type_predicate"
+        | "tuple_type" => is_function || is_operation || is_conditional,
         "constraint" => is_function || is_operation,
         "type_annotation" => is_function && !is_returned_function(inner),
-        "conditional_type" => is_operation,
+        "conditional_type" => {
+            is_operation
+                || is_function
+                    && super::is_field(outermost(node), "right")
+                    && !ends_with_constraint(inner)
+        }
         _ => false,
     }
 }
 
+/// Whether `function` is a type like `() => infer A extends b`, whose end reads as a condition.
+fn ends_with_constraint(function: Node) -> bool {
+    function
+        .code_children()
+        .last()
+        .is_some_and(|result| match result.kind() {
+            "infer_type" => result.code_children().nth(1).is_some(),
+            kind => kind == "type_predicate",
+        })
+}
+
 /// Whether the `oxfmt` profile has parentheses around `node` that the source does not have.
 pub fn oxfmt_adds(node: Node) -> bool {
-    is_marked(node)
+    (is_marked(node) || is_intersection_operand(node))
         && node
             .parent()
             .is_some_and(|parent| parent.kind() != "parenthesized_type")
+}
+
+/// Whether `node` is `a & b` in `(a & b) | c`.
+fn is_intersection_operand(node: Node) -> bool {
+    node.kind() == "intersection_type"
+        && !is_single_operand(node)
+        && outermost(node)
+            .parent()
+            .is_some_and(|parent| parent.kind() == "union_type" && !is_single_operand(parent))
 }
 
 /// Whether the safety check compares the parentheses `node` in the output of the `oxfmt` profile.
@@ -278,7 +305,15 @@ pub fn oxfmt_keeps(node: Node) -> bool {
 
 /// Whether the `oxfmt` profile has parentheses around `node` in any case.
 fn is_marked(node: Node) -> bool {
-    is_queried_owner(node) || is_returned_function(node)
+    is_queried_owner(node) || is_returned_function(node) || is_conditional_constraint(node)
+}
+
+/// Whether `node` is the condition of `<T extends (A extends B ? C : D)>`.
+fn is_conditional_constraint(node: Node) -> bool {
+    node.kind() == "conditional_type"
+        && outermost(node)
+            .parent()
+            .is_some_and(|parent| parent.kind() == "constraint")
 }
 
 /// Whether `node` is the `() => a` of `(): (() => a) => { … }`.

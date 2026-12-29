@@ -168,6 +168,9 @@ pub fn element<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
 
 /// Whether an element on several lines goes into parentheses, which set it apart from the code.
 fn takes_parentheses<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
+    if f.oxfmt() && parentheses::oxfmt_adds(node) {
+        return false;
+    }
     let mut current = node;
     while let Some(parent) = current.parent() {
         match parent.kind() {
@@ -220,7 +223,7 @@ fn element_with_children<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return f.concat([open, f.node(only), close]);
     }
     if f.oxfmt() {
-        return oxfmt::element(f, node, open, close);
+        return oxfmt::element(f, node, open, close, &items);
     }
     let contents = contents(f, &items);
     let (first, last) = (items.first(), items.last());

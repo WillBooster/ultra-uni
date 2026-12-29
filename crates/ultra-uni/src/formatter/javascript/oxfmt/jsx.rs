@@ -1,7 +1,7 @@
 //! The children of JSX elements.
 
 use super::super::jsx::{
-    Item, attribute_count, contents, edge, has_fixed_break, is_element, is_space, items,
+    Item, attribute_count, contents, edge, has_fixed_break, is_element, is_space,
 };
 use crate::{
     formatter::{Doc, Formatter},
@@ -62,55 +62,27 @@ enum Gap {
 }
 
 /// `node`, an element with `open` and `close` around its children.
-pub fn element<'a>(f: &Formatter<'a>, node: Node<'a>, open: Doc, close: Doc) -> Doc {
-    let items: Vec<Item> = items(node);
-    let docs = contents(f, &items);
-    let has_text = items.iter().any(|item| match item {
-        Item::Gap { spaces, .. } => !spaces.is_empty(),
-        Item::Word(_) => true,
-        Item::Node(node) => is_space(*node),
-    });
+pub fn element<'a>(
+    f: &Formatter<'a>,
+    node: Node<'a>,
+    open: Doc,
+    close: Doc,
+    items: &[Item<'a>],
+) -> Doc {
+    let docs = contents(f, items);
+    let shown = visible_indices(items);
+    let (Some(&first), Some(&last)) = (shown.first(), shown.last()) else {
+        return f.concat([open, f.concat(docs), close]);
+    };
     let can_split = has_other_children(node);
     let mut children = Children {
         f,
         lines: Vec::new(),
         piece: Vec::new(),
         flat: Vec::new(),
-        is_multiline: attribute_count(node) > 1
-            || f.forces_break(open)
-            || has_several_parts(&items),
+        is_multiline: attribute_count(node) > 1 || f.forces_break(open) || has_several_parts(items),
     };
-    let is_shown = |item: &Item| match item {
-        Item::Gap { .. } => false,
-        Item::Word(_) => true,
-        Item::Node(node) => !is_text_space(*node),
-    };
-    let shown: Vec<usize> = (0..items.len())
-        .filter(|&index| is_shown(&items[index]))
-        .collect();
-    for (at, &index) in shown.iter().enumerate() {
-        if at > 0 {
-            let start = shown[at - 1];
-            let next = shown.get(at + 1).filter(|&&after| {
-                matches!(items[after], Item::Word(_))
-                    || gap_between(&items[index + 1..after]).space.is_none()
-            });
-            let between = gap_between(&items[start + 1..index]);
-            let next = next.map(|&after| &items[after]);
-            let gap = gap(&items[start], &items[index], next, &between, can_split);
-            let gap = match gap {
-                Gap::BlankLine if has_text => Gap::Break,
-                gap => gap,
-            };
-            children.separate(&gap, between.space);
-        }
-        children.is_multiline |= f.forces_break(docs[index]);
-        children.piece.push(docs[index]);
-        children.flat.push(docs[index]);
-    }
-    let (Some(&first), Some(&last)) = (shown.first(), shown.last()) else {
-        return f.concat([open, f.concat(docs), close]);
-    };
+    children.append(items, &docs, &shown, can_split);
     let (before, after) = (
         gap_between(&items[..first]).space,
         gap_between(&items[last + 1..]).space,
@@ -147,7 +119,16 @@ pub fn element<'a>(f: &Formatter<'a>, node: Node<'a>, open: Doc, close: Doc) -> 
     f.conditional_group([f.group(flat), lines])
 }
 
-/// Whether `items` have a tag or several expressions.
+fn visible_indices(items: &[Item]) -> Vec<usize> {
+    (0..items.len())
+        .filter(|&index| match items[index] {
+            Item::Gap { .. } => false,
+            Item::Word(_) => true,
+            Item::Node(node) => !is_text_space(node),
+        })
+        .collect()
+}
+
 fn has_several_parts(items: &[Item]) -> bool {
     let mut expression_count = 0;
     items.iter().any(|item| {
@@ -171,6 +152,34 @@ struct Children<'f, 'a> {
 }
 
 impl<'a> Children<'_, 'a> {
+    fn append(&mut self, items: &[Item<'a>], docs: &[Doc], shown: &[usize], can_split: bool) {
+        let has_text = items.iter().any(|item| match item {
+            Item::Gap { spaces, .. } => !spaces.is_empty(),
+            Item::Word(_) => true,
+            Item::Node(node) => is_space(*node),
+        });
+        for (at, &index) in shown.iter().enumerate() {
+            if at > 0 {
+                let start = shown[at - 1];
+                let next = shown.get(at + 1).filter(|&&after| {
+                    matches!(items[after], Item::Word(_))
+                        || gap_between(&items[index + 1..after]).space.is_none()
+                });
+                let between = gap_between(&items[start + 1..index]);
+                let next = next.map(|&after| &items[after]);
+                let gap = gap(&items[start], &items[index], next, &between, can_split);
+                let gap = match gap {
+                    Gap::BlankLine if has_text => Gap::Break,
+                    gap => gap,
+                };
+                self.separate(&gap, between.space);
+            }
+            self.is_multiline |= self.f.forces_break(docs[index]);
+            self.piece.push(docs[index]);
+            self.flat.push(docs[index]);
+        }
+    }
+
     fn separate(&mut self, gap: &Gap, space: Option<&'a str>) {
         let f = self.f;
         let (separator, flat) = match gap {
@@ -240,24 +249,32 @@ fn gap(
             Gap::Glue
         };
     }
+    if matches!(item, Item::Node(node) if is_space(*node)) {
+        return Gap::Glue;
+    }
+    match between.space {
+        Some(_) if matches!((previous, item), (Item::Word(_), Item::Word(_))) => Gap::Words,
+        Some(" ") if can_split => Gap::Space,
+        Some(_) => Gap::Glue,
+        None => gap_without_space(previous, item, after, between.line_breaks),
+    }
+}
+
+fn gap_without_space(
+    previous: &Item,
+    item: &Item,
+    after: Option<&Item>,
+    line_breaks: usize,
+) -> Gap {
     let is_character = |item: &Item| matches!(item, Item::Word(word) if word.chars().count() == 1);
     let is_closed =
         |item: &Item| matches!(item, Item::Node(it) if it.kind() == "jsx_self_closing_element");
     let break_unless = |is_soft: bool| if is_soft { Gap::SoftBreak } else { Gap::Break };
     match (previous, item) {
-        (Item::Word(_), Item::Word(_)) if between.space.is_some() => Gap::Words,
-        _ if between.space.is_some_and(|it| it != " ") => Gap::Glue,
-        _ if between.space.is_some() => {
-            if can_split {
-                Gap::Space
-            } else {
-                Gap::Glue
-            }
-        }
-        (Item::Word(_), _) if between.line_breaks > 0 => {
+        (Item::Word(_), _) if line_breaks > 0 => {
             break_unless(is_character(previous) && !is_closed(item))
         }
-        (_, Item::Word(word)) if between.line_breaks > 0 => {
+        (_, Item::Word(word)) if line_breaks > 0 => {
             // A letter alone starts a sentence, while a sign belongs to what is before it.
             let starts_text =
                 word.chars().all(char::is_alphabetic) && matches!(after, Some(Item::Word(_)));
@@ -266,7 +283,7 @@ fn gap(
         }
         (Item::Word(_), _) => break_unless(is_character(previous) || !is_closed(item)),
         (_, Item::Word(_)) => break_unless(is_character(item) || !is_closed(previous)),
-        _ if between.line_breaks > 1 => Gap::BlankLine,
+        _ if line_breaks > 1 => Gap::BlankLine,
         _ => Gap::Break,
     }
 }
