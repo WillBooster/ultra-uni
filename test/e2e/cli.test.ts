@@ -915,6 +915,8 @@ test('leaves a file as written if an option of oxfmt that applies to its languag
   expect(kept({ semi: false })).toEqual(['a.html', 'a.md', 'a.vue']);
   expect(kept({ useTabs: true })).toEqual(['a.css', 'a.html', 'a.json', 'a.md', 'a.vue']);
   expect(kept({ objectWrap: 'collapse' })).toEqual(['a.json', 'a.md']);
+  expect(kept({ htmlWhitespaceSensitivity: 'strict' })).toEqual(['a.html', 'a.vue']);
+  expect(kept({ htmlWhitespaceSensitivity: 'css' })).toEqual([]);
   expect(kept({ overrides: [{ files: ['*.yaml'], options: { printWidth: 80 } }] })).toEqual(['a.yaml']);
 });
 
@@ -1095,6 +1097,15 @@ test('looks up an exported TypeScript preset like TypeScript', () => {
   write('node_modules/preset.js/tsconfig.json', { compilerOptions: { noImplicitAny: false } });
   write('tsconfig.json', { extends: 'preset.js' });
   expect(run(['lint', '--type-check', 'id.ts']).status).toBe(0);
+});
+
+test('reads backslashes and excluded directories in a TypeScript configuration like TypeScript', () => {
+  for (const name of ['src/test-utils', 'src/lib']) write(`${name}/id.ts`, 'export function id(x) { return x; }\n');
+  write('tsconfig.json', { files: [], references: [{ path: String.raw`.\config\app.json` }] });
+  write('config/app.json', { extends: String.raw`.\base.json`, include: ['../src'], exclude: ['../src/test-*'] });
+  write('config/base.json', { compilerOptions: { strict: false } });
+  const { stdout } = run(['lint', '--type-check', 'src']);
+  expect(stdout.match(/^[^:]+(?=:.*TS7006)/gmu)).toEqual(['src/test-utils/id.ts']);
 });
 
 test('takes all but wildcards literally in the paths of a TypeScript configuration', () => {

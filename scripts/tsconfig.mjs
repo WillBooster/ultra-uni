@@ -72,7 +72,7 @@ async function including(file, target, read, seen = new Set()) {
 
 function referencedFiles({ directory, references }) {
   return references.map((reference) => {
-    const target = path.resolve(directory, reference.path);
+    const target = path.resolve(directory, withSlashes(reference.path));
     const isDirectory = statSync(target, { throwIfNoEntry: false })?.isDirectory();
     return isDirectory ? path.join(target, 'tsconfig.json') : target;
   });
@@ -82,17 +82,15 @@ async function readConfiguration(file) {
   const { compilerOptions = {}, files, include, exclude, references = [] } = await readLayers(file);
   const directory = path.dirname(file);
   const { default: picomatch } = await import('picomatch');
-  const matcher = ({ base, globs }, dot) => {
-    // TypeScript takes backslashes for separators on every system.
-    const paths = globs.map((glob) => glob.replaceAll('\\', '/'));
-    const matchers = paths.map((glob) => pathMatcher(picomatch, base, glob, directory, dot));
+  const matcher = ({ base, globs }, options) => {
+    const matchers = globs.map((glob) => pathMatcher(picomatch, base, withSlashes(glob), directory, options));
     return (target) => matchers.some((matches) => matches(target));
   };
   const everything = files === undefined ? { base: directory, globs: ['**/*'] } : { base: directory, globs: [] };
-  const isIncluded = matcher(include ?? everything, false);
+  const isIncluded = matcher(include ?? everything, {});
   const outputs = [compilerOptions.outDir, compilerOptions.declarationDir].filter(Boolean);
-  const isExcluded = matcher(exclude ?? { base: directory, globs: outputs }, true);
-  const isListed = matcher(files ?? { base: directory, globs: [] }, true);
+  const isExcluded = matcher(exclude ?? { base: directory, globs: outputs }, { dot: true, isTree: true });
+  const isListed = matcher(files ?? { base: directory, globs: [] }, { dot: true });
   return {
     options: compilerOptions,
     directory,
@@ -101,7 +99,8 @@ async function readConfiguration(file) {
   };
 }
 
-function pathMatcher(picomatch, base, glob, configDirectory, dot) {
+/** With `isTree`, a directory that the pattern matches stands for all it contains, even if the pattern has wildcards. */
+function pathMatcher(picomatch, base, glob, configDirectory, { dot = false, isTree = false }) {
   const inConfig = glob.startsWith('${configDir}');
   let directory = inConfig ? configDirectory : base;
   let pattern = path.posix.normalize(inConfig ? `.${glob.slice('${configDir}'.length)}` : glob);
@@ -112,7 +111,7 @@ function pathMatcher(picomatch, base, glob, configDirectory, dot) {
   for (; pattern.startsWith('../'); pattern = pattern.slice(3)) directory = path.dirname(directory);
   pattern = pattern.replace(/\/$/u, '');
   // A name without an extension or a wildcard is a directory with all it contains.
-  const isDirectory = !/[*?]|\.[^./]+$/u.test(path.posix.basename(pattern));
+  const isDirectory = isTree || !/[*?]|\.[^./]+$/u.test(path.posix.basename(pattern));
   // Only `*`, `**` and `?` are special to TypeScript.
   pattern = pattern.replaceAll(/[!"$()+@[\]^{|}]/gu, String.raw`\$&`);
   const matches = picomatch(isDirectory ? [pattern, path.posix.join(pattern, '**/*')] : pattern, { dot });
@@ -145,14 +144,20 @@ async function readLayers(file, ancestors = []) {
   return { ...Object.assign({}, ...layers, own), compilerOptions };
 }
 
-function resolveBase(base, file) {
+function resolveBase(name, file) {
+  const base = withSlashes(name);
   const directory = path.dirname(file);
   const isPath = path.isAbsolute(base) || /^\.\.?(?:[/\\]|$)/u.test(base);
   const candidates = isPath ? configCandidates(path.resolve(directory, base)) : packageCandidates(base, file);
   const found = candidates.find(isFile);
-  if (!found) throw new Error(`${file}: Cannot find the configuration ${base} to extend`);
+  if (!found) throw new Error(`${file}: Cannot find the configuration ${name} to extend`);
   // The packages that a linked package depends on are next to its real directory.
   return realpathSync.native(found);
+}
+
+/** TypeScript takes backslashes for separators on every system. */
+function withSlashes(file) {
+  return file.replaceAll('\\', '/');
 }
 
 function configCandidates(target) {

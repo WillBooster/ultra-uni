@@ -38,6 +38,7 @@ const inStyles = { ...inEveryLanguage, printWidth: 100, singleQuote: false, useT
 const inDocuments = { ...inScripts, ...profiles.default, embeddedLanguageFormatting: 'auto' };
 // ultra-uni expands every object of JSON that is not in an array.
 const inJson = { ...inData, objectWrap: [] };
+const inMarkup = { ...inDocuments, htmlWhitespaceSensitivity: 'css' };
 const layouts = {
   javascript: inScripts,
   typescript: inScripts,
@@ -52,9 +53,9 @@ const layouts = {
   jsonc: { ...inJson, trailingComma: 'none' },
   // A tab cannot indent YAML, and ultra-uni keeps its quotes.
   yaml: { ...inEveryLanguage, bracketSpacing: true, printWidth: 100, proseWrap: 'preserve', trailingComma: 'none' },
-  html: inDocuments,
+  html: inMarkup,
   markdown: { ...inDocuments, objectWrap: [], proseWrap: 'preserve' },
-  vue: { ...inDocuments, vueIndentScriptAndStyle: false },
+  vue: { ...inMarkup, vueIndentScriptAndStyle: false },
 };
 
 /** What ultra-uni leaves out. The result keeps the order and the text that the author wrote. */
@@ -64,7 +65,6 @@ const skipped = [
   'experimentalSortImports',
   'experimentalSortPackageJson',
   'experimentalTailwindcss',
-  'htmlWhitespaceSensitivity',
   'jsdoc',
   'sortImports',
   'sortPackageJson',
@@ -228,6 +228,7 @@ function schemaShape(z) {
     embeddedLanguageFormatting: z.enum(['auto', 'off']).optional(),
     endOfLine: z.enum(['lf', 'crlf', 'cr']).optional(),
     experimentalOperatorPosition: z.enum(['start', 'end']).optional(),
+    htmlWhitespaceSensitivity: z.enum(['css', 'strict', 'ignore']).optional(),
     insertFinalNewline: flag,
     jsxSingleQuote: flag,
     objectWrap: z.enum(['preserve', 'collapse']).optional(),
