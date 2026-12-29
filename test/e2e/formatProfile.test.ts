@@ -78,6 +78,18 @@ use(firstParameterLongEnoughToForceTheParametersToBreak,secondParameterLongEnoug
       : 'anonymous user';
 `,
   },
+  {
+    language: 'javascript',
+    source: `const names = {
+"a²": 1, "名前": 2, "Ⓐ": 3, "名前・": 4}`,
+    code: `const names = {
+  'a²': 1,
+  名前: 2,
+  'Ⓐ': 3,
+  '名前・': 4,
+};
+`,
+  },
   { language: 'json', source: '{"key":"value"}', code: '{\n  "key": "value"\n}\n' },
 ])('applies the oxfmt profile consistently to $language', async ({ language, source, code }) => {
   expect(await call('format', language, source, profile)).toEqual({ status: 200, body: { result: code } });

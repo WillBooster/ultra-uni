@@ -318,6 +318,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smtlite",
+ "unicode-ident",
  "unicode-width",
  "wasm-bindgen",
  "willbooster-tree-sitter",

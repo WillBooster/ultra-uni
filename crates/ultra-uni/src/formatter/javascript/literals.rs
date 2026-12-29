@@ -76,10 +76,12 @@ pub fn canonical_key(node: Node<'_>, preferred: char, profile: Profile) -> Cow<'
         return Cow::Borrowed(text);
     }
     let name = &text[1..text.len() - 1];
-    let is_letter = |c: char| c.is_ascii() || profile == Profile::Oxfmt;
-    let is_part = |c: char| c.is_alphanumeric() && is_letter(c) || matches!(c, '_' | '$');
+    let is_letter = |c: char| c.is_ascii_alphabetic() || matches!(c, '_' | '$');
+    let is_wide = |c: char| !c.is_ascii() && c != '・' && profile == Profile::Oxfmt;
+    let is_part =
+        |c| is_letter(c) || c.is_ascii_digit() || is_wide(c) && unicode_ident::is_xid_continue(c);
     // `new()` in a type is a constructor.
-    if name.starts_with(|c: char| is_part(c) && !c.is_numeric())
+    if name.starts_with(|c| is_letter(c) || is_wide(c) && unicode_ident::is_xid_start(c))
         && name.chars().all(is_part)
         && name != "new"
     {
