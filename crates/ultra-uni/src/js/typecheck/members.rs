@@ -2,7 +2,7 @@ use std::{cell::Cell, rc::Rc};
 
 use super::{
     Ast, F, HashMap, Id, K, Meaning, Project, RefCell, Site, Type,
-    project::namespaces::namespace_members,
+    project::namespaces::namespace_members, types::function_member,
 };
 
 #[derive(Default)]
@@ -47,6 +47,7 @@ impl<'a> Project<'a> {
     ) -> (Option<Type<'a>>, bool) {
         let mut found = None;
         let mut adds_to_library = false;
+        let mut callable = false;
         let complete = self.visit_hierarchy(site, class_value, &mut |owner, partial| {
             adds_to_library |= self.adds_to_library(owner);
             let static_members = class_value
@@ -56,15 +57,32 @@ impl<'a> Project<'a> {
             found = if class_value && let Some(member) = self.merged_value(owner, key) {
                 Some(self.infer(member))
             } else {
-                self.own_member(owner, key, static_members)
+                self.lookup_member(owner, key, static_members, &mut callable)
                     .map(|value| if partial { value.optional() } else { value })
             };
             found.is_none()
         });
+        if found.is_none() && callable {
+            found = if key == "prototype" {
+                Some(Type::Opaque)
+            } else {
+                function_member(key)
+            };
+        }
         (found, complete && !adds_to_library)
     }
 
     pub(super) fn own_member(&self, site: Site, key: &str, class_value: bool) -> Option<Type<'a>> {
+        self.lookup_member(site, key, class_value, &mut false)
+    }
+
+    fn lookup_member(
+        &self,
+        site: Site,
+        key: &str,
+        class_value: bool,
+        callable: &mut bool,
+    ) -> Option<Type<'a>> {
         if class_value && key == "prototype" {
             return Some(Type::Shape(site));
         }
@@ -81,6 +99,10 @@ impl<'a> Project<'a> {
                     false
                 }
                 Member::Named(name, _) | Member::Parameter(name, _) => name == key,
+                Member::Dynamic(id) if ast.is(id, &[K::CallSig, K::ConstructSig]) => {
+                    *callable = true;
+                    false
+                }
                 Member::Dynamic(id) => self.dynamic_match(site.at(id), key, &mut incomplete),
             });
         match found {
@@ -146,10 +168,6 @@ impl<'a> Project<'a> {
     fn dynamic_match(&self, member: Site, key: &str, incomplete: &mut bool) -> bool {
         let ast = self.ast(member);
         let id = member.id;
-        if ast.is(id, &[K::CallSig, K::ConstructSig]) {
-            // An explicit declaration takes priority over Function.prototype's fallback.
-            *incomplete |= matches!(key, "call" | "bind" | "apply" | "prototype");
-        }
         if ast.kind(id) == K::Spread || ast.kind(id) == K::IndexSig && accepts_index(ast, id, key) {
             *incomplete = true;
             return false;

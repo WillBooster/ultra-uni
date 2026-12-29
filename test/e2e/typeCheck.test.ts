@@ -3509,3 +3509,19 @@ type Any = ${nodes.map((_, i) => `N${i}`).join(' | ')};
 declare function visit(node: Any): void;
 export function f(node: Any) { ${'visit(node); '.repeat(3000)} visit(1); }`;
 }
+
+test('reads Function members through call and construct signatures in augmented React types', async () => {
+  const files = {
+    'src/theming.tsx': fixture('emotion-theming.tsx'),
+    'types/css-prop.d.ts': fixture('emotion-css-prop.d.ts'),
+    'node_modules/@types/react/index.d.ts': fixture('definitely-typed-react-index.d.ts'),
+  };
+  const { body } = await checkProject(files, { strict: true });
+  expect(body).toMatchObject({
+    result: {
+      'src/theming.tsx': expect.not.arrayContaining([
+        expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line: 94 }) }),
+      ]),
+    },
+  });
+});

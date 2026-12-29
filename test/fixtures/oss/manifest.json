@@ -3850,5 +3850,17 @@
     "repository": "https://github.com/pmndrs/jotai",
     "commit": "40d93a0f7dcbc61a46da86ba7c3de16bd6c5d152",
     "path": "src/vanilla/utils/atomWithLazy.ts"
+  },
+  {
+    "file": "emotion-theming.tsx",
+    "repository": "https://github.com/emotion-js/emotion",
+    "commit": "3c19ce5997f73960679e546af47801205631dfde",
+    "path": "packages/react/src/theming.tsx"
+  },
+  {
+    "file": "emotion-css-prop.d.ts",
+    "repository": "https://github.com/emotion-js/emotion",
+    "commit": "3c19ce5997f73960679e546af47801205631dfde",
+    "path": "packages/react/types/css-prop.d.ts"
   }
 ]
