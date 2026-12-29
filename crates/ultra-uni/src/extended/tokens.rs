@@ -316,6 +316,7 @@ pub(super) fn is_variable(kind: &str) -> bool {
     matches!(
         kind,
         "identifier"
+            | "identifier_dollar_escaped"
             | "variable"
             | "variable_name"
             | "implicit_parameter"

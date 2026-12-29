@@ -106,7 +106,7 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         (
             "dart",
             include_str!("../../../test/fixtures/oss/dart-equality.dart"),
-            &[(95, 7)],
+            &[(95, 8)],
         ),
         (
             "dart",
