@@ -4084,5 +4084,11 @@
     "repository": "https://github.com/Effect-TS/effect",
     "commit": "7c0143158d8ec06cb5bd4b5cc354a71400a803a8",
     "path": "packages/effect/test/Iterable.test.ts"
+  },
+  {
+    "file": "payload-reduceFieldsToOptions.tsx",
+    "repository": "https://github.com/payloadcms/payload",
+    "commit": "e2ef403795f40adaa150f53263b49c0adc86c5cf",
+    "path": "packages/ui/src/utilities/reduceFieldsToOptions.tsx"
   }
 ]

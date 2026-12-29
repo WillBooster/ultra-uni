@@ -3744,3 +3744,9 @@ test.each([
     expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining([member]) } });
   }
 });
+
+test('keeps undefined alongside an unresolved type across compound guards', async () => {
+  const file = 'reduceFieldsToOptions.tsx';
+  const { body } = await checkProject({ [file]: fixture('payload-reduceFieldsToOptions.tsx') });
+  expect(body).toMatchObject({ result: { [file]: expect.arrayContaining(lines('TS2322', 258)) } });
+});

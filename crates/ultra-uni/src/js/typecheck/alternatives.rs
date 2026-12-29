@@ -202,7 +202,7 @@ impl<'a> Type<'a> {
             }
             (Atom(a), Atom(b)) => a == b,
             (Literal(a, x), Literal(b, y)) => a == b && x == y,
-            (Window, Window) => true,
+            (Opaque, Opaque) | (Window, Window) => true,
             _ => false,
         }
     }
