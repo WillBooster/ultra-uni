@@ -906,6 +906,7 @@ test.each<[options: object, kept: string[]]>([
   [{ htmlWhitespaceSensitivity: 'css' }, []],
   [{ overrides: [{ files: ['*.yaml'], options: { printWidth: 80 } }] }, ['a.yaml']],
 ])('leaves files as written if the oxfmt options %j ask for another layout of their language', (options, kept) => {
+  write('.editorconfig', 'root = true\n');
   const sources: Record<string, string> = {
     'a.css': "a::before {\n  content: 'x';\n}\n",
     'a.html': "<p><script>const a = 'x'</script></p>\n",
@@ -968,6 +969,22 @@ test('layers the layout of .editorconfig, oxfmt and bunfig.toml and applies it o
   expect(run(app, source)).toMatchObject({ status: 2, stderr: expect.stringContaining('printWidth 80') });
   write('bunfig.toml', '[install]\nexact = true\n');
   expect(run(app, source)).toEqual({ status: 0, stdout: 'export const s = "text";\n', stderr: '' });
+});
+
+test('respects an explicit no-wrap setting until a formatter configuration overrides it', () => {
+  write('.editorconfig', 'root = true\n[*]\nmax_line_length = off\n');
+  write('app.ts', 'const x=1\n');
+  write('data.json', '{"x":1}');
+  write('app.md', '# Title');
+  const script = ['format', '--write', 'app.ts'];
+  expect(run(script).status).toBe(2);
+  expect(readFileSync(path.join(cwd, 'app.ts'), 'utf8')).toBe('const x=1\n');
+  expect(run(['format', '--write', 'data.json', 'app.md']).stderr).toContain('Left 2 files as written');
+  expect(readFileSync(path.join(cwd, 'data.json'), 'utf8')).toBe('{"x":1}');
+  expect(readFileSync(path.join(cwd, 'app.md'), 'utf8')).toBe('# Title');
+  write('.oxfmtrc.json', { printWidth: 100 });
+  expect(run(script).status).toBe(0);
+  expect(readFileSync(path.join(cwd, 'app.ts'), 'utf8')).toBe('const x = 1;\n');
 });
 
 test('skips discovery of a disabled EditorConfig file', () => {

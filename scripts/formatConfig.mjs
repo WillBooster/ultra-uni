@@ -170,7 +170,7 @@ function layoutOf(properties, configuredTabs) {
   const options = {
     useTabs,
     tabWidth: numberOf(width),
-    printWidth: numberOf(properties.max_line_length),
+    printWidth: properties.max_line_length === 'off' ? 'off' : numberOf(properties.max_line_length),
     singleQuote: { single: true, double: false }[properties.quote_type],
     endOfLine: properties.end_of_line,
     insertFinalNewline: { true: true, false: false }[properties.insert_final_newline],
