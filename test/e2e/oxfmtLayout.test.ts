@@ -14,6 +14,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps the line breaks inside a mapped parameter type',
+    file: 'angular-form_group.ts',
+    lines: `function validateFormGroupControls<TControl>(controls: {
+  [K in keyof TControl]: AbstractControl<any, any>;
+}) {
+`,
+  },
+  {
     layout: 'keeps a line break after an explicit space before a single character',
     file: 'backstage-TitleFieldTemplate.tsx',
     lines: `            {' '}

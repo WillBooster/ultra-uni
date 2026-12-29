@@ -58,6 +58,7 @@ fn object_grouping<'a>(f: &Formatter<'a>, node: Node<'a>, members: &[Node]) -> G
         return if node.kind() != "object"
             && oxfmt::shares_lines(f, node)
             && (node.kind() == "object_type" || !is_broken)
+            && !members.iter().copied().any(is_mapped_member)
         {
             Grouping::Outer
         } else {
@@ -87,6 +88,13 @@ fn object_grouping<'a>(f: &Formatter<'a>, node: Node<'a>, members: &[Node]) -> G
         _ if in_template(node) => Grouping::Own,
         _ => Grouping::Within(OBJECT_WIDTH),
     }
+}
+
+fn is_mapped_member(node: Node) -> bool {
+    node.kind() == "index_signature"
+        && node
+            .code_children()
+            .any(|part| part.kind() == "mapped_type_clause")
 }
 
 /// Whether the type `node` is a type argument or what a function returns, apart from unions.

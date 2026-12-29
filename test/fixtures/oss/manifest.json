@@ -3124,5 +3124,11 @@
     "repository": "https://github.com/backstage/backstage",
     "commit": "f597a0c769dde1f09badf86d57254f752269f58e",
     "path": "plugins/scaffolder-react/src/next/components/Form/BuiTheme/templates/TitleFieldTemplate.tsx"
+  },
+  {
+    "file": "angular-form_group.ts",
+    "repository": "https://github.com/angular/angular",
+    "commit": "712a14a9a12f0ae80bfca94a35e28ce813f2f477",
+    "path": "packages/forms/src/model/form_group.ts"
   }
 ]
