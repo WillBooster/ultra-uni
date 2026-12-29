@@ -1122,6 +1122,34 @@ function writeOptions(text: string): void {
   writeFileSync(path.join(cwd, 'tsconfig.json'), config);
 }
 
+function floatingPromise(file: string, line: number): string {
+  return `${file}:${line}:1 warning typescript/no-floating-promises`;
+}
+
+test('reports the same in a project that is large enough for threads', () => {
+  const source = 'export async function save(): Promise<void> {}\nsave();\ndebugger;\n';
+  write('package.json', { type: 'module' });
+  for (const [name, strict] of Object.entries({ loose: false, strict: true })) {
+    write(`${name}/tsconfig.json`, { compilerOptions: { strict } });
+    write(`${name}/a.ts`, source);
+    write(`${name}/b.ts`, "import { save } from './a';\nsave();\nexport const text: string = null;\n");
+  }
+  const results = [['--type-aware'], ['--type-check']].map(
+    (flags) => run(['lint', ...flags, 'loose', 'strict']).stdout
+  );
+  const expected = ['loose', 'strict'].flatMap((name) => [
+    floatingPromise(`${name}/a.ts`, 2),
+    `${name}/a.ts:3:1 warning no-debugger`,
+    floatingPromise(`${name}/b.ts`, 2),
+  ]);
+  expect(results[0]!.match(/^\S+ \w+ [\w/-]+/gmu)).toEqual(expected);
+  expect(results[1]!.match(/^\S+ \w+ [\w/-]+/gmu)).toEqual([...expected, 'strict/b.ts:3:14 error TS2322']);
+  write('large.ts', `// ${'x'.repeat(200_000)}\n`);
+  for (const [index, flag] of ['--type-aware', '--type-check'].entries()) {
+    expect(run(['lint', flag, 'loose', 'strict', 'large.ts']).stdout).toBe(results[index]);
+  }
+});
+
 test('takes undefined in a configuration module for a setting that is left out', () => {
   write('app.js', 'debugger;\n');
   const config = `{ extends: [{ options: { maxWarnings: 0 } }], options: { maxWarnings: undefined } }`;

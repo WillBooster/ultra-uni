@@ -6,10 +6,13 @@ import { cleanFiles } from './cleanFiles.mjs';
 import { checkProject, verifyFiles } from './engine.mjs';
 import { lintConfigs } from './lintConfig.mjs';
 import { lintOutput } from './lintOutput.mjs';
-import { processFiles } from './parallelFiles.mjs';
+import { checkSources, isLargeProject, processFiles } from './parallelFiles.mjs';
 import { configuredFiles, repositoryRootOf, requireFiles } from './selection.mjs';
 import { printError } from './sourceFiles.mjs';
 import { readProjectConfig, strictParts, tsconfigs } from './tsconfig.mjs';
+
+/** Enough parts to keep threads busy that differ in speed. */
+const LINT_PARTS = 16;
 
 export async function lintFiles(flags, files, warn) {
   const rootOf = repositoryRootOf();
@@ -45,7 +48,7 @@ export async function lintFiles(flags, files, warn) {
     else checked.push({ ...selected[index], ...result });
     if (result.fingerprint) cache.record(tasks[index].cached.id, result.fingerprint);
   }
-  const combine = project?.analyze(checked, status) ?? (({ findings }) => findings);
+  const combine = (await project?.analyze(checked, status)) ?? (({ findings }) => findings);
   for (const result of checked) output.add(result.file, result.code, combine(result));
   cache?.save();
   return Math.max(status, output.finish());
@@ -100,28 +103,27 @@ async function lintProject(flags, selected, checks) {
   if (!sources) return;
   const groups = await optionGroups(Object.keys(sources), checks);
   const settings = new Set(selected.filter(({ file }) => file in sources).map((item) => item.settings?.lint));
-  // One analysis can serve both kinds of rules only if it runs on unedited files with one set of options.
-  const isShared = !flags.fix && !flags.cache && settings.size === 1 && groups.length === 1;
-  const run = isShared
-    ? (files, project) => verifyFiles(files, { lint: [...settings][0], project })
-    : (files, project) => (project ? checkProject(files, project) : { lint: {}, types: {} });
+  // Rules for single files can then use the same sources, at the same time or in the same analysis.
+  const isShared = !flags.fix && !flags.cache && settings.size === 1;
   return {
     isShared: (file) => isShared && file in sources,
-    analyze(checked, status) {
+    async analyze(checked, status) {
       for (const { file, code } of checked) if (file in sources) sources[file] = code;
       // What a file that failed declares would look missing, so nothing is said about the project.
       const active = status === 2 ? [{ files: Object.keys(sources) }] : groups;
-      const { lint, types } = checkGroups(sources, active, run);
+      const { lint, types } = await checkGroups(sources, active, isShared ? ([...settings][0] ?? {}) : undefined);
       return (item) => combineDiagnostics(item, lint[item.file], types[item.file], checks);
     },
   };
 }
 
-/** Groups the files whose TypeScript configurations give the same options. */
+/** Groups the files whose checks need the same options. */
 async function optionGroups(files, checks) {
   const groups = new Map();
   for (const file of files) {
-    const options = await checks.optionsOf(file);
+    // A manifest only tells how to resolve modules, and nothing is reported on it.
+    if (path.basename(file) === 'package.json') continue;
+    const options = effectiveOptions(await checks.optionsOf(file));
     const key = JSON.stringify(options);
     if (!groups.has(key)) groups.set(key, { files: [], options });
     groups.get(key).files.push(file);
@@ -129,16 +131,42 @@ async function optionGroups(files, checks) {
   return [...groups.values()];
 }
 
-/** Checks each group with its options. Every check sees all files, since those of one group can import others. */
-function checkGroups(sources, groups, run) {
+/** Without type errors, only the options that change the inferred types matter. */
+function effectiveOptions({ strict = true, strictNullChecks = strict, browser = true, ...others }) {
+  const { typeCheck, rules } = others;
+  if (typeCheck) return { strict, strictNullChecks, browser, ...others };
+  return { strictNullChecks, browser, moduleResolution: 'bundler', typeCheck, rules };
+}
+
+/**
+ * Checks each group with its options, and all files with the rules for single files if there are options for them. The
+ * check of a group sees all files, since those of one group can import others.
+ */
+async function checkGroups(sources, groups, lintOptions) {
+  const isLarge = isLargeProject(sources);
+  if (lintOptions && groups.length === 1 && !isLarge) {
+    return verifyFiles(sources, { lint: lintOptions, project: groups[0].options });
+  }
+  const checked = groups.filter(({ options }) => options);
+  const tasks = checked.map(({ options }) => ({ project: options }));
+  if (lintOptions) {
+    const files = Object.keys(sources);
+    const parts = isLarge ? LINT_PARTS : 1;
+    for (let part = 0; part < parts; part++) {
+      tasks.push({ files: files.filter((_, index) => index % parts === part), lint: lintOptions });
+    }
+  }
+  const results = tasks.length > 0 ? await checkSources(sources, tasks) : [];
   const lint = {};
   const types = {};
-  for (const { files, options } of groups) {
-    const result = run(sources, options);
+  for (const [index, { files }] of checked.entries()) {
     for (const file of files) {
-      lint[file] = result.lint[file];
-      types[file] = result.types[file];
+      lint[file] = results[index].lint[file];
+      types[file] = results[index].types[file];
     }
+  }
+  for (const [file, findings] of results.slice(checked.length).flatMap((result) => Object.entries(result.lint))) {
+    lint[file] = [...findings, ...(lint[file] ?? [])];
   }
   return { lint, types };
 }

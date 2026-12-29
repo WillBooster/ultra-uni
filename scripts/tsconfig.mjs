@@ -30,8 +30,9 @@ export function tsconfigs(rootOf) {
     async optionsOf(target) {
       const file = find(path.dirname(target));
       if (file === undefined) return {};
-      const config = (await including(file, target, read)) ?? (await read(file));
-      return projectOptions(config.options);
+      const nearest = await read(file);
+      const config = nearest.references.length > 0 ? await including(file, target, read) : undefined;
+      return projectOptions((config ?? nearest).options);
     },
   };
 }

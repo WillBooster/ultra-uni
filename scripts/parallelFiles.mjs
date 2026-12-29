@@ -2,12 +2,15 @@ import { lstatSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
 
-import { wasmModule } from './engine.mjs';
+import { checkProject, verifyFiles, wasmModule } from './engine.mjs';
 import { processFile } from './fileTasks.mjs';
 import { printError } from './sourceFiles.mjs';
 
 /** Starting a thread takes about this long, so a run that ends earlier stays on one. */
 const THREAD_MS = 25;
+
+/** A project check takes about as long as starting a thread for this many characters of code. */
+const THREAD_SIZE = 130_000;
 
 /** More threads compete for memory bandwidth and slow cores without finishing earlier. */
 const MAX_THREADS = 7;
@@ -37,12 +40,42 @@ export async function processFiles(tasks, mode) {
   return results.map((result, index) => result ?? { status: 2, error: `${tasks[index].file}: The worker stopped` });
 }
 
+/** Whether checks of the project take long enough to start threads for them. */
+export function isLargeProject(sources) {
+  return Object.values(sources).reduce((sum, code) => sum + code.length, 0) >= THREAD_SIZE;
+}
+
+/**
+ * Runs checks that share the sources of a project and returns the results in their order. A task has the options of
+ * `checkProject`, or `files` and the options of `lint` for them.
+ */
+export async function checkSources(sources, tasks) {
+  const threads = isLargeProject(sources) ? Math.min(MAX_THREADS, availableParallelism() - 1, tasks.length - 1) : 0;
+  const queue = tasks.map((task, index) => ({ index, task }));
+  // This thread takes the first task before the others start.
+  const next = new Int32Array(new SharedArrayBuffer(4));
+  next[0] = 1;
+  const mode = { sources };
+  const workers = Array.from({ length: threads }, () => startWorker({ queue, next, mode, wasmModule }));
+  const results = [checkTask(tasks[0], sources)];
+  drain(queue, next, mode, (index, result) => (results[index] = result));
+  const batches = await Promise.all(workers);
+  for (const [index, result] of batches.flat()) results[index] = result;
+  if (Object.keys(results).length < tasks.length) throw new Error('A thread stopped during the project checks');
+  return results;
+}
+
+function checkTask({ project, files, lint }, sources) {
+  if (project) return checkProject(sources, project);
+  return verifyFiles(Object.fromEntries(files.map((file) => [file, sources[file]])), { lint });
+}
+
 /** Takes tasks from the shared queue until it is empty. */
 export function drain(queue, next, mode, report) {
   for (;;) {
     const entry = queue[Atomics.add(next, 0, 1)];
     if (!entry) return;
-    report(entry.index, processFile(entry.task, mode));
+    report(entry.index, mode.sources ? checkTask(entry.task, mode.sources) : processFile(entry.task, mode));
   }
 }
 
