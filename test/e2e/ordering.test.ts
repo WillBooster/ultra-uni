@@ -130,3 +130,11 @@ test('sorts across empty statements removed by layout in one pass', async () => 
   const { result } = z.object({ result: z.string() }).parse(body);
   expect(await call('format', 'javascript', result, options)).toMatchObject({ body: { result } });
 });
+
+test('places Jest configuration before the package manager', async () => {
+  const input = readFileSync(new URL('../fixtures/oss/react-package.json', import.meta.url), 'utf8');
+  const { body } = await call('format', 'json', input, options);
+  const { result } = z.object({ result: z.string() }).parse(body);
+  const keys = Object.keys(z.record(z.string(), z.unknown()).parse(JSON.parse(result)));
+  expect(keys.slice(-2)).toEqual(['jest', 'packageManager']);
+});

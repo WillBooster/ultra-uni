@@ -2728,5 +2728,11 @@
     "repository": "https://github.com/adithya-b-r/Aora",
     "commit": "811ef6aec340c5e0c4d2e26c76a767a0e3012687",
     "path": "app/index.jsx"
+  },
+  {
+    "file": "react-package.json",
+    "repository": "https://github.com/facebook/react",
+    "commit": "599f5cd016e136d27f191af4312be13d20284397",
+    "path": "package.json"
   }
 ]
