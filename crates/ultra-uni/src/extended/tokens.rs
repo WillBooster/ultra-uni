@@ -230,6 +230,7 @@ fn is_variable(kind: &str) -> bool {
             | "instance_variable"
             | "class_variable"
             | "global_variable"
+            | "shorthand_field_identifier"
             | "shorthand_property_identifier"
             | "shorthand_property_identifier_pattern"
     )
@@ -251,7 +252,10 @@ impl Context<'_> {
                 Role::Other
             }
             ("foreach_statement", None) if self.bound => Role::Write,
-            ("aliased_import" | "except_clause", Some("alias")) => Role::Write,
+            ("aliased_import" | "except_clause" | "type_switch_statement", Some("alias")) => {
+                Role::Write
+            }
+            ("exception_variable" | "payload", None) => Role::Write,
             (
                 "augmented_assignment"
                 | "augmented_assignment_expression"
@@ -269,6 +273,7 @@ impl Context<'_> {
                 | "for_in_statement"
                 | "foreach_statement"
                 | "for_statement"
+                | "object_assignment_pattern"
                 | "assignment_pattern",
                 Some("left"),
             ) => Role::Write,
@@ -279,6 +284,10 @@ impl Context<'_> {
                 | "const_spec"
                 | "bind"
                 | "enhanced_for_statement"
+                | "for_statement"
+                | "instanceof_expression"
+                | "static_variable_declaration"
+                | "catch_clause"
                 | "catch_declaration"
                 | "declaration_expression"
                 | "from_clause"
@@ -288,7 +297,10 @@ impl Context<'_> {
             ("init_declarator" | "declaration" | "for_range_loop", Some("declarator")) => {
                 Role::Write
             }
-            ("let_declaration" | "for_expression" | "for", Some("pattern")) => Role::Write,
+            (
+                "let_declaration" | "let_condition" | "match_arm" | "for_expression" | "for",
+                Some("pattern"),
+            ) => Role::Write,
             ("arrow_function" | "catch_clause", Some("parameter")) => Role::Write,
             ("lambda_expression", Some("parameters")) => Role::Write,
             ("qualified_identifier", Some("name"))
@@ -301,6 +313,7 @@ impl Context<'_> {
                 Role::Write
             }
             ("pair_pattern", Some("value")) => self.role,
+            ("field_pattern", Some("name" | "pattern")) => self.role,
             (
                 "pair"
                 | "by_ref"
@@ -317,11 +330,19 @@ impl Context<'_> {
                 | "function_declarator"
                 | "parenthesized_declarator"
                 | "array_declarator"
+                | "structured_binding_declarator"
                 | "rest_pattern"
                 | "rest_parameter"
                 | "array_pattern"
                 | "object_pattern"
                 | "tuple_pattern"
+                | "tuple_struct_pattern"
+                | "struct_pattern"
+                | "slice_pattern"
+                | "match_pattern"
+                | "or_pattern"
+                | "captured_pattern"
+                | "reference_pattern"
                 | "mut_pattern"
                 | "ref_pattern",
                 None | Some("declarator"),

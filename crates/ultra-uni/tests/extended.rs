@@ -16,12 +16,62 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         (
             "php",
             include_str!("../../../test/fixtures/oss/symfony-HttpKernel.php"),
-            &[(280, 18)],
+            &[(69, 26), (280, 18)],
         ),
         (
             "rust",
             include_str!("../../../test/fixtures/oss/arrayvec-array_string.rs"),
-            &[(88, 1), (178, 2)],
+            &[(88, 1), (178, 2), (230, 12)],
+        ),
+        (
+            "rust",
+            include_str!("../../../test/fixtures/oss/futures-read_until.rs"),
+            &[(27, 18), (56, 6)],
+        ),
+        (
+            "tsx",
+            include_str!("../../../test/fixtures/oss/strapi-CreateLocale.tsx"),
+            &[(45, 7)],
+        ),
+        (
+            "dart",
+            include_str!("../../../test/fixtures/oss/dart-async-stream_zip.dart"),
+            &[(20, 78)],
+        ),
+        (
+            "java",
+            include_str!("../../../test/fixtures/oss/spring-framework-AbstractBindingResult.java"),
+            &[(168, 2)],
+        ),
+        (
+            "ruby",
+            include_str!("../../../test/fixtures/oss/net-ftp.rb"),
+            &[(1194, 5)],
+        ),
+        (
+            "php",
+            include_str!("../../../test/fixtures/oss/wordpress-block.php"),
+            &[(19, 40)],
+        ),
+        (
+            "cpp",
+            include_str!("../../../test/fixtures/oss/bitcoin-url.cpp"),
+            &[(13, 25)],
+        ),
+        (
+            "cpp",
+            include_str!("../../../test/fixtures/oss/bitcoin-coin.cpp"),
+            &[(12, 11)],
+        ),
+        (
+            "go",
+            include_str!("../../../test/fixtures/oss/go-splice_linux.go"),
+            &[(19, 19)],
+        ),
+        (
+            "zig",
+            include_str!("../../../test/fixtures/oss/zig-Fmt.zig"),
+            &[(39, 24)],
         ),
     ] {
         let report = measure_extended_source(language, source).unwrap();
