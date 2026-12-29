@@ -11,8 +11,16 @@ const MAX_DEPTH: u32 = 100;
 pub fn check(ctx: &mut Ctx) {
     let ast = ctx.ast;
     let places = Places::new(ast);
+    let hoists_functions = !ctx.typescript && !ctx.is_module && !has_use_strict(ast);
     let mut uses = Uses::new(ctx, &places);
     for id in 0..ast.nodes.len() {
+        if hoists_functions
+            && places.depths[id] == 0
+            && ast.kind(id) == K::FunctionDecl
+            && !super::shape::is_async(ast, id)
+        {
+            continue;
+        }
         let Some((name, reported)) = candidate(ast, &places, id) else {
             continue;
         };
@@ -21,10 +29,22 @@ pub fn check(ctx: &mut Ctx) {
             ctx.report(
                 SCOPING,
                 reported,
-                format!("`{name}` uses nothing of the function around it; move it out"),
+                format!("`{name}` captures no variables from the surrounding scope"),
             );
         }
     }
+}
+
+fn has_use_strict(ast: &Ast) -> bool {
+    ast.children(0)
+        .filter(|&id| ast.kind(id) != K::HashBang)
+        .map_while(|id| {
+            if ast.kind(id) != K::ExpressionStatement {
+                return None;
+            }
+            ast.first(id).filter(|&value| ast.kind(value) == K::Str)
+        })
+        .any(|value| matches!(ast.text(value), "'use strict'" | "\"use strict\""))
 }
 
 fn candidate(ast: &Ast, places: &Places, id: Id) -> Option<(Id, Id)> {

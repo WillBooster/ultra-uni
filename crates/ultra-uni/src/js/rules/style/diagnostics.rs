@@ -19,6 +19,14 @@ fn keeps_functions_that_capture_local_jsx_components_in_scope() {
 }
 
 #[test]
+fn keeps_top_level_block_declarations_in_non_strict_javascript() {
+    let form = include_str!("../../../../../../test/fixtures/oss/formdata-FormData.js");
+    let cli = include_str!("../../../../../../test/fixtures/oss/pino-pretty-bin.js");
+    assert_no_findings("javascript", form, super::SCOPING, &[72, 83, 101, 110]);
+    assert_no_findings("javascript", cli, super::SCOPING, &[103]);
+}
+
+#[test]
 fn preserves_imports_used_by_ambient_aliases() {
     let source = include_str!("../../../../../../test/fixtures/oss/preact-compat-index.d.ts");
     assert_no_findings("typescript", source, super::TYPE_IMPORTS, &[2]);

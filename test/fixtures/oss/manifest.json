@@ -2746,5 +2746,17 @@
     "repository": "https://github.com/WeWorker/WeWorker",
     "commit": "738f65ed4d74591ab693922d257e72fff101304c",
     "path": "weworker/renderer/src/components/files/UserFilesSidePanel.jsx"
+  },
+  {
+    "file": "formdata-FormData.js",
+    "repository": "https://github.com/jimmywarting/FormData",
+    "commit": "820421ba9ee291cbf6b1b21aaa14ae1846d7c66c",
+    "path": "FormData.js"
+  },
+  {
+    "file": "pino-pretty-bin.js",
+    "repository": "https://github.com/pinojs/pino-pretty",
+    "commit": "77e85fdcf3413b5064c5258ea3b858eac230340f",
+    "path": "bin.js"
   }
 ]
