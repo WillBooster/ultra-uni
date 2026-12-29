@@ -169,15 +169,41 @@ fn is_angular_wrapper(call: Node) -> bool {
         })
 }
 
-fn is_test_name(function: Node) -> bool {
-    let names: Vec<&str> = function.text().split('.').map(str::trim).collect();
+fn is_test_name(mut function: Node) -> bool {
+    let mut names = [""; 4];
+    let mut start = names.len() - 1;
+    while function.kind() == "member_expression" {
+        if start == 0
+            || function
+                .children()
+                .any(|part| part.is_extra() || part.kind() == "optional_chain")
+        {
+            return false;
+        }
+        let (Some(object), Some(property)) =
+            (child(function, "object"), child(function, "property"))
+        else {
+            return false;
+        };
+        names[start] = property.text();
+        start -= 1;
+        function = object;
+    }
+    if function.kind() != "identifier" {
+        return false;
+    }
+    names[start] = function.text();
+    is_test_api(&names[start..])
+}
+
+fn is_test_api(names: &[&str]) -> bool {
     let is_common = |name: &str| {
         matches!(
             name,
             "only" | "skip" | "skipIf" | "runIf" | "concurrent" | "sequential" | "todo"
         )
     };
-    match names[..] {
+    match *names {
         ["Deno", "test"] => true,
         [
             "it" | "describe" | "test" | "bench" | "skip" | "xit" | "xdescribe" | "xtest" | "fit"
