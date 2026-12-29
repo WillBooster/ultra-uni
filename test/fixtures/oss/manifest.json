@@ -2752,5 +2752,11 @@
     "repository": "https://github.com/antiflasher/apcach",
     "commit": "54077b347aeb9a38e2785cf21dd7ab54db76535c",
     "path": "package.json"
+  },
+  {
+    "file": "uvu-package.json",
+    "repository": "https://github.com/lukeed/uvu",
+    "commit": "1a47ca14347e085330759911fc6c090e584be12f",
+    "path": "package.json"
   }
 ]

@@ -130,7 +130,8 @@ test('groups value and type imports from bun with runtime built-ins', async () =
 test.each([
   ['react', 'jest', 'packageManager'],
   ['apcach', 'nano-staged', 'size-limit'],
-])('orders the last two tool settings in the %s manifest', async (project, first, last) => {
+  ['uvu', 'modes', '_moduleAliases'],
+])('orders the last two fields in the %s manifest', async (project, first, last) => {
   const input = readFileSync(new URL(`../fixtures/oss/${project}-package.json`, import.meta.url), 'utf8');
   const { body } = await call('format', 'json', input, options);
   const { result } = z.object({ result: z.string() }).parse(body);

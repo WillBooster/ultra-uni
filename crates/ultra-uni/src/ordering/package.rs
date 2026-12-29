@@ -178,7 +178,7 @@ fn order_object(object: Node, top: bool) -> Option<String> {
             rank = FIELDS
                 .iter()
                 .position(|&key| key == name)
-                .unwrap_or(FIELDS.len());
+                .unwrap_or(FIELDS.len() + usize::from(name.starts_with('_')));
             if is_map(&name)
                 && let Some(value) = pair.field("value")
                 && let Some(ordered) = order_object(value, false)
