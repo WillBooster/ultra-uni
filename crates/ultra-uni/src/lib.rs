@@ -699,8 +699,9 @@ struct FormatOptions {
 }
 
 /// Throws on syntax errors, but accepts JSON files without a value and any JSON5 syntax in `json`
-/// and `jsonc`, even where `lint` reports them. After optional sorting, layout edits must preserve the parse
-/// tree. HTML and Vue compare normalized markup, so indentation can add or remove whitespace-only
+/// and `jsonc`, even where `lint` reports them. Layout edits must preserve the parse
+/// tree. Optional sorting runs after this check and can change evaluation order.
+/// HTML and Vue compare normalized markup, so indentation can add or remove whitespace-only
 /// text nodes from `syntaxTree`. In C and C++ the edits preserve tokens, and comments can move behind an operator or
 /// brace. There, a syntax error of the grammar throws only if the code also looks incomplete at the
 /// same place without it, because macros can make valid code look broken. Conditional directives
