@@ -145,11 +145,13 @@ test.each([
   {
     layout: 'has parentheses around a returned chain with comments',
     file: 'quill-clipboard.ts',
-    lines: `      urlList
+    lines: `    return (
+      urlList
         .split(/\\r?\\n/)
         // Ignore all comments
         .filter((url) => url[0] !== '#')
         .join('\\n')
+    );
 `,
   },
   {
@@ -704,10 +706,22 @@ test.each([
   {
     layout: 'puts returned expressions on lines in parentheses',
     file: 'playwright-react-17.production.min.js',
-    lines: `          (d = a),
+    lines: `        return (
+          (d = a),
           (f = f(d)),
           (a = '' === l ? '.' + N(d, 0) : l),
           Array.isArray(f)
+            ? ((e = ''),
+              null != a && (e = a.replace(ia, '$&/') + '/'),
+              C(f, b, e, '', function (a) {
+                return a;
+              }))
+            : null != f &&
+              (M(f) &&
+                (f = va(f, e + (!f.key || (d && d.key === f.key) ? '' : ('' + f.key).replace(ia, '$&/') + '/') + a)),
+              b.push(f)),
+          1
+        );
 `,
   },
   {
