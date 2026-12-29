@@ -182,11 +182,16 @@ export interface VerifyResults {
   types: ProjectResults['types'];
 }
 
+type LintLevel = Severity | 'off';
+type EqualitySetting = LintLevel | readonly [LintLevel] | readonly [LintLevel, 'always' | 'smart']
+  | readonly [LintLevel, 'smart', Record<string, never>]
+  | readonly [LintLevel, 'always', { null?: 'always' | 'ignore' | 'never' }];
+
 export interface LintOptions {
   /** Check top-level JavaScript, TypeScript and TSX bindings as module-local even without imports or exports. Defaults to 'auto'. */
   sourceType?: 'auto' | 'module';
   /** Set the severity of a rule, including opt-in style rules, or turn it off. */
-  rules?: Partial<Record<Rule, Severity | 'off'>>;
+  rules?: Partial<Record<Exclude<Rule, 'eqeqeq'>, LintLevel>> & { eqeqeq?: EqualitySetting };
 }
 
 export interface FixOptions extends LintOptions {
