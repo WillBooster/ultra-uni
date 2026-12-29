@@ -3611,3 +3611,14 @@ test('allows string indexing on an object created with a dynamic string key', as
     });
   }
 });
+
+test.each([
+  ['vercel-detect-render.ts', 'TS2345', 65],
+  ['vercel-detect-render.ts', 'TS18047', 72],
+  ['vercel-lifecycle.ts', 'TS2339', 543],
+] as const)('narrows the surviving branch in %s at %s on line %i', async (file, code, line) => {
+  const { body } = await checkProject({ [file]: fixture(file) });
+  expect(body).toMatchObject({
+    result: { [file]: expect.not.arrayContaining(lines(code, line)) },
+  });
+});

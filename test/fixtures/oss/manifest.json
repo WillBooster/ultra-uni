@@ -3940,5 +3940,17 @@
     "repository": "https://github.com/payloadcms/payload",
     "commit": "e2ef403795f40adaa150f53263b49c0adc86c5cf",
     "path": "packages/db-mongodb/src/queries/buildSearchParams.ts"
+  },
+  {
+    "file": "vercel-detect-render.ts",
+    "repository": "https://github.com/vercel/vercel",
+    "commit": "1171826449869b98c484b5932583f70cace3f924",
+    "path": "packages/fs-detectors/src/services/detect-render.ts"
+  },
+  {
+    "file": "vercel-lifecycle.ts",
+    "repository": "https://github.com/vercel/vercel",
+    "commit": "1171826449869b98c484b5932583f70cace3f924",
+    "path": "packages/container/src/buildpacks/lifecycle/lifecycle.ts"
   }
 ]

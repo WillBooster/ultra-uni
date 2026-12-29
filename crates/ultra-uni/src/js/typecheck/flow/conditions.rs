@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use super::outcomes::{Outcome, call_of, leaving_calls};
 
 use super::super::File;
 use super::writes::{
@@ -9,29 +9,10 @@ use super::{Access, Ast, F, Id, K, Project, Site, Type};
 use crate::js::scope::Ref;
 
 /// How many statements before a reference are searched.
-const MAX_DISTANCE: usize = 16;
+pub(super) const MAX_DISTANCE: usize = 16;
 
 /// Stands for a condition that was not looked at. The root of a file is no condition.
 pub(super) const UNKNOWN: Id = 0;
-
-/// The condition that has the result `truth` after a statement, if none of `calls` returns.
-pub(in super::super) struct Outcome {
-    test: Id,
-    truth: bool,
-    calls: Vec<Id>,
-    is_call: bool,
-}
-
-impl Outcome {
-    pub(super) fn is_before(&self, other: &Self) -> bool {
-        self.test < other.test
-    }
-
-    /// The call that is a statement of its own, unlike the condition of an `if`.
-    pub(super) fn call(&self) -> Option<Id> {
-        self.is_call.then_some(self.test)
-    }
-}
 
 /// Tells whether an outcome is certain.
 type IsCertain<'f> = &'f dyn Fn(&Outcome) -> bool;
@@ -55,7 +36,7 @@ pub(super) fn is_statement(ast: &Ast, id: Id) -> bool {
     statement_list(ast.parent_kind(id)) && ast.field_of(id) != F::Value
 }
 
-fn statement_list(kind: K) -> bool {
+pub(super) fn statement_list(kind: K) -> bool {
     matches!(kind, K::Case | K::Default | K::Block | K::Program)
 }
 
@@ -158,10 +139,15 @@ fn previous_guards(
             return true;
         } else if tells_by_running(file, statement, id) {
             guards.push((statement, true));
-        } else if let Some(outcome) =
-            outcome_of(file, statement).filter(|outcome| is_certain(outcome))
-        {
-            guards.push((outcome.test, outcome.truth));
+        } else {
+            let outcomes = outcomes_of(file, statement);
+            guards.extend(
+                outcomes
+                    .iter()
+                    .rev()
+                    .filter(|entry| is_certain(entry))
+                    .map(|entry| (entry.test, entry.truth)),
+            );
         }
     }
     if previous.any(|statement| writes_any_part(file, statement, id)) {
@@ -171,10 +157,17 @@ fn previous_guards(
     false
 }
 
-fn outcome_of<'f>(file: &'f File, statement: Id) -> Option<&'f Outcome> {
-    let outcomes = file.outcomes.get(&file.ast.parent(statement)?)?;
-    let index = outcomes.partition_point(|outcome| outcome.test < statement);
-    (outcomes.get(index)).filter(|outcome| file.ast.contains(statement, outcome.test))
+fn outcomes_of<'f>(file: &'f File, statement: Id) -> &'f [Outcome] {
+    let Some(outcomes) = file
+        .ast
+        .parent(statement)
+        .and_then(|list| file.outcomes.get(&list))
+    else {
+        return &[];
+    };
+    let start = outcomes.partition_point(|outcome| outcome.test < statement);
+    let rest = &outcomes[start..];
+    &rest[..rest.partition_point(|outcome| file.ast.contains(statement, outcome.test))]
 }
 
 /// The statements before `current` in its list, the nearest first. Far back, only those that have
@@ -249,7 +242,7 @@ fn exit_test(ast: &Ast, statement: Id) -> Option<Id> {
 }
 
 /// Whether a `break` can end the loop or `switch`.
-fn has_break(ast: &Ast, statement: Id) -> bool {
+pub(super) fn has_break(ast: &Ast, statement: Id) -> bool {
     ast.subtree(statement).any(|id| {
         ast.kind(id) == K::Break
             && (ast.first(id).is_some()
@@ -564,118 +557,4 @@ pub(super) fn same_reference(ast: &Ast, mut a: Id, mut b: Id, ignore_casts: bool
         (a, b) = pair;
     }
     false
-}
-
-/// What the statements in each list tell about the code after them.
-pub(in super::super) fn outcomes(ast: &Ast) -> HashMap<Id, Vec<Outcome>> {
-    let mut outcomes = HashMap::new();
-    for (id, node) in ast.nodes.iter().enumerate() {
-        if matches!(node.kind, K::If | K::ExpressionStatement)
-            && let Some(list) = ast.parent(id)
-            && statement_list(ast.kind(list))
-            && let Some(outcome) = outcome(ast, id)
-        {
-            (outcomes.entry(list).or_insert_with(Vec::new)).push(outcome);
-        }
-    }
-    outcomes
-}
-
-fn outcome(ast: &Ast, statement: Id) -> Option<Outcome> {
-    if ast.kind(statement) != K::If {
-        // Its function may be declared as `asserts value`.
-        let test = call_of(ast, statement)?;
-        return Some(Outcome {
-            test,
-            truth: true,
-            calls: Vec::new(),
-            is_call: true,
-        });
-    }
-    let test = ast.field(statement, F::Condition)?;
-    [(F::Consequence, false), (F::Alternative, true)]
-        .into_iter()
-        .find_map(|(field, truth)| {
-            let calls = leaving_calls(ast, ast.field(statement, field)?, 0)?;
-            Some(Outcome {
-                test,
-                truth,
-                calls,
-                is_call: false,
-            })
-        })
-}
-
-/// The names of what is declared to return `never`.
-pub(in super::super) fn never_names<'a>(ast: &Ast<'a>) -> impl Iterator<Item = &'a str> {
-    (0..ast.nodes.len()).filter_map(|id| {
-        if ast.kind(id) != K::Primitive || ast.text(id) != "never" {
-            return None;
-        }
-        let owner = (ast.near_ancestors(id)).find(|&owner| {
-            !ast.is(
-                owner,
-                &[K::TypeAnnotation, K::FunctionType, K::ParenthesizedType],
-            )
-        })?;
-        let name = (ast.field(owner, F::Name)).or_else(|| ast.field(owner, F::Pattern))?;
-        Some(ast.text(name))
-    })
-}
-
-/// Whether the consequence of the `if` statement leaves the list of statements around it.
-pub(in super::super) fn exits(ast: &Ast, statement: Id) -> bool {
-    (ast.field(statement, F::Consequence))
-        .and_then(|branch| leaving_calls(ast, branch, 0))
-        .is_some_and(|calls| calls.is_empty())
-}
-
-/// The calls that must not return so that nothing runs after the statement, if that is possible.
-// code-gauge-allow functionNcss -- one table says how each kind of statement leaves
-fn leaving_calls(ast: &Ast, statement: Id, depth: usize) -> Option<Vec<Id>> {
-    if depth >= 16 {
-        return None;
-    }
-    let inner = |id| leaving_calls(ast, id, depth + 1);
-    let both = |a: Vec<Id>, b| Some([a, inner(b)?].concat());
-    match ast.kind(statement) {
-        K::Return | K::Throw | K::Break | K::Continue => Some(Vec::new()),
-        K::ExpressionStatement => Some(vec![call_of(ast, statement)?]),
-        K::Block | K::Else => inner(ast.children(statement).last()?),
-        K::If => both(
-            inner(ast.field(statement, F::Consequence)?)?,
-            ast.field(statement, F::Alternative)?,
-        ),
-        K::Try => {
-            let body_of = |field| {
-                let part = ast.field(statement, field)?;
-                Some(ast.field(part, F::Body).unwrap_or(part))
-            };
-            if let Some(calls) = body_of(F::Finalizer).and_then(inner) {
-                return Some(calls);
-            }
-            let calls = inner(ast.field(statement, F::Body)?)?;
-            match body_of(F::Handler) {
-                Some(handler) => both(calls, handler),
-                None => Some(calls),
-            }
-        }
-        K::Switch => {
-            let clauses = ast.field(statement, F::Body)?;
-            let has_default = ast.children(clauses).any(|id| ast.kind(id) == K::Default);
-            if !has_default || has_break(ast, statement) {
-                return None;
-            }
-            // The other clauses leave too or run into the last one.
-            inner(ast.children(ast.children(clauses).last()?).last()?)
-        }
-        _ => None,
-    }
-}
-
-fn call_of(ast: &Ast, statement: Id) -> Option<Id> {
-    (ast.kind(statement) == K::ExpressionStatement)
-        .then(|| ast.first(statement))
-        .flatten()
-        .filter(|&call| ast.kind(call) == K::Call)
 }

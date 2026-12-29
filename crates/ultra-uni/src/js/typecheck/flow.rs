@@ -2,14 +2,15 @@ mod alternatives;
 mod conditions;
 mod discriminants;
 mod instances;
+mod outcomes;
 mod predicates;
 mod writes;
 
 use super::{Access, Ast, F, Id, K, Meaning, Project, Site, Type, infer::primitive};
 use Type::*;
 use alternatives::has_alternatives;
-pub(super) use conditions::{Outcome, exits, never_names, outcomes};
 use conditions::{accesses, same_value};
+pub(super) use outcomes::{Outcome, exits, never_names, outcomes};
 pub(super) use writes::{last_writes, writes};
 
 const NULL: (&str, &str) = ("null", "");
@@ -540,7 +541,11 @@ fn literal_matches(ty: &Type, values: &[(&str, &str)]) -> Option<bool> {
     result
 }
 
-fn filter<'a>(ty: Type<'a>, positive: bool, check: impl Fn(&Type<'a>) -> Option<bool>) -> Type<'a> {
+fn filter<'a>(
+    ty: Type<'a>,
+    positive: bool,
+    mut check: impl FnMut(&Type<'a>) -> Option<bool>,
+) -> Type<'a> {
     Type::union(
         ty.choices()
             .iter()

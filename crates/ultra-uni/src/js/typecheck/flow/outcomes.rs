@@ -1,0 +1,173 @@
+use super::{
+    Ast, F, Id, K,
+    conditions::{MAX_DISTANCE, has_break, statement_list},
+};
+use std::collections::HashMap;
+
+/// The condition that has the result `truth` after a statement, if none of `calls` returns.
+pub(in super::super) struct Outcome {
+    pub(super) test: Id,
+    pub(super) truth: bool,
+    pub(super) calls: Vec<Id>,
+    is_call: bool,
+}
+
+impl Outcome {
+    pub(super) fn is_before(&self, other: &Self) -> bool {
+        self.test < other.test
+    }
+
+    /// The call that is a statement of its own, unlike the condition of an `if`.
+    pub(super) fn call(&self) -> Option<Id> {
+        self.is_call.then_some(self.test)
+    }
+}
+
+/// What the statements in each list tell about the code after them.
+pub(in super::super) fn outcomes(ast: &Ast) -> HashMap<Id, Vec<Outcome>> {
+    let mut outcomes = HashMap::new();
+    for (id, node) in ast.nodes.iter().enumerate() {
+        if matches!(node.kind, K::If | K::ExpressionStatement)
+            && let Some(list) = ast.parent(id)
+            && statement_list(ast.kind(list))
+            && let Some(outcome) = outcome(ast, id)
+        {
+            let entries = outcomes.entry(list).or_insert_with(Vec::new);
+            entries.push(outcome);
+            if node.kind == K::If {
+                add_surviving_tests(ast, id, entries);
+            }
+        }
+    }
+    outcomes
+}
+
+fn add_surviving_tests(ast: &Ast, mut statement: Id, entries: &mut Vec<Outcome>) {
+    for _ in 0..MAX_DISTANCE {
+        let previous = entries.last().unwrap();
+        let field = if previous.truth {
+            F::Consequence
+        } else {
+            F::Alternative
+        };
+        let Some(mut branch) = ast.field(statement, field) else {
+            break;
+        };
+        for kind in [K::Else, K::Block] {
+            if ast.kind(branch) == kind {
+                let Some(last) = ast.children(branch).last() else {
+                    return;
+                };
+                branch = last;
+            }
+        }
+        if ast.kind(branch) != K::If {
+            break;
+        }
+        let Some(mut next) = outcome(ast, branch) else {
+            break;
+        };
+        next.calls.extend_from_slice(&previous.calls);
+        entries.push(next);
+        statement = branch;
+    }
+}
+
+fn outcome(ast: &Ast, statement: Id) -> Option<Outcome> {
+    if ast.kind(statement) != K::If {
+        // Its function may be declared as `asserts value`.
+        let test = call_of(ast, statement)?;
+        return Some(Outcome {
+            test,
+            truth: true,
+            calls: Vec::new(),
+            is_call: true,
+        });
+    }
+    let test = ast.field(statement, F::Condition)?;
+    [(F::Consequence, false), (F::Alternative, true)]
+        .into_iter()
+        .find_map(|(field, truth)| {
+            let calls = leaving_calls(ast, ast.field(statement, field)?, 0)?;
+            Some(Outcome {
+                test,
+                truth,
+                calls,
+                is_call: false,
+            })
+        })
+}
+
+/// The names of what is declared to return `never`.
+pub(in super::super) fn never_names<'a>(ast: &Ast<'a>) -> impl Iterator<Item = &'a str> {
+    (0..ast.nodes.len()).filter_map(|id| {
+        if ast.kind(id) != K::Primitive || ast.text(id) != "never" {
+            return None;
+        }
+        let owner = (ast.near_ancestors(id)).find(|&owner| {
+            !ast.is(
+                owner,
+                &[K::TypeAnnotation, K::FunctionType, K::ParenthesizedType],
+            )
+        })?;
+        let name = (ast.field(owner, F::Name)).or_else(|| ast.field(owner, F::Pattern))?;
+        Some(ast.text(name))
+    })
+}
+
+/// Whether the consequence of the `if` statement leaves the list of statements around it.
+pub(in super::super) fn exits(ast: &Ast, statement: Id) -> bool {
+    (ast.field(statement, F::Consequence))
+        .and_then(|branch| leaving_calls(ast, branch, 0))
+        .is_some_and(|calls| calls.is_empty())
+}
+
+/// The calls that must not return so that nothing runs after the statement, if that is possible.
+// code-gauge-allow functionNcss -- one table says how each kind of statement leaves
+pub(super) fn leaving_calls(ast: &Ast, statement: Id, depth: usize) -> Option<Vec<Id>> {
+    if depth >= 16 {
+        return None;
+    }
+    let inner = |id| leaving_calls(ast, id, depth + 1);
+    let both = |a: Vec<Id>, b| Some([a, inner(b)?].concat());
+    match ast.kind(statement) {
+        K::Return | K::Throw | K::Break | K::Continue => Some(Vec::new()),
+        K::ExpressionStatement => Some(vec![call_of(ast, statement)?]),
+        K::Block | K::Else => inner(ast.children(statement).last()?),
+        K::If => both(
+            inner(ast.field(statement, F::Consequence)?)?,
+            ast.field(statement, F::Alternative)?,
+        ),
+        K::Try => {
+            let body_of = |field| {
+                let part = ast.field(statement, field)?;
+                Some(ast.field(part, F::Body).unwrap_or(part))
+            };
+            if let Some(calls) = body_of(F::Finalizer).and_then(inner) {
+                return Some(calls);
+            }
+            let calls = inner(ast.field(statement, F::Body)?)?;
+            match body_of(F::Handler) {
+                Some(handler) => both(calls, handler),
+                None => Some(calls),
+            }
+        }
+        K::Switch => {
+            let clauses = ast.field(statement, F::Body)?;
+            let has_default = ast.children(clauses).any(|id| ast.kind(id) == K::Default);
+            if !has_default || has_break(ast, statement) {
+                return None;
+            }
+            // The other clauses leave too or run into the last one.
+            inner(ast.children(ast.children(clauses).last()?).last()?)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn call_of(ast: &Ast, statement: Id) -> Option<Id> {
+    (ast.kind(statement) == K::ExpressionStatement)
+        .then(|| ast.first(statement))
+        .flatten()
+        .filter(|&call| ast.kind(call) == K::Call)
+}

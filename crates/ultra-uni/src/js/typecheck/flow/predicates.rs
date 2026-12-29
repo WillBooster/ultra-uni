@@ -1,8 +1,8 @@
 use super::super::{File, Inferences};
 use super::{
-    Ast, F, Id, K, Meaning, Project, Site, Type,
+    Ast, F, Id, K, Meaning, Outcome, Project, Site, Type,
     alternatives::narrow_union_parts,
-    conditions::{Outcome, accesses, same_value},
+    conditions::{accesses, same_value},
     filter,
 };
 use Type::*;
@@ -344,15 +344,32 @@ impl<'a> Project<'a> {
 
     /// The alternatives of `ty` that are not a `target`.
     fn without(&self, ty: Type<'a>, target: &Type<'a>) -> Type<'a> {
+        let mut uncertain = false;
         let left = filter(ty, false, |item| match (target, item) {
             (Shape(a) | Applied(a, _), Shape(b) | Applied(b, _)) => {
-                Some(a == b || self.derives_from(item, target))
+                if a == b || self.derives_from(item, target) {
+                    return Some(true);
+                }
+                if !self.has_shape_of(item, target) {
+                    return Some(false);
+                }
+                uncertain |= self.structural_members(*a).is_none_or(|members| {
+                    members.iter().any(|(key, _)| {
+                        [item, target]
+                            .iter()
+                            .any(|owner| self.property(owner, key).is_none_or(|ty| ty.unknown()))
+                    })
+                });
+                Some(true)
             }
             (_, Atom("null" | "undefined" | "void")) if !target.can_be_null() => Some(false),
             _ if item.unknown() => None,
             _ if self.is_other_kind(item, target) => Some(false),
             _ => Some(self.compatible(item, target)),
         });
+        if uncertain {
+            return Opaque;
+        }
         Type::union(
             (left.choices().iter())
                 .map(|item| narrow_union_parts(item, &|part| self.without(part, target))),
