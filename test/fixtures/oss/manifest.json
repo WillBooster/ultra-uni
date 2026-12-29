@@ -4210,5 +4210,11 @@
     "repository": "https://github.com/JustinBeckwith/linkinator",
     "commit": "14f3c1026bbbe5bee00b733e1baeae215d844026",
     "path": "src/queue.ts"
+  },
+  {
+    "file": "cloudflare-claude-managed-agents-storage.ts",
+    "repository": "https://github.com/cloudflare/claude-managed-agents",
+    "commit": "22d60e7e297e8444a8a581496ce797ef9c49e674",
+    "path": "src/storage.ts"
   }
 ]

@@ -73,6 +73,48 @@ fn edited_statements_are_no_matching_lines_of_a_copy() {
 }
 
 #[test]
+fn an_edited_comparison_still_matches_the_same_fallback_and_logging() {
+    let source = include_str!("../../../../test/fixtures/oss/excalidraw-common-utils.ts");
+    let groups = find(&[("utils.ts", source)]);
+    assert!(matches_lines(&groups, 779, 802));
+}
+
+#[test]
+fn wrapping_different_multiline_queries_does_not_make_a_copy() {
+    let source =
+        include_str!("../../../../test/fixtures/oss/cloudflare-claude-managed-agents-storage.ts");
+    let options = CloneOptions {
+        min_tokens: 30,
+        ..CloneOptions::default()
+    };
+    let groups = find_with(&[("storage.ts", source)], options);
+    assert!(!matches_lines(&groups, 215, 620));
+}
+
+fn matches_lines(groups: &[CloneGroup], first: u32, second: u32) -> bool {
+    groups.iter().any(|group| {
+        let mut copies = group.copies.iter();
+        copies.any(|copy| copy.line_numbers.contains(&first))
+            && copies.any(|copy| copy.line_numbers.contains(&second))
+    })
+}
+
+#[test]
+fn a_gap_limit_counts_inserted_statement_tokens_in_either_copy() {
+    let edited = TOTAL.replace("  log.debug", "  notify();\n  log.debug");
+    for (a, b) in [(TOTAL, edited.as_str()), (edited.as_str(), TOTAL)] {
+        for max_gap_tokens in [0, 3, 4] {
+            let options = CloneOptions {
+                max_gap_tokens,
+                ..CloneOptions::default()
+            };
+            let groups = find_with(&[("a.ts", a), ("b.ts", b)], options);
+            assert_eq!(groups.len(), usize::from(max_gap_tokens == 4));
+        }
+    }
+}
+
+#[test]
 fn every_copy_of_one_piece_is_in_one_group() {
     let files = ["a.ts", "b.ts", "c.ts", "d.ts"].map(|path| (path, TOTAL));
     let groups = find(&files);
@@ -441,6 +483,7 @@ fn options_out_of_range_are_errors() {
         let options = CloneOptions {
             min_tokens,
             min_similarity,
+            ..CloneOptions::default()
         };
         assert!(find_clones(&BTreeMap::new(), options).is_err());
     }

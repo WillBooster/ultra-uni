@@ -25,3 +25,13 @@ test('reports detailed results and matching lines together for recognized paths'
 test('rejects invalid clone settings even for an empty project', async () => {
   expect(await measureFiles({}, { minTokens: 0 })).toMatchObject({ status: 400 });
 });
+
+test('exposes the optional token and complexity breakdown in a Worker', async () => {
+  const { body } = await call('measureExtended', 'javascript', 'function f(x){ if(x) return x; }');
+  expect(body).toMatchObject({
+    result: {
+      functions: [{ cognitiveBlocks: [{ start: { column: 16 }, cognitiveComplexity: 1 }] }],
+      functionExtras: [{ depDegree: 2, tokenStart: 0, halstead: { distinctOperands: 2 } }],
+    },
+  });
+});

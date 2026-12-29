@@ -48,6 +48,46 @@ const trackInstances = `
     };
 `;
 
+test('compares transferred data without keeping source strings or sharing a Wasm instance', () => {
+  const script = `
+    import assert from 'node:assert/strict';
+    import { Worker } from 'node:worker_threads';
+    import { once } from 'node:events';
+    import { findPreparedClones, measureExtended, measureFiles, prepareExtendedFile } from 'ultra-uni';
+
+    const source = 'function f(x){ if (x) return x + 1; return 0; }';
+    const worker = new Worker(\`
+      const { parentPort, workerData } = require('node:worker_threads');
+      const { prepareFile } = require('ultra-uni');
+      const result = prepareFile('javascript', workerData);
+      parentPort.postMessage(result, [result.cloneData.buffer]);
+    \`, { eval: true, execArgv: [], workerData: source });
+    const [a] = await once(worker, 'message');
+    const b = prepareExtendedFile('javascript', source);
+    assert.deepEqual(b.metrics, measureExtended('javascript', source));
+    const options = { minTokens: 10 };
+    const expected = measureFiles({ 'a.js': source, 'b.js': source }, options);
+    assert.deepEqual(a.metrics, expected.metrics['a.js']);
+    assert.equal(expected.clones.length, 1);
+    assert.deepEqual(findPreparedClones({ 'b.js': b.cloneData, 'a.js': a.cloneData }, options), expected.clones);
+    for (const bad of [[], a.cloneData.slice(1), a.cloneData.slice(0, -1)]) {
+      assert.throws(() => findPreparedClones({ 'a.js': bad }), /clone data/);
+    }
+  `;
+  execFileSync('node', ['--input-type=module', '--eval', script], { cwd: consumerDir });
+});
+
+test('normalizes token sequences independently of earlier names in a file', () => {
+  const script = `
+    import assert from 'node:assert/strict';
+    import { functionTokens, measureExtended } from 'ultra-uni';
+    const result = measureExtended('javascript', 'let x; function a(y){return y+1} function b(x){return x+2}');
+    assert.deepEqual(functionTokens(result, 0), functionTokens(result, 1));
+    assert.throws(() => functionTokens(result, 2), RangeError);
+  `;
+  execFileSync('node', ['--input-type=module', '--eval', script], { cwd: consumerDir });
+});
+
 test('only interrupted Worker operations discard the instance', () => {
   const script = `
     import assert from 'node:assert/strict';

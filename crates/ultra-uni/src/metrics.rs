@@ -84,6 +84,7 @@ pub struct Scan {
     /// individual origins to avoid counting shared code twice.
     pub running: Option<Totals>,
     pub increments: Vec<Increment>,
+    pub controls: Vec<(usize, Range<usize>)>,
     pub functions: Vec<Function>,
     pub operators: Vec<Operator>,
     /// For each token that `scan` was given, the syntactic nesting of the code that starts
@@ -518,6 +519,13 @@ impl<'a> Scanner<'a> {
     fn record(&mut self, node: Node, place: Nesting, score: Score, function_kind: bool) {
         if score == Score::default() {
             return;
+        }
+        if self.detailed
+            && score.nested > 0
+            && self.found.running.is_some()
+            && let Some(owner) = place.function
+        {
+            self.found.controls.push((owner, node.byte_range()));
         }
         // The merge also checks for declarations of the same kind as a function.
         if let Some(running) = &mut self.found.running

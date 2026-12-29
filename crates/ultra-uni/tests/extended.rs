@@ -1,0 +1,139 @@
+use ultra_uni::extended::measure_extended_source;
+
+#[test]
+fn counts_operators_operands_and_repeated_uses() {
+    let report = measure_extended_source("javascript", "function f(x) { return x + x; }").unwrap();
+    let file = report.halstead;
+    assert_eq!((file.distinct_operators, file.total_operators), (2, 2));
+    assert_eq!((file.distinct_operands, file.total_operands), (2, 4));
+    assert_eq!((file.vocabulary, file.length), (4, 6));
+    assert_eq!(
+        (file.volume, file.difficulty, file.effort),
+        (12.0, 2.0, 24.0)
+    );
+    let f = &report.function_extras[0];
+    assert_eq!(f.halstead.volume, file.volume);
+    assert_eq!(f.dep_degree, 2);
+}
+
+#[test]
+fn counts_bound_reads_for_each_complexity_language() {
+    for (language, source) in [
+        ("c", "int add(int x,int y){int z=x+y;return z;}"),
+        ("cpp", "int add(int& x,int y){int z=x+y;return z;}"),
+        (
+            "csharp",
+            "class C {int Add(int x,int y){int z=x+y;return z;}}",
+        ),
+        ("dart", "int add(int x,int y){final z=x+y;return z;}"),
+        ("go", "package p\nfunc add(x,y int) int { z:=x+y;return z }"),
+        ("haskell", "add x y = let z = x+y in z\n"),
+        (
+            "java",
+            "class C {int add(int x,int y){int z=x+y;return z;}}",
+        ),
+        ("javascript", "function add(x,y){const z=x+y;return z;}"),
+        ("kotlin", "fun add(x:Int,y:Int):Int{val z=x+y;return z}"),
+        ("php", "<?php function add($x,$y) {$z=$x+$y;return $z;}"),
+        ("python", "def add(x: int, y=0):\n  z = x+y\n  return z\n"),
+        ("ruby", "def add(x,y)\n z=x+y\n z\nend"),
+        ("rust", "fn add(x:i32,y:i32)->i32{let z=x+y;z}"),
+        (
+            "tsx",
+            "const add=(x:number,y:number)=>{const z=x+y;return z;}",
+        ),
+        (
+            "typescript",
+            "function add(x:number,y:number){const z=x+y;return z;}",
+        ),
+        ("zig", "fn add(x:i32,y:i32) i32 { const z=x+y;return z; }"),
+    ] {
+        let report = measure_extended_source(language, source).unwrap();
+        assert_eq!(report.function_extras.len(), 1, "{language}");
+        let f = &report.function_extras[0];
+        assert_eq!(f.dep_degree, 3, "{language}");
+        assert!(f.halstead.total_operators > 0, "{language}");
+        assert!(f.halstead.total_operands >= 6, "{language}");
+    }
+}
+
+#[test]
+fn counts_captures_only_for_an_enclosing_definition_and_discards_local_bindings() {
+    let source = "function outer(a) { const f = b => b + a; return a + b; }";
+    let report = measure_extended_source("javascript", source).unwrap();
+    let [outer, inner] = report.function_extras.as_slice() else {
+        panic!()
+    };
+    assert_eq!(outer.dep_degree, 3);
+    assert_eq!(inner.dep_degree, 1);
+    assert_eq!(outer.halstead.distinct_operands, 4);
+    assert_eq!(inner.halstead.distinct_operands, 2);
+    assert_eq!(inner.halstead.total_operands, 3);
+    assert_eq!(inner.halstead.total_operators, 2);
+}
+
+#[test]
+fn normalizes_names_within_each_function_and_literals_by_kind() {
+    let source = "const label = '🦀'; function a(x){return x + 1;} function b(label){/* ↑ */ return label + 42;} function c(x){return y + 1;}";
+    let report = measure_extended_source("javascript", source).unwrap();
+    assert_eq!(report.function_tokens(0), report.function_tokens(1));
+    assert_ne!(report.function_tokens(1), report.function_tokens(2));
+    assert!(report.function_tokens(3).is_none());
+}
+
+#[test]
+fn empty_measurements_have_no_nonfinite_values() {
+    for (language, source) in [("python", "# comment"), ("text", "plain"), ("json", "{}")] {
+        let report = measure_extended_source(language, source).unwrap();
+        assert_eq!(report.halstead.effort, 0.0);
+        assert!(report.function_extras.is_empty());
+        assert!(report.tokens.is_empty());
+    }
+}
+
+#[test]
+fn compound_assignments_read_the_previous_value_and_plain_writes_do_not() {
+    for (language, source) in [
+        ("c", "int f(int x){x = 1; x += 2; return x;}"),
+        ("javascript", "function f(x){x = 1; x += 2; return x;}"),
+        ("python", "def f(x):\n x = 1\n x += 2\n return x"),
+        (
+            "go",
+            "package p\nfunc f(x int) int {x = 1; x += 2; return x}",
+        ),
+        ("rust", "fn f(mut x: i32) -> i32 {x = 1; x += 2; x}"),
+    ] {
+        let report = measure_extended_source(language, source).unwrap();
+        assert_eq!(report.function_extras[0].dep_degree, 2, "{language}");
+    }
+}
+
+#[test]
+fn reads_conditional_tokens_as_written_and_keeps_reported_function_order() {
+    let source = "#if 0\nint dead(){ return 1; }\n#endif\nint f(int x){\n#if A\nreturn x + 1;\n#else\nreturn x - 1;\n#endif\n}";
+    let report = measure_extended_source("c", source).unwrap();
+    assert_eq!(report.function_extras.len(), 1);
+    let f = &report.function_extras[0];
+    assert_eq!(f.dep_degree, 2);
+    assert!(report.halstead.length > f.halstead.length);
+    assert_eq!(
+        report.function_tokens(0).unwrap().len(),
+        f.token_end - f.token_start
+    );
+}
+
+#[test]
+fn distinguishes_optional_parameters_from_ternaries() {
+    let source = "function pick(x?: number) { return x ? 1 : 0; }";
+    let report = measure_extended_source("typescript", source).unwrap();
+    assert_eq!(report.halstead.total_operators, 2);
+    assert_eq!(report.function_extras[0].dep_degree, 1);
+}
+
+#[test]
+fn separates_a_lambdas_single_parameter_from_its_capture() {
+    let source = "class C { IntUnaryOperator offset(int by) { return n -> n + by; } }";
+    let report = measure_extended_source("java", source).unwrap();
+    assert_eq!(report.function_extras[0].dep_degree, 2);
+    assert_eq!(report.function_extras[1].dep_degree, 1);
+}

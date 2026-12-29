@@ -56,7 +56,7 @@ const binary = path.join(distDir, 'ultra_uni_bg.wasm');
 const bindings = workerBindings();
 runTool('worker-memory', binary);
 await buildResolver(distDir);
-for (const helper of ['oxlintDiagnostics', 'summary']) {
+for (const helper of ['functionTokens', 'oxlintDiagnostics', 'summary']) {
   fs.copyFileSync(path.join(import.meta.dirname, `${helper}.mjs`), path.join(distDir, `${helper}.js`));
 }
 for (const notice of ['typescript-LICENSE.txt', 'typescript-ThirdPartyNoticeText.txt']) {
@@ -67,6 +67,7 @@ const operations = [
   'checkProject',
   'detectLanguage',
   'findClones',
+  'findPreparedClones',
   'fix',
   'format',
   'formatFiles',
@@ -75,8 +76,11 @@ const operations = [
   'lintAndFix',
   'measure',
   'measureDetailed',
+  'measureExtended',
   'measureFiles',
   'measureSummary',
+  'prepareExtendedFile',
+  'prepareFile',
   'supportedLanguages',
   'syntaxTree',
   'typeCheck',
@@ -84,6 +88,7 @@ const operations = [
 ];
 const exports = `export { ${operations.join(', ')} } from './ultra_uni.js';\n`;
 const helpers = `import { createSummarizeFiles } from './summary.js';
+export { functionTokens } from './functionTokens.js';
 export { oxlintDiagnostics } from './oxlintDiagnostics.js';
 export const summarizeFiles = createSummarizeFiles(detectMetricLanguage, measureSummary);
 `;
@@ -172,20 +177,25 @@ fs.writeFileSync(
   CloneCopy,
   CloneGroup,
   CloneOptions,
+  CognitiveBlock,
   CognitiveContribution,
   DetailedFunctionMetrics,
   DetailedMetrics,
   Diagnostic,
   EditResult,
+  ExtendedMetrics,
   FixOptions,
   FormatOptions,
   FormatResults,
+  FunctionExtras,
   FunctionMetrics,
+  Halstead,
   Language,
   LintOptions,
   Metrics,
   MetricsSummary,
   Position,
+  PreparedFile,
   ProjectMetrics,
   ProjectOptions,
   ProjectResults,
@@ -198,7 +208,10 @@ fs.writeFileSync(
   VerifyResults,
 } from './ultra_uni.js';
 
-import type { MetricsSummary, Severity, TypeDiagnostic, VerifyResults } from './ultra_uni.js';
+import type { ExtendedMetrics, MetricsSummary, Severity, TypeDiagnostic, VerifyResults } from './ultra_uni.js';
+
+/** Normalize the identifiers of one function by order of first use. */
+export function functionTokens(metrics: ExtendedMetrics, index: number): Int32Array;
 
 export interface ProjectSummary extends Omit<MetricsSummary, 'directivesIgnored'> {
   directivesIgnored: string[];

@@ -7,7 +7,9 @@
 
 mod groups;
 mod pairs;
-mod units;
+mod prepared;
+pub(crate) mod units;
+pub(crate) mod wasm;
 
 use std::collections::BTreeMap;
 
@@ -25,6 +27,8 @@ pub struct CloneOptions {
     pub min_tokens: u32,
     /// The least percentage of the tokens of the larger copy that must match, from 1 to 100.
     pub min_similarity: u32,
+    /// The most tokens in skipped statements between matches on either side.
+    pub max_gap_tokens: u32,
 }
 
 impl Default for CloneOptions {
@@ -32,6 +36,7 @@ impl Default for CloneOptions {
         Self {
             min_tokens: 50,
             min_similarity: 70,
+            max_gap_tokens: u32::MAX,
         }
     }
 }

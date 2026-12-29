@@ -12,6 +12,7 @@ use crate::lint::{LineIndex, Position};
 use crate::metrics::{Detail, Increment, Nesting, Origin, Scan, Score, SequencePart};
 
 mod attribution;
+mod blocks;
 
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,6 +47,7 @@ pub struct FunctionMetrics {
 #[derive(Default)]
 pub struct Merged {
     increments: Vec<Increment>,
+    controls: Option<Vec<(usize, Range<usize>)>>,
     origins: HashMap<Origin, usize>,
     functions: Vec<Function>,
     /// Functions, joined wherever two of a kind share where their name is written or where they
@@ -79,6 +81,7 @@ impl Merged {
     pub fn single(scan: Scan, source: &str, detail: Detail) -> Complexity {
         let mut merged = Self {
             increments: scan.increments,
+            controls: Some(scan.controls),
             functions: scan.functions,
             ..Self::new(detail)
         };
@@ -281,6 +284,9 @@ impl Merged {
         let lines = LineIndex::new(source);
         if self.operator_starts.is_some() {
             self.attribute(&lines, roots, &totals);
+            if let Some(controls) = self.controls {
+                blocks::rank(&mut self.functions, controls, &lines);
+            }
         }
         let mut functions: Vec<_> = (self.functions.into_iter().zip(totals).enumerate())
             .filter(|(index, _)| roots[*index] == *index)

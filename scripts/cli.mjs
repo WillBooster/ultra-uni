@@ -40,7 +40,7 @@ const usage = `Usage: ultra-uni <command> [options] <paths...>
   format   [--cache] [--check | --write] [--profile default|oxfmt]
            [--sort-imports] [--sort-package-json]
   measure  Print aggregate complexity metrics as JSON
-  clones   [--min-tokens N] [--min-similarity N]
+  clones   [--min-tokens N] [--min-similarity N] [--max-gap-tokens N]
            Print groups of copied code as JSON, the most redundant lines first
 
 Pass files or directories. Directory searches skip nested Git repositories,
@@ -124,7 +124,7 @@ function main([command, ...args]) {
       { cache: flag, check: flag, write: flag, profile: string, 'sort-imports': flag, 'sort-package-json': flag },
     ],
     ['measure', {}],
-    ['clones', { 'min-tokens': string, 'min-similarity': string }],
+    ['clones', { 'min-tokens': string, 'min-similarity': string, 'max-gap-tokens': string }],
   ]);
   if (command === '--help' || command === '-h') return help();
   if (!commands.has(command)) throw new Error(usage);
@@ -204,6 +204,7 @@ function measureFiles() {
 function compareFiles(flags) {
   const options = {
     minTokens: readInteger(flags, 'min-tokens'),
+    maxGapTokens: readInteger(flags, 'max-gap-tokens'),
     minSimilarity: readInteger(flags, 'min-similarity'),
   };
   findClones({}, options);

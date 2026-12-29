@@ -94,7 +94,7 @@ pub(super) struct Token {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Class {
+pub(crate) enum Class {
     /// A keyword, an operator, or punctuation.
     Fixed,
     Name,
@@ -129,42 +129,64 @@ impl CloneSource {
         let statements = scan.statements.take().unwrap_or_default();
         let owned = owned_tokens(source, root, &statements, profile);
         let lines = LineIndex::new(source);
-        let mut open: Vec<u32> = Vec::new();
-        let mut lists = HashMap::new();
-        let mut read = Self {
-            units: Vec::with_capacity(statements.len()),
-            tokens: Vec::with_capacity(owned.iter().map(Vec::len).sum()),
-        };
+        let mut builder = Builder::default();
+        builder.source.units.reserve(statements.len());
+        builder
+            .source
+            .tokens
+            .reserve(owned.iter().map(Vec::len).sum());
         for (Statement { range, list }, tokens) in statements.into_iter().zip(owned) {
-            let index = read.units.len() as u32;
-            let start = lines.position(range.start);
-            while let Some(&last) = open.last()
-                && read.units[last as usize].end <= start
-            {
-                read.units[last as usize].subtree_end = index;
-                open.pop();
-            }
-            let count = lists.len() as u32;
-            let list = *lists.entry((open.last().copied(), list)).or_insert(count);
-            let offset = read.tokens.len() as u32;
-            let (shape, text) = fingerprints(&tokens);
-            read.tokens.extend(tokens);
-            read.units.push(Unit {
-                start,
-                end: lines.position(range.end),
+            let offset = builder.source.tokens.len();
+            builder.source.tokens.extend(tokens);
+            builder.add(
+                lines.position(range.start),
+                lines.position(range.end),
                 list,
-                subtree_end: index + 1,
-                tokens: offset..read.tokens.len() as u32,
-                shape,
-                text,
-            });
-            open.push(index);
+                offset,
+            );
         }
-        let count = read.units.len() as u32;
-        for last in open {
-            read.units[last as usize].subtree_end = count;
+        (builder.finish(), scan)
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Builder {
+    pub source: CloneSource,
+    open: Vec<u32>,
+    lists: HashMap<(Option<u32>, usize), u32>,
+}
+
+impl Builder {
+    pub fn add(&mut self, start: Position, end: Position, list: usize, offset: usize) {
+        let index = self.source.units.len() as u32;
+        while let Some(&last) = self.open.last()
+            && self.source.units[last as usize].end <= start
+        {
+            self.source.units[last as usize].subtree_end = index;
+            self.open.pop();
         }
-        (read, scan)
+        let count = self.lists.len() as u32;
+        let key = (self.open.last().copied(), list);
+        let list = *self.lists.entry(key).or_insert(count);
+        let (shape, text) = fingerprints(&self.source.tokens[offset..]);
+        self.source.units.push(Unit {
+            start,
+            end,
+            list,
+            subtree_end: index + 1,
+            tokens: offset as u32..self.source.tokens.len() as u32,
+            shape,
+            text,
+        });
+        self.open.push(index);
+    }
+
+    pub fn finish(mut self) -> CloneSource {
+        let count = self.source.units.len() as u32;
+        for last in self.open {
+            self.source.units[last as usize].subtree_end = count;
+        }
+        self.source
     }
 }
 
@@ -360,14 +382,14 @@ fn owned_tokens(
 }
 
 /// Whether a string holds no code, so that all of it is one literal.
-fn is_plain(node: Node) -> bool {
+pub(crate) fn is_plain(node: Node) -> bool {
     let mut cursor = node.walk();
     node.named_children(&mut cursor)
         .all(|child| child.child_count() == 0 && Kind::of(child.kind()) == Kind::Text)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+pub(crate) enum Kind {
     Comment,
     /// A string, a character, a symbol, or a part of one.
     Text,
@@ -375,7 +397,7 @@ enum Kind {
 }
 
 impl Kind {
-    fn of(kind: &str) -> Self {
+    pub(crate) fn of(kind: &str) -> Self {
         let is_text = [
             "string",
             "char",
@@ -399,7 +421,7 @@ impl Kind {
         }
     }
 
-    fn class(self, node: Node, text: &str) -> Class {
+    pub(crate) fn class(self, node: Node, text: &str) -> Class {
         // Grammars variously parse these as keywords, literals, and identifiers.
         if matches!(
             text,
@@ -440,7 +462,7 @@ impl Kind {
 /// FNV-1a over words. The spelling of a token is known only by its hash, so a collision makes two
 /// names equal. One in 64 bits is too rare to matter for a report.
 #[derive(Clone, Copy)]
-pub(super) struct Hash(pub u64);
+pub(crate) struct Hash(pub u64);
 
 impl Default for Hash {
     fn default() -> Self {
@@ -455,7 +477,7 @@ impl Hash {
             .rotate_left(23);
     }
 
-    fn of(text: &str) -> u64 {
+    pub(crate) fn of(text: &str) -> u64 {
         let mut hash = Self::default();
         for chunk in text.as_bytes().chunks(8) {
             let mut word = [0; 8];
