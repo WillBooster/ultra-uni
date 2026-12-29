@@ -23,7 +23,7 @@ export function tsconfigs(rootOf, note) {
   };
   const read = (file, membership) => {
     const cached = configs.get(file);
-    if (cached && (!membership || cached.files)) return cached;
+    if (cached && (!membership || cached.includes)) return cached;
     const config = readConfiguration(file, extended, membership, report);
     configs.set(file, config);
     return config;
@@ -34,7 +34,7 @@ export function tsconfigs(rootOf, note) {
       if (file === undefined) return {};
       const nearest = read(file, false);
       if (nearest.references.length === 0) return nearest.options;
-      return including(file, path.normalize(target), read, new Set()) ?? nearest.options;
+      return including(file, target, read, new Set()) ?? nearest.options;
     },
   };
 }
@@ -47,7 +47,7 @@ function including(file, target, read, seen) {
   if (seen.has(file)) return;
   seen.add(file);
   const config = read(file, true);
-  if (config.files.has(target)) return config.options;
+  if (config.includes(target)) return config.options;
   for (const reference of config.references) {
     const options = including(reference, target, read, seen);
     if (options) return options;
@@ -78,8 +78,14 @@ function readConfiguration(file, extended, membership, note) {
   return {
     options: projectOptions(ts, config.options),
     references,
-    files: membership ? new Set(config.fileNames.map(path.normalize)) : undefined,
+    includes: membership ? membershipOf(ts, config.fileNames) : undefined,
   };
+}
+
+function membershipOf(ts, files) {
+  const key = (file) => ts.canonicalFileName(path.normalize(file));
+  const names = new Set(files.map(key));
+  return (file) => names.has(key(file));
 }
 
 function unsupportedOption(config, { file, start, length, code }) {

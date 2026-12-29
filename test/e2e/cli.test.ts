@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import {
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -1104,6 +1105,15 @@ test('looks up an exported TypeScript preset like TypeScript', () => {
   write('node_modules/preset.js/tsconfig.json', { compilerOptions: { noImplicitAny: false } });
   write('tsconfig.json', { extends: 'preset.js' });
   expect(run(['lint', '--type-check', 'id.ts']).status).toBe(0);
+});
+
+test('compares referenced TypeScript inputs with the case sensitivity of the host', () => {
+  write('src/app.ts', 'export function id(x) { return x; }\n');
+  write('tsconfig.json', { files: [], references: [{ path: './ref.json' }] });
+  write('ref.json', { extends: './base.json', compilerOptions: { noImplicitAny: false } });
+  write('base.json', { files: ['SRC/APP.ts'] });
+  const matches = existsSync(path.join(cwd, 'SRC/APP.ts'));
+  expect(typeErrors('src/app.ts')).toEqual(matches ? [] : ['TS7006']);
 });
 
 test('reads backslashes and excluded directories in a TypeScript configuration like TypeScript', () => {
