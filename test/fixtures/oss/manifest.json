@@ -2706,6 +2706,12 @@
     "path": "src/hint-theme.scss"
   },
   {
+    "file": "formatjs-bigdecimal-index.ts",
+    "repository": "https://github.com/formatjs/formatjs",
+    "commit": "3c9fa4d4e7982bfd5307811070ee56459ed8b928",
+    "path": "packages/bigdecimal/index.ts"
+  },
+  {
     "file": "lexical-GalleryCards.tsx",
     "repository": "https://github.com/facebook/lexical",
     "commit": "327711e55dbcfa616772ca849fd38aace4eeb4b0",
