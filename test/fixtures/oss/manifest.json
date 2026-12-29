@@ -4414,5 +4414,11 @@
     "repository": "https://github.com/bitcoin/bitcoin",
     "commit": "f7a9dbf0e304a0aed1e237c1f3c29571954fbc9d",
     "path": "src/util/time.cpp"
+  },
+  {
+    "file": "ghcide-bench-Main.hs",
+    "repository": "https://github.com/haskell/haskell-language-server",
+    "commit": "67019e45ecaad293388d05dc21a03939394ee7ce",
+    "path": "ghcide-bench/test/Main.hs"
   }
 ]

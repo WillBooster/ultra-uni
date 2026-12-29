@@ -55,9 +55,10 @@ pub(super) fn reads(root: Node, source: &str, lines: &LineIndex) -> Vec<Position
 
 fn skip(node: Node, field: &str) -> bool {
     matches!(field, "type" | "kind" | "multiplicity")
+        || node.kind() == "qualified" && field != "field"
         || matches!(
             node.kind(),
-            "qualified" | "projection_selector" | "field_path" | "type_application" | "type_binder"
+            "projection_selector" | "field_path" | "type_application" | "type_binder"
         )
         || node.kind() == "function" && node.child_by_field_name("result").is_some()
 }

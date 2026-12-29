@@ -184,6 +184,11 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         ),
         (
             "haskell",
+            include_str!("../../../test/fixtures/oss/ghcide-bench-Main.hs"),
+            &[(25, 10), (31, 10)],
+        ),
+        (
+            "haskell",
             include_str!("../../../test/fixtures/oss/hls-Hlint.hs"),
             &[(217, 6), (410, 16), (430, 17), (462, 10), (474, 12)],
         ),
