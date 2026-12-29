@@ -152,14 +152,19 @@ impl<'a> Project<'a> {
             }
         }
         for (name, site) in modules {
-            self.index_module(name, site, input.module);
+            self.index_module(name, site, input);
         }
         self.index_script(input);
     }
 
     /// `declare module 'x'` declares a module in a script and extends one in a module.
-    fn index_module(&mut self, name: &'a str, site: Site, extends: bool) {
-        if extends || relative(name) {
+    fn index_module(&mut self, name: &'a str, site: Site, input: &File<'a>) {
+        if let Some(body) = input.ast.field(site.id, F::Body) {
+            for statement in input.ast.children(body) {
+                self.augment_globals(site.file, &input.ast, statement);
+            }
+        }
+        if input.module || relative(name) {
             self.module_augmentations.push((name, site));
         } else {
             let primary = *self.ambient.entry(name).or_insert(site);
