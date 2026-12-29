@@ -208,7 +208,7 @@ export interface FormatOptions {
   profile?: 'default' | 'oxfmt';
   /** Reorders groups of static imports. This can change module evaluation order. */
   sortImports?: boolean;
-  /** Treat JSON input as a package manifest. verifyFiles applies this only to package.json. */
+  /** Treat valid JSON in json or jsonc input as a package manifest. verifyFiles applies this only to package.json. */
   sortPackageJson?: boolean;
 }
 
@@ -800,8 +800,10 @@ fn format_source(language: &str, source: &str, options: FormatOptions) -> Result
     }
     let formatted = format_layout(language, source, options.profile)?;
     match ordering::order(language, &formatted, options) {
-        Some(sorted) if language == "json" => format_layout(language, &sorted, options.profile),
-        Some(sorted) => Ok(sorted),
+        Some(ordering::Sorted::Manifest(sorted)) => {
+            format_layout(language, &sorted, options.profile)
+        }
+        Some(ordering::Sorted::Imports(sorted)) => Ok(sorted),
         None => Ok(formatted),
     }
 }

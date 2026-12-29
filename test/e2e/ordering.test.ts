@@ -153,6 +153,15 @@ test.each([
   expect(keys.slice(-2)).toEqual([first, last]);
 });
 
+test('sorts the extension manifest in a JSONC directory', async () => {
+  const input = readFileSync(new URL('../fixtures/oss/zixir-package.json', import.meta.url), 'utf8');
+  const path = '.vscode/package.json';
+  const { body } = await verifyFiles({ [path]: input }, { format: options });
+  const { result } = z.object({ result: z.object({ files: z.object({ [path]: z.string() }) }) }).parse(body);
+  const keys = Object.keys(z.record(z.string(), z.unknown()).parse(JSON.parse(result.files[path])));
+  expect(keys.filter((key) => key === 'version' || key === 'description')).toEqual(['version', 'description']);
+});
+
 test('counts the comma when moving the last manifest field to an earlier line', async () => {
   const input = readFileSync(new URL('../fixtures/oss/findup-sync-package.json', import.meta.url), 'utf8');
   const { body } = await call('format', 'json', input, options);

@@ -4198,5 +4198,11 @@
     "repository": "https://github.com/lukeed/uvu",
     "commit": "1a47ca14347e085330759911fc6c090e584be12f",
     "path": "package.json"
+  },
+  {
+    "file": "zixir-package.json",
+    "repository": "https://github.com/Zixir-lang/Zixir",
+    "commit": "2ebf84b422bc67eb3ab54e792837394ec804a275",
+    "path": ".vscode/package.json"
   }
 ]
