@@ -4264,5 +4264,17 @@
     "repository": "https://github.com/square/okio",
     "commit": "0ad572ba4029cafea4c29c9749337ee68e8c5ed6",
     "path": "okio/src/commonMain/kotlin/okio/internal/FileSystem.kt"
+  },
+  {
+    "file": "dart-equality.dart",
+    "repository": "https://github.com/dart-lang/tools",
+    "commit": "23cb6c3dc0c6ab6199b12f989ed804cd4341e96d",
+    "path": "pkgs/yaml_edit/lib/src/equality.dart"
+  },
+  {
+    "file": "ghcide-Env.hs",
+    "repository": "https://github.com/haskell/haskell-language-server",
+    "commit": "67019e45ecaad293388d05dc21a03939394ee7ce",
+    "path": "ghcide/src/Development/IDE/GHC/Compat/Env.hs"
   }
 ]

@@ -4,6 +4,11 @@ use ultra_uni::extended::measure_extended_source;
 fn counts_reads_through_binding_patterns_and_aliases() {
     for (language, source, reads) in [
         (
+            "haskell",
+            include_str!("../../../test/fixtures/oss/ghcide-Env.hs"),
+            &[(159, 2)][..],
+        ),
+        (
             "csharp",
             include_str!("../../../test/fixtures/oss/dotnet-Point.cs"),
             &[(63, 0), (64, 1)][..],
@@ -46,7 +51,17 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         (
             "dart",
             include_str!("../../../test/fixtures/oss/dart-async-stream_zip.dart"),
-            &[(20, 78)],
+            &[(20, 72)],
+        ),
+        (
+            "dart",
+            include_str!("../../../test/fixtures/oss/dart-equality.dart"),
+            &[(95, 7)],
+        ),
+        (
+            "go",
+            include_str!("../../../test/fixtures/oss/media-sort-search.go"),
+            &[(32, 64)],
         ),
         (
             "java",
@@ -66,7 +81,7 @@ fn counts_reads_through_binding_patterns_and_aliases() {
         (
             "kotlin",
             include_str!("../../../test/fixtures/oss/okio-FileSystem.kt"),
-            &[(162, 6)],
+            &[(90, 6), (92, 3), (162, 6)],
         ),
         (
             "php",

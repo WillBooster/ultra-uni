@@ -115,12 +115,7 @@ pub(super) fn collect(source: &str, root: Node) -> Tokens {
         });
         if !atomic(node, category) {
             accessors.enter(node, source, tokens.items.len());
-            path.push(Context {
-                kind,
-                role,
-                bound: false,
-                has_receiver: false,
-            });
+            path.push(Context::new(node, role));
             return true;
         }
         let text = &source[node.byte_range()];
@@ -299,23 +294,62 @@ fn is_variable(kind: &str) -> bool {
     )
 }
 
-impl Context<'_> {
-    // code-gauge-allow functionNcss -- The grammar-specific bindings share one precedence-ordered match on parent and field.
-    fn child_role(&mut self, field: Option<&str>, kind: &str) -> Role {
-        if matches!(
-            field,
-            Some("type" | "return_type" | "property" | "attribute" | "field")
-        ) || matches!(self.kind, "type" | "user_type" | "type_annotation")
-        {
-            return Role::Other;
+impl<'a> Context<'a> {
+    fn new(node: Node<'a>, inherited: Role) -> Self {
+        let kind = node.kind();
+        let role = match kind {
+            "for_statement" if node.child_by_field_name("value").is_some() => Role::Write,
+            "value_argument" if node.children(&mut node.walk()).any(|n| n.kind() == "=") => {
+                Role::Other
+            }
+            "field_update" if node.child_by_field_name("expression").is_some() => Role::Other,
+            "composite_literal"
+                if node.child_by_field_name("type").is_some_and(|ty| {
+                    !matches!(
+                        ty.kind(),
+                        "array_type" | "implicit_length_array_type" | "slice_type" | "map_type"
+                    )
+                }) =>
+            {
+                Role::Other
+            }
+            _ => inherited,
+        };
+        Self {
+            kind,
+            role,
+            bound: false,
+            has_receiver: false,
         }
+    }
+
+    fn child_role(&mut self, field: Option<&str>, kind: &str) -> Role {
         match (self.kind, field) {
+            ("field_update", Some("field")) => self.role,
+            (_, Some("type" | "return_type" | "property" | "attribute" | "field"))
+            | ("type" | "user_type" | "type_annotation" | "label", _) => Role::Other,
+            ("value_argument", None) if kind == "=" => {
+                self.role = Role::Read;
+                Role::Other
+            }
+            ("value_argument" | "field_name" | "for_statement", None)
+            | ("composite_literal", Some("body"))
+            | ("keyed_element", Some("key")) => self.role,
+            ("literal_value", None) if kind == "keyed_element" => self.role,
+            ("literal_element", None) if kind == "identifier" => self.role,
             ("navigation_expression", None) if self.has_receiver => Role::Other,
             ("call", Some("method")) if self.has_receiver => Role::Other,
             ("navigation_expression", None) | ("call", Some("receiver")) => {
                 self.has_receiver = true;
                 Role::Read
             }
+            _ => self.binding_role(field, kind),
+        }
+    }
+
+    // code-gauge-allow functionNcss -- Specific binding fields must precede pattern propagation and the parameter and name fallbacks.
+    fn binding_role(&mut self, field: Option<&str>, kind: &str) -> Role {
+        match (self.kind, field) {
             ("foreach_statement", None) if kind == "as" => {
                 self.bound = true;
                 Role::Other
@@ -356,6 +390,7 @@ impl Context<'_> {
                 | "for_statement"
                 | "instanceof_expression"
                 | "static_variable_declaration"
+                | "variable_pattern"
                 | "catch_clause"
                 | "catch_declaration"
                 | "declaration_expression"
@@ -404,6 +439,8 @@ impl Context<'_> {
                 | "rest_parameter"
                 | "array_pattern"
                 | "object_pattern"
+                | "record_pattern"
+                | "list_pattern"
                 | "tuple_pattern"
                 | "tuple_struct_pattern"
                 | "struct_pattern"
