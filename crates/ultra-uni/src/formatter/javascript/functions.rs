@@ -115,16 +115,17 @@ fn breaks_result_first<'a>(f: &Formatter<'a>, function: Node<'a>, result: Doc) -
     if !f.oxfmt() {
         return f.forces_break(result);
     }
-    let count = |field: &str| child(function, field).map_or(0, |it| it.code_children().count());
-    let has_plain_type_parameters = count("type_parameters") < 2
-        && child(function, "type_parameters")
-            .and_then(|parameters| parameters.code_children().next())
-            .is_none_or(|only| {
-                child(only, "constraint").is_none() && child(only, "value").is_none()
-            });
+    let has_plain_type_parameters = child(function, "type_parameters").is_none_or(|parameters| {
+        let mut types = parameters.code_children();
+        types.next().is_none_or(|only| {
+            types.next().is_none()
+                && child(only, "constraint").is_none()
+                && child(only, "value").is_none()
+        })
+    });
     let returns_object = result_type(function).is_some_and(|it| it.kind() == "object_type");
     has_plain_type_parameters
-        && count("parameters") == 1
+        && child(function, "parameters").and_then(only_child).is_some()
         && (returns_object || f.forces_break(result))
 }
 
@@ -138,8 +139,7 @@ fn before_result<'a>(
     if breaks_result_first(f, function, result) {
         return beside;
     }
-    let has_one_parameter = child(function, "parameters")
-        .is_some_and(|parameters| parameters.code_children().count() == 1);
+    let has_one_parameter = child(function, "parameters").and_then(only_child).is_some();
     if f.oxfmt() && has_one_parameter && result_type(function).is_some_and(wraps_object) {
         // Once the lines of the object break, oxfmt keeps the parameters on theirs.
         let head = f.concat([f.text(")"), arrow, result]);
@@ -182,7 +182,7 @@ fn wraps_object(node: Node) -> bool {
                 }
             }
             "generic_type" => {
-                let Some(only) = single_type_argument(value) else {
+                let Some(only) = child(value, "type_arguments").and_then(only_child) else {
                     continue;
                 };
                 if only.kind() == "object_type" {
@@ -196,10 +196,10 @@ fn wraps_object(node: Node) -> bool {
     false
 }
 
-fn single_type_argument(node: Node) -> Option<Node> {
-    let mut arguments = child(node, "type_arguments")?.code_children();
-    let first = arguments.next()?;
-    arguments.next().is_none().then_some(first)
+fn only_child(node: Node) -> Option<Node> {
+    let mut children = node.code_children();
+    let first = children.next()?;
+    children.next().is_none().then_some(first)
 }
 
 pub fn parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
@@ -324,11 +324,8 @@ pub fn parameter<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         return f.concat(parts);
     }
     parts.push(join_pieces(f, before));
-    let is_hugged_alone = f.oxfmt()
-        && node
-            .parent()
-            .is_some_and(|list| list.code_children().count() == 1)
-        && oxfmt::hugs_parameter(f, node);
+    let is_hugged_alone =
+        f.oxfmt() && node.parent().and_then(only_child).is_some() && oxfmt::hugs_parameter(f, node);
     if f.oxfmt() && !(is_hugged_alone && child(node, "value").is_none()) {
         // A broken value must not break the pattern before it.
         parts = vec![f.group(f.concat(parts))];
