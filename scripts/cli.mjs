@@ -233,14 +233,16 @@ function formatFiles(flags) {
   };
   if (flags.profile !== undefined) format('text', '', options);
   const cache = flags.cache ? cleanFiles('format', options) : undefined;
+  const isStdin = flags['stdin-filepath'] !== undefined;
+  const basename = isStdin ? path.win32.basename : path.basename;
   return {
     process(file, language, source) {
       if (cache?.hit(file, language, source)) return 0;
       const formatted = format(language, source, {
         ...options,
-        sortPackageJson: options.sortPackageJson && path.basename(file) === 'package.json',
+        sortPackageJson: options.sortPackageJson && basename(file) === 'package.json',
       });
-      if (flags['stdin-filepath'] !== undefined && !flags.check) {
+      if (isStdin && !flags.check) {
         process.stdout.write(formatted);
         return 0;
       }
