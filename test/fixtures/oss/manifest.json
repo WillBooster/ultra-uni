@@ -2722,5 +2722,11 @@
     "repository": "https://github.com/anomalyco/opencode",
     "commit": "aaa31f02af5cd1d90e11549ee7b291e2f2a913d2",
     "path": "packages/opencode/src/file/index.ts"
+  },
+  {
+    "file": "aora-index.jsx",
+    "repository": "https://github.com/adithya-b-r/Aora",
+    "commit": "811ef6aec340c5e0c4d2e26c76a767a0e3012687",
+    "path": "app/index.jsx"
   }
 ]

@@ -123,3 +123,10 @@ test('groups value and type imports from bun with runtime built-ins', async () =
     },
   });
 });
+
+test('sorts across empty statements removed by layout in one pass', async () => {
+  const input = readFileSync(new URL('../fixtures/oss/aora-index.jsx', import.meta.url), 'utf8');
+  const { body } = await call('format', 'javascript', input, options);
+  const { result } = z.object({ result: z.string() }).parse(body);
+  expect(await call('format', 'javascript', result, options)).toMatchObject({ body: { result } });
+});

@@ -759,25 +759,16 @@ fn format_source(language: &str, source: &str, options: FormatOptions) -> Result
         }
         _ => {}
     }
-    let (_, written) = parse(language, source)?;
-    if let Some(sorted) = ordering::order(language, source, written.as_ref(), options) {
-        drop(written);
-        return format_ordered(
-            language,
-            &sorted,
-            parse(language, &sorted)?.1,
-            options.profile,
-        );
-    }
-    format_ordered(language, source, written, options.profile)
+    let formatted = format_layout(language, source, options.profile)?;
+    Ok(ordering::order(language, &formatted, options).unwrap_or(formatted))
 }
 
-fn format_ordered(
+fn format_layout(
     language: &str,
     source: &str,
-    written: Option<Tree>,
     profile: formatter::Profile,
 ) -> Result<String, JsError> {
+    let (_, written) = parse(language, source)?;
     let (code, tree) = parse_code(language, source, written)?;
     // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
