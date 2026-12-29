@@ -1517,12 +1517,16 @@ test('finds intrinsic declarations through classic React factory bindings', asyn
   });
 });
 
-// The error in `use` shows that the type is still known.
+interface ConsumerError {
+  code: string;
+  start: { line: number };
+}
+
 test.each<{
   name: string;
   files: Record<string, string>;
   use: string;
-  useError: { code: string; start: { line: number } };
+  useError: ConsumerError | ConsumerError[];
   absent: [file: string, text: string][];
 }>([
   {
@@ -1886,8 +1890,12 @@ declare namespace React {
     },
     use: `import type * as React from 'react';
 export const run = (all: React.JSX.IntrinsicElements) => [all.div, all['altcha-widget']];
-export const no = (all: React.JSX.IntrinsicElements) => all.span;`,
-    useError: { code: 'TS2339', start: { line: 3 } },
+export const no = (all: React.JSX.IntrinsicElements) => all.span;
+export const widget = (all: React.JSX.IntrinsicElements): number => all['altcha-widget'];`,
+    useError: [
+      { code: 'TS2339', start: { line: 3 } },
+      { code: 'TS2322', start: { line: 4 } },
+    ],
     absent: [['use.ts', "'div'"]],
   },
   {
@@ -3466,7 +3474,7 @@ export const bad = (value: string) => pick(value).a;`,
 ])('accepts $name', async ({ files, use, useError, absent }) => {
   const { body } = await checkProject({ ...files, 'use.ts': use }, { moduleResolution: 'bundler', strict: true });
   const { result } = body as { result: Record<string, { code: string; message: string }[]> };
-  expect(result['use.ts']!.filter(({ code }) => !['TS2307', 'TS2591'].includes(code))).toMatchObject([useError]);
+  expect(result['use.ts']!.filter(({ code }) => !['TS2307', 'TS2591'].includes(code))).toMatchObject([useError].flat());
   for (const [file, text] of absent) {
     const messages = result[file]!.map(({ code, message }) => `${code} ${message}`);
     expect(messages.filter((message) => message.includes(text))).toEqual([]);
