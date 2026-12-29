@@ -96,15 +96,17 @@ test('leaves duplicate package fields in order and returns the original text for
 });
 
 test.each([
-  ['ufo-url.ts', './encoding', './parse'],
-  ['angular-event_emitter.ts', 'rxjs', '../primitives/signals'],
-])('sorts imports beside detached comments in %s', async (file, first, second) => {
+  ['ufo-url.ts', 'typescript', './encoding', './parse'],
+  ['angular-event_emitter.ts', 'typescript', 'rxjs', '../primitives/signals'],
+  ['aora-index.jsx', 'javascript', 'react-native-safe-area-context', '../constants'],
+])('sorts imports in one pass in %s', async (file, language, first, second) => {
   const input = readFileSync(new URL(`../fixtures/oss/${file}`, import.meta.url), 'utf8');
-  const { body } = await call('format', 'typescript', input, options);
+  const { body } = await call('format', language, input, options);
   const { result: code } = z.object({ result: z.string() }).parse(body);
   const start = code.indexOf(`from "${first}"`);
   expect(start).toBeGreaterThanOrEqual(0);
   expect(start).toBeLessThan(code.indexOf(`from "${second}"`));
+  expect(await call('format', language, code, options)).toMatchObject({ body: { result: code } });
 });
 
 test('groups CSS module imports after relative code imports', async () => {
@@ -123,13 +125,6 @@ test('groups value and type imports from bun with runtime built-ins', async () =
       ),
     },
   });
-});
-
-test('sorts across empty statements removed by layout in one pass', async () => {
-  const input = readFileSync(new URL('../fixtures/oss/aora-index.jsx', import.meta.url), 'utf8');
-  const { body } = await call('format', 'javascript', input, options);
-  const { result } = z.object({ result: z.string() }).parse(body);
-  expect(await call('format', 'javascript', result, options)).toMatchObject({ body: { result } });
 });
 
 test('places Jest configuration before the package manager', async () => {
