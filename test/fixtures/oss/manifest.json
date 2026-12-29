@@ -3970,5 +3970,23 @@
     "repository": "https://github.com/Effect-TS/effect-smol",
     "commit": "3a1128c7684e04d34d9f541f77adaac38a513056",
     "path": "packages/effect/src/SchemaRepresentation.ts"
+  },
+  {
+    "file": "nx-package-json.ts",
+    "repository": "https://github.com/nrwl/nx",
+    "commit": "e5dba497210f49c87582410eb92b04dc7fec4bf9",
+    "path": "packages/nx/src/utils/package-json.ts"
+  },
+  {
+    "file": "nx-lock-file-changes.ts",
+    "repository": "https://github.com/nrwl/nx",
+    "commit": "e5dba497210f49c87582410eb92b04dc7fec4bf9",
+    "path": "packages/nx/src/plugins/js/project-graph/affected/lock-file-changes.ts"
+  },
+  {
+    "file": "nx-file-utils.ts",
+    "repository": "https://github.com/nrwl/nx",
+    "commit": "e5dba497210f49c87582410eb92b04dc7fec4bf9",
+    "path": "packages/nx/src/project-graph/file-utils.ts"
   }
 ]

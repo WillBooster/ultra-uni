@@ -3634,3 +3634,19 @@ test('checks each possible tag of an object returned from grouped switch cases',
     expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining([member]) } });
   }
 });
+
+test('narrows all elements after every succeeds with a type predicate', async () => {
+  const file = 'plugins/js/project-graph/affected/lock-file-changes.ts';
+  const { body } = await checkProject({
+    [file]: fixture('nx-lock-file-changes.ts'),
+    'project-graph/file-utils.ts': fixture('nx-file-utils.ts'),
+  });
+  expect(body).toMatchObject({ result: { [file]: expect.not.arrayContaining(lines('TS2345', 130)) } });
+});
+
+test('narrows the optional receiver of a for-in source in its loop body', async () => {
+  const { body } = await checkProject({ 'utils/package-json.ts': fixture('nx-package-json.ts') });
+  expect(body).toMatchObject({
+    result: { 'utils/package-json.ts': expect.not.arrayContaining(lines('TS18048', 296)) },
+  });
+});

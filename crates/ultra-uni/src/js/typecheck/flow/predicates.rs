@@ -20,14 +20,10 @@ impl<'a> Project<'a> {
         let args = ast.args(test);
         let is_subject = |id| same_value(ast, id, site.id);
         let passed = args.iter().any(|&arg| is_subject(arg));
-        if passed && args.len() == 1 && self.is_from_missing_module(site.at(callee)) {
-            return undecided(ty);
-        }
-        if passed && self.is_global_method(site.at(callee), "Array", "isArray") {
-            return array_guard(ty, truth);
-        }
-        if passed && self.is_global_method(site.at(callee), "ArrayBuffer", "isView") {
-            return Opaque;
+        if passed
+            && let Some(narrowed) = self.argument_guard(site.at(callee), args.len(), &ty, truth)
+        {
+            return narrowed;
         }
         let has_part = |&id: &Id| !is_subject(id) && accesses(ast, id, site.id);
         if truth
@@ -36,8 +32,12 @@ impl<'a> Project<'a> {
         {
             return ty.without_null();
         }
-        if !passed && !ast.field(callee, F::Object).is_some_and(is_subject) {
+        let receiver = ast.field(callee, F::Object).is_some_and(is_subject);
+        if !passed && !receiver {
             return ty;
+        }
+        if truth && receiver && ast.property_name(callee) == Some("every") {
+            return self.every_guard(site, &args, ty);
         }
         match self.predicate(site.at(callee)) {
             Some((index, target)) if subject(ast, test, index).is_some_and(is_subject) => {
@@ -45,6 +45,55 @@ impl<'a> Project<'a> {
             }
             _ => ty,
         }
+    }
+
+    fn argument_guard(
+        &self,
+        callee: Site,
+        arity: usize,
+        ty: &Type<'a>,
+        truth: bool,
+    ) -> Option<Type<'a>> {
+        if arity == 1 && self.is_from_missing_module(callee) {
+            return Some(undecided(ty.clone()));
+        }
+        if self.is_global_method(callee, "Array", "isArray") {
+            return Some(array_guard(ty.clone(), truth));
+        }
+        if self.is_global_method(callee, "ArrayBuffer", "isView") {
+            return Some(Opaque);
+        }
+        None
+    }
+
+    fn every_guard(&self, site: Site, args: &[Id], ty: Type<'a>) -> Type<'a> {
+        if let Array(element) = &ty
+            && let Some(&callback) = args.first()
+            && let Some(narrowed) = self.every_element(site.at(callback), element)
+        {
+            return Array(std::rc::Rc::new(narrowed));
+        }
+        ty
+    }
+
+    fn every_element(&self, callback: Site, element: &Type<'a>) -> Option<Type<'a>> {
+        if let Some((Some(0), target)) = self.predicate(callback) {
+            return Some(target);
+        }
+        let ast = self.ast(callback);
+        if ast.kind(callback.id) != K::Arrow || self.annotation(callback).is_some() {
+            return None;
+        }
+        let body = ast.peel(ast.field(callback.id, F::Body)?);
+        if !matches!(
+            ast.operator(body),
+            "===" | "!==" | "==" | "!=" | "instanceof"
+        ) {
+            return None;
+        }
+        let parameter = *self.parameters(callback).first()?;
+        let name = self.field(parameter, F::Pattern).unwrap_or(parameter);
+        Some(self.assume(name, element.clone(), body, true))
     }
 
     /// Whether the call is true only if its first argument is present.

@@ -68,10 +68,7 @@ fn controlling_test(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id,
         return (ast.field_of(current) != F::Value).then_some((parent, true));
     }
     if ast.kind(parent) == K::ForIn && ast.field_of(current) == F::Body {
-        if ast.token(parent, "of").is_some() {
-            return Some((parent, true));
-        }
-        return header_writes(file, parent, id).then_some((UNKNOWN, true));
+        return loop_guard(file, parent, id);
     }
     if let Some(condition) = ast.field(parent, F::Condition) {
         return match ast.field_of(current) {
@@ -91,6 +88,19 @@ fn controlling_test(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id,
         return Some(guard(file, left, ast.operator(parent) == "&&", id));
     }
     optional_chain_guard(file, parent, current, id)
+}
+
+fn loop_guard(file: &File, parent: Id, id: Id) -> Option<(Id, bool)> {
+    let ast = &file.ast;
+    if ast.token(parent, "of").is_some() {
+        return Some((parent, true));
+    }
+    if header_writes(file, parent, id) {
+        return Some((UNKNOWN, true));
+    }
+    let source = ast.peel(ast.field(parent, F::Right)?);
+    (same_value(ast, source, id) || depends_on(ast, source, id))
+        .then(|| guard(file, source, true, id))
 }
 
 fn optional_chain_guard(file: &File, parent: Id, current: Id, id: Id) -> Option<(Id, bool)> {

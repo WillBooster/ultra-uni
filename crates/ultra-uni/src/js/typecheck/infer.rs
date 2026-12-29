@@ -54,6 +54,7 @@ impl<'a> Project<'a> {
                 | Shape(_)
                 | Applied(_, _)
                 | Dictionary(_)
+                | Array(_)
                 | Evolving
                 | Atom("unknown" | "string" | "boolean")
         ) && ast.is(
