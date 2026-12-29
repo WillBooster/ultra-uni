@@ -1,0 +1,2159 @@
+// size: 25678 (min) 9619 (brotli)
+// packages/runtime-tags/dist/dom.mjs
+let unsafeStyleAttrReg = /[\\;]/g;
+let replaceUnsafeStyleAttr = (c) => (c === ";" ? "\\3B " : "\\\\");
+let decodeAccessor = (num) => (num + (num < 26 ? 10 : num < 962 ? 334 : 11998)).toString(36);
+let branchesEnabled;
+let dynamicHtmlEnabled;
+let rendering;
+let runId = 2;
+let pendingEffects = [];
+let pendingRenders = [];
+let queuePendingRender = (render) => {
+  let i = pendingRenders.length;
+  for (; i;) {
+    let parentIndex = (i - 1) >> 1,
+      parent = pendingRenders[parentIndex];
+    if (render.a - parent.a >= 0) break;
+    ((pendingRenders[i] = parent), (i = parentIndex));
+  }
+  pendingRenders[i] = render;
+};
+let runEffects = (effects) => {
+  for (let i = 0; i < effects.length;) effects[i++](effects[i++]);
+};
+let runRender = (render) => {
+  (branchesEnabled && render.b.F?.H === 0) || render.c(render.b, render.d);
+};
+let catchEnabled;
+let abortsEnabled;
+let subscriptionsEnabled;
+let delegate = (type, handler) =>
+  (handler[1 + type] ||= (document.addEventListener(type, handler, !0), 1 + type));
+let parsers = {};
+let nextScopeId = 1e6;
+let collectingScopes;
+let isScheduled;
+let channel;
+let _return = (scope, value) => (scope.T ? scope.T(value) : (scope.RV = value));
+let _var_change = (scope, value) => scope.U?.(value);
+let tagIdsByGlobal = /* @__PURE__ */ new WeakMap();
+let currentNode;
+let walkNextSibling = (_) => (currentNode = currentNode.nextSibling || currentNode);
+let _resumed = {};
+let curRenders;
+let embedRenders;
+let readyIds = {};
+let initEmbedded = /* @__PURE__ */ ((renders) => (
+  (embedRenders = renders),
+  (readyId, runtimeId) => {
+    (ready(readyId), init(runtimeId, 1));
+  }
+))(/* @__PURE__ */ new Map());
+let isResuming;
+let _html = /*@__PURE__*/ (function (runtime) {
+  return ((dynamicHtmlEnabled = 1), runtime);
+})(function (scope, value, accessor) {
+  let prevValue = scope["R" + accessor];
+  if (prevValue !== (scope["R" + accessor] = _to_text(value))) {
+    let firstChild = scope[accessor],
+      parentNode = firstChild.parentNode,
+      lastChild = scope["H" + accessor] || firstChild,
+      newContent = parseHTML(scope["R" + accessor], parentNode.namespaceURI);
+    if (prevValue == null && lastChild !== firstChild) {
+      let node = firstChild,
+        newNode = newContent.firstChild;
+      for (; (node = node.nextSibling) !== lastChild && node.isEqualNode(newNode);)
+        newNode = newNode.nextSibling;
+      if (node === lastChild && !newNode) return;
+    }
+    let newFirstChild = (scope[accessor] =
+        newContent.firstChild || newContent.appendChild(new Text())),
+      newLastChild = (scope["H" + accessor] = newContent.lastChild),
+      branch = scope.F;
+    (branch?.S === firstChild && (branch.S = newFirstChild),
+      branch?.K === lastChild && (branch.K = newLastChild),
+      firstChild.before(...newContent.childNodes),
+      removeChildNodes(firstChild, lastChild));
+  }
+});
+let R = /[\p{L}\p{N}]/gu;
+let inputType = "";
+let controllableScripts = {};
+let controllableSpreadHelpers = {};
+let _if = /*@__PURE__*/ withBranches((nodeAccessor, ...branchesArgs) => {
+  nodeAccessor = decodeAccessor(nodeAccessor);
+  let branchAccessor = "D" + nodeAccessor,
+    branches = [],
+    i = 0;
+  for (; i < branchesArgs.length;)
+    branches.push(_content("", branchesArgs[i++], branchesArgs[i++], branchesArgs[i++])());
+  return (scope, newBranch) => {
+    newBranch !== (scope[branchAccessor] ?? (scope["A" + nodeAccessor] && 0)) &&
+      setBranch(
+        scope,
+        nodeAccessor,
+        branches[(scope[branchAccessor] = newBranch)],
+        createAndSetupBranch,
+      );
+  };
+});
+let _show = /*@__PURE__*/ withBranches((nodeAccessor, startNodeAccessor) => {
+  ((nodeAccessor = decodeAccessor(nodeAccessor)),
+    startNodeAccessor != null && (startNodeAccessor = decodeAccessor(startNodeAccessor)));
+  let rangeAccessor = "A" + nodeAccessor;
+  return (scope, display) => {
+    let referenceNode = scope[nodeAccessor],
+      onlyChild = referenceNode.nodeType < 3,
+      parentNode = onlyChild ? referenceNode : referenceNode.parentNode,
+      range = scope[rangeAccessor];
+    range ||
+      ((range = scope[rangeAccessor] = {}),
+      (range.S = onlyChild
+        ? parentNode.insertBefore(new Text(), parentNode.firstChild)
+        : startNodeAccessor
+          ? scope[startNodeAccessor]
+          : referenceNode.previousSibling));
+    let startNode = range.S;
+    range.L && startNode.tagName === "T"
+      ? display && startNode.replaceWith((range.S = new Text()), ...startNode.childNodes)
+      : display
+        ? startNode.parentNode !== parentNode &&
+          parentNode.insertBefore(startNode.parentNode, onlyChild ? null : referenceNode)
+        : startNode.parentNode === parentNode &&
+          ((range.K = onlyChild ? parentNode.lastChild : referenceNode.previousSibling),
+          detachBranch(range));
+  };
+});
+let _dynamic_tag = /*@__PURE__*/ withBranches(
+  (nodeAccessor, getContent, getTagVar, inputIsArgs) => {
+    let scopeOffsetAccessor = getTagVar && decodeAccessor(nodeAccessor + 1);
+    nodeAccessor = decodeAccessor(nodeAccessor);
+    let childScopeAccessor = "A" + nodeAccessor,
+      rendererAccessor = "D" + nodeAccessor,
+      createTagBranch = ($global, tagNameOrRenderer, scope, parentNode) => {
+        let branch = createBranch($global, tagNameOrRenderer, scope, parentNode);
+        return (
+          typeof tagNameOrRenderer == "string" &&
+            (scope[rendererAccessor] =
+              branch.a =
+              branch.S =
+              branch.K =
+                document.createElementNS(
+                  tagNameOrRenderer === "svg"
+                    ? "http://www.w3.org/2000/svg"
+                    : tagNameOrRenderer === "math"
+                      ? "http://www.w3.org/1998/Math/MathML"
+                      : parentNode.namespaceURI,
+                  tagNameOrRenderer,
+                )),
+          getTagVar &&
+            ((branch.T = (value) => getTagVar()(scope, value)),
+            bindTagVar(scope, branch, scope[scopeOffsetAccessor], tagNameOrRenderer)),
+          typeof tagNameOrRenderer == "string"
+            ? getContent && _attr_content(branch, "a", getContent(scope))
+            : setupBranch(tagNameOrRenderer, branch),
+          branch
+        );
+      };
+    return (scope, newRenderer, getInput) => {
+      let normalizedRenderer = normalizeDynamicRenderer(newRenderer);
+      if (
+        ((scope[rendererAccessor] ??=
+          scope[childScopeAccessor] &&
+          (scope[childScopeAccessor].S.localName ? scope[childScopeAccessor].S : 0)),
+        typeof normalizedRenderer == "string"
+          ? scope[rendererAccessor]?.localName !== normalizedRenderer
+          : scope[rendererAccessor] !==
+            (scope[rendererAccessor] = rendererKey(normalizedRenderer) || 0))
+      ) {
+        let renderer = normalizedRenderer;
+        (renderer
+          ? setBranch(scope, nodeAccessor, renderer, createTagBranch)
+          : (getTagVar && getTagVar()(scope),
+            setBranch(
+              scope,
+              nodeAccessor,
+              (renderer = getContent ? getContent(scope) : void 0),
+              createAndSetupBranch,
+            )),
+          typeof renderer != "string" &&
+            renderer?.f &&
+            subscribeToScopeSet(renderer.e, renderer.f, scope[childScopeAccessor]));
+      }
+      if (normalizedRenderer) {
+        let childScope = scope[childScopeAccessor],
+          args = getInput?.();
+        if (typeof normalizedRenderer == "string")
+          ((getContent ? _attrs : _attrs_content)(
+            childScope,
+            "a",
+            (inputIsArgs ? args[0] : args) || {},
+            controllableSpreadHelpers[childScope.a.tagName],
+          ),
+            (childScope.Ia || childScope.Ea) && queueEffect(childScope, dynamicTagScript));
+        else if ((normalizedRenderer.g?.(childScope), normalizedRenderer.d)) {
+          if (inputIsArgs) normalizedRenderer.d(childScope, normalizedRenderer._ ? args[0] : args);
+          else {
+            let inputWithContent = getContent
+              ? {
+                  ...args,
+                  content: getContent(scope),
+                }
+              : args || {};
+            normalizedRenderer.d(
+              childScope,
+              normalizedRenderer._ ? inputWithContent : [inputWithContent],
+            );
+          }
+        }
+      }
+    };
+  },
+);
+let _dynamic_tag_content = /*@__PURE__*/ withBranches((nodeAccessor) => {
+  nodeAccessor = decodeAccessor(nodeAccessor);
+  let childScopeAccessor = "A" + nodeAccessor,
+    rendererAccessor = "D" + nodeAccessor;
+  return (scope, renderer) => {
+    (scope[rendererAccessor] !== (scope[rendererAccessor] = rendererKey(renderer)) &&
+      (setBranch(scope, nodeAccessor, renderer, createAndSetupBranch),
+      renderer?.f && subscribeToScopeSet(renderer.e, renderer.f, scope[childScopeAccessor])),
+      renderer?.g?.(scope[childScopeAccessor]));
+  };
+});
+let bindTagVar;
+let loop = /*@__PURE__*/ withBranches(
+  (forEach, reorder) => (nodeAccessor, template, walks, setup, params) => {
+    nodeAccessor = decodeAccessor(nodeAccessor);
+    let scopesAccessor = "A" + nodeAccessor,
+      keyedScopesAccessor = "O" + nodeAccessor,
+      renderer = _content("", template, walks, setup)();
+    return (scope, value) => {
+      let referenceNode = scope[nodeAccessor],
+        oldScopes = toArray(scope[scopesAccessor]),
+        newScopes = [];
+      scope[keyedScopesAccessor] = null;
+      let oldLen = oldScopes.length,
+        parentNode =
+          referenceNode.nodeType > 1
+            ? referenceNode.parentNode || oldScopes[0]?.S.parentNode
+            : referenceNode,
+        oldScopesByKey,
+        hasPotentialMoves,
+        start = 0;
+      (forEach(value, (key, a, b) => {
+        let i = newScopes.length,
+          oldScope = oldScopes[i],
+          branch =
+            oldLen &&
+            (oldScopesByKey || key !== (oldScope?.M ?? i)
+              ? (oldScopesByKey ||= oldScopes.reduce(
+                  (map, scope, j) => (j < i ? map : ((scope.I = j), map.set(scope.M ?? j, scope))),
+                  /* @__PURE__ */ new Map(),
+                )).get(key)
+              : oldScope && (start++, oldScope));
+        (branch
+          ? ((hasPotentialMoves = 1), oldScopesByKey?.delete(key), (branch.M = key))
+          : (((branch = createBranch(scope.$, renderer, scope, parentNode)).M = key),
+            setupBranch(renderer, branch)),
+          newScopes.push(branch),
+          params?.(branch, a, b));
+      }),
+        (scope[scopesAccessor] = newScopes));
+      let newLen = newScopes.length,
+        hasSiblings = referenceNode !== parentNode,
+        afterReference = null,
+        oldEnd = oldLen - 1,
+        newEnd = newLen - 1;
+      if (
+        (hasSiblings &&
+          (oldLen
+            ? ((afterReference = oldScopes[oldEnd].K.nextSibling),
+              newLen || parentNode.insertBefore(referenceNode, afterReference))
+            : newLen && ((afterReference = referenceNode.nextSibling), referenceNode.remove())),
+        !hasPotentialMoves)
+      ) {
+        oldLen &&
+          (oldScopes.forEach(hasSiblings ? removeAndDestroyBranch : destroyBranch),
+          hasSiblings || (parentNode.textContent = ""));
+        for (let newScope of newScopes) insertBranchBefore(newScope, parentNode, afterReference);
+      } else {
+        if (oldScopesByKey) oldScopesByKey.forEach(removeAndDestroyBranch);
+        else for (let i = newLen; i < oldLen; i++) removeAndDestroyBranch(oldScopes[i]);
+        for (; oldEnd >= start && newEnd >= start && oldScopes[oldEnd] === newScopes[newEnd];)
+          (oldEnd--, newEnd--);
+        if (
+          (oldEnd + 1 < oldLen && (afterReference = oldScopes[oldEnd + 1].S),
+          start > oldEnd || start > newEnd)
+        )
+          for (let i = start; i <= newEnd; i++)
+            insertBranchBefore(newScopes[i], parentNode, afterReference);
+        else reorder(newScopes, start, newEnd, parentNode, afterReference);
+      }
+    };
+  },
+);
+let _for_of = /*@__PURE__*/ loop(([all, by], cb) => {
+  typeof (by ||= bySecondArg) == "string"
+    ? forOf(all, (item, i) => cb(item[by], item, i))
+    : forOf(all, (item, i) => cb(by(item, i), item, i));
+}, reorderKeyed);
+let _for_in = /*@__PURE__*/ loop(([obj, by], cb) => {
+  ((by ||= byFirstArg), forIn(obj, (key, value) => cb(by(key, value), key, value)));
+}, reorderKeyed);
+let _for_to = /*@__PURE__*/ loop(([to, from, step, by], cb) => {
+  ((by ||= byFirstArg), forTo(to, from, step, (v) => cb(by(v), v)));
+}, reorderKeyed);
+let _for_until = /*@__PURE__*/ loop(([until, from, step, by], cb) => {
+  ((by ||= byFirstArg), forUntil(until, from, step, (v) => cb(by(v), v)));
+}, reorderKeyed);
+let _for_of_unkeyed = /*@__PURE__*/ loop(([all], cb) => forOf(all, (item, i) => cb(i, item, i)));
+let _for_to_unkeyed = /*@__PURE__*/ loop(([to, from, step], cb) =>
+  forTo(to, from, step, (v) => cb(v, v)),
+);
+let _for_until_unkeyed = /*@__PURE__*/ loop(([until, from, step], cb) =>
+  forUntil(until, from, step, (v) => cb(v, v)),
+);
+function _call(fn, v) {
+  return (fn(v), v);
+}
+function stringifyClassEntry(name, value) {
+  return value ? name : "";
+}
+function stringifyStyleEntry(name, value) {
+  return value || value === 0 ? escapeStyleAttr(name) + ":" + escapeStyleAttr(value + "") : "";
+}
+function escapeStyleAttr(str) {
+  return unsafeStyleAttrReg.test(str)
+    ? str.replace(unsafeStyleAttrReg, replaceUnsafeStyleAttr)
+    : str;
+}
+function escapeStyleValue(str) {
+  let closers = "",
+    result = str.replace(/[\\"'{};<>]|\/(?=\*)/g, (c) =>
+      c === "<" ? "\\3C " : c === ";" ? "\\3B " : c === "{" ? "\\7B " : "\\" + c,
+    );
+  for (let c of result)
+    c === "("
+      ? (closers = ")" + closers)
+      : c === "["
+        ? (closers = "]" + closers)
+        : c === closers[0] && (closers = closers.slice(1));
+  return result + closers;
+}
+function toDelimitedString(val, delimiter, stringify) {
+  let str = "",
+    sep = "",
+    part;
+  if (val) {
+    if (typeof val != "object") str += val;
+    else if (Array.isArray(val))
+      for (let v of val)
+        (part = toDelimitedString(v, delimiter, stringify)) &&
+          ((str += sep + part), (sep = delimiter));
+    else
+      for (let name in val)
+        (part = stringify(name, val[name])) && ((str += sep + part), (sep = delimiter));
+  }
+  return str;
+}
+function isEventHandler(name) {
+  return /^on[A-Z-]/.test(name);
+}
+function getEventType(name) {
+  return name[2] === "-" ? name.slice(3) : name.slice(2).toLowerCase();
+}
+function isNotNullishOrFalse(value) {
+  return value != null && value !== !1;
+}
+function isPromise(value) {
+  return value != null && typeof value.then == "function";
+}
+function normalizeDynamicRenderer(value) {
+  if (value) {
+    if (typeof value == "string") return value;
+    let normalized = value.content || value.default || value;
+    if ("a" in normalized) return normalized;
+  }
+}
+function withBranches(runtime) {
+  return ((branchesEnabled = 1), runtime);
+}
+function forIn(obj, cb) {
+  for (let key in obj) cb(key, obj[key]);
+}
+function forOf(list, cb) {
+  if (list) {
+    let i = 0;
+    for (let item of list) cb(item, i++);
+  }
+}
+function forTo(to, from, step, cb) {
+  let start = from || 0,
+    delta = step || 1;
+  for (let steps = (to - start) / delta, i = 0; i <= steps; i++) cb(start + i * delta);
+}
+function forUntil(until, from, step, cb) {
+  let start = from || 0,
+    delta = step || 1;
+  for (let steps = (until - start) / delta, i = 0; i < steps; i++) cb(start + i * delta);
+}
+function queueRender(scope, signal, signalKey, value, scopeKey = scope.L) {
+  let render;
+  if (signalKey >= 0 && (render = scope[signalKey])) {
+    if (((render.d = value), render.e === runId || catchEnabled)) return;
+    render.e = runId;
+  } else
+    ((render = {
+      a: scopeKey * 1e6 + signalKey,
+      b: scope,
+      c: signal,
+      d: value,
+      e: runId,
+    }),
+      signalKey >= 0 && (scope[signalKey] = render));
+  queuePendingRender(render);
+}
+function queueEffect(scope, fn) {
+  pendingEffects.push(fn, scope);
+}
+function run() {
+  let effects = pendingEffects;
+  try {
+    ((rendering = 1), runRenders());
+  } finally {
+    (runId++, (rendering = 0), (pendingRenders = []), (pendingEffects = []));
+  }
+  runEffects(effects);
+}
+function queueAsyncRender(scope, signal, value) {
+  (pendingRenders.length || queueMicrotask(run), queueRender(scope, signal, -1, value));
+}
+function queueLateRender(scope, signal, value) {
+  (pendingRenders.length || queueMicrotask(run),
+    queueRender(scope, signal, -1, value, scope.L + 1e9));
+}
+function prepareEffects(fn) {
+  let prevRenders = pendingRenders,
+    prevEffects = pendingEffects,
+    preparedEffects = (pendingEffects = []);
+  pendingRenders = [];
+  try {
+    ((rendering = 1), fn(), runRenders());
+  } finally {
+    (runId++, (rendering = 0), (pendingRenders = prevRenders), (pendingEffects = prevEffects));
+  }
+  return preparedEffects;
+}
+function runRenders(renders = pendingRenders) {
+  for (; renders.length;) {
+    let render = renders[0],
+      item = renders.pop(),
+      length = renders.length;
+    if (length) {
+      let i = 0,
+        child;
+      for (
+        ;
+        (child = i * 2 + 1) < length &&
+        (child + 1 < length && renders[child + 1].a - renders[child].a < 0 && child++,
+        !(renders[child].a - item.a >= 0));
+      )
+        ((renders[i] = renders[child]), (i = child));
+      renders[i] = item;
+    }
+    runRender(render);
+  }
+}
+function $signalReset(scope, id) {
+  let ctrl = scope.A?.[id];
+  ctrl && ((scope.A[id] = void 0), rendering ? queueEffect(ctrl, abort) : abort(ctrl));
+}
+function $signal(scope, id) {
+  return (
+    (abortsEnabled = 1),
+    trackCleanup(scope),
+    ((scope.A ||= {})[id] ||= new AbortController()).signal
+  );
+}
+/** Runs `abort` as a destroyed scope's `$signal` would fire, without creating one. */
+function onAbort(scope, id, abort) {
+  ((abortsEnabled = 1), trackCleanup(scope), ((scope.A ||= {})[id] = { abort }));
+}
+/** Enrols `scope` with its branch so destroying the branch cleans it up. */
+function trackCleanup(scope, subscribers) {
+  let branch = scope.F;
+  (branch && (branch.B ||= /* @__PURE__ */ new Set()).add(scope),
+    subscribers && ((subscriptionsEnabled = 1), (scope.Z ||= []).push(subscribers)));
+}
+function abort(ctrl) {
+  ctrl.abort();
+}
+function toArray(opt) {
+  return opt ? (Array.isArray(opt) ? opt : [opt]) : [];
+}
+function forEach(opt, cb) {
+  if (opt) {
+    if (Array.isArray(opt)) for (let item of opt) cb(item);
+    else cb(opt);
+  }
+}
+function push(opt, item) {
+  return opt ? (Array.isArray(opt) ? (opt.push(item), opt) : [opt, item]) : item;
+}
+function _on(element, type, handler) {
+  element[delegate(type, handleDelegated)] = handler || null;
+}
+function handleDelegated(ev) {
+  let target = !rendering && ev.target;
+  for (; target;)
+    (target[1 + ev.type]?.(ev, target),
+      (target = ev.bubbles && !ev.cancelBubble && target.parentNode));
+}
+function parseHTML(html, ns) {
+  let parser = (parsers[ns] ||= document.createElementNS(ns, "template"));
+  return ((parser.innerHTML = html), parser.content || parser);
+}
+function createScope($global, closestBranch) {
+  let scope = {
+    L: nextScopeId++,
+    H: runId,
+    F: closestBranch,
+    $: $global,
+  };
+  return (collectingScopes?.push(scope), scope);
+}
+function syncGen(scope) {
+  scope.H = runId;
+}
+function collectScopes(fn) {
+  let prev = collectingScopes;
+  collectingScopes = [];
+  try {
+    return (fn(), collectingScopes);
+  } finally {
+    collectingScopes = prev;
+  }
+}
+function skipScope() {
+  return nextScopeId++;
+}
+function destroyBranch(branch) {
+  (branch.N?.D.delete(branch), destroyNestedScopes(branch));
+}
+function destroyScope(scope) {
+  scope.H && (destroyNestedScopes(scope), cleanupScope(scope));
+}
+function destroyNestedScopes(scope) {
+  ((scope.H = 0), scope.D?.forEach(destroyNestedScopes), scope.B?.forEach(cleanupScope));
+}
+function cleanupScope(scope) {
+  if ((subscriptionsEnabled && scope.Z?.forEach(unsubscribe, scope), abortsEnabled))
+    for (let id in scope.A) $signalReset(scope, id);
+}
+function unsubscribe(subscribers) {
+  subscribers.delete(this);
+}
+function removeAndDestroyBranch(branch) {
+  (destroyBranch(branch), removeChildNodes(branch.S, branch.K));
+}
+function insertBranchBefore(branch, parentNode, nextSibling) {
+  parentNode.insertBefore(branch.S.parentNode || branch.S, nextSibling);
+}
+function detachBranch(branch) {
+  let fragment = new DocumentFragment();
+  ((fragment.namespaceURI = branch.S.parentNode.namespaceURI),
+    insertChildNodes(fragment, null, branch.S, branch.K));
+}
+function flush() {
+  (--isScheduled && requestAnimationFrame(triggerMacroTask), run());
+}
+function triggerMacroTask() {
+  (channel || ((channel = new MessageChannel()), (channel.port1.onmessage = flush)),
+    channel.port2.postMessage(0));
+}
+function _let(id, fn) {
+  let valueAccessor = decodeAccessor(id);
+  return (scope, value) => (
+    rendering
+      ? scope.H === runId && ((scope[valueAccessor] = value), fn?.(scope))
+      : (scope[valueAccessor] !== value || !(valueAccessor in scope)) &&
+        ((scope[valueAccessor] = value), fn) &&
+        (isScheduled || ((isScheduled = 2), queueMicrotask(flush)), queueRender(scope, fn, id)),
+    value
+  );
+}
+function _let_change(id, fn) {
+  let valueAccessor = decodeAccessor(id),
+    valueChangeAccessor = decodeAccessor(id + 1),
+    base = _let(id, fn);
+  return (scope, value, valueChange) => (
+    rendering
+      ? (scope[valueChangeAccessor] = valueChange) &&
+        (scope[valueAccessor] !== value || !(valueAccessor in scope))
+        ? ((scope[valueAccessor] = value), fn?.(scope))
+        : base(scope, value)
+      : scope[valueChangeAccessor]
+        ? scope[valueChangeAccessor](value)
+        : base(scope, value),
+    value
+  );
+}
+function _const(valueAccessor, fn) {
+  return (
+    (valueAccessor = decodeAccessor(valueAccessor)),
+    (scope, value) => {
+      (scope[valueAccessor] === value && valueAccessor in scope) ||
+        ((scope[valueAccessor] = value), fn?.(scope));
+    }
+  );
+}
+function _or(id, fn, defaultPending = 1, scopeIdAccessor) {
+  return (
+    (scopeIdAccessor = scopeIdAccessor ? decodeAccessor(scopeIdAccessor) : "L"),
+    (scope) => {
+      scope.H === runId
+        ? (~id) in scope
+          ? --scope[~id] || fn(scope)
+          : (scope[~id] = defaultPending)
+        : queueRender(scope, fn, id, 0, scope[scopeIdAccessor]);
+    }
+  );
+}
+function _for_closure(ownerLoopNodeAccessor, fn, id, scopeIdAccessor) {
+  ((ownerLoopNodeAccessor = decodeAccessor(ownerLoopNodeAccessor)),
+    (scopeIdAccessor = scopeIdAccessor ? decodeAccessor(scopeIdAccessor) : "L"));
+  let scopeAccessor = "A" + ownerLoopNodeAccessor,
+    render = (ownerScope) => {
+      for (let scope of toArray(ownerScope[scopeAccessor])) scope.H < runId && fn(scope);
+    },
+    ownerSignal = (ownerScope) =>
+      queueRender(ownerScope, render, id, 0, ownerScope[scopeIdAccessor]);
+  return ((ownerSignal._ = (scope) => queueRender(scope, fn, -1)), ownerSignal);
+}
+function _for_selector(ownerLoopNodeAccessor, ownerValueAccessor, fn, getValueScope) {
+  ((ownerLoopNodeAccessor = decodeAccessor(ownerLoopNodeAccessor)),
+    (ownerValueAccessor = decodeAccessor(ownerValueAccessor)));
+  let prevKey = Symbol(),
+    mapAccessor = "O" + ownerLoopNodeAccessor,
+    ownerSignal = (ownerScope) => {
+      let map = keyedScopes(ownerScope, ownerLoopNodeAccessor, mapAccessor);
+      if (map) {
+        let next = (getValueScope ? getValueScope(ownerScope) : ownerScope)[ownerValueAccessor];
+        if (prevKey in ownerScope) queueSelection(map, ownerScope[prevKey], next, fn);
+        else for (let scope of map.values()) queueLiveBranch(scope, fn);
+        ownerScope[prevKey] = next;
+      }
+    };
+  return ((ownerSignal._ = (scope) => queueRender(scope, fn, -1)), ownerSignal);
+}
+function _for_selected(ownerLoopNodeAccessor, key, render) {
+  ((ownerLoopNodeAccessor = decodeAccessor(ownerLoopNodeAccessor)), (key = decodeAccessor(key)));
+  let prevKey = Symbol(),
+    mapAccessor = "O" + ownerLoopNodeAccessor,
+    ownerSignal = (ownerScope) => {
+      let map = keyedScopes(ownerScope, ownerLoopNodeAccessor, mapAccessor);
+      map &&
+        queueSelection(map, ownerScope[prevKey], (ownerScope[prevKey] = ownerScope[key]), render);
+    };
+  return (
+    (ownerSignal._ = (scope) => scope._[key] === scope.M && queueRender(scope, render, -1)),
+    ownerSignal
+  );
+}
+function keyedScopes(ownerScope, ownerLoopNodeAccessor, mapAccessor) {
+  if (ownerScope.H < runId) {
+    let map = (ownerScope[mapAccessor] ||= /* @__PURE__ */ new Map());
+    if (!map.size)
+      for (let scope of toArray(ownerScope["A" + ownerLoopNodeAccessor]))
+        map.set(scope.M ?? map.size, scope);
+    return map;
+  }
+}
+function queueSelection(map, prev, next, fn) {
+  prev !== next && (queueLiveBranch(map.get(prev), fn), queueLiveBranch(map.get(next), fn));
+}
+function queueLiveBranch(scope, fn) {
+  scope?.H < runId && queueRender(scope, fn, -1);
+}
+function _if_closure(ownerConditionalNodeAccessor, branch, fn) {
+  ownerConditionalNodeAccessor = decodeAccessor(ownerConditionalNodeAccessor);
+  let scopeAccessor = "A" + ownerConditionalNodeAccessor,
+    branchAccessor = "D" + ownerConditionalNodeAccessor,
+    ownerSignal = (scope) => {
+      let ifScope = scope[scopeAccessor];
+      ifScope &&
+        ifScope.H > 0 &&
+        ifScope.H < runId &&
+        (scope[branchAccessor] || 0) === branch &&
+        queueRender(ifScope, fn, -1);
+    };
+  return ((ownerSignal._ = (scope) => queueRender(scope, fn, -1)), ownerSignal);
+}
+function subscribeToScopeSet(owner, accessor, scope) {
+  let subscribers = (owner[accessor] ||= /* @__PURE__ */ new Set()),
+    { size } = subscribers;
+  subscribers.add(scope).size !== size && trackCleanup(scope, subscribers);
+}
+function _closure(...closureSignals) {
+  let [firstSignal] = closureSignals,
+    scopeInstances = firstSignal.a,
+    signalIndex = firstSignal.b;
+  for (let i = closureSignals.length; i--;) closureSignals[i].c = i;
+  return (scope) => {
+    if (scope[scopeInstances]) {
+      scope[scopeInstances]._ = 1;
+      for (let childScope of scope[scopeInstances])
+        childScope.H > 0 &&
+          childScope.H < runId &&
+          closureSignals[childScope[signalIndex] || 0](childScope);
+    }
+  };
+}
+function _closure_get(valueAccessor, fn, getOwnerScope, resumeId) {
+  valueAccessor = decodeAccessor(valueAccessor);
+  let closureSignal = (scope, resumed) => {
+    let ownerScope = getOwnerScope ? getOwnerScope(scope) : scope._;
+    ((scope[closureSignal.b] = closureSignal.c),
+      subscribeToScopeSet(ownerScope, closureSignal.a, scope),
+      resumed
+        ? ownerScope[closureSignal.a]._ && queueAsyncRender(scope, fn)
+        : queueRender(scope, fn, -1));
+  };
+  return (
+    (closureSignal.a = valueAccessor),
+    (closureSignal.b = "C" + valueAccessor),
+    resumeId && (_resumed[resumeId] = (scope) => closureSignal(scope, 1)),
+    closureSignal
+  );
+}
+function _var(scope, childAccessor, signal) {
+  let childScope = scope[decodeAccessor(childAccessor)];
+  ((childScope.T = (value) => signal(scope, value)),
+    "RV" in childScope && signal(scope, childScope.RV));
+}
+function _return_change(scope, changeHandler) {
+  scope.U = changeHandler || void 0;
+}
+function _id(scope, accessor) {
+  let id = accessor && scope[accessor];
+  if (!id) {
+    let $global = scope.$,
+      n = tagIdsByGlobal.get($global) || 0;
+    (tagIdsByGlobal.set($global, n + 1),
+      (id = "c" + $global.runtimeId + $global.renderId + n.toString(36)),
+      accessor && (scope[accessor] = id));
+  }
+  return id;
+}
+function _script(id, fn) {
+  return ((_resumed[id] = fn), (scope) => queueEffect(scope, fn));
+}
+function* traverse(scope, path, args, i = path.length - 1) {
+  if (scope) {
+    if (Symbol.iterator in scope)
+      for (let childScope of scope.values())
+        childScope.H !== 0 && (yield* traverse(childScope, path, args, i));
+    else {
+      let step = path[i],
+        item = Array.isArray(step)
+          ? (scope[step[1]] || 0) === step[2] && scope[step[0]]
+          : scope[step];
+      i
+        ? yield* traverse(item, path, args, i - 1)
+        : yield typeof item == "function" ? item(...args) : item;
+    }
+  }
+}
+function _hoist(...path) {
+  return (
+    (path = path.map((p) => (typeof p == "number" ? decodeAccessor(p) : p))),
+    (scope) => {
+      let fn = (...args) => traverse(scope, path, args).next().value;
+      return ((fn[Symbol.iterator] = (_) => traverse(scope, path, [])), fn);
+    }
+  );
+}
+function _hoist_resume(id, ...path) {
+  return (_resumed[id] = _hoist(...path));
+}
+/** Cloned templates are small, where a TreeWalker's per-step cost dominates. */
+function walk(startNode, walkCodes, branch) {
+  ((currentNode = startNode), (currentNode = walkInternal(0, walkCodes, branch)));
+}
+function walkInternal(currentWalkIndex, walkCodes, scope) {
+  let value,
+    currentMultiplier,
+    storedMultiplier = 0,
+    currentScopeIndex = 0;
+  for (; currentWalkIndex < walkCodes.length;)
+    if (
+      ((value = walkCodes.charCodeAt(currentWalkIndex++)),
+      (currentMultiplier = storedMultiplier),
+      (storedMultiplier = 0),
+      value === 32)
+    )
+      scope[decodeAccessor(currentScopeIndex++)] = currentNode;
+    else if (value === 37 || value === 49)
+      (currentNode.replaceWith(
+        (currentNode = scope[decodeAccessor(currentScopeIndex++)] = new Text()),
+      ),
+        value === 49 && (scope[decodeAccessor(currentScopeIndex++)] = skipScope()));
+    else if (value === 38) return currentWalkIndex;
+    else if (value === 47 || value === 48)
+      ((currentWalkIndex = walkInternal(
+        currentWalkIndex,
+        walkCodes,
+        (scope[decodeAccessor(currentScopeIndex++)] = createScope(scope.$, scope.F)),
+      )),
+        value === 48 && (scope[decodeAccessor(currentScopeIndex++)] = skipScope()));
+    else if (value < 92)
+      for (value = 25 * currentMultiplier + value - 67; value--;)
+        if (currentNode.firstChild) currentNode = currentNode.firstChild;
+        else {
+          for (; !currentNode.nextSibling && currentNode.parentNode;)
+            currentNode = currentNode.parentNode;
+          walkNextSibling();
+        }
+    else if (value < 107)
+      for (value = 10 * currentMultiplier + value - 97; value--;) walkNextSibling();
+    else if (value < 117) {
+      for (value = 10 * currentMultiplier + value - 107; value--;)
+        currentNode = currentNode.parentNode || currentNode;
+      walkNextSibling();
+    } else storedMultiplier = currentMultiplier * 10 + value - 117;
+}
+function ready(readyId) {
+  (readyIds[readyId]?.forEach((resolve) => resolve()), (readyIds[readyId] = 1));
+  for (let id in curRenders) curRenders[id].m?.();
+}
+function readyFailed(readyId) {}
+function init(runtimeId = "M", embed) {
+  if ((embedRenders && !embed && !readyIds[""] && ready(""), curRenders)) return;
+  curRenders = self[runtimeId] ||= {};
+  let ids = Object.keys(curRenders);
+  curRenders.$ = initRender;
+  for (let renderId of ids) initRender(renderId)();
+  function initRender(renderId) {
+    let render = curRenders[renderId],
+      scopeLookup = {
+        0: {
+          runtimeId,
+          renderId,
+        },
+      },
+      pending = [],
+      trackOwner = (scope = visitScope) => {
+        (branchesEnabled || embedRenders) &&
+          pending[pending.length - 1] !== scope &&
+          pending.push(scope);
+      },
+      getScope = (id) => scopeLookup[+id || 0] || initScope(+id),
+      initScope = (id, scope = {}) => (
+        (scopeLookup[id] = scope),
+        (scope.L = id),
+        (scope.H ??= 1),
+        (scope.$ = scopeLookup[0]),
+        branchesEnabled && scope.G && (scope.F = getScope(scope.G)),
+        scope
+      ),
+      serializeContext = (partials, registryId) => {
+        if (!Array.isArray(partials))
+          return registryId ? _resumed[registryId](getScope(partials)) : getScope(partials);
+        let scopeId = 0;
+        for (let partial of partials)
+          typeof partial == "number"
+            ? (scopeId += partial)
+            : (scopeLookup[scopeId] && (partial = Object.assign(scopeLookup[scopeId], partial)),
+              scopeId && initScope(scopeId, partial),
+              scopeId++);
+      },
+      createVisitBranches =
+        (
+          branchScopesStack = [],
+          branchStarts = [],
+          curBranchScopes,
+          reorderBranch,
+          reorderDepth = 0,
+        ) =>
+        (
+          branchId,
+          branch,
+          endedBranches,
+          accessor,
+          nodeAccessor,
+          singleNode,
+          parent = visit.parentNode,
+          startVisit = visit,
+        ) => {
+          if (visitType === "*") {
+            for (; reorderBranch && pending.length >= reorderDepth;)
+              adopt(pending.pop(), reorderBranch);
+            (reorderBranch = +lastToken && visitScope) &&
+              (reorderDepth = pending.push(reorderBranch));
+          } else {
+            for (
+              visitType !== "[" &&
+              ((visitScope[nextToken()] = visitType === ")" || visitType === "}" ? parent : visit),
+              (accessor = "A" + (nodeAccessor = lastToken)),
+              (singleNode = visitType !== "]" && visitType !== ")"),
+              nextToken());
+              (branchId = +lastToken);
+            ) {
+              if (
+                ((endedBranches = push(endedBranches, (branch = getScope(branchId)))),
+                setParentBranch(branch, branch.F),
+                (branch.O = render.p?.[branchId])?.i && (branch.O.m = render.m),
+                singleNode)
+              ) {
+                for (
+                  ;
+                  startVisit.previousSibling &&
+                  (startVisit = startVisit.previousSibling).nodeType > 1;
+                );
+                ((branch._ ??= visitScope),
+                  (branch.K = branch.S = startVisit),
+                  visitType === "(" && (branch.a = startVisit));
+              } else
+                ((branch.C = nodeAccessor),
+                  (curBranchScopes = push(curBranchScopes, branch)),
+                  accessor &&
+                    ((visitScope[accessor] = curBranchScopes),
+                    forEach(curBranchScopes, (scope) => (scope._ ??= visitScope)),
+                    (curBranchScopes = branchScopesStack.pop())),
+                  (startVisit = branchStarts.pop()),
+                  parent !== startVisit.parentNode && parent.prepend(startVisit),
+                  (branch.S = startVisit),
+                  (branch.K =
+                    visit.previousSibling === startVisit
+                      ? startVisit
+                      : parent.insertBefore(new Text(), visit)));
+              for (; pending[pending.length - 1]?.L >= branchId;) adopt(pending.pop(), branch);
+              nextToken();
+            }
+            (forEach(endedBranches, trackOwner),
+              singleNode &&
+                endedBranches &&
+                (visitScope[accessor] = Array.isArray(endedBranches)
+                  ? endedBranches.reverse()
+                  : endedBranches),
+              visitType === "["
+                ? (endedBranches ||
+                    (branchScopesStack.push(curBranchScopes), (curBranchScopes = void 0)),
+                  branchStarts.push(visit))
+                : trackOwner());
+          }
+        },
+      nextToken = (_) =>
+        (lastToken = visitText.slice(
+          lastTokenIndex,
+          (lastTokenIndex = visitText.indexOf(" ", lastTokenIndex) + 1 || visitText.length + 1) - 1,
+        )),
+      channels,
+      processResumes = (resumes, effects) => {
+        let i = 0,
+          serialized;
+        for (; i < resumes.length; i++)
+          if (typeof (serialized = resumes[i]) == "string")
+            for (lastTokenIndex = 0, visitText = serialized; nextToken();)
+              /\D/.test(lastToken)
+                ? (lastEffect = _resumed[lastToken])
+                : effects.push(lastEffect, getScope(lastToken));
+          else if (embedRenders && typeof serialized == "object") {
+            i && resumes.copyWithin(0, i);
+            break;
+          } else (serialized = serialized(serializeContext)) && serializeContext(serialized);
+        return ((resumes.length -= i), i);
+      },
+      lastEffect,
+      visit,
+      visitText,
+      visitType,
+      visitScope,
+      lastToken,
+      lastTokenIndex,
+      visitBranches,
+      htmlStart,
+      embedAnchor,
+      resume = (effects) => {
+        render.r && processResumes(render.r, effects);
+        let retained = 0,
+          waiting;
+        if (embedRenders && (channels = render.b || render.e))
+          for (let retry = 1; retry;) {
+            retry = waiting = 0;
+            for (let readyId in channels) {
+              let resumes = channels[readyId];
+              (resumes.length && readyIds[readyId] === 1 && processResumes(resumes, effects),
+                (waiting += resumes.length));
+            }
+          }
+        for (visit of render.v)
+          ((lastTokenIndex = render.i.length),
+            (visitText = visit.data),
+            (visitType = visitText[lastTokenIndex++]),
+            (visitScope = getScope(nextToken())),
+            dynamicHtmlEnabled && visitType > "%" && visitType <= "'"
+              ? visitType === "&"
+                ? (htmlStart = visit)
+                : ((visitScope[nextToken()] = htmlStart),
+                  (visitScope["H" + lastToken] = visit),
+                  trackOwner())
+              : branchesEnabled && visitType > "'"
+                ? (visitBranches ||= createVisitBranches())()
+                : embedRenders && channels && visitType > "%"
+                  ? (render.v[retained++] = visit)
+                  : ((visitScope[nextToken()] =
+                      visitType === "%"
+                        ? visit.parentNode.insertBefore(new Text(), visit)
+                        : visit.previousSibling),
+                    trackOwner()),
+            embedRenders &&
+              render.e &&
+              !embedAnchor &&
+              visit.parentNode &&
+              (embedRenders.size ||
+                new MutationObserver(removeEmbeds).observe(document, {
+                  childList: !0,
+                  subtree: !0,
+                }),
+              embedRenders.set((embedAnchor = visit.parentNode.insertBefore(new Text(), visit)), [
+                renderId,
+                render,
+                scopeLookup,
+              ])));
+        return (
+          branchesEnabled &&
+            visitBranches &&
+            ((visitType = "*"), (lastToken = ""), visitBranches()),
+          (render.v.length = retained),
+          render.w ||
+            waiting ||
+            retained ||
+            (branchesEnabled && (render.l = render.p = render.x = render.j = null),
+            (render.m = null)),
+          effects
+        );
+      };
+    return (
+      (serializeContext._ = _resumed),
+      (render.m = (effects) => {
+        if (!embedRenders || render.e || readyIds[""])
+          try {
+            ((isResuming = 1), runEffects(resume([])));
+          } finally {
+            isResuming = 0;
+          }
+      })
+    );
+  }
+}
+function _var_resume(id, signal) {
+  return ((_resumed[id] = (scope) => (value) => signal(scope, value)), signal);
+}
+function _el(accessor) {
+  return ((accessor = decodeAccessor(accessor)), (scope) => (_) => scope[accessor]);
+}
+function _el_resume(id, accessor) {
+  return (_resumed[id] = _el(accessor));
+}
+function _dynamic_tag_var_resume(accessor) {
+  ((accessor = decodeAccessor(accessor)),
+    (_resumed["-" + accessor] = (scope) => (_) => {
+      let node = scope[accessor];
+      return node.nodeType > 1 ? node.previousSibling : node;
+    }));
+}
+function adopt(scope, branch) {
+  scope.F === scope ? scope !== branch && setParentBranch(scope, branch) : (scope.F = branch);
+}
+function removeEmbeds(_, observer) {
+  (embedRenders.forEach(removeDisconnectedEmbed), embedRenders.size || observer.disconnect());
+}
+function removeDisconnectedEmbed([id, data, scopes], anchor) {
+  if (!anchor.isConnected) {
+    (embedRenders.delete(anchor), curRenders[id] === data && delete curRenders[id]);
+    for (let key in scopes) destroyScope(scopes[key]);
+  }
+}
+function createBranch($global, renderer, parentScope, parentNode) {
+  let branch = createScope($global);
+  return (
+    (branch._ = renderer.e || parentScope),
+    setParentBranch(branch, parentScope?.F),
+    renderer.b?.(branch, parentNode.namespaceURI),
+    branch
+  );
+}
+function setParentBranch(branch, parentBranch) {
+  (parentBranch &&
+    ((branch.N = parentBranch), (parentBranch.D ||= /* @__PURE__ */ new Set()).add(branch)),
+    (branch.F = branch));
+}
+function createAndSetupBranch($global, renderer, parentScope, parentNode) {
+  let branch = setupBranch(renderer, createBranch($global, renderer, parentScope, parentNode));
+  return (renderer.d?.(branch, []), branch);
+}
+function setupBranch(renderer, branch) {
+  return (renderer.c?.(branch), branch);
+}
+function _content(id, template, walks, setup, params, dynamicScopesAccessor) {
+  ((walks = walks ? walks.replace(/[^\0-1]+$/, "") : ""),
+    (setup = setup ? setup._ || setup : void 0),
+    (params ||= void 0));
+  let cloneables = {},
+    clone = template
+      ? (branch, ns) => (cloneables[ns] ||= createCloneableHTML(template, walks, ns))(branch)
+      : (branch) => walk((branch.S = branch.K = new Text()), walks, branch);
+  return (_resumed[id] = (owner) => ({
+    a: id,
+    b: clone,
+    e: owner,
+    c: setup,
+    d: params,
+    f: dynamicScopesAccessor,
+  }));
+}
+function _content_closures_resume(renderer, hasLocalValues = 0) {
+  return (_resumed[renderer().a] = (owner, ...values) => {
+    for (let i = values.length, scope = owner; i > hasLocalValues;) {
+      let closures = values[--i];
+      for (let key in closures) key in scope || (scope[key] = closures[key]);
+      scope = scope._;
+    }
+    return renderer(owner, values[hasLocalValues - 1]);
+  });
+}
+function _content_closures(renderer, closureFns) {
+  let closureSignals = {};
+  for (let key in closureFns) closureSignals[key] = _const(+key, closureFns[key]);
+  return (owner, closureValues) => {
+    let instance = renderer(owner),
+      setup = instance.c,
+      setClosures = (instance.g = (branch) => {
+        for (let key in closureSignals) closureSignals[key](branch, closureValues[key]);
+      });
+    return (
+      (instance.c = (branch) => {
+        (setup?.(branch), setClosures(branch));
+      }),
+      instance
+    );
+  };
+}
+function createCloneableHTML(html, walks, ns) {
+  let { firstChild, lastChild } = parseHTML(html, ns),
+    parent = new DocumentFragment();
+  return (
+    insertChildNodes(parent, null, firstChild, lastChild),
+    firstChild === lastChild && firstChild.nodeType < 8
+      ? (branch) => walk((branch.S = branch.K = firstChild.cloneNode(!0)), walks, branch)
+      : (branch) => {
+          let clone = parent.cloneNode(!0);
+          ((clone.namespaceURI = ns),
+            walk(clone.firstChild, walks, branch),
+            (branch.S = clone.firstChild),
+            (branch.K = clone.lastChild));
+        }
+  );
+}
+function _to_text(value) {
+  return value || value === 0 ? value + "" : "";
+}
+function _attr(element, name, value) {
+  setAttribute(element, name, normalizeAttrValue(value));
+}
+function setAttribute(element, name, value) {
+  element.getAttribute(name) != value &&
+    (value == null ? element.removeAttribute(name) : element.setAttribute(name, value));
+}
+function _attr_class(element, value) {
+  setAttribute(element, "class", toDelimitedString(value, " ", stringifyClassEntry) || void 0);
+}
+function _attr_class_items(element, items) {
+  for (let key in items) _attr_class_item(element, key, items[key]);
+}
+function _attr_class_item(element, name, value) {
+  element.classList.toggle(name, !!value);
+}
+function _attr_class_names(element, names, value) {
+  names.includes(" ")
+    ? value
+      ? element.classList.add(...names.split(" "))
+      : element.classList.remove(...names.split(" "))
+    : element.classList.toggle(names, !!value);
+}
+function _attr_style(element, value) {
+  setAttribute(element, "style", toDelimitedString(value, ";", stringifyStyleEntry) || void 0);
+}
+function _attr_style_items(element, items) {
+  for (let key in items) _attr_style_item(element, key, items[key]);
+}
+function _attr_style_item(element, name, value) {
+  element.style.setProperty(name, _to_text(value));
+}
+function _attr_style_text(value) {
+  return toDelimitedString(value, ";", stringifyStyleEntry).replace(/[&"]/g, escapeStyleTextChar);
+}
+function escapeStyleTextChar(char) {
+  return char === "&" ? "&amp;" : "&#34;";
+}
+function _style_shell(scope, nodeAccessor) {
+  let element = scope[nodeAccessor],
+    id = _id(scope);
+  (_attr_nonce(scope, nodeAccessor),
+    _attr(element, "class", id),
+    _text_content(element, "." + id + "~*{}"));
+}
+function _style_rule_item(element, name, value) {
+  let text = element.textContent,
+    decl = name + ":" + escapeStyleValue(_to_text(value)) + ";",
+    start = text.indexOf("{" + name + ":");
+  (~start || (start = text.indexOf(";" + name + ":")),
+    _text_content(
+      element,
+      ~start
+        ? text.slice(0, ++start) + decl + text.slice(text.indexOf(";", start) + 1)
+        : text.slice(0, -1) + decl + "}",
+    ));
+}
+function _attr_nonce(scope, nodeAccessor) {
+  _attr(scope[nodeAccessor], "nonce", scope.$.cspNonce);
+}
+function _text(node, value) {
+  let normalizedValue = _to_text(value);
+  node.data !== normalizedValue && (node.data = normalizedValue);
+}
+function _text_content(node, value) {
+  let normalizedValue = _to_text(value);
+  node.textContent !== normalizedValue && ((node.firstChild || node).textContent = normalizedValue);
+}
+function _attrs(scope, nodeAccessor, nextAttrs, controllable) {
+  let el = scope[nodeAccessor];
+  for (let i = el.attributes.length; i--;) {
+    let { name } = el.attributes.item(i);
+    (nextAttrs && (name in nextAttrs || hasAttrAlias(el, name, nextAttrs))) ||
+      el.removeAttribute(name);
+  }
+  attrsInternal(scope, nodeAccessor, nextAttrs, controllable);
+}
+function _attrs_content(scope, nodeAccessor, nextAttrs, controllable) {
+  (_attrs(scope, nodeAccessor, nextAttrs, controllable),
+    _attr_content(scope, nodeAccessor, nextAttrs?.content));
+}
+function hasAttrAlias(element, attr, nextAttrs) {
+  return attr === "checked" && element.tagName === "INPUT" && "checkedValue" in nextAttrs;
+}
+function _attrs_partial(scope, nodeAccessor, nextAttrs, skip, controllable) {
+  let el = scope[nodeAccessor],
+    partial = {};
+  for (let i = el.attributes.length; i--;) {
+    let { name } = el.attributes.item(i);
+    !skip[name] &&
+      !(nextAttrs && (name in nextAttrs || hasAttrAlias(el, name, nextAttrs))) &&
+      el.removeAttribute(name);
+  }
+  for (let name in nextAttrs) {
+    let key = isEventHandler(name) ? `on-${getEventType(name)}` : name;
+    skip[key] || (partial[key] = nextAttrs[name]);
+  }
+  attrsInternal(scope, nodeAccessor, partial, controllable);
+}
+function _attrs_partial_content(scope, nodeAccessor, nextAttrs, skip, controllable) {
+  (_attrs_partial(scope, nodeAccessor, nextAttrs, skip, controllable),
+    _attr_content(scope, nodeAccessor, nextAttrs?.content));
+}
+function attrsInternal(scope, nodeAccessor, nextAttrs, controllable) {
+  let el = scope[nodeAccessor],
+    events = scope["I" + nodeAccessor],
+    skip;
+  for (let name in events) events[name] = 0;
+  controllable &&
+    ((scope["F" + nodeAccessor] = 5),
+    (scope["E" + nodeAccessor] = 0),
+    nextAttrs && (skip = controllable(scope, nodeAccessor, nextAttrs)));
+  for (let name in nextAttrs) {
+    let value = nextAttrs[name];
+    switch (name) {
+      case "class":
+        _attr_class(el, value);
+        break;
+      case "style":
+        _attr_style(el, value);
+        break;
+      default:
+        isEventHandler(name)
+          ? ((events ||= scope["I" + nodeAccessor] = {})[getEventType(name)] = value)
+          : skip?.test(name) ||
+            (name === "content" && el.tagName !== "META") ||
+            _attr(el, name, value);
+    }
+  }
+}
+function _attr_content(scope, nodeAccessor, content) {
+  ((content = content?.content || content),
+    scope["D" + nodeAccessor] !== (scope["D" + nodeAccessor] = rendererKey(content)) &&
+      (setBranch(scope, nodeAccessor, content, createAndSetupBranch),
+      content?.f && subscribeToScopeSet(content.e, content.f, scope["A" + nodeAccessor])),
+    content?.g?.(scope["A" + nodeAccessor]));
+}
+function _attrs_script(scope, nodeAccessor) {
+  let el = scope[nodeAccessor],
+    events = scope["I" + nodeAccessor];
+  controllableScripts[scope["F" + nodeAccessor]]?.(scope, nodeAccessor);
+  for (let name in events) _on(el, name, events[name]);
+}
+function normalizeAttrValue(value) {
+  if (isNotNullishOrFalse(value)) return value === !0 ? "" : value + "";
+}
+function _lifecycle(scope, thisObj, index = 0) {
+  let accessor = "K" + index,
+    instance = scope[accessor];
+  instance
+    ? (Object.assign(instance, thisObj), instance.onUpdate?.())
+    : ((scope[accessor] = thisObj),
+      Object.assign(thisObj, thisObj.onMount?.()),
+      onAbort(scope, accessor, (_) => thisObj.onDestroy?.()));
+}
+function removeChildNodes(startNode, endNode) {
+  for (endNode = endNode.nextSibling; startNode !== endNode;) {
+    let next = startNode.nextSibling;
+    (startNode.remove(), (startNode = next));
+  }
+}
+function insertChildNodes(parentNode, referenceNode, startNode, endNode) {
+  for (endNode = endNode.nextSibling; startNode !== endNode;) {
+    let next = startNode.nextSibling;
+    (parentNode.insertBefore(startNode, referenceNode), (startNode = next));
+  }
+}
+function resolveCursorPosition(inputType, initialPosition, initialValue, updatedValue) {
+  if (
+    (initialPosition || initialPosition === 0) &&
+    (initialPosition !== initialValue.length || /kw/.test(inputType))
+  ) {
+    let before = initialValue.slice(0, initialPosition),
+      after = initialValue.slice(initialPosition);
+    if (updatedValue.startsWith(before)) return initialPosition;
+    if (updatedValue.endsWith(after)) return updatedValue.length - after.length;
+    let count = before.match(R)?.length;
+    for (; count && R.test(updatedValue);) count--;
+    return count ? updatedValue.length : R.lastIndex;
+  }
+  return -1;
+}
+function _attr_input_checked_default(scope, nodeAccessor, checked) {
+  let el = scope[nodeAccessor],
+    normalizedChecked = isNotNullishOrFalse(checked);
+  el.defaultChecked !== normalizedChecked &&
+    ((el.checked = scope.H < runId ? el.checked : normalizedChecked),
+    (el.defaultChecked = normalizedChecked));
+}
+/** Filled by the `controllable-*.feat` modules a compiled page imports, so a
+ * page carries only the control kinds its tags can be (`_attrs_script`
+ * resolves the kind at run time). */
+/** The render pass equivalent, for a tag whose name is only known at run time;
+ * a statically named tag passes its helper to `_attrs` instead. */
+function _attr_input_checked(scope, nodeAccessor, checked, checkedChange) {
+  let el = scope[nodeAccessor],
+    normalizedChecked = isNotNullishOrFalse(checked);
+  ((scope["E" + nodeAccessor] = checkedChange),
+    (scope["F" + nodeAccessor] = checkedChange ? 0 : 5),
+    checkedChange && scope.H < runId
+      ? (el.checked = normalizedChecked)
+      : _attr_input_checked_default(scope, nodeAccessor, normalizedChecked));
+}
+function _attr_input_checked_script(scope, nodeAccessor) {
+  let el = scope[nodeAccessor];
+  syncControllableFormInput(el, hasCheckboxChanged, (_) => {
+    let checkedChange = scope["E" + nodeAccessor];
+    if (checkedChange) {
+      let newValue = el.checked;
+      ((el.checked = !newValue), checkedChange(newValue), run());
+    }
+  });
+}
+function _attr_input_checkedValue_default(scope, nodeAccessor, checkedValue, value) {
+  let multiple = Array.isArray(checkedValue),
+    normalizedValue = normalizeStrProp(value),
+    normalizedCheckedValue = multiple
+      ? checkedValue.map(normalizeStrProp)
+      : normalizeStrProp(checkedValue);
+  (_attr(scope[nodeAccessor], "value", value),
+    _attr_input_checked_default(
+      scope,
+      nodeAccessor,
+      multiple
+        ? normalizedCheckedValue.includes(normalizedValue)
+        : normalizedValue === normalizedCheckedValue,
+    ));
+}
+function _attr_input_checkedValue(scope, nodeAccessor, checkedValue, checkedValueChange, value) {
+  let el = scope[nodeAccessor],
+    multiple = Array.isArray(checkedValue),
+    normalizedCheckedValue = (scope["G" + nodeAccessor] = multiple
+      ? checkedValue.map(normalizeStrProp)
+      : normalizeStrProp(checkedValue));
+  ((scope["E" + nodeAccessor] = checkedValueChange),
+    (scope["F" + nodeAccessor] = checkedValueChange ? 1 : 5),
+    checkedValueChange && scope.H < runId
+      ? ((el.checked = multiple
+          ? normalizedCheckedValue.includes(normalizeStrProp(value))
+          : normalizeStrProp(value) === normalizedCheckedValue),
+        _attr(el, "value", value))
+      : _attr_input_checkedValue_default(scope, nodeAccessor, checkedValue, value));
+}
+function _attr_input_checkedValue_script(scope, nodeAccessor) {
+  let el = scope[nodeAccessor];
+  (isResuming &&
+    el.defaultChecked &&
+    (scope["G" + nodeAccessor]
+      ? scope["G" + nodeAccessor].push(el.value)
+      : (scope["G" + nodeAccessor] = el.value)),
+    syncControllableFormInput(el, hasCheckboxChanged, (_) => {
+      let checkedValueChange = scope["E" + nodeAccessor];
+      if (checkedValueChange) {
+        let controlledValueKey = "G" + nodeAccessor,
+          oldValue = scope[controlledValueKey],
+          newValue = Array.isArray(oldValue)
+            ? (function (arr, val, push) {
+                let index = arr.indexOf(val);
+                return (
+                  (push
+                    ? !~index && [...arr, val]
+                    : ~index && arr.slice(0, index).concat(arr.slice(index + 1))) || arr
+                );
+              })(oldValue, el.value, el.checked)
+            : el.checked
+              ? el.value
+              : void 0;
+        if (el.name && el.type[0] === "r")
+          for (let radio of document.querySelectorAll(`[type=radio][name=${CSS.escape(el.name)}]`))
+            radio.form === el.form &&
+              (newValue == null && radio.defaultChecked && (newValue = radio.value),
+              (radio.checked = Array.isArray(oldValue)
+                ? oldValue.includes(radio.value)
+                : controlledValueKey in scope
+                  ? oldValue === radio.value
+                  : radio.defaultChecked));
+        else el.checked = !el.checked;
+        (checkedValueChange(newValue), run());
+      }
+    }));
+}
+function _attr_input_value_default(scope, nodeAccessor, value) {
+  let el = scope[nodeAccessor],
+    normalizedValue = normalizeAttrValue(value) || "";
+  if (el.defaultValue !== normalizedValue) {
+    let restoreValue = scope.H < runId ? el.value : normalizedValue;
+    ((el.defaultValue = normalizedValue), setInputValue(el, restoreValue));
+  }
+}
+function _attr_input_value_dynamic_default(scope, nodeAccessor, value) {
+  let el = scope[nodeAccessor];
+  /i[ot]|e[cns]|^[bi]/.test(el.type)
+    ? _attr(el, "value", value)
+    : _attr_input_value_default(scope, nodeAccessor, value);
+}
+function _attr_input_value(
+  scope,
+  nodeAccessor,
+  value,
+  valueChange,
+  setDefault = _attr_input_value_default,
+) {
+  let el = scope[nodeAccessor],
+    normalizedValue = normalizeAttrValue(value) || "";
+  ((scope["E" + nodeAccessor] = valueChange),
+    (scope["G" + nodeAccessor] = normalizedValue),
+    (scope["F" + nodeAccessor] = valueChange ? 2 : 5),
+    valueChange && scope.H < runId
+      ? setInputValue(el, normalizedValue)
+      : setDefault(scope, nodeAccessor, value));
+}
+function _attr_input_value_attribute_default(scope, nodeAccessor, value) {
+  _attr(scope[nodeAccessor], "value", value);
+}
+function _attr_input_value_script(scope, nodeAccessor) {
+  let el = scope[nodeAccessor];
+  (isResuming && (scope["G" + nodeAccessor] = el.defaultValue),
+    syncControllableFormInput(el, hasValueChanged, (ev) => {
+      let valueChange = scope["E" + nodeAccessor];
+      valueChange &&
+        ((inputType = ev?.inputType),
+        valueChange(el.value),
+        run(),
+        setInputValue(el, scope["G" + nodeAccessor]),
+        (inputType = ""));
+    }));
+}
+function setInputValue(el, value) {
+  if (el.value !== value) {
+    let updatedPosition = resolveCursorPosition(
+      inputType,
+      document.activeElement === el && el.selectionStart,
+      el.value,
+      (el.value = value),
+    );
+    ~updatedPosition && el.setSelectionRange(updatedPosition, updatedPosition);
+  }
+}
+function _attr_select_value_default(scope, nodeAccessor, value) {
+  let restoreValue,
+    el = scope[nodeAccessor],
+    live = scope.H < runId,
+    multiple = Array.isArray(value),
+    normalizedValue = multiple ? value.map(normalizeStrProp) : normalizeStrProp(value);
+  pendingEffects.unshift((_) => {
+    for (let opt of el.options) {
+      let selected = multiple ? normalizedValue.includes(opt.value) : opt.value === normalizedValue;
+      opt.defaultSelected !== selected &&
+        (live && (restoreValue ??= getSelectValue(el, multiple)), (opt.defaultSelected = selected));
+    }
+    restoreValue != null && setSelectValue(el, restoreValue, multiple);
+  }, scope);
+}
+function _attr_select_value(scope, nodeAccessor, value, valueChange) {
+  let el = scope[nodeAccessor],
+    existing = scope.H < runId,
+    multiple = Array.isArray(value),
+    normalizedValue = (scope["G" + nodeAccessor] = multiple
+      ? value.map(normalizeStrProp)
+      : normalizeStrProp(value));
+  ((scope["E" + nodeAccessor] = valueChange),
+    (scope["F" + nodeAccessor] = valueChange ? 3 : 5),
+    valueChange && existing
+      ? pendingEffects.unshift((_) => setSelectValue(el, normalizedValue, multiple), scope)
+      : _attr_select_value_default(scope, nodeAccessor, normalizedValue));
+}
+function _attr_select_value_script(scope, nodeAccessor) {
+  let el = scope[nodeAccessor],
+    onChange = (_) => {
+      let valueChange = scope["E" + nodeAccessor];
+      if (valueChange) {
+        let oldValue = scope["G" + nodeAccessor],
+          multiple = Array.isArray(oldValue),
+          newValue = getSelectValue(el, multiple);
+        (setSelectValue(el, oldValue, multiple), valueChange(newValue), run());
+      }
+    };
+  if (isResuming) {
+    if (el.multiple) {
+      scope["G" + nodeAccessor] = [];
+      for (let opt of el.options) opt.defaultSelected && scope["G" + nodeAccessor].push(opt.value);
+    } else {
+      scope["G" + nodeAccessor] = "";
+      for (let opt of el.options)
+        if (opt.defaultSelected) {
+          scope["G" + nodeAccessor] = opt.value;
+          break;
+        }
+    }
+  }
+  (syncControllableFormInput(el, hasSelectChanged, onChange),
+    observeControlled(
+      scope,
+      nodeAccessor,
+      {
+        childList: !0,
+        subtree: !0,
+      },
+      (_) => {
+        let value = scope["G" + nodeAccessor];
+        (Array.isArray(value)
+          ? value.length !== el.selectedOptions.length ||
+            value.some((_, i) => !value.includes(el.selectedOptions[i].value))
+          : el.value !== value) && onChange();
+      },
+    ));
+}
+function setSelectValue(el, value, multiple) {
+  if (multiple) for (let opt of el.options) opt.selected = value.includes(opt.value);
+  else el.value = value;
+}
+function getSelectValue(el, multiple) {
+  return multiple ? Array.from(el.selectedOptions, (opt) => opt.value) : el.value;
+}
+function _attr_details_or_dialog_open_default(scope, nodeAccessor, open) {
+  scope.H === runId && (scope[nodeAccessor].open = isNotNullishOrFalse(open));
+}
+function _attr_details_or_dialog_open(scope, nodeAccessor, open, openChange) {
+  let normalizedOpen = (scope["G" + nodeAccessor] = isNotNullishOrFalse(open));
+  ((scope["E" + nodeAccessor] = openChange),
+    (scope["F" + nodeAccessor] = openChange ? 4 : 5),
+    openChange && scope.H < runId
+      ? (scope[nodeAccessor].open = normalizedOpen)
+      : _attr_details_or_dialog_open_default(scope, nodeAccessor, normalizedOpen));
+}
+function _attr_details_or_dialog_open_script(scope, nodeAccessor) {
+  let el = scope[nodeAccessor];
+  observeControlled(
+    scope,
+    nodeAccessor,
+    {
+      attributes: !0,
+      attributeFilter: ["open"],
+    },
+    (_) => {
+      let openChange = scope["E" + nodeAccessor];
+      if (openChange && el.open === !scope["G" + nodeAccessor]) {
+        let newValue = el.open;
+        ((el.open = !newValue), openChange(newValue), run());
+      }
+    },
+  );
+}
+function observeControlled(scope, nodeAccessor, init, callback) {
+  (scope["N" + nodeAccessor] ||= new MutationObserver(callback)).observe(scope[nodeAccessor], init);
+}
+function syncControllableFormInput(el, hasChanged, onChange) {
+  ((el._ = onChange),
+    (el.c = hasChanged),
+    delegate("input", handleChange),
+    delegate("reset", handleFormReset),
+    isResuming && hasChanged(el) && queueMicrotask(onChange));
+}
+function handleChange(ev) {
+  ev.target._?.(ev);
+}
+function handleFormReset(ev) {
+  let handlers = [],
+    i = 0,
+    el;
+  for (; (el = ev.target[i++]);) el._ && el.c(el) && handlers.push(el._);
+  requestAnimationFrame((_) => ev.defaultPrevented || handlers.forEach((change) => change()));
+}
+function hasValueChanged(el) {
+  return el.value !== el.defaultValue;
+}
+function hasCheckboxChanged(el) {
+  return el.checked !== el.defaultChecked;
+}
+function hasSelectChanged(el) {
+  for (let opt of el.options) if (opt.selected !== opt.defaultSelected) return !0;
+}
+function normalizeStrProp(value) {
+  return normalizeAttrValue(value) || "";
+}
+function _controllable_input(scope, nodeAccessor, nextAttrs) {
+  return "checked" in nextAttrs || "checkedChange" in nextAttrs
+    ? (_attr_input_checked(scope, nodeAccessor, nextAttrs.checked, nextAttrs.checkedChange),
+      /^checked(?:Value)?(?:Change)?$/)
+    : "checkedValue" in nextAttrs || "checkedValueChange" in nextAttrs
+      ? (_attr_input_checkedValue(
+          scope,
+          nodeAccessor,
+          nextAttrs.checkedValue,
+          nextAttrs.checkedValueChange,
+          nextAttrs.value,
+        ),
+        /^(?:value|checked(?:Value)?)(?:Change)?$/)
+      : _controllable_textarea(scope, nodeAccessor, nextAttrs, _attr_input_value_dynamic_default);
+}
+function _controllable_textarea(scope, nodeAccessor, nextAttrs, dynamicDefault) {
+  if ("value" in nextAttrs || "valueChange" in nextAttrs)
+    return (
+      _attr_input_value(
+        scope,
+        nodeAccessor,
+        nextAttrs.value,
+        nextAttrs.valueChange,
+        dynamicDefault,
+      ),
+      /^value(?:Change)?$/
+    );
+}
+function _controllable_select(scope, nodeAccessor, nextAttrs) {
+  if ("value" in nextAttrs || "valueChange" in nextAttrs)
+    return (
+      _attr_select_value(scope, nodeAccessor, nextAttrs.value, nextAttrs.valueChange),
+      /^value(?:Change)?$/
+    );
+}
+function _controllable_open(scope, nodeAccessor, nextAttrs) {
+  if ("open" in nextAttrs || "openChange" in nextAttrs)
+    return (
+      _attr_details_or_dialog_open(scope, nodeAccessor, nextAttrs.open, nextAttrs.openChange),
+      /^open(?:Change)?$/
+    );
+}
+function _await_promise(nodeAccessor, params) {
+  nodeAccessor = decodeAccessor(nodeAccessor);
+  let promiseAccessor = "L" + nodeAccessor,
+    branchAccessor = "A" + nodeAccessor,
+    tryAccessor = "Q" + nodeAccessor,
+    resolveAwait = (scope, referenceNode, value) => {
+      let awaitBranch = scope[branchAccessor];
+      return (
+        awaitBranch.V &&
+          ((awaitBranch.Y = awaitBranch.Y?.forEach(syncGen)),
+          setupBranch(awaitBranch.V, awaitBranch),
+          (awaitBranch.V = 0),
+          insertBranchBefore(awaitBranch, scope[nodeAccessor].parentNode, scope[nodeAccessor]),
+          referenceNode.remove()),
+        params?.(awaitBranch, value),
+        awaitBranch
+      );
+    },
+    awaitPromise = (scope, promise) => {
+      isPromise(scope[promiseAccessor]) || (scope[promiseAccessor] = 0);
+      let awaitBranch = scope[branchAccessor],
+        tryBranch =
+          scope[tryAccessor] ||
+          (isPromise(promise) && findTryWithPlaceholder(scope)) ||
+          awaitBranch;
+      if (!tryBranch) {
+        let deferred = (scope[promiseAccessor] = (_) =>
+            deferred === scope[promiseAccessor] && awaitPromise(scope, promise)),
+          awaitCounter = findTryWithPlaceholder(scope)?.O;
+        if (awaitCounter?.i) {
+          let complete = awaitCounter.c;
+          awaitCounter.c = (_) => complete() || queueAsyncRender(scope, deferred);
+        }
+        return;
+      }
+      if (!isPromise(promise))
+        return scope[tryAccessor]
+          ? awaitPromise(scope, Promise.resolve(promise))
+          : resolveAwait(scope, scope[nodeAccessor], promise);
+      let awaitCounter = tryBranch.O;
+      scope[tryAccessor] ||
+        ((scope[tryAccessor] = tryBranch),
+        onAbort(scope, promiseAccessor, (_) => {
+          ((scope[promiseAccessor] = 0),
+            scope[tryAccessor] &&
+              queueAsyncRender(scope[tryAccessor], completeAwaitCounter, awaitCounter));
+        }),
+        awaitBranch && (awaitBranch.W ||= []),
+        tryBranch === awaitBranch
+          ? (awaitCounter?.i ||
+              (awaitCounter = createAwaitCounter(tryBranch, (_) => {
+                if (tryBranch === scope[branchAccessor]) {
+                  let anchor = scope[nodeAccessor];
+                  if (anchor.parentNode) {
+                    let detachedParent = scope[branchAccessor].S.parentNode;
+                    detachedParent === anchor.parentNode
+                      ? anchor.remove()
+                      : anchor.replaceWith(detachedParent);
+                  }
+                }
+              })),
+            countAwait(awaitCounter, scope, (_) => {
+              awaitBranch.V ||
+                (awaitBranch.S.parentNode.insertBefore(scope[nodeAccessor], awaitBranch.S),
+                detachBranch(tryBranch));
+            }))
+          : (awaitCounter = startAwait(scope, tryBranch)));
+      let thisPromise = (scope[promiseAccessor] = promise.then(
+        (data) => {
+          if (thisPromise === scope[promiseAccessor]) {
+            let referenceNode = scope[nodeAccessor];
+            ((scope[promiseAccessor] = 0),
+              scope[branchAccessor]
+                ? queueLateRender(scope, (_) => {
+                    if (!scope[promiseAccessor]) {
+                      awaitBranch = resolveAwait(scope, referenceNode, data);
+                      let pendingRenders = awaitBranch.W;
+                      ((awaitBranch.W = 0),
+                        pendingRenders?.forEach(queuePendingRender),
+                        (scope[tryAccessor] = 0),
+                        queueLateRender(tryBranch, completeAwaitCounter, awaitCounter));
+                    }
+                  })
+                : ((scope[tryAccessor] = 0), awaitPromise(scope, data), awaitCounter.c(), run()));
+          }
+        },
+        (error) => {
+          thisPromise === scope[promiseAccessor] &&
+            ((scope[promiseAccessor] = 0),
+            queueLateRender(scope, (_) => {
+              scope[promiseAccessor] ||
+                ((scope[tryAccessor] = 0),
+                tryBranch === awaitBranch
+                  ? (awaitCounter.i = 0)
+                  : queueMicrotask((_) =>
+                      queueAsyncRender(tryBranch, completeAwaitCounter, awaitCounter),
+                    ),
+                renderCatch(scope, error));
+            }));
+        },
+      ));
+    };
+  return awaitPromise;
+}
+function _await_content(nodeAccessor, template, walks, setup) {
+  nodeAccessor = decodeAccessor(nodeAccessor);
+  let branchAccessor = "A" + nodeAccessor,
+    renderer = _content("", template, walks, setup)();
+  return (scope) => {
+    let pendingScopes = collectScopes(
+      (_) =>
+        ((scope[branchAccessor] = createBranch(
+          scope.$,
+          renderer,
+          scope,
+          scope[nodeAccessor].parentNode,
+        )).V = renderer),
+    );
+    scope[branchAccessor].Y = pendingScopes;
+  };
+}
+function startAwait(scope, tryBranch = findTryWithPlaceholder(scope)) {
+  if (!tryBranch) return;
+  let awaitCounter = tryBranch.O;
+  return (
+    awaitCounter?.i ||
+      (awaitCounter = createAwaitCounter(tryBranch, (_) =>
+        (function (tryBranch) {
+          let placeholderBranch = tryBranch.P;
+          placeholderBranch &&
+            ((tryBranch.P = 0),
+            insertBranchBefore(tryBranch, placeholderBranch.S.parentNode, placeholderBranch.S),
+            removeAndDestroyBranch(placeholderBranch));
+        })(tryBranch),
+      )),
+    countAwait(awaitCounter, tryBranch, (_) => {
+      (((tryBranch.P = createAndSetupBranch(
+        tryBranch.$,
+        tryBranch.Q(),
+        tryBranch._,
+        tryBranch.S.parentNode,
+      )).PT = tryBranch),
+        insertBranchBefore(tryBranch.P, tryBranch.S.parentNode, tryBranch.S),
+        detachBranch(tryBranch));
+    }),
+    awaitCounter
+  );
+}
+function countAwait(awaitCounter, scope, render) {
+  awaitCounter.i++ ||
+    requestAnimationFrame(
+      (_) => awaitCounter.i && runEffects(prepareEffects((_) => queueRender(scope, render, -1))),
+    );
+}
+function completeAwaitCounter(_scope, awaitCounter) {
+  let resume = awaitCounter.m;
+  if ((awaitCounter.c(), resume)) {
+    let fnScopes = /* @__PURE__ */ new Map(),
+      effects = resume([]);
+    for (let i = 0; i < pendingEffects.length;) {
+      let fn = pendingEffects[i++],
+        scopes = fnScopes.get(fn);
+      (scopes || fnScopes.set(fn, (scopes = /* @__PURE__ */ new Set())),
+        scopes.add(pendingEffects[i++]));
+    }
+    for (let i = 0; i < effects.length;) {
+      let fn = effects[i++],
+        scope = effects[i++];
+      fnScopes.get(fn)?.has(scope) || queueEffect(scope, fn);
+    }
+  }
+}
+function createAwaitCounter(tryBranch, done) {
+  let awaitCounter = (tryBranch.O = {
+    i: 0,
+    c() {
+      if (--awaitCounter.i) return 1;
+      (done(), queuePendingEffects(tryBranch));
+    },
+  });
+  return awaitCounter;
+}
+function queuePendingEffects(tryBranch) {
+  tryBranch.JS?.forEach(
+    (scope) => scope.J.forEach((fn) => queueEffect(scope, fn), (scope.J = null)),
+    (tryBranch.JS = null),
+  );
+}
+function _try(nodeAccessor, template, walks, setup, placeholderContent, catchContent) {
+  nodeAccessor = decodeAccessor(nodeAccessor);
+  let renderer = _content("", template, walks, (branch) => {
+    ((branch.C = nodeAccessor),
+      (branch.E = catchContent),
+      (branch.Q = placeholderContent || void 0));
+    try {
+      setup && setup(branch);
+    } catch (error) {
+      queueRender(branch, renderCatch, -2, error);
+    }
+  })();
+  return (scope) => setBranch(scope, nodeAccessor, renderer, createAndSetupBranch);
+}
+function renderCatch(scope, error) {
+  throw error;
+}
+function findTryWithPlaceholder(scope) {
+  let branch = scope.F;
+  for (; branch && !branch.Q;) branch = branch.N;
+  return branch;
+}
+function rendererKey(renderer) {
+  return renderer?.e ? renderer.a + " " + renderer.e.L : renderer?.a;
+}
+function dynamicTagScript(branch) {
+  _attrs_script(branch, "a");
+}
+function setBranch(scope, nodeAccessor, newRenderer, createBranch) {
+  let referenceNode = scope[nodeAccessor],
+    prevBranch = scope["A" + nodeAccessor],
+    parentNode =
+      referenceNode.nodeType > 1 ? (prevBranch?.S || referenceNode).parentNode : referenceNode,
+    newBranch = (scope["A" + nodeAccessor] =
+      newRenderer && createBranch(scope.$, newRenderer, scope, parentNode));
+  referenceNode === parentNode
+    ? (prevBranch && (destroyBranch(prevBranch), (referenceNode.textContent = "")),
+      newBranch && insertBranchBefore(newBranch, parentNode, null))
+    : prevBranch
+      ? (newBranch
+          ? insertBranchBefore(newBranch, parentNode, prevBranch.S)
+          : parentNode.insertBefore(referenceNode, prevBranch.S),
+        removeAndDestroyBranch(prevBranch))
+      : newBranch &&
+        (insertBranchBefore(newBranch, parentNode, referenceNode), referenceNode.remove());
+}
+function reorderKeyed(newScopes, start, newEnd, parentNode, afterReference) {
+  let diffLen = newEnd - start + 1,
+    sources = Array(diffLen),
+    pred = Array(diffLen),
+    tails = [],
+    tail = -1,
+    lo,
+    hi,
+    mid;
+  for (let i = diffLen; i--;) sources[i] = newScopes[start + i].I ?? -1;
+  for (let i = 0; i < diffLen; i++)
+    if (~sources[i]) {
+      if (tail < 0 || sources[tails[tail]] < sources[i])
+        (~tail && (pred[i] = tails[tail]), (tails[++tail] = i));
+      else {
+        for (lo = 0, hi = tail; lo < hi;)
+          ((mid = ((lo + hi) / 2) | 0),
+            sources[tails[mid]] < sources[i] ? (lo = mid + 1) : (hi = mid));
+        sources[i] < sources[tails[lo]] && (lo > 0 && (pred[i] = tails[lo - 1]), (tails[lo] = i));
+      }
+    }
+  for (hi = tails[tail], lo = tail + 1; lo-- > 0;) ((tails[lo] = hi), (hi = pred[hi]));
+  for (let i = diffLen; i--;)
+    (~tail && i === tails[tail]
+      ? tail--
+      : (~sources[i] && detachBranch(newScopes[start + i]),
+        insertBranchBefore(newScopes[start + i], parentNode, afterReference)),
+      (afterReference = newScopes[start + i].S));
+}
+function bySecondArg(_item, index) {
+  return index;
+}
+function byFirstArg(name) {
+  return name;
+}
+// packages/runtime-tags/dist/dom.mjs
+let empty = [];
+let rest = Symbol();
+let _template = (id, template, walks, setup, inputSignal) => {
+  let renderer = _content(id, template, walks, setup, inputSignal)();
+  return ((renderer.mount = mount), (renderer._ = renderer), (_resumed[id] = renderer));
+};
+let noop = (_) => 0;
+function attrTag(attrs) {
+  return ((attrs[Symbol.iterator] = attrTagIterator), (attrs[rest] = empty), attrs);
+}
+function attrTags(first, attrs) {
+  return first
+    ? (first[rest] === empty ? (first[rest] = [attrs]) : first[rest].push(attrs), first)
+    : attrTag(attrs);
+}
+function* attrTagIterator() {
+  (yield this, yield* this[rest]);
+}
+function mount(input = {}, reference, position) {
+  let branch,
+    parentNode = reference,
+    nextSibling = null,
+    { $global } = input;
+  switch (
+    ($global
+      ? (({ $global, ...input } = input),
+        ($global = {
+          runtimeId: "M",
+          renderId: "_",
+          ...$global,
+        }))
+      : ($global = {
+          runtimeId: "M",
+          renderId: "_",
+        }),
+    position)
+  ) {
+    case "beforebegin":
+      ((parentNode = reference.parentNode), (nextSibling = reference));
+      break;
+    case "afterbegin":
+      nextSibling = reference.firstChild;
+      break;
+    case "afterend":
+      ((parentNode = reference.parentNode), (nextSibling = reference.nextSibling));
+  }
+  let curValue,
+    args = this.d,
+    effects = prepareEffects((_) => {
+      ((branch = createBranch($global, this, void 0, parentNode)),
+        (branch.T = (newValue) => (curValue = newValue)),
+        this.c?.(branch),
+        args?.(branch, input));
+    });
+  return (
+    insertBranchBefore(branch, parentNode, nextSibling),
+    runEffects(effects),
+    {
+      get value() {
+        return curValue;
+      },
+      set value(newValue) {
+        _var_change(branch, newValue);
+      },
+      update(newInput = {}) {
+        args &&
+          (newInput.$global && ({ $global, ...newInput } = newInput),
+          runEffects(prepareEffects((_) => args(branch, newInput))));
+      },
+      destroy() {
+        removeAndDestroyBranch(branch);
+      },
+    }
+  );
+}
+function _load_template(id, load) {
+  let pending,
+    lazyTemplate = _template(
+      id,
+      0,
+      0,
+      (branch) => {
+        let awaitCounter = startAwait(branch);
+        ((branch.X ||= /* @__PURE__ */ new Map()),
+          (pending ||= load()).then(
+            (renderer) => {
+              (Object.assign(lazyTemplate, renderer),
+                queueLoaded(branch, awaitCounter, (branch) =>
+                  insertLoaded(renderer, branch, branch.S),
+                ));
+            },
+            loadFailed(branch, awaitCounter),
+          ));
+      },
+      _load_signal((_) => (pending ||= load()).then((r) => ({ _: r.d || noop }))),
+    );
+  return lazyTemplate;
+}
+function _load_setup(load) {
+  let pending,
+    renderer,
+    insertCached = (child, marker) => insertLoaded(renderer, child, marker);
+  return (owner, child, marker) => {
+    if (((child.X ||= /* @__PURE__ */ new Map()), renderer))
+      queueRender(child, insertCached, -1, marker);
+    else {
+      let awaitCounter = startAwait(owner);
+      (pending ||= load()).then(
+        (mod) => {
+          ((renderer ||= _content("", ...mod._)()),
+            queueLoaded(child, awaitCounter, (child) => insertLoaded(renderer, child, marker)));
+        },
+        loadFailed(child, awaitCounter),
+      );
+    }
+  };
+}
+function queueLoaded(branch, awaitCounter, render) {
+  (queueAsyncRender(branch, render),
+    awaitCounter &&
+      queueRender(findTryWithPlaceholder(branch), completeLoad, -1, awaitCounter, 1e9));
+}
+function completeLoad(_, counter) {
+  let resume = counter.m;
+  !counter.c() && resume && queueMicrotask(resume);
+}
+function insertLoaded(renderer, branch, marker) {
+  let parent = (_) => marker.parentNode,
+    values = branch.X,
+    create = (_) => {
+      (syncGen(branch),
+        renderer.b(branch, parent().namespaceURI),
+        (branch.X = 0),
+        setupBranch(renderer, branch));
+    },
+    insert = (_) => {
+      (insertBranchBefore(branch, parent(), marker), marker.remove());
+    },
+    remaining;
+  if ((remaining = values.size)) {
+    let awaitCounter = startAwait(branch),
+      fail = loadFailed(branch, awaitCounter);
+    values.forEach(([, apply], promise) =>
+      promise.then(
+        (mod) =>
+          (apply._ = mod._) &&
+          !--remaining &&
+          queueLoaded(branch, awaitCounter, (branch) => {
+            (create(), values.forEach(([value, apply]) => apply(branch, value)), insert());
+          }),
+        (error) => remaining > 0 && ((remaining = 0), fail(error)),
+      ),
+    );
+  } else (create(), insert());
+}
+function loadFailed(scope, awaitCounter) {
+  return (error) => {
+    (queueAsyncRender(scope, renderCatch, error),
+      awaitCounter?.i && completeLoad(scope, awaitCounter));
+  };
+}
+function _load_signal(load) {
+  let pending,
+    apply = (scope, value) => {
+      (pending || (pending = load()).catch(noop),
+        scope.X || (!("X" in scope) && scope.H === runId)
+          ? (scope.X ||= /* @__PURE__ */ new Map()).set(pending, [value, apply])
+          : apply._
+            ? apply._(scope, value)
+            : pending.then((mod) => queueAsyncRender(scope, (apply._ = mod._), value), noop));
+    };
+  return apply;
+}
+function _load_trigger(readyId, ...triggers) {
+  let pending;
+  return (load) => (_) =>
+    (pending ||= new Promise((resolve) => {
+      let waiting = (readyIds[readyId] ||= []);
+      waiting === 1
+        ? resolve()
+        : (waiting.push(resolve), triggers.forEach((trigger) => trigger(resolve)));
+    })).then(load);
+}
+function _load_visible_trigger(selector, options) {
+  let el;
+  return (resolve) =>
+    (el = getSelectorOrResolve(selector, resolve)) &&
+    new IntersectionObserver(
+      (entries, io) => entries.some((entry) => entry.isIntersecting) && resolve(io.disconnect()),
+      options,
+    ).observe(el);
+}
+function _load_idle_trigger(options) {
+  return (resolve) => (self.requestIdleCallback || resolve)(resolve, options);
+}
+function _load_event_trigger(event, selector) {
+  return (resolve) =>
+    getSelectorOrResolve(selector, resolve)?.addEventListener(event, resolve, { once: !0 });
+}
+function _load_media_trigger(query) {
+  let mql;
+  return (resolve) =>
+    (mql = matchMedia(query)).matches
+      ? resolve()
+      : mql.addEventListener("change", resolve, { once: !0 });
+}
+function getSelectorOrResolve(selector, resolve) {
+  return document.querySelector(selector) || resolve();
+}

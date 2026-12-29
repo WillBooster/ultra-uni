@@ -3310,5 +3310,11 @@
     "repository": "https://github.com/keplergl/kepler.gl",
     "commit": "2c882ee94ed3811c442c652ede11cae6ab19b98c",
     "path": "src/layers/src/raster-tile/gpu-utils.ts"
+  },
+  {
+    "file": "marko-dom.js",
+    "repository": "https://github.com/marko-js/marko",
+    "commit": "10a4fbb11117386c9008a9ce7ddca2a33d97d19c",
+    "path": ".sizes/dom.js"
   }
 ]

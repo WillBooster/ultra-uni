@@ -15,6 +15,14 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps a returned sequence together when it fits between broken parentheses',
+    file: 'marko-dom.js',
+    lines: `    return (
+      _attr_details_or_dialog_open(scope, nodeAccessor, nextAttrs.open, nextAttrs.openChange), /^open(?:Change)?$/
+    );
+`,
+  },
+  {
     layout: 'formats the body after a signature protected by a line directive',
     file: 'keplergl-gpu-utils.ts',
     lines: `    useBandStatistics,

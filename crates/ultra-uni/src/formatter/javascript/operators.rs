@@ -46,9 +46,7 @@ pub fn sequence<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         ) {
             let lines = f.join(f.concat([f.text(","), f.line()]), expressions);
             return match owner {
-                "arrow_function" | "unary_expression" | "return_statement" | "throw_statement" => {
-                    lines
-                }
+                "arrow_function" | "unary_expression" => lines,
                 _ => f.group(lines),
             };
         }
