@@ -3328,5 +3328,11 @@
     "repository": "https://github.com/google/code-prettify",
     "commit": "e006587b4a893f0281e9dc9a53001c7ed584d4e7",
     "path": "loader/prettify.js"
+  },
+  {
+    "file": "codemirror-domobserver.ts",
+    "repository": "https://github.com/codemirror/view",
+    "commit": "fbff59ba004d80d8c914f64c42586387b08706ac",
+    "path": "src/domobserver.ts"
   }
 ]

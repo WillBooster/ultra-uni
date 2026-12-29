@@ -15,6 +15,12 @@ const languages = new Map([
 
 test.each([
   {
+    layout: 'keeps parentheses on the right of for-of across formatting passes',
+    file: 'codemirror-domobserver.ts',
+    lines: `      for (let dom of (this.scrollTargets = changed)) dom.addEventListener('scroll', this.onScroll);
+`,
+  },
+  {
     layout: 'keeps an unbraced for body with several declarators together when it fits',
     file: 'google-prettify.js',
     lines: `      for (var d = void 0, f = a.firstChild; f; f = f.nextSibling)

@@ -344,7 +344,7 @@ fn need(node: Node) -> Parentheses {
         "ternary_expression" if is_field(child, "condition") => {
             helpful(level <= level::TERNARY || is_type_operation(kind))
         }
-        "for_in_statement" | "for_in_clause" => kept(is_field(child, "left") || is_sequence),
+        "for_in_statement" | "for_in_clause" => kept(is_field(child, "left") || states_intent),
         "class_heritage" | "extends_clause" => {
             // `extends B<T>` has the arguments in the clause, not in an expression.
             kept(
