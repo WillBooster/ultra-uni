@@ -2692,5 +2692,11 @@
     "repository": "https://github.com/riscv-software-src/riscv-isa-sim",
     "commit": "7d673bdd2582a39e39d128167c80d0e068124f5d",
     "path": "riscv/insns/vcompress_vm.h"
+  },
+  {
+    "file": "mermaid-layered.ts",
+    "repository": "https://github.com/mermaid-js/mermaid",
+    "commit": "8816152368322bfe6c617ceeafe4269b9c83e7ee",
+    "path": "packages/core/src/layout/layered/layered.ts"
   }
 ]

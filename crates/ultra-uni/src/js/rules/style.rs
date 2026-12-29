@@ -653,6 +653,12 @@ mod tests {
     }
 
     #[test]
+    fn leaves_asserted_assignment_targets_indexed() {
+        let source = include_str!("../../../../../test/fixtures/oss/mermaid-layered.ts");
+        assert_no_findings("typescript", source, super::AT, &[1671, 1672]);
+    }
+
+    #[test]
     fn avoids_array_edits_on_typed_arrays_and_array_like_objects() {
         let typed = include_str!("../../../../../test/fixtures/oss/babylon-liteTranscoder.ts");
         let nodes = include_str!("../../../../../test/fixtures/oss/angularjs-Angular.js");

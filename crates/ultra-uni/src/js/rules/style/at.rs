@@ -88,6 +88,7 @@ fn negative_integer(ast: &Ast, id: Id) -> Option<f64> {
 }
 
 fn is_written(ast: &Ast, id: Id) -> bool {
+    let id = ast.unpeel(id);
     let Some(parent) = ast.parent(id) else {
         return false;
     };
