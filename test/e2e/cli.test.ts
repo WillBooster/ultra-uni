@@ -237,7 +237,46 @@ debugger;
   expect(quiet.stdout).toMatch(/^app\.ts:3:14 error TS2322 [^\n]+\n$/u);
 });
 
-test('checks installed declarations only on request and keeps them out of lint and fixes', () => {
+const clockArgs = ['lint', '--json', 'app.ts', '--load-declarations'];
+const clockMethod = { file: 'app.ts', rule: 'typescript/unbound-method' };
+const clockMismatch = [clockMethod, { file: 'app.ts', code: 'TS2322' }];
+
+test('loads installed declarations only when requested for project checks', () => {
+  clockProject();
+  expect(run(clockArgs).status).toBe(2);
+  expect(JSON.parse(run(['lint', '--json', 'app.ts', '--type-check']).stdout)).toMatchObject([{ code: 'TS2307' }]);
+  expect(JSON.parse(run([...clockArgs, '--type-aware'], '', 'bun').stdout)).toMatchObject([clockMethod]);
+});
+
+test('resolves linked packages even when their entry is also selected', () => {
+  clockProject();
+  for (const paths of [[], ['packages/time/types/index.d.ts']]) {
+    const result = run([...clockArgs, '--type-check', ...paths]);
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject(clockMismatch);
+  }
+});
+
+test('keeps installed declarations out of lint and fixes', () => {
+  const { dependency, declaration } = clockProject();
+  const result = run([...clockArgs, '--type-check', '--fix-dangerously']);
+  expect(JSON.parse(result.stdout)).toMatchObject(clockMismatch);
+  expect(readFileSync(dependency, 'utf8')).toBe(declaration);
+  expect(run(['lint', '--fix-dangerously', dependency]).status).toBe(0);
+  expect(readFileSync(dependency, 'utf8')).toBe(declaration.replace('String', 'string'));
+});
+
+test('reads updated installed declarations even for cached importers', () => {
+  const { dependency } = clockProject();
+  const args = [...clockArgs, '--type-check', '--cache'];
+  expect(JSON.parse(run(args).stdout)).toMatchObject(clockMismatch);
+  writeFileSync(dependency, 'export declare class Clock { now(): string }\n');
+  const cached = runWithCachedInputs(args);
+  expect(cached).toMatchObject({ status: 0, stderr: '' });
+  expect(JSON.parse(cached.stdout)).toMatchObject([clockMethod]);
+});
+
+function clockProject(): { dependency: string; declaration: string } {
   const modules = path.join(cwd, 'node_modules');
   const pkg = path.join(cwd, 'packages/time');
   mkdirSync(path.join(modules, '@demo'), { recursive: true });
@@ -258,25 +297,8 @@ export const read = new Clock().now;
 export const text: string = new Clock().now();
 `
   );
-  const args = ['lint', '--json', 'app.ts'];
-  expect(run([...args, '--load-declarations']).status).toBe(2);
-  expect(JSON.parse(run([...args, '--type-check']).stdout)).toMatchObject([{ code: 'TS2307' }]);
-  args.push('--load-declarations');
-  const method = { file: 'app.ts', rule: 'typescript/unbound-method' };
-  expect(JSON.parse(run([...args, '--type-aware'], '', 'bun').stdout)).toMatchObject([method]);
-  for (const flag of [[], ['packages/time/types/index.d.ts'], ['--fix-dangerously'], ['--cache']]) {
-    const result = run([...args, '--type-check', ...flag]);
-    expect(result.status).toBe(1);
-    expect(JSON.parse(result.stdout)).toMatchObject([method, { file: 'app.ts', code: 'TS2322' }]);
-  }
-  expect(readFileSync(dependency, 'utf8')).toBe(declaration);
-  expect(run(['lint', '--fix-dangerously', dependency]).status).toBe(0);
-  expect(readFileSync(dependency, 'utf8')).toBe(declaration.replace('String', 'string'));
-  writeFileSync(dependency, 'export declare class Clock { now(): string }\n');
-  const cached = runWithCachedInputs([...args, '--type-check', '--cache']);
-  expect(cached).toMatchObject({ status: 0, stderr: '' });
-  expect(JSON.parse(cached.stdout)).toMatchObject([method]);
-});
+  return { dependency, declaration };
+}
 
 test('inherits methods from interfaces merged with classes in installed Node declarations', () => {
   const node = path.join(cwd, 'node_modules/@types/node');
