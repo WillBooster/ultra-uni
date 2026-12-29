@@ -120,16 +120,7 @@ fn is_digit(c: char) -> bool {
 
 fn attribute(text: &str, preferred: char) -> Cow<'_, str> {
     if text.contains("#{") || text.contains("@{") || text.contains("/*") {
-        let (other, replacement) = if preferred == '"' {
-            ('\'', "\"")
-        } else {
-            ('"', "'")
-        };
-        return if text.matches(other).count() == 2 && !text.contains(preferred) {
-            Cow::Owned(text.replace(other, replacement))
-        } else {
-            Cow::Borrowed(text)
-        };
+        return quoted_attribute(text, preferred);
     }
     let inner = text[1..text.len() - 1].trim_ascii();
     let Some((before, after)) = inner.split_once('=') else {
@@ -151,6 +142,19 @@ fn attribute(text: &str, preferred: char) -> Cow<'_, str> {
     let space = if flag.is_empty() { "" } else { " " };
     let name = name.trim_ascii_end();
     Cow::Owned(format!("[{name}{operator}={value}{space}{flag}]"))
+}
+
+fn quoted_attribute(text: &str, preferred: char) -> Cow<'_, str> {
+    let (other, replacement) = if preferred == '"' {
+        ('\'', "\"")
+    } else {
+        ('"', "'")
+    };
+    if text.matches(other).count() == 2 && !text.contains(preferred) {
+        Cow::Owned(text.replace(other, replacement))
+    } else {
+        Cow::Borrowed(text)
+    }
 }
 
 fn attribute_value(value: &str, quote: Option<char>, preferred: char) -> Cow<'_, str> {
