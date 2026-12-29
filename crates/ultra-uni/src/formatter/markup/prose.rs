@@ -1,5 +1,5 @@
 use super::{Node, Writer, space};
-use crate::formatter::{LINE_WIDTH, printer::text_width};
+use crate::formatter::printer::text_width;
 use std::borrow::Cow;
 
 impl Writer<'_> {
@@ -8,7 +8,7 @@ impl Writer<'_> {
             .chars()
             .rev()
             .take_while(|&c| c != '\n')
-            .take(LINE_WIDTH + 1)
+            .take(self.profile.line_width() + 1)
             .map(|c| text_width(c.encode_utf8(&mut [0; 4])))
             .sum()
     }
@@ -60,14 +60,14 @@ impl Writer<'_> {
             return;
         }
         let mut column = self.column();
-        if column + text_width(content) <= LINE_WIDTH || content.contains("  ") {
+        if column + text_width(content) <= self.profile.line_width() || content.contains("  ") {
             self.output.push_str(content);
             return;
         }
         for (i, word) in content.split(' ').enumerate() {
             let width = text_width(word);
             if i > 0 {
-                if !word.is_empty() && column + 1 + width > LINE_WIDTH {
+                if !word.is_empty() && column + 1 + width > self.profile.line_width() {
                     self.line(level);
                     column = level * 2;
                 } else {
