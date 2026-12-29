@@ -146,23 +146,28 @@ pub fn if_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
         let Some(alternative) = child(current, "alternative") else {
             break;
         };
-        let is_beside_brace = consequence
-            .is_some_and(|it| it.kind() == "statement_block" && !f.has_trailing_comments(it))
-            && !f.has_leading_comments(alternative);
-        parts.push(if is_beside_brace {
-            f.space()
+        let block = consequence.filter(|it| it.kind() == "statement_block");
+        parts.push(if f.oxfmt() {
+            oxfmt::before_clause(f, alternative, block.is_some())
         } else {
-            f.hard_line()
+            let is_beside_brace = block.is_some_and(|block| !f.has_trailing_comments(block))
+                && !f.has_leading_comments(alternative);
+            let gap = if is_beside_brace {
+                f.space()
+            } else {
+                f.hard_line()
+            };
+            f.concat([gap, f.leading_comments(alternative)])
         });
         let next = alternative
             .code_children()
             .next()
             .filter(|next| next.kind() == "if_statement" && !has_comments(f, *next));
         let Some(next) = next.filter(|_| !f.has_trailing_comments(alternative)) else {
-            parts.push(f.node(alternative));
+            parts.push(f.node_without_leading_comments(alternative));
             break;
         };
-        parts.extend([f.leading_comments(alternative), f.text("else ")]);
+        parts.push(f.text("else "));
         current = next;
     }
     f.concat(parts)
@@ -302,6 +307,11 @@ pub fn try_statement<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut parts = vec![f.text("try "), optional(f, child(node, "body"))];
     for clause in ["handler", "finalizer"] {
         if let Some(clause) = child(node, clause) {
+            if f.oxfmt() {
+                parts.push(oxfmt::before_clause(f, clause, true));
+                parts.push(f.node_without_leading_comments(clause));
+                continue;
+            }
             let is_apart = f.has_comment_line_before(clause);
             parts.push(if is_apart { f.hard_line() } else { f.space() });
             parts.push(f.node(clause));

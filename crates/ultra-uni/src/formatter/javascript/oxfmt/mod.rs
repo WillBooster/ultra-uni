@@ -7,6 +7,7 @@ mod chains;
 mod jsx;
 mod operators;
 mod parameters;
+mod statements;
 mod templates;
 mod types;
 
@@ -17,6 +18,7 @@ pub use chains::{chain, has_comment_line_in_chain};
 pub use jsx::{element, is_text_space};
 pub use operators::{binary, conditional, indents_in_parentheses, operands};
 pub use parameters::{has_modifier, has_nested_pattern, hugs_parameter, shares_lines};
+pub use statements::before_clause;
 pub use templates::{substitution, template};
 pub use types::{hugs_type_argument, is_optional_object};
 

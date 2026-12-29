@@ -478,6 +478,22 @@ test.each([
                   <span className="font-semibold">{result.translatedText}</span> in{' '}
 `,
   },
+  {
+    layout: 'keeps the blank line before a comment that precedes `else`',
+    file: 'vscode-markdownRenderer.ts',
+    lines: `      }
+
+      // Contains the start of link text, and no following tokens contain the link target
+      else if (lastLine.match(/(^|\\s)\\[\\w*[^\\]]*$/)) {
+`,
+  },
+  {
+    layout: 'leaves a comment beside the statement before `else`',
+    file: 'typescript-moduleNameResolver.ts',
+    lines: `      if (ownOptions) ownMap = getOrCreateMap(newOptions, /*create*/ true); // set new map for new options as ownMap
+      else redirectsMap.set(newOptions, ownMap); // Use existing map if oldOptions = undefined
+`,
+  },
 ])('$layout as oxfmt does: $file', async ({ file, lines }) => {
   expect(await format(file, 'oxfmt')).toContain(lines);
 });

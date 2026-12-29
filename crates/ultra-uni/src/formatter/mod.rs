@@ -1150,6 +1150,12 @@ impl<'a> Formatter<'a> {
             .is_empty()
     }
 
+    pub fn last_leading_comment(&self, node: Node<'a>) -> Option<Node<'a>> {
+        self.attached(node, |attached| &attached.leading)
+            .last()
+            .map(|&index| self.comments.nodes[index])
+    }
+
     /// Whether the leading comments of `node` put it on a line of its own.
     pub fn has_comment_line_before(&self, node: Node<'a>) -> bool {
         self.attached(node, |attached| &attached.leading)
