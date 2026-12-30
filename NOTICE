@@ -264,6 +264,9 @@ The TypeScript license and third-party notices are in typescript-LICENSE.txt
 and typescript-ThirdPartyNoticeText.txt in dist/ in the package and under
 test/fixtures/oss/LICENSES/ in the source tree.
 
+The CLI includes @willbooster/args, whose license and NOTICE are in args-LICENSE.txt
+and args-NOTICE.txt in dist/ in the package.
+
 The package field names used for comparison with oxfmt come from sort-package-json 1.0.0.
 MIT License
 

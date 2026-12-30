@@ -15,9 +15,9 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 
-import { defineCommand, runCli } from '@willbooster/args';
 import ignore from 'ignore';
 
+import { defineCommand, runCli } from '../dist/args.js';
 import {
   checkProject,
   detectLanguage,

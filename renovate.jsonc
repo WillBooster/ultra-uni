@@ -4,4 +4,13 @@
     "github>WillBooster/willbooster-configs:renovate.jsonc",
     "github>WillBooster/willbooster-configs:renovate-cargo-automerge.jsonc",
   ],
+  "packageRules": [
+    {
+      "description": "Release ultra-uni when @willbooster/args changes, because the published CLI bundles it although it is a development dependency",
+      "matchPackageNames": ["@willbooster/args"],
+      "semanticCommitType": "fix",
+      "groupName": "bundled packages",
+      "groupSlug": "bundled-packages",
+    },
+  ],
 }
