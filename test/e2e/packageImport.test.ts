@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import ts from 'typescript';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 const rootDir = path.resolve(import.meta.dirname, '..', '..');
@@ -28,6 +29,14 @@ console.log(JSON.stringify({ diagnostics, metrics: measure('python', 'def f(x):\
 
 afterAll(() => {
   rmSync(consumerDir, { force: true, recursive: true });
+});
+
+test('TypeScript can resolve the packed declarations without package exports', () => {
+  const options = { moduleResolution: ts.ModuleResolutionKind.Node10 };
+  const { resolvedModule } = ts.resolveModuleName('ultra-uni', path.join(consumerDir, 'app.ts'), options, ts.sys);
+  expect(resolvedModule?.resolvedFileName).toBe(
+    realpathSync(path.join(consumerDir, 'node_modules/ultra-uni/dist/index.d.ts'))
+  );
 });
 
 test.each(['node', 'bun'])('a plain import of the packed package works in %s', (runtime) => {
