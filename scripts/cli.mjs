@@ -145,9 +145,9 @@ const clonesCommand = defineCommand({
   name: 'clones',
   description: 'Print groups of copied code as JSON, the most redundant lines first',
   options: {
-    minTokens: integer('Smallest number of tokens in a copy'),
+    minTokens: integer('Smallest number of matching tokens, counting repeated statements of one shape once'),
     minSimilarity: integer('Smallest percentage of matching tokens'),
-    maxGapTokens: integer('Largest number of differing tokens between matches'),
+    maxGapTokens: integer('Largest number of tokens in the statements skipped between two matches'),
     ...inputOptions,
   },
   positionals,
