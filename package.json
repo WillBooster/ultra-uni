@@ -56,6 +56,7 @@
     "verify-full": "bun wb verify --full"
   },
   "dependencies": {
+    "@willbooster/args": "1.1.2",
     "ignore": "7.0.17"
   },
   "devDependencies": {

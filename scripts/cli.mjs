@@ -14,8 +14,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
 
+import { defineCommand, runCli } from '@willbooster/args';
 import ignore from 'ignore';
 
 import {
@@ -32,34 +32,6 @@ import {
 import { createSummary } from '../dist/summary.js';
 import { cleanFiles } from './cleanFiles.mjs';
 import { lintOutput } from './lintOutput.mjs';
-
-const usage = `Usage: ultra-uni <command> [options] <paths...>
-  lint     [--cache] [--config file.json] [--fix [--unsafe] | --fix-dangerously]
-           [--deny-warnings | --max-warnings N] [--quiet] [--json | --format json]
-           [--type-aware] [--type-check] [-A all] [--load-declarations] [--project-config file.json]
-  format   [--cache] [--check | --write] [--profile default|oxfmt]
-           [--sort-imports] [--sort-package-json]
-  measure  Print aggregate complexity metrics as JSON
-  clones   [--min-tokens N] [--min-similarity N] [--max-gap-tokens N]
-           Print groups of copied code as JSON, the most redundant lines first
-
-Pass files or directories. Directory searches skip nested Git repositories,
-dependencies, build outputs, lockfiles, test fixtures, symlinks and ignored paths.
-Narrow the selection with --language <name>, --ignore-path <file> and
---ignore-pattern <gitignore-pattern>. Each can be repeated.
-Use --no-error-on-unmatched-pattern to allow an empty selection.
-Automatic ignore files must be regular files. A linked ignore file stops the search.
-Use --cache to remember clean single-file checks under .cache/ultra-uni.
-
---type-aware adds project lint rules. --type-check also reports type errors.
--A all or --allow all keeps only syntax and type diagnostics and skips fixes.
-Only selected JS, TS, TSX and package.json files under the current directory
-form the project. --load-declarations adds referenced dependency types as
-read-only context. --project-config accepts checkProject options.
-
-Use --stdin-filepath <path> instead of paths to read standard input.
-With standard input, format prints the result unless --check is set.
-With files, format checks unless --write is set.`;
 
 const generated = new Set(['build', 'coverage', 'target', 'vendor', 'dist']);
 const excluded = ignore().add(`.git/
@@ -87,91 +59,141 @@ package-lock.json
 npm-shrinkwrap.json
 pnpm-lock.yaml`);
 
+const flag = (description) => ({ type: 'boolean', negation: 'forbid', description });
+const string = (placeholder, description) => ({ type: 'string', placeholder, description });
+const integer = (description) => ({ ...string('N', description), parse: parseInteger });
+
+const inputOptions = {
+  language: { ...string('name', 'Select only files of this language'), multiple: true },
+  ignorePath: { ...string('file', 'Skip the files that the patterns of this ignore file match'), multiple: true },
+  ignorePattern: { ...string('pattern', 'Skip the files that this gitignore pattern matches'), multiple: true },
+  errorOnUnmatchedPattern: { type: 'boolean', negation: 'only', description: 'Allow an empty selection' },
+  stdinFilepath: string('path', 'Read standard input instead of paths, as a file of this path'),
+};
+const positionals = { paths: { type: 'string', variadic: true, description: 'Files or directories' } };
+const cache = flag('Remember clean single-file checks under .cache/ultra-uni');
+
+const lintCommand = defineCommand({
+  name: 'lint',
+  description: 'Report syntax errors and lint findings',
+  options: {
+    cache,
+    config: string('file.json', 'Read the rules from this file'),
+    fix: { ...flag('Fix the findings that have a safe fix'), conflicts: ['fixDangerously'] },
+    unsafe: flag('Also apply unsafe fixes, with --fix'),
+    fixDangerously: flag('Same as --fix --unsafe'),
+    denyWarnings: { ...flag('Same as --max-warnings 0'), conflicts: ['maxWarnings'] },
+    maxWarnings: integer('Fail when there are more warnings'),
+    quiet: flag('Report only errors'),
+    json: { ...flag('Print the findings as JSON'), conflicts: ['format'] },
+    format: {
+      ...string('format', 'Print the findings as oxlint prints JSON'),
+      alias: 'f',
+      choices: ['json'],
+    },
+    typeAware: flag('Add the project lint rules'),
+    typeCheck: flag('Add the project lint rules and type errors'),
+    allow: {
+      ...string('rules', 'Keep only syntax and type diagnostics, and skip fixes'),
+      alias: 'A',
+      choices: ['all'],
+    },
+    loadDeclarations: flag('Add referenced dependency types as read-only context'),
+    projectConfig: string('file.json', 'Read the options of checkProject from this file'),
+    ...inputOptions,
+  },
+  positionals,
+  epilogue: `Only selected JS, TS, TSX and package.json files under the current directory
+form the project that --type-aware and --type-check analyze.`,
+  check: checkInputs,
+  run: ({ fix, unsafe, fixDangerously, ...flags }) =>
+    execute('lint', lintFiles, {
+      ...flags,
+      fix: (fix || fixDangerously) && flags.allow !== 'all',
+      unsafe: unsafe || fixDangerously,
+    }),
+});
+
+const formatCommand = defineCommand({
+  name: 'format',
+  description: 'List or rewrite the files that need formatting',
+  options: {
+    cache,
+    check: { ...flag('List the files that need formatting (default with files)'), conflicts: ['write'] },
+    write: flag('Rewrite the files'),
+    profile: string('default|oxfmt', 'Formatting profile'),
+    sortImports: flag('Sort imports'),
+    sortPackageJson: flag('Sort the keys of package.json files'),
+    ...inputOptions,
+  },
+  positionals,
+  epilogue: 'With --stdin-filepath, the result is printed unless --check is set.',
+  check: checkInputs,
+  run: (flags) => execute('format', formatFiles, flags),
+});
+
+const measureCommand = defineCommand({
+  name: 'measure',
+  description: 'Print aggregate complexity metrics as JSON',
+  options: inputOptions,
+  positionals,
+  check: checkInputs,
+  run: (flags) => execute('measure', measureFiles, flags),
+});
+
+const clonesCommand = defineCommand({
+  name: 'clones',
+  description: 'Print groups of copied code as JSON, the most redundant lines first',
+  options: {
+    minTokens: integer('Smallest number of tokens in a copy'),
+    minSimilarity: integer('Smallest percentage of matching tokens'),
+    maxGapTokens: integer('Largest number of differing tokens between matches'),
+    ...inputOptions,
+  },
+  positionals,
+  check: checkInputs,
+  run: (flags) => execute('clones', compareFiles, flags),
+});
+
 try {
-  process.exitCode = await main(process.argv.slice(2));
+  await runCli({
+    name: 'ultra-uni',
+    commands: [lintCommand, formatCommand, measureCommand, clonesCommand],
+    epilogue: `Pass files or directories. Directory searches skip nested Git repositories,
+dependencies, build outputs, lockfiles, test fixtures, symlinks and ignored paths.
+Automatic ignore files must be regular files. A linked ignore file stops the search.
+Run 'ultra-uni <command> --help' for the options of a command.`,
+    onUsageError(error) {
+      error.exitCode = 2;
+    },
+  });
 } catch (error) {
   console.error(error.message);
   process.exitCode = 2;
 }
 
-function main([command, ...args]) {
-  const flag = { type: 'boolean' };
-  const string = { type: 'string' };
-  const list = { ...string, multiple: true };
-  const commands = new Map([
-    [
-      'lint',
-      {
-        allow: { ...string, short: 'A' },
-        config: string,
-        cache: flag,
-        fix: flag,
-        'fix-dangerously': flag,
-        unsafe: flag,
-        'deny-warnings': flag,
-        'max-warnings': string,
-        quiet: flag,
-        json: flag,
-        format: { ...string, short: 'f' },
-        'type-aware': flag,
-        'type-check': flag,
-        'load-declarations': flag,
-        'project-config': string,
-      },
-    ],
-    [
-      'format',
-      { cache: flag, check: flag, write: flag, profile: string, 'sort-imports': flag, 'sort-package-json': flag },
-    ],
-    ['measure', {}],
-    ['clones', { 'min-tokens': string, 'min-similarity': string, 'max-gap-tokens': string }],
-  ]);
-  if (command === '--help' || command === '-h') return help();
-  if (!commands.has(command)) throw new Error(usage);
-  const { positionals, values } = parseArgs({
-    args,
-    allowPositionals: true,
-    options: {
-      ...commands.get(command),
-      language: list,
-      'ignore-pattern': list,
-      'ignore-path': list,
-      'no-error-on-unmatched-pattern': flag,
-      'stdin-filepath': string,
-      help: { ...flag, short: 'h' },
-    },
-  });
-  if (values.help) return help();
-  if (values.allow !== undefined && values.allow !== 'all') throw new Error('--allow expects all');
-  if (values['fix-dangerously']) {
-    if (values.fix) throw new Error('Choose one of --fix and --fix-dangerously');
-    values.fix = true;
-    values.unsafe = true;
-  }
-  validateOptions(values, positionals);
-  if (values.allow === 'all') values.fix = false;
-  const stdin = values['stdin-filepath'];
-  const files = stdin === undefined ? collect(positionals, command, values) : new Map([[stdin, languageOf(stdin)]]);
-  if (files.size === 0 && !values['no-error-on-unmatched-pattern']) throw new Error('No supported files selected');
-  const actions = { clones: compareFiles, format: formatFiles, lint: lintFiles, measure: measureFiles };
-  return run(actions[command](values, files), files, stdin !== undefined);
+function parseInteger(value) {
+  const number = Number(value);
+  if (!/^\d+$/u.test(value) || !Number.isSafeInteger(number)) throw new Error('Expected a non-negative integer.');
+  return number;
 }
 
-function help() {
-  console.log(usage);
-  return 0;
-}
-
-function validateOptions(values, positionals) {
-  const stdin = values['stdin-filepath'];
-  if (stdin === undefined && positionals.length === 0) throw new Error('Pass paths or --stdin-filepath');
-  if (stdin !== undefined && values.cache) throw new Error('--cache requires files on disk');
-  const filters = values.language || values['ignore-path'] || values['ignore-pattern'];
-  if (stdin !== undefined && (positionals.length > 0 || filters || values.write || values.fix)) {
+function checkInputs(flags) {
+  const isStdin = flags.stdinFilepath !== undefined;
+  if (!isStdin && flags.paths.length === 0) throw new Error('Pass paths or --stdin-filepath');
+  if (isStdin && flags.cache) throw new Error('--cache requires files on disk');
+  const filters = flags.language || flags.ignorePath || flags.ignorePattern;
+  if (isStdin && (flags.paths.length > 0 || filters || flags.write || flags.fix || flags.fixDangerously)) {
     throw new Error('--stdin-filepath cannot be combined with paths, filters, --write or --fix');
   }
-  if (values.write && values.check) throw new Error('Choose one of --check and --write');
-  if (values.unsafe && !values.fix) throw new Error('--unsafe requires --fix');
+  if (flags.unsafe && !flags.fix && !flags.fixDangerously) throw new Error('--unsafe requires --fix');
+}
+
+async function execute(command, action, flags) {
+  const stdin = flags.stdinFilepath;
+  const files = stdin === undefined ? collect(flags.paths, command, flags) : new Map([[stdin, languageOf(stdin)]]);
+  if (files.size === 0 && flags.errorOnUnmatchedPattern) throw new Error('No supported files selected');
+  process.exitCode = await run(action(flags, files), files, stdin !== undefined);
 }
 
 function run(action, files, stdin) {
@@ -203,9 +225,9 @@ function measureFiles() {
 
 function compareFiles(flags) {
   const options = {
-    minTokens: readInteger(flags, 'min-tokens'),
-    maxGapTokens: readInteger(flags, 'max-gap-tokens'),
-    minSimilarity: readInteger(flags, 'min-similarity'),
+    minTokens: flags.minTokens,
+    maxGapTokens: flags.maxGapTokens,
+    minSimilarity: flags.minSimilarity,
   };
   findClones({}, options);
   const sources = Object.create(null);
@@ -220,22 +242,15 @@ function compareFiles(flags) {
   };
 }
 
-function readInteger(flags, name) {
-  const value = flags[name];
-  if (value === undefined) return;
-  if (!/^\d+$/.test(value)) throw new Error(`--${name} requires a non-negative integer`);
-  return Number(value);
-}
-
 function formatFiles(flags) {
   const options = {
     ...(flags.profile === undefined ? {} : { profile: flags.profile }),
-    sortImports: Boolean(flags['sort-imports']),
-    sortPackageJson: Boolean(flags['sort-package-json']),
+    sortImports: Boolean(flags.sortImports),
+    sortPackageJson: Boolean(flags.sortPackageJson),
   };
   if (flags.profile !== undefined) format('text', '', options);
   const cache = flags.cache ? cleanFiles('format', options) : undefined;
-  const isStdin = flags['stdin-filepath'] !== undefined;
+  const isStdin = flags.stdinFilepath !== undefined;
   const basename = isStdin ? path.win32.basename : path.basename;
   return {
     process(file, language, source) {
@@ -316,7 +331,7 @@ function lintProject(flags, files, lintOptions) {
     },
     async report(output, status) {
       const checks = status === 2 ? undefined : project;
-      const result = await analyzeProject(sources, checks, lintOptions, shared, flags['load-declarations']);
+      const result = await analyzeProject(sources, checks, lintOptions, shared, flags.loadDeclarations);
       for (const [file, { findings, text }] of pending) {
         output.add(file, text ?? sources[file], combineDiagnostics(file, findings, result));
       }
@@ -334,16 +349,16 @@ async function analyzeProject(sources, project, lint, shared, dependencies) {
 }
 
 function projectOptions(flags) {
-  const config = flags['project-config'];
-  if (!flags['type-aware'] && !flags['type-check']) {
-    if (flags['load-declarations']) throw new Error('--load-declarations requires --type-aware or --type-check');
+  const config = flags.projectConfig;
+  if (!flags.typeAware && !flags.typeCheck) {
+    if (flags.loadDeclarations) throw new Error('--load-declarations requires --type-aware or --type-check');
     if (config !== undefined) throw new Error('--project-config requires --type-aware or --type-check');
     return;
   }
-  if (flags['stdin-filepath'] !== undefined) throw new Error('Project checks require file or directory paths');
+  if (flags.stdinFilepath !== undefined) throw new Error('Project checks require file or directory paths');
   const options = readConfig(config);
   if (options !== undefined) checkProject({}, options);
-  return { ...options, typeCheck: Boolean(flags['type-check']) };
+  return { ...options, typeCheck: Boolean(flags.typeCheck) };
 }
 
 function combineDiagnostics(file, findings, result) {
@@ -431,8 +446,8 @@ function collect(paths, command, flags) {
 }
 
 function fileFilters(command, flags) {
-  const patterns = (flags['ignore-path'] ?? []).map(readSource);
-  for (const pattern of flags['ignore-pattern'] ?? []) patterns.push(pattern);
+  const patterns = (flags.ignorePath ?? []).map(readSource);
+  for (const pattern of flags.ignorePattern ?? []) patterns.push(pattern);
   const names = ['.gitignore', '.ultra-uniignore'];
   if (command === 'lint') names.push('.eslintignore');
   if (command === 'format') names.push('.prettierignore');
