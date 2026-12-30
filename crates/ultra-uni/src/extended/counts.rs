@@ -48,7 +48,9 @@ pub(super) fn measure(
         while let Some(i) = ends.next_if(|&i| functions[i].token_end == index) {
             let counts = sweep.ranges.sum(functions.len() - i);
             functions[i].halstead = counts.halstead();
-            functions[i].dep_degree = dependencies.then_some(counts.reads);
+            if dependencies {
+                functions[i].dep_degree = Some(counts.reads);
+            }
         }
         if let Some(token) = tokens.items.get(index) {
             while let Some(function) = functions.get(started).filter(|f| f.token_start == index) {

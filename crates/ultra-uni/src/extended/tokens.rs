@@ -113,7 +113,10 @@ pub(super) fn collect<'a>(
     let lines = LineIndex::new(source);
     let mut kinds = KindCache::new();
     let mut path: Vec<Context> = Vec::new();
-    let mut tokens = Tokens::default();
+    let mut tokens = Tokens {
+        scoped_reads: (language == "haskell").then(|| super::haskell::reads(root, source, &lines)),
+        ..Tokens::default()
+    };
     let mut accessors = Accessors::default();
     walk_cursor(root, |cursor, depth| {
         path.truncate(depth);
