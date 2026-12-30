@@ -1,6 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { build } from 'rolldown';
 
 import { buildResolver } from './buildResolver.mjs';
 
@@ -56,6 +59,7 @@ const binary = path.join(distDir, 'ultra_uni_bg.wasm');
 const bindings = workerBindings();
 runTool('worker-memory', binary);
 await buildResolver(distDir);
+await bundleArgs();
 for (const helper of ['cloneData', 'functionTokens', 'oxlintDiagnostics', 'summary']) {
   fs.copyFileSync(path.join(import.meta.dirname, `${helper}.mjs`), path.join(distDir, `${helper}.js`));
 }
@@ -242,6 +246,16 @@ export function oxlintDiagnostics(
 ): OxlintDiagnostic[];
 `
 );
+
+// As a dependency, the parser would keep the package from installing where a release-age limit or the
+// Node.js versions in its `engines` refuse it.
+async function bundleArgs() {
+  const entry = fileURLToPath(import.meta.resolve('@willbooster/args'));
+  await build({ input: entry, platform: 'node', output: { file: path.join(distDir, 'args.js'), format: 'esm' } });
+  for (const notice of ['LICENSE', 'NOTICE']) {
+    fs.copyFileSync(path.join(path.dirname(entry), '..', notice), path.join(distDir, `args-${notice}.txt`));
+  }
+}
 
 // The module target caches one instance and views into its memory. The
 // no-modules target lets each replacement start with fresh binding state.

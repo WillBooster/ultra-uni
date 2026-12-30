@@ -1,9 +1,7 @@
 import { oxlintDiagnostics } from '../dist/oxlintDiagnostics.js';
 
 export function lintOutput(flags, count) {
-  if (flags.format !== undefined && flags.format !== 'json') throw new Error('--format expects json');
-  if (flags.format && flags.json) throw new Error('Choose one of --json and --format json');
-  const limit = warningLimit(flags);
+  const limit = flags.maxWarnings ?? (flags.denyWarnings ? 0 : Infinity);
   let warnings = 0;
   let hasErrors = false;
   const report = reporter(flags, count);
@@ -50,16 +48,6 @@ function lintStatus(hasErrors, warnings, limit, quiet) {
   if (warnings <= limit) return hasErrors ? 1 : 0;
   if (quiet) console.error(`Warning limit exceeded (${warnings} > ${limit})`);
   return 1;
-}
-
-function warningLimit(flags) {
-  const value = flags['max-warnings'];
-  if (value === undefined) return flags['deny-warnings'] ? 0 : Infinity;
-  if (flags['deny-warnings']) throw new Error('Choose one of --deny-warnings and --max-warnings');
-  if (!/^\d+$/u.test(value) || !Number.isSafeInteger(Number(value))) {
-    throw new Error('--max-warnings expects a nonnegative integer');
-  }
-  return Number(value);
 }
 
 function printDiagnostic(file, finding) {
