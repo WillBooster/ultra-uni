@@ -110,7 +110,7 @@ Haskell coverage follows the bundled grammar. GHC unboxed sums produce syntax di
 
 ### Command line
 
-Install `ultra-uni` in the project and run the CLI with Node.js 20 or newer or Bun.
+Install `ultra-uni` in the project and run the CLI with Node.js 20 or newer or Bun. An npm install with `engine-strict` needs Node.js 24 or newer, because a dependency declares it.
 
 ```sh
 bunx ultra-uni lint --deny-warnings src/*.ts
