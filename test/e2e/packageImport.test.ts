@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import os from 'node:os';
 import path from 'node:path';
 
-import ts from 'typescript';
+import ts from 'typescript6';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 
 const rootDir = path.resolve(import.meta.dirname, '..', '..');

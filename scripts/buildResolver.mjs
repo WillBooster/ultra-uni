@@ -5,7 +5,7 @@ import { build } from 'rolldown';
 
 /** TypeScript publishes its parser only inside the compiler and language service bundle. */
 export async function buildResolver(distDir) {
-  const input = fileURLToPath(import.meta.resolve('typescript'));
+  const input = fileURLToPath(import.meta.resolve('typescript6'));
   await build({
     input,
     platform: 'node',
