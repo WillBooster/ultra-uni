@@ -73,6 +73,7 @@
     "oxlint-tsgolint": "7.1.2000",
     "rolldown": "1.5.1",
     "semantic-release": "25.0.9",
+    "typescript6": "npm:typescript@6.0.3",
     "vitest": "5.1.2",
     "zod": "4.6.7"
   }
