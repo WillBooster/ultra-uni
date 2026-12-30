@@ -4,6 +4,10 @@
     [
       "@semantic-release/commit-analyzer",
       {
+        "releaseRules": [
+          { "breaking": true, "release": "major" },
+          { "type": "revert", "release": "patch" }
+        ],
         "parserOpts": {
           "headerPattern": "^(\\w*)(?:\\((.*)\\))?!?: (.*)$",
           "breakingHeaderPattern": "^(\\w*)(?:\\((.*)\\))?!: (.*)$",
