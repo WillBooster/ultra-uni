@@ -8,13 +8,21 @@ goals:
 
 # ultra-uni
 
+[![npm version](https://img.shields.io/npm/v/ultra-uni.svg)](https://www.npmjs.com/package/ultra-uni)
+[![license](https://img.shields.io/npm/l/ultra-uni.svg)](https://www.npmjs.com/package/ultra-uni)
 [![Test](https://github.com/WillBooster/ultra-uni/actions/workflows/test.yml/badge.svg)](https://github.com/WillBooster/ultra-uni/actions/workflows/test.yml)
 [![Test rust](https://github.com/WillBooster/ultra-uni/actions/workflows/test-rust.yml/badge.svg)](https://github.com/WillBooster/ultra-uni/actions/workflows/test-rust.yml)
+[![semantic-release](https://img.shields.io/badge/%20%20%F0%9F%93%A6%F0%9F%9A%80-semantic--release-e10079.svg)](https://github.com/semantic-release/semantic-release)
 [![wbfy](https://img.shields.io/badge/wbfy-22.13.0-1e90ff.svg)](https://github.com/WillBooster/shared/tree/main/packages/wbfy)
 
 All-in-one metrics, linter, and formatter for multiple languages, built for WebAssembly and Cloudflare Workers.
 
 ## Usage
+
+```sh
+npm install ultra-uni
+npx ultra-uni measure src
+```
 
 Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and Next.js or vinext apps, both in server code and in client components. It loads its WebAssembly binary on import, so the functions need no setup call.
 
