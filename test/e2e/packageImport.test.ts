@@ -194,6 +194,9 @@ test.each(['node', 'bun'])('the packed gauge adapter returns function and duplic
     assert.equal(defaults.duplication.duplicateBlockCount, 0);
     const duplication = { minTokens: NaN, maxGapTokens: NaN, minSimilarityPercent: NaN };
     assert.deepEqual(measureCode(code, { language: 'jsx', duplication }), defaults);
+    const percent = minSimilarityPercent => measureCode(code, { language: 'jsx', duplication: { minSimilarityPercent } });
+    assert.deepEqual(percent(0.55 * 100), percent(55));
+    assert.throws(() => percent(100.5));
     assert.throws(() => measureCode('', {language:'other'}), /Unsupported language/);
   `;
   execFileSync(runtime, ['--input-type=module', '--eval', script], { cwd: consumerDir });

@@ -41,7 +41,7 @@ export function measureCode(code, { language: name, includeSyntaxTree, duplicati
     {
       minTokens: threshold(duplication.minTokens, 40),
       maxGapTokens: threshold(duplication.maxGapTokens, 30),
-      minSimilarity: threshold(duplication.minSimilarityPercent, 70),
+      minSimilarity: threshold(duplication.minSimilarityPercent, 70, 100),
     }
   );
   const file = metrics[path];
@@ -68,8 +68,9 @@ export function measureCode(code, { language: name, includeSyntaxTree, duplicati
   };
 }
 
-function threshold(value, fallback) {
-  return value === undefined || Number.isNaN(value) ? fallback : value;
+function threshold(value, fallback, max = 0xff_ff_ff_ff) {
+  if (value === undefined || Number.isNaN(value)) return fallback;
+  return Number.isFinite(value) && value >= 0 && value <= max ? Math.trunc(value) : value;
 }
 
 function functionMetrics(fn, extras) {
