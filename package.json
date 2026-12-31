@@ -21,10 +21,10 @@
   },
   "files": [
     "dist/",
+    "gauge.d.ts",
     "scripts/cleanFiles.mjs",
     "scripts/cli.mjs",
     "scripts/declarations.mjs",
-    "scripts/gauge.d.mts",
     "scripts/gauge.mjs",
     "scripts/lintOutput.mjs",
     "NOTICE"
@@ -39,7 +39,7 @@
       "node": "./dist/node.js"
     },
     "./gauge": {
-      "types": "./scripts/gauge.d.mts",
+      "types": "./gauge.d.ts",
       "default": "./scripts/gauge.mjs"
     }
   },

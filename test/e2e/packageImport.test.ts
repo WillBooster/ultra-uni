@@ -33,10 +33,13 @@ afterAll(() => {
 
 test('TypeScript can resolve the packed declarations without package exports', () => {
   const options = { moduleResolution: ts.ModuleResolutionKind.Node10 };
-  const { resolvedModule } = ts.resolveModuleName('ultra-uni', path.join(consumerDir, 'app.ts'), options, ts.sys);
-  expect(resolvedModule?.resolvedFileName).toBe(
-    realpathSync(path.join(consumerDir, 'node_modules/ultra-uni/dist/index.d.ts'))
-  );
+  for (const [name, file] of [
+    ['ultra-uni', 'dist/index.d.ts'],
+    ['ultra-uni/gauge', 'gauge.d.ts'],
+  ] as const) {
+    const { resolvedModule } = ts.resolveModuleName(name, path.join(consumerDir, 'app.ts'), options, ts.sys);
+    expect(resolvedModule?.resolvedFileName).toBe(realpathSync(path.join(consumerDir, 'node_modules/ultra-uni', file)));
+  }
 });
 
 test.each(['node', 'bun'])('a plain import of the packed package works in %s', (runtime) => {
