@@ -161,3 +161,34 @@ test('a throwing input callback releases the copied project and propagates the e
   `;
   execFileSync('node', ['--input-type=module', '--eval', script], { cwd: consumerDir });
 });
+
+test.each(['node', 'bun'])('the packed gauge adapter returns function and duplicate ranges in %s', (runtime) => {
+  const script = `
+    import assert from 'node:assert/strict';
+    import { detectLanguage, measureCode } from 'ultra-uni/gauge';
+    import { measureExtended } from 'ultra-uni';
+
+    assert.equal(detectLanguage('index.JSX'), 'jsx');
+    assert.equal(detectLanguage('main.C'), 'cpp');
+    assert.equal(detectLanguage('test.css'), undefined);
+    const prefix = '/*😀*/ ';
+    const fn = 'function f(x){if(x) return x; return 0;}';
+    const code = prefix + fn + '\\n' + fn.replace('f(', 'g(');
+    const result = measureCode(code, {language:'js', duplication:{minTokens:8}, includeSyntaxTree:true});
+    const file = measureExtended('javascript', code);
+    assert.equal(result.language, 'javascript');
+    assert.equal(result.ncssCount, file.ncss);
+    assert.equal(result.cyclomaticComplexity, file.cyclomaticComplexity);
+    assert.equal(result.maxCognitiveComplexity, 1);
+    assert.equal(result.functions[0].startColumn, prefix.length);
+    assert.equal(result.functions[0].endColumn, prefix.length + fn.length);
+    assert.equal(result.functions[1].depDegree, 2);
+    assert.equal(result.duplication.duplicateBlockCount, 1);
+    assert.deepEqual(result.duplication.duplicateLineNumbers, [1, 2]);
+    assert.equal(result.duplication.duplicationRatio, 1);
+    assert.ok(result.syntaxTree.includes('function_declaration'));
+    assert.equal(measureCode(code, {language:'jsx'}).duplication.duplicateBlockCount, 0);
+    assert.throws(() => measureCode('', {language:'other'}), /Unsupported language/);
+  `;
+  execFileSync(runtime, ['--input-type=module', '--eval', script], { cwd: consumerDir });
+});

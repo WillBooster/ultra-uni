@@ -10,6 +10,7 @@ import {
   measure,
   measureDetailed,
   measureExtended,
+  measureExtendedFiles,
   measureFiles,
   measureSummary,
   oxlintDiagnostics,
@@ -45,6 +46,7 @@ export default {
       if (operation === 'checkProject') return Response.json({ result: checkProject(files, options) });
       if (operation === 'verifyFiles') return Response.json({ result: verifyFiles(files, options) });
       if (operation === 'formatFiles') return Response.json({ result: formatFiles(files, options) });
+      if (operation === 'measureExtendedFiles') return Response.json({ result: measureExtendedFiles(files, options) });
       if (operation === 'measureFiles') return Response.json({ result: measureFiles(files, options) });
       if (operation === 'summarizeFiles') return Response.json({ result: summarizeFiles(Object.entries(files)) });
       return Response.json({ result: operations[operation](language, source, options) });

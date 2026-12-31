@@ -217,6 +217,24 @@ Halstead counts and dependency degree are syntactic estimates for ranking refact
 
 The native equivalents are `ultra_uni::extended::measure_extended_source` and `ExtendedMetrics::function_tokens`.
 
+For a whole project, `measureExtendedFiles(files, cloneOptions)` returns a `ProjectMetrics<ExtendedMetrics>`. Its `metrics` map has the same entries as calling `measureExtended` on each recognized file. Its `clones` include copies across files. It collects both from the same trees and keeps clone data inside WebAssembly. For projects too large to hold in memory, use [transferable clone data](#copied-code) to process one source at a time.
+
+#### Migrating single-file measurements from code-gauge
+
+For callers of `measureCode`, change the import to `ultra-uni/gauge`. The adapter covers the 13 shared language names, including JSX. For example, a threshold check can keep reading `ncssCount` and zero-based UTF-16 columns.
+
+```ts
+import { detectLanguage, measureCode } from 'ultra-uni/gauge';
+
+const language = detectLanguage('index.ts');
+if (language) {
+  const report = measureCode('export const twice = (x: number) => x * 2;', { language });
+  console.log(report.ncssCount, report.functions[0]?.startColumn);
+}
+```
+
+The adapter uses ultra-uni's language detection and metric definitions. Recalculate baselines before comparing revisions. For example, `duplicateBlockCount` counts extra copies in each [clone group](#copied-code), even when a copy contains gaps. The `duplication` options default to `minTokens: 40`, `maxGapTokens: 30` and `minSimilarityPercent: 70`. Set `includeSyntaxTree: true` to parse again for the tree. For totals alone, use `summarizeFiles` to skip function details and clone detection. For project scans, use `measureExtendedFiles` directly. The adapter does not provide the code-gauge CLI or its native worker pool.
+
 #### Rust API
 
 Rust callers can depend on the `ultra-uni` crate in this repository and use `measure_source` directly. `Detail::Summary`, `Detail::Full` and `Detail::Detailed` correspond to the three JavaScript measurement functions. The result exposes typed fields and implements `serde::Serialize` with the same JSON keys as the JavaScript API.

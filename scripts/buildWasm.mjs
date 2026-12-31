@@ -23,10 +23,13 @@ const metadata = JSON.parse(
 const languageCrate = metadata.packages.find((pkg) => pkg.name === 'tree-sitter-language');
 const wasmHeadersDir = path.join(path.dirname(languageCrate.manifest_path), 'wasm', 'include');
 
-const grammarFlags = metadata.packages.flatMap(({ name }) =>
-  name.startsWith('willbooster-tree-sitter-') ? ['--config', `profile.release.package.${name}.opt-level="s"`] : []
+const compact = new Set(['apollo-parser', 'libyaml-rs', 'pulldown-cmark', 'smtlite']);
+const sizeFlags = metadata.packages.flatMap(({ name }) =>
+  compact.has(name) || name.startsWith('willbooster-tree-sitter-')
+    ? ['--config', `profile.release.package.${name}.opt-level="s"`]
+    : []
 );
-execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'ultra-uni', ...grammarFlags], {
+execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'ultra-uni', ...sizeFlags], {
   cwd: rootDir,
   env: {
     ...process.env,
@@ -80,6 +83,7 @@ const operations = [
   'measure',
   'measureDetailed',
   'measureExtended',
+  'measureExtendedFiles',
   'measureFiles',
   'measureSummary',
   'prepareExtendedFile',
