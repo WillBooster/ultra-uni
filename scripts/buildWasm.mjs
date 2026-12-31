@@ -23,10 +23,13 @@ const metadata = JSON.parse(
 const languageCrate = metadata.packages.find((pkg) => pkg.name === 'tree-sitter-language');
 const wasmHeadersDir = path.join(path.dirname(languageCrate.manifest_path), 'wasm', 'include');
 
-const grammarFlags = metadata.packages.flatMap(({ name }) =>
-  name.startsWith('willbooster-tree-sitter-') ? ['--config', `profile.release.package.${name}.opt-level="s"`] : []
+const compact = new Set(['apollo-parser', 'libyaml-rs', 'pulldown-cmark']);
+const sizeFlags = metadata.packages.flatMap(({ name }) =>
+  compact.has(name) || name.startsWith('willbooster-tree-sitter-')
+    ? ['--config', `profile.release.package.${name}.opt-level="s"`]
+    : []
 );
-execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'ultra-uni', ...grammarFlags], {
+execFileSync('cargo', ['build', '--release', '--target', target, '--package', 'ultra-uni', ...sizeFlags], {
   cwd: rootDir,
   env: {
     ...process.env,
@@ -80,6 +83,7 @@ const operations = [
   'measure',
   'measureDetailed',
   'measureExtended',
+  'measureExtendedFiles',
   'measureFiles',
   'measureSummary',
   'prepareExtendedFile',
@@ -105,6 +109,7 @@ let initial;
 let active = false;
 let api = start();
 const detectMetricLanguage = checked('detectMetricLanguage');
+export const measureGauge = checked('measureGauge');
 export const findPreparedClones = checked('findPreparedClones');
 ${operations.map((name) => `export const ${name} = checked('${name}');`).join('\n')}
 
@@ -176,6 +181,7 @@ for (const [fileName, setup] of Object.entries(entryPoints)) {
     fileName === 'workerd.js'
       ? ''
       : `import { detectMetricLanguage, findPreparedClones as compare, measureSummary } from './ultra_uni.js';
+export { measureGauge } from './ultra_uni.js';
 export const findPreparedClones = (files, options) => compare(cloneData(files), options);
 ${exports}`;
   fs.writeFileSync(path.join(distDir, fileName), `${setup}\n${bindings}${helpers}`);

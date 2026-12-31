@@ -21,9 +21,11 @@
   },
   "files": [
     "dist/",
+    "gauge.d.ts",
     "scripts/cleanFiles.mjs",
     "scripts/cli.mjs",
     "scripts/declarations.mjs",
+    "scripts/gauge.mjs",
     "scripts/lintOutput.mjs",
     "NOTICE"
   ],
@@ -35,6 +37,10 @@
       "workerd": "./dist/workerd.js",
       "browser": "./dist/browser.js",
       "node": "./dist/node.js"
+    },
+    "./gauge": {
+      "types": "./gauge.d.ts",
+      "default": "./scripts/gauge.mjs"
     }
   },
   "publishConfig": {

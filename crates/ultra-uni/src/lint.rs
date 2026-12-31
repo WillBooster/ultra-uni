@@ -677,6 +677,18 @@ impl<'a> LineIndex<'a> {
 }
 
 impl Position {
+    pub(crate) fn in_source_order(source: &str) -> impl FnMut(usize) -> Self {
+        let mut position = Self { line: 1, column: 1 };
+        let mut previous = 0;
+        move |byte| {
+            for ch in source[previous..byte].chars() {
+                position.advance(ch);
+            }
+            previous = byte;
+            position
+        }
+    }
+
     fn advance(&mut self, ch: char) {
         if ch == '\n' {
             self.line += 1;

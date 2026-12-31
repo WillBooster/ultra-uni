@@ -110,11 +110,12 @@ pub(super) fn collect<'a>(
     terms: &mut HashMap<&'a str, u32>,
 ) -> Tokens {
     let rules = positions::for_language(language);
-    let lines = LineIndex::new(source);
+    let mut position = Position::in_source_order(source);
     let mut kinds = KindCache::new();
     let mut path: Vec<Context> = Vec::new();
     let mut tokens = Tokens {
-        scoped_reads: (language == "haskell").then(|| super::haskell::reads(root, source, &lines)),
+        scoped_reads: (language == "haskell")
+            .then(|| super::haskell::reads(root, source, &LineIndex::new(source))),
         ..Tokens::default()
     };
     let mut accessors = Accessors::default();
@@ -126,27 +127,24 @@ pub(super) fn collect<'a>(
         if node.is_named() && category == Kind::Comment || node.byte_range().is_empty() {
             return false;
         }
+        let field = cursor.field_name();
         let role = path.last_mut().map_or(Role::Other, |parent| {
-            parent.child_role(rules, cursor.field_name().unwrap_or_default(), kind)
+            parent.child_role(rules, field.unwrap_or_default(), kind)
         });
         let Some(text) = token_text(node, category, source) else {
             accessors.enter(node, source, tokens.items.len());
-            path.push(Context::new(node, role, path.last(), cursor.field_name()));
+            path.push(Context::new(node, role, path.last(), field));
             return true;
         };
         let parent = path.last().map_or("", |context| context.kind);
-        let kind = token_kind(node, text, parent, cursor.field_name());
+        let kind = token_kind(node, text, parent, field);
         let class = classify(node, category, kind, text);
         let (symbol, term) = identity(kind, class, text, parent, terms, tokens.items.last_mut());
-        if class == Class::Name && accessors.binds(node.start_byte(), text) {
-            tokens
-                .implicit
-                .entry(accessors.start)
-                .or_default()
-                .insert(symbol);
+        if class == Class::Name {
+            accessors.record_binding(node.start_byte(), text, symbol, &mut tokens);
         }
         tokens.items.push(Token {
-            start: lines.position(node.start_byte()),
+            start: position(node.start_byte()),
             symbol,
             term,
             role: variable_role(kind, class, role, text),
@@ -184,10 +182,17 @@ impl<'a> Accessors<'a> {
         }
     }
 
-    fn binds(&self, at: usize, name: &str) -> bool {
-        at < self.end
+    fn record_binding(&self, at: usize, name: &str, symbol: i32, tokens: &mut Tokens) {
+        if at < self.end
             && (self.takes_value && name == "value"
                 || at < self.indexer_end && self.parameters.contains(name))
+        {
+            tokens
+                .implicit
+                .entry(self.start)
+                .or_default()
+                .insert(symbol);
+        }
     }
 }
 
