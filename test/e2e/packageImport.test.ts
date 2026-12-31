@@ -195,3 +195,20 @@ test.each(['node', 'bun'])('the packed gauge adapter returns function and duplic
   `;
   execFileSync(runtime, ['--input-type=module', '--eval', script], { cwd: consumerDir });
 });
+
+test('gauge excludes comment-only lines from clone occurrences and file coverage', () => {
+  const script = `
+    import assert from 'node:assert/strict';
+    import { readFileSync } from 'node:fs';
+    import { measureCode } from 'ultra-uni/gauge';
+
+    const { duplication } = measureCode(readFileSync(process.argv[1], 'utf8'), { language: 'c' });
+    const covered = duplication.duplicateBlockGroups.flat().flatMap(copy => copy.lineNumbers);
+    for (const line of [903, 1038]) {
+      assert.ok(!covered.includes(line));
+      assert.ok(!duplication.duplicateLineNumbers.includes(line));
+    }
+  `;
+  const fixture = path.join(rootDir, 'test/fixtures/oss/curl-ldap.c');
+  execFileSync('node', ['--input-type=module', '--eval', script, fixture], { cwd: consumerDir });
+});

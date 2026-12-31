@@ -61,7 +61,7 @@ export function measureCode(code, { language: name, includeSyntaxTree, duplicati
     maxCognitiveComplexity,
     nestingDepth: file.maxNestingDepth,
     ncssCount: file.ncss,
-    duplication: duplicationMetrics(clones, file.lines.code),
+    duplication: duplicationMetrics(clones, file.codeLineNumbers),
     halstead: file.halstead,
     syntaxTree: includeSyntaxTree ? syntaxTree(language === 'jsx' ? 'javascript' : language, code) : undefined,
   };
@@ -93,12 +93,14 @@ function functionMetrics(fn, extras) {
 }
 
 function duplicationMetrics(groups, codeLines) {
+  const code = groups.length > 0 ? new Set(codeLines) : undefined;
   const lines = new Set();
   let maxDuplicateBlockSize = 0;
   let duplicateBlockCount = 0;
   const duplicateBlockGroups = groups.map(({ copies }) => {
     duplicateBlockCount += copies.length - 1;
-    return copies.map(({ start, end, lineNumbers, tokens }) => {
+    return copies.map(({ start, end, lineNumbers: matched, tokens }) => {
+      const lineNumbers = matched.filter((line) => code.has(line));
       for (const line of lineNumbers) lines.add(line);
       maxDuplicateBlockSize = Math.max(maxDuplicateBlockSize, tokens);
       return { startLine: start.line, endLine: end.line, lineNumbers, tokenCount: tokens };
@@ -110,7 +112,7 @@ function duplicationMetrics(groups, codeLines) {
     duplicateBlockGroups,
     duplicateLineCount: lines.size,
     duplicateLineNumbers: [...lines].toSorted((a, b) => a - b),
-    duplicationRatio: codeLines ? lines.size / codeLines : 0,
+    duplicationRatio: codeLines.length > 0 ? lines.size / codeLines.length : 0,
     maxDuplicateBlockSize,
   };
 }
