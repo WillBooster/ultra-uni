@@ -217,7 +217,7 @@ Halstead counts and dependency degree are syntactic estimates for ranking refact
 
 The native equivalents are `ultra_uni::extended::measure_extended_source` and `ExtendedMetrics::function_tokens`.
 
-For a whole project, `measureExtendedFiles(files, cloneOptions)` returns a `ProjectMetrics<ExtendedMetrics>`. Its `metrics` map has the same entries as calling `measureExtended` on each recognized file. Its `clones` include copies across files. It collects both from the same trees and keeps clone data inside WebAssembly. For projects too large to hold in memory, use [transferable clone data](#copied-code) to process one source at a time.
+For a whole project, `measureExtendedFiles(files, cloneOptions)` returns a `ProjectMetrics<ExtendedMetrics>`. Its `metrics` map has the same entries as calling `measureExtended` on each recognized file. Its `clones` include copies across files. Clone detection compares the code as written and keeps clone data inside WebAssembly. In C, C++ and C#, extended metrics follow the analyzed configurations, so a disabled branch can contain a clone without a corresponding measured function. For projects too large to hold in memory, use [transferable clone data](#copied-code) to process one source at a time.
 
 #### Migrating single-file measurements from code-gauge
 
