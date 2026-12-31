@@ -109,6 +109,7 @@ let initial;
 let active = false;
 let api = start();
 const detectMetricLanguage = checked('detectMetricLanguage');
+export const measureGauge = checked('measureGauge');
 export const findPreparedClones = checked('findPreparedClones');
 ${operations.map((name) => `export const ${name} = checked('${name}');`).join('\n')}
 
@@ -180,6 +181,7 @@ for (const [fileName, setup] of Object.entries(entryPoints)) {
     fileName === 'workerd.js'
       ? ''
       : `import { detectMetricLanguage, findPreparedClones as compare, measureSummary } from './ultra_uni.js';
+export { measureGauge } from './ultra_uni.js';
 export const findPreparedClones = (files, options) => compare(cloneData(files), options);
 ${exports}`;
   fs.writeFileSync(path.join(distDir, fileName), `${setup}\n${bindings}${helpers}`);

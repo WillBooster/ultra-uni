@@ -29,7 +29,10 @@ mod worker;
 
 use std::{cell::OnceCell, collections::BTreeMap, ops::Range};
 
-pub use clones::wasm::{find_prepared_clones, prepare_extended_file, prepare_file};
+pub use clones::wasm::{
+    find_clones, find_prepared_clones, measure_extended_files, measure_files,
+    prepare_extended_file, prepare_file,
+};
 pub use functions::{CognitiveBlock, Contribution, FunctionDetails};
 pub use js::typecheck;
 pub use lines::LineMetrics;
@@ -697,79 +700,6 @@ pub fn verify_files(
     let files = project_files(&files, true)?;
     let options = read_options(&options)?;
     to_js(&verify::run(files, options, None)?).map_err(Into::into)
-}
-
-/// Finds copied code within and across files, with the most redundant lines first. Copies can
-/// rename variables and edit statements. Files of languages without complexity metrics have none.
-#[wasm_bindgen(js_name = findClones, unchecked_return_type = "CloneGroup[]")]
-pub fn find_clones(
-    #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "CloneOptions")] options: JsValue,
-) -> Result<JsValue, JsValue> {
-    let clones = compare_files(&files, &options, &mut |_, language, source| {
-        CloneSource::read(language, source)
-    })?;
-    to_js(&clones).map_err(Into::into)
-}
-
-#[derive(Serialize)]
-struct ProjectMetrics<T> {
-    metrics: BTreeMap<String, T>,
-    clones: Vec<clones::CloneGroup>,
-}
-
-/// Detailed metrics for each recognized path and copies within and across those files.
-#[wasm_bindgen(js_name = measureFiles, unchecked_return_type = "ProjectMetrics")]
-pub fn measure_files(
-    #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "CloneOptions")] options: JsValue,
-) -> Result<JsValue, JsValue> {
-    project_metrics(&files, &options, measure_source_with_clones)
-}
-
-/// Extended metrics for each recognized path and copies within and across those files.
-#[wasm_bindgen(js_name = measureExtendedFiles, unchecked_return_type = "ProjectMetrics<ExtendedMetrics>")]
-pub fn measure_extended_files(
-    #[wasm_bindgen(unchecked_param_type = "Record<string, string>")] files: JsValue,
-    #[wasm_bindgen(unchecked_optional_param_type = "CloneOptions")] options: JsValue,
-) -> Result<JsValue, JsValue> {
-    project_metrics(
-        &files,
-        &options,
-        extended::measure_extended_source_with_clones,
-    )
-}
-
-fn project_metrics<T: Serialize>(
-    files: &JsValue,
-    options: &JsValue,
-    measure: fn(&str, &str) -> Result<(T, CloneSource), String>,
-) -> Result<JsValue, JsValue> {
-    let mut metrics = BTreeMap::new();
-    let clones = compare_files(files, options, &mut |path, language, source| {
-        let (result, clones) = measure(language, source)?;
-        metrics.insert(path.to_owned(), result);
-        Ok(clones)
-    })?;
-    to_js(&ProjectMetrics { metrics, clones }).map_err(Into::into)
-}
-
-fn compare_files(
-    files: &JsValue,
-    options: &JsValue,
-    read: &mut dyn FnMut(&str, &str, &str) -> Result<CloneSource, String>,
-) -> Result<Vec<clones::CloneGroup>, JsValue> {
-    let files = project_files(files, false)?;
-    let options = read_options(options)?;
-    let mut sources = BTreeMap::new();
-    for (path, source) in files {
-        let Some(language) = detect::detect(&path) else {
-            continue;
-        };
-        let read = read(&path, language, &source).map_err(js_error)?;
-        sources.insert(path, read);
-    }
-    clones::find_clones(&sources, options).map_err(|message| js_error(message).into())
 }
 
 fn project_files(

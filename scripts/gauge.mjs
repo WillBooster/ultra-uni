@@ -1,4 +1,4 @@
-import { detectLanguage as detect, measureExtendedFiles, syntaxTree } from 'ultra-uni';
+import { detectLanguage as detect, measureGauge, syntaxTree } from 'ultra-uni';
 
 const extensions = new Map([
   ['javascript', 'js'],
@@ -36,7 +36,7 @@ export function measureCode(code, { language: name, includeSyntaxTree, duplicati
   const extension = extensions.get(language);
   if (!extension) throw new Error(`Unsupported language: ${name}`);
   const path = `source.${extension}`;
-  const { metrics, clones } = measureExtendedFiles(
+  const { metrics, clones } = measureGauge(
     { [path]: code },
     {
       minTokens: threshold(duplication.minTokens, 40),
