@@ -39,9 +39,9 @@ export function measureCode(code, { language: name, includeSyntaxTree, duplicati
   const { metrics, clones } = measureExtendedFiles(
     { [path]: code },
     {
-      minTokens: duplication.minTokens ?? 40,
-      maxGapTokens: duplication.maxGapTokens ?? 30,
-      minSimilarity: duplication.minSimilarityPercent,
+      minTokens: threshold(duplication.minTokens, 40),
+      maxGapTokens: threshold(duplication.maxGapTokens, 30),
+      minSimilarity: threshold(duplication.minSimilarityPercent, 70),
     }
   );
   const file = metrics[path];
@@ -65,6 +65,10 @@ export function measureCode(code, { language: name, includeSyntaxTree, duplicati
     halstead: file.halstead,
     syntaxTree: includeSyntaxTree ? syntaxTree(language === 'jsx' ? 'javascript' : language, code) : undefined,
   };
+}
+
+function threshold(value, fallback) {
+  return value === undefined || Number.isNaN(value) ? fallback : value;
 }
 
 function functionMetrics(fn, extras) {

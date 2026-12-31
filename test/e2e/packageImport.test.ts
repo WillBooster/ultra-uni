@@ -190,7 +190,10 @@ test.each(['node', 'bun'])('the packed gauge adapter returns function and duplic
     assert.deepEqual(result.duplication.duplicateLineNumbers, [1, 2]);
     assert.equal(result.duplication.duplicationRatio, 1);
     assert.ok(result.syntaxTree.includes('function_declaration'));
-    assert.equal(measureCode(code, {language:'jsx'}).duplication.duplicateBlockCount, 0);
+    const defaults = measureCode(code, { language: 'jsx' });
+    assert.equal(defaults.duplication.duplicateBlockCount, 0);
+    const duplication = { minTokens: NaN, maxGapTokens: NaN, minSimilarityPercent: NaN };
+    assert.deepEqual(measureCode(code, { language: 'jsx', duplication }), defaults);
     assert.throws(() => measureCode('', {language:'other'}), /Unsupported language/);
   `;
   execFileSync(runtime, ['--input-type=module', '--eval', script], { cwd: consumerDir });
