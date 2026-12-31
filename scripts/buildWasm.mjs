@@ -23,7 +23,7 @@ const metadata = JSON.parse(
 const languageCrate = metadata.packages.find((pkg) => pkg.name === 'tree-sitter-language');
 const wasmHeadersDir = path.join(path.dirname(languageCrate.manifest_path), 'wasm', 'include');
 
-const compact = new Set(['apollo-parser', 'libyaml-rs', 'pulldown-cmark', 'smtlite']);
+const compact = new Set(['apollo-parser', 'libyaml-rs', 'pulldown-cmark']);
 const sizeFlags = metadata.packages.flatMap(({ name }) =>
   compact.has(name) || name.startsWith('willbooster-tree-sitter-')
     ? ['--config', `profile.release.package.${name}.opt-level="s"`]
