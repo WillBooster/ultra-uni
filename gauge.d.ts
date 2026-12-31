@@ -43,6 +43,7 @@ export interface FunctionMetrics extends Pick<
 
 export interface CodeMetrics {
   language: SupportedLanguage;
+  directivesIgnored?: true;
   bytes: number;
   lines: Metrics['lines'];
   codeLineNumbers: number[];

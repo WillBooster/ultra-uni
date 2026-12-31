@@ -4432,5 +4432,11 @@
     "repository": "https://github.com/haskell/haskell-language-server",
     "commit": "eeef29e6b888c265aff857da88c04fd4e5751e6b",
     "path": "plugins/hls-qualify-imported-names-plugin/src/Ide/Plugin/QualifyImportedNames.hs"
+  },
+  {
+    "file": "simdutf-portability.h",
+    "repository": "https://github.com/simdutf/simdutf",
+    "commit": "63c6779587cefaf043442fb248c594b71557336c",
+    "path": "include/simdutf/portability.h"
   }
 ]

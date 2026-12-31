@@ -52,6 +52,7 @@ export function measureCode(code, { language: name, includeSyntaxTree, duplicati
   });
   return {
     language,
+    ...(file.directivesIgnored && { directivesIgnored: true }),
     bytes: file.bytes,
     lines: file.lines,
     codeLineNumbers: file.codeLineNumbers,

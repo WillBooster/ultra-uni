@@ -233,7 +233,7 @@ if (language) {
 }
 ```
 
-The adapter uses ultra-uni's language detection and metric definitions. Recalculate baselines before comparing revisions. For example, `duplicateBlockCount` counts extra copies in each [clone group](#copied-code), even when a copy contains gaps. The `duplication` options default to `minTokens: 40`, `maxGapTokens: 30` and `minSimilarityPercent: 70`. Set `includeSyntaxTree: true` to parse again for the tree. For totals alone, use `summarizeFiles` to skip function details and clone detection. For project scans, use `measureExtendedFiles` directly. The adapter does not provide the code-gauge CLI or its native worker pool.
+The adapter uses ultra-uni's language detection and metric definitions. Recalculate baselines before comparing revisions. In C, C++ and C#, check `directivesIgnored` before applying complexity thresholds. When true, conditional directives contributed no branches because the analyzer could not evaluate them. For example, `duplicateBlockCount` counts extra copies in each [clone group](#copied-code), even when a copy contains gaps. The `duplication` options default to `minTokens: 40`, `maxGapTokens: 30` and `minSimilarityPercent: 70`. Set `includeSyntaxTree: true` to parse again for the tree. For totals alone, use `summarizeFiles` to skip function details and clone detection. For project scans, use `measureExtendedFiles` directly. The adapter does not provide the code-gauge CLI or its native worker pool.
 
 #### Rust API
 
