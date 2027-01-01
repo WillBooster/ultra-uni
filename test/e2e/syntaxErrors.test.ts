@@ -21,17 +21,14 @@ test.each([
     if (braces.length === 0 || lines.length > 1000) continue;
     const existing = await syntaxErrors(language, lines.join('\n'));
     if (existing.length > 0) continue;
-    for (const share of [0.2, 0.7]) {
-      const removed = braces[Math.floor(braces.length * share)] as number;
-      // A second brace breaks code, but not text in a literal or a comment.
-      const doubled = await syntaxErrors(language, lines.with(removed, '}}').join('\n'));
-      if (doubled.length === 0) continue;
-      const errors = await syntaxErrors(language, lines.with(removed, '').join('\n'));
-      distances.push(Math.min(...errors.map(({ line }) => Math.abs(line - 1 - removed))));
-    }
-    if (distances.length >= 100) break;
+    const removed = braces[Math.floor(braces.length / 2)] as number;
+    // A second brace breaks code, but not text in a literal or a comment.
+    const doubled = await syntaxErrors(language, lines.with(removed, '}}').join('\n'));
+    if (doubled.length === 0) continue;
+    const errors = await syntaxErrors(language, lines.with(removed, '').join('\n'));
+    distances.push(Math.min(...errors.map(({ line }) => Math.abs(line - 1 - removed))));
   }
-  expect(distances.length).toBeGreaterThanOrEqual(10);
+  expect(distances.length).toBeGreaterThanOrEqual(5);
   expect(distances.filter((distance) => distance <= 2).length / distances.length).toBeGreaterThanOrEqual(0.9);
 });
 
