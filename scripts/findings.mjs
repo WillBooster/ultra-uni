@@ -7,7 +7,7 @@ const quoted = /`([^`]+)`|'([^']+)'/gu;
 /** Keep what the output needs of each finding, so that the sources can be released. */
 export function locateFindings(file, source, findings) {
   if (findings.length === 0) return [];
-  const lines = source.split('\n');
+  const lines = source.split(/\r?\n/u);
   return findings.map(({ rule, code, severity, message, fix, start }) => {
     const quotedTexts = quotedNames(message);
     // A literal `$1` would read as a placeholder, so such a message states its names itself.
