@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { compare, type PairedTask } from '../../bench/lib/statistics.ts';
+import { compare, decide, type PairedTask } from '../../bench/lib/statistics.ts';
 
 /** Builds tasks of different sizes whose candidate uses `ratio` times the tokens and fails in `failures` tasks. */
 function simulate(ratio: number, failures: number): PairedTask[] {
@@ -14,6 +14,12 @@ function simulate(ratio: number, failures: number): PairedTask[] {
     };
   });
 }
+
+test('a small but certain drop in success is a loss in spite of fewer tokens', () => {
+  expect(decide({ value: -0.02, low: -0.04, high: -0.01 }, { value: 0.8, low: 0.7, high: 0.9 })).toBe(
+    'candidate loses'
+  );
+});
 
 describe('compare', () => {
   test.each([

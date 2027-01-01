@@ -4,11 +4,15 @@ import path from 'node:path';
 
 import { z } from 'zod';
 
-import { hashDirectory } from './files.ts';
 import { repositoryDirectory } from './workspace.ts';
 
-const markerSchema = z.object({ commit: z.string(), content: z.string() });
-const builtDirectories = ['dist', 'scripts'];
+const markerSchema = z.object({ commit: z.string(), integrity: z.string() });
+const packSchema = z.tuple([z.object({ filename: z.string(), integrity: z.string() })]);
+
+interface Archive {
+  file: string;
+  integrity: string;
+}
 
 /** Builds ultra-uni from the files of a commit alone, and records the commit next to the result. */
 export function buildCommit(revision: string, out: string): string {
@@ -24,7 +28,9 @@ export function buildCommit(revision: string, out: string): string {
   const env = { ...process.env, MISE_TRUSTED_CONFIG_PATHS: directory };
   execFileSync('bun', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: directory, env, stdio: 'inherit' });
   execFileSync('bun', ['run', 'build'], { cwd: directory, env, stdio: 'inherit' });
-  fs.writeFileSync(markerFile(directory), `${JSON.stringify({ commit, content: hashBuild(directory) })}\n`);
+  const { file, integrity } = pack(directory, directory);
+  fs.rmSync(file);
+  fs.writeFileSync(markerFile(directory), `${JSON.stringify({ commit, integrity })}\n`);
   return commit;
 }
 
@@ -32,16 +38,24 @@ function runGit(...args: string[]): string {
   return execFileSync('git', args, { cwd: repositoryDirectory, encoding: 'utf8' }).trim();
 }
 
-/** Returns the commit of a build that `buildCommit` made and nobody has changed since, or `undefined`. */
-export function readBuildCommit(directory: string): string | undefined {
+/** Returns the commit of a build that `buildCommit` made, or `undefined` if its package has changed since. */
+export function readBuildCommit(directory: string, archive: Archive): string | undefined {
   const file = markerFile(directory);
   if (!fs.existsSync(file)) return undefined;
-  const { commit, content } = markerSchema.parse(JSON.parse(fs.readFileSync(file, 'utf8')));
-  return content === hashBuild(directory) ? commit : undefined;
+  const { commit, integrity } = markerSchema.parse(JSON.parse(fs.readFileSync(file, 'utf8')));
+  return integrity === archive.integrity ? commit : undefined;
 }
 
-function hashBuild(directory: string): string {
-  return builtDirectories.map((name) => hashDirectory(path.join(directory, name))).join('-');
+/** Writes the archive that npm would publish from `directory`. */
+export function pack(directory: string, destination: string): Archive {
+  fs.mkdirSync(destination, { recursive: true });
+  const output = execFileSync(
+    'npm',
+    ['pack', '--json', '--ignore-scripts', '--pack-destination', destination, directory],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+  );
+  const [{ filename, integrity }] = packSchema.parse(JSON.parse(output));
+  return { file: path.join(destination, filename), integrity };
 }
 
 function markerFile(directory: string): string {

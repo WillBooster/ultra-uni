@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { z } from 'zod';
 
-import { readBuildCommit } from './build.ts';
+import { pack, readBuildCommit } from './build.ts';
 import { hashDirectory } from './files.ts';
 
 export const baselineName = 'oxc';
@@ -40,15 +40,7 @@ export function prepareConditions(root: string, options: CandidateOptions): Cond
   if (!fs.existsSync(path.join(packageDirectory, 'dist', 'node.js'))) {
     throw new Error(`${packageDirectory} has no built package. Build ultra-uni there or pass --ultra-uni.`);
   }
-  const packed = path.join(root, 'packed');
-  fs.mkdirSync(packed, { recursive: true });
-  const output = execFileSync(
-    'npm',
-    ['pack', '--json', '--ignore-scripts', '--pack-destination', packed, packageDirectory],
-    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
-  );
-  const [archive] = z.tuple([z.object({ filename: z.string() })]).parse(JSON.parse(output));
-  const archivePath = path.join(packed, archive.filename);
+  const archive = pack(packageDirectory, path.join(root, 'packed'));
   return [
     {
       name: baselineName,
@@ -63,10 +55,10 @@ export function prepareConditions(root: string, options: CandidateOptions): Cond
       name: candidateName,
       lint: options.ultraUniLint,
       format: options.ultraUniFormat,
-      toolchain: install(root, candidateName, [archivePath]),
+      toolchain: install(root, candidateName, [archive.file]),
       configuration: {},
       fingerprint: hashDirectory(path.join(root, candidateName, 'node_modules', 'ultra-uni')),
-      commit: readBuildCommit(packageDirectory),
+      commit: readBuildCommit(packageDirectory, archive),
     },
   ];
 }

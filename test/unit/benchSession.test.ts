@@ -28,6 +28,10 @@ function result(turns: number, cacheRead: number, cost: number, denied: string[]
   });
 }
 
+test('reports the cost of a killed session as unknown', () => {
+  expect(readTranscript('', condition, true)).toMatchObject({ end: 'limit', costUsd: undefined });
+});
+
 test('counts a session with several results once and in full', () => {
   const transcript = [result(26, 1000, 0.012, ['a']), result(1, 1500, 0.013, [])].join('\n');
   expect(readTranscript(transcript, condition, false)).toMatchObject({

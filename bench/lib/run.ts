@@ -21,7 +21,7 @@ const recordSchema = z.object({
   end: z.enum(['completed', 'limit', 'infrastructure']),
   detail: z.string(),
   tokens: z.object({ input: z.number(), cacheRead: z.number(), cacheWrite: z.number(), output: z.number() }),
-  costUsd: z.number(),
+  costUsd: z.number().optional(),
   turns: z.number(),
   durationMs: z.number(),
   lintRuns: z.number(),
@@ -73,14 +73,16 @@ export async function run(root: string, conditions: Condition[], options: RunOpt
           record.repetition === repetition
       )
   );
-  let spent = records.reduce((total, record) => total + record.costUsd, 0);
+  // A session of unknown cost can have spent its whole budget.
+  const costBound = ({ costUsd }: SessionRecord) => costUsd ?? options.limits.maxBudgetUsd;
+  let spent = records.reduce((total, record) => total + costBound(record), 0);
   const runAttempt = async (job: Job, attempt: number): Promise<SessionRecord> => {
     // A session in flight can still spend up to its own limit.
     if (spent + options.limits.maxBudgetUsd * options.concurrency > options.maxTotalUsd) {
-      throw new Error(`Stopped at $${spent.toFixed(2)} because the next sessions could exceed --max-total-usd.`);
+      throw new Error(`Stopped at up to $${spent.toFixed(2)} because the next sessions could exceed --max-total-usd.`);
     }
     const record = await runJob(root, job, attempt, options);
-    spent += record.costUsd;
+    spent += costBound(record);
     fs.appendFileSync(path.join(options.out, 'sessions.jsonl'), `${JSON.stringify(record)}\n`);
     console.log(describeRecord(record));
     return record;
@@ -115,7 +117,7 @@ export function readCandidateCommit(out: string): string | undefined {
 
 function describeRecord(record: SessionRecord): string {
   const { task, condition, repetition, success, end, detail, turns, costUsd } = record;
-  return `${task} [${condition}] #${repetition}: ${success ? 'success' : 'failure'}, ${end} (${detail}), ${turns} turns, $${costUsd.toFixed(3)}`;
+  return `${task} [${condition}] #${repetition}: ${success ? 'success' : 'failure'}, ${end} (${detail}), ${turns} turns, ${costUsd === undefined ? 'unknown cost' : `$${costUsd.toFixed(3)}`}`;
 }
 
 /** Runs both sessions of a pair next to each other, in random order, so that changes of the service affect both. */

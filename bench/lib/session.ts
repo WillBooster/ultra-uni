@@ -29,7 +29,8 @@ export interface SessionResult {
   end: 'completed' | 'limit' | 'infrastructure';
   detail: string;
   tokens: Tokens;
-  costUsd: number;
+  /** Unknown if the session was killed before it reported a result. */
+  costUsd?: number;
   turns: number;
   durationMs: number;
   lintRuns: number;
@@ -209,7 +210,7 @@ export function readTranscript(
   return {
     ...classifyEnd(result, timedOut),
     tokens: countTokens(events, result),
-    costUsd: result?.total_cost_usd ?? 0,
+    costUsd: result?.total_cost_usd,
     turns: results.reduce((total, one) => total + one.num_turns, 0),
     deniedCalls: denied.size,
     exposed: text.includes(benchDirectory),

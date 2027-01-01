@@ -14,7 +14,7 @@ export function report(records: SessionRecord[], commit: string | undefined): st
   const paired = pairSessions(sessions);
   const sections = [
     `ultra-uni was built from ${commit ?? 'an unknown commit'}.`,
-    `${sessions.length} sessions, ${records.length - sessions.length} more ended by infrastructure errors. Cost: $${sum(records, (record) => record.costUsd).toFixed(2)}.`,
+    `${sessions.length} sessions, ${records.length - sessions.length} more ended by infrastructure errors. Cost: $${sum(costs(records)).toFixed(2)}, and ${records.length - costs(records).length} sessions of unknown cost.`,
     table(
       ['per session', ...conditionNames],
       metrics.map(([name, metric]) => [
@@ -70,7 +70,7 @@ const metrics: [string, (sessions: SessionRecord[]) => string][] = [
   ['cache write tokens', average(({ tokens }) => tokens.cacheWrite)],
   ['output tokens', average(({ tokens }) => tokens.output)],
   ['turns', average(({ turns }) => turns, 1)],
-  ['cost in USD', average(({ costUsd }) => costUsd, 4)],
+  ['cost in USD, if known', (sessions) => mean(costs(sessions)).toFixed(4)],
   ['lint runs', average(({ lintRuns }) => lintRuns, 1)],
   ['format runs', average(({ formatRuns }) => formatRuns, 1)],
   ['characters printed by the tools', average(({ toolOutputLength }) => toolOutputLength)],
@@ -108,8 +108,12 @@ function average(value: (session: SessionRecord) => number, digits = 0): (sessio
   return (sessions) => mean(sessions.map((session) => value(session))).toFixed(digits);
 }
 
-function sum(records: SessionRecord[], value: (record: SessionRecord) => number): number {
-  return records.reduce((total, record) => total + value(record), 0);
+function costs(records: SessionRecord[]): number[] {
+  return records.flatMap(({ costUsd }) => costUsd ?? []);
+}
+
+function sum(values: number[]): number {
+  return values.reduce((total, value) => total + value, 0);
 }
 
 function format({ value, low, high }: Estimate): string {
