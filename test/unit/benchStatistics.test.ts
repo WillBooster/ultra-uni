@@ -21,6 +21,17 @@ test('a small but certain drop in success is a loss in spite of fewer tokens', (
   );
 });
 
+test('an upper bound of zero is no loss in spite of rounding', () => {
+  const tasks = Array.from({ length: 17 }, (_, task) => ({
+    task: `task-${task}`,
+    baseline: Array.from({ length: 20 }, (_item, index) => ({ success: task >= 1 || index > 0, tokens: 1 })),
+    candidate: Array.from({ length: 20 }, (_item, index) => ({ success: task >= 6 || index > 0, tokens: 1 })),
+  }));
+  const { successDifference, verdict } = compare(tasks);
+  expect(successDifference.high).toBeCloseTo(0, 15);
+  expect(verdict).toBe('inconclusive');
+});
+
 describe('compare', () => {
   test.each([
     {

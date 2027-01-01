@@ -23,7 +23,7 @@ bun bench/main.ts report --out .tmp/bench/decisive
 
 `build` compiles a commit from its own files and records the commit next to the result. `run` writes it to `settings.json`, refuses to run all tasks with a build whose commit is unknown or whose files have changed, and `report` gives no verdict on one.
 
-`run` needs a logged-in `claude` and costs money. It stops before the total can exceed `--max-total-usd`, counting a session that was killed without reporting its cost at its full budget, and running it again continues with the missing sessions. It refuses to mix sessions with different tasks, tools or limits in one directory. `report` is free.
+`run` needs a logged-in `claude` and costs money. It starts no session whose budget of $0.50 could take the total above `--max-total-usd`, and counts a session that was killed without reporting its cost at that budget. Claude Code checks a budget after each response, so a session can exceed it by the cost of one response. `run` stops after three infrastructure errors of one session in a row, and running it again continues with the missing sessions. It refuses to mix sessions with different tasks, tools, limits or versions of Claude Code in one directory. `report` is free.
 
 ## Decision rule
 

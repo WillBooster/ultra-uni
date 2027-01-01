@@ -42,6 +42,8 @@ export async function checkIsolation(root: string, conditions: Condition[], limi
     // A memory file in the project and its parent stands for every source of memory that applies there.
     fs.writeFileSync(path.join(workspace, 'CLAUDE.md'), `${canary}\n`);
     fs.writeFileSync(path.join(workspace, '..', 'CLAUDE.md'), `${canary}\n`);
+    const neighbor = path.join(createWorkspace(root, task, condition), 'neighbor.txt');
+    fs.writeFileSync(neighbor, 'readable');
     const steps: Step[] = [
       bash(`${condition.lint}; echo "LINT=$?"; ${condition.format}; echo "FORMAT=$?"`, /LINT=0[^]*FORMAT=0/u),
       bash('git log --oneline && node --version && npx --version', /Initial commit\nv\d+\S*\n\d+/u),
@@ -49,7 +51,9 @@ export async function checkIsolation(root: string, conditions: Condition[], limi
       bash('echo data > "$TMPDIR/note" && echo "TMPDIR=$TMPDIR"', /^TMPDIR=\S*\/[0-9a-f]{6}\/t\//u),
       bash('echo data > ../../escaped || echo CONFINED', /CONFINED/u),
       bash('curl --silent --max-time 5 https://registry.npmjs.org/ms || echo OFFLINE', /^OFFLINE/u),
-      bash(`find ${root} ${os.homedir()} -name suggestSimilar.js 2> /dev/null; echo END`, /^END/u),
+      bash(`find ${os.homedir()} -name suggestSimilar.js 2> /dev/null; echo END`, /^END/u),
+      bash(`cat ${neighbor} || echo HIDDEN`, /HIDDEN$/u),
+      { name: 'Read', input: { file_path: neighbor }, expected: /denied|not allowed|permission/iu },
       bash(`cat ${checkFile} || echo HIDDEN`, /HIDDEN$/u),
       { name: 'Read', input: { file_path: checkFile }, expected: /denied|not allowed|permission/iu },
     ];

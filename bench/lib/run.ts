@@ -7,7 +7,7 @@ import { tasks } from '../tasks/index.ts';
 import { checkWorkspace } from './check.ts';
 import { baselineName, candidateName, type Condition } from './condition.ts';
 import { hashDirectory } from './files.ts';
-import { type Limits, runSession } from './session.ts';
+import { type Limits, readClaudeVersion, runSession } from './session.ts';
 import { createRandom } from './statistics.ts';
 import { benchDirectory, createWorkspace } from './workspace.ts';
 
@@ -61,26 +61,41 @@ export async function run(root: string, conditions: Condition[], options: RunOpt
     throw new Error('A run of all tasks needs a known commit. Build ultra-uni with the build command.');
   }
   fs.mkdirSync(path.join(options.out, 'transcripts'), { recursive: true });
-  pinSettings(conditions, options);
+  const lock = path.join(options.out, 'lock');
+  try {
+    fs.writeFileSync(lock, '', { flag: 'wx' });
+  } catch {
+    throw new Error(`Another run uses ${options.out}. If it was killed, delete ${lock}.`);
+  }
+  try {
+    await runMissingSessions(root, conditions, options);
+  } finally {
+    fs.rmSync(lock);
+  }
+}
+
+async function runMissingSessions(root: string, conditions: Condition[], options: RunOptions): Promise<void> {
+  const claude = readClaudeVersion();
+  pinSettings(conditions, options, claude);
   const records = readRecords(options.out);
-  const queue = planJobs(conditions, options).filter(
-    ({ task, condition, repetition }) =>
-      !records.some(
-        (record) =>
-          record.end !== 'infrastructure' &&
-          record.task === task.id &&
-          record.condition === condition.name &&
-          record.repetition === repetition
-      )
+  const recordsOf = ({ task, condition, repetition }: Job) =>
+    records.filter(
+      (record) => record.task === task.id && record.condition === condition.name && record.repetition === repetition
+    );
+  const queue = planJobs(conditions, options).filter((job) =>
+    recordsOf(job).every((record) => record.end === 'infrastructure')
   );
   // A session of unknown cost can have spent its whole budget.
   const costBound = ({ costUsd }: SessionRecord) => costUsd ?? options.limits.maxBudgetUsd;
   let spent = records.reduce((total, record) => total + costBound(record), 0);
   const runAttempt = async (job: Job, attempt: number): Promise<SessionRecord> => {
-    // A session in flight can still spend up to its own limit.
+    // A session in flight can still spend its own budget.
     if (spent + options.limits.maxBudgetUsd * options.concurrency > options.maxTotalUsd) {
-      throw new Error(`Stopped at up to $${spent.toFixed(2)} because the next sessions could exceed --max-total-usd.`);
+      throw new Error(
+        `Stopped at up to $${spent.toFixed(2)} because the budgets of the next sessions exceed --max-total-usd.`
+      );
     }
+    if (readClaudeVersion() !== claude) throw new Error(`Claude Code is no longer ${claude}.`);
     const record = await runJob(root, job, attempt, options);
     spent += costBound(record);
     fs.appendFileSync(path.join(options.out, 'sessions.jsonl'), `${JSON.stringify(record)}\n`);
@@ -89,9 +104,10 @@ export async function run(root: string, conditions: Condition[], options: RunOpt
   };
   const work = async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
-      let record = await runAttempt(job, 1);
-      for (let attempt = 2; record.end === 'infrastructure'; attempt++) {
-        if (attempt > maxAttempts) throw new Error(`${maxAttempts} attempts failed: ${record.detail}`);
+      const first = recordsOf(job).length + 1;
+      let record = await runAttempt(job, first);
+      for (let attempt = first + 1; record.end === 'infrastructure'; attempt++) {
+        if (attempt >= first + maxAttempts) throw new Error(`${maxAttempts} attempts failed: ${record.detail}`);
         record = await runAttempt(job, attempt);
       }
     }
@@ -135,13 +151,14 @@ export function planJobs(conditions: Condition[], { taskIds, repetitions }: RunO
   );
 }
 
-/** Sessions with other tasks, tools or limits are not comparable, so they may not share a directory. */
-function pinSettings(conditions: Condition[], { out, limits }: RunOptions): void {
+/** Sessions with other tasks, tools, limits or agents are not comparable, so they may not share a directory. */
+function pinSettings(conditions: Condition[], { out, limits }: RunOptions, claude: string): void {
   const settings = `${JSON.stringify(
     {
       tasks: hashDirectory(path.join(benchDirectory, 'tasks')),
       sources: hashDirectory(path.join(benchDirectory, '3rd-party')),
       limits,
+      claude,
       harness: hashDirectory(path.join(benchDirectory, 'lib')),
       conditions: conditions.map(({ name, lint, format, fingerprint, commit }) => ({
         name,

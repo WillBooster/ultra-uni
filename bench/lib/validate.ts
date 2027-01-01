@@ -1,6 +1,6 @@
 import { tasks } from '../tasks/index.ts';
 import { checkWorkspace } from './check.ts';
-import { baselineName, type Condition, runTool } from './condition.ts';
+import { type Condition, runTool } from './condition.ts';
 import { createWorkspace } from './workspace.ts';
 
 /**
@@ -23,7 +23,7 @@ export function validateTasks(root: string, conditions: Condition[]): boolean {
       expect(!checkWorkspace(root, task, start).passed, 'the check passes on the starting state');
       const { passed, message } = checkWorkspace(root, task, solved);
       expect(passed, `the check fails on the reference solution\n${message}`);
-      if (task.category !== 'lint-repair' || condition.name !== baselineName) continue;
+      if (task.category !== 'lint-repair') continue;
       for (const edit of task.solution) {
         const partial = createWorkspace(
           root,

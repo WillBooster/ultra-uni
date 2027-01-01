@@ -47,6 +47,8 @@ export function report(records: SessionRecord[], commit: string | undefined): st
   const isComplete =
     commit !== undefined &&
     paired.length === tasks.length &&
+    new Set(sessions.map(({ task, condition, repetition }) => `${task} ${condition} ${repetition}`)).size ===
+      sessions.length &&
     paired.every(({ baseline, candidate }) =>
       [baseline, candidate].every(({ length }) => length === decisiveRepetitions)
     );

@@ -67,7 +67,9 @@ export function mean(values: number[]): number {
 
 function successDifferenceOf(tasks: PairedTask[]): number {
   const rate = (samples: Sample[]) => mean(samples.map(({ success }) => Number(success)));
-  return mean(tasks.map(({ baseline, candidate }) => rate(candidate) - rate(baseline)));
+  const difference = mean(tasks.map(({ baseline, candidate }) => rate(candidate) - rate(baseline)));
+  // The verdict compares the bounds with 0 and the margin, which rounding errors would otherwise cross.
+  return Math.round(difference * 1e12) / 1e12;
 }
 
 function tokenRatioOf(tasks: PairedTask[]): number {

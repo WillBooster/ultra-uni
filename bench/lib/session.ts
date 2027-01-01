@@ -29,7 +29,7 @@ export interface SessionResult {
   end: 'completed' | 'limit' | 'infrastructure';
   detail: string;
   tokens: Tokens;
-  /** Unknown if the session was killed before it reported a result. */
+  /** Unknown if the session was killed before it reported its last result. */
   costUsd?: number;
   turns: number;
   durationMs: number;
@@ -66,6 +66,7 @@ const resultSchema = z.object({
   is_error: z.boolean(),
   api_error_status: z.number().nullish(),
   terminal_reason: z.string().nullish(),
+  startup_failure_reason: z.string().nullish(),
   num_turns: z.number(),
   total_cost_usd: z.number(),
   modelUsage: z.record(z.string(), modelUsageSchema),
@@ -200,18 +201,21 @@ export function readTranscript(
   condition: Condition,
   timedOut: boolean
 ): Omit<SessionResult, 'durationMs'> {
-  const events = text.split('\n').flatMap((line): unknown[] => (line.startsWith('{') ? [JSON.parse(line)] : []));
+  const events = parseEvents(text);
   const init = events.flatMap((event) => initSchema.safeParse(event).data ?? [])[0];
   if (init) assertIsolated(init);
   // A session can report several results. Usage and cost are running totals, and the rest covers one result.
   const results = events.flatMap((event) => resultSchema.safeParse(event).data ?? []);
   const result = results.at(-1);
+  if (result?.startup_failure_reason) throw new Error(`Claude Code did not start: ${result.startup_failure_reason}`);
+  const lastResult = events.findLastIndex((event) => resultSchema.safeParse(event).success);
+  const unreported = readResponses(events.slice(lastResult + 1));
   const denied = new Set(results.flatMap((one) => one.permission_denials.map((denial) => denial.tool_use_id)));
   return {
     ...classifyEnd(result, timedOut),
-    tokens: countTokens(events, result),
-    costUsd: result?.total_cost_usd,
-    turns: results.reduce((total, one) => total + one.num_turns, 0),
+    tokens: countTokens(result, unreported),
+    costUsd: unreported.length > 0 ? undefined : result?.total_cost_usd,
+    turns: results.reduce((total, one) => total + one.num_turns, unreported.length),
     deniedCalls: denied.size,
     exposed: text.includes(benchDirectory),
     ...measureToolUse(events, condition, denied),
@@ -219,32 +223,50 @@ export function readTranscript(
 }
 
 function findNodeDirectory(): string {
-  return path.resolve(fs.realpathSync(findProgram('node')), '..', '..');
+  // The program in PATH can be the shim of a version manager.
+  return path.resolve(execFileSync('node', ['-p', 'process.execPath'], { encoding: 'utf8' }).trim(), '..', '..');
+}
+
+export function readClaudeVersion(): string {
+  return execFileSync(findProgram('claude'), ['--version'], { encoding: 'utf8' }).trim();
 }
 
 export function findProgram(name: string): string {
   return execFileSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim();
 }
 
-function countTokens(events: unknown[], result: z.infer<typeof resultSchema> | undefined): Tokens {
-  const tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
-  if (result) {
-    for (const usage of Object.values(result.modelUsage)) {
-      tokens.input += usage.inputTokens;
-      tokens.cacheRead += usage.cacheReadInputTokens;
-      tokens.cacheWrite += usage.cacheCreationInputTokens;
-      tokens.output += usage.outputTokens;
+/** A session that was killed can end with half an event. */
+function parseEvents(text: string): unknown[] {
+  const lines = text.split('\n').filter((line) => line.startsWith('{'));
+  return lines.flatMap((line, index): unknown[] => {
+    try {
+      return [JSON.parse(line)];
+    } catch (error) {
+      if (index === lines.length - 1) return [];
+      throw error;
     }
-    return tokens;
+  });
+}
+
+/** Several events can carry the usage of one response. */
+function readResponses(events: unknown[]): z.infer<typeof responseSchema>['message']['usage'][] {
+  const messages = events.flatMap((event) => responseSchema.safeParse(event).data?.message ?? []);
+  return [...new Map(messages.map(({ id, usage }) => [id, usage])).values()];
+}
+
+/** Adds the responses that came after the last result to its totals. */
+function countTokens(
+  result: z.infer<typeof resultSchema> | undefined,
+  unreported: ReturnType<typeof readResponses>
+): Tokens {
+  const tokens = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+  for (const usage of Object.values(result?.modelUsage ?? {})) {
+    tokens.input += usage.inputTokens;
+    tokens.cacheRead += usage.cacheReadInputTokens;
+    tokens.cacheWrite += usage.cacheCreationInputTokens;
+    tokens.output += usage.outputTokens;
   }
-  // A session that timed out has no totals. Several events can carry the usage of one response.
-  const responses = new Map(
-    events.flatMap((event) => {
-      const message = responseSchema.safeParse(event).data?.message;
-      return message ? [[message.id, message.usage] as const] : [];
-    })
-  );
-  for (const usage of responses.values()) {
+  for (const usage of unreported) {
     tokens.input += usage.input_tokens;
     tokens.cacheRead += usage.cache_read_input_tokens;
     tokens.cacheWrite += usage.cache_creation_input_tokens;
@@ -267,7 +289,10 @@ function classifyEnd(
   if (timedOut) return { end: 'limit', detail: 'timeout' };
   if (!result) return { end: 'infrastructure', detail: 'no result' };
   const detail = [result.subtype, result.terminal_reason, result.api_error_status].filter(Boolean).join(' ');
-  if (result.api_error_status || result.terminal_reason === 'api_error') return { end: 'infrastructure', detail };
+  const hasRun = Object.keys(result.modelUsage).length > 0;
+  if (!hasRun || result.api_error_status || result.terminal_reason === 'api_error') {
+    return { end: 'infrastructure', detail };
+  }
   return { end: result.is_error ? 'limit' : 'completed', detail };
 }
 
@@ -276,7 +301,9 @@ function measureToolUse(
   condition: Condition,
   denied: Set<string>
 ): Pick<SessionResult, 'lintRuns' | 'formatRuns' | 'toolOutputLength'> {
-  const [lintTool, formatTool] = [condition.lint, condition.format].map((command) => command.replace(/ src$/u, ''));
+  const [lintTool, formatTool] = [condition.lint, condition.format].map((command) =>
+    command.replace(/ (?:-|src\b).*$/u, '')
+  );
   const blocks = events.flatMap((event) => {
     const content = contentSchema.safeParse(event).data?.message.content;
     return Array.isArray(content) ? content : [];

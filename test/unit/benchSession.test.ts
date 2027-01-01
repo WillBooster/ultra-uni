@@ -28,6 +28,25 @@ function result(turns: number, cacheRead: number, cost: number, denied: string[]
   });
 }
 
+test('adds the responses after the last result of a killed session, whose last event is cut off', () => {
+  const usage = { input_tokens: 1, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 4 };
+  const response = JSON.stringify({ type: 'assistant', message: { id: 'b', usage } });
+  const transcript = [result(3, 1000, 0.01, []), response, response, '{"type":"assis'].join('\n');
+  expect(readTranscript(transcript, condition, true)).toMatchObject({
+    end: 'limit',
+    turns: 4,
+    tokens: { input: 12, cacheRead: 1002, cacheWrite: 36, output: 26 },
+    costUsd: undefined,
+  });
+});
+
+test('does not count a session that never reached the model', () => {
+  const failure = { ...(JSON.parse(result(0, 0, 0, [])) as object), is_error: true, modelUsage: {} };
+  expect(readTranscript(JSON.stringify(failure), condition, false)).toMatchObject({ end: 'infrastructure' });
+  const refusal = JSON.stringify({ ...failure, startup_failure_reason: 'config_file_invalid' });
+  expect(() => readTranscript(refusal, condition, false)).toThrow('config_file_invalid');
+});
+
 test('reports the cost of a killed session as unknown', () => {
   expect(readTranscript('', condition, true)).toMatchObject({ end: 'limit', costUsd: undefined });
 });

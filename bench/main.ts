@@ -66,7 +66,11 @@ await runCli({
         },
         task: { type: 'string', multiple: true, choices: tasks.map(({ id }) => id), description: 'Run only this task' },
         concurrency: { type: 'number', default: 3, description: 'Sessions at a time' },
-        maxTotalUsd: { type: 'number', required: true, description: 'Stop before the cost can exceed this amount' },
+        maxTotalUsd: {
+          type: 'number',
+          required: true,
+          description: 'Start no session whose budget could take the total above this amount',
+        },
       },
       run: ({ task, ...options }) =>
         withRoot((root) => run(root, prepare(root, options), { ...options, taskIds: task ?? [], limits })),
