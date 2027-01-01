@@ -56,8 +56,16 @@ pub struct Bracket {
 /// The width of a tab, which matters only in files that mix tabs and spaces.
 const TAB: u32 = 4;
 
+/// The most lines of code to describe. Longer files are data, and with their tree the description of
+/// so many lines would not fit in the memory of a Worker.
+const MOST_LINES: usize = 1 << 17;
+
+/// The outline is empty for a file of more lines than `MOST_LINES`.
 impl Outline {
     pub fn from_tree_sitter(language: &str, code: &str, root: Node) -> Self {
+        if has_too_many_lines(code) {
+            return Self::default();
+        }
         let mut builder = Builder::new(code);
         walk(root, |node, _| {
             let is_comment = node.is_extra() && node.kind().contains("comment");
@@ -76,6 +84,9 @@ impl Outline {
     }
 
     pub fn from_syntax_tree(tree: &SyntaxTree) -> Self {
+        if has_too_many_lines(tree.source) {
+            return Self::default();
+        }
         let mut builder = Builder::new(tree.source);
         for node in tree.nodes().filter(|node| node.first_child().is_none()) {
             let is_comment = node.is_extra() && node.kind().contains("comment");
@@ -83,6 +94,10 @@ impl Outline {
         }
         builder.outline
     }
+}
+
+fn has_too_many_lines(code: &str) -> bool {
+    code.bytes().filter(|&byte| byte == b'\n').count() > MOST_LINES
 }
 
 struct Builder<'s> {
