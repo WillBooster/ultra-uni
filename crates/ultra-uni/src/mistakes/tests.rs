@@ -224,6 +224,11 @@ fn reports_handlers_that_discard_the_error() {
             &[3, 7],
         ),
         (
+            "php",
+            "<?php\ntry { a(); } catch (Exception $e) {}\ntry { a(); } catch (Exception $e) { b($e); }\n",
+            &[2],
+        ),
+        (
             "ruby",
             "begin\n  a\nrescue => e\nend\ndef f\n  a\nrescue StandardError\nensure\n  b\nend\n",
             &[3, 7],
@@ -433,50 +438,4 @@ fn reports_tests_that_cannot_fail_or_stop_others() {
     let source = "pick.only('a', () => {});\nchart.fit('a', () => {});\nfit(model, () => {});\nexpect(a).toBe(true);\nexpect(true).toBe(a);\nexpect(true).not.toBe(false);\n";
     assert_lines("typescript", source, "no-focused-tests", &[]);
     assert_lines("typescript", source, "constant-assertion", &[]);
-}
-
-#[test]
-fn reports_python_names_that_nothing_defines() {
-    let rule = "undefined-name";
-    assert_lines(
-        "python",
-        "import os\ndef f(a):\n    return os.path.join(a, Path(b))\n@dataclass\nclass A(Path):\n    pass\n",
-        rule,
-        &[3, 3, 4],
-    );
-    for source in [
-        "def f():\n    return g\ng = 1\n",
-        "from a import *\nb()\n",
-        "try:\n    unknown\nexcept NameError:\n    unknown = 1\n",
-        "try:\n    unknown()\nexcept NameError:\n    pass\n",
-        "a = [b for b in range(3)]\nlambda c: c\nwith open('d') as e:\n    e.f(g=__file__)\n",
-        "match a:\n    case b:\n        pass\na = 1\n",
-        "class A[T]:\n    b: T\ntype C = A\n",
-        "unknown()  # noqa: F821\n",
-        "globals()['a'] = 1\na\n",
-        "IntEnum._convert_('A', __name__, b, c)\nA\n",
-        "a = hass.states.get('a')\ndef f():\n    hass.turn_on(a)\n",
-    ] {
-        assert_lines("python", source, rule, &[]);
-    }
-}
-
-#[test]
-fn reports_python_defaults_that_the_function_changes() {
-    let rule = "mutable-argument-default";
-    assert_lines(
-        "python",
-        "def f(a, b=[]):\n    b.append(a)\n    return b\ndef g(a, *, c: dict = {}):\n    c[a] = 1\n    return c\n",
-        rule,
-        &[1, 4],
-    );
-    for source in [
-        "def f(a=[]):\n    return list(a)\n",
-        "def f(a=[]):\n    a = list(a)\n    a.append(1)\n",
-        "def f(a, cache={}):\n    cache[a] = 1\n    return cache\n",
-        "def f(a=[0]):\n    a[0] += 1\n    return a[0]\n",
-        "def f(a=()):\n    a.append(1)\n",
-    ] {
-        assert_lines("python", source, rule, &[]);
-    }
 }

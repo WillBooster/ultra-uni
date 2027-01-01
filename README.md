@@ -355,8 +355,6 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 | `invisible-tag-characters` | Invisible characters from U+E0000 to U+E007F outside flag emoji                                                   |
 | `no-focused-tests`         | `it.only`, `test.only`, `describe.only`, `fit` and `fdescribe` in JavaScript and TypeScript                       |
 | `constant-assertion`       | `expect(true).toBe(true)` and other assertions that compare a literal with itself                                 |
-| `undefined-name`           | A Python name that nothing in the file defines or imports                                                         |
-| `mutable-argument-default` | A mutable default value that a Python function changes and returns                                                |
 
 `syntax-error` defaults to `error`. The other rules in this table default to `warning`. The `rules` option of `lint` and `fix` sets the severity of a rule or turns it off.
 
@@ -391,15 +389,11 @@ A handler for a specific type, such as `except ValueError: pass`, names the fail
 | Dunlin                                                                         | None: every arm of a `match` has to give a value                                                                                                                                                                                    |
 | CSS, SCSS, LESS, GraphQL, HTML, JSON, JSON5, JSONC, Markdown, plain text, YAML | None: they have no error handling                                                                                                                                                                                                   |
 
+No rule reports `@ts-ignore`, because the source does not show whether the error it hides is one of the code or of a type declaration.
+
 #### Invisible characters
 
 `bidirectional-unicode` reports the overrides U+202D and U+202E in every language. It accepts the embeddings U+202A and U+202B and the isolates U+2066 to U+2068 where right-to-left text needs them: closed on the same line and within one string, comment or run of text. In GraphQL, HTML, JSON, JSON5, JSONC, Markdown, plain text, Vue and YAML, translations can also leave them open on a line with right-to-left letters, and use an override that changes no order. The marks U+200E, U+200F and U+061C are never reported. Escapes such as `\u202E` are not reported.
-
-#### Python names
-
-`undefined-name` reports a name only if no scope in the file binds it, and once per file. It skips files whose top-level statements use such a name, because the program that runs a script can supply it, and files with syntax errors, star imports, `exec`, `globals()` or `Enum._convert_`, and lines with `noqa`. `mutable-argument-default` needs a function that changes the parameter, as in `items.append(item)`, and returns it, because a function that only changes it can keep state on purpose. It accepts names for caches and private names.
-
-No rule reports `@ts-ignore`, because the source does not show whether the error it hides is one of the code or of a type declaration.
 
 ### Type checking an in-memory project
 

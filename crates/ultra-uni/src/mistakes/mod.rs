@@ -6,7 +6,6 @@
 mod comments;
 mod elision;
 mod embedded;
-mod python;
 mod swallowed;
 mod testing;
 #[cfg(test)]
@@ -18,6 +17,9 @@ use std::ops::Range;
 use tree_sitter::{Node, Tree};
 
 use crate::syntax::SyntaxTree;
+
+/// How many bytes the header of a handler can have.
+const MAX_HEADER: usize = 1000;
 
 pub struct Mistake {
     pub rule: &'static str,
@@ -79,10 +81,8 @@ fn check_custom_comments(tree: &SyntaxTree, mistakes: &mut Vec<Mistake>) {
 fn check_code(file: File, mistakes: &mut Vec<Mistake>) {
     elision::check(file.code, |byte| comments::at(file, byte), mistakes);
     swallowed::check(file, mistakes);
-    match file.language {
-        "javascript" | "typescript" | "tsx" => testing::check(file, mistakes),
-        "python" => python::check(file, mistakes),
-        _ => {}
+    if matches!(file.language, "javascript" | "typescript" | "tsx") {
+        testing::check(file, mistakes);
     }
 }
 
@@ -98,6 +98,20 @@ impl<'a> File<'a> {
         self.code
             .match_indices(text)
             .filter_map(move |(at, _)| self.node_at(at..at + length))
+    }
+
+    /// The same for the keywords before an empty block. It reads the text first, because finding a
+    /// node takes time in a deep tree.
+    fn nodes_before_empty_block(self, keyword: &'static str) -> impl Iterator<Item = Node<'a>> {
+        self.code
+            .match_indices(keyword)
+            .filter(move |(at, _)| {
+                let text = &self.source[*at..];
+                text[..text.floor_char_boundary(MAX_HEADER)]
+                    .split_once('{')
+                    .is_some_and(|(_, body)| body.trim_start().starts_with(['}', ';']))
+            })
+            .filter_map(move |(at, text)| self.node_at(at..at + text.len()))
     }
 
     /// The smallest node that covers `range` and starts where it does.

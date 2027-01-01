@@ -165,13 +165,11 @@ const COMMON_RULES: &[&str] = &[
     "elided-code",
     "empty-conditional",
     "invisible-tag-characters",
-    "mutable-argument-default",
     "no-empty",
     "no-focused-tests",
     "swallowed-error",
     "syntax-error",
     "trailing-whitespace",
-    "undefined-name",
     "unreachable-code",
 ];
 

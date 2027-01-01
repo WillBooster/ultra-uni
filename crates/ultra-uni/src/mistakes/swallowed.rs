@@ -115,7 +115,10 @@ const NAMES: &[&str] = &[
 /// Lines this long are generated code.
 const MAX_LINE: usize = 300;
 
-/// How many statements of a block to search for comments.
+/// How many bytes after a handler to search for a variable.
+const MAX_TEXT: usize = 100_000;
+
+/// How many statements of a block or arms of a match to search.
 const MAX_STATEMENTS: usize = 50;
 
 /// How many nodes to search for a statement that leaves a block.
@@ -148,20 +151,22 @@ pub fn check(file: File, mistakes: &mut Vec<Mistake>) {
         }
     };
     match file.language {
-        "javascript" | "typescript" | "tsx" => file.nodes_at("catch").for_each(|node| {
-            report(clause(file, node, "no-empty"));
-        }),
+        "javascript" | "typescript" | "tsx" => {
+            file.nodes_before_empty_block("catch").for_each(|node| {
+                report(clause(file, node, "no-empty"));
+            })
+        }
         "java" | "php" | "csharp" | "kotlin" => file
-            .nodes_at("catch")
+            .nodes_before_empty_block("catch")
             .for_each(|node| report(clause(file, node, "swallowed-error"))),
         "c" | "cpp" => {
             for keyword in ["catch", "__except"] {
-                file.nodes_at(keyword)
+                file.nodes_before_empty_block(keyword)
                     .for_each(|node| report(clause(file, node, "swallowed-error")));
             }
         }
         "dart" => {
-            file.nodes_at("catch")
+            file.nodes_before_empty_block("catch")
                 .for_each(|node| report(dart_clause(file, node)));
             file.nodes_at("on ")
                 .for_each(|node| report(dart_type(file, node)));
@@ -182,7 +187,7 @@ pub fn check(file: File, mistakes: &mut Vec<Mistake>) {
             .nodes_at("Err")
             .for_each(|node| report(rust_pattern(file, node))),
         "zig" => {
-            file.nodes_at("catch")
+            file.nodes_before_empty_block("catch")
                 .for_each(|node| report(zig_catch(file, node)));
         }
         "haskell" => file
@@ -553,11 +558,19 @@ fn catches_everything(file: File, clause: Node, body: Node) -> bool {
 /// Whether code after a handler in the same function reads the variable `name`.
 fn is_read_after(file: File, handler: Node, name: &str) -> bool {
     let end = std::iter::successors(handler.parent(), Node::parent)
+        .take(MAX_ANCESTORS)
         .find(|node| is_scope(node.kind()))
         .map_or(file.code.len(), |scope| scope.end_byte());
-    file.code.get(handler.end_byte()..end).is_some_and(|rest| {
-        rest.split(|c: char| !c.is_alphanumeric() && c != '_' && c != '$')
-            .any(|word| word == name)
+    let rest = file.code.get(handler.end_byte()..end).unwrap_or_default();
+    let rest = &rest[..rest.floor_char_boundary(MAX_TEXT)];
+    let is_part = |c: char| c.is_alphanumeric() || matches!(c, '_' | '$');
+    let first = rest.match_indices(name).find(|(at, _)| {
+        !rest[..*at].ends_with(is_part) && !rest[at + name.len()..].starts_with(is_part)
+    });
+    // The next handler gives the variable another error.
+    first.is_some_and(|(at, _)| {
+        let before = &rest[line_at(rest, at).start..at];
+        !before.contains("catch") && !before.contains("rescue")
     })
 }
 
@@ -759,7 +772,11 @@ fn rust_pattern<'a>(file: File<'a>, constructor: Node<'a>) -> Option<Handler<'a>
                 let pattern = other.child_by_field_name("pattern");
                 *other != arm && pattern.is_some_and(|it| file.text(it).contains("Err"))
             };
-            let arms = code_children(arm.parent()?);
+            let arms = arm.parent()?;
+            if arms.named_child_count() > MAX_STATEMENTS {
+                return None;
+            }
+            let arms = code_children(arms);
             // A test panics when the call succeeds.
             let expects_error = arms
                 .iter()

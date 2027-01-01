@@ -2292,7 +2292,7 @@ test.each([
   },
   {
     language: 'python',
-    source: 'def read(work):\n    return\n    result: str\n    work()\n',
+    source: 'def read():\n    return\n    result: str\n    work()\n',
     rule: 'unreachable-code',
     token: 'work()',
   },
