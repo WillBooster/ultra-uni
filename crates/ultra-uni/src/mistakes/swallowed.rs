@@ -784,18 +784,30 @@ fn zig_catch<'a>(file: File<'a>, keyword: Node<'a>) -> Option<Handler<'a>> {
         .take(MAX_ANCESTORS)
         .take_while(|node| !is_scope(node.kind()))
         .any(|node| node.kind().contains("defer"));
-    if is_deferred || file.code[start..node.start_byte()].trim() == "_ =" {
+    if is_deferred || file.code[start..node.start_byte()].trim() == "_ =" || zig_stops(file, node) {
         return None;
     }
     // Nothing can report that a report failed, the receiver does not show whether output goes to a
     // terminal, and a sleep fails only when it is canceled.
-    let called = node.named_child(0).map_or("", |it| file.text(it));
-    let called = called.split('(').next().unwrap_or_default();
+    let call = node.named_child(0).map_or("", |it| file.text(it));
+    let (called, arguments) = call.split_once('(').unwrap_or((call, ""));
+    // `unexpected(err) catch {}` passes the first error on.
+    let passes_error = arguments
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .any(|word| matches!(word, "err" | "status"));
     let method = called.rsplit('.').next().unwrap_or_default();
-    if ["print", "write", "setColor"]
-        .iter()
-        .any(|output| method.starts_with(output))
-    {
+    // The last four clean up, and nothing is left to do when that fails.
+    let accepted = [
+        "print",
+        "write",
+        "dump",
+        "setColor",
+        "cancel",
+        "close",
+        "delete",
+        "unregister",
+    ];
+    if passes_error || accepted.iter().any(|it| method.starts_with(it)) {
         return None;
     }
     let lower = called.to_ascii_lowercase();
@@ -825,6 +837,25 @@ fn zig_catch<'a>(file: File<'a>, keyword: Node<'a>) -> Option<Handler<'a>> {
         tried: None,
         name: payload.map(|it| file.text(*it).trim_matches('|')),
     })
+}
+
+/// Whether a block around `node` ends by stopping the program or returning an error, which makes that
+/// failure the one to report.
+fn zig_stops(file: File, node: Node) -> bool {
+    std::iter::successors(node.parent(), Node::parent)
+        .take(MAX_ANCESTORS)
+        .take_while(|node| !is_scope(node.kind()))
+        .filter(|node| node.kind() == "block")
+        .filter_map(|block| block.named_child(block.named_child_count().checked_sub(1)? as u32))
+        .any(|last| {
+            let text = file.text(last);
+            let called = text.split('(').next().unwrap_or_default();
+            text.starts_with("return error.")
+                || text.starts_with("unreachable")
+                || ["@panic", "@trap", "exit", "fatal"]
+                    .iter()
+                    .any(|stop| called.ends_with(stop))
+        })
 }
 
 /// `\(_ :: SomeException) -> return ()` as an argument of `catch` or `handle`.
