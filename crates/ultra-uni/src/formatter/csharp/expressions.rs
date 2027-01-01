@@ -16,9 +16,6 @@ const MAX_ROWS: usize = 32;
 /// The width of the values that fill the lines of a list instead of having a line each.
 const SHORT_VALUE: usize = 16;
 
-/// How many clauses a query has at most on one line.
-const SHORT_QUERY: usize = 3;
-
 /// `node`, if it is one of the expressions that need more than spaces between their parts.
 // code-gauge-allow functionNcss -- one arm per kind of node
 pub fn print<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
@@ -527,16 +524,14 @@ fn switch_arm<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     f.group(assign(f, left, value))
 }
 
-/// The clauses of a query, on a line each if they do not fit or are many.
+/// The clauses of a query, on a line each if they do not fit.
 fn query<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     let mut docs = Vec::new();
-    let mut count = 0;
     for clause in parts(node) {
         let follows_into = !clause.is_named() || clause.kind() == "identifier";
         if !docs.is_empty() {
             docs.push(if follows_into { f.space() } else { f.line() });
         }
-        count += usize::from(!follows_into);
         docs.push(part(f, clause));
     }
     let clauses = f.concat(docs);
@@ -553,11 +548,7 @@ fn query<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
     } else {
         f.indent(clauses)
     };
-    if count > SHORT_QUERY {
-        f.broken_group(clauses)
-    } else {
-        f.group(clauses)
-    }
+    f.group(clauses)
 }
 
 /// `orderby a, b descending`

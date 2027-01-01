@@ -553,7 +553,7 @@ Indentation is two spaces. The formatter chooses line breaks independently of th
 
 These are the main choices and their reasons, not every rule. Code can get a different layout where the usual one would change the program.
 
-- An object, an object type or an array stays on one line if it fits. Otherwise it has one member per line, whether or not the source starts its first member on a new line.
+- An object, an object type or an array stays on one line if it fits. Otherwise it has one member per line, whether or not the source starts its first member on a new line. A declaration that destructures a nested object, such as `const { a: { b } } = c`, always has one member per line, as agents know it from Prettier.
 - A chain of ternaries, or of conditional types, that does not fit on one line has one line per case: `n < 10 ? "small"`, then `: n < 100 ? "medium"`, then `: "large"`.
 - Statements end with semicolons, and most lists on several lines end with a comma, so that adding a line does not change the one before it. Type arguments and the arguments of `import()` have none, because a comma there is an error or unsupported in some engines.
 - Parentheses show the order of operators that are often confused, such as `(a && b) || c` and `(a + b) % c`. Other redundant ones are removed. Those of JSDoc casts stay.
@@ -625,7 +625,7 @@ Indentation is two spaces, which most clang-format styles use. It never adds or 
 - A comment at the end of a line follows one space after the code. Lines that continue it start in its column, because further to the left they would describe the code below.
 - A blank line separates definitions that take several lines.
 
-Conditional directives do not stop the layout, even if an arm holds half of a statement or an opening brace. Directives start in the first column. If the file indents nested ones after the `#`, they are indented by their depth. A macro body is laid out if it has statements or braces, or if it is in parentheses and the macro has parameters. Any other body, such as `(4 * 1024)`, keeps its spaces, because `#` can turn them into text. The arguments of a macro are laid out like code, so the text that `#` makes of an expression can change its spaces. One space precedes the backslash at the end of each line of a macro. A statement stays indented below a macro call without a semicolon if every such call in the file has it so, because nothing else tells that the macro controls it.
+Conditional directives do not stop the layout, even if an arm holds half of a statement or an opening brace. Directives start in the first column. If the file indents nested ones after the `#`, they are indented by their depth. A macro body is laid out if it has statements or braces, or if it is in parentheses and the macro has parameters. Any other body, such as `(4 * 1024)`, keeps its spaces, because `#` can turn them into text. The arguments of a macro are laid out like code, so the text that `#` makes of an expression can change its spaces. One space precedes the backslash at the end of each line of a body that is laid out. A statement stays indented below a macro call without a semicolon if every such call in the file has it so, because nothing else tells that the macro controls it.
 
 Code on one line stays on one line, however long it is, if a comment there or before it is for a linter or a coverage tool, such as `// NOLINT`, `// NOLINTNEXTLINE`, `// NOSONAR`, or `// LCOV_EXCL_LINE`, because the tool looks for the comment on that line.
 
@@ -638,7 +638,7 @@ A macro can make valid code look incomplete to the grammar, so `format` throws o
 The layout does not depend on the layout of the input, except for blank lines, of which one stays, and the lines that comments are on. Declarations are never reordered or merged.
 
 - Each selector and each declaration has its own line, even in a short rule, and every declaration ends with a semicolon. Adding one then changes one line.
-- A list with an item of several words, such as transitions, shadows, and backgrounds, has one item per line. A list of single words, such as a font stack, stays on one line if it fits, and otherwise has one word per line, so that adding one changes one line.
+- A list with an item of several words, such as transitions, shadows, and backgrounds, has one item per line, so that an edit of one leaves the others alone. A list of single words, such as a font stack, stays on one line if it fits, and otherwise has one word per line, so that adding one changes one line.
 - `grid-template` and `grid-template-areas` have one row of areas per line, as in most style sheets. Where track lists do not fit on one line, each line name starts a line.
 - A long value breaks before the operators that bind most loosely.
 - A SCSS map that is a value has one entry per line and a trailing comma. Such maps grow. A map that is an argument stays on one line if it fits.
@@ -682,7 +682,7 @@ Indentation is four spaces, which most Java code uses. It never adds or removes 
 - A lambda can start below the assignment when its parameters do not fit. If even the variable name and assignment operator would overflow, the declaration can break after the type.
 - A concatenation of strings that does not fit fills its lines and starts a new one after a literal that ends with a newline and between two literals.
 - Conditional operators in the `else` part of each other that do not fit have one line per case.
-- A single call keeps its name beside the receiver when the opening parenthesis fits. Its arguments can wrap independently. A chain that wraps puts each call on its own line, so that an edit of one step leaves the others alone. A chain with more than two calls that take arguments also wraps when a lambda expression or method reference appears directly as an argument.
+- A single call keeps its name beside the receiver when the opening parenthesis fits. Its arguments can wrap independently. A chain that wraps puts each call on its own line, so that an edit of one step leaves the others alone. A chain with more than two calls that take arguments also wraps when a lambda expression or method reference appears directly as an argument, even if it fits, for the same reason.
 - A body has lines of its own, even without braces, so that an edit of it leaves the header alone. Empty bodies are `{}`.
 - A long method header can wrap after its type parameters and before the method name. A continuation starts two levels deeper than the declaration, as does a wrapped `throws` clause. A short prefix such as `void` stays beside the name.
 - Annotations of types, methods, and fields have a line each, so that adding one leaves the declaration alone. Parameter annotations stay beside their parameters if they fit. Field annotations that only tell whether the value can be null stay beside the declaration when no other kind of annotation follows them.
@@ -707,7 +707,7 @@ Like Java, C# uses four spaces per level. It keeps the return type beside the me
 - A constructor's `base` or `this` call starts on its own line. After wrapped parameters it follows the closing parenthesis, which already starts a new line.
 - An object initializer that does not fit has a line for each member. Braces on one line have spaces inside, as in `{ 1, 2 }`, which is common in C#.
 - A comma follows the last element of an initializer, an enum, or a `switch` expression on several lines, so that adding one changes one line. Files with `#if` and other conditional directives keep their commas, because an arm can end the list.
-- A query has a line for each clause if it has more than three or does not fit.
+- A query that does not fit has a line for each clause.
 - `using` and `fixed` statements directly inside each other have the same indentation.
 - A call chain that fits stays beside `=>`. A longer chain starts below the header.
 - The lines of a raw string move with its closing quotes, which keeps its value. All other strings, and the text between the braces of an interpolated string, stay as written.

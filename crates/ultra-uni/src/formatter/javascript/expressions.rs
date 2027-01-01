@@ -39,7 +39,7 @@ fn object_grouping(node: Node, members: &[Node]) -> Grouping {
     match node.kind() {
         "interface_body" => Grouping::Broken,
         "object_pattern" => {
-            // A nested pattern hides the names that it binds.
+            // Prettier breaks such a pattern too, so agents know it in this form.
             let has_nested = node
                 .parent()
                 .is_some_and(|parent| parent.kind() == "variable_declarator")

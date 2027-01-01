@@ -269,3 +269,15 @@ void F(/* none */){G(1, // one
   expect(await format(source)).toBe(expected);
   expect(await format(expected)).toBe(expected);
 });
+
+test('keeps a query on one line however many clauses it has', async () => {
+  const source = `class A
+{
+    void F()
+    {
+        var q = from a in b where a.C orderby a.D select a.E;
+    }
+}
+`;
+  expect(await format(source)).toBe(source);
+});
