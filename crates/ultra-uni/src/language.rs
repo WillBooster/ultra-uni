@@ -505,7 +505,6 @@ const DUNLIN: Profile = Profile {
     cases: &["match_arm"],
     pattern_cases: &["match_arm"],
     statement_lists: &["block"],
-    uncounted: &["block"],
     statements: &[
         "struct_declaration",
         "enum_declaration",
