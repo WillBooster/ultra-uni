@@ -512,6 +512,18 @@ fn reports_the_published_attacks() {
 }
 
 #[test]
+fn reports_invisible_characters_in_markup_once() {
+    for language in ["php", "jsp"] {
+        let source =
+            "<!-- a -->\n<p>a\u{202E}b</p>\n<script>\n// ... existing code ...\n</script>\n";
+        assert_lines(language, source, BIDI, &[2]);
+        assert_lines(language, source, ELIDED, &[4]);
+        let source = "<!-- a -->\n<p>\u{E0041}b</p>\n";
+        assert_lines(language, source, "invisible-tag-characters", &[2]);
+    }
+}
+
+#[test]
 fn accepts_right_to_left_text() {
     for (language, source) in [
         ("javascript", "const a = 'שלום\u{200F}'; // \u{200E}ok\n"),

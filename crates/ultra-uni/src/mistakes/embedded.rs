@@ -3,7 +3,7 @@
 
 use tree_sitter::Node;
 
-use super::{File, Mistake, check_code};
+use super::{File, Mistake, check_code, unicode};
 use crate::formatter::embedded_language;
 use crate::js;
 use crate::tree::walk;
@@ -68,7 +68,11 @@ fn check_markup(file: File, kind: &str, mistakes: &mut Vec<Mistake>) {
             && node.kind() == kind
         {
             end = node.end_byte();
-            check_part(file, "html", node, mistakes);
+            let mut found = Vec::new();
+            check_part(file, "html", node, &mut found);
+            // The check of the whole file has reported these.
+            found.retain(|mistake| !unicode::RULES.contains(&mistake.rule));
+            mistakes.append(&mut found);
         }
     }
 }

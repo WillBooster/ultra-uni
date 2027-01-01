@@ -5,6 +5,9 @@ use std::ops::Range;
 use super::{File, Mistake, line_at};
 use crate::syntax::SyntaxTree;
 
+/// The rules that this module checks.
+pub const RULES: &[&str] = &["bidirectional-unicode", "invisible-tag-characters"];
+
 /// Where a stretch of text stands.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Place {
