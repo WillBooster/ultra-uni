@@ -368,6 +368,17 @@ test('keeps line breaks in the code that a message quotes', () => {
   );
 });
 
+test('orders files alike with and without project checks and offers only fixes that the command accepts', () => {
+  writeFileSync(path.join(cwd, 'a.txt'), 'text  \n');
+  writeFileSync(path.join(cwd, 'b.ts'), 'import { a as a } from "./x";\nexport const b = a;\n');
+  writeFileSync(path.join(cwd, 'c.txt'), 'text  \n');
+  const result = run(['lint', '.']);
+  expect(result.stdout).toMatch(/^a\.txt\n.*\nb\.ts\n.*\nc\.txt\n.*\n3 warnings, 1 fixable with --fix\n$/u);
+  expect(run(['lint', '--type-aware', '.'])).toEqual(result);
+  const input = readFileSync(path.join(cwd, 'b.ts'), 'utf8');
+  expect(run(['lint', '--stdin-filepath', 'b.ts'], input).stdout).toMatch(/\[safe fix\] .*\n1 warning\n$/u);
+});
+
 test('tells a name that looks like a placeholder from the names of other findings', () => {
   const declarations = ['const $1 = 2;', 'const alpha = 1;', 'const beta = 2;'];
   const text = '`$1` is never used; remove it';

@@ -18,6 +18,7 @@ import path from 'node:path';
 import ignore from 'ignore';
 
 import { defineCommand, runCli } from '../dist/args.js';
+import { engine } from '../dist/engine.js';
 import {
   checkProject,
   detectLanguage,
@@ -225,7 +226,7 @@ function measureFiles(flags) {
   const output = metricsOutput(flags.limit);
   return {
     process(file, language, source) {
-      output.add(file, measureDetailed(language, source));
+      if (engine.detectMetricLanguage(file)) output.add(file, measureDetailed(language, source));
       return 0;
     },
     finish(status) {
@@ -307,10 +308,13 @@ function lintFiles(flags, files) {
   const project = lintProject(flags, files, options);
   const output = lintOutput(flags);
   const cache = flags.cache ? cleanFiles('lint', options) : undefined;
+  const report = (file, code, findings) => {
+    if (!project?.add(file, code, findings)) output.add(file, code, findings);
+  };
   return {
     process(file, language, source) {
       if (project?.defer(file) || cache?.hit(file, language, source)) {
-        project?.add(file, source, []);
+        report(file, source, []);
         return 0;
       }
       const { code, diagnostics: findings } = flags.fix
@@ -318,8 +322,7 @@ function lintFiles(flags, files) {
         : { code: source, diagnostics: lint(language, source, options) };
       if (code !== source) rewriteFile(file, source, code);
       if (findings.length === 0) cache?.record(file, language, code);
-      if (project) project.add(file, code, findings);
-      else output.add(file, code, findings);
+      report(file, code, findings);
       return 0;
     },
     async finish(status) {
@@ -346,15 +349,16 @@ function lintProject(flags, files, lintOptions) {
       return shared && Object.hasOwn(sources, file);
     },
     add(file, code, findings) {
-      const isProjectFile = Object.hasOwn(sources, file);
-      if (isProjectFile) sources[file] = code;
-      pending.set(file, { findings, code: isProjectFile || findings.length === 0 ? undefined : code });
+      if (!Object.hasOwn(sources, file)) return false;
+      sources[file] = code;
+      pending.set(file, findings);
+      return true;
     },
     async report(output, status) {
       const checks = status === 2 ? undefined : project;
       const result = await analyzeProject(sources, checks, lintOptions, shared, flags.loadDeclarations);
-      for (const [file, { findings, code }] of pending) {
-        output.add(file, code ?? sources[file], combineDiagnostics(file, findings, result));
+      for (const [file, findings] of pending) {
+        output.add(file, sources[file], combineDiagnostics(file, findings, result));
       }
     },
   };

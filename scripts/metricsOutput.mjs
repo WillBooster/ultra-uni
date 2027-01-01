@@ -10,7 +10,6 @@ export function metricsOutput(limit = defaultLimit) {
   const functions = [];
   return {
     add(file, metrics) {
-      if (!metrics.functions) return;
       summary.add(file, metrics);
       for (const entry of complexFunctions(metrics.functions)) functions.push({ file, ...entry });
     },

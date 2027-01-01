@@ -18,9 +18,10 @@ export function lintOutput(flags) {
     },
     finish() {
       const exceeded = warnings.length > maxWarnings;
-      const visible = flags.quiet ? errors : [...errors, ...warnings];
+      const visible = (flags.quiet ? [errors] : [errors, warnings]).flatMap((group) => group.toSorted(compareFiles));
       const totals = [...count(errors, 'error'), ...count(warnings, 'warning')];
       if (exceeded) totals.push(`over --max-warnings ${maxWarnings}`);
+      if (flags.stdinFilepath === undefined) totals.push(...fixableCount(visible));
       if (visible.length > 0 || exceeded) printFindings(visible, flags.limit ?? defaultLimit, totals);
       return errors.length > 0 || exceeded ? 1 : 0;
     },
@@ -30,16 +31,18 @@ export function lintOutput(flags) {
 function printFindings(visible, limit, totals) {
   const shown = visible.slice(0, limit);
   for (const [file, lines] of describeFindings(shown)) console.log([file, ...lines].join('\n'));
-  console.log([...totals, ...nextSteps(visible, shown)].join(', '));
+  const hidden = visible.length - shown.length;
+  if (hidden > 0) totals.push(`${hidden} more with --limit ${visible.length}`);
+  console.log(totals.join(', '));
 }
 
-function nextSteps(visible, shown) {
-  const fixable = visible.filter(({ fix }) => fix === 'safe').length;
-  const hidden = visible.length - shown.length;
-  return [
-    ...(fixable > 0 ? [`${fixable} fixable with --fix`] : []),
-    ...(hidden > 0 ? [`${hidden} more with --limit ${visible.length}`] : []),
-  ];
+function fixableCount(findings) {
+  const fixable = findings.filter(({ fix }) => fix === 'safe').length;
+  return fixable > 0 ? [`${fixable} fixable with --fix`] : [];
+}
+
+function compareFiles(a, b) {
+  return a.file < b.file ? -1 : a.file > b.file ? 1 : 0;
 }
 
 function count({ length }, noun) {
