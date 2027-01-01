@@ -24,9 +24,11 @@ npm install ultra-uni
 npx ultra-uni measure src
 ```
 
-Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and Next.js or vinext apps, both in server code and in client components. It loads its WebAssembly binary on import, so the functions need no setup call.
+Import the package in Node.js, Bun, Cloudflare Workers (bundled by Wrangler), and Next.js or vinext apps, both in server code and in client components. The functions need no setup call.
 
-The binary holds compressed parser tables for almost every grammar. The first call that needs a grammar unpacks its tables, which takes from 1 ms to about 25 ms on a recent laptop, the longest for C and C++. Later calls that use the same WebAssembly instance skip this.
+Node.js, Bun and the CLI load a prebuilt Node-API addon on macOS (arm64 and x64), Linux (arm64 and x64, glibc or musl) and Windows (x64). The matching optional dependency must have the same version as `ultra-uni`. When it is missing or cannot load, the package uses the bundled WebAssembly binary. Set `ULTRA_UNI_WASM=1` before import to force WebAssembly. Browsers and Cloudflare Workers always use WebAssembly.
+
+The WebAssembly binary holds compressed parser tables for almost every grammar. The first call that needs a grammar unpacks its tables, which takes from 1 ms to about 25 ms on a recent laptop, the longest for C and C++. Later calls that use the same WebAssembly instance skip this. The native addon uses the same formatting limits as WebAssembly so that switching engines preserves layout on large files.
 
 In Cloudflare Workers the `workerd` entry point checks the memory needed to parse, analyze and format a file. When a check fails, the call throws an error with the message `Worker memory budget exceeded`. This also applies to `fix` and `typeCheck`. Treat it as a resource error and keep the original file. A later call on a smaller input can use the same Worker. Node.js, Bun and browser imports leave these checks disabled.
 
@@ -34,7 +36,7 @@ The Worker limits Wasm memory to 110 MiB. Every growth request checks that limit
 
 Wasm retains pages after a call. The Worker also estimates space for string arguments and JavaScript results alongside those pages, allowing up to 127 MiB combined in a 128 MiB isolate. It reserves two bytes per UTF-16 code unit of input, even for ASCII text, including project paths and contents. Returning a large syntax tree can exceed the allowance even when measuring the file succeeds. The estimates can be conservative and cannot account for all JavaScript objects, concurrent requests or other memory used by the application.
 
-On Node.js, the package reads its WebAssembly binary from beside its own module, so a framework server build must keep the package external:
+On Node.js, the package resolves the native addon or reads its WebAssembly binary relative to its own module, so a framework server build must keep the package external:
 
 - Next.js: set `serverExternalPackages: ['ultra-uni']` in `next.config`.
 - vinext without the Cloudflare Vite plugin, including static export: set `ssr: { external: ['ultra-uni'] }` in `vite.config`. vinext with the Cloudflare Vite plugin needs nothing.
@@ -558,7 +560,7 @@ These are the main choices and their reasons, not every rule. Code can get a dif
 - JSX text fills the lines and breaks only between words, because `{" "}` is a child of its own and is neither added nor removed. No line break is added or removed beside a full-width or no-break space at the edge of a word, because some compilers drop such a space there. In a multiline element, the formatter can keep a break between text and a tag to preserve the author's division of the prose. In that layout, `{" "}` ends a line unless a space or another `{" "}` follows it.
 - Imports, members, and class names keep their order, and bodies without braces stay without them, because these are not matters of layout.
 - For `@ts-ignore` and `@ts-expect-error`, TypeScript skips blank lines and standalone `//` comments between the directive and the code it protects. `eslint-disable-next-line` and `oxlint-disable-next-line` apply to the very next line. `eslint-disable-line` and `oxlint-disable-line` protect the code on their own line. A break there could bring back a warning or suppress a different one. After printing, the formatter compares the code that each directive covers. If it changed, the formatter tries once more, keeping the enclosing statement, member or JSX element as written. In JSX this protects text as well as tags and expressions. When the protected line ends at an opening brace, a multiline body such as a function or interface can still be laid out. A closing brace on a line of its own stays there even for an empty body. A second mismatch sends the file to whitespace cleanup.
-- The WebAssembly package uses whitespace cleanup instead of width-based layout above 200,000 syntax nodes. This applies to Node.js, Bun, browsers and Cloudflare Workers alike. Native Rust builds can still lay out these files by width. Node count tracks layout cost more closely than source length. The limit reduces memory use, but parsing and whitespace cleanup alone can exceed a Worker’s 128 MiB budget on very large files.
+- The npm package uses whitespace cleanup instead of width-based layout above 200,000 syntax nodes. This applies to Node.js, Bun, browsers and Cloudflare Workers alike. Node count tracks layout cost more closely than source length. The limit reduces memory use, but parsing and whitespace cleanup alone can exceed a Worker’s 128 MiB budget on very large files.
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the code after it as written.
 
 #### JSON, JSON with comments, and JSON5
@@ -774,7 +776,7 @@ The formatter also handles some Python 2 syntax, including `print "a"`. The unde
 
 Lines aim for at most 100 columns, in the middle of the 80 to 120 that Ruby style guides ask for. A comment at the end of a line does not count, and a long string or a statement that stays as written can be longer. Layout depends on width, with exceptions for blank lines, block delimiters, final commas in calls, and the lines that comments are on.
 
-- Above 240,000 syntax nodes, WebAssembly builds limit formatting to whitespace cleanup. This leaves room for the parser on large files such as generated tables. Native Rust builds still apply the full layout.
+- Above 240,000 syntax nodes, the npm package limits formatting to whitespace cleanup. This leaves room for the parser on large files such as generated tables.
 - Indentation is two spaces, one statement per line. An empty definition such as `class Failure < StandardError; end` and a short group of statements in parentheses use semicolons to fit on one line.
 - Blocks keep their delimiters because changing them can change which call owns the block or which class RDoc associates with a method. `do…end` always takes several lines, and a block in braces fits on one line only if it is short.
 - A chain of calls stays on one line if it fits, or if only its last block needs more. Otherwise each call with arguments or a block starts a line with its period, because the order of the steps is what a reader looks for. Names before the first such call stay with it.

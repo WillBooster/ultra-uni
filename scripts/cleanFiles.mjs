@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { appendFileSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { binaryPath } from '../dist/engine.js';
+
 export function cleanFiles(command, options) {
   const directory = path.resolve('.cache/ultra-uni');
   for (const dir of [path.dirname(directory), directory]) {
@@ -15,7 +17,7 @@ export function cleanFiles(command, options) {
   const key = (name) => digest(settings + name);
   const build = crypto
     .createHash('sha256')
-    .update(readFileSync(new URL('../dist/ultra_uni_bg.wasm', import.meta.url)))
+    .update(readFileSync(binaryPath))
     .update(readFileSync(new URL('cli.mjs', import.meta.url)))
     .update(readFileSync(new URL(import.meta.url)))
     .digest('hex');

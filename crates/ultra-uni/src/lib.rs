@@ -14,6 +14,8 @@ mod lines;
 mod lint;
 mod merge;
 mod metrics;
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+mod native;
 mod ncss;
 mod ordering;
 mod packed;
@@ -45,7 +47,8 @@ use tree_sitter::{SourceView, Tree};
 use wasm_bindgen::prelude::*;
 
 use crate::clones::CloneSource;
-use crate::language::{LANGUAGE_IDS, LanguageSpec};
+use crate::language::LANGUAGE_IDS;
+use crate::parse::parse;
 use crate::preprocessor::Recovery;
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -489,12 +492,16 @@ pub fn syntax_tree(
     #[wasm_bindgen(unchecked_param_type = "Language | (string & {})")] language: &str,
     source: &str,
 ) -> Result<String, JsError> {
+    worker::output(syntax_tree_source(language, source).map_err(js_error)?)
+}
+
+fn syntax_tree_source(language: &str, source: &str) -> Result<String, String> {
     if let Some(tree) = parse::custom_syntax(language, source) {
-        return worker::output(tree.to_sexp());
+        return Ok(tree.to_sexp());
     }
     let (_, tree) = parse(language, source)?;
-    let tree = tree.ok_or_else(|| JsError::new(&format!("{language} has no syntax tree")))?;
-    worker::output(tree.root_node().to_sexp())
+    let tree = tree.ok_or_else(|| format!("{language} has no syntax tree"))?;
+    Ok(tree.root_node().to_sexp())
 }
 
 #[wasm_bindgen(unchecked_return_type = "Metrics")]
@@ -581,7 +588,7 @@ fn read_metrics(
         ));
         return Ok(metrics);
     }
-    let (spec, tree) = parse::parse(language, source)?;
+    let (spec, tree) = parse(language, source)?;
     if detail != Detail::Summary {
         // Line counts cover the whole written file, including directives and every arm.
         metrics.lines = Some(lines::measure_lines(
@@ -671,7 +678,8 @@ pub fn check_resolved(
     let files = project_files(&files, shared)?;
     let context = read_options(&declarations)?;
     if shared {
-        let result = verify::run(files, read_options(&options)?, Some(&context))?;
+        let result =
+            verify::run(files, read_options(&options)?, Some(&context)).map_err(js_error)?;
         return to_js(&result).map_err(Into::into);
     }
     let project = read_options(&options)?;
@@ -687,7 +695,7 @@ pub fn format_files(
     #[wasm_bindgen(unchecked_optional_param_type = "FormatOptions")] options: JsValue,
 ) -> Result<JsValue, JsValue> {
     let files = project_files(&files, true)?;
-    to_js(&verify::format(files, read_options(&options)?)?).map_err(Into::into)
+    to_js(&verify::format(files, read_options(&options)?).map_err(js_error)?).map_err(Into::into)
 }
 
 /// Lint files by path, optionally formatting and fixing them before reporting diagnostics.
@@ -699,7 +707,7 @@ pub fn verify_files(
 ) -> Result<JsValue, JsValue> {
     let files = project_files(&files, true)?;
     let options = read_options(&options)?;
-    to_js(&verify::run(files, options, None)?).map_err(Into::into)
+    to_js(&verify::run(files, options, None).map_err(js_error)?).map_err(Into::into)
 }
 
 fn project_files(
@@ -777,9 +785,17 @@ pub fn lint(
     #[wasm_bindgen(unchecked_optional_param_type = "LintOptions")] options: JsValue,
 ) -> Result<JsValue, JsValue> {
     let options = lint_options(&options)?;
-    let mut diagnostics = diagnose(language, source, &options)?;
+    to_js(&lint_source(language, source, &options).map_err(js_error)?).map_err(Into::into)
+}
+
+fn lint_source(
+    language: &str,
+    source: &str,
+    options: &lint::Options,
+) -> Result<Vec<lint::Diagnostic>, String> {
+    let mut diagnostics = diagnose(language, source, options)?;
     options.apply(&mut diagnostics);
-    to_js(&diagnostics).map_err(Into::into)
+    Ok(diagnostics)
 }
 
 /// Applies the fixes that `lint` marks as safe, and with `unsafe: true` the others too. Returns
@@ -791,11 +807,14 @@ pub fn fix(
     #[wasm_bindgen(unchecked_optional_param_type = "FixOptions")] options: JsValue,
 ) -> Result<String, JsValue> {
     let options = lint_options(&options)?;
-    parse::spec(language).map_err(js_error)?;
-    worker::output(lint::fix(source, language, &options, |text| {
+    worker::output(fix_source(language, source, &options).map_err(js_error)?).map_err(Into::into)
+}
+
+fn fix_source(language: &str, source: &str, options: &lint::Options) -> Result<String, String> {
+    parse::spec(language)?;
+    Ok(lint::fix(source, language, options, |text| {
         parse(language, text).ok()?.1
     }))
-    .map_err(Into::into)
 }
 
 #[derive(Serialize)]
@@ -812,10 +831,10 @@ pub fn lint_and_fix(
     #[wasm_bindgen(unchecked_optional_param_type = "FixOptions")] options: JsValue,
 ) -> Result<JsValue, JsValue> {
     let options = lint_options(&options)?;
-    to_js(&edit(language, source, &options)?).map_err(Into::into)
+    to_js(&edit(language, source, &options).map_err(js_error)?).map_err(Into::into)
 }
 
-fn edit(language: &str, source: &str, options: &lint::Options) -> Result<EditResult, JsError> {
+fn edit(language: &str, source: &str, options: &lint::Options) -> Result<EditResult, String> {
     let (code, diagnostics) = lint::fix_rounds(
         source,
         language,
@@ -851,7 +870,7 @@ fn diagnose(
     language: &str,
     source: &str,
     options: &lint::Options,
-) -> Result<Vec<lint::Diagnostic>, JsError> {
+) -> Result<Vec<lint::Diagnostic>, String> {
     if let Some(tree) = parse::custom_syntax(language, source) {
         let mut diagnostics = lint::custom_whitespace(language, &tree, options);
         let errors = tree.errors.into_iter();
@@ -867,7 +886,7 @@ fn diagnose(
         return Ok(lint::lint(language, source, code, &[], tree, options));
     };
     let nodes = written.map_or(0, |tree| tree.root_node().descendant_count());
-    directives.diagnose(nodes, options).map_err(js_error)
+    directives.diagnose(nodes, options)
 }
 
 #[derive(Clone, Copy, Default, serde::Deserialize)]
@@ -893,7 +912,8 @@ pub fn format(
     source: &str,
     #[wasm_bindgen(unchecked_optional_param_type = "FormatOptions")] options: JsValue,
 ) -> Result<String, JsValue> {
-    worker::output(format_source(language, source, read_options(&options)?)?).map_err(Into::into)
+    worker::output(format_source(language, source, read_options(&options)?).map_err(js_error)?)
+        .map_err(Into::into)
 }
 
 /// Formats a file or returns its original text with the syntax errors that prevented formatting.
@@ -904,14 +924,11 @@ pub fn format_with_diagnostics(
     source: &str,
     #[wasm_bindgen(unchecked_optional_param_type = "FormatOptions")] options: JsValue,
 ) -> Result<JsValue, JsValue> {
-    to_js(&format_edit(language, source, read_options(&options)?)?).map_err(Into::into)
+    to_js(&format_edit(language, source, read_options(&options)?).map_err(js_error)?)
+        .map_err(Into::into)
 }
 
-fn format_edit(
-    language: &str,
-    source: &str,
-    options: FormatOptions,
-) -> Result<EditResult, JsError> {
+fn format_edit(language: &str, source: &str, options: FormatOptions) -> Result<EditResult, String> {
     Ok(match format_source(language, source, options) {
         Ok(code) => EditResult {
             code,
@@ -931,12 +948,12 @@ fn format_edit(
     })
 }
 
-fn format_source(language: &str, source: &str, options: FormatOptions) -> Result<String, JsError> {
+fn format_source(language: &str, source: &str, options: FormatOptions) -> Result<String, String> {
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),
         Some(Err(formatter::Rejection::IncompleteStatement)) => {
-            return Err(JsError::new(SYNTAX_ERROR));
+            return Err(SYNTAX_ERROR.to_owned());
         }
         _ => {}
     }
@@ -954,7 +971,7 @@ fn format_layout(
     language: &str,
     source: &str,
     profile: formatter::Profile,
-) -> Result<String, JsError> {
+) -> Result<String, String> {
     let (_, written) = parse(language, source)?;
     let (code, tree) = parse_code(language, source, written)?;
     // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
@@ -968,7 +985,7 @@ fn format_layout(
         profile,
     ) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
-        Some(Err(formatter::Rejection::SyntaxError)) => return Err(JsError::new(SYNTAX_ERROR)),
+        Some(Err(formatter::Rejection::SyntaxError)) => return Err(SYNTAX_ERROR.to_owned()),
         Some(Err(_)) if matches!(language, "graphql" | "html" | "markdown" | "vue") => {
             return Ok(source.to_owned());
         }
@@ -977,7 +994,7 @@ fn format_layout(
     if let Some(directives) = directives {
         return format_configurations(language, source, &directives);
     }
-    let reparse = |text: &str| -> Result<Option<Reparsed>, JsError> {
+    let reparse = |text: &str| -> Result<Option<Reparsed>, String> {
         Ok(parse(language, text)?.1.map(|tree| (tree, Vec::new())))
     };
     let formatted = format_code(language, original, tree, None, reparse)?;
@@ -998,11 +1015,11 @@ fn directives<'a>(
     source: &'a str,
     tree: Option<&Tree>,
     recovery: Recovery,
-) -> Result<Option<preprocessor::Directives<'a>>, JsError> {
+) -> Result<Option<preprocessor::Directives<'a>>, String> {
     let Some(tree) = tree else {
         return Ok(None);
     };
-    preprocessor::read(source, language, tree.root_node(), recovery).map_err(js_error)
+    preprocessor::read(source, language, tree.root_node(), recovery)
 }
 
 fn view(source: &str, excluded: Vec<Range<usize>>) -> Result<SourceView<'_>, String> {
@@ -1019,21 +1036,20 @@ fn format_configurations(
     language: &str,
     source: &str,
     directives: &preprocessor::Directives,
-) -> Result<String, JsError> {
-    let selections = directives.format_selections().map_err(js_error)?;
+) -> Result<String, String> {
+    let selections = directives.format_selections()?;
     let mut structures = Vec::with_capacity(selections.len());
     let mut results = Vec::with_capacity(selections.len());
     for selection in selections {
         let excluded = directives.excluded(selection);
-        let view = view(source, excluded).map_err(js_error)?;
+        let view = view(source, excluded)?;
         let (_, tree) = parse(language, view.code())?;
-        let tree = tree.ok_or_else(|| JsError::new(PARSE_FAILED))?;
+        let tree = tree.ok_or_else(|| PARSE_FAILED.to_owned())?;
         let hidden = directives.hidden(selection);
-        let reparse =
-            |text: &str| match read_matching(language, directives, text).map_err(js_error)? {
-                Some(other) => project_selection(language, &other, selection, text),
-                None => Ok(None),
-            };
+        let reparse = |text: &str| match read_matching(language, directives, text)? {
+            Some(other) => project_selection(language, &other, selection, text),
+            None => Ok(None),
+        };
         let structure = tree::Structure::new(&tree);
         let formatted = format_code(
             language,
@@ -1047,7 +1063,7 @@ fn format_configurations(
     }
     let combined = whitespace::agree(source, &results);
     if combined != source {
-        let Some(other) = read_matching(language, directives, &combined).map_err(js_error)? else {
+        let Some(other) = read_matching(language, directives, &combined)? else {
             return Ok(source.to_owned());
         };
         for (selection, structure) in selections.iter().zip(&structures) {
@@ -1067,7 +1083,7 @@ fn read_matching<'a>(
     directives: &preprocessor::Directives,
     text: &'a str,
 ) -> Result<Option<preprocessor::Directives<'a>>, String> {
-    let (_, written) = parse::parse(language, text)?;
+    let (_, written) = parse(language, text)?;
     let Some(written) = written else {
         return Ok(None);
     };
@@ -1084,7 +1100,7 @@ fn project_selection(
     other: &preprocessor::Directives,
     selection: &preprocessor::Selection,
     text: &str,
-) -> Result<Option<Reparsed>, JsError> {
+) -> Result<Option<Reparsed>, String> {
     let Ok(view) = view(text, other.excluded(selection)) else {
         return Ok(None);
     };
@@ -1112,10 +1128,10 @@ fn format_code(
     source: &str,
     tree: Option<Tree>,
     configuration: Option<(&[Range<usize>], &tree::Structure)>,
-    reparse: impl Fn(&str) -> Result<Option<Reparsed>, JsError>,
-) -> Result<String, JsError> {
+    reparse: impl Fn(&str) -> Result<Option<Reparsed>, String>,
+) -> Result<String, String> {
     if tree.as_ref().is_some_and(lint::has_syntax_errors) {
-        return Err(JsError::new(SYNTAX_ERROR));
+        return Err(SYNTAX_ERROR.to_owned());
     }
     let hidden = configuration.map_or(&[][..], |(ranges, _)| ranges);
     let formatted = format::format(language, source, tree.as_ref(), hidden);
@@ -1123,7 +1139,7 @@ fn format_code(
         return Ok(formatted);
     };
     let original = OnceCell::new();
-    let validate = |tree: Tree, text: &str| -> Result<Option<Reparsed>, JsError> {
+    let validate = |tree: Tree, text: &str| -> Result<Option<Reparsed>, String> {
         let expected = match configuration {
             Some((_, structure)) => structure,
             None => original.get_or_init(|| tree::Structure::new(&tree)),
@@ -1155,7 +1171,7 @@ fn parse_code<'a>(
     language: &str,
     source: &'a str,
     tree: Option<Tree>,
-) -> Result<(&'a str, Option<Tree>), JsError> {
+) -> Result<(&'a str, Option<Tree>), String> {
     if language == "php"
         && let Some(tree) = &tree
         && let Some(offset) = format::php_halt_start(tree.root_node())
@@ -1170,10 +1186,6 @@ fn parse_code<'a>(
         }
     }
     Ok((source, tree))
-}
-
-fn parse(language: &str, source: &str) -> Result<(LanguageSpec, Option<Tree>), JsError> {
-    parse::parse(language, source).map_err(js_error)
 }
 
 // Bind JavaScript built-ins directly to keep the dependency tree small.

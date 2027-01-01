@@ -33,6 +33,7 @@
         }
       }
     ],
+    "./scripts/prepareNativePackages.mjs",
     "@willbooster/wb",
     [
       "@semantic-release/github",
