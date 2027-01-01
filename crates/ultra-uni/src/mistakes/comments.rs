@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use super::{File, line_at};
+use super::{File, MAX_DEPTH, line_at};
 use crate::syntax::SyntaxTree;
 
 /// Openers of the comments of every language, the longest first.
@@ -13,7 +13,7 @@ const MAX_LINES: usize = 20;
 pub fn at(file: File, byte: usize) -> Option<Range<usize>> {
     // `Node::parent` starts at the root every time, so this goes down once instead of up.
     let mut cursor = file.root.walk();
-    loop {
+    for _ in 0..MAX_DEPTH {
         let node = cursor.node();
         let is_comment = node.is_named() && node.kind().contains("comment")
             // The JSP grammar reads `<%-- --%>` as a directive.
@@ -23,6 +23,7 @@ pub fn at(file: File, byte: usize) -> Option<Range<usize>> {
         }
         cursor.goto_first_child_for_byte(byte)?;
     }
+    None
 }
 
 pub fn custom_at(tree: &SyntaxTree, byte: usize) -> Option<Range<usize>> {

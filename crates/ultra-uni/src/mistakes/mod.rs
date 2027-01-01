@@ -1,8 +1,8 @@
 //! Lint rules for the mistakes that coding agents leave behind, in every language that has them.
 //!
 //! The rules look for the few places in the text where a mistake can be and then ask the syntax
-//! tree what is there, so most files cost no traversal of their tree. The trees of HTML, Vue
-//! and JSP are always traversed to look for embedded code.
+//! tree what is there, so most files cost no traversal of their tree. The search for
+//! embedded code walks the trees of HTML, Vue and JSP even when it finds none.
 
 mod comments;
 mod elision;
@@ -18,6 +18,10 @@ use std::ops::Range;
 use tree_sitter::{Node, Tree};
 
 use crate::syntax::SyntaxTree;
+
+/// How deep a node can be. `Node::parent` and the search for a node start at the root, so their time
+/// grows with the depth, and with many mistakes in nested code it would grow without bound.
+const MAX_DEPTH: usize = 200;
 
 /// How many bytes the header of a handler can have.
 const MAX_HEADER: usize = 1000;
@@ -117,6 +121,12 @@ impl<'a> File<'a> {
 
     /// The smallest node that covers `range` and starts where it does.
     fn node_at(self, range: Range<usize>) -> Option<Node<'a>> {
+        let mut cursor = self.root.walk();
+        let is_deep =
+            (0..MAX_DEPTH).all(|_| cursor.goto_first_child_for_byte(range.start).is_some());
+        if is_deep {
+            return None;
+        }
         self.root
             .descendant_for_byte_range(range.start, range.end)
             .filter(|node| node.start_byte() == range.start && !node.is_missing())

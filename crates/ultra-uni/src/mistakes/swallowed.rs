@@ -209,7 +209,7 @@ impl Handler<'_> {
             && line_at(file.code, self.node.start_byte()).len() <= MAX_LINE
             && !self.is_explained(file)
             && !self.can_be_intended(file)
-            && !cleans_up(self.node)
+            && !cleans_up(file, self.node)
     }
 
     /// Reads the source and not the code, in which another configuration can hide the handling.
@@ -299,12 +299,16 @@ impl Handler<'_> {
     fn keeps_value(&self, file: File, tried: Node) -> bool {
         let mut keeps = false;
         let mut count = 0;
+        let mut assignments = 0;
         walk(tried, |node, _| {
             count += 1;
             let kind = node.kind();
             let is_assignment = (kind.contains("assignment") || kind == "update_expression")
                 && node.start_byte() < self.node.start_byte();
+            assignments += usize::from(is_assignment);
+            keeps |= assignments > MAX_STATEMENTS;
             if is_assignment
+                && !keeps
                 && let Some(target) =
                     field(node, &["left", "argument"]).or_else(|| node.named_child(0))
             {
@@ -403,17 +407,17 @@ fn comments_of_try(file: File, tried: Node) -> String {
 
 /// Whether `node` is in a handler that throws, which makes the first error the one to report, as in
 /// `catch (e) { try { close(); } catch {} throw e; }`.
-fn cleans_up(node: Node) -> bool {
+fn cleans_up(file: File, node: Node) -> bool {
     std::iter::successors(node.parent(), Node::parent)
         .take(MAX_ANCESTORS)
         .take_while(|node| !is_scope(node.kind()))
         .find(|node| {
             matches!(
                 node.kind(),
-                "catch_clause" | "catch_block" | "except_clause"
-            )
+                "catch_clause" | "catch_block" | "except_clause" | "rescue"
+            ) && node.is_named()
         })
-        .is_some_and(throws)
+        .is_some_and(|handler| throws(handler) || ruby_uses_error(file, handler))
 }
 
 /// The statement that holds `tried` and its handler. In Ruby they share one node.
@@ -454,6 +458,18 @@ fn is_scope(kind: &str) -> bool {
     ]
     .iter()
     .any(|scope| kind.contains(scope))
+}
+
+/// Whether `handler` is a `rescue => e` whose code uses `e`. Ruby raises an error by a call, so no node
+/// tells whether the handler reports the first error.
+fn ruby_uses_error(file: File, handler: Node) -> bool {
+    code_children(handler)
+        .into_iter()
+        .find(|child| child.kind() == "exception_variable")
+        .is_some_and(|variable| {
+            let name = variable.named_child(0).map_or("", |name| file.text(name));
+            !name.is_empty() && mentions(&file.code[variable.end_byte()..handler.end_byte()], name)
+        })
 }
 
 /// Whether success returns a value, so that the caller sees none after an error.
@@ -587,9 +603,7 @@ fn clause<'a>(file: File<'a>, keyword: Node<'a>, rule: &'static str) -> Option<H
 
 /// Whether the types between the keyword and the body of a clause are broad.
 fn catches_everything(file: File, clause: Node, body: Node) -> bool {
-    if matches!(file.language, "javascript" | "typescript" | "tsx")
-        || clause.kind() == "seh_except_clause"
-    {
+    if matches!(file.language, "javascript" | "typescript" | "tsx") {
         return true;
     }
     let children = code_children(clause);
@@ -606,6 +620,11 @@ fn catches_everything(file: File, clause: Node, body: Node) -> bool {
     let Some((_, header)) = header.split_once('(') else {
         return true;
     };
+    // Windows runs the handler only for this value of the filter.
+    if clause.kind() == "seh_except_clause" {
+        let filter = header.trim_matches(|c: char| c.is_whitespace() || matches!(c, '(' | ')'));
+        return matches!(filter, "1" | "EXCEPTION_EXECUTE_HANDLER");
+    }
     header.contains("...")
         || header
             .split(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '$' | '\\' | '.' | ':'))

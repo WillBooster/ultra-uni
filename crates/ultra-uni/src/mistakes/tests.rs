@@ -257,7 +257,7 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
     for (language, source) in [
         (
             "c",
-            "void f() {\n  __try { a(); }\n  __except (1) { /* probing */ }\n}\n",
+            "void f() {\n  __try { a(); }\n  __except (1) { /* probing */ }\n  __try { a(); }\n  __except (EXCEPTION_CONTINUE_EXECUTION) {}\n  __try { a(); }\n  __except (b()) {}\n}\n",
         ),
         (
             "cpp",
@@ -318,6 +318,10 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
         (
             "ruby",
             "begin\n  a\nrescue => error\nend\nb(error)\nbegin\n  a\nrescue => @error\nend\n",
+        ),
+        (
+            "ruby",
+            "begin\n  a\nrescue B => e\n  begin\n    c\n  rescue\n  end\n  fail e\nend\n",
         ),
         (
             "ruby",
