@@ -261,3 +261,8 @@ function readOssFile(file: string): string {
 function classNames(code: string): string[][] {
   return [...code.matchAll(/@apply ([^;}]*)/g)].map(([, names]) => (names as string).trim().split(/\s+/));
 }
+
+test('uses double quotes around interpolated attribute values', async () => {
+  const source = readFileSync(path.join(import.meta.dirname, '../fixtures/oss/hint-theme.scss'), 'utf8');
+  expect(await format('scss', source)).toContain('[class*="#{$hintPrefix}"]');
+});

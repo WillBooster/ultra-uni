@@ -354,6 +354,13 @@ test('keeps an interpolated call flat', async () => {
   expect(output).toContain('#{Pathname.new(plugin).relative_path_from(Pathname.new(plugins_dir))}');
 });
 
+test('wraps a list of values that has a trailing RDoc modifier', async () => {
+  const names = ['a', 'b', 'c', 'd'].map((letter) => `:${letter.repeat(30)}`);
+  expect(await format(`NAMES = [${names.join(', ')}].freeze # :nodoc:\n`)).toBe(
+    `NAMES = [\n${names.map((name) => `  ${name},\n`).join('')}].freeze # :nodoc:\n`
+  );
+});
+
 test('breaks the arguments of a long command, yield and assignment', async () => {
   // Ruby's parse.y parser rejects a comma after the last argument of `yield`.
   const expected = `FileUtils.rm_f Gem::Util.glob_files_in_dir(

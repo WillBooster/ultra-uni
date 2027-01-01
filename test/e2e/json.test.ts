@@ -105,6 +105,12 @@ test.each([
   expect(await call('format', 'json', source)).toMatchObject({ status: 400 });
 });
 
+test('keeps each row of a JSON matrix on its own line', async () => {
+  expect(await format('json', readOssFixture('vscode-shaderlab.json'))).toContain(
+    '"brackets": [\n    ["{", "}"],\n    ["[", "]"],\n    ["(", ")"]\n  ]'
+  );
+});
+
 test('keeps the numbers under a comment line together', async () => {
   const formattedMesh = await format('jsonc', readOssFixture('supercold-test-1.jsonc'));
   expect(formattedMesh).toContain('              // Front face\n              4, 5, 6, 6, 7, 4,\n');

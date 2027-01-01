@@ -190,6 +190,17 @@ test('keeps all statements together on the line a directive covers', async () =>
   expect(await format('typescript', source)).toBe(source);
 });
 
+test('moves JSX text that is not ASCII to its own line when the tag fills the line', async () => {
+  const tag = `<span className="${'x'.repeat(98)}">`;
+  expect(await format('tsx', `const arrow = ${tag}→</span>;\n`)).toContain(`${tag}\n    →\n  </span>`);
+});
+
+test('keeps parameters stable after wrapping an object return type', async () => {
+  const source = readFileSync(path.resolve(import.meta.dirname, '../fixtures/oss/vscode-markdownRenderer.ts'), 'utf8');
+  const output = String(await format('typescript', source));
+  expect(await format('typescript', output)).toBe(output);
+});
+
 test('starts no line of a chain with a bracket', async () => {
   const source = `fromValues(1, 2, 3)[count]().subscribe({
   next: (value) => everyValue.push(value),

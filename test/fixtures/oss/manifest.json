@@ -2634,6 +2634,18 @@
     "path": "riscv/insns/vcompress_vm.h"
   },
   {
+    "file": "vscode-shaderlab.json",
+    "repository": "https://github.com/microsoft/vscode",
+    "commit": "4b2e229d9eecadaab4b4c2825906a0c2a4ae8f68",
+    "path": "extensions/shaderlab/language-configuration.json"
+  },
+  {
+    "file": "hint-theme.scss",
+    "repository": "https://github.com/chinchang/hint.css",
+    "commit": "e9281cf24369459bc8ca8ca3263f792601db8a93",
+    "path": "src/hint-theme.scss"
+  },
+  {
     "file": "formatjs-bigdecimal-index.ts",
     "repository": "https://github.com/formatjs/formatjs",
     "commit": "3c9fa4d4e7982bfd5307811070ee56459ed8b928",

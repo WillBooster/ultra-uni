@@ -162,6 +162,12 @@ test('sorts the extension manifest in a JSONC directory', async () => {
   expect(keys.filter((key) => key === 'version' || key === 'description')).toEqual(['version', 'description']);
 });
 
+test('rejects unknown formatting options even for malformed input', async () => {
+  for (const unknown of [{ profile: 'oxfmt' }, { singleQuote: true }]) {
+    expect(await call('formatWithDiagnostics', 'typescript', 'const x =', unknown)).toMatchObject({ status: 400 });
+  }
+});
+
 test('counts the comma when moving the last manifest field to an earlier line', async () => {
   // The line of the keywords has 120 columns before the comma.
   const input = JSON.stringify({ license: 'MIT', keywords: ['f'.repeat(94), 'find'] });
