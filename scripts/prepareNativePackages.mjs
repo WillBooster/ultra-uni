@@ -34,7 +34,9 @@ export async function prepare(_, { cwd, nextRelease: { version, gitHead } }) {
     const packages = targets.map((target) => createPackage(cwd, artifact(target), target, version, main));
     const addon = path.join(artifact(platform()), 'ultra-uni.node');
     execFileSync('node', ['scripts/checkNativePackage.mjs', addon], { cwd, stdio: 'inherit' });
-    for (const pkg of packages) await publish(pkg, version);
+    const uploads = [];
+    for (const pkg of packages) uploads.push(await publish(pkg, version));
+    await Promise.all(uploads.map(waitForRegistry));
     main.optionalDependencies = Object.fromEntries(packages.map(({ name }) => [name, version]));
     writeFileSync(file, JSON.stringify(main, undefined, 2) + '\n');
   } finally {
@@ -108,11 +110,17 @@ async function publish({ name, cwd }, version) {
   const output = execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd, encoding: 'utf8' });
   const [local] = z.tuple([z.object({ integrity: z.string() })]).parse(JSON.parse(output));
   const url = registry + name + '/' + version;
-  if (await matches(url, local.integrity)) return;
-  execFileSync('npm', ['publish', '--ignore-scripts', '--registry', registry], { cwd, stdio: 'inherit' });
-  for (let attempt = 0; attempt < 12; attempt++) {
-    if (await matches(url, local.integrity)) return;
-    await delay(5000);
+  if (!(await matches(url, local.integrity))) {
+    execFileSync('npm', ['publish', '--ignore-scripts', '--registry', registry], { cwd, stdio: 'inherit' });
+  }
+  return { url, expected: local.integrity };
+}
+
+async function waitForRegistry({ url, expected }) {
+  const deadline = Date.now() + 10 * 60_000;
+  while (Date.now() < deadline) {
+    if (await matches(url, expected)) return;
+    await delay(10_000);
   }
   throw new Error('No published package at ' + url);
 }
