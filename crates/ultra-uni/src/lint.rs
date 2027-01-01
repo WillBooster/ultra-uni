@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tree_sitter::{Node, Tree};
 
-use crate::brackets::{self, Located, Parsed, Problem, Search};
+use crate::brackets::{self, Finding, Located, Parsed, Problem, Search};
 use crate::format::{merge, protected_ranges, trailing_whitespace};
 use crate::js;
 use crate::syntax;
@@ -649,8 +649,6 @@ fn tree_problems(language: &str, code: &str, root: Node) -> Vec<Problem> {
     problems
 }
 
-type Finding = (Range<usize>, &'static str, &'static str);
-
 /// The syntax errors of `tree`, which is that of `corrected` if there is one, and the findings of
 /// the other rules. A misplaced bracket must not cause any of the latter, so they come from the code
 /// with that bracket corrected.
@@ -661,39 +659,24 @@ fn check_broken(
     mut corrected: Option<Located>,
     brackets: &mut Search,
 ) -> (Vec<Problem>, Vec<Finding>) {
-    // Two trees of a large file do not fit in the memory of a Worker, so this takes the tree.
-    let check = |text: &str, tree: Tree| {
-        let mut findings: Vec<Finding> = Vec::new();
-        crate::rules::check(language, text, tree.root_node(), |node, rule, message| {
-            findings.push((node.byte_range(), rule, message));
-        });
-        (Parsed::from_tree_sitter(text, &tree), findings)
+    let parse = |text: &str| {
+        let tree = crate::parse::parse(language, text).ok()?.1?;
+        Some(Parsed::from_tree_sitter(language, text, tree))
     };
-    let parse = |text: &str| crate::parse::parse(language, text).ok()?.1;
     let text = corrected.as_ref().map_or(code, |it| &it.text);
-    let (mut parsed, mut findings) = check(text, tree);
+    let mut parsed = Parsed::from_tree_sitter(language, text, tree);
     // A bracket that another configuration lacks can be right in this one.
     if corrected.is_some()
         && !brackets.knows(corrected.as_ref(), &parsed.problems)
         && brackets.spend(code)
-        && let Some(tree) = parse(code)
+        && let Some(original) = parse(code)
+        && original.problems.len() <= parsed.problems.len()
     {
-        let original = check(code, tree);
-        if original.0.problems.len() <= parsed.problems.len() {
-            (parsed, findings) = original;
-            corrected = None;
-        }
+        parsed = original;
+        corrected = None;
     }
-    let count = corrected.as_ref().map_or(0, Located::count);
-    let located = brackets.locate(code, corrected, parsed, |text| {
-        Some(Parsed::from_tree_sitter(text, &parse(text)?))
-    });
-    if located.count() > count && !findings.is_empty() {
-        findings = parse(&located.text).map_or_else(Vec::new, |tree| check(&located.text, tree).1);
-    }
-    for (range, ..) in &mut findings {
-        *range = located.original(range);
-    }
+    let located = brackets.locate(code, corrected, parsed, parse);
+    let findings = located.findings();
     (located.problems(), findings)
 }
 

@@ -19,9 +19,13 @@ use crate::syntax::SyntaxTree;
 /// A syntax error and its message.
 pub type Problem = (Range<usize>, String);
 
+/// What another rule finds: a place, the rule and its message.
+pub type Finding = (Range<usize>, &'static str, &'static str);
+
 /// What a parser finds in a text.
 pub struct Parsed {
     pub problems: Vec<Problem>,
+    pub findings: Vec<Finding>,
     pub outline: Outline,
 }
 
@@ -75,6 +79,7 @@ impl Search {
             text: (repairs.0.iter()).fold(code.to_owned(), |text, repair| repair.edit.apply(&text)),
             repairs,
             problems: Vec::new(),
+            findings: Vec::new(),
         })
     }
 
@@ -107,9 +112,11 @@ impl Search {
             text: code.to_owned(),
             repairs: Repairs::default(),
             problems: Vec::new(),
+            findings: Vec::new(),
         });
         let mut outline = parsed.outline;
         located.problems = parsed.problems;
+        located.findings = parsed.findings;
         while !is_known
             && !located.problems.is_empty()
             && located.repairs.0.len() < MOST_BRACKETS
@@ -119,10 +126,12 @@ impl Search {
                 text: before,
                 repairs,
                 problems,
+                findings,
             } = &mut located;
             repairs.add(code, suggestion, before, problems);
             *before = text;
             *problems = parsed.problems;
+            *findings = parsed.findings;
             outline = parsed.outline;
         }
         if self.repairs.0.len() < located.repairs.0.len() {
@@ -145,10 +154,10 @@ impl Search {
             if !located.repairs.accept(&suggestion) {
                 continue;
             }
-            if !self.spend(&located.text) {
+            let text = suggestion.edit.apply(&located.text);
+            if !self.spend(&text) {
                 break;
             }
-            let text = suggestion.edit.apply(&located.text);
             let Some(parsed) = parse(&text) else {
                 break;
             };
@@ -170,14 +179,11 @@ pub struct Located {
     repairs: Repairs,
     /// What is wrong even with the corrections.
     problems: Vec<Problem>,
+    /// What the other rules find in the corrected code.
+    findings: Vec<Finding>,
 }
 
 impl Located {
-    /// How many brackets are corrected.
-    pub fn count(&self) -> usize {
-        self.repairs.0.len()
-    }
-
     /// The place in the original code of a range of the corrected one.
     pub fn original(&self, range: &Range<usize>) -> Range<usize> {
         self.repairs.original(range.start)..self.repairs.original(range.end)
@@ -189,6 +195,14 @@ impl Located {
         let rest: Vec<Problem> = self.unexplained().collect();
         let located = self.repairs.0.into_iter().map(|repair| repair.problem);
         located.chain(rest).collect()
+    }
+
+    /// What the other rules find, in the original code.
+    pub fn findings(&self) -> Vec<Finding> {
+        let findings = self.findings.iter();
+        findings
+            .map(|(range, rule, message)| (self.original(range), *rule, *message))
+            .collect()
     }
 
     fn unexplained(&self) -> impl Iterator<Item = Problem> {
@@ -289,10 +303,17 @@ fn missing_beside(
 }
 
 impl Parsed {
-    pub fn from_tree_sitter(code: &str, tree: &Tree) -> Self {
+    /// Takes the tree, because two trees of a large file do not fit in the memory of a Worker.
+    pub fn from_tree_sitter(language: &str, code: &str, tree: Tree) -> Self {
+        let root = tree.root_node();
+        let mut findings = Vec::new();
+        crate::rules::check(language, code, root, |node, rule, message| {
+            findings.push((node.byte_range(), rule, message));
+        });
         Self {
-            problems: crate::lint::grammar_problems(code, tree.root_node()),
-            outline: Outline::from_tree_sitter(code, tree.root_node()),
+            problems: crate::lint::grammar_problems(code, root),
+            findings,
+            outline: Outline::from_tree_sitter(code, root),
         }
     }
 
@@ -304,6 +325,7 @@ impl Parsed {
             .map(|error| (error.range, error.message));
         Self {
             problems: problems.collect(),
+            findings: Vec::new(),
             outline,
         }
     }
