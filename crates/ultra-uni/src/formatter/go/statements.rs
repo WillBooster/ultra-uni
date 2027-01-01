@@ -183,7 +183,7 @@ impl<'a> Printer<'a> {
         );
         self.space(Space::Blank);
         self.at(position);
-        self.punctuation(static_operator(operator.kind()));
+        self.punctuation(static_operator(operator.text()));
         self.space(Space::Blank);
         self.list(Some(position), right, depth, ListStyle::default(), None);
     }

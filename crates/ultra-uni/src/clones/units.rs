@@ -389,6 +389,15 @@ pub(crate) fn is_identifier(kind: &str) -> bool {
         || kind.ends_with("_identifier")
 }
 
+/// Whether the node is Zig's `bitpack` before a container. The grammar parses this keyword as an
+/// identifier, unlike `packed`, because it also serves as a name elsewhere.
+pub(crate) fn is_zig_layout(node: Node, text: &str) -> bool {
+    text == "bitpack"
+        && (node.parent())
+            .and_then(|parent| parent.child_by_field_name("layout"))
+            .is_some_and(|layout| layout == node)
+}
+
 /// Whether a string holds no code, so that all of it is one literal.
 fn is_plain(node: Node) -> bool {
     let mut cursor = node.walk();
@@ -458,7 +467,7 @@ impl Kind {
         ) {
             return Class::Literal;
         }
-        if !node.is_named() {
+        if !node.is_named() || is_zig_layout(node, text) {
             return Class::Fixed;
         }
         let digits = text.trim_start_matches(['-', '+', '.']);

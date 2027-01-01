@@ -17,10 +17,7 @@ pub(super) fn expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
         kind if uses_assignment_layout(kind) => assignment(f, node)?,
         "binary_expression" => binary(f, node)?,
         "conditional_expression" => conditional(f, node)?,
-        "member_call_expression"
-        | "nullsafe_member_call_expression"
-        | "member_access_expression"
-        | "nullsafe_member_access_expression" => chain(f, node)?,
+        "member_call_expression" | "member_access_expression" => chain(f, node)?,
         _ => return None,
     })
 }

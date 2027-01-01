@@ -147,7 +147,7 @@ impl TokenKind {
     fn of(kind: &str) -> Self {
         match kind {
             "preproc_inactive" => Self::Inactive,
-            "directive" | "output_directive" => Self::Directive,
+            "dash_directive" => Self::Directive,
             "haddock" => Self::Comment,
             _ if kind.contains("comment") => Self::Comment,
             _ => Self::Other,
