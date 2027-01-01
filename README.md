@@ -553,7 +553,7 @@ Indentation is two spaces. The formatter chooses line breaks independently of th
 
 These are the main choices and their reasons, not every rule. Code can get a different layout where the usual one would change the program.
 
-- An object, an object type or an array stays on one line if it fits. Otherwise it has one member per line, whether or not the source starts its first member on a new line. A declaration that destructures a nested object, such as `const { a: { b } } = c`, always has one member per line, as agents know it from Prettier.
+- An object, an object type or an array stays on one line if it fits. Otherwise it has one member per line, whether or not the source starts its first member on a new line. The outer pattern of a variable declaration has one member per line even if it fits when the value of a member is an object pattern that is not empty, as in `const { a: { b } } = c`. Agents know this form from Prettier.
 - A chain of ternaries, or of conditional types, that does not fit on one line has one line per case: `n < 10 ? "small"`, then `: n < 100 ? "medium"`, then `: "large"`.
 - Statements end with semicolons, and most lists on several lines end with a comma, so that adding a line does not change the one before it. Type arguments and the arguments of `import()` have none, because a comma there is an error or unsupported in some engines.
 - Parentheses show the order of operators that are often confused, such as `(a && b) || c` and `(a + b) % c`. Other redundant ones are removed. Those of JSDoc casts stay.
