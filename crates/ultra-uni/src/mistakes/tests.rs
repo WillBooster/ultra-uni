@@ -576,3 +576,31 @@ fn reports_tests_that_cannot_fail_or_stop_others() {
     assert_lines("typescript", source, "no-focused-tests", &[]);
     assert_lines("typescript", source, "constant-assertion", &[]);
 }
+
+#[test]
+fn a_missing_bracket_moves_no_mistake_of_another_configuration() {
+    let rest = r#"  h();
+}
+#if A
+void k() {
+  try { g(); } catch (const std::exception& e) {
+  }
+}
+#else
+// 日本語
+void k() {
+  // ... existing code ...
+  try { g(); } catch (const std::exception& e) {
+#if DEBUG
+    log(e, "日本語");
+#endif
+  }
+}
+#endif
+"#;
+    for brace in ["}", ""] {
+        let source = format!("void f(int a) {{\n  if (a) {{\n    g();\n  {brace}\n{rest}");
+        assert_lines("cpp", &source, SWALLOWED, &[9]);
+        assert_lines("cpp", &source, ELIDED, &[15]);
+    }
+}

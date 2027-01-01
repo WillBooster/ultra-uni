@@ -191,7 +191,7 @@ impl Parser<'_> {
                 if byte == b':' && !context.in_brackets && matches!(context.mode, Mode::Value(_)) {
                     match line_end {
                         Some(line_end) => self.fail_missing(line_end, ';'),
-                        None => self.tolerate(self.at..self.at + 1, "Unexpected syntax"),
+                        None => self.unexpected(self.at..self.at + 1, true),
                     }
                 }
                 if self.dialect == Dialect::Css && self.scan.starts_with(self.at, "//") {
@@ -255,7 +255,7 @@ impl Parser<'_> {
             {
                 match line_end {
                     Some(line_end) => self.fail_missing(line_end, ';'),
-                    None => self.fail(self.at..self.at + 1, "Unexpected syntax"),
+                    None => self.unexpected(self.at..self.at + 1, false),
                 }
                 self.word("ERROR", 1);
                 Left::Word
@@ -470,7 +470,7 @@ impl Parser<'_> {
                     self.token(1);
                 }
                 Some(b')' | b']' | b'}') => {
-                    self.fail(self.at..self.at + 1, "Unexpected syntax");
+                    self.unexpected(self.at..self.at + 1, false);
                     self.token(1);
                 }
                 Some(_) => {

@@ -23,7 +23,7 @@ impl Parser<'_> {
             self.builder.open("selector", start);
             self.selector(end, close.is_some());
             if self.at == start {
-                self.fail(start..start + 1, "Unexpected syntax");
+                self.unexpected(start..start + 1, false);
                 self.word("ERROR", 1);
             }
             self.builder.close(self.at);
@@ -91,7 +91,7 @@ impl Parser<'_> {
                 b'!' => self.flag(),
                 _ if self.scan.is_interpolation(self.at) => self.interpolation(),
                 b')' | b']' | b'}' | b';' | b'{' => {
-                    self.fail(self.at..self.at + 1, "Unexpected syntax");
+                    self.unexpected(self.at..self.at + 1, false);
                     self.word("ERROR", 1);
                 }
                 _ => pseudo = self.compound(),
@@ -168,9 +168,9 @@ impl Parser<'_> {
         if is_wrong || is_open {
             // A backquote starts JavaScript in LESS.
             if text.contains('`') {
-                self.fail(start..at, "Unexpected syntax");
+                self.unexpected(start..at, false);
             } else {
-                self.tolerate(start..at, "Unexpected syntax");
+                self.unexpected(start..at, true);
             }
         }
         let is_number = text.starts_with(|c: char| c.is_ascii_digit() || c == '.')

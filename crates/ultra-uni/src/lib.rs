@@ -1,3 +1,4 @@
+mod brackets;
 mod cases;
 pub mod clones;
 mod conditional;
@@ -849,11 +850,11 @@ fn diagnose(
     if let Some(tree) = parse::custom_syntax(language, source) {
         let mut diagnostics = lint::custom_whitespace(language, &tree, options);
         diagnostics.extend(lint::custom_mistakes(language, &tree));
-        let errors = tree.errors.into_iter();
-        diagnostics.extend(lint::syntax_errors(
-            source,
-            errors.map(|error| (error.range, error.message)),
-        ));
+        if options.is_enabled("syntax-error") {
+            let problems =
+                lint::custom_problems(language, tree, |text| parse::custom_syntax(language, text));
+            diagnostics.extend(lint::syntax_errors(source, problems));
+        }
         return Ok(lint::sorted(diagnostics));
     }
     let (_, written) = parse(language, source)?;
@@ -862,7 +863,7 @@ fn diagnose(
         return Ok(lint::lint(language, source, code, &[], tree, options));
     };
     let nodes = written.map_or(0, |tree| tree.root_node().descendant_count());
-    directives.diagnose(nodes, options)
+    directives.diagnose(nodes, options, &mut brackets::Search::default())
 }
 
 #[derive(Clone, Copy, Default, serde::Deserialize)]
@@ -887,8 +888,9 @@ pub fn format(
     source: &str,
     #[wasm_bindgen(unchecked_optional_param_type = "FormatOptions")] options: JsValue,
 ) -> Result<String, JsValue> {
-    worker::output(format_source(language, source, read_options(&options)?).map_err(js_error)?)
-        .map_err(Into::into)
+    let formatted = format_source(language, source, read_options(&options)?)
+        .map_err(|error| js_error(error.message))?;
+    worker::output(formatted).map_err(Into::into)
 }
 
 /// Formats a file or returns its original text with the syntax errors that prevented formatting.
@@ -910,10 +912,13 @@ fn format_edit(language: &str, source: &str, options: FormatOptions) -> Result<E
             diagnostics: Vec::new(),
         },
         Err(error) => {
-            let mut diagnostics = diagnose(language, source, &lint::Options::default())?;
+            let mut diagnostics = match error.problem {
+                Some(problem) => lint::syntax_errors(source, [problem]),
+                None => diagnose(language, source, &lint::Options::default())?,
+            };
             diagnostics.retain(|diagnostic| diagnostic.rule == "syntax-error");
             if diagnostics.is_empty() {
-                return Err(error);
+                return Err(error.message);
             }
             EditResult {
                 code: source.to_owned(),
@@ -923,18 +928,41 @@ fn format_edit(language: &str, source: &str, options: FormatOptions) -> Result<E
     })
 }
 
-fn format_source(language: &str, source: &str, options: FormatOptions) -> Result<String, String> {
+/// Why a file cannot be formatted.
+struct FormatError {
+    message: String,
+    /// The syntax error, if the formatter located it.
+    problem: Option<brackets::Problem>,
+}
+
+impl From<String> for FormatError {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            problem: None,
+        }
+    }
+}
+
+fn format_source(
+    language: &str,
+    source: &str,
+    options: FormatOptions,
+) -> Result<String, FormatError> {
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),
-        Some(Err(formatter::Rejection::IncompleteStatement)) => {
-            return Err(SYNTAX_ERROR.to_owned());
+        Some(Err(formatter::Rejection::IncompleteStatement(incomplete))) => {
+            return Err(FormatError {
+                message: SYNTAX_ERROR.to_owned(),
+                problem: Some(incomplete.problem()),
+            });
         }
         _ => {}
     }
     let formatted = format_layout(language, source)?;
     match ordering::order(language, &formatted, options) {
-        Some(ordering::Sorted::Manifest(sorted)) => format_layout(language, &sorted),
+        Some(ordering::Sorted::Manifest(sorted)) => Ok(format_layout(language, &sorted)?),
         Some(ordering::Sorted::Imports(sorted)) => Ok(sorted),
         None => Ok(formatted),
     }

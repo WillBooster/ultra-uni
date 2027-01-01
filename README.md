@@ -12,7 +12,6 @@ nonGoals:
   - Replacing language compilers and type checkers.
 milestones:
   - Agents complete a fixed set of editing tasks at least as often, with fewer total tokens, as with oxlint --format agent and oxfmt.
-  - A removed closing brace is reported within two lines in 90% of sampled TypeScript, Java and Rust files.
 ---
 
 # ultra-uni
@@ -83,7 +82,7 @@ Every function throws on an unsupported language, and `syntaxTree` also throws f
 For editors and services, two operations return an `EditResult` with `code` and `diagnostics`.
 
 - `lintAndFix(language, source, options)` accepts the options of `fix`. The code is the result of `fix`, and the diagnostics are what `lint` reports on that result. The last fix pass can supply both, even when there was nothing to fix.
-- `formatWithDiagnostics(language, source)` returns formatted code with an empty diagnostics array on success. When formatting fails and the linter can locate syntax errors, it returns the original code and those syntax errors. The formatter can accept code that the linter flags, including JSON5 syntax in JSON. Run `lint` for a separate validity check. Failures without syntax diagnostics and Worker budget errors still throw.
+- `formatWithDiagnostics(language, source)` returns formatted code with an empty diagnostics array on success. When syntax errors with a known location prevent formatting, it returns the original code and those syntax errors. For an incomplete statement in C or C++ it returns only the place and the missing semicolon, comma or operand. `lint` accepts a C call without a semicolon if it is alone on its line, because it can be a macro. The formatter can accept code that the linter flags, including JSON5 syntax in JSON. Run `lint` for a separate validity check. Failures without syntax diagnostics and Worker budget errors still throw.
 
 Use `formatFiles(files, options)` to format an in-memory map of paths to source strings. The options match `format`. The result contains two maps keyed by every input path, `files` for the resulting text and `diagnostics` for syntax errors that prevented formatting. A syntax rejection keeps that file intact as in `formatWithDiagnostics`. Unknown file types pass through unchanged with no diagnostics. Other failures, including Worker memory limits, throw.
 
@@ -107,7 +106,7 @@ const { files, lint, types } = verifyFiles(
 // lint['app.ts'][0].start locates the unhandled promise in files['app.ts'].
 ```
 
-Processing runs in order. `format` accepts formatter options and keeps the original text on syntax rejection as in `formatWithDiagnostics`. A `fix` of `'safe'` applies safe fixes, while `'unsafe'` also permits changes to behavior. The `lint` and `project` settings match `lint` and `checkProject`. All diagnostics refer to the returned files. Project lint appears alongside single-file findings in `lint`, and type errors appear in `types`. Each map includes every input path, with unknown file types preserved and empty arrays for checks that did not run. With `project`, all paths must be project-relative and distinct after normalization. Without fixes, the two lint passes share JavaScript and TypeScript syntax and bindings.
+Processing runs in order. `format` accepts formatter options. On syntax rejection it keeps the original text, and `lint` has the syntax errors of `formatWithDiagnostics`. A `fix` of `'safe'` applies safe fixes, while `'unsafe'` also permits changes to behavior. The `lint` and `project` settings match `lint` and `checkProject`. All diagnostics refer to the returned files. Project lint appears alongside single-file findings in `lint`, and type errors appear in `types`. Each map includes every input path, with unknown file types preserved and empty arrays for checks that did not run. With `project`, all paths must be project-relative and distinct after normalization. Without fixes, the two lint passes share JavaScript and TypeScript syntax and bindings.
 
 Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `dunlin`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `markdown`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, `vue`, `yaml`, and `zig`.
 
@@ -355,6 +354,8 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 | `invisible-tag-characters` | Invisible characters from U+E0000 to U+E007F outside flag emoji                                                   |
 | `no-focused-tests`         | `it.only`, `test.only`, `describe.only`, `fit` and `fdescribe` in JavaScript and TypeScript                       |
 | `constant-assertion`       | `expect(true).toBe(true)` and other assertions that compare a literal with itself                                 |
+
+When brackets do not balance, `syntax-error` uses indentation to find the missing or surplus one, and reports it there instead of where the grammar gives up, if the code parses better with that bracket corrected. HTML, Vue, JSP, Markdown, and YAML keep the location from their parsers.
 
 `syntax-error` defaults to `error`. The other rules in this table default to `warning`. The `rules` option of `lint` and `fix` sets the severity of a rule or turns it off.
 

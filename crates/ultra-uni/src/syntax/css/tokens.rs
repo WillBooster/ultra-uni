@@ -48,7 +48,7 @@ impl Parser<'_> {
                 }
                 close @ (b')' | b']') => {
                     if open.pop() != Some(close.into()) {
-                        self.fail(at..next, "Unexpected syntax");
+                        self.unexpected(at..next, false);
                     }
                     next
                 }

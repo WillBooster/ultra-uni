@@ -23,7 +23,7 @@ mod view;
 
 use std::{borrow::Cow, ops::Range};
 
-pub use self::errors::syntax_error_ranges;
+pub use self::errors::{Incomplete, syntax_error_ranges};
 use self::{
     lexer::{Dialect, Kind, Token},
     names::Names,
@@ -56,7 +56,16 @@ pub fn format(
     };
     let normalized = text.replace("\r\n", "\n");
     let tokens = read(&normalized, cpp)?;
-    let formatted = layout(&normalized, &tokens, cpp, configurations, errors_of)?;
+    let formatted =
+        layout(&normalized, &tokens, cpp, configurations, errors_of).map_err(|rejection| {
+            match rejection {
+                Rejection::IncompleteStatement(mut incomplete) => {
+                    incomplete.at = mark.len() + before_normalization(text, incomplete.at);
+                    Rejection::IncompleteStatement(incomplete)
+                }
+                rejection => rejection,
+            }
+        })?;
     if !same_code(&normalized, &tokens, &formatted, cpp)? {
         return Err(Rejection::CodeChanged);
     }
@@ -67,6 +76,15 @@ pub fn format(
         return Err(Rejection::MixedLineEndings);
     }
     Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
+}
+
+/// The place in `text` of an offset of the text with LF instead of CRLF.
+fn before_normalization(text: &str, offset: usize) -> usize {
+    let endings = text.match_indices("\r\n").enumerate();
+    offset
+        + endings
+            .take_while(|(removed, (at, _))| at - removed < offset)
+            .count()
 }
 
 /// Whether a string literal spans lines that end with CRLF, which some compilers keep in it.
@@ -163,8 +181,8 @@ fn layout(
     if !is_laid_out {
         return Err(Rejection::SyntaxError);
     }
-    if errors::confirms(source, &suspicions, errors_of) {
-        return Err(Rejection::IncompleteStatement);
+    if let Some(incomplete) = errors::confirmed(source, &suspicions, errors_of) {
+        return Err(Rejection::IncompleteStatement(incomplete));
     }
     output::keep_covered_lines(source, tokens, &mut gaps);
     output::keep_disabled(source, tokens, &mut gaps);
