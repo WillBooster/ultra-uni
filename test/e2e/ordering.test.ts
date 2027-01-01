@@ -163,7 +163,8 @@ test('sorts the extension manifest in a JSONC directory', async () => {
 });
 
 test('counts the comma when moving the last manifest field to an earlier line', async () => {
-  const input = readFileSync(new URL('../fixtures/oss/findup-sync-package.json', import.meta.url), 'utf8');
+  // The line of the keywords has 120 columns before the comma.
+  const input = JSON.stringify({ license: 'MIT', keywords: ['f'.repeat(94), 'find'] });
   const { body } = await call('format', 'json', input, options);
   const { result } = z.object({ result: z.string() }).parse(body);
   expect(result).toContain('"keywords": [\n');
