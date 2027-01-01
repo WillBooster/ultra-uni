@@ -687,7 +687,7 @@ Indentation is four spaces, which most Java code uses. It never adds or removes 
 - A long method header can wrap after its type parameters and before the method name. A continuation starts two levels deeper than the declaration, as does a wrapped `throws` clause. A short prefix such as `void` stays beside the name.
 - Annotations of types, methods, and fields have a line each, so that adding one leaves the declaration alone. Parameter annotations stay beside their parameters if they fit. Field annotations that only tell whether the value can be null stay beside the declaration when no other kind of annotation follows them.
 - A blank line surrounds each member with a body, but not the first and the last one. After a type header of several lines, such as the components of a record, one follows, because the members have the same indentation as the header.
-- Each enum constant has its own line, and a comma follows the last one unless members do. The rows of a two-dimensional array have a line each, unless one is empty. More than 32 rows of short values and other short values fill the lines, and keep their rows if all rows have the same length and fit.
+- Each enum constant has its own line, and a comma follows the last one unless members do, so that adding one changes one line. The rows of a two-dimensional array have a line each, unless one is empty. More than 32 rows of short values and other short values fill the lines, and keep their rows if all rows have the same length and fit.
 - Array initializers have no spaces inside their braces, as in `{1, 2}`, because most Java projects write them so.
 - The lines of a text block are aligned with its opening quotes if those start a line, and indented one level deeper than that line otherwise, but only by the whitespace that the compiler removes, so the value stays the same. A text block whose value could change stays as written.
 - A `//` comment at the end of a line that the layout joins with the next one moves to the end of the joined line. A `/* */` comment there stays near the code before it, but can change places with an operator, a comma, a semicolon, or an opening brace next to it.
@@ -702,9 +702,9 @@ Like Java, C# uses four spaces per level. It keeps the return type beside the me
 
 - Braces have lines of their own, and so do `else`, `catch`, `finally`, and the `while` of a `do` loop, because the conventions of Microsoft ask for it. An empty body is `{ }` behind its header.
 - The accessors `{ get; set; }` stay on one line. In a property in which every accessor has one short statement, each accessor has one line. Otherwise all accessors have their braces on lines of their own.
-- Attributes of types and members have a line each. Those of parameters stay beside them if the parameter fits.
+- Attributes of types and members have a line each, so that adding one leaves the declaration alone. Those of parameters stay beside them if the parameter fits.
 - A single `where` clause stays on the last line of the header if it fits. Multiple `where` clauses get a line each, with the constraints of each clause together. Long lists of base types get one line per type.
-- A constructor's `base` or `this` call starts on its own line. After wrapped parameters it follows the closing parenthesis, which already starts a new line.
+- A constructor's `base` or `this` call starts on its own line, as in most C# code, so that an edit of the parameters leaves it alone. After wrapped parameters it follows the closing parenthesis, which already starts a new line.
 - An object initializer that does not fit has a line for each member. Braces on one line have spaces inside, as in `{ 1, 2 }`, which is common in C#.
 - A comma follows the last element of an initializer, an enum, or a `switch` expression on several lines, so that adding one changes one line. Files with `#if` and other conditional directives keep their commas, because an arm can end the list.
 - A query that does not fit has a line for each clause.
@@ -721,7 +721,7 @@ The comments that keep code as written are the same as for Java.
 Rust follows the four-space indentation and 100-column target of rustfmt's 2024 style. The formatter measures the room left after a prefix, including a function's return type when it lays out the parameters.
 
 - Long signatures put each parameter on its own line. A trailing comma keeps an added parameter on a line of its own. A variadic `...` stays last without a comma.
-- Calls, arrays and method chains normally use at most 60 columns on one line, leaving room for the rest of the expression. Short array elements can share a line. A long chain generally puts each method on its own line.
+- Calls, arrays and method chains normally use at most 60 columns on one line, as in rustfmt. Short array elements can share a line. A long chain generally puts each method on its own line.
 - Match guards stay with their patterns. A long arm body can use a block.
 - Imports stay in the order written to keep groups, attributes and comments together. Macro arguments keep their inline layout because the macro defines their syntax. Indentation can change around a multiline string, but the string's contents stay the same.
 - `#[rustfmt::skip]` keeps the following item or statement as written, apart from indentation and trailing whitespace. `#![rustfmt::skip]` at the top level skips the file.
