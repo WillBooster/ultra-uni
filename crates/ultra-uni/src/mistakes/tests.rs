@@ -520,9 +520,45 @@ fn reports_invisible_characters_in_markup_once() {
         assert_lines(language, source, ELIDED, &[4]);
         let source = "<!-- a -->\n<p>\u{E0041}b</p>\n";
         assert_lines(language, source, "invisible-tag-characters", &[2]);
-        let source = "<!-- a -->\n<script>\n/*\u{2066}*/ x(); /*\u{2069}*/\n</script>\n";
-        assert_lines(language, source, BIDI, &[3]);
     }
+}
+
+#[test]
+fn reports_controls_around_tags_and_scripts_of_pages() {
+    for (language, server) in [("php", "<?= $a ?>"), ("jsp", "<%= a %>")] {
+        for markup in [
+            "<OPENb>a</b>CLOSE",
+            "OPEN<b>a</b>CLOSE",
+            "<p>OPENa</p><p>bCLOSE</p>",
+            "OPEN<script>f();</script>CLOSE",
+            "<script>/*OPEN*/ f(); /*CLOSE*/</script>",
+            "<script>/*OPEN*/ f(SERVER); /*CLOSE*/</script>",
+            "<style>/*OPEN*/ a { color: red } /*CLOSE*/</style>",
+            "<p title=\"SERVER\" OPENCLOSE>b</p>",
+            "SERVER OPEN<b>a</b>CLOSE SERVER",
+        ] {
+            for comment in ["", "<!-- a -->"] {
+                for (open, close) in [
+                    ("\u{2066}", "\u{2069}"),
+                    ("\u{202A}", "\u{202C}"),
+                    ("\u{202E}", ""),
+                ] {
+                    let source = format!("{comment}\n<p>{server}</p>\n{markup}\n")
+                        .replace("SERVER", server)
+                        .replace("OPEN", open)
+                        .replace("CLOSE", close);
+                    assert_lines(language, &source, BIDI, &[3]);
+                }
+            }
+        }
+        for markup in [
+            "<p>\u{2066}a\u{2069}</p>",
+            "<script>f('\u{2066}a\u{2069}');</script>",
+        ] {
+            assert_lines(language, markup, BIDI, &[]);
+        }
+    }
+    assert_lines("jsp", "<p>\u{2066}<%= a %>\u{2069}</p>", BIDI, &[]);
 }
 
 #[test]

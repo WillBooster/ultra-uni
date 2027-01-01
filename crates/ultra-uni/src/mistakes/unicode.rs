@@ -6,7 +6,9 @@ use super::{File, Mistake, line_at};
 use crate::syntax::SyntaxTree;
 
 /// The rules that this module checks.
-pub const RULES: &[&str] = &["bidirectional-unicode", "invisible-tag-characters"];
+pub const RULES: &[&str] = &[BIDIRECTIONAL, "invisible-tag-characters"];
+
+pub const BIDIRECTIONAL: &str = "bidirectional-unicode";
 
 /// Where a stretch of text stands.
 #[derive(Clone, Copy, PartialEq)]
@@ -73,7 +75,7 @@ fn check_line(
     names.sort_unstable();
     names.dedup();
     mistakes.push(Mistake {
-        rule: "bidirectional-unicode",
+        rule: BIDIRECTIONAL,
         range: first..first + c.len_utf8(),
         message: format!(
             "Invisible control characters make this line read in another order than it runs; remove `{}` from it, or write them as escapes where a string needs them",
@@ -160,7 +162,7 @@ fn reorders(control: char, text: &str) -> bool {
     text.chars().take_while(|&c| !is_control(c)).any(is_forced)
 }
 
-fn is_control(c: char) -> bool {
+pub fn is_control(c: char) -> bool {
     matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 

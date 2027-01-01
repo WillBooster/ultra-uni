@@ -63,18 +63,7 @@ fn check_part(file: File, language: &str, node: Node, mistakes: &mut Vec<Mistake
 
 /// Checks the HTML comments in the nodes of `kind`, which hold markup.
 fn check_markup(file: File, kind: &str, mistakes: &mut Vec<Mistake>) {
-    let line_ends: Vec<usize> = file.source.match_indices('\n').map(|(at, _)| at).collect();
-    let rule_and_line = |mistake: &Mistake| {
-        let line = line_ends.partition_point(|&end| end < mistake.range.start);
-        (mistake.rule, line)
-    };
-    // The check of the whole file takes a piece of markup for one run of text, so it accepts a pair
-    // of controls around tags or scripts, which only the check as HTML reports.
-    let reported: HashSet<(&str, usize)> = mistakes
-        .iter()
-        .filter(|mistake| unicode::RULES.contains(&mistake.rule))
-        .map(rule_and_line)
-        .collect();
+    let mut found = Vec::new();
     let mut end = 0;
     for (at, _) in file.code.match_indices("<!--") {
         if at >= end
@@ -82,12 +71,45 @@ fn check_markup(file: File, kind: &str, mistakes: &mut Vec<Mistake>) {
             && node.kind() == kind
         {
             end = node.end_byte();
-            let mut found = Vec::new();
             check_part(file, "html", node, &mut found);
-            found.retain(|mistake| !reported.contains(&rule_and_line(mistake)));
-            mistakes.append(&mut found);
         }
     }
+    found.retain(|mistake| !unicode::RULES.contains(&mistake.rule));
+    check_controls(file, kind, mistakes);
+    mistakes.append(&mut found);
+}
+
+/// Checks the control characters in the markup of a page. The check of the whole file takes a piece
+/// of markup for one run of text, so it accepts a pair of controls around tags or scripts.
+fn check_controls(file: File, kind: &str, mistakes: &mut Vec<Mistake>) {
+    if !file.source.contains(unicode::is_control) {
+        return;
+    }
+    // One document, because a pair can enclose server code, whose output it isolates.
+    let mut markup = String::new();
+    walk(file.root, |node, _| {
+        if node.kind() != kind {
+            return true;
+        }
+        let gap = markup.len()..node.start_byte();
+        hide(&mut markup, &file.source[gap]);
+        markup.push_str(&file.source[node.byte_range()]);
+        false
+    });
+    let Ok((_, Some(tree))) = crate::parse::parse("html", &markup) else {
+        return;
+    };
+    let line_ends: Vec<usize> = markup.match_indices('\n').map(|(at, _)| at).collect();
+    let line = |mistake: &Mistake| line_ends.partition_point(|&end| end < mistake.range.start);
+    let is_control = |mistake: &Mistake| mistake.rule == unicode::BIDIRECTIONAL;
+    let mut reported: HashSet<usize> = mistakes
+        .iter()
+        .filter(|it| is_control(it))
+        .map(line)
+        .collect();
+    let mut found = super::check("html", &markup, &markup, Some(&tree));
+    found.retain(|mistake| is_control(mistake) && reported.insert(line(mistake)));
+    mistakes.append(&mut found);
 }
 
 /// Checks the Java code of a page: its statements, joined so that a block can span several
