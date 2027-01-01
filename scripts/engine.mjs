@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { nativeEngine, platform } from '../scripts/native.mjs';
+import { nativeEngine, packageName, platform } from '../scripts/native.mjs';
 import * as wasm from './ultra_uni.js';
 
 const require = createRequire(import.meta.url);
@@ -17,7 +17,7 @@ function loadNative() {
   const { version, optionalDependencies } = require('../package.json');
   if (!optionalDependencies) return;
   try {
-    const name = 'ultra-uni-' + platform();
+    const name = packageName(platform());
     if (optionalDependencies[name] !== version || require(name + '/package.json').version !== version) return;
     const file = require.resolve(name + '/ultra-uni.node');
     return { file, binding: require(file) };

@@ -1,3 +1,7 @@
+export function packageName(target) {
+  return '@willbooster/ultra-uni-' + target;
+}
+
 export function platform() {
   const base = process.platform + '-' + process.arch;
   if (process.platform === 'win32') return base + '-msvc';

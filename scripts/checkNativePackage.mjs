@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { platform } from './native.mjs';
+import { packageName, platform } from './native.mjs';
 import { createPackage } from './prepareNativePackages.mjs';
 
 const temp = mkdtempSync('.tmp/native-package-');
@@ -11,7 +11,7 @@ try {
   writeFileSync(path.join(temp, 'package.json'), '{"private":true}\n');
   const modules = path.join(temp, 'node_modules');
   const root = path.join(modules, 'ultra-uni');
-  const name = 'ultra-uni-' + platform();
+  const name = packageName(platform());
   const addon = path.join(modules, name);
   mkdirSync(addon, { recursive: true });
   mkdirSync(root);
@@ -23,7 +23,7 @@ try {
   const main = JSON.parse(readFileSync(file, 'utf8'));
   main.optionalDependencies = { [name]: main.version };
   writeFileSync(file, JSON.stringify(main));
-  createPackage('.', modules, platform(), main.version, main);
+  createPackage('.', addon, platform(), main.version, main);
   const test = `
     import assert from 'node:assert/strict';
     import * as api from 'ultra-uni';
@@ -57,9 +57,9 @@ try {
       });
     const expected = run('1', '.wasm');
     assert.deepEqual(JSON.parse(run('0', '.node')), JSON.parse(expected));
-    createPackage('.', modules, platform(), '0.0.0-mismatch', main);
+    createPackage('.', addon, platform(), '0.0.0-mismatch', main);
     assert.equal(run('0', '.wasm'), expected);
-    createPackage('.', modules, platform(), main.version, main);
+    createPackage('.', addon, platform(), main.version, main);
   }
 } finally {
   rmSync(temp, { recursive: true, force: true });

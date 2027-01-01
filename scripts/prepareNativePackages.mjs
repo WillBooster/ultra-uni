@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { z } from 'zod';
 
-import { platform } from './native.mjs';
+import { packageName, platform } from './native.mjs';
 
 const targets = [
   'darwin-arm64',
@@ -30,8 +30,9 @@ export async function prepare(_, { cwd, nextRelease: { version, gitHead } }) {
     execFileSync('gh', ['run', 'download', String(run), '--dir', directory], { cwd, stdio: 'inherit' });
     const file = path.join(cwd, 'package.json');
     const main = JSON.parse(readFileSync(file, 'utf8'));
-    const packages = targets.map((target) => createPackage(cwd, directory, target, version, main));
-    const addon = path.join(directory, 'ultra-uni-' + platform(), 'ultra-uni.node');
+    const artifact = (target) => path.join(directory, 'ultra-uni-' + target);
+    const packages = targets.map((target) => createPackage(cwd, artifact(target), target, version, main));
+    const addon = path.join(artifact(platform()), 'ultra-uni.node');
     execFileSync('node', ['scripts/checkNativePackage.mjs', addon], { cwd, stdio: 'inherit' });
     for (const pkg of packages) await publish(pkg, version);
     main.optionalDependencies = Object.fromEntries(packages.map(({ name }) => [name, version]));
@@ -72,10 +73,9 @@ async function waitForBuild(commit) {
   throw new Error('No successful Build Native run for ' + commit);
 }
 
-export function createPackage(root, directory, target, version, { author, license, repository }) {
+export function createPackage(root, cwd, target, version, { author, license, repository }) {
   const [os, cpu, abi] = target.split('-');
-  const name = 'ultra-uni-' + target;
-  const cwd = path.join(directory, name);
+  const name = packageName(target);
   const main = 'ultra-uni.node';
   if (statSync(path.join(cwd, main)).size === 0) throw new Error('Empty addon for ' + name);
   for (const file of ['LICENSE', 'NOTICE']) copyFileSync(path.join(root, file), path.join(cwd, file));
