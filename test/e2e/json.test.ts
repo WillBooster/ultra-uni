@@ -96,9 +96,9 @@ test('reports what JSON does not allow and still formats it', async () => {
 test.each([
   { source: '{"a" 1}', message: 'Missing :', column: 6 },
   { source: '{"a": 1 "b": 2}', message: 'Missing ,', column: 9 },
-  { source: '[{"a": [1}', message: 'Missing ]', column: 10 },
-  { source: '{"a": "b\n}', message: 'Unexpected syntax', column: 7 },
-  { source: '[1, abc]', message: 'Unexpected syntax', column: 5 },
+  { source: '[{"a": [1}', message: 'Missing ] to close the [ on line 1', column: 10 },
+  { source: '{"a": "b\n}', message: 'Unexpected "b', column: 7 },
+  { source: '[1, abc]', message: 'Unexpected abc', column: 5 },
 ])('locates the syntax error in $source and refuses to format it', async ({ source, message, column }) => {
   const { body } = await call('lint', 'json', source);
   expect((body as { result: unknown[] }).result[0]).toMatchObject({ message, start: { line: 1, column } });

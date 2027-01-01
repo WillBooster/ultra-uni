@@ -328,7 +328,7 @@ impl<'t> TreeBuilder<'t> {
             self.set_extra();
         }
         if node.is_error() {
-            let message = "Unexpected syntax".to_owned();
+            let message = unexpected(self.tree.source, node.byte_range());
             self.error(node.byte_range(), message, false);
         } else if node.is_missing() {
             let message = format!("Missing {}", node.kind());
@@ -408,5 +408,26 @@ impl<'t> TreeBuilder<'t> {
     pub fn finish(self) -> SyntaxTree<'t> {
         debug_assert!(self.open.is_empty(), "every node is closed");
         self.tree
+    }
+}
+
+/// The message for text that a grammar cannot place. A single token is named as the unexpected one,
+/// but more of them only tell where the trouble is.
+pub fn unexpected(source: &str, range: Range<usize>) -> String {
+    const MOST_CHARS: usize = 40;
+    // A byte of a longer character can stand for all of it.
+    let range = source.floor_char_boundary(range.start)..source.ceil_char_boundary(range.end);
+    let text = source[range].trim();
+    let line = text.lines().next().unwrap_or_default().trim_end();
+    let end = line
+        .char_indices()
+        .nth(MOST_CHARS)
+        .map_or(line.len(), |(end, _)| end);
+    let rest = if end < text.len() { "..." } else { "" };
+    let found = &line[..end];
+    if text.contains(char::is_whitespace) {
+        format!("Cannot parse: {found}{rest}")
+    } else {
+        format!("Unexpected {found}{rest}")
     }
 }

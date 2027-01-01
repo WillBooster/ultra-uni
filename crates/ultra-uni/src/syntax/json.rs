@@ -296,7 +296,8 @@ impl<'s> Parser<'s> {
     }
 
     fn unexpected(&mut self, range: Range<usize>) {
-        self.fail(range, "Unexpected syntax".to_owned());
+        let message = super::unexpected(self.source, range.clone());
+        self.fail(range, message);
     }
 
     fn fail(&mut self, range: Range<usize>, message: String) {

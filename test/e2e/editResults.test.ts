@@ -42,6 +42,30 @@ test.each([
   expect(result.result.code).toBe(code);
 });
 
+test.each([
+  ['c', 'LF', (code: string) => code],
+  ['c', 'CRLF', (code: string) => code.replaceAll('\n', '\r\n')],
+  ['c', 'a byte order mark', (code: string) => `\uFEFF${code}`],
+  ['cpp', 'LF', (code: string) => code],
+])('locates a missing semicolon that prevents formatting in %s with %s', async (language, _, convert) => {
+  const code = convert('// あ\nvoid run(void) {\n  prepare(1);\n  start("あ")\n  return;\n}\n');
+  const at = { line: 4, column: 13 };
+  const diagnostics = [{ rule: 'syntax-error', severity: 'error', message: 'Missing ;', start: at, end: at }];
+  expect(await call('formatWithDiagnostics', language, code)).toEqual({
+    status: 200,
+    body: { result: { code, diagnostics } },
+  });
+  // In C, a call alone on a line can be a macro.
+  if (language === 'c') expect(await call('lint', 'c', code)).toEqual({ status: 200, body: { result: [] } });
+});
+
+test('reports a missing operand once where only a type fits', async () => {
+  const code = 'struct A {\n  using table = ;\n  int b;\n};\n';
+  const at = { line: 2, column: 16 };
+  const diagnostics = [{ rule: 'syntax-error', severity: 'error', message: 'Missing operand', start: at, end: at }];
+  expect(await call('formatWithDiagnostics', 'cpp', code)).toMatchObject({ body: { result: { diagnostics } } });
+});
+
 test('uses formatter acceptance and propagates operational errors', async () => {
   expect(await call('formatWithDiagnostics', 'json', '{x:1}')).toEqual({
     status: 200,

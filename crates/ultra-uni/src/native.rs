@@ -36,7 +36,8 @@ pub fn file(
             "measureSummary" => json(crate::measure_source(language, source, Detail::Summary)?),
             "measureDetailed" => json(crate::measure_source(language, source, Detail::Detailed)?),
             "measureExtended" => json(extended::measure_extended_source(language, source)?),
-            "format" => crate::format_source(language, source, options(settings)?),
+            "format" => crate::format_source(language, source, options(settings)?)
+                .map_err(|error| error.message),
             "formatWithDiagnostics" => {
                 json(crate::format_edit(language, source, options(settings)?)?)
             }

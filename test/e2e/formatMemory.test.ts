@@ -38,6 +38,24 @@ test('checks, formats and fixes dense JavaScript in the same Wasm instance', { t
   `);
 });
 
+test('reports a missing bracket of a large file without another copy of the file', { timeout }, () => {
+  checkMemory(String.raw`
+    const source = 'class A {\n  int n;\n/*' + 'x'.repeat(20_000_000) + '*/';
+    assert.deepEqual(lint('java', source).map(diagnostic => diagnostic.message), ['Missing }']);
+    assert.ok(memory.buffer.byteLength < 2 * source.length);
+  `);
+});
+
+test.each([
+  ['lines', String.raw`'0,\n'.repeat(530_000)`],
+  ['brackets', String.raw`'[],[],[],[],[],\n'.repeat(131_000)`],
+])('reports a missing bracket of a JSON file with many %s', { timeout }, (_, rows) => {
+  checkMemory(String.raw`
+    const source = '[' + ${rows} + '0';
+    assert.deepEqual(lint('json', source).map(diagnostic => diagnostic.message), ['Missing ]']);
+  `);
+});
+
 function checkMemory(commands: string, args: string[] = [], input?: Buffer): void {
   const script = `
     import assert from "node:assert/strict";
