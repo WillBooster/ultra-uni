@@ -705,6 +705,8 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 variable_declaration,
             ],
             Other => [
+                enum_declaration.layout, opaque_declaration.layout, struct_declaration.layout,
+                union_declaration.layout,
                 block_label, break_label, container_field.name, container_field.type,
                 error_set_declaration, error_type, field_expression.member, field_initializer.name,
                 function_declaration.name, function_declaration.type, function_signature.name,
@@ -712,8 +714,6 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 variable_declaration.type,
             ],
             Read => [
-                enum_declaration.layout, opaque_declaration.layout, struct_declaration.layout,
-                union_declaration.layout,
                 address_space, anyframe_type, arguments, array_type, asm_clobbers, asm_expression,
                 asm_operand, assignment_expression.right, binary_expression.left,
                 binary_expression.right, break_expression, byte_alignment, call_expression.function,

@@ -367,6 +367,16 @@ fn counts_language_specific_operators() {
 }
 
 #[test]
+fn counts_no_operand_for_the_bitpack_layout_of_a_zig_container() {
+    let source = include_str!("../../../test/fixtures/oss/zig-riscv.zig");
+    let halstead = measure_extended_source("zig", source).unwrap().halstead;
+    assert_eq!(
+        (halstead.total_operands, halstead.distinct_operands),
+        (426, 122)
+    );
+}
+
+#[test]
 fn counts_nameof_as_an_operator_in_csharp() {
     let source = include_str!("../../../test/fixtures/oss/benchmarkdotnet-ScottPlotExporter.cs");
     let report = measure_extended_source("csharp", source).unwrap();
