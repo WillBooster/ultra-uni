@@ -5,7 +5,8 @@ import { z } from 'zod';
 
 import { tasks } from '../tasks/index.ts';
 import { checkWorkspace } from './check.ts';
-import { baselineName, candidateName, type Condition, hashDirectory } from './condition.ts';
+import { baselineName, candidateName, type Condition } from './condition.ts';
+import { hashDirectory } from './files.ts';
 import { type Limits, runSession } from './session.ts';
 import { createRandom } from './statistics.ts';
 import { benchDirectory, createWorkspace } from './workspace.ts';
@@ -30,6 +31,10 @@ const recordSchema = z.object({
   exposed: z.boolean(),
 });
 
+const settingsSchema = z.object({
+  conditions: z.array(z.object({ name: z.string(), commit: z.string().optional() })),
+});
+
 export type SessionRecord = z.infer<typeof recordSchema>;
 
 export interface RunOptions {
@@ -51,6 +56,10 @@ const maxAttempts = 3;
 
 /** Runs the sessions that `out` does not hold yet, so an interrupted run continues where it stopped. */
 export async function run(root: string, conditions: Condition[], options: RunOptions): Promise<void> {
+  const isComplete = tasks.every(({ id }) => options.taskIds.length === 0 || options.taskIds.includes(id));
+  if (isComplete && conditions.some(({ name, commit }) => name === candidateName && !commit)) {
+    throw new Error('A run of all tasks needs a known commit. Build ultra-uni with the build command.');
+  }
   fs.mkdirSync(path.join(options.out, 'transcripts'), { recursive: true });
   pinSettings(conditions, options);
   const records = readRecords(options.out);
@@ -98,6 +107,12 @@ export function readRecords(out: string): SessionRecord[] {
   return lines.map((line) => recordSchema.parse(JSON.parse(line)));
 }
 
+/** Returns the commit that every session in `out` measured, if it is known. */
+export function readCandidateCommit(out: string): string | undefined {
+  const settings = settingsSchema.parse(JSON.parse(fs.readFileSync(path.join(out, 'settings.json'), 'utf8')));
+  return settings.conditions.find(({ name }) => name === candidateName)?.commit;
+}
+
 function describeRecord(record: SessionRecord): string {
   const { task, condition, repetition, success, end, detail, turns, costUsd } = record;
   return `${task} [${condition}] #${repetition}: ${success ? 'success' : 'failure'}, ${end} (${detail}), ${turns} turns, $${costUsd.toFixed(3)}`;
@@ -126,7 +141,13 @@ function pinSettings(conditions: Condition[], { out, limits }: RunOptions): void
       sources: hashDirectory(path.join(benchDirectory, '3rd-party')),
       limits,
       harness: hashDirectory(path.join(benchDirectory, 'lib')),
-      conditions: conditions.map(({ name, lint, format, fingerprint }) => ({ name, lint, format, fingerprint })),
+      conditions: conditions.map(({ name, lint, format, fingerprint, commit }) => ({
+        name,
+        lint,
+        format,
+        fingerprint,
+        commit,
+      })),
     },
     undefined,
     2

@@ -5,11 +5,12 @@ import { compare, type Estimate, logRatioDeviation, mean, meanTokens, type Paire
 
 const conditionNames = [baselineName, candidateName] as const;
 
-export function report(records: SessionRecord[], plannedRepetitions: number): string {
+export function report(records: SessionRecord[], plannedRepetitions: number, commit: string | undefined): string {
   // A session that the API or the network ended was repeated, and the repetition counts.
   const sessions = records.filter((record) => record.end !== 'infrastructure');
   const paired = pairSessions(sessions);
   const sections = [
+    `ultra-uni was built from ${commit ?? 'an unknown commit'}.`,
     `${sessions.length} sessions, ${records.length - sessions.length} more ended by infrastructure errors. Cost: $${sum(records, (record) => record.costUsd).toFixed(2)}.`,
     table(
       ['per session', ...conditionNames],
@@ -41,6 +42,7 @@ export function report(records: SessionRecord[], plannedRepetitions: number): st
     return [...sections, 'Too few tasks with sessions of both conditions to compare.'].join('\n\n');
   const { successDifference, tokenRatio, verdict } = compare(paired);
   const isComplete =
+    commit !== undefined &&
     paired.length === tasks.length &&
     paired.every(({ baseline, candidate }) => Math.min(baseline.length, candidate.length) >= plannedRepetitions);
   sections.push(
@@ -49,7 +51,7 @@ export function report(records: SessionRecord[], plannedRepetitions: number): st
     `Standard deviation over tasks of the log token ratio: ${logRatioDeviation(paired).toFixed(3)}`,
     isComplete
       ? `Verdict: ${verdict}`
-      : `No verdict: the decision rule needs every task with ${plannedRepetitions} sessions per condition.`
+      : `No verdict: the decision rule needs a known commit and every task with ${plannedRepetitions} sessions per condition.`
   );
   return sections.join('\n\n');
 }

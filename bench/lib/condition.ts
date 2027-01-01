@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { z } from 'zod';
+
+import { readBuildCommit } from './build.ts';
+import { hashDirectory } from './files.ts';
 
 export const baselineName = 'oxc';
 export const candidateName = 'ultra-uni';
@@ -23,6 +25,8 @@ export interface Condition {
   configuration: Record<string, string>;
   /** Identifies the installed tools, because builds of ultra-uni share a version. */
   fingerprint: string;
+  /** The commit ultra-uni was built from, if it is known. */
+  commit?: string;
 }
 
 export interface CandidateOptions {
@@ -62,6 +66,7 @@ export function prepareConditions(root: string, options: CandidateOptions): Cond
       toolchain: install(root, candidateName, [archivePath]),
       configuration: {},
       fingerprint: hashDirectory(path.join(root, candidateName, 'node_modules', 'ultra-uni')),
+      commit: readBuildCommit(packageDirectory),
     },
   ];
 }
@@ -73,16 +78,6 @@ export function runTool(command: string, cwd: string): { status: number | null; 
     const { status, stdout } = z.object({ status: z.number().nullable(), stdout: z.string() }).parse(error);
     return { status, output: stdout };
   }
-}
-
-export function hashDirectory(directory: string): string {
-  const hash = createHash('sha256');
-  const entries = fs.readdirSync(directory, { recursive: true, encoding: 'utf8' }).toSorted();
-  for (const entry of entries) {
-    const file = path.join(directory, entry);
-    if (fs.statSync(file).isFile()) hash.update(`${entry}\0`).update(fs.readFileSync(file)).update('\0');
-  }
-  return hash.digest('hex').slice(0, 16);
 }
 
 function install(root: string, name: string, packages: string[]): string {

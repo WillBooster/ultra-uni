@@ -14,11 +14,14 @@ It runs headless Claude Code sessions on the tasks under two conditions. They di
 ## Commands
 
 ```sh
-bun bench/main.ts validate
-bun bench/main.ts isolation
-bun bench/main.ts run --out .tmp/bench/decisive --max-total-usd 20
+bun bench/main.ts build origin/main --out .tmp/ultra-uni
+bun bench/main.ts validate --ultra-uni .tmp/ultra-uni
+bun bench/main.ts isolation --ultra-uni .tmp/ultra-uni
+bun bench/main.ts run --ultra-uni .tmp/ultra-uni --out .tmp/bench/decisive --max-total-usd 20
 bun bench/main.ts report --out .tmp/bench/decisive
 ```
+
+`build` compiles a commit from its own files and records the commit next to the result. `run` writes it to `settings.json`, refuses to run all tasks with a build whose commit is unknown or whose files have changed, and `report` gives no verdict on one.
 
 `run` needs a logged-in `claude` and costs money. It stops before the total can exceed `--max-total-usd`, and running it again continues with the missing sessions. It refuses to mix sessions with different tasks, tools or limits in one directory. `report` is free.
 
@@ -58,7 +61,7 @@ The tasks edit real files from repositories under the MIT or ISC license, which 
 
 Hidden checks decide success. They run the edited code, and for repairs compare its results with those of the upstream file. Some also count syntax that the prompt asks to remove. Neither linter nor a model takes part. Unfinished lint or format work does not fail a session.
 
-`validate` confirms for both conditions that each check fails on the starting state and passes on a reference solution, and that the check of a lint repair fails if any one defect is left. It prints how many findings each tool has at the start and after the solution. Upstream code that a tool reported was rewritten, so the baseline finds nothing but the seeded defects. Findings that a newer ultra-uni adds there count against it.
+`validate` confirms for both conditions that each check fails on the starting state and passes on a reference solution, and that the check of a lint repair fails if any one defect is left. It prints how many lines the linter of each condition writes at the start and after the solution. Upstream code that a tool reported was rewritten, so the baseline finds nothing but the seeded defects. Findings that a newer ultra-uni adds there count against it.
 
 ## Isolation
 

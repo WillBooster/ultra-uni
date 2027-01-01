@@ -7,7 +7,7 @@ import { z } from 'zod';
 
 import type { Condition } from './condition.ts';
 import type { Task } from './task.ts';
-import { benchDirectory, gitEnvironment } from './workspace.ts';
+import { benchDirectory, gitEnvironment, repositoryDirectory } from './workspace.ts';
 
 export interface Limits {
   model: string;
@@ -102,7 +102,6 @@ export function promptFor(task: Task, condition: Condition): string {
   return task.prompt.replaceAll('{lint}', condition.lint).replaceAll('{format}', condition.format);
 }
 
-const repositoryDirectory = path.dirname(benchDirectory);
 const nodeDirectory = path.resolve(fs.realpathSync(findProgram('node')), '..', '..');
 export const claudeProgram = findProgram('claude');
 
@@ -160,6 +159,8 @@ export function claudeEnvironment(workspace: string): NodeJS.ProcessEnv {
     // characters here and uses a directory that all sessions share.
     CLAUDE_CODE_TMPDIR: path.join(workspace, '..', 't'),
     DISABLE_AUTOUPDATER: '1',
+    // Git warns in the output of its commands about an ignore file that it may not read.
+    XDG_CONFIG_HOME: path.join(workspace, '..', 't'),
     npm_config_cache: path.join(workspace, '..', 't', 'npm'),
     npm_config_update_notifier: 'false',
     npm_config_userconfig: '/dev/null',

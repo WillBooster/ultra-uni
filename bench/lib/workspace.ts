@@ -7,6 +7,7 @@ import { type Condition, runTool } from './condition.ts';
 import { applyEdits, breakBracket, type Edit, type Task } from './task.ts';
 
 export const benchDirectory = path.resolve(import.meta.dirname, '..');
+export const repositoryDirectory = path.dirname(benchDirectory);
 const sourceDirectory = path.join(benchDirectory, '3rd-party');
 
 /** Git must not read the settings or the identity of the person who runs the benchmark. */

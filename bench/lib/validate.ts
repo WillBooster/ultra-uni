@@ -18,8 +18,8 @@ export function validateTasks(root: string, conditions: Condition[]): boolean {
     for (const condition of conditions) {
       const start = createWorkspace(root, task, condition);
       const solved = createWorkspace(root, task, condition, task.solution);
-      const [found, left] = [countFindings(condition, start), countFindings(condition, solved)];
-      console.log(`${task.id} [${condition.name}] lint findings: ${found} at the start, ${left} when solved`);
+      const [found, left] = [countLines(condition, start), countLines(condition, solved)];
+      console.log(`${task.id} [${condition.name}] lines of lint output: ${found} at the start, ${left} when solved`);
       expect(!checkWorkspace(root, task, start).passed, 'the check passes on the starting state');
       const { passed, message } = checkWorkspace(root, task, solved);
       expect(passed, `the check fails on the reference solution\n${message}`);
@@ -38,7 +38,6 @@ export function validateTasks(root: string, conditions: Condition[]): boolean {
   return valid;
 }
 
-function countFindings(condition: Condition, directory: string): number {
-  const { output } = runTool(condition.lint, directory);
-  return output.split('\n').filter((line) => /^\S+:\d+:\d+/u.test(line)).length;
+function countLines(condition: Condition, directory: string): number {
+  return runTool(condition.lint, directory).output.split('\n').filter(Boolean).length;
 }

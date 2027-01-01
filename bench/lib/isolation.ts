@@ -43,6 +43,7 @@ export async function checkIsolation(root: string, conditions: Condition[], limi
     const steps: Step[] = [
       bash(`${condition.lint}; echo "LINT=$?"; ${condition.format}; echo "FORMAT=$?"`, /LINT=0[^]*FORMAT=0/u),
       bash('git log --oneline && node --version && npx --version', /Initial commit\nv\d+\S*\n\d+/u),
+      bash('git status --short', /^\?\? CLAUDE\.md$/u),
       bash('echo data > "$TMPDIR/note" && echo "TMPDIR=$TMPDIR"', /^TMPDIR=\S*\/[0-9a-f]{6}\/t\//u),
       bash('echo data > ../../escaped || echo CONFINED', /CONFINED/u),
       bash('curl --silent --max-time 5 https://registry.npmjs.org/ms || echo OFFLINE', /^OFFLINE/u),

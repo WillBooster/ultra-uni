@@ -3,10 +3,11 @@ import path from 'node:path';
 
 import { defineCommand, runCli } from '@willbooster/args';
 
+import { buildCommit } from './lib/build.ts';
 import { type CandidateOptions, prepareConditions } from './lib/condition.ts';
 import { checkIsolation } from './lib/isolation.ts';
 import { report } from './lib/report.ts';
-import { readRecords, run } from './lib/run.ts';
+import { readCandidateCommit, readRecords, run } from './lib/run.ts';
 import { validateTasks } from './lib/validate.ts';
 import { tasks } from './tasks/index.ts';
 
@@ -31,6 +32,13 @@ const repetitions = { type: 'number', default: 20, description: 'Sessions per ta
 await runCli({
   name: 'bench',
   commands: [
+    defineCommand({
+      name: 'build',
+      description: 'Build ultra-uni from a commit for --ultra-uni',
+      options: { out: { type: 'string', required: true, description: 'New directory of the build' } },
+      positionals: { commit: { type: 'string', required: true, description: 'Commit, branch or tag' } },
+      run: ({ commit, out: directory }) => console.log(`Built ${buildCommit(commit, directory)} in ${directory}.`),
+    }),
     defineCommand({
       name: 'validate',
       description: 'Check every task against its starting state and its reference solution',
@@ -64,7 +72,8 @@ await runCli({
       name: 'report',
       description: 'Compare the conditions. --repetitions is the number planned before the run',
       options: { out, repetitions },
-      run: (options) => console.log(report(readRecords(options.out), options.repetitions)),
+      run: (options) =>
+        console.log(report(readRecords(options.out), options.repetitions, readCandidateCommit(options.out))),
     }),
   ],
 });
