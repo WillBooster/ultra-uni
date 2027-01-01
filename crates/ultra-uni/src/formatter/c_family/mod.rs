@@ -56,7 +56,17 @@ pub fn format(
     };
     let normalized = text.replace("\r\n", "\n");
     let tokens = read(&normalized, cpp)?;
-    let formatted = layout(&normalized, &tokens, cpp, configurations, errors_of)?;
+    let formatted =
+        layout(&normalized, &tokens, cpp, configurations, errors_of).map_err(|rejection| {
+            match rejection {
+                Rejection::IncompleteStatement((range, message)) => {
+                    let original = |offset| mark.len() + before_normalization(text, offset);
+                    let range = original(range.start)..original(range.end);
+                    Rejection::IncompleteStatement((range, message))
+                }
+                rejection => rejection,
+            }
+        })?;
     if !same_code(&normalized, &tokens, &formatted, cpp)? {
         return Err(Rejection::CodeChanged);
     }
@@ -67,6 +77,15 @@ pub fn format(
         return Err(Rejection::MixedLineEndings);
     }
     Ok(format!("{mark}{}", formatted.replace('\n', "\r\n")))
+}
+
+/// The place in `text` of an offset of the text with LF instead of CRLF.
+fn before_normalization(text: &str, offset: usize) -> usize {
+    let endings = text.match_indices("\r\n").enumerate();
+    offset
+        + endings
+            .take_while(|(removed, (at, _))| at - removed < offset)
+            .count()
 }
 
 /// Whether a string literal spans lines that end with CRLF, which some compilers keep in it.

@@ -42,10 +42,14 @@ test.each([
   expect(result.result.code).toBe(code);
 });
 
-test('locates a missing semicolon that only the formatter rejects', async () => {
-  const code = 'void run(void) {\n  prepare(1);\n  start(2)\n  return;\n}\n';
+test.each([
+  ['LF', (code: string) => code],
+  ['CRLF', (code: string) => code.replaceAll('\n', '\r\n')],
+  ['a byte order mark', (code: string) => `\uFEFF${code}`],
+])('locates a missing semicolon that only the formatter rejects with %s', async (_, convert) => {
+  const code = convert('// あ\nvoid run(void) {\n  prepare(1);\n  start("あ")\n  return;\n}\n');
   expect(await call('lint', 'c', code)).toEqual({ status: 200, body: { result: [] } });
-  const at = { line: 3, column: 11 };
+  const at = { line: 4, column: 13 };
   const diagnostics = [{ rule: 'syntax-error', severity: 'error', message: 'Missing ;', start: at, end: at }];
   expect(await call('formatWithDiagnostics', 'c', code)).toEqual({
     status: 200,
