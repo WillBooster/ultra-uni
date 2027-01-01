@@ -366,7 +366,7 @@ lint('javascript', source, { rules: { 'no-debugger': 'error', 'no-unused-vars': 
 
 #### Code that was left out
 
-`elided-code` checks the comments of every supported language, including the scripts and styles in HTML and Vue, the scriptlets in JSP and the HTML in PHP. Plain text has no comments. A comment matches when its whole text is a phrase for missing code: dots and a name for the code (`... other methods`), or a sentence that says the rest stays the same. Documentation comments, comments that continue the one above, strings and code blocks in Markdown do not match, because they can show shortened examples. A phrase with dots on both sides, as in `// ... existing code ...`, matches even below another comment, unless it is indented.
+`elided-code` checks the comments of every supported language, including the scripts and styles in HTML and Vue, the scriptlets in JSP and the HTML in PHP. Plain text has no comments. A comment matches when its whole text is a phrase for missing code: dots and a name for the code (`... other methods`), or a sentence that says the rest stays the same. Documentation comments, comments that continue the one above, strings and code blocks in Markdown do not match, because they can show shortened examples. A phrase with dots on both sides, as in `// ... existing code ...`, matches even below another comment. Two spaces after the comment marker, as in `//  ... existing code ...`, show that it is an example that belongs to the comment above.
 
 #### Swallowed errors
 
