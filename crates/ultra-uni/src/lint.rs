@@ -226,7 +226,7 @@ pub struct View<'a> {
     pub hidden: &'a [Range<usize>],
     /// The tree of `corrected` if there is one.
     pub tree: Option<Tree>,
-    pub corrected: Option<Located>,
+    pub corrected: Option<Located<'a>>,
 }
 
 pub fn lint(

@@ -196,25 +196,31 @@ impl Edit {
     }
 
     pub fn apply(&self, text: &str) -> String {
-        match self {
-            Self::Insert { at, .. } => [&text[..*at], &self.inserted(), &text[*at..]].concat(),
-            Self::Remove { at } => [&text[..*at], " ", &text[at + 1..]].concat(),
-        }
-    }
-
-    fn inserted(&self) -> String {
+        let mut result = String::with_capacity(text.len() + self.added());
         match self {
             Self::Insert {
-                bracket, indent, ..
-            } => match indent {
-                Some(indent) => format!("\n{}{bracket}", " ".repeat(*indent as usize)),
-                None => bracket.to_string(),
-            },
-            Self::Remove { .. } => String::new(),
+                at,
+                bracket,
+                indent,
+            } => {
+                result.push_str(&text[..*at]);
+                if let Some(indent) = indent {
+                    result.push('\n');
+                    result.extend(std::iter::repeat_n(' ', *indent as usize));
+                }
+                result.push(*bracket);
+                result.push_str(&text[*at..]);
+            }
+            Self::Remove { at } => {
+                result.push_str(&text[..*at]);
+                result.push(' ');
+                result.push_str(&text[at + 1..]);
+            }
         }
+        result
     }
 
-    /// The length of `inserted`, whose text can be too much for the memory of a Worker.
+    /// How many bytes `apply` adds.
     pub fn added(&self) -> usize {
         match self {
             Self::Insert {

@@ -8,7 +8,7 @@
 mod balance;
 mod outline;
 
-use std::{collections::HashSet, ops::Range};
+use std::{borrow::Cow, collections::HashSet, ops::Range};
 
 use tree_sitter::Tree;
 
@@ -45,7 +45,7 @@ pub fn supports(language: &str) -> bool {
 }
 
 /// Corrects the brackets of `code` that explain problems of `parsed`.
-pub fn locate(code: &str, parsed: Parsed, parse: impl Fn(&str) -> Option<Parsed>) -> Located {
+pub fn locate(code: &str, parsed: Parsed, parse: impl Fn(&str) -> Option<Parsed>) -> Located<'_> {
     Search::default().locate(code, None, parsed, parse)
 }
 
@@ -73,10 +73,12 @@ impl Default for Search {
 impl Search {
     /// Applies the known corrections to `code`, which is another configuration. There is nothing to
     /// apply if it hides the brackets that they are about.
-    pub fn correct(&self, code: &str) -> Option<Located> {
+    pub fn correct<'a>(&self, code: &'a str) -> Option<Located<'a>> {
         let repairs = self.repairs.visible_in(code);
         (!repairs.0.is_empty()).then(|| Located {
-            text: (repairs.0.iter()).fold(code.to_owned(), |text, repair| repair.edit.apply(&text)),
+            text: (repairs.0.iter()).fold(Cow::Borrowed(code), |text, repair| {
+                Cow::Owned(repair.edit.apply(&text))
+            }),
             repairs,
             problems: Vec::new(),
             findings: Vec::new(),
@@ -100,16 +102,16 @@ impl Search {
 
     /// Corrects the brackets of `code` that explain problems of `parsed`, which is about
     /// `corrected` if there is one.
-    pub fn locate(
+    pub fn locate<'a>(
         &mut self,
-        code: &str,
-        corrected: Option<Located>,
+        code: &'a str,
+        corrected: Option<Located<'a>>,
         parsed: Parsed,
         parse: impl Fn(&str) -> Option<Parsed>,
-    ) -> Located {
+    ) -> Located<'a> {
         let is_known = self.knows(corrected.as_ref(), &parsed.problems);
         let mut located = corrected.unwrap_or_else(|| Located {
-            text: code.to_owned(),
+            text: Cow::Borrowed(code),
             repairs: Repairs::default(),
             problems: Vec::new(),
             findings: Vec::new(),
@@ -129,7 +131,7 @@ impl Search {
                 findings,
             } = &mut located;
             repairs.add(code, suggestion, before, problems);
-            *before = text;
+            *before = Cow::Owned(text);
             *problems = parsed.problems;
             *findings = parsed.findings;
             outline = parsed.outline;
@@ -154,11 +156,9 @@ impl Search {
             if !located.repairs.accept(&suggestion) {
                 continue;
             }
-            // The text itself can already be too much for the memory of a Worker.
-            if !self.spend(located.text.len() + suggestion.edit.added()) {
+            let Some(text) = self.trial(&located.text, &suggestion.edit) else {
                 break;
-            }
-            let text = suggestion.edit.apply(&located.text);
+            };
             let Some(parsed) = parse(&text) else {
                 break;
             };
@@ -172,11 +172,18 @@ impl Search {
         }
         best
     }
+
+    /// `text` after `edit`, unless the budget has too little left to parse it. The text itself can
+    /// already be too much for the memory of a Worker, so nothing of it is built before that check.
+    fn trial(&mut self, text: &str, edit: &Edit) -> Option<String> {
+        self.spend(text.len() + edit.added())
+            .then(|| edit.apply(text))
+    }
 }
 
 /// Code with its located brackets corrected.
-pub struct Located {
-    pub text: String,
+pub struct Located<'a> {
+    pub text: Cow<'a, str>,
     repairs: Repairs,
     /// What is wrong even with the corrections.
     problems: Vec<Problem>,
@@ -184,7 +191,7 @@ pub struct Located {
     findings: Vec<Finding>,
 }
 
-impl Located {
+impl Located<'_> {
     /// The place in the original code of a range of the corrected one.
     pub fn original(&self, range: &Range<usize>) -> Range<usize> {
         self.repairs.original(range.start)..self.repairs.original(range.end)
