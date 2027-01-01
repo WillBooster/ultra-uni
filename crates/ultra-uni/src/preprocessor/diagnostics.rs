@@ -1,5 +1,6 @@
 use super::{Directive, Directives, Selection};
 use crate::{
+    brackets::{Located, Search},
     lint::{self, Diagnostic},
     parse::parse,
     view,
@@ -17,6 +18,7 @@ impl Directives<'_> {
         &self,
         nodes: usize,
         options: &lint::Options,
+        brackets: &mut Search,
     ) -> Result<Vec<Diagnostic>, String> {
         let source = self.source.code;
         let problems = self.problems.iter();
@@ -35,13 +37,13 @@ impl Directives<'_> {
             options,
         ));
         let mut verified = HashMap::new();
-        let selections = self.lint_selections(nodes, &mut verified, options)?;
+        let selections = self.lint_selections(nodes, &mut verified, options, brackets)?;
         for selection in selections {
             if let Some(checked) = verified.remove(&selection) {
                 diagnostics.extend(checked);
             } else {
                 diagnostics.extend(
-                    self.check_view(&selection, &[], options)?
+                    self.check_view(&selection, &[], options, brackets)?
                         .expect("an individual view needs no validation"),
                 );
             }
@@ -54,6 +56,7 @@ impl Directives<'_> {
         nodes: usize,
         verified: &mut HashMap<Selection, Vec<Diagnostic>>,
         options: &lint::Options,
+        brackets: &mut Search,
     ) -> Result<Vec<Selection>, String> {
         // C binds macro names for later declarations. The C++ grammar binds
         // enclosing class names only.
@@ -72,7 +75,7 @@ impl Directives<'_> {
         let together = self.grouped_definitions(&searched);
         self.remove_redundant(&mut coverage.selections, &searched);
         for selection in &coverage.selections {
-            let Some(checked) = self.check_view(selection, &together, options)? else {
+            let Some(checked) = self.check_view(selection, &together, options, brackets)? else {
                 // Pack all arms in source order. Appending separate selections
                 // changes which independent arms appear in the same parse.
                 searched.fill(true);
@@ -139,6 +142,7 @@ impl Directives<'_> {
         selection: &Selection,
         together: &[(usize, Range<usize>)],
         options: &lint::Options,
+        brackets: &mut Search,
     ) -> Result<Option<Vec<Diagnostic>>, String> {
         let source = self.source.code;
         let mut union;
@@ -152,23 +156,26 @@ impl Directives<'_> {
             &union
         };
         let input = view(source, self.excluded(selection))?;
-        let (_, tree) = parse(self.language, input.code())?;
+        let corrected = brackets.correct(input.code());
+        let text = corrected.as_ref().map_or(input.code(), |it| &it.text);
+        let (_, tree) = parse(self.language, text)?;
         if !together.is_empty()
             && !tree
                 .as_ref()
-                .is_some_and(|t| standalone(t.root_node(), together))
+                .is_some_and(|t| standalone(t.root_node(), together, corrected.as_ref()))
         {
             return Ok(None);
         }
         let hidden = self.hidden(selection);
-        Ok(Some(lint::lint(
-            self.language,
+        let view = lint::View {
             source,
-            input.code(),
-            &hidden,
+            code: input.code(),
+            hidden: &hidden,
             tree,
-            options,
-        )))
+            corrected,
+        };
+        let diagnostics = lint::lint_configuration(self.language, view, options, brackets);
+        Ok(Some(diagnostics))
     }
 
     fn remove_redundant(&self, selections: &mut Vec<Selection>, searched: &[bool]) {
@@ -194,14 +201,18 @@ impl Directives<'_> {
 
 // C++ macros do not expand in the grammar. A definition that the parser
 // puts inside a statement or that needs error recovery is not independent.
-fn standalone(root: Node, together: &[(usize, Range<usize>)]) -> bool {
+fn standalone(root: Node, together: &[(usize, Range<usize>)], corrected: Option<&Located>) -> bool {
+    let original = |node: Node| {
+        let range = node.byte_range();
+        corrected.map_or_else(|| range.clone(), |it| it.original(&range))
+    };
     let mut cursor = root.walk();
     let mut nodes = root.children(&mut cursor);
     for (_, range) in together {
-        let Some(node) = nodes.find(|n| n.end_byte() > range.start) else {
+        let Some(node) = nodes.find(|&n| original(n).end > range.start) else {
             return false;
         };
-        if node.byte_range() != *range
+        if original(node) != *range
             || node.has_error()
             || !matches!(
                 node.kind(),

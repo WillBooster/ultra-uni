@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 
 use super::outline::{Bracket, Line, Outline, Start};
 
+#[derive(Clone)]
 pub enum Edit {
     Insert {
         at: usize,

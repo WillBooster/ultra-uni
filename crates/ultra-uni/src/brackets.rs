@@ -8,7 +8,7 @@
 mod balance;
 mod outline;
 
-use std::ops::Range;
+use std::{collections::HashSet, ops::Range};
 
 use tree_sitter::Tree;
 
@@ -42,62 +42,140 @@ pub fn supports(language: &str) -> bool {
 
 /// Corrects the brackets of `code` that explain problems of `parsed`.
 pub fn locate(code: &str, parsed: Parsed, parse: impl Fn(&str) -> Option<Parsed>) -> Located {
-    let Parsed {
-        mut problems,
-        mut outline,
-    } = parsed;
-    let mut repairs = Repairs::default();
-    let mut text = code.to_owned();
-    let mut budget = MOST_BYTES;
-    while !problems.is_empty() && repairs.0.len() < MOST_BRACKETS {
-        let suggestions = balance::suggestions(&text, &outline);
-        let mut best: Option<(String, Parsed, Suggestion)> = None;
-        for suggestion in suggestions.into_iter().filter(|it| repairs.accept(it)) {
-            let Some(rest) = budget.checked_sub(text.len()) else {
+    Search::default().locate(code, None, parsed, parse)
+}
+
+/// The search for the brackets of one file. Its configurations hide different parts of the same
+/// text and mostly share their mistakes, so they also share what is known and the parsing that is
+/// left to do.
+pub struct Search {
+    repairs: Repairs,
+    /// What no bracket explains, in the original code.
+    unexplained: HashSet<Problem>,
+    /// The bytes that may still be parsed again.
+    pub budget: usize,
+}
+
+impl Default for Search {
+    fn default() -> Self {
+        Self {
+            repairs: Repairs::default(),
+            unexplained: HashSet::new(),
+            budget: MOST_BYTES,
+        }
+    }
+}
+
+impl Search {
+    /// Applies the known corrections to `code`, which is another configuration. There is nothing to
+    /// apply if it hides the brackets that they are about.
+    pub fn correct(&self, code: &str) -> Option<Located> {
+        let repairs = self.repairs.visible_in(code);
+        (!repairs.0.is_empty()).then(|| Located {
+            text: (repairs.0.iter()).fold(code.to_owned(), |text, repair| repair.edit.apply(&text)),
+            repairs,
+            problems: Vec::new(),
+        })
+    }
+
+    /// Whether earlier configurations had all `problems` of `located` too.
+    pub fn knows(&self, located: Option<&Located>, problems: &[Problem]) -> bool {
+        problems.iter().all(|(range, message)| {
+            let range = located.map_or_else(|| range.clone(), |it| it.original(range));
+            self.unexplained.contains(&(range, message.clone()))
+        })
+    }
+
+    /// Takes what it costs to parse `text` from the budget, unless too little is left.
+    pub fn spend(&mut self, text: &str) -> bool {
+        let rest = self.budget.checked_sub(text.len());
+        self.budget = rest.unwrap_or(self.budget);
+        rest.is_some()
+    }
+
+    /// Corrects the brackets of `code` that explain problems of `parsed`, which is about
+    /// `corrected` if there is one.
+    pub fn locate(
+        &mut self,
+        code: &str,
+        corrected: Option<Located>,
+        parsed: Parsed,
+        parse: impl Fn(&str) -> Option<Parsed>,
+    ) -> Located {
+        let is_known = self.knows(corrected.as_ref(), &parsed.problems);
+        let mut located = corrected.unwrap_or_else(|| Located {
+            text: code.to_owned(),
+            repairs: Repairs::default(),
+            problems: Vec::new(),
+        });
+        let mut outline = parsed.outline;
+        located.problems = parsed.problems;
+        while !is_known
+            && !located.problems.is_empty()
+            && located.repairs.0.len() < MOST_BRACKETS
+            && let Some((text, parsed, suggestion)) = self.best(&located, &outline, &parse)
+        {
+            let Located {
+                text: before,
+                repairs,
+                problems,
+            } = &mut located;
+            repairs.add(code, suggestion, before, problems);
+            *before = text;
+            *problems = parsed.problems;
+            outline = parsed.outline;
+        }
+        if self.repairs.0.len() < located.repairs.0.len() {
+            self.repairs = located.repairs.clone();
+        }
+        self.unexplained.extend(located.unexplained());
+        located
+    }
+
+    /// The suggestion that leaves the fewest problems, with its result.
+    fn best(
+        &mut self,
+        located: &Located,
+        outline: &Outline,
+        parse: impl Fn(&str) -> Option<Parsed>,
+    ) -> Option<(String, Parsed, Suggestion)> {
+        let mut fewest = located.problems.len();
+        let mut best = None;
+        for suggestion in balance::suggestions(&located.text, outline) {
+            if !located.repairs.accept(&suggestion) {
+                continue;
+            }
+            if !self.spend(&located.text) {
+                break;
+            }
+            let text = suggestion.edit.apply(&located.text);
+            let Some(parsed) = parse(&text) else {
                 break;
             };
-            budget = rest;
-            let repaired = suggestion.edit.apply(&text);
-            let Some(parsed) = parse(&repaired) else {
-                break;
-            };
-            let fewest = best
-                .as_ref()
-                .map_or(problems.len(), |(_, best, _)| best.problems.len());
             if parsed.problems.len() < fewest {
-                let is_complete = parsed.problems.is_empty();
-                best = Some((repaired, parsed, suggestion));
-                if is_complete {
+                fewest = parsed.problems.len();
+                best = Some((text, parsed, suggestion));
+                if fewest == 0 {
                     break;
                 }
             }
         }
-        let Some((repaired, parsed, suggestion)) = best else {
-            break;
-        };
-        repairs.add(code, suggestion, &text, &problems);
-        text = repaired;
-        Parsed { problems, outline } = parsed;
-    }
-    Located {
-        text,
-        repairs,
-        problems,
+        best
     }
 }
 
 /// Code with its located brackets corrected.
 pub struct Located {
-    text: String,
+    pub text: String,
     repairs: Repairs,
     /// What is wrong even with the corrections.
     problems: Vec<Problem>,
 }
 
 impl Located {
-    /// The corrected code, or `None` if it is the original.
-    pub fn corrected(&self) -> Option<&str> {
-        (!self.repairs.0.is_empty()).then_some(&self.text)
+    /// How many brackets are corrected.
+    pub fn count(&self) -> usize {
+        self.repairs.0.len()
     }
 
     /// The place in the original code of a range of the corrected one.
@@ -108,20 +186,40 @@ impl Located {
     /// The problems of the original code, where each located bracket replaces those that it
     /// explains. There are none only if the code had none.
     pub fn problems(self) -> Vec<Problem> {
-        let rest = self.problems.iter();
-        let rest: Vec<Problem> = rest
-            .map(|(range, message)| (self.original(range), message.clone()))
-            .collect();
-        let located = self.repairs.0.into_iter().map(|(_, problem)| problem);
+        let rest: Vec<Problem> = self.unexplained().collect();
+        let located = self.repairs.0.into_iter().map(|repair| repair.problem);
         located.chain(rest).collect()
+    }
+
+    fn unexplained(&self) -> impl Iterator<Item = Problem> {
+        let problems = self.problems.iter();
+        problems.map(|(range, message)| (self.original(range), message.clone()))
     }
 }
 
-/// The accepted edits in the order of their application, each with its place in the text before it.
-#[derive(Default)]
-struct Repairs(Vec<(Edit, Problem)>);
+#[derive(Clone)]
+struct Repair {
+    /// Its place is the one in the text with all earlier repairs.
+    edit: Edit,
+    /// The place in the original code of the bracket that is removed or gets a partner.
+    bracket: usize,
+    problem: Problem,
+}
+
+/// The accepted edits in the order of their application.
+#[derive(Clone, Default)]
+struct Repairs(Vec<Repair>);
 
 impl Repairs {
+    /// The first repairs, up to one about a bracket that `code` hides. Later ones build on it.
+    fn visible_in(&self, code: &str) -> Self {
+        let repairs = self.0.iter();
+        let visible = repairs
+            .take_while(|repair| !code.as_bytes()[repair.bracket].is_ascii_whitespace())
+            .cloned();
+        Self(visible.collect())
+    }
+
     /// Whether `suggestion` is about brackets of the original code only.
     fn accept(&self, suggestion: &Suggestion) -> bool {
         let removed = match suggestion.edit {
@@ -130,7 +228,7 @@ impl Repairs {
         };
         let mut brackets = removed.into_iter().chain(suggestion.partner);
         brackets.all(|mut offset| {
-            self.0.iter().rev().all(|(edit, _)| {
+            self.0.iter().rev().all(|Repair { edit, .. }| {
                 let is_kept = !edit.has_inserted(offset);
                 offset = edit.before(offset);
                 is_kept
@@ -140,7 +238,7 @@ impl Repairs {
 
     fn add(&mut self, code: &str, suggestion: Suggestion, text: &str, problems: &[Problem]) {
         let Suggestion { edit, partner } = suggestion;
-        let problem = match edit {
+        let (bracket, problem) = match edit {
             Edit::Insert { at, bracket, .. } => {
                 let partner = partner.expect("an inserted bracket has a partner");
                 let at =
@@ -150,24 +248,26 @@ impl Repairs {
                 let other = &code[partner..partner + 1];
                 let verb = if bracket == '{' { "open" } else { "close" };
                 let message = format!("Missing {bracket} to {verb} the {other} on line {line}");
-                (at..at, message)
+                (partner, (at..at, message))
             }
             Edit::Remove { at } => {
                 let at = self.original(at);
                 let range = at..at + 1;
                 let message = format!("Unexpected {} that closes nothing", &code[range.clone()]);
-                (range, message)
+                (at, (range, message))
             }
         };
-        self.0.push((edit, problem));
+        self.0.push(Repair {
+            edit,
+            bracket,
+            problem,
+        });
     }
 
     /// The place in the original code of `offset` in the latest text.
     fn original(&self, offset: usize) -> usize {
-        self.0
-            .iter()
-            .rev()
-            .fold(offset, |offset, (edit, _)| edit.before(offset))
+        let latest_first = self.0.iter().rev();
+        latest_first.fold(offset, |offset, repair| repair.edit.before(offset))
     }
 }
 

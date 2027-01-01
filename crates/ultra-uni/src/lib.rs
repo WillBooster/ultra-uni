@@ -885,7 +885,7 @@ fn diagnose(
         return Ok(lint::lint(language, source, code, &[], tree, options));
     };
     let nodes = written.map_or(0, |tree| tree.root_node().descendant_count());
-    directives.diagnose(nodes, options)
+    directives.diagnose(nodes, options, &mut brackets::Search::default())
 }
 
 #[derive(Clone, Copy, Default, serde::Deserialize)]

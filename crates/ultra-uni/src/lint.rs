@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tree_sitter::{Node, Tree};
 
-use crate::brackets::{self, Parsed, Problem};
-use crate::format::{protected_ranges, trailing_whitespace};
+use crate::brackets::{self, Located, Parsed, Problem, Search};
+use crate::format::{merge, protected_ranges, trailing_whitespace};
 use crate::js;
 use crate::syntax;
 use crate::tree::walk;
@@ -220,11 +220,13 @@ pub struct Position {
     pub column: u32,
 }
 
-struct View<'a> {
-    source: &'a str,
-    code: &'a str,
-    hidden: &'a [Range<usize>],
-    tree: Option<Tree>,
+pub struct View<'a> {
+    pub source: &'a str,
+    pub code: &'a str,
+    pub hidden: &'a [Range<usize>],
+    /// The tree of `corrected` if there is one.
+    pub tree: Option<Tree>,
+    pub corrected: Option<Located>,
 }
 
 pub fn lint(
@@ -240,8 +242,19 @@ pub fn lint(
         code,
         hidden,
         tree,
+        corrected: None,
     };
-    check(language, view, options, None).0
+    lint_configuration(language, view, options, &mut Search::default())
+}
+
+/// Checks one of the configurations that share `brackets`.
+pub fn lint_configuration(
+    language: &str,
+    view: View,
+    options: &Options,
+    brackets: &mut Search,
+) -> Vec<Diagnostic> {
+    check(language, view, options, None, brackets).0
 }
 
 pub(crate) fn project_file<'a>(
@@ -255,8 +268,9 @@ pub(crate) fn project_file<'a>(
         code: source,
         hidden: &[],
         tree: Some(tree),
+        corrected: None,
     };
-    let (mut findings, bindings) = check(language, view, options, None);
+    let (mut findings, bindings) = check(language, view, options, None, &mut Search::default());
     options.apply(&mut findings);
     (findings, bindings)
 }
@@ -268,18 +282,21 @@ fn check<'a>(
     view: View<'a>,
     options: &Options,
     mut fixes: Option<&mut Vec<js::Fix>>,
+    brackets: &mut Search,
 ) -> (Vec<Diagnostic>, Option<js::Bindings<'a>>) {
     let View {
         source,
         code,
         hidden,
         tree,
+        corrected,
     } = view;
     let lines = OnceCell::new();
     // Masking replaces each hidden byte, so UTF-16 columns must be counted in the original.
     let position = |byte| lines.get_or_init(|| LineIndex::new(source)).position(byte);
     let mut diagnostics = Vec::new();
-    let protected = whitespace_protection(language, code, tree.as_ref(), hidden, options);
+    let trees = tree.as_ref().map(|tree| (tree, corrected.as_ref()));
+    let protected = whitespace_protection(language, code, trees, hidden, options);
     let suppressions = tree
         .as_ref()
         .filter(|_| js::supports(language))
@@ -315,11 +332,11 @@ fn check<'a>(
                 findings.map(|finding| diagnostic(finding, &position, fixes.as_deref_mut())),
             );
         } else {
-            let problems = if is_valid || !brackets::supports(language) {
+            let problems = if is_valid && corrected.is_none() || !brackets::supports(language) {
                 crate::rules::check(language, code, tree.root_node(), report);
                 tree_problems(language, code, tree.root_node())
             } else {
-                let (problems, findings) = check_broken(language, code, tree);
+                let (problems, findings) = check_broken(language, code, tree, corrected, brackets);
                 for (range, rule, message) in findings {
                     add(range, rule, message);
                 }
@@ -445,7 +462,7 @@ fn append_whitespace(
 fn whitespace_protection(
     language: &str,
     code: &str,
-    tree: Option<&Tree>,
+    tree: Option<(&Tree, Option<&Located>)>,
     hidden: &[Range<usize>],
     options: &Options,
 ) -> Option<Vec<Range<usize>>> {
@@ -456,7 +473,13 @@ fn whitespace_protection(
     if tree.is_some() && !trailing_whitespace(code, hidden).any(|range| &code[range] != "\r") {
         return None;
     }
-    Some(protected_ranges(language, code, tree, hidden))
+    let Some((tree, Some(corrected))) = tree else {
+        let tree = tree.map(|(tree, _)| tree);
+        return Some(protected_ranges(language, code, tree, hidden));
+    };
+    let literals = protected_ranges(language, &corrected.text, Some(tree), &[]);
+    let literals = literals.iter().map(|range| corrected.original(range));
+    Some(merge(literals.chain(hidden.iter().cloned()).collect()))
 }
 
 /// Rounds of fixes, since one fix can overlap or enable another.
@@ -499,8 +522,10 @@ pub fn fix_rounds(
                 code: &text,
                 hidden: &[],
                 tree: Some(tree),
+                corrected: None,
             };
-            Some(check(language, view, options, Some(&mut fixes)).0)
+            let brackets = &mut Search::default();
+            Some(check(language, view, options, Some(&mut fixes), brackets).0)
         } else {
             let is_suppressed = js::suppressions(&text, tree.root_node());
             fixes.extend(
@@ -626,32 +651,48 @@ fn tree_problems(language: &str, code: &str, root: Node) -> Vec<Problem> {
 
 type Finding = (Range<usize>, &'static str, &'static str);
 
-/// The syntax errors of `tree` and the findings of the other rules. A misplaced bracket must not
-/// cause any of the latter, so they come from the code with that bracket corrected.
-fn check_broken(language: &str, code: &str, tree: Tree) -> (Vec<Problem>, Vec<Finding>) {
-    let check = |text: &str, tree: &Tree| {
+/// The syntax errors of `tree`, which is that of `corrected` if there is one, and the findings of
+/// the other rules. A misplaced bracket must not cause any of the latter, so they come from the code
+/// with that bracket corrected.
+fn check_broken(
+    language: &str,
+    code: &str,
+    tree: Tree,
+    mut corrected: Option<Located>,
+    brackets: &mut Search,
+) -> (Vec<Problem>, Vec<Finding>) {
+    // Two trees of a large file do not fit in the memory of a Worker, so this takes the tree.
+    let check = |text: &str, tree: Tree| {
         let mut findings: Vec<Finding> = Vec::new();
         crate::rules::check(language, text, tree.root_node(), |node, rule, message| {
             findings.push((node.byte_range(), rule, message));
         });
-        findings
+        (Parsed::from_tree_sitter(text, &tree), findings)
     };
     let parse = |text: &str| crate::parse::parse(language, text).ok()?.1;
-    let mut findings = check(code, &tree);
-    let parsed = Parsed::from_tree_sitter(code, &tree);
-    // Two trees of a large file do not fit in the memory of a Worker.
-    drop(tree);
-    let located = brackets::locate(code, parsed, |text| {
+    let text = corrected.as_ref().map_or(code, |it| &it.text);
+    let (mut parsed, mut findings) = check(text, tree);
+    // A bracket that another configuration lacks can be right in this one.
+    if corrected.is_some()
+        && !brackets.knows(corrected.as_ref(), &parsed.problems)
+        && brackets.spend(code)
+        && let Some(tree) = parse(code)
+    {
+        let original = check(code, tree);
+        if original.0.problems.len() <= parsed.problems.len() {
+            (parsed, findings) = original;
+            corrected = None;
+        }
+    }
+    let count = corrected.as_ref().map_or(0, Located::count);
+    let located = brackets.locate(code, corrected, parsed, |text| {
         Some(Parsed::from_tree_sitter(text, &parse(text)?))
     });
-    if let Some(text) = located.corrected()
-        && !findings.is_empty()
-        && let Some(tree) = parse(text)
-    {
-        findings = check(text, &tree);
-        for (range, ..) in &mut findings {
-            *range = located.original(range);
-        }
+    if located.count() > count && !findings.is_empty() {
+        findings = parse(&located.text).map_or_else(Vec::new, |tree| check(&located.text, tree).1);
+    }
+    for (range, ..) in &mut findings {
+        *range = located.original(range);
     }
     (located.problems(), findings)
 }
