@@ -102,9 +102,6 @@ export function promptFor(task: Task, condition: Condition): string {
   return task.prompt.replaceAll('{lint}', condition.lint).replaceAll('{format}', condition.format);
 }
 
-const nodeDirectory = path.resolve(fs.realpathSync(findProgram('node')), '..', '..');
-export const claudeProgram = findProgram('claude');
-
 /**
  * Leaves out the settings of the person who runs the benchmark: memory files, settings, hooks, skills, plugins and
  * MCP servers. The sandbox confines commands to the directory of the session without the network. It hides the checks,
@@ -119,7 +116,7 @@ export function claudeArguments(prompt: string, workspace: string, limits: Limit
       allowUnsandboxedCommands: false,
       filesystem: {
         denyRead: [os.homedir(), repositoryDirectory, path.dirname(sessionDirectory)],
-        allowRead: [sessionDirectory, nodeDirectory],
+        allowRead: [sessionDirectory, findNodeDirectory()],
       },
     },
     // Without the rule, Claude Code denies some sandboxed commands by their syntax, which would favor one condition.
@@ -152,7 +149,7 @@ export function claudeEnvironment(workspace: string): NodeJS.ProcessEnv {
   return {
     ...Object.fromEntries(inherited),
     ...gitEnvironment,
-    PATH: [path.join(nodeDirectory, 'bin'), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(path.delimiter),
+    PATH: [path.join(findNodeDirectory(), 'bin'), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(path.delimiter),
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     // Sessions must not find the temporary files of each other. Claude Code ignores a path of more than about 30
@@ -176,7 +173,7 @@ export async function runSession(
 ): Promise<SessionResult> {
   const startedAt = Date.now();
   const log = fs.openSync(transcript, 'w');
-  const child = spawn(claudeProgram, claudeArguments(promptFor(task, condition), workspace, limits), {
+  const child = spawn(findProgram('claude'), claudeArguments(promptFor(task, condition), workspace, limits), {
     cwd: workspace,
     env: claudeEnvironment(workspace),
     stdio: ['ignore', log, log],
@@ -220,7 +217,11 @@ export function readTranscript(
   };
 }
 
-function findProgram(name: string): string {
+function findNodeDirectory(): string {
+  return path.resolve(fs.realpathSync(findProgram('node')), '..', '..');
+}
+
+export function findProgram(name: string): string {
   return execFileSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim();
 }
 

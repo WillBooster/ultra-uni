@@ -9,7 +9,7 @@ import { z } from 'zod';
 
 import { tasks } from '../tasks/index.ts';
 import type { Condition } from './condition.ts';
-import { claudeArguments, claudeEnvironment, claudeProgram, type Limits } from './session.ts';
+import { claudeArguments, claudeEnvironment, findProgram, type Limits } from './session.ts';
 import { benchDirectory, createWorkspace } from './workspace.ts';
 
 const requestSchema = z.object({
@@ -81,7 +81,7 @@ async function runScriptedSession(workspace: string, limits: Limits, steps: Step
     });
   });
   const port = await listen(server);
-  const child = spawn(claudeProgram, claudeArguments(prompt, workspace, limits), {
+  const child = spawn(findProgram('claude'), claudeArguments(prompt, workspace, limits), {
     cwd: workspace,
     env: {
       ...claudeEnvironment(workspace),

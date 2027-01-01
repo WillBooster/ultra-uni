@@ -3,9 +3,12 @@ import { baselineName, candidateName, type ConditionName } from './condition.ts'
 import type { SessionRecord } from './run.ts';
 import { compare, type Estimate, logRatioDeviation, mean, meanTokens, type PairedTask } from './statistics.ts';
 
+/** The sample size that the decision rule fixes. */
+export const decisiveRepetitions = 20;
+
 const conditionNames = [baselineName, candidateName] as const;
 
-export function report(records: SessionRecord[], plannedRepetitions: number, commit: string | undefined): string {
+export function report(records: SessionRecord[], commit: string | undefined): string {
   // A session that the API or the network ended was repeated, and the repetition counts.
   const sessions = records.filter((record) => record.end !== 'infrastructure');
   const paired = pairSessions(sessions);
@@ -44,14 +47,16 @@ export function report(records: SessionRecord[], plannedRepetitions: number, com
   const isComplete =
     commit !== undefined &&
     paired.length === tasks.length &&
-    paired.every(({ baseline, candidate }) => Math.min(baseline.length, candidate.length) >= plannedRepetitions);
+    paired.every(({ baseline, candidate }) =>
+      [baseline, candidate].every(({ length }) => length === decisiveRepetitions)
+    );
   sections.push(
     `Success rate, ${candidateName} minus ${baselineName}: ${format(successDifference)}`,
     `Total tokens, ${candidateName} / ${baselineName}: ${format(tokenRatio)}`,
     `Standard deviation over tasks of the log token ratio: ${logRatioDeviation(paired).toFixed(3)}`,
     isComplete
       ? `Verdict: ${verdict}`
-      : `No verdict: the decision rule needs a known commit and every task with ${plannedRepetitions} sessions per condition.`
+      : `No verdict: the decision rule needs a known commit and every task with ${decisiveRepetitions} sessions per condition.`
   );
   return sections.join('\n\n');
 }

@@ -6,7 +6,7 @@ import { defineCommand, runCli } from '@willbooster/args';
 import { buildCommit } from './lib/build.ts';
 import { type CandidateOptions, prepareConditions } from './lib/condition.ts';
 import { checkIsolation } from './lib/isolation.ts';
-import { report } from './lib/report.ts';
+import { decisiveRepetitions, report } from './lib/report.ts';
 import { readCandidateCommit, readRecords, run } from './lib/run.ts';
 import { validateTasks } from './lib/validate.ts';
 import { tasks } from './tasks/index.ts';
@@ -27,7 +27,6 @@ const candidateOptions = {
   },
 } as const;
 const out = { type: 'string', required: true, description: 'Directory of the results' } as const;
-const repetitions = { type: 'number', default: 20, description: 'Sessions per task and condition' } as const;
 
 await runCli({
   name: 'bench',
@@ -60,7 +59,11 @@ await runCli({
       options: {
         ...candidateOptions,
         out,
-        repetitions,
+        repetitions: {
+          type: 'number',
+          default: decisiveRepetitions,
+          description: 'Sessions per task and condition',
+        },
         task: { type: 'string', multiple: true, choices: tasks.map(({ id }) => id), description: 'Run only this task' },
         concurrency: { type: 'number', default: 3, description: 'Sessions at a time' },
         maxTotalUsd: { type: 'number', required: true, description: 'Stop before the cost can exceed this amount' },
@@ -70,10 +73,9 @@ await runCli({
     }),
     defineCommand({
       name: 'report',
-      description: 'Compare the conditions. --repetitions is the number planned before the run',
-      options: { out, repetitions },
-      run: (options) =>
-        console.log(report(readRecords(options.out), options.repetitions, readCandidateCommit(options.out))),
+      description: 'Compare the conditions',
+      options: { out },
+      run: (options) => console.log(report(readRecords(options.out), readCandidateCommit(options.out))),
     }),
   ],
 });

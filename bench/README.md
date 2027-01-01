@@ -27,7 +27,7 @@ bun bench/main.ts report --out .tmp/bench/decisive
 
 ## Decision rule
 
-The rule applies to one complete run of all tasks with 20 sessions per task and condition, 680 in total. `report` gives no verdict on anything less, and nobody looks at the comparison while the run is going on.
+The rule applies to one complete run of all tasks with 20 sessions per task and condition, 680 in total. `report` gives no verdict on any other number, and nobody looks at the comparison while the run is going on.
 
 - **At least as often:** the lower bound of the difference in success rates, ultra-uni minus oxc, is above -5 percentage points. A smaller drop cannot be told from chance with this number of sessions.
 - **Fewer tokens:** the upper bound of the token ratio, ultra-uni divided by oxc, is below 1.
