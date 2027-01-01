@@ -1,9 +1,19 @@
 ---
-purpose: One single tool covers all static analysis processing.
+purpose: AI coding agents finish correct edits with fewer retries and fewer tokens, in every language they work in.
 goals:
-  - Replaces oxfmt and oxlint.
-  - Covers every static analysis tool as a superset, including code-gauge.
-  - Runs in as wide a range of environments as possible, of which Cloudflare Workers is one.
+  - Every finding is a real problem; a missed problem is better than a false one.
+  - Every finding gives the location and the change needed to fix it without another lookup.
+  - Mistakes typical of AI agents are caught in every supported language.
+  - Output and formatted code cost few tokens and keep later edits small and unambiguous.
+  - Runs wherever agents run, including Cloudflare Workers.
+nonGoals:
+  - Layout or rules that only improve human readability.
+  - Output or option compatibility with oxfmt and oxlint.
+  - Replacing language compilers and type checkers.
+milestones:
+  - Agents complete a fixed set of editing tasks at least as often, with fewer total tokens, as with oxlint --format agent and oxfmt.
+  - A removed closing brace is reported within two lines in 90% of sampled TypeScript, Java and Rust files.
+  - Leftover elision comments, swallowed errors and bidirectional control characters are reported in every supported language that has them.
 ---
 
 # ultra-uni
@@ -15,7 +25,7 @@ goals:
 [![semantic-release](https://img.shields.io/badge/%20%20%F0%9F%93%A6%F0%9F%9A%80-semantic--release-e10079.svg)](https://github.com/semantic-release/semantic-release)
 [![wbfy](https://img.shields.io/badge/wbfy-22.16.3-1e90ff.svg)](https://github.com/WillBooster/shared/tree/main/packages/wbfy)
 
-All-in-one metrics, linter, and formatter for multiple languages, built for WebAssembly and Cloudflare Workers.
+Linter, formatter and metrics for AI coding agents, in one package for many languages. Runs in Node.js, Bun, browsers and Cloudflare Workers.
 
 ## Usage
 
@@ -81,7 +91,7 @@ Use `formatFiles(files, options)` to format an in-memory map of paths to source 
 Use `verifyFiles` for single-file lint with optional formatting, fixes and project checks. Both batch operations require well-formed UTF-16 paths and contents. They reject unpaired surrogates because a round trip through UTF-8 would change the returned text. Both apply `sortPackageJson` only to files named `package.json`.
 
 ```ts
-import { oxlintDiagnostics, verifyFiles } from 'ultra-uni';
+import { verifyFiles } from 'ultra-uni';
 
 const { files, lint, types } = verifyFiles(
   {
@@ -89,20 +99,16 @@ const { files, lint, types } = verifyFiles(
     'app.ts': 'import {load} from "./lib.js"; load()',
   },
   {
-    format: { profile: 'oxfmt' },
+    format: {},
     fix: 'safe',
     lint: { rules: { 'no-debugger': 'error' } },
     project: { rules: { 'typescript/no-floating-promises': 'error' } },
   }
 );
-const path = 'app.ts';
-const findings = oxlintDiagnostics(path, files[path], [...lint[path], ...types[path]]);
-// findings[0].labels[0].span locates the unhandled promise on line 2.
+// lint['app.ts'][0].start locates the unhandled promise in files['app.ts'].
 ```
 
 Processing runs in order. `format` accepts formatter options and keeps the original text on syntax rejection as in `formatWithDiagnostics`. A `fix` of `'safe'` applies safe fixes, while `'unsafe'` also permits changes to behavior. The `lint` and `project` settings match `lint` and `checkProject`. All diagnostics refer to the returned files. Project lint appears alongside single-file findings in `lint`, and type errors appear in `types`. Each map includes every input path, with unknown file types preserved and empty arrays for checks that did not run. With `project`, all paths must be project-relative and distinct after normalization. Without fixes, the two lint passes share JavaScript and TypeScript syntax and bindings.
-
-`oxlintDiagnostics(filename, source, findings)` takes lint or type diagnostics in any order and returns the corresponding entries of the CLI's `lint --format json` output in that order. Pass the exact source the findings describe. The helper uses it to convert UTF-16 columns to UTF-8 byte offsets, lengths and columns.
 
 Supported languages (`supportedLanguages()`): `c`, `cpp`, `csharp`, `css`, `dart`, `dunlin`, `go`, `graphql`, `haskell`, `html`, `java`, `javascript`, `json`, `json5`, `jsonc`, `jsp`, `kotlin`, `less`, `markdown`, `php`, `python`, `ruby`, `rust`, `scss`, `text`, `tsx`, `typescript`, `vue`, `yaml`, and `zig`.
 
@@ -119,10 +125,9 @@ bunx ultra-uni lint --deny-warnings src/*.ts
 bunx ultra-uni lint --type-check --max-warnings 0 src package.json
 bunx ultra-uni lint --type-check --load-declarations src
 bunx ultra-uni lint --config rules.json --fix src/app.ts
-bunx ultra-uni lint --type-aware --format=json src
+bunx ultra-uni lint --limit 1000 src
 bunx ultra-uni format --check --language typescript --language tsx src
 bunx ultra-uni format --write src/app.ts
-bunx ultra-uni format --profile oxfmt --write src/app.ts
 bunx ultra-uni format --stdin-filepath src/app.ts < src/app.ts
 bunx ultra-uni measure src/app.ts src/util.ts
 bunx ultra-uni clones src
@@ -141,14 +146,27 @@ Add `--cache` to `lint` or `format` to reuse clean single-file checks. The CLI m
 Use `--stdin-filepath` with any command to read standard input and infer the language from a virtual path. For example, when `.vscode` links to a shared directory, `lint .vscode/settings.json` uses the target directory's JSON dialect. Use `lint --stdin-filepath .vscode/settings.json < .vscode/settings.json` to request JSONC. Standard input mode never writes files.
 
 - `lint` runs single-file checks. The optional JSON configuration takes the same `rules` and `sourceType` as `lint`. For example, `{"rules":{"eqeqeq":"error","no-debugger":"off"}}` enables strict equality checks and disables debugger warnings. `--fix` edits files and reports the remaining findings. Use `--fix --unsafe` or `--fix-dangerously` to permit changes that can affect behavior.
-- `lint --json` prints an array of diagnostics with a `file` field and UTF-16 positions. For tools that read oxlint JSON, use `--format json` or `-f json`. This prints an object with `number_of_files` and `diagnostics`. Each diagnostic includes `filename`, `severity`, `message`, a code such as `eslint(no-unused-vars)` or `typescript(TS2322)`, and a primary `labels[0].span`. The span uses a zero-based UTF-8 byte offset and byte length, a one-based line and a one-based byte column. Rules specific to ultra-uni have codes such as `ultra-uni(syntax-error)`.
+- `lint` prints the files with findings, those with errors first, and one line per message and kind of fix with the lines it applies to. Only the first line for a message states its text, so a line without text repeats a message given above. When findings differ only in quoted names, the text has `$1`, `$2` and so on, and the names follow each line number. Backticks enclose a name that contains spaces or punctuation that would be ambiguous, and a name with a backtick or a line break is a JSON string. A number such as `#2` tells apart the messages of one rule. `error` marks the findings that fail the command regardless of warning limits. `[safe fix]` marks those that `--fix` corrects and `[unsafe fix]` those that also need `--unsafe`. A UTF-16 column follows the line number in lines over 200 UTF-16 code units. In shorter lines it is left out when the finding starts where the quoted names first occur, or at the first code of a line that has none of them. The last line counts all findings. For structured results, call the JavaScript API.
+
+  ```text
+  src/app.ts
+   error TS2322 12:9 `"x"` number, 30:9 `1` string: Cannot assign '$1' to '$2'.
+   no-useless-rename [safe fix] 3: This renames `load` to itself; write `load` once
+   no-unused-vars [unsafe fix] 18 index, 24 key: The parameter `$1` is never used; remove it or start its name with `_`
+  src/util.ts
+   no-unused-vars [unsafe fix] 7 options
+  2 errors, 4 warnings, 1 fixable with --fix
+  ```
+
+- `--limit N` sets how many findings `lint`, groups `clones` and functions `measure` print. The defaults are 200, 50 and 10. The last line of `lint` and `clones` and the heading of the functions in `measure` give the limit that shows everything. The exit status and warning limits of `lint` count every finding.
+- `lint --fix` and `format --write` print `changed <file>: ` and the changed lines for each file they rewrite, as in `changed src/app.ts: 3, 7-9 (+2), after 11 (-4)`. Line numbers refer to the file after that command. The number in parentheses is the net change in lines, which shifts all that follows. `after 11` means that lines were only deleted after line 11. Beyond 20 ranges, close ones are joined over the unchanged lines between them.
 - `lint --type-aware` also runs the project lint rules on the selected files after fixes. `--type-check` includes these rules and TypeScript errors. Use `--project-config <file>` for a JSON object of `checkProject` options. Pass all relevant project sources, declarations and package manifests under the working directory. Project checks require files on disk and do not infer settings from `tsconfig.json`.
 - Add `--load-declarations` to either project check to read referenced `.d.ts`, `.d.mts` and `.d.cts` files in `node_modules` as type context. The CLI follows imports, re-exports and explicit triple-slash references using TypeScript package resolution with the project's `moduleResolution` setting. It reads package manifests from disk for this lookup and looks up `@types/node` for Node built-ins such as `node:fs` and `path`. Dependencies added this way are never linted, diagnosed or edited. The CLI does not scan installed packages for ambient types, load dependency implementations or add local source files to your selection. Without this option the checker sees only selected files.
 - `lint --quiet` hides warnings. `--max-warnings N` counts them across all files even when hidden. `--deny-warnings` is equivalent to `--max-warnings 0`.
 - `lint --type-check -A all` reports syntax and type errors only. `-A all` (or `--allow all`) excludes other findings from the output and warning count and prevents fixes. Without `--type-check` it reports only syntax diagnostics.
-- `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`.
-- `measure` prints JSON with the sums of the counts and complexity scores from `measureSummary`, the maximum nesting depth across files and a `directivesIgnored` array of file paths. An input failure suppresses the aggregate.
-- `clones` prints the result of [`findClones`](#copied-code) as JSON. `--min-tokens`, `--min-similarity` and `--max-gap-tokens` set its options. An input failure suppresses the result.
+- `format` lists files that need formatting. Use `--write` to update them. With standard input it prints the formatted text unless you pass `--check`. When syntax errors prevent formatting, it reports the first 20 on standard error. It can also format code that `lint` rejects, such as JSON5 syntax in JSON, so use `lint` to check validity.
+- `measure` prints the totals of `summarizeFiles`. Below them it lists the functions of cognitive complexity above 15 as `<file>:<lines> <name> <complexity>` with the lines and costs of their [`cognitiveBlocks`](#metrics). The complexity of a function includes its nested functions, which are listed too when they exceed 15 themselves. The order is by complexity without those listed nested functions, highest first. Functions that only wrap listed ones come last. An input failure suppresses the result.
+- `clones` prints one line per group of [`findClones`](#copied-code), such as `7 redundant: a.ts:1-7,20-26 b.ts:2-8`, with the redundant lines and the range of every copy. A range includes lines that do not match. `--min-tokens`, `--min-similarity` and `--max-gap-tokens` set the options. An input failure suppresses the result.
 
 The CLI stages changes in the file's directory, checks the staged file's owner, group and mode and renames it into place. This requires a writable directory. It uses `cp -p` on Unix to copy file permissions, including ACLs where the platform supports them. On Windows the replacement can inherit directory permissions. The CLI refuses to split hard links. An error on one file does not undo changes to other files.
 
@@ -170,7 +188,7 @@ For C and C++, `format` tries the search when brackets do not balance in one of 
 
 ### Metrics
 
-For project totals, `summarizeFiles(entries)` consumes an iterable of `[path, source]` pairs once. Each occurrence counts, including repeated paths. Unknown file types and languages without complexity metrics contribute nothing. The result matches the CLI's `measure` output, including the paths of files with ignored directives in input order.
+For project totals, `summarizeFiles(entries)` consumes an iterable of `[path, source]` pairs once. Each occurrence counts, including repeated paths. Unknown file types and languages without complexity metrics contribute nothing. The CLI's `measure` prints the same totals. `directivesIgnored` has the paths of files with ignored directives in input order.
 
 For a project report, `measureFiles(files, cloneOptions)` takes a map of paths to sources and optional [clone settings](#copied-code). It returns `metrics`, the result of `measureDetailed` for each recognized path, and `clones`, the groups returned by `findClones`. Conditional directives affect complexity as usual. Clone detection uses the code as written.
 
@@ -470,23 +488,20 @@ These default rules of oxlint are missing on purpose:
 
 Enable any of these rules with `warning` or `error` in `rules`. They use syntax alone. For example, a method called `sort` can belong to a user-defined class, so review suggestions that assume a built-in method.
 
-- ESLint rules `eqeqeq` and `object-shorthand` check for strict comparisons and shorthand properties and methods. For `eqeqeq`, a severity alone requires strict equality. Use `["error", "smart"]` to permit loose comparisons with `null`, with a `typeof` expression, or between literals of the same kind. Use `["warning", "always", {"null": "ignore"}]` to exempt only `null` checks. The `null` option also accepts `"always"` for strict checks and `"never"` for loose checks. With an options array, changing a comparison operator requires unsafe fixes. Switching a strict check to a loose check can include `undefined` in the match.
+- The ESLint rule `eqeqeq` checks for strict comparisons. A severity alone requires strict equality. Use `["error", "smart"]` to permit loose comparisons with `null`, with a `typeof` expression, or between literals of the same kind. Use `["warning", "always", {"null": "ignore"}]` to exempt only `null` checks. The `null` option also accepts `"always"` for strict checks and `"never"` for loose checks. With an options array, changing a comparison operator requires unsafe fixes. Switching a strict check to a loose check can include `undefined` in the match.
 - The React rules are `react/jsx-key`, `react/jsx-no-comment-textnodes`, `react/jsx-no-undef`, `react/no-children-prop`, `react/no-danger-with-children` and `react/no-string-refs`. Key checks cover array elements and items returned from inline mapping callbacks.
 - The accessibility rules are `jsx-a11y/alt-text`, `jsx-a11y/anchor-has-content`, `jsx-a11y/heading-has-content`, `jsx-a11y/html-has-lang`, `jsx-a11y/iframe-has-title`, `jsx-a11y/img-redundant-alt`, `jsx-a11y/media-has-caption`, `jsx-a11y/mouse-events-have-key-events`, `jsx-a11y/no-access-key`, `jsx-a11y/no-autofocus`, `jsx-a11y/no-distracting-elements`, `jsx-a11y/scope` and `jsx-a11y/tabindex-no-positive`. Missing attribute checks account for spreads that may supply the attribute.
-- `typescript/consistent-type-definitions` prefers interfaces for object types. `typescript/no-explicit-any` flags explicit uses of `any`.
-- The array rules are `unicorn/no-array-for-each`, `unicorn/no-array-reverse`, `unicorn/no-array-sort`, `unicorn/no-unnecessary-array-flat-depth`, `unicorn/no-unnecessary-slice-end` and `unicorn/require-array-join-separator`.
-- The rules for functions and types are `typescript/consistent-type-imports`, `typescript/explicit-function-return-type`, `unicorn/consistent-function-scoping` and `unicorn/no-object-as-default-parameter`.
-- The rules for errors and promises are `promise/param-names`, `unicorn/catch-error-name`, `unicorn/no-await-expression-member`, `unicorn/prefer-optional-catch-binding`, `unicorn/prefer-top-level-await` and `unicorn/prefer-type-error`.
-- The rules for branches and conditions are `unicorn/consistent-existence-index-check`, `unicorn/explicit-length-check`, `unicorn/no-lonely-if`, `unicorn/prefer-ternary` and `unicorn/switch-case-braces`.
-- The rules for the spelling of values are `unicorn/escape-case`, `unicorn/no-hex-escape`, `unicorn/no-null`, `unicorn/no-useless-undefined`, `unicorn/numeric-separators-style`, `unicorn/prefer-string-raw` and `unicorn/text-encoding-identifier-case`.
-- The rules for newer or clearer built-ins are `unicorn/new-for-builtins`, `unicorn/no-array-method-this-argument`, `unicorn/no-array-reduce`, `unicorn/prefer-at`, `unicorn/prefer-code-point`, `unicorn/prefer-dom-node-append`, `unicorn/prefer-global-this`, `unicorn/prefer-query-selector`, `unicorn/prefer-spread`, `unicorn/prefer-string-replace-all` and `unicorn/prefer-structured-clone`.
-- The remaining rules are `unicorn/prefer-node-protocol`, `unicorn/prefer-number-properties`, `unicorn/prefer-string-slice`, `unicorn/prefer-string-trim-start-end`, `unicorn/require-number-to-fixed-digits-argument` and `unicorn/throw-new-error`.
+- The rules for types are `typescript/no-explicit-any`, which turns off type checks, `typescript/consistent-type-imports`, which keeps modules from loading only for a type, and `typescript/explicit-function-return-type`, which asks for the annotation that lets a type checker report a wrong result in the function instead of at its callers.
+- The array rules are `unicorn/no-array-for-each`, whose callback cannot be awaited or left early, `unicorn/no-array-reverse` and `unicorn/no-array-sort`, which change an array that other code can share, `unicorn/no-array-method-this-argument`, which has no effect on arrow functions, and `unicorn/require-array-join-separator`.
+- The rules for errors and promises are `promise/param-names`, which finds swapped parameters, `unicorn/prefer-top-level-await`, which finds promise chains and calls of async functions at the top level that the module does not wait for, and `unicorn/throw-new-error`.
+- The rules for values that change silently are `unicorn/explicit-length-check`, because `items.length && <List />` renders `0`, `unicorn/no-object-as-default-parameter`, `unicorn/prefer-code-point`, `unicorn/prefer-number-properties`, `unicorn/prefer-string-slice`, `unicorn/prefer-structured-clone` and `unicorn/require-number-to-fixed-digits-argument`.
+- The rules for the environment are `unicorn/new-for-builtins`, `unicorn/prefer-global-this` and `unicorn/prefer-node-protocol`.
 
-These rules target oxlint's default options. For example, `typescript/explicit-function-return-type` checks function expressions without a contextual type, and `unicorn/no-useless-undefined` checks trailing arguments and guarded reads such as `index < 0 ? undefined : items[index]`. The guard gets a diagnostic only. Reading an out-of-range property can invoke a getter or return a value.
+There are no rules about appearance alone, such as `unicorn/prefer-ternary`, because following them cannot prevent a mistake.
 
-The rules for newer or clearer built-ins, `unicorn/explicit-length-check`, `unicorn/prefer-top-level-await` and `unicorn/prefer-type-error` report the operation they find and leave the edit to the caller. For example, a full-range `slice()` on a typed array preserves its type, while array spread creates an ordinary array.
+These rules target oxlint's default options, except that `promise/param-names` accepts any names that are not swapped. For example, `typescript/explicit-function-return-type` checks function expressions without a contextual type.
 
-`unicorn/prefer-type-error` skips checks that compare `typeof` on an undeclared name with `"undefined"`, `"function"` or `"object"`. These checks often test whether a runtime feature is available. A check on a member can also test whether a plugin is installed. Replacing `Error` with `TypeError` can change which exceptions a caller handles.
+`unicorn/explicit-length-check`, `unicorn/new-for-builtins`, `unicorn/no-array-method-this-argument`, `unicorn/prefer-code-point`, `unicorn/prefer-global-this`, `unicorn/prefer-structured-clone` and `unicorn/prefer-top-level-await` report the operation they find and leave the edit to the caller, because the replacement can change what the program does.
 
 `unicorn/throw-new-error` skips `Data.TaggedError` and calls whose result is itself called, such as `Schema.TaggedError<T>()(...)`. These can be factories for an error class.
 
@@ -498,13 +513,15 @@ An `eslint-disable` comment turns off all or the listed rules for the code after
 
 ### Formatting
 
-Pass `{ profile: 'oxfmt' }` as the third argument to `format` or `formatWithDiagnostics`, or use `format --profile oxfmt`. Omit the option or select `default` for the layouts described below.
+The layout serves AI coding agents, which read code as tokens and edit it by quoting it. Where choices conflict, the first of these criteria decides.
 
-The `oxfmt` profile targets 120 columns in JavaScript, JSX, TypeScript, TSX, CSS, Less, SCSS, JSON, JSONC, JSON5, GraphQL, YAML flow collections, HTML and Vue. Supported code fences in Markdown and script and style blocks in HTML and Vue use the same profile. The profile prefers single quotes in scripts, style sheets and JSON5 where practical, uses double quotes for JSX attributes and adds trailing commas in ES5 positions in scripts.
+1. **Safe**: the code keeps its meaning and its comments.
+2. **Canonical**: the same code gets the same layout, however it was written, so an agent can predict the text it has to quote.
+3. **Small, unambiguous edits**: an edit changes only the lines it is about. Text is not padded to line up with other lines, except where `gofmt` or rustfmt does so. A list on several lines normally has one entry per line and, where the language allows it, a comma after the last one.
+4. **Familiar**: code looks as the standard tool of its language writes it, because models know that form best. There is no notation of our own.
+5. **Few tokens**: code that fits normally stays on one line.
 
-In JSON, JSONC and JSON5, the profile preserves an existing line break before the first member of an object. Otherwise it puts the object on one line when space permits.
-
-Expect some layout differences from oxfmt. For example, Vue keeps a blank line between top-level blocks to separate the component's script, template and styles. Both profiles keep the original order unless you request sorting.
+Lines aim for at most 120 columns. Rust has 100 and Python 88, the widths of rustfmt and Black. A long string or comment can be wider. Entries keep their original order unless you request sorting.
 
 `format` trims trailing whitespace and trailing blank lines, normalizes CRLF to LF, and adds a final newline to non-empty code. It preserves whitespace in literals, preformatted HTML and attribute values, Ruby data sections, PHP and JSP template text, and embedded JSP code. In Java text blocks, it can change indentation and remove trailing whitespace that the compiler discards. A protected value that reaches the end of the file keeps its original ending.
 
@@ -531,31 +548,31 @@ function add(a, b) {
 
 #### HTML and Vue
 
-HTML and Vue templates use two spaces per level and aim for 100 columns. Block elements start new lines to show the page hierarchy. A long start tag has one attribute per line, with the closing delimiter aligned to the tag. The order and spelling of attributes, including the quoted values, stay intact. Void elements retain their closing style.
+HTML and Vue templates use two spaces per level. Block elements start new lines. A long start tag has one attribute per line, with the closing delimiter indented like the tag. The order and spelling of attributes, including the quoted values, stay intact. Void elements retain their closing style.
 
 - In HTML, closing an ancestor while an ordinary element such as `div` or `span` still needs an end tag reports a syntax error at the ancestor’s closing tag. This extra check applies only to literal markup. Template markers such as `{{`, `{%` or `{#` between the ancestor’s start and end tags make the nesting ambiguous. Check the rendered HTML in that case. The check leaves optional ends, custom tags, literal elements such as `pre`, foreign content and unfinished fragments at end of file to the parser. It does not apply to Vue.
 - Spaces around inline elements can change rendered text. Adjacent inline tags therefore sometimes share a long line. Plain prose can wrap at spaces. Interpolations, comments and preformatted contents such as `pre` and `textarea` stay as written. Slot content can supply text to another component, so the formatter preserves the spacing between its children. An inline `white-space` rule protects the contents of its element unless the value is known to collapse whitespace. A local stylesheet with such a rule protects spacing across the markup because a selector can apply to multiple elements.
-- Each top-level Vue block stands apart, in its original order. JavaScript, TypeScript and supported style sheets use their own formatter. Component scripts and styles start at the left margin to give the code the same space as a standalone file. Embedded code in HTML is indented one level inside the tag.
+- Each top-level Vue block stands apart, in its original order. JavaScript, TypeScript and supported style sheets use their own formatter. Component scripts and styles start at the left margin, as in a standalone file. Embedded code in HTML is indented one level inside the tag.
 - Unsupported script types and custom Vue blocks keep their bodies. A Content Security Policy in a meta tag can depend on the exact bytes of inline code, so pages with one keep all inline script and style bodies unchanged. The Vue parser treats less-than signs in a recognized interpolation as part of its expression. Other template dialects such as Angular and Jinja can produce syntax errors. When a template directive appears to span several HTML nodes, the file keeps its original layout because a tag there could be part of a string. A comment containing only `prettier-ignore`, `oxfmt-ignore` or `ultra-uni-ignore` preserves the next element.
 - Files with more than 96 levels of markup, and WebAssembly inputs with more than 300,000 syntax nodes, keep their original layout to limit stack and memory use.
 
 #### JavaScript, JSX, TypeScript, and TSX
 
-The layout aims for lines of at most 100 columns with two-space indentation. The formatter chooses line breaks independently of the source in most code. It keeps one blank line between statements and class members, and usually between entries in a multiline list. Comments, code protected by directives and line breaks beside JSX text can also affect the result. A long property access such as `(await import("./module")).value` can break before the dot. Before any import sorting, the formatter reparses changes to the layout to check that the program and its comments are unchanged. If that check fails, the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
+Indentation is two spaces. The formatter chooses line breaks independently of the source in most code. It keeps one blank line between statements and class members, and usually between entries in a multiline list. Comments, code protected by directives and line breaks beside JSX text can also affect the result. A long property access such as `(await import("./module")).value` can break before the dot. Before any import sorting, the formatter reparses changes to the layout to check that the program and its comments are unchanged. If that check fails, the file gets the whitespace cleanup above and, where the syntax tree stays the same, new indentation and spaces around operators.
 
-These are the main choices and their reasons, not every rule. Code can get a different layout where the usual one would change the program or be hard to read.
+These are the main choices and their reasons, not every rule. Code can get a different layout where the usual one would change the program.
 
-- An object stays on one line if it takes at most 50 columns. Longer ones have one member per line, because their structure is hard to see. An object in an array stays on one line if it fits, like a row of a table.
-- A chain of ternaries, or of conditional types, that does not fit on one line has one line per case, like a table: `n < 10 ? "small"`, then `: n < 100 ? "medium"`, then `: "large"`.
+- An object, an object type or an array stays on one line if it fits. Otherwise it has one member per line, whether or not the source starts its first member on a new line. One exception is an object pattern to the left of the `=` of a variable declaration: if the value of a member is itself an object pattern that is not empty, as in `const { a: { b } } = c`, the outer pattern has one member per line even if it fits. Agents know this form from Prettier. Patterns in the headers of `for…of` and `for…in` follow the usual rule.
+- A chain of ternaries, or of conditional types, that does not fit on one line has one line per case: `n < 10 ? "small"`, then `: n < 100 ? "medium"`, then `: "large"`.
 - Statements end with semicolons, and most lists on several lines end with a comma, so that adding a line does not change the one before it. Type arguments and the arguments of `import()` have none, because a comma there is an error or unsupported in some engines.
 - Parentheses show the order of operators that are often confused, such as `(a && b) || c` and `(a + b) % c`. Other redundant ones are removed. Those of JSDoc casts stay.
-- Parentheses that mark code as intended stay as written, and are never added: those around an assignment or a comma expression in other code, such as `if ((a = b))` and `return (a, b)`, and those in `(a < b) < c`, `(!a) in b`, and `(a!) == b`. They tell readers and linters that the code is not a mistake, so adding them to `if (a = 5)` would hide the mistake, and removing them would report intended code.
+- Parentheses that mark code as intended stay as written, and are never added: those around an assignment or a comma expression in other code, such as `if ((a = b))` and `return (a, b)`, and those in `(a < b) < c`, `(!a) in b`, and `(a!) == b`. They tell agents and linters that the code is not a mistake, so adding them to `if (a = 5)` would hide the mistake, and removing them would report intended code.
 - Strings have double quotes unless single quotes take fewer escapes, and property names of objects and types that are plain ASCII names have no quotes. Each name is decided by itself, so that adding one does not change the others. Names of class members keep their quotes, and so does `"new"`, which without them can be read as a construct signature.
-- Numeric literals use lowercase letters and omit a positive exponent sign and a trailing decimal point. A fraction starts with a digit, as in `0.5`, so readers can spot the decimal point. These spellings keep equal numbers easy to compare without changing their base.
-- Arrays of numbers fit as many entries on each line as possible to keep long tables compact. Arrays with at least two nonempty objects or arrays break above 50 columns, so readers can distinguish each nested value.
+- Numeric literals use lowercase letters and omit a positive exponent sign and a trailing decimal point. A fraction starts with a digit, as in `0.5`. Zeros at the end of a fraction and exponents stay, so `1.0` does not become `1`.
+- Arrays of numbers fit as many entries on each line as possible, because a line for each costs more tokens than the number.
 - Parameters of arrow functions always have parentheses, so that adding a type or a second parameter does not add them.
-- A decorator is above what it decorates, except in a parameter list, so that members start in the same column and an argument or a second decorator does not move them. Authors differ by framework: Angular code often has short ones beside fields, TypeORM and NestJS code has them above.
-- A long chain of members and calls has one line per step, such as `.map(...)`. If it has more than two calls and one takes a function or an operation, it has them even if it fits on one line, because the steps are then hard to tell apart. A chain with few steps can break inside its arguments instead.
+- A decorator is above what it decorates, except in a parameter list, so that an argument or a second decorator does not change the line of the member. Authors differ by framework: Angular code often has short ones beside fields, TypeORM and NestJS code has them above.
+- A long chain of members and calls has one line per step, such as `.map(...)`. If it has more than two calls and one takes a function or an operation, it has them even if it fits on one line, so that an edit of one step leaves the others alone. A chain with few steps can break inside its arguments instead.
 - A template keeps its text. An expression in it stays on one line unless it is too wide or contains something that needs its own lines, such as a block of statements, a line comment or nested JSX elements. Code of other languages in templates stays as written.
 - JSX text fills the lines and breaks only between words, because `{" "}` is a child of its own and is neither added nor removed. No line break is added or removed beside a full-width or no-break space at the edge of a word, because some compilers drop such a space there. In a multiline element, the formatter can keep a break between text and a tag to preserve the author's division of the prose. In that layout, `{" "}` ends a line unless a space or another `{" "}` follows it.
 - Imports, members, and class names keep their order, and bodies without braces stay without them, because these are not matters of layout.
@@ -565,12 +582,12 @@ These are the main choices and their reasons, not every rule. Code can get a dif
 
 #### JSON, JSON with comments, and JSON5
 
-The layout aims for lines of at most 100 columns; a long string, for example, still takes more. The result does not depend on the layout of the input, except for blank lines, of which one stays between entries on different lines, and the lines that comments are on.
+The result does not depend on the layout of the input, except for blank lines, of which one stays between entries on different lines, and the lines that comments are on.
 
 - An object that is a member's value or the whole file has one member per line. Such objects grow, and each edit then changes only its own line.
-- An object in an array stays on one line if it fits, like a row of a table.
+- An object in an array stays on one line if it fits.
 - An array stays on one line if it fits, unless it has several non-empty objects or arrays, which each get a line.
-- Numbers fill each line, because one number per line hides their structure.
+- Numbers fill each line, because a line for each costs more tokens than the number.
 - `json` and `jsonc` have no trailing commas, because many parsers that accept comments reject them. `json5` has them where the brackets are on different lines, so that adding an entry changes one line.
 - `json5` keys that are plain ASCII names have no quotes, and strings use double quotes unless single quotes take fewer escapes.
 - A comment with `ultra-uni-ignore`, `prettier-ignore`, or `oxfmt-ignore` keeps the entry after it as written.
@@ -579,17 +596,17 @@ The layout aims for lines of at most 100 columns; a long string, for example, st
 
 #### GraphQL
 
-GraphQL operations, fragments and schema definitions use two spaces per level and aim for 100 columns. A blank line separates definitions, and each selected field, schema field and enum member has its own line. Descriptions stay above the definitions they describe. String contents, including the whitespace inside a block string, stay intact.
+GraphQL operations, fragments and schema definitions use two spaces per level. A blank line separates definitions, and each selected field, schema field and enum member has its own line. Descriptions stay above the definitions they describe. String contents, including the whitespace inside a block string, stay intact.
 
-- A short list of arguments, variables or input values uses commas to make the boundaries visible. In a long list, each entry gets a line instead. GraphQL treats both line breaks and commas as separators.
+- A short list of arguments, variables or input values uses commas. In a long list, each entry gets a line instead. GraphQL treats both line breaks and commas as separators.
 - Long directives can start a new line beneath their field. A line protected by `# eslint-disable-next-line` or `# eslint-disable-line` can stay wider to avoid changing the code it covers.
 - The parser checks document syntax without loading a schema or resolving imports. Its recursion limit can reject extremely deep nesting. Above 300,000 syntax nodes in WebAssembly the formatter keeps the original document to leave memory for the caller.
 
 #### YAML
 
-`format('yaml', source)` uses two spaces per level for mappings and sequences. A sequence under a key indents its dashes to show which key owns the items. `detectLanguage` recognizes both `.yaml` and `.yml`.
+`format('yaml', source)` uses two spaces per level for mappings and sequences. A sequence under a key indents its dashes. `detectLanguage` recognizes both `.yaml` and `.yml`.
 
-- A short flow collection stays together, as in `[one, two]` or `{ name: app, port: 80 }`. A long one breaks at its commas so the entries are easy to scan.
+- A short flow collection stays together, as in `[one, two]` or `{ name: app, port: 80 }`. A long one has one entry per line.
 - The formatter keeps key order, quote style, anchors, aliases, tags and document boundaries. This keeps the spelling of values such as `"on"` distinct from plain `on` even when applications use different YAML schemas.
 - Block scalar indentation can move with the containing mapping or sequence. Spaces and lines that are part of the value stay intact. Text inside a scalar never counts as a YAML comment.
 - The result must parse into the same sequence of YAML events with the same values. When a change cannot preserve those events, the formatter keeps the original text. Syntax checks cover the YAML stream without expanding aliases or validating application schemas.
@@ -597,27 +614,27 @@ GraphQL operations, fragments and schema definitions use two spaces per level an
 
 #### C and C++
 
-The layout aims for lines of at most 100 columns with an indentation of two spaces, which most clang-format styles use. It never adds or removes braces, reorders `#include` lines, or wraps comments. It changes only whitespace, with two exceptions: a `//` comment after code can move behind an opening brace, comma, `&&`, `||`, `|`, `+`, or `==` that starts the next line, because these end lines, and a backslash that continues a line outside directives, or a directive with an empty line, goes away. Line endings become LF, except in a file whose raw strings span lines that end with CRLF, because these are part of the string. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
+Indentation is two spaces, which most clang-format styles use. It never adds or removes braces, reorders `#include` lines, or wraps comments. It changes only whitespace, with two exceptions: a `//` comment after code can move behind an opening brace, comma, `&&`, `||`, `|`, `+`, or `==` that starts the next line, because these end lines, and a backslash that continues a line outside directives, or a directive with an empty line, goes away. Line endings become LF, except in a file whose raw strings span lines that end with CRLF, because these are part of the string. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
 
 - `*` and `&` stick to the name (`int *p, &r`), because they belong to it and not to the type. C and C++ agree, because headers are shared.
 - Opening braces end the line that they belong to. Empty bodies are `{}`.
 - A body has lines of its own, even without braces. Only a function in a class or a lambda with one simple statement can stay on one line.
 - Arguments and parameters that do not fit get a line each, indented by one level, with the closing parenthesis on its own line. Aligning them with the opening parenthesis would move them all when the name changes. A lambda or braced list in the last position stays beside the parenthesis.
-- Binary operators end a line. `<<`, `>>`, `?`, `:`, `.`, and `->` start one, because they say what the line is for.
-- When a stream chain does not fit on one line, it fills its lines and starts a new one after `std::endl` or `"\n"`, so that it looks like its output.
+- Binary operators end a line. `<<`, `>>`, `?`, `:`, `.`, and `->` start one.
+- When a stream chain does not fit on one line, it fills its lines and starts a new one after `std::endl` or `"\n"`.
 - Three or more calls on members that do not fit get a line each.
 - Constructor initializers and base classes stay on one line if they fit, and otherwise get a line each after the colon.
-- `template <…>` has its own line, so that the name of what it declares starts the next one.
+- `template <…>` has its own line, so that an edit of its parameters leaves the declaration alone.
 - Members of a type and enumerators have a line each. `case` labels are indented in their `switch`, and a jump such as `break` or `return`, or `[[fallthrough]];` in any spelling, after the block of a `case` stays beside its brace. Labels for `goto` and access specifiers are one level left of the code. A blank line precedes an access specifier.
 - The contents of namespaces and `extern "C"` are not indented, because they often span the file.
 - Numbers and other short values fill the lines, and keep their rows if all rows have the same length and fit. A list of up to 32 rows such as `{1, 2}` has a line for each, and a longer one fills the lines. A trailing comma keeps a list on several lines.
 - String literals beside each other have a line each.
 - The operand lists of inline assembly that does not fit get a line each, with the colon in front.
 - A macro in a braced list that stands for entries with their commas, such as `NAME_METHODDEF`, keeps a line of its own.
-- Comments that end consecutive lines share a column.
+- A comment at the end of a line follows one space after the code. Lines that continue it start in its column, because further to the left they would describe the code below.
 - A blank line separates definitions that take several lines.
 
-Conditional directives do not stop the layout, even if an arm holds half of a statement or an opening brace. Directives start in the first column. If the file indents nested ones after the `#`, they are indented by their depth. A macro body is laid out if it has statements or braces, or if it is in parentheses and the macro has parameters. Any other body, such as `(4 * 1024)`, keeps its spaces, because `#` can turn them into text. The arguments of a macro are laid out like code, so the text that `#` makes of an expression can change its spaces. The backslashes of a macro share a column. A statement stays indented below a macro call without a semicolon if every such call in the file has it so, because nothing else tells that the macro controls it.
+Conditional directives do not stop the layout, even if an arm holds half of a statement or an opening brace. Directives start in the first column. If the file indents nested ones after the `#`, they are indented by their depth. A macro body is laid out if it has statements or braces, or if it is in parentheses and the macro has parameters. It stays as written if it cannot be laid out by itself, such as one that opens a namespace for another macro to close. Any other body, such as `(4 * 1024)`, keeps its spaces, because `#` can turn them into text. The arguments of a macro are laid out like code, so the text that `#` makes of an expression can change its spaces. One space precedes the backslash at the end of each line of a body that is laid out. A statement stays indented below a macro call without a semicolon if every such call in the file has it so, because nothing else tells that the macro controls it.
 
 Code on one line stays on one line, however long it is, if a comment there or before it is for a linter or a coverage tool, such as `// NOLINT`, `// NOLINTNEXTLINE`, `// NOSONAR`, or `// LCOV_EXCL_LINE`, because the tool looks for the comment on that line.
 
@@ -627,18 +644,18 @@ A macro can make valid code look incomplete to the grammar, so `format` throws o
 
 #### CSS, SCSS, and LESS
 
-The layout aims for lines of at most 100 columns and does not depend on the layout of the input, except for blank lines, of which one stays, and the lines that comments are on. Declarations are never reordered or merged.
+The layout does not depend on the layout of the input, except for blank lines, of which one stays, and the lines that comments are on. Declarations are never reordered or merged.
 
 - Each selector and each declaration has its own line, even in a short rule, and every declaration ends with a semicolon. Adding one then changes one line.
-- A list with an item of several words, such as transitions, shadows, and backgrounds, has one item per line, like the rows of a table. A list of single words, such as a font stack, stays on one line if it fits, and otherwise has one word per line, so that adding one changes one line.
-- `grid-template` and `grid-template-areas` have one row of areas per line, so that the code shows the grid. Where track lists do not fit on one line, each line name starts a line.
-- A long value breaks before the operators that bind most loosely, because these show its structure.
+- A list with an item of several words, such as transitions, shadows, and backgrounds, has one item per line, so that an edit of one leaves the others alone. A list of single words, such as a font stack, stays on one line if it fits, and otherwise has one word per line, so that adding one changes one line.
+- `grid-template` and `grid-template-areas` have one row of areas per line, as in most style sheets. Where track lists do not fit on one line, each line name starts a line.
+- A long value breaks before the operators that bind most loosely.
 - A SCSS map that is a value has one entry per line and a trailing comma. Such maps grow. A map that is an argument stays on one line if it fits.
-- A map that is the last argument of a call opens and closes on the lines of the parentheses, because lines with only a parenthesis show nothing.
-- An empty block is `{}`, because a second line would show nothing.
+- A map that is the last argument of a call opens and closes on the lines of the parentheses, because lines with only a parenthesis cost tokens.
+- An empty block is `{}`.
 - Most text whose letter case has no meaning is in lower case, for example `#FFF`, `COLOR: red`, `@MEDIA print`, and `!IMPORTANT`. Names whose case can matter keep it, such as classes, custom properties, keywords, and, because they can be the keys of a map, the properties of LESS.
 - Units have their usual spelling, such as `px` and `kHz`, and numbers have a digit before the point and no zeros at the end of the fraction: `.50EM` becomes `0.5em`. The same value then always looks the same. A number without a unit keeps one zero, as in `20.0`, because browsers ignore `z-index: 20.0` but not `z-index: 20`.
-- Strings and attribute values have double quotes, as in the other languages, unless single quotes take fewer escapes. A value such as `[size=1]` gets none, because browsers ignore the rule and quotes would make it apply.
+- Strings and attribute values have double quotes unless single quotes take fewer escapes. A value such as `[size=1]` gets none, because browsers ignore the rule and quotes would make it apply.
 - A detached ruleset of LESS ends with `};`, because LESS before 3.5 needs the semicolon.
 - A slash has spaces around it, as in `grid-area: 1 / 2`, except in `font: 12px/1.5 serif`, where it joins two parts of one item.
 - The value of a custom property keeps its numbers, colors, and quotes, because scripts can read them. A value with a block, `expression()`, and JavaScript in LESS keep their text too, because they are not CSS.
@@ -652,34 +669,34 @@ The layout aims for lines of at most 100 columns and does not depend on the layo
 The Go formatter targets output that `gofmt` leaves unchanged, including tabs, aligned columns, spacing by operator precedence, and documentation comments. A misplaced `//go:build` directive after the package clause can still produce a `gofmt` diff. To keep build selection intact, the formatter leaves the directive in place. Within the layouts that `gofmt` accepts, these rules make the result less dependent on the input.
 
 - Lines over 120 columns break from the outside in where Go allows it. Tabs count as four columns. A wrapped list usually has one item per line. Operands of `&&` and `||` and calls in a chain also get their own lines. A 100-column limit would change half the files in well-kept projects, compared with a third at 120. Block comments count towards the width. When a trailing `//` comment prints unchanged, it takes no space in this count and a linter instruction such as `//nolint:lll` keeps the line together. Trimming spaces off the end of the comment can undo both effects. A linter instruction on a line of its own, such as `//lint:ignore`, keeps the next line together because it applies to that line.
-- Lines that are already broken stay so, because Go programmers use them to group values, and nothing marks which of them are deliberate.
+- Lines that are already broken stay so, because `gofmt` keeps them and nothing marks which of them are deliberate.
 - A long condition of an `if`, `for`, or `switch` does not break between its operands, because they would line up with the body. A long string does not break either.
 - A last argument that is a function or a composite literal opens and closes on the lines of the parentheses, as Go programmers write it.
-- When a list breaks and has more than six items, each at most 12 columns wide, several can share a line to keep tables of short values compact.
+- When a list breaks and has more than six items, each at most 12 columns wide, several can share a line.
 - A function body with several statements has one per line, because `gofmt` would keep `{ a(); b() }` on one line. After a short header, ultra-uni joins empty braces into `{}` because there is no statement to put on a separate line.
 - Blank lines at the start and end of blocks and lists disappear, because they group nothing. One stays after a function header of several lines, where it sets the body apart.
-- Blank lines separate multiline functions from neighboring declarations so readers can see where each function ends. Consecutive one-line functions can stay together.
+- Blank lines separate multiline functions from neighboring declarations. Consecutive one-line functions can stay together.
 - Imports are sorted only between blank lines and only as `gofmt` does. The comments of an import move with it.
 - There is no comment that keeps code as written, because `gofmt` has none.
 - In WebAssembly, files with more than 380,000 syntax nodes get whitespace cleanup alone to limit memory use. They can still need `gofmt`.
 
 #### Java
 
-The layout aims for lines of at most 100 columns with an indentation of four spaces, which most Java code uses. It never adds or removes braces or parentheses, reorders imports or modifiers, or wraps comments. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
+Indentation is four spaces, which most Java code uses. It never adds or removes braces or parentheses, reorders imports or modifiers, or wraps comments. Its places for line breaks do not depend on the input, except where the list says so. At most one blank line stays.
 
 - What does not fit is indented by one level on lines of its own, and the closing parenthesis goes back to the level of the line that opened it. Aligning code with a parenthesis would move it all when a name changes.
-- Arguments and parameters that do not fit usually get a line each. When the opening line fits, a final block lambda, long expression lambda, anonymous class, or array can start on the same line as the opening parenthesis. A long lambda can break after `->` to keep its parameters with the call. A text block can also share the opening line with up to two short arguments. Other lists containing a text block put each element on its own line because the next element is hard to see after the closing quotes.
-- In a wrapped binary or conditional expression, the operator starts the next line so readers can see how it continues the expression. An assignment operator stays with its left-hand side so readers can see which variable receives the value below.
+- Arguments and parameters that do not fit usually get a line each. When the opening line fits, a final block lambda, long expression lambda, anonymous class, or array can start on the same line as the opening parenthesis. A long lambda can break after `->` to keep its parameters with the call. A text block can also share the opening line with up to two short arguments. Other lists containing a text block put each element on its own line.
+- In a wrapped binary or conditional expression, the operator starts the next line. An assignment operator stays with its left-hand side.
 - A method or constructor call that fits only below the assignment moves there to keep its arguments together. A longer chain can move down for the same reason when its first call fits only there. Otherwise the arguments can wrap in place.
-- A lambda can start below the assignment when its parameters do not fit. If even the variable name and assignment operator would overflow, the declaration can break after the type to keep the name and value together.
-- A concatenation of strings that does not fit fills its lines and starts a new one after a literal that ends with a newline and between two literals, so that it looks like its text.
-- Conditional operators in the `else` part of each other that do not fit have one line per case, like a table.
-- A single call keeps its name beside the receiver when the opening parenthesis fits. Its arguments can wrap independently. A chain that wraps puts each call on its own line so the steps line up. A chain with more than two calls that take arguments also wraps when a lambda expression or method reference appears directly as an argument, because it forms a pipeline even when short.
-- A body has lines of its own, even without braces, because a debugger and a diff show lines. Empty bodies are `{}`.
-- A long method header can wrap after its type parameters and before the method name. A continuation starts two levels deeper than the declaration to distinguish it from the body, as does a wrapped `throws` clause. A short prefix such as `void` stays beside the name when a break would only move the name farther to the right.
-- Annotations of types, methods, and fields have a line each, so that the declarations below each other line up. Parameter annotations stay beside their parameters if they fit. Field annotations that only tell whether the value can be null read as part of the type, so they stay beside the declaration when no other kind of annotation follows them.
+- A lambda can start below the assignment when its parameters do not fit. If even the variable name and assignment operator would overflow, the declaration can break after the type.
+- A concatenation of strings that does not fit fills its lines and starts a new one after a literal that ends with a newline and between two literals.
+- Conditional operators in the `else` part of each other that do not fit have one line per case.
+- A single call keeps its name beside the receiver when the opening parenthesis fits. Its arguments can wrap independently. A chain that wraps puts each call on its own line, so that an edit of one step leaves the others alone. A chain with more than two calls that take arguments also wraps when a lambda expression or method reference appears directly as an argument, even if it fits, for the same reason.
+- A body has lines of its own, even without braces, so that an edit of it leaves the header alone. Empty bodies are `{}`.
+- A long method header can wrap after its type parameters and before the method name. A continuation starts two levels deeper than the declaration, as does a wrapped `throws` clause. A short prefix such as `void` stays beside the name.
+- Annotations of types, methods, and fields have a line each, so that adding one leaves the declaration alone. Parameter annotations stay beside their parameters if they fit. Field annotations that only tell whether the value can be null stay beside the declaration when no other kind of annotation follows them.
 - A blank line surrounds each member with a body, but not the first and the last one. After a type header of several lines, such as the components of a record, one follows, because the members have the same indentation as the header.
-- Each enum constant has its own line, and a comma follows the last one unless members do. The rows of a two-dimensional array have a line each, unless one is empty. More than 32 rows of short values and other short values fill the lines, and keep their rows if all rows have the same length and fit.
+- Each enum constant has its own line, and a comma follows the last one unless members do, so that adding one changes one line. The rows of a two-dimensional array have a line each, unless one is empty. More than 32 rows of short values and other short values fill the lines, and keep their rows if all rows have the same length and fit.
 - Array initializers have no spaces inside their braces, as in `{1, 2}`, because most Java projects write them so.
 - The lines of a text block are aligned with its opening quotes if those start a line, and indented one level deeper than that line otherwise, but only by the whitespace that the compiler removes, so the value stays the same. A text block whose value could change stays as written.
 - A `//` comment at the end of a line that the layout joins with the next one moves to the end of the joined line. A `/* */` comment there stays near the code before it, but can change places with an operator, a comma, a semicolon, or an opening brace next to it.
@@ -690,20 +707,20 @@ If formatting requires more than 500 nested formatter calls, the entire file get
 
 #### C#
 
-Like Java, C# uses four spaces per level and aims for 100 columns. It keeps the return type beside the method name so readers can scan the signature together, even when that line exceeds the target. A long parameter list wraps inside the parentheses. The formatter preserves braces, parentheses, and the order of usings and modifiers.
+Like Java, C# uses four spaces per level. It keeps the return type beside the method name even when that line exceeds the target. A long parameter list wraps inside the parentheses. The formatter preserves braces, parentheses, and the order of usings and modifiers.
 
 - Braces have lines of their own, and so do `else`, `catch`, `finally`, and the `while` of a `do` loop, because the conventions of Microsoft ask for it. An empty body is `{ }` behind its header.
-- The accessors `{ get; set; }` stay on one line. In a property in which every accessor has one short statement, each accessor has one line. Otherwise all accessors have their braces on lines of their own, so that they look the same.
-- Attributes of types and members have a line each. Those of parameters stay beside them if the parameter fits.
+- The accessors `{ get; set; }` stay on one line. In a property in which every accessor has one short statement, each accessor has one line. Otherwise all accessors have their braces on lines of their own.
+- Attributes of types and members have a line each, so that adding one leaves the declaration alone. Those of parameters stay beside them if the parameter fits.
 - A single `where` clause stays on the last line of the header if it fits. Multiple `where` clauses get a line each, with the constraints of each clause together. Long lists of base types get one line per type.
-- A constructor's `base` or `this` call starts on its own line to distinguish it from the signature. After wrapped parameters it follows the closing parenthesis, which already starts a new line.
-- An object initializer of more than 50 columns has a line for each member, because it reads like a list of assignments. Braces with short content have spaces inside, as in `{ 1, 2 }`, which is common in C#.
+- A constructor's `base` or `this` call starts on its own line, as in most C# code, so that an edit of the parameters leaves it alone. After wrapped parameters it follows the closing parenthesis, which already starts a new line.
+- An object initializer that does not fit has a line for each member. Braces on one line have spaces inside, as in `{ 1, 2 }`, which is common in C#.
 - A comma follows the last element of an initializer, an enum, or a `switch` expression on several lines, so that adding one changes one line. Files with `#if` and other conditional directives keep their commas, because an arm can end the list.
-- A query has a line for each clause if it has more than three or does not fit, because each clause is a step.
-- `using` and `fixed` statements directly inside each other have the same indentation, because they are one list of resources.
-- A call chain that fits stays beside `=>`. A longer chain starts below the header so that the calls line up with their start.
+- A query that does not fit has a line for each clause.
+- `using` and `fixed` statements directly inside each other have the same indentation.
+- A call chain that fits stays beside `=>`. A longer chain starts below the header.
 - The lines of a raw string move with its closing quotes, which keeps its value. All other strings, and the text between the braces of an interpolated string, stay as written.
-- `#region` and `#endregion` have the indentation of the code around them. Conditional directive lines stay as written. Other directives start at the first column so they stand out from the code. A blank line before a directive stays, except after an opening bracket.
+- `#region` and `#endregion` have the indentation of the code around them. Conditional directive lines stay as written. Other directives start at the first column. A blank line before a directive stays, except after an opening bracket.
 - Each active arm of `#if` gets the same layout as code outside. An arm that can never be active stays as written. When the configurations disagree on the layout between two directives, that segment stays as written.
 
 The comments that keep code as written are the same as for Java.
@@ -713,8 +730,8 @@ The comments that keep code as written are the same as for Java.
 Rust follows the four-space indentation and 100-column target of rustfmt's 2024 style. The formatter measures the room left after a prefix, including a function's return type when it lays out the parameters.
 
 - Long signatures put each parameter on its own line. A trailing comma keeps an added parameter on a line of its own. A variadic `...` stays last without a comma.
-- Calls, arrays and method chains normally use at most 60 columns on one line, leaving room for the rest of the expression. Short array elements can share a line. A long chain generally puts each method on its own line so the sequence of operations is easy to follow.
-- Match guards stay with their patterns. A long arm body can use a block so its extent remains clear even when it spans several lines.
+- Calls, arrays and method chains normally use at most 60 columns on one line, as in rustfmt. Short array elements can share a line. A long chain generally puts each method on its own line.
+- Match guards stay with their patterns. A long arm body can use a block.
 - Imports stay in the order written to keep groups, attributes and comments together. Macro arguments keep their inline layout because the macro defines their syntax. Indentation can change around a multiline string, but the string's contents stay the same.
 - `#[rustfmt::skip]` keeps the following item or statement as written, apart from indentation and trailing whitespace. `#![rustfmt::skip]` at the top level skips the file.
 - A construct with no safe layout can keep its original spacing. To bound work on deeply nested input, each statement has a budget for alternative layouts, and a file whose syntax tree exceeds 500 levels keeps its layout.
@@ -724,9 +741,9 @@ Rust follows the four-space indentation and 100-column target of rustfmt's 2024 
 
 Use `markdown` for `.md`, `.markdown`, `.mdown`, `.mdwn`, `.mkd`, `.mkdn`, `.mkdown` and `.ronn`. Markdown accepts any text. Its syntax tree describes blocks and inline elements, without interpreting syntax in examples. Each `link_definition` node represents the first definition of a label, the one that resolves links. Formatting preserves repeated definitions in the source.
 
-- One blank line separates blocks. Single-line headings use leading hashes so their level is visible on the same line. Prose keeps its line breaks for small diffs, including hard breaks made with a backslash or two spaces.
+- One blank line separates blocks. Single-line headings use leading hashes, so that the level is in the heading's own line. Prose keeps its line breaks for small diffs, including hard breaks made with a backslash or two spaces.
 - Bullets use a dash, alternating with a star where adjacent lists would merge. In tight lists, nested markers align with the parent item text. Loose lists keep their indentation so paragraphs stay with their items. Explicit numbers keep the author’s sequence. Underscores distinguish emphasis from bold where the delimiters are interchangeable.
-- GitHub-style tables line up by display width, including wide characters. A very sparse table keeps its layout when alignment would expand it to more than eight times its size.
+- The cells of GitHub-style tables have one space on each side and no padding, so that an edit of a cell leaves the other rows alone. A very sparse table keeps its layout when the cells missing from its rows would multiply its size.
 - Front matter, raw HTML, indented code and link definitions carry meaning for other tools and keep their content.
 - To protect the next top-level block, use `<!-- prettier-ignore -->`, `<!-- oxfmt-ignore -->` or `<!-- ultra-uni-ignore -->`. To protect a region, surround it with `<!-- prettier-ignore-start -->` and `<!-- prettier-ignore-end -->`. Each directive must be a top-level HTML comment in a block of its own. Put any explanation in a separate comment before the directive.
 - Top-level fences marked with just a JavaScript, TypeScript, JSON or CSS language identifier use the corresponding formatter. A label can also be a property copied from an object. Examples with a top-level label, a syntax error or extra fence options keep their layout.
@@ -743,9 +760,9 @@ After raw HTML such as a `div`, leave a blank line before the directive. Otherwi
 
 #### PHP
 
-PHP uses four spaces and a width of 100 columns. The width is a target. A long string, template, comment or protected statement can be wider.
+PHP uses four spaces per level. A protected statement can be wider than 120 columns.
 
-- A class or named function opens its body on a new line, so that its methods and statements are easy to scan. When the parameters take several lines, the opening brace follows the closing parenthesis and return type. Control structures and closures keep the brace on their header line.
+- A class or named function opens its body on a new line, as PSR-12 asks for. When the parameters take several lines, the opening brace follows the closing parenthesis and return type. Control structures and closures keep the brace on their header line.
 - Long argument lists and arrays put one entry on each line. A trailing comma also selects that layout, so adding another entry changes only one line. A sequence of calls can break before each `->` or `?->`. Spaces around operators and array arrows stay single so renaming a key leaves other lines alone.
 - Visibility, braces around statements, quotes and trailing commas stay as written. Adding these could change behavior or require a different PHP version. The formatter leaves template output, heredoc bodies and everything from `__halt_compiler` onward intact.
 - A line directive such as `@phpstan-ignore-next-line` or `phpcs:ignore` must keep covering the same code. When wrapping would move that code, the formatter retries with the affected statement as written.
@@ -774,20 +791,20 @@ The formatter also handles some Python 2 syntax, including `print "a"`. The unde
 
 #### Ruby
 
-Lines aim for at most 100 columns, in the middle of the 80 to 120 that Ruby style guides ask for. A comment at the end of a line does not count, and a long string or a statement that stays as written can be longer. Layout depends on width, with exceptions for blank lines, block delimiters, final commas in calls, and the lines that comments are on.
+Lines aim for at most 120 columns, the default of RuboCop. A comment at the end of a line does not count, and a long string or a statement that stays as written can be longer. Layout depends on width, with exceptions for blank lines, block delimiters, final commas in calls, and the lines that comments are on.
 
 - Above 240,000 syntax nodes, the npm package limits formatting to whitespace cleanup. This leaves room for the parser on large files such as generated tables.
 - Indentation is two spaces, one statement per line. An empty definition such as `class Failure < StandardError; end` and a short group of statements in parentheses use semicolons to fit on one line.
 - Blocks keep their delimiters because changing them can change which call owns the block or which class RDoc associates with a method. `do…end` always takes several lines, and a block in braces fits on one line only if it is short.
-- A chain of calls stays on one line if it fits, or if only its last block needs more. Otherwise each call with arguments or a block starts a line with its period, because the order of the steps is what a reader looks for. Names before the first such call stay with it.
-- A long expectation such as `expect(value).to eq(other)` breaks before `.to`, where the sentence pauses, if the matcher fits on the next line. Otherwise the break can come inside the matcher.
+- A chain of calls stays on one line if it fits, or if only its last block needs more. Otherwise each call with arguments or a block starts a line with its period. Names before the first such call stay with it.
+- A long expectation such as `expect(value).to eq(other)` breaks before `.to` if the matcher fits on the next line. Otherwise the break can come inside the matcher.
 - Elements, arguments, and parameters that do not fit have a line each. Collections get a trailing comma where Ruby allows one so adding an entry changes one line. Calls keep the original choice of final comma because adding one can hide the next method from RDoc. A final array, hash, or lambda can open on the line of the call if the opening fits. A comma after that argument keeps the regular argument layout. Numbers and the words of `%w[…]` fill each line.
-- Calls keep or omit their parentheses as written, because a DSL such as `validates :name, presence: true` reads differently from a function call. Method parameters use parentheses unless a directive protects their layout. Adding parentheses around a `:nodoc:` modifier can make RDoc publish the method.
-- The arguments of a call without parentheses start on its line. If all of them have the same form, they form a column, and otherwise the rest are indented by one level.
-- An `if` or `unless` modifier stays if its statement fits on one line. Otherwise the condition moves to the front of a block, because a reader must not miss it at the end. The modifier stays where a move could change which local variables exist or separate a definition from its documentation.
+- Calls keep or omit their parentheses as written, because a DSL such as `validates :name, presence: true` omits them by convention. Method parameters use parentheses unless a directive protects their layout. Adding parentheses around a `:nodoc:` modifier can make RDoc publish the method.
+- The arguments of a call without parentheses start on its line, and the rest are indented by one level, so that a new name for the method leaves them alone.
+- An `if` or `unless` modifier stays if its statement fits on one line. Otherwise the condition moves to the front of a block. The modifier stays where a move could change which local variables exist or separate a definition from its documentation.
 - Redundant parentheses go away around conditions, assigned and returned values, and whole statements. A condition can lose its outer parentheses even with `and`, `or`, or `not`. Around an assigned or returned value with these operators, parentheses stay to show the grouping. Parentheses around an assignment in a condition stay to signal intent.
-- An operator ends its line, because a line that starts with one would be a new statement. In a condition, the following lines are indented twice to stand apart from the body.
-- `if`, `case`, and similar values of an assignment start on the next line, so that `else` and `end` align with their keyword and not with the name.
+- An operator ends its line, because a line that starts with one would be a new statement. In a condition, the following lines are indented twice.
+- `if`, `case`, and similar values of an assignment start on the next line, so that a new name for the variable leaves `else` and `end` alone.
 - A `case` can keep compact rows such as `when 1 then "one"` only if every row fits on one line, each clause has one short statement and each clause except `else` uses an explicit `then`. A comment after `then` or a multiline statement such as a `do…end` call can expand all the rows.
 - Strings use double quotes unless single quotes take fewer escapes, and only if the value stays the same: `'\d'` and `'#{x}'` keep their quotes. The same quote rule applies to hash keys. Label and rocket notation stay distinct because `:a => 1` and `a: 1` can be a deliberate choice.
 - A `<<~` heredoc body is indented one level from the line that names it unless it contains a tab, an escaped newline or an interpolation spanning several lines. In those cases the body keeps its indentation to preserve the value. `<<-` and `<<` heredocs keep their text.

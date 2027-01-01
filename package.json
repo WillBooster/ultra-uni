@@ -1,8 +1,9 @@
 {
   "name": "ultra-uni",
   "version": "0.0.0-semantically-released",
-  "description": "All-in-one metrics, linter, and formatter for multiple languages, built for WebAssembly and Cloudflare Workers.",
+  "description": "Linter, formatter and metrics for AI coding agents, in one package for many languages. Runs in Node.js, Bun, browsers and Cloudflare Workers.",
   "keywords": [
+    "ai-agents",
     "cloudflare-workers",
     "formatter",
     "linter",
@@ -22,11 +23,16 @@
   "files": [
     "dist/",
     "gauge.d.ts",
+    "scripts/changedLines.mjs",
     "scripts/cleanFiles.mjs",
     "scripts/cli.mjs",
+    "scripts/clonesOutput.mjs",
     "scripts/declarations.mjs",
+    "scripts/findings.mjs",
     "scripts/gauge.mjs",
+    "scripts/groupBy.mjs",
     "scripts/lintOutput.mjs",
+    "scripts/metricsOutput.mjs",
     "scripts/native.mjs",
     "NOTICE"
   ],

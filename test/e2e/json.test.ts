@@ -29,7 +29,7 @@ const formatted = `{
     { "id": 2, "tags": ["a", "b"] }
   ],
   "numbers": [
-    1000000, 2000000, 3000000, 4000000, 5000000, 6000000, 7000000, 8000000, 9000000, 1.0, 1E5,
+    1000000, 2000000, 3000000, 4000000, 5000000, 6000000, 7000000, 8000000, 9000000, 10000000, 11000000, 1.0, 1E5,
     -1234.5
   ]
 }
@@ -105,6 +105,12 @@ test.each([
   expect(await call('format', 'json', source)).toMatchObject({ status: 400 });
 });
 
+test('keeps each row of a JSON matrix on its own line', async () => {
+  expect(await format('json', readOssFixture('vscode-shaderlab.json'))).toContain(
+    '"brackets": [\n    ["{", "}"],\n    ["[", "]"],\n    ["(", ")"]\n  ]'
+  );
+});
+
 test('keeps the numbers under a comment line together', async () => {
   const formattedMesh = await format('jsonc', readOssFixture('supercold-test-1.jsonc'));
   expect(formattedMesh).toContain('              // Front face\n              4, 5, 6, 6, 7, 4,\n');
@@ -112,7 +118,7 @@ test('keeps the numbers under a comment line together', async () => {
 
 test('leaves room for the comma after the last number of a line', async () => {
   const formattedMap = await format('json5', readOssFixture('doom-lite-demo.json5'));
-  expect(formattedMap).toEqual(expect.stringMatching(/^(.{0,100}\n)+$/));
+  expect(formattedMap).toEqual(expect.stringMatching(/^(.{0,120}\n)+$/));
 });
 
 test('counts the lines of JSON with comments', async () => {

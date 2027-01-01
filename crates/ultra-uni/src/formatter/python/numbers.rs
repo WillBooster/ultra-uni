@@ -18,7 +18,7 @@ pub fn spelling(text: &str) -> Cow<'_, str> {
     }
 }
 
-/// `1.` and `.5` as `1.0` and `0.5`, whose period is easier to see.
+/// `1.` and `.5` as `1.0` and `0.5`.
 fn with_digits_around_period(number: &str) -> String {
     let Some((whole, rest)) = number.split_once('.') else {
         return number.to_owned();

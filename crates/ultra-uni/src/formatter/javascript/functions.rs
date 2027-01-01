@@ -102,7 +102,7 @@ pub fn has_broken_parameters<'a>(f: &Formatter<'a>, node: Node<'a>) -> bool {
 }
 
 fn before_result(f: &Formatter, parameters: Doc, arrow: Doc, result: Doc) -> Doc {
-    let parameters = if f.forces_break(result) && !f.oxfmt() {
+    let parameters = if f.forces_break(result) {
         f.group(parameters)
     } else {
         parameters
@@ -274,9 +274,7 @@ pub fn arrow<'a>(f: &Formatter<'a>, node: Node<'a>, place: ArrowPlace) -> Doc {
         doc
     };
     let below = f.indent(f.concat([f.line(), doc]));
-    let end = if is_flat && f.oxfmt() {
-        f.soft_line()
-    } else if is_flat {
+    let end = if is_flat {
         f.concat([f.if_break(f.text(","), f.empty()), f.soft_line()])
     } else {
         f.empty()

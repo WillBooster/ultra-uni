@@ -28,8 +28,11 @@ use std::{
 };
 
 use self::shape::Shape;
-use super::{LINE_WIDTH, MAX_DEPTH, Rejection};
+use super::{MAX_DEPTH, Rejection};
 use crate::syntax::{Node, SyntaxTree};
+
+/// The line width of rustfmt.
+const LINE_WIDTH: usize = 100;
 
 /// How many bytes the layouts of a statement may have together for each byte of its source. Nested
 /// code has a layout for each indentation that the code around it can give it, so that deeply
@@ -38,7 +41,7 @@ const WORK_PER_BYTE: usize = 2000;
 /// The same limit for long statements, which would otherwise not leave enough memory.
 const WORK_OF_LONG: usize = 32 << 20;
 const WORK_PER_BYTE_OF_LONG: usize = 50;
-/// Code that starts further to the right stays as written, because no layout makes it readable.
+/// Code that starts further to the right stays as written, because no layout fits there.
 pub const MAX_INDENTATION: usize = 2 * LINE_WIDTH;
 /// What a layout costs besides its bytes.
 const STEP: usize = 100;

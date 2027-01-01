@@ -1,13 +1,16 @@
 ## Project Information
 
 - Name: `ultra-uni`
-- Description: All-in-one metrics, linter, and formatter for multiple languages, built for WebAssembly and Cloudflare Workers.
+- Description: Linter, formatter and metrics for AI coding agents, in one package for many languages. Runs in Node.js, Bun, browsers and Cloudflare Workers.
 - Package Manager: bun
-- Purpose: One single tool covers all static analysis processing.
+- Purpose: AI coding agents finish correct edits with fewer retries and fewer tokens, in every language they work in.
 - Goals (an earlier goal outweighs a later one when choosing between alternatives; goals never widen what a task requests):
-  - Replaces oxfmt and oxlint.
-  - Covers every static analysis tool as a superset, including code-gauge.
-  - Runs in as wide a range of environments as possible, of which Cloudflare Workers is one.
+  - Every finding is a real problem; a missed problem is better than a false one.
+  - Every finding gives the location and the change needed to fix it without another lookup.
+  - Mistakes typical of AI agents are caught in every supported language.
+  - Output and formatted code cost few tokens and keep later edits small and unambiguous.
+  - Runs wherever agents run, including Cloudflare Workers.
+- The front matter of `README.md` also lists non-goals and milestones: read them before deciding what is in scope and before writing about what the project does or has achieved. Milestones are not yet reached: never present one as an existing feature or an achieved result (e.g., in announcements), and implement one only when a task requests it.
 - This codebase is yours: how it's built is your call, and you'll keep building on it; what it's for is set by the Project Information above and the requester.
 
 ## General Instructions

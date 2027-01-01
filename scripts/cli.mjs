@@ -18,20 +18,24 @@ import path from 'node:path';
 import ignore from 'ignore';
 
 import { defineCommand, runCli } from '../dist/args.js';
+import { engine } from '../dist/engine.js';
 import {
   checkProject,
   detectLanguage,
   findClones,
-  format,
+  formatWithDiagnostics,
   lint,
   lintAndFix,
-  measureSummary,
+  measureDetailed,
   supportedLanguages,
   verifyFiles,
 } from '../dist/node.js';
-import { createSummary } from '../dist/summary.js';
+import { changedLines } from './changedLines.mjs';
 import { cleanFiles } from './cleanFiles.mjs';
+import { printClones } from './clonesOutput.mjs';
+import { describeFindings, locateFindings } from './findings.mjs';
 import { lintOutput } from './lintOutput.mjs';
+import { metricsOutput } from './metricsOutput.mjs';
 
 const generated = new Set(['build', 'coverage', 'target', 'vendor', 'dist']);
 const excluded = ignore().add(`.git/
@@ -73,6 +77,9 @@ const inputOptions = {
 const positionals = { paths: { type: 'string', variadic: true, description: 'Files or directories' } };
 const cache = flag('Remember clean single-file checks under .cache/ultra-uni');
 
+const changedHelp = `A rewritten file is listed as 'changed <file>: 3, 7-9 (+2), after 11 (-4)': its changed lines as now
+numbered, the lines gained or lost there, and 'after' where lines were only deleted.`;
+
 const lintCommand = defineCommand({
   name: 'lint',
   description: 'Report syntax errors and lint findings',
@@ -85,12 +92,7 @@ const lintCommand = defineCommand({
     denyWarnings: { ...flag('Same as --max-warnings 0'), conflicts: ['maxWarnings'] },
     maxWarnings: integer('Fail when there are more warnings'),
     quiet: flag('Report only errors'),
-    json: { ...flag('Print the findings as JSON'), conflicts: ['format'] },
-    format: {
-      ...string('format', 'Print the findings as oxlint prints JSON'),
-      alias: 'f',
-      choices: ['json'],
-    },
+    limit: integer('Print at most N findings, errors first (default 200)'),
     typeAware: flag('Add the project lint rules'),
     typeCheck: flag('Add the project lint rules and type errors'),
     allow: {
@@ -103,7 +105,12 @@ const lintCommand = defineCommand({
     ...inputOptions,
   },
   positionals,
-  epilogue: `Only selected JS, TS, TSX and package.json files under the current directory
+  epilogue: `Findings are grouped by file and message. A message is stated where it first occurs, with $1 in place
+of the names that follow each line number. A column follows the line number unless the finding starts
+where the quoted names first occur in the line, or at its first code if it has none of them.
+Lines over 200 UTF-16 code units always have a column.
+${changedHelp}
+Only selected JS, TS, TSX and package.json files under the current directory
 form the project that --type-aware and --type-check analyze.`,
   check: checkInputs,
   run: ({ fix, unsafe, fixDangerously, ...flags }) =>
@@ -121,21 +128,24 @@ const formatCommand = defineCommand({
     cache,
     check: { ...flag('List the files that need formatting (default with files)'), conflicts: ['write'] },
     write: flag('Rewrite the files'),
-    profile: string('default|oxfmt', 'Formatting profile'),
     sortImports: flag('Sort imports'),
     sortPackageJson: flag('Sort the keys of package.json files'),
     ...inputOptions,
   },
   positionals,
-  epilogue: 'With --stdin-filepath, the result is printed unless --check is set.',
+  epilogue: `With --stdin-filepath, the result is printed unless --check is set.
+${changedHelp}`,
   check: checkInputs,
   run: (flags) => execute('format', formatFiles, flags),
 });
 
 const measureCommand = defineCommand({
   name: 'measure',
-  description: 'Print aggregate complexity metrics as JSON',
-  options: inputOptions,
+  description: 'Print total complexity and the functions most worth splitting',
+  options: {
+    limit: integer('Print at most N functions (default 10)'),
+    ...inputOptions,
+  },
   positionals,
   check: checkInputs,
   run: (flags) => execute('measure', measureFiles, flags),
@@ -143,11 +153,12 @@ const measureCommand = defineCommand({
 
 const clonesCommand = defineCommand({
   name: 'clones',
-  description: 'Print groups of copied code as JSON, the most redundant lines first',
+  description: 'Print groups of copied code, the most redundant lines first',
   options: {
     minTokens: integer('Smallest number of matching tokens, counting repeated statements of one shape once'),
     minSimilarity: integer('Smallest percentage of matching tokens'),
     maxGapTokens: integer('Largest number of tokens in the statements skipped between two matches'),
+    limit: integer('Print at most N groups (default 50)'),
     ...inputOptions,
   },
   positionals,
@@ -210,15 +221,15 @@ function run(action, files, stdin) {
   return action.finish?.(status) ?? status;
 }
 
-function measureFiles() {
-  const summary = createSummary();
+function measureFiles(flags) {
+  const output = metricsOutput(flags.limit);
   return {
     process(file, language, source) {
-      summary.add(file, measureSummary(language, source));
+      if (engine.detectMetricLanguage(file)) output.add(file, measureDetailed(language, source));
       return 0;
     },
     finish(status) {
-      if (!status) console.log(JSON.stringify(summary.totals));
+      if (!status) output.print();
     },
   };
 }
@@ -237,25 +248,23 @@ function compareFiles(flags) {
       return 0;
     },
     finish(status) {
-      if (!status) console.log(JSON.stringify(findClones(sources, options)));
+      if (!status) printClones(findClones(sources, options), flags.limit);
     },
   };
 }
 
 function formatFiles(flags) {
   const options = {
-    ...(flags.profile === undefined ? {} : { profile: flags.profile }),
     sortImports: Boolean(flags.sortImports),
     sortPackageJson: Boolean(flags.sortPackageJson),
   };
-  if (flags.profile !== undefined) format('text', '', options);
   const cache = flags.cache ? cleanFiles('format', options) : undefined;
   const isStdin = flags.stdinFilepath !== undefined;
   const basename = isStdin ? path.win32.basename : path.basename;
   return {
     process(file, language, source) {
       if (cache?.hit(file, language, source)) return 0;
-      const formatted = format(language, source, {
+      const formatted = formatSource(file, language, source, {
         ...options,
         sortPackageJson: options.sortPackageJson && basename(file) === 'package.json',
       });
@@ -271,8 +280,7 @@ function formatFiles(flags) {
         console.log(file);
         return 1;
       }
-      replaceFile(file, source, formatted);
-      console.log(file);
+      rewriteFile(file, source, formatted);
       return 0;
     },
     finish() {
@@ -281,25 +289,37 @@ function formatFiles(flags) {
   };
 }
 
+function formatSource(file, language, source, options) {
+  const { code, diagnostics } = formatWithDiagnostics(language, source, options);
+  if (diagnostics.length === 0) return code;
+  const limit = 20;
+  const shown = locateFindings(file, source, diagnostics.slice(0, limit));
+  const hidden = diagnostics.length - limit;
+  const more = hidden > 0 ? [`${hidden} more with lint --limit ${diagnostics.length} on this input alone`] : [];
+  throw new Error(['Cannot format code with syntax errors', ...describeFindings(shown).get(file), ...more].join('\n'));
+}
+
 function lintFiles(flags, files) {
   const options = readConfig(flags.config);
   if (options !== undefined) lint('text', '', options);
   const project = lintProject(flags, files, options);
-  const output = lintOutput(flags, files.size);
+  const output = lintOutput(flags);
   const cache = flags.cache ? cleanFiles('lint', options) : undefined;
+  const report = (file, code, findings) => {
+    if (!project?.add(file, code, findings)) output.add(file, code, findings);
+  };
   return {
     process(file, language, source) {
       if (project?.defer(file) || cache?.hit(file, language, source)) {
-        project?.add(file, source, []);
+        report(file, source, []);
         return 0;
       }
       const { code, diagnostics: findings } = flags.fix
         ? lintAndFix(language, source, { ...options, unsafe: Boolean(flags.unsafe) })
         : { code: source, diagnostics: lint(language, source, options) };
-      if (code !== source) replaceFile(file, source, code);
+      if (code !== source) rewriteFile(file, source, code);
       if (findings.length === 0) cache?.record(file, language, code);
-      if (project) project.add(file, code, findings);
-      else output.add(file, code, findings);
+      report(file, code, findings);
       return 0;
     },
     async finish(status) {
@@ -326,14 +346,16 @@ function lintProject(flags, files, lintOptions) {
       return shared && Object.hasOwn(sources, file);
     },
     add(file, code, findings) {
-      if (Object.hasOwn(sources, file)) sources[file] = code;
-      pending.set(file, { findings, text: flags.format && findings.length > 0 ? code : undefined });
+      if (!Object.hasOwn(sources, file)) return false;
+      sources[file] = code;
+      pending.set(file, findings);
+      return true;
     },
     async report(output, status) {
       const checks = status === 2 ? undefined : project;
       const result = await analyzeProject(sources, checks, lintOptions, shared, flags.loadDeclarations);
-      for (const [file, { findings, text }] of pending) {
-        output.add(file, text ?? sources[file], combineDiagnostics(file, findings, result));
+      for (const [file, findings] of pending) {
+        output.add(file, sources[file], combineDiagnostics(file, findings, result));
       }
     },
   };
@@ -381,6 +403,11 @@ function projectSources(files) {
     sources[file] = '';
   }
   return hasTypeScript ? sources : undefined;
+}
+
+function rewriteFile(file, source, replacement) {
+  replaceFile(file, source, replacement);
+  console.log(`changed ${file}: ${changedLines(source, replacement)}`);
 }
 
 function replaceFile(file, source, replacement) {

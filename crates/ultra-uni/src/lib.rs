@@ -243,7 +243,7 @@ type EqualitySetting = LintLevel | readonly [LintLevel] | readonly [LintLevel, '
 export interface LintOptions {
   /** Check top-level JavaScript, TypeScript and TSX bindings as module-local even without imports or exports. Defaults to 'auto'. */
   sourceType?: 'auto' | 'module';
-  /** Set the severity of a rule, including opt-in style rules, or turn it off. */
+  /** Set the severity of a rule, including opt-in rules, or turn it off. */
   rules?: Partial<Record<Exclude<Rule, 'eqeqeq'>, LintLevel>> & { eqeqeq?: EqualitySetting };
 }
 
@@ -253,12 +253,6 @@ export interface FixOptions extends LintOptions {
 }
 
 export interface FormatOptions {
-  /**
-   * 'oxfmt' targets 120 columns in JavaScript, JSX, TypeScript, TSX, CSS, Less, SCSS, JSON, JSONC,
-   * JSON5, GraphQL, YAML flow collections, HTML and Vue. Supported Markdown code fences and
-   * script and style blocks in HTML and Vue use the same profile.
-   */
-  profile?: 'default' | 'oxfmt';
   /** Reorders groups of static imports. This can change module evaluation order. */
   sortImports?: boolean;
   /** Treat JSON as a package manifest. formatFiles and verifyFiles apply this only to package.json. */
@@ -398,7 +392,6 @@ export type Rule =
   | 'unicorn/prefer-set-size'
   | 'unicorn/prefer-string-starts-ends-with'
   | 'eqeqeq'
-  | 'object-shorthand'
   | 'jsx-a11y/alt-text'
   | 'jsx-a11y/anchor-has-content'
   | 'jsx-a11y/heading-has-content'
@@ -418,53 +411,27 @@ export type Rule =
   | 'react/no-children-prop'
   | 'react/no-danger-with-children'
   | 'react/no-string-refs'
-  | 'typescript/consistent-type-definitions'
   | 'typescript/no-explicit-any'
   | 'unicorn/no-array-for-each'
   | 'unicorn/no-array-reverse'
   | 'unicorn/no-array-sort'
-  | 'unicorn/no-unnecessary-array-flat-depth'
-  | 'unicorn/no-unnecessary-slice-end'
   | 'unicorn/prefer-node-protocol'
   | 'unicorn/prefer-number-properties'
   | 'unicorn/prefer-string-slice'
-  | 'unicorn/prefer-string-trim-start-end'
   | 'unicorn/require-array-join-separator'
   | 'unicorn/require-number-to-fixed-digits-argument'
   | 'unicorn/throw-new-error'
   | 'promise/param-names'
   | 'typescript/consistent-type-imports'
   | 'typescript/explicit-function-return-type'
-  | 'unicorn/catch-error-name'
-  | 'unicorn/consistent-existence-index-check'
-  | 'unicorn/consistent-function-scoping'
-  | 'unicorn/escape-case'
   | 'unicorn/explicit-length-check'
   | 'unicorn/new-for-builtins'
   | 'unicorn/no-array-method-this-argument'
-  | 'unicorn/no-array-reduce'
-  | 'unicorn/no-await-expression-member'
-  | 'unicorn/no-hex-escape'
-  | 'unicorn/no-lonely-if'
-  | 'unicorn/no-null'
   | 'unicorn/no-object-as-default-parameter'
-  | 'unicorn/no-useless-undefined'
-  | 'unicorn/numeric-separators-style'
-  | 'unicorn/prefer-at'
   | 'unicorn/prefer-code-point'
-  | 'unicorn/prefer-dom-node-append'
   | 'unicorn/prefer-global-this'
-  | 'unicorn/prefer-optional-catch-binding'
-  | 'unicorn/prefer-query-selector'
-  | 'unicorn/prefer-spread'
-  | 'unicorn/prefer-string-raw'
-  | 'unicorn/prefer-string-replace-all'
   | 'unicorn/prefer-structured-clone'
-  | 'unicorn/prefer-ternary'
-  | 'unicorn/prefer-top-level-await'
-  | 'unicorn/prefer-type-error'
-  | 'unicorn/switch-case-braces'
-  | 'unicorn/text-encoding-identifier-case';
+  | 'unicorn/prefer-top-level-await';
 "#;
 
 #[wasm_bindgen(js_name = supportedLanguages, unchecked_return_type = "Language[]")]
@@ -892,7 +859,6 @@ fn diagnose(
 #[derive(Clone, Copy, Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 struct FormatOptions {
-    profile: formatter::Profile,
     sort_imports: bool,
     sort_package_json: bool,
 }
@@ -957,33 +923,21 @@ fn format_source(language: &str, source: &str, options: FormatOptions) -> Result
         }
         _ => {}
     }
-    let formatted = format_layout(language, source, options.profile)?;
+    let formatted = format_layout(language, source)?;
     match ordering::order(language, &formatted, options) {
-        Some(ordering::Sorted::Manifest(sorted)) => {
-            format_layout(language, &sorted, options.profile)
-        }
+        Some(ordering::Sorted::Manifest(sorted)) => format_layout(language, &sorted),
         Some(ordering::Sorted::Imports(sorted)) => Ok(sorted),
         None => Ok(formatted),
     }
 }
 
-fn format_layout(
-    language: &str,
-    source: &str,
-    profile: formatter::Profile,
-) -> Result<String, String> {
+fn format_layout(language: &str, source: &str) -> Result<String, String> {
     let (_, written) = parse(language, source)?;
     let (code, tree) = parse_code(language, source, written)?;
     // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
     let directives = directives(language, original, tree.as_ref(), Recovery::Fail)?;
-    match formatter::format_prepared(
-        language,
-        original,
-        tree.as_ref(),
-        directives.as_ref(),
-        profile,
-    ) {
+    match formatter::format_prepared(language, original, tree.as_ref(), directives.as_ref()) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(SYNTAX_ERROR.to_owned()),
         Some(Err(_)) if matches!(language, "graphql" | "html" | "markdown" | "vue") => {

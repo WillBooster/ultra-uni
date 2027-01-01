@@ -30,8 +30,8 @@ with_lock(p)
  i=0;
 if(argc<2)return-1;else if(argc==3){i++;}else i=- -i;
 switch(i){case 1:case 2:SWAP(i,*p);break;default:goto end;}
-int sum=checksum_of_buffer(buffer_with_a_long_name,sizeof(buffer_with_a_long_name),INITIAL_SEED);
-if((first_condition&&second_condition)||(third_condition&&!fourth_condition)||fifth_condition>5){return(int)i;}
+int sum=checksum_of_buffer(buffer_with_a_long_name,sizeof(buffer_with_a_long_name),INITIAL_SEED_OF_EVERY_CHECKSUM);
+if((first_condition&&second_condition)||(third_condition&&!fourth_condition)||fifth_condition_with_a_longer_name>5){return(int)i;}
 end:
 return i*2+(a?b:c)/ *p;
 }
@@ -40,19 +40,19 @@ return i*2+(a?b:c)/ *p;
 #include <a.h>
 #define SQUARE(x) ((x) * (x))
 #define SWAP(a, b) \\
-  do {             \\
-    int t = a;     \\
-    a = b;         \\
-    b = t;         \\
+  do { \\
+    int t = a; \\
+    a = b; \\
+    b = t; \\
   } while (0)
 #define PATH a/b  c
 struct point {
-  int x, y;           // position
+  int x, y; // position
   unsigned flags : 3; /* bits */
 };
 static const int primes[] = {
-  2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97,
-  101, 103, 107, 109, 113
+  2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109,
+  113
 };
 static const struct option options[] = {
   {"help", 0, NULL, 'h'},
@@ -79,12 +79,12 @@ int main(int argc, char **argv) {
   int sum = checksum_of_buffer(
     buffer_with_a_long_name,
     sizeof(buffer_with_a_long_name),
-    INITIAL_SEED
+    INITIAL_SEED_OF_EVERY_CHECKSUM
   );
   if (
     (first_condition && second_condition) ||
     (third_condition && !fourth_condition) ||
-    fifth_condition > 5
+    fifth_condition_with_a_longer_name > 5
   ) {
     return (int)i;
   }
@@ -108,7 +108,7 @@ Processor::Processor(std::shared_ptr<Configuration>configuration,Logger&logger):
 int main(){
 for(const auto&[key,value]:table)cout<<key<<": "<<value<<endl;
 std::cout<<"The first line of the output has "<<first_count<<" elements"<<std::endl<<"The second has "<<second_count<<std::endl;
-std::sort(items.begin(),items.end(),[&](const Item&a,const Item&b){return a.score>b.score;});
+std::sort(items.begin(),items.end(),[&](const Item&a,const Item&b){return a.score_of_the_item>b.score_of_the_item;});
 auto total=orders.filter([](const Order&o){return o.paid;}).map([](const Order&o){return o.amount;}).reduce(0,std::plus<>());
 using Slot=std::conditional_t<sizeof(Item)<24&&N>=8,Value<int>,Vector<std::set<int>>>;
 bool ok=a<b&&c>d;x=a< ::b;
@@ -145,7 +145,7 @@ int main() {
   std::cout << "The first line of the output has " << first_count << " elements" << std::endl
     << "The second has " << second_count << std::endl;
   std::sort(items.begin(), items.end(), [&](const Item &a, const Item &b) {
-    return a.score > b.score;
+    return a.score_of_the_item > b.score_of_the_item;
   });
   auto total = orders
     .filter([](const Order &o) { return o.paid; })
@@ -255,8 +255,8 @@ next();}
 switch(y){case 1:{stop();}break;case 2:{stop();}[[fallthrough]];default:{}}
 apply([](int) {});apply([] __device__(int &ref) { ref = 9; });
 [this]<auto... I>(seq<I...>) {stop();}(all);
-connection.on_close([&](std::shared_ptr<connection_interface> closed, int /*code*/, std::string_view /*reason*/) {stop();next();});
-out<<"a"<<std::endl<<"b"<<value_with_a_long_name<<std::endl<<"c"<<other_value_with_a_long_name;
+connection.on_close([&](std::shared_ptr<connection_interface> closed_connection, int /*code*/, std::string_view /*reason*/) {stop();next();});
+out<<"a"<<std::endl<<"b"<<value_with_a_long_name<<std::endl<<"c"<<another_value_with_a_very_long_name_too;
 }
 }
 `,
@@ -299,14 +299,14 @@ int run() {
   apply([] __device__(int &ref) { ref = 9; });
   [this]<auto... I>(seq<I...>) { stop(); }(all);
   connection.on_close(
-    [&](std::shared_ptr<connection_interface> closed, int /*code*/, std::string_view /*reason*/) {
+    [&](std::shared_ptr<connection_interface> closed_connection, int /*code*/, std::string_view /*reason*/) {
       stop();
       next();
     }
   );
   out << "a" << std::endl
     << "b" << value_with_a_long_name << std::endl
-    << "c" << other_value_with_a_long_name;
+    << "c" << another_value_with_a_very_long_name_too;
 }
 }
 `,
@@ -393,17 +393,17 @@ else if(flags&MASK)e();
 Py_BEGIN_ALLOW_THREADS
 play(sound);
 asm volatile("yield":::"memory");
-asm("lock; cmpxchgl %2, %1\\n":"=q"(result_of_the_operation),"+m"(*pointer_to_value):"r"(new_value));
-puts("relkind IN (" CppAsString2(RELKIND_RELATION) ", " CppAsString2(RELKIND_PARTITIONED_TABLE) ")");
+asm("lock; cmpxchgl %2, %1\\n":"=q"(result_of_the_atomic_operation),"+m"(*pointer_to_value):"r"(new_value_of_the_pointer));
+puts("relkind IN (" CppAsString2(RELKIND_RELATION) ", " CppAsString2(RELKIND_PARTITIONED_TABLE) ") ORDER BY relname DESC");
 }
 `,
     formatted: `#define LAST(a) g(a)
 
 #define panic_on(a) \\
-  ({                \\
-    if (a) {        \\
-      halt(1);      \\
-    }               \\
+  ({ \\
+    if (a) { \\
+      halt(1); \\
+    } \\
   })
 static PyMethodDef methods[] = {
   MD5_COPY_METHODDEF
@@ -426,11 +426,11 @@ static PyObject *size(PyObject *Py_UNUSED(self), void *closure) {
   asm volatile("yield" ::: "memory");
   asm(
     "lock; cmpxchgl %2, %1\\n"
-    : "=q" (result_of_the_operation), "+m" (*pointer_to_value)
-    : "r" (new_value)
+    : "=q" (result_of_the_atomic_operation), "+m" (*pointer_to_value)
+    : "r" (new_value_of_the_pointer)
   );
   puts(
-    "relkind IN (" CppAsString2(RELKIND_RELATION) ", " CppAsString2(RELKIND_PARTITIONED_TABLE) ")"
+    "relkind IN (" CppAsString2(RELKIND_RELATION) ", " CppAsString2(RELKIND_PARTITIONED_TABLE) ") ORDER BY relname DESC"
   );
 }
 `,
@@ -504,10 +504,10 @@ test.each([
 
 test('keeps code on the line of a comment for a linter', async () => {
   const source = `void f() {
-  covered(first_argument_of_the_call, second_argument_of_the_call, third_argument_of_the_call, 123456); // NOLINT(readability)
+  covered(first_argument_of_the_call, second_argument_of_the_call, third_argument_of_the_call, number_of_the_remaining_arguments_of_the_call); // NOLINT(readability)
   // NOLINTNEXTLINE
-  covered(first_argument_of_the_call, second_argument_of_the_call, third_argument_of_the_call, 123456);
-  other(first_argument_of_the_call, second_argument_of_the_call, third_argument_of_the_call, 123456);
+  covered(first_argument_of_the_call, second_argument_of_the_call, third_argument_of_the_call, number_of_the_remaining_arguments_of_the_call);
+  other(first_argument_of_the_call, second_argument_of_the_call, third_argument_of_the_call, number_of_the_remaining_arguments_of_the_call);
 }
 `;
   const formatted = source.replace(
@@ -516,7 +516,7 @@ test('keeps code on the line of a comment for a linter', async () => {
     first_argument_of_the_call,
     second_argument_of_the_call,
     third_argument_of_the_call,
-    123456
+    number_of_the_remaining_arguments_of_the_call
   );`
   );
   expect(await call('format', 'cpp', source)).toEqual({ status: 200, body: { result: formatted } });
@@ -559,4 +559,14 @@ test.each(['int x =\n// todo', 'ptr->~', 'a.template', 'int x[] = {new <A, B>};'
 test('keeps the carriage returns of a raw string', async () => {
   const source = 'const char *q = R"(a\r\nb)";\r\n';
   expect(await format('cpp', source)).toBe(source);
+});
+
+test('keeps a comment on two lines together before an access specifier', async () => {
+  const source = readFileSync(path.join(import.meta.dirname, '../fixtures/oss/llvm-MachORelocation.h'), 'utf8');
+  const formatted = await format('cpp', source);
+  expect(formatted).toContain(`  int32_t r_value; // the value the item to be relocated is referring
+                   // to.
+
+public:`);
+  expect(await format('cpp', String(formatted))).toBe(formatted);
 });

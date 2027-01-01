@@ -1,5 +1,5 @@
 use super::{Node, Writer};
-use crate::formatter::printer::text_width;
+use crate::formatter::{LINE_WIDTH, printer::text_width};
 use crate::parse::vue::{attribute, html_template};
 
 impl<'s> Writer<'s> {
@@ -32,7 +32,7 @@ impl<'s> Writer<'s> {
                 .iter()
                 .map(|parts| parts.iter().map(|text| text_width(text)).sum::<usize>() + 1)
                 .sum::<usize>();
-        let multiline = !attributes.is_empty() && width > self.profile.line_width();
+        let multiline = !attributes.is_empty() && width > LINE_WIDTH;
         self.output.push('<');
         self.output.push_str(name);
         for attr in attributes {

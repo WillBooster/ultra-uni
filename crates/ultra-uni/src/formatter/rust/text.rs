@@ -2,8 +2,8 @@
 
 use unicode_width::UnicodeWidthStr;
 
+use super::LINE_WIDTH;
 use super::shape::Shape;
-use crate::formatter::LINE_WIDTH;
 
 pub fn width(text: &str) -> usize {
     if text.is_ascii() {

@@ -48,6 +48,17 @@ test('recovers a Rust function signature and iterator chain from cramped input',
   expect(await format('rust', result)).toBe(result);
 });
 
+test('breaks Rust code that is wider than 100 columns', async () => {
+  const header = 'fn find(repository: &Repository, identifier: CustomerIdentifier, limit: usize) -> Vec<Orders> {';
+  expect(await format('rust', `${header}}`)).toBe(`${header}}\n`);
+  expect(await format('rust', `${header}}`.replace('Orders', 'GroupedOrders'))).toBe(`fn find(
+    repository: &Repository,
+    identifier: CustomerIdentifier,
+    limit: usize,
+) -> Vec<GroupedOrders> {}
+`);
+});
+
 test('keeps Rust attributes with their items and guards with their match arms', async () => {
   const source =
     '#[derive(Clone,Copy)]enum ResultKind{Ok,Err(u32)}fn number(kind:ResultKind)->u32{match kind{ResultKind::Ok=>1,ResultKind::Err(n)if n>0=>n,_=>0}}';
