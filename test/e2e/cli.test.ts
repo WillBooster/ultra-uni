@@ -752,7 +752,7 @@ test('reports changed lines from which the previous contents map to the rewritte
   const file = path.join(cwd, 'app.js');
   writeFileSync(file, 'a();\n\n\n\nb();\nif (x) {c()}\nd();\ne( );\n\n\n');
   expect(run(['format', '--write', 'app.js']).stdout).toBe('changed app.js: after 2 (-2), 4-6 (+2), 8 (-2)\n');
-  const before = fixture('mermaid-layered.ts').toString();
+  const before = fixture('chartjs-element.point.ts').toString();
   const layout = path.join(cwd, 'layout.ts');
   writeFileSync(layout, before);
   const { stdout } = run(['format', '--write', 'layout.ts']);

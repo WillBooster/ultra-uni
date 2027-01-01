@@ -23,7 +23,6 @@ import {
   checkProject,
   detectLanguage,
   findClones,
-  format,
   formatWithDiagnostics,
   lint,
   lintAndFix,
