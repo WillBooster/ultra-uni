@@ -195,9 +195,9 @@ impl<'s> Parser<'s> {
                 self.leaf("ERROR", start..declaration_end);
                 self.gap();
             } else {
-                self.fail(
+                self.unexpected(
                     start..start + trim_end(&self.source[start..end]).len(),
-                    "Unexpected syntax",
+                    false,
                 );
             }
         }
@@ -266,13 +266,13 @@ impl<'s> Parser<'s> {
         if self.in_rule && header.colon.is_none() {
             self.fail_missing(self.scan.name_end(start).clamp(start, end), ':');
         } else if self.in_rule && !header.is_unclosed && !self.source[start..end].contains('\n') {
-            self.tolerate(start..end, "Unexpected syntax");
+            self.unexpected(start..end, true);
             self.builder.open("declaration", start);
             self.leaf("raw", start..end);
             self.end_statement(header.end);
             return;
         } else if self.in_rule {
-            self.fail(start..end, "Unexpected syntax");
+            self.unexpected(start..end, false);
         } else {
             self.fail_missing(end, '{');
         }
@@ -381,12 +381,12 @@ impl<'s> Parser<'s> {
         self.gap();
         if self.at < end {
             let length = trim_end(&self.source[self.at..end]).len();
-            self.fail(self.at..self.at + length, "Unexpected syntax");
+            self.unexpected(self.at..self.at + length, false);
             self.leaf("ERROR", self.at..self.at + length);
             self.gap();
         }
         if self.at > end {
-            self.fail(end..self.at, "Unexpected syntax");
+            self.unexpected(end..self.at, false);
         }
         self.at == end
     }
@@ -493,6 +493,11 @@ impl<'s> Parser<'s> {
 
     fn fail_missing(&mut self, offset: usize, token: char) {
         self.fail(offset..offset, &format!("Missing {token}"));
+    }
+
+    fn unexpected(&mut self, range: Range<usize>, tolerated: bool) {
+        let message = super::unexpected(self.source, range.clone());
+        self.builder.error(range, message, tolerated);
     }
 
     /// Reports an error that hides where a string, a bracket, or a statement ends.

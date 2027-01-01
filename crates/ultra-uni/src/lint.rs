@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tree_sitter::{Node, Tree};
 
+use crate::brackets::{self, Parsed, Problem};
 use crate::format::{protected_ranges, trailing_whitespace};
 use crate::js;
 use crate::syntax;
@@ -260,6 +261,8 @@ pub(crate) fn project_file<'a>(
     (findings, bindings)
 }
 
+// code-gauge-allow functionNcss -- one pass shares the positions and suppressions between rules
+// code-gauge-allow functionCognitiveComplexity -- one pass shares the positions and suppressions between rules
 fn check<'a>(
     language: &str,
     view: View<'a>,
@@ -288,25 +291,20 @@ fn check<'a>(
     };
     let mut bindings = None;
     if let Some(tree) = tree {
-        collect_syntax_errors(
-            language,
-            code,
-            &position,
-            tree.root_node(),
-            &mut diagnostics,
-        );
-        let valid_js = js::supports(language) && diagnostics.is_empty();
-        let mut report = |node: Node, rule: &'static str, message: &'static str| {
-            if !options.is_enabled(rule) || is_suppressed(rule, node.start_byte()) {
+        let is_valid = !has_syntax_errors(&tree);
+        let valid_js = js::supports(language) && is_valid;
+        let mut add = |range: Range<usize>, rule: &'static str, message: &'static str| {
+            if !options.is_enabled(rule) || is_suppressed(rule, range.start) {
                 return;
             }
             diagnostics.push(Diagnostic::new(
                 rule,
                 message.to_owned(),
-                position(node.start_byte()),
-                position(node.end_byte()),
+                position(range.start),
+                position(range.end),
             ));
         };
+        let mut report = |node: Node, rule, message| add(node.byte_range(), rule, message);
         if valid_js {
             let (findings, checked) = js::check(language, code, tree, options, Some(&mut report));
             bindings = Some(checked);
@@ -317,7 +315,20 @@ fn check<'a>(
                 findings.map(|finding| diagnostic(finding, &position, fixes.as_deref_mut())),
             );
         } else {
-            crate::rules::check(language, code, tree.root_node(), report);
+            let problems = if is_valid || !brackets::supports(language) {
+                crate::rules::check(language, code, tree.root_node(), report);
+                tree_problems(language, code, tree.root_node())
+            } else {
+                let (problems, findings) = check_broken(language, code, tree);
+                for (range, rule, message) in findings {
+                    add(range, rule, message);
+                }
+                problems
+            };
+            diagnostics.extend(problems.into_iter().map(|(range, message)| {
+                let (start, end) = (position(range.start), position(range.end));
+                Diagnostic::new("syntax-error", message, start, end)
+            }));
         }
     }
     if let Some(ranges) = protected {
@@ -587,36 +598,102 @@ pub fn syntax_error_ranges(tree: &Tree) -> Vec<Range<usize>> {
     ranges
 }
 
-fn collect_syntax_errors(
+/// The syntax errors of `tree`, which `parse` read from its source.
+pub fn custom_problems(
     language: &str,
-    code: &str,
-    position: &impl Fn(usize) -> Position,
-    root: Node,
-    diagnostics: &mut Vec<Diagnostic>,
-) {
+    tree: syntax::SyntaxTree,
+    parse: impl for<'t> Fn(&'t str) -> Option<syntax::SyntaxTree<'t>>,
+) -> Vec<Problem> {
+    let source = tree.source;
+    if tree.is_formattable() || !brackets::supports(language) {
+        let errors = tree.errors.into_iter();
+        return errors.map(|error| (error.range, error.message)).collect();
+    }
+    let parsed = Parsed::from_syntax_tree(tree);
+    brackets::locate(source, parsed, |text| {
+        parse(text).map(Parsed::from_syntax_tree)
+    })
+    .problems()
+}
+
+fn tree_problems(language: &str, code: &str, root: Node) -> Vec<Problem> {
+    let problems = grammar_problems(code, root);
+    if problems.is_empty() && language == "html" {
+        return missing_end_tags(code, root);
+    }
+    problems
+}
+
+type Finding = (Range<usize>, &'static str, &'static str);
+
+/// The syntax errors of `tree` and the findings of the other rules. A misplaced bracket must not
+/// cause any of the latter, so they come from the code with that bracket corrected.
+fn check_broken(language: &str, code: &str, tree: Tree) -> (Vec<Problem>, Vec<Finding>) {
+    let check = |text: &str, tree: &Tree| {
+        let mut findings: Vec<Finding> = Vec::new();
+        crate::rules::check(language, text, tree.root_node(), |node, rule, message| {
+            findings.push((node.byte_range(), rule, message));
+        });
+        findings
+    };
+    let parse = |text: &str| crate::parse::parse(language, text).ok()?.1;
+    let mut findings = check(code, &tree);
+    let parsed = Parsed::from_tree_sitter(code, &tree);
+    // Two trees of a large file do not fit in the memory of a Worker.
+    drop(tree);
+    let located = brackets::locate(code, parsed, |text| {
+        Some(Parsed::from_tree_sitter(text, &parse(text)?))
+    });
+    if let Some(text) = located.corrected()
+        && !findings.is_empty()
+        && let Some(tree) = parse(text)
+    {
+        findings = check(text, &tree);
+        for (range, ..) in &mut findings {
+            *range = located.original(range);
+        }
+    }
+    (located.problems(), findings)
+}
+
+/// The visible grammar errors, excluding the separate HTML end-tag check.
+pub(crate) fn grammar_problems(code: &str, root: Node) -> Vec<Problem> {
+    let mut problems = Vec::new();
     walk_syntax_errors(root, |node| {
         let message = if node.is_error() {
-            "Unexpected syntax".to_owned()
+            unexpected(code, node.byte_range())
         } else {
             format!("Missing {}", node.kind())
         };
-        diagnostics.push(Diagnostic::new(
-            "syntax-error",
-            message,
-            position(node.start_byte()),
-            position(node.end_byte()),
-        ));
+        problems.push((node.byte_range(), message));
     });
-    if language == "html" && diagnostics.is_empty() {
-        for (tag, close) in crate::parse::html::missing_end_tags(code, root) {
-            diagnostics.push(Diagnostic::new(
-                "syntax-error",
-                format!("Missing </{tag}> before {}", &code[close.byte_range()]),
-                position(close.start_byte()),
-                position(close.end_byte()),
-            ));
-        }
+    problems
+}
+
+fn unexpected(code: &str, range: Range<usize>) -> String {
+    let message = syntax::unexpected(code, range.clone());
+    let rest = code[range.end..].trim_start();
+    let word = rest.find(|c: char| !c.is_alphanumeric() && c != '_');
+    let next = match word {
+        Some(0) | None => rest.chars().next().map_or(0, char::len_utf8),
+        Some(end) => end,
+    };
+    if next == 0 || !message.starts_with("Unexpected") {
+        return message;
     }
+    // A parser can skip the token before the one that it did not expect.
+    format!("{message} before {}", &rest[..next])
+}
+
+fn missing_end_tags(code: &str, root: Node) -> Vec<Problem> {
+    crate::parse::html::missing_end_tags(code, root)
+        .into_iter()
+        .map(|(tag, close)| {
+            let range = close.byte_range();
+            let message = format!("Missing </{tag}> before {}", &code[range.clone()]);
+            (range, message)
+        })
+        .collect()
 }
 
 fn walk_syntax_errors(root: Node, mut report: impl FnMut(Node)) {

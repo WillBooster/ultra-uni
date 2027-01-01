@@ -332,6 +332,8 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 | `duplicate-attribute` | Repeated HTML attributes (case-insensitive) or JSX attributes (case-sensitive)                                    |
 | `bare-except`         | A Python exception handler with no exception type                                                                 |
 
+When brackets do not balance, `syntax-error` uses indentation to find the missing or surplus one, and reports it there instead of where the grammar gives up, if the code parses better with that bracket corrected. HTML, Vue, JSP, Markdown, and YAML keep the location from their parsers.
+
 `syntax-error` defaults to `error`. The other rules in this table default to `warning`. The `rules` option of `lint` and `fix` sets the severity of a rule or turns it off.
 
 ```ts

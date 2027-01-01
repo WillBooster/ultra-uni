@@ -148,14 +148,20 @@ $m: (
 });
 
 test.each([
-  { language: 'css', source: '.a { color: red', message: 'Missing }', line: 1, column: 16 },
+  { language: 'css', source: '.a { color: red', message: 'Missing } to close the { on line 1', line: 1, column: 16 },
   { language: 'css', source: '.a {\n  color: red\n  width: 1px;\n}', message: 'Missing ;', line: 2, column: 13 },
-  { language: 'css', source: '.a { width: calc(1px; b: c }', message: 'Missing )', line: 1, column: 21 },
+  {
+    language: 'css',
+    source: '.a { width: calc(1px; b: c }',
+    message: 'Missing ) to close the ( on line 1',
+    line: 1,
+    column: 21,
+  },
   { language: 'css', source: '.a { color red }', message: 'Missing :', line: 1, column: 11 },
   { language: 'css', source: '.a { content: "x; }\n.b { c: d }', message: 'Missing "', line: 1, column: 20 },
   { language: 'css', source: '.a { @apply p-(2; }', message: 'Missing )', line: 1, column: 19 },
-  { language: 'css', source: '.a { b: c } }', message: 'Unexpected }', line: 1, column: 13 },
-  { language: 'scss', source: '@include a(1, 2', message: 'Missing )', line: 1, column: 16 },
+  { language: 'css', source: '.a { b: c } }', message: 'Unexpected } that closes nothing', line: 1, column: 13 },
+  { language: 'scss', source: '@include a(1, 2', message: 'Missing ) to close the ( on line 1', line: 1, column: 16 },
   { language: 'less', source: '@a: 1\n@b: 2;', message: 'Missing ;', line: 1, column: 6 },
 ])(
   'locates the syntax error in $source and refuses to format it',
@@ -176,7 +182,7 @@ test('reports what browsers do not read and still formats it', async () => {
   expect((body as { result: { message: string }[] }).result.map(({ message }) => message)).toEqual([
     'CSS has no // comments: use /* */',
     'Browsers ignore the rule after this semicolon',
-    'Unexpected syntax',
+    'Unexpected .d.',
   ]);
   expect(await format('css', source)).toBe('// a\n.a {\n  b: c;\n};\n.d. .g {\n  e: f;\n}\n');
 });

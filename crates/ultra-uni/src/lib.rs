@@ -1,3 +1,4 @@
+mod brackets;
 mod cases;
 pub mod clones;
 mod conditional;
@@ -873,11 +874,9 @@ fn diagnose(
 ) -> Result<Vec<lint::Diagnostic>, String> {
     if let Some(tree) = parse::custom_syntax(language, source) {
         let mut diagnostics = lint::custom_whitespace(language, &tree, options);
-        let errors = tree.errors.into_iter();
-        diagnostics.extend(lint::syntax_errors(
-            source,
-            errors.map(|error| (error.range, error.message)),
-        ));
+        let problems =
+            lint::custom_problems(language, tree, |text| parse::custom_syntax(language, text));
+        diagnostics.extend(lint::syntax_errors(source, problems));
         return Ok(lint::sorted(diagnostics));
     }
     let (_, written) = parse(language, source)?;
