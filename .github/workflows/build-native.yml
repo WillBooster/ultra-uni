@@ -21,7 +21,7 @@ jobs:
             platform: darwin-x64
             library: libultra_uni.dylib
           - os: windows-latest
-            platform: win32-x64-msvc
+            platform: win32-x64
             library: ultra_uni.dll
           # Build and load on glibc 2.28 so a newer runner cannot raise the minimum version.
           - os: ubuntu-latest

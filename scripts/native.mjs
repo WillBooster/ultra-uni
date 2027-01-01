@@ -1,10 +1,9 @@
 export function packageName(target) {
-  return '@willbooster/ultra-uni-' + target;
+  return 'ultra-uni-native-' + target;
 }
 
 export function platform() {
   const base = process.platform + '-' + process.arch;
-  if (process.platform === 'win32') return base + '-msvc';
   if (process.platform !== 'linux') return base;
   return base + (process.report.getReport().header.glibcVersionRuntime ? '-gnu' : '-musl');
 }

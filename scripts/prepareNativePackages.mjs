@@ -14,7 +14,7 @@ const targets = [
   'linux-arm64-musl',
   'linux-x64-gnu',
   'linux-x64-musl',
-  'win32-x64-msvc',
+  'win32-x64',
 ];
 const registry = 'https://registry.npmjs.org/';
 const integrity = z.object({ dist: z.object({ integrity: z.string() }) });
