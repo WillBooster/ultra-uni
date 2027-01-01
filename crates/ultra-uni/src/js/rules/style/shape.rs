@@ -2,10 +2,6 @@ use std::collections::HashMap;
 use std::ops::ControlFlow::{self, Break, Continue};
 
 use super::super::super::ast::{Ast, F, Id, K};
-use super::super::literals::string_value;
-
-/// How deep the comparison of two expressions goes, because each level can start two others.
-const MAX_COMPARED_DEPTH: usize = 20;
 
 /// How many links of a chain to look at, because each link can start a search of its own.
 const MAX_CHAIN: usize = 1_000;
@@ -13,7 +9,6 @@ const MAX_CHAIN: usize = 1_000;
 pub struct MethodCall<'a> {
     pub member: Id,
     pub object: Id,
-    pub property: Id,
     pub name: &'a str,
 }
 
@@ -25,9 +20,6 @@ pub fn method_call<'a>(ast: &Ast<'a>, call: Id) -> Option<MethodCall<'a>> {
     Some(MethodCall {
         member,
         object: ast.field(member, F::Object)?,
-        property: ast
-            .field(member, F::Property)
-            .or_else(|| ast.field(member, F::Index))?,
         name: ast.property_name(member)?,
     })
 }
@@ -192,47 +184,5 @@ pub fn parameter_default(ast: &Ast, parameter: Id) -> Option<Id> {
         K::RequiredParam | K::OptionalParam => ast.field(parameter, F::Value),
         K::AssignPattern => ast.field(parameter, F::Right),
         _ => None,
-    }
-}
-
-pub fn same_expression(ast: &Ast, left: Id, right: Id) -> bool {
-    same_within(ast, left, right, MAX_COMPARED_DEPTH)
-}
-
-// code-gauge-allow functionNcss -- one arm per kind of expression
-fn same_within(ast: &Ast, left: Id, right: Id, depth: usize) -> bool {
-    let Some(depth) = depth.checked_sub(1) else {
-        return false;
-    };
-    let (left, right) = (ast.peel_types(left), ast.peel_types(right));
-    let same_field = |field| match (ast.field(left, field), ast.field(right, field)) {
-        (Some(left), Some(right)) => same_within(ast, left, right, depth),
-        _ => false,
-    };
-    match (ast.kind(left), ast.kind(right)) {
-        (K::Super, K::Super) | (K::This, K::This) | (K::Null, K::Null) => true,
-        (K::Ident, K::Ident) | (K::Number, K::Number) | (K::Regex, K::Regex) => {
-            ast.text(left) == ast.text(right)
-        }
-        (K::True, K::True) | (K::False, K::False) => true,
-        (K::Str | K::Template, K::Str | K::Template) => match string_value(ast, left) {
-            Some(value) => string_value(ast, right) == Some(value),
-            None => ast.same(left, right),
-        },
-        (K::Binary, K::Binary) => {
-            ast.operator(left) == ast.operator(right) && same_field(F::Left) && same_field(F::Right)
-        }
-        (K::Unary, K::Unary) => {
-            ast.operator(left) == ast.operator(right) && same_field(F::Argument)
-        }
-        (K::Member | K::Subscript, K::Member | K::Subscript) => {
-            let same_name = match (ast.property_name(left), ast.property_name(right)) {
-                (Some(left), Some(right)) => left == right,
-                (None, None) => same_field(F::Index),
-                _ => false,
-            };
-            same_name && same_field(F::Object)
-        }
-        _ => false,
     }
 }

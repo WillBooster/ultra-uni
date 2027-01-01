@@ -8,12 +8,12 @@ use unicode_width::UnicodeWidthStr;
 const STEP: usize = 2;
 const MAX_INDENT: usize = 2 * LINE_WIDTH;
 
-pub(super) fn format(source: &str, line_width: usize) -> Result<String, Rejection> {
+pub(super) fn format(source: &str) -> Result<String, Rejection> {
     let tree = yaml::parse(source);
     if !tree.is_formattable() {
         return Err(Rejection::SyntaxError);
     }
-    let Some(output) = render(&tree, line_width) else {
+    let Some(output) = render(&tree) else {
         return Ok(source.to_owned());
     };
     drop(tree);
@@ -29,9 +29,9 @@ pub(super) fn format(source: &str, line_width: usize) -> Result<String, Rejectio
     }
 }
 
-fn render(tree: &SyntaxTree, line_width: usize) -> Option<String> {
-    let mut writer = Writer::new(tree, line_width);
-    let widths = flow_widths(tree, line_width);
+fn render(tree: &SyntaxTree) -> Option<String> {
+    let mut writer = Writer::new(tree);
+    let widths = flow_widths(tree);
     for node in tree.nodes() {
         while writer.blocks.last().is_some_and(|b| b.end <= node.index()) {
             writer.blocks.pop();
@@ -68,7 +68,6 @@ impl Block {
 }
 
 struct Writer<'t> {
-    line_width: usize,
     tree: &'t SyntaxTree<'t>,
     next_entry: usize,
     source: &'t str,
@@ -83,7 +82,7 @@ struct Writer<'t> {
 }
 
 impl<'t> Writer<'t> {
-    fn new(tree: &'t SyntaxTree<'t>, line_width: usize) -> Self {
+    fn new(tree: &'t SyntaxTree<'t>) -> Self {
         let source = tree.source;
         let prefix = if source.starts_with('\u{feff}') {
             "\u{feff}"
@@ -91,7 +90,6 @@ impl<'t> Writer<'t> {
             ""
         };
         Self {
-            line_width,
             tree,
             next_entry: 0,
             source,
@@ -119,7 +117,7 @@ impl<'t> Writer<'t> {
         }
         self.separate(node, indent, closing_break)?;
         if matches!(kind, "[" | "{") {
-            let split = self.column + width > self.line_width;
+            let split = self.column + width > LINE_WIDTH;
             self.flow.push(split);
             self.broken += usize::from(split);
         }
@@ -280,7 +278,7 @@ fn needs_space(previous: &str, kind: &str) -> bool {
     !(previous == "{" && kind == "}")
 }
 
-fn flow_widths(tree: &SyntaxTree, line_width: usize) -> Vec<usize> {
+fn flow_widths(tree: &SyntaxTree) -> Vec<usize> {
     let mut widths = vec![0; tree.len()];
     let mut start = Vec::new();
     let mut used = 0;
@@ -293,7 +291,7 @@ fn flow_widths(tree: &SyntaxTree, line_width: usize) -> Vec<usize> {
         }
         let text = node.text();
         used += if kind == "comment" || text.contains('\n') {
-            line_width + 1
+            LINE_WIDTH + 1
         } else {
             text.width()
         };

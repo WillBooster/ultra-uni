@@ -3,6 +3,7 @@
 mod functions;
 mod imports;
 
+use super::LINE_WIDTH;
 use super::{
     Layout,
     blocks::ends_with_semicolon,
@@ -11,7 +12,7 @@ use super::{
     shape::Shape,
     text::{is_multi_line, last_line, width},
 };
-use crate::{formatter::LINE_WIDTH, syntax::Node};
+use crate::syntax::Node;
 
 /// The widest `Name { a: b }` of a variant on one line, counted between the braces.
 const VARIANT_WIDTH: usize = 35;

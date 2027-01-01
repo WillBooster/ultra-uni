@@ -129,7 +129,6 @@ const formatCommand = defineCommand({
     cache,
     check: { ...flag('List the files that need formatting (default with files)'), conflicts: ['write'] },
     write: flag('Rewrite the files'),
-    profile: string('default|oxfmt', 'Formatting profile'),
     sortImports: flag('Sort imports'),
     sortPackageJson: flag('Sort the keys of package.json files'),
     ...inputOptions,
@@ -257,11 +256,9 @@ function compareFiles(flags) {
 
 function formatFiles(flags) {
   const options = {
-    ...(flags.profile === undefined ? {} : { profile: flags.profile }),
     sortImports: Boolean(flags.sortImports),
     sortPackageJson: Boolean(flags.sortPackageJson),
   };
-  if (flags.profile !== undefined) format('text', '', options);
   const cache = flags.cache ? cleanFiles('format', options) : undefined;
   const isStdin = flags.stdinFilepath !== undefined;
   const basename = isStdin ? path.win32.basename : path.basename;

@@ -1,11 +1,12 @@
 //! Binary operators, assignments, and other pairs of expressions.
 
+use super::LINE_WIDTH;
 use super::{
     Layout,
     shape::{INDENT, Shape},
     text::{count_breaks, first_line, fits, is_multi_line, last_line, width},
 };
-use crate::{formatter::LINE_WIDTH, syntax::Node};
+use crate::syntax::Node;
 
 struct Operand<'t> {
     node: Node<'t>,

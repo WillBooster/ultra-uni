@@ -1,6 +1,6 @@
 //! The room that a piece of code has.
 
-use crate::formatter::LINE_WIDTH;
+use super::LINE_WIDTH;
 
 pub const INDENT: usize = 4;
 

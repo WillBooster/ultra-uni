@@ -261,25 +261,14 @@ fn is_code(body: &str, tokens: &[Token], has_parameters: bool) -> bool {
     has_statement || has_parameters && body.starts_with('(') && !closes_early
 }
 
-/// Puts the lines of a macro body under its head, with the backslashes in one column.
+/// Puts the lines of a macro body under its head.
 fn with_splices(head: &str, lines: &[String]) -> String {
-    let mut all = vec![head.to_owned()];
-    all.extend(lines.iter().map(|line| {
-        if line.is_empty() {
-            String::new()
-        } else {
-            format!("  {line}")
-        }
-    }));
-    let width = |line: &String| line.width();
-    let last = all.len() - 1;
-    let column = all[..last].iter().map(width).max().unwrap_or(0) + 1;
-    let mut text = String::new();
-    for (index, line) in all.iter().enumerate() {
-        text.push_str(line);
-        if index < last {
-            text.extend(std::iter::repeat_n(' ', column - width(line)));
-            text.push_str("\\\n");
+    let mut text = head.to_owned();
+    for line in lines {
+        text.push_str(" \\\n");
+        if !line.is_empty() {
+            text.push_str("  ");
+            text.push_str(line);
         }
     }
     text
