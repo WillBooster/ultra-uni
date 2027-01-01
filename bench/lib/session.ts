@@ -174,7 +174,7 @@ export async function runSession(
   limits: Limits
 ): Promise<SessionResult> {
   const startedAt = Date.now();
-  const log = fs.openSync(transcript, 'w');
+  const log = fs.openSync(transcript, 'wx');
   const child = spawn(findProgram('claude'), claudeArguments(promptFor(task, condition), workspace, limits), {
     cwd: workspace,
     env: claudeEnvironment(workspace),

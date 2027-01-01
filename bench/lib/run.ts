@@ -87,7 +87,9 @@ async function runMissingSessions(root: string, conditions: Condition[], options
   );
   // A session of unknown cost can have spent its whole budget.
   const costBound = ({ costUsd }: SessionRecord) => costUsd ?? options.limits.maxBudgetUsd;
-  let spent = records.reduce((total, record) => total + costBound(record), 0);
+  // A killed run leaves transcripts without a record.
+  const unrecorded = listTranscripts(options.out).length - records.length;
+  let spent = records.reduce((total, record) => total + costBound(record), unrecorded * options.limits.maxBudgetUsd);
   const runAttempt = async (job: Job, attempt: number): Promise<SessionRecord> => {
     // A session in flight can still spend its own budget.
     if (spent + options.limits.maxBudgetUsd * options.concurrency > options.maxTotalUsd) {
@@ -104,7 +106,7 @@ async function runMissingSessions(root: string, conditions: Condition[], options
   };
   const work = async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
-      const first = recordsOf(job).length + 1;
+      const first = listTranscripts(options.out).filter((name) => name.startsWith(transcriptPrefix(job))).length + 1;
       let record = await runAttempt(job, first);
       for (let attempt = first + 1; record.end === 'infrastructure'; attempt++) {
         if (attempt >= first + maxAttempts) throw new Error(`${maxAttempts} attempts failed: ${record.detail}`);
@@ -116,6 +118,14 @@ async function runMissingSessions(root: string, conditions: Condition[], options
   for (const outcome of outcomes) {
     if (outcome.status === 'rejected') throw outcome.reason;
   }
+}
+
+function listTranscripts(out: string): string[] {
+  return fs.readdirSync(path.join(out, 'transcripts'));
+}
+
+function transcriptPrefix({ task, condition, repetition }: Job): string {
+  return `${task.id}-${condition.name}-${repetition}-`;
 }
 
 export function readRecords(out: string): SessionRecord[] {
@@ -185,8 +195,12 @@ async function runJob(
   { out, limits }: RunOptions
 ): Promise<SessionRecord> {
   const workspace = createWorkspace(root, task, condition);
-  const name = `${task.id}-${condition.name}-${repetition}-${attempt}`;
-  const result = await runSession(task, condition, workspace, path.join(out, 'transcripts', `${name}.jsonl`), limits);
+  const transcript = path.join(
+    out,
+    'transcripts',
+    `${transcriptPrefix({ task, condition, repetition })}${attempt}.jsonl`
+  );
+  const result = await runSession(task, condition, workspace, transcript, limits);
   const { passed, message } = checkWorkspace(root, task, workspace);
   return {
     task: task.id,
