@@ -3,8 +3,8 @@
 //! A handler for one specific type names the failure that the code expects, as in
 //! `except KeyError: pass`, so only the types in `BROAD` count where a language has types.
 //!
-//! `promise.catch(() => {})` is not one of them: it also marks a promise as handled whose error
-//! another caller receives.
+//! `promise.catch(() => {})` is not one of them: it can serve only to mark a promise as handled whose
+//! error another caller receives, and the file need not show which promise callers use.
 
 use std::ops::Range;
 
