@@ -6,7 +6,7 @@ use super::{File, Mistake, line_at};
 use crate::tree::{code_children, walk};
 
 /// The built-in names of every Python version, and the names that common hosts add.
-const BUILTINS: &str = "ArithmeticError AssertionError AttributeError BaseException BaseExceptionGroup BlockingIOError BrokenPipeError BufferError BytesWarning ChildProcessError ConnectionAbortedError ConnectionError ConnectionRefusedError ConnectionResetError DeprecationWarning EOFError Ellipsis EncodingWarning EnvironmentError Exception ExceptionGroup False FileExistsError FileNotFoundError FloatingPointError FutureWarning GeneratorExit IOError ImportError ImportWarning IndentationError IndexError InterruptedError IsADirectoryError KeyError KeyboardInterrupt LookupError MemoryError ModuleNotFoundError NameError None NotADirectoryError NotImplemented NotImplementedError OSError OverflowError PendingDeprecationWarning PermissionError ProcessLookupError PythonFinalizationError RecursionError ReferenceError ResourceWarning RuntimeError RuntimeWarning StopAsyncIteration StopIteration SyntaxError SyntaxWarning SystemError SystemExit TabError TimeoutError True TypeError UnboundLocalError UnicodeDecodeError UnicodeEncodeError UnicodeError UnicodeTranslateError UnicodeWarning UserWarning ValueError Warning WindowsError ZeroDivisionError abs aiter all anext any ascii bin bool breakpoint bytearray bytes callable chr classmethod compile complex copyright credits delattr dict dir divmod enumerate eval exec exit filter float format frozenset getattr globals hasattr hash help hex id input int isinstance issubclass iter len license list locals map max memoryview min next object oct open ord pow print property quit range repr reversed round set setattr slice sorted staticmethod str sum super tuple type vars zip \
+const BUILTINS: &str = "ArithmeticError AssertionError AttributeError BaseException BaseExceptionGroup BlockingIOError BrokenPipeError BufferError BytesWarning ChildProcessError ConnectionAbortedError ConnectionError ConnectionRefusedError ConnectionResetError DeprecationWarning EOFError Ellipsis EncodingWarning EnvironmentError Exception ExceptionGroup False FileExistsError FileNotFoundError FloatingPointError FutureWarning GeneratorExit IOError ImportError ImportWarning IndentationError IndexError InterruptedError IsADirectoryError KeyError KeyboardInterrupt LookupError MemoryError ModuleNotFoundError NameError None NotADirectoryError NotImplemented NotImplementedError OSError OverflowError PendingDeprecationWarning PermissionError ProcessLookupError PythonFinalizationError RecursionError ReferenceError ResourceWarning RuntimeError RuntimeWarning StopAsyncIteration StopIteration SyntaxError SyntaxWarning SystemError SystemExit TabError TimeoutError True TypeError UnboundLocalError UnicodeDecodeError UnicodeEncodeError UnicodeError UnicodeTranslateError UnicodeWarning UserWarning ValueError Warning WindowsError ZeroDivisionError abs aiter all anext any ascii bin bool breakpoint bytearray bytes callable chr classmethod compile complex copyright credits delattr dict dir divmod enumerate eval exec exit filter float format frozenset getattr globals hasattr hash help hex id input int isinstance issubclass iter len license list locals map max memoryview min next object oct open ord pow print property quit range repr reversed round set setattr slice sorted staticmethod str sum super tuple type vars zip _IncompleteInputError ImportCycleError frozendict sentinel \
     apply basestring buffer cmp coerce execfile file intern long raw_input reduce reload unichr unicode xrange StandardError \
     reveal_type reveal_locals _ ngettext get_ipython display get_config In Out dbutils spark sc";
 
@@ -25,6 +25,8 @@ const HOSTS: &[&str] = &[
 const DYNAMIC: &[&str] = &[
     "globals()",
     "exec(",
+    "execfile(",
+    "_convert_(",
     "locals().update",
     "__builtins__",
     "builtins.",
@@ -235,7 +237,8 @@ fn is_guarded(file: File, node: Node) -> bool {
         })
 }
 
-/// Reports a mutable default value that the function changes, which changes it for later calls.
+/// Reports a mutable default value that the function changes and returns. One that it only changes
+/// can keep state between calls on purpose.
 fn defaults(file: File, function: Node, mistakes: &mut Vec<Mistake>) {
     let (Some(parameters), Some(body)) = (
         function.child_by_field_name("parameters"),
@@ -262,31 +265,37 @@ fn defaults(file: File, function: Node, mistakes: &mut Vec<Mistake>) {
         if is_mutable
             && !is_cache
             && body.descendant_count() <= MAX_NODES
-            && changes(file, body, name)
+            && changes_and_returns(file, body, name)
         {
             mistakes.push(Mistake {
                 rule: "mutable-argument-default",
                 range: value.byte_range(),
-                message: format!("Calls share this default value and the function changes it; default `{name}` to `None` and create the value in the body"),
+                message: format!("Calls share this default value, which the function changes and returns; default `{name}` to `None` and create the value in the body"),
             });
         }
     }
 }
 
-fn changes(file: File, body: Node, name: &str) -> bool {
+fn changes_and_returns(file: File, body: Node, name: &str) -> bool {
     let mut changed = false;
+    let mut returned = false;
     let mut replaced = false;
     walk(body, |node, _| {
         if node.kind() == "identifier" && file.text(node) == name {
             match role(node) {
                 Role::Binding => replaced = true,
-                Role::Use => changed |= is_changed(file, node),
+                Role::Use => {
+                    changed |= is_changed(file, node);
+                    returned |= node
+                        .parent()
+                        .is_some_and(|it| it.kind() == "return_statement");
+                }
                 Role::Label => {}
             }
         }
         !replaced
     });
-    changed && !replaced
+    changed && returned && !replaced
 }
 
 fn is_changed(file: File, node: Node) -> bool {

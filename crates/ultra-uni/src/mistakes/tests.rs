@@ -309,7 +309,7 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
         ),
         (
             "rust",
-            "fn f() {\n  match a() { Ok(b) => c(b), Err(A::B) => d(), Err(_) => {} }\n  if let Err(A::B) = a() {}\n}\n",
+            "fn f() {\n  match a() { Ok(b) => c(b), Err(A::B) => d(), Err(_) => {} }\n  if let Err(A::B) = a() {}\n  match a() { Err(_) => {} _ => panic!(\"no error\") }\n}\n",
         ),
         (
             "zig",
@@ -450,6 +450,7 @@ fn reports_python_names_that_nothing_defines() {
         "class A[T]:\n    b: T\ntype C = A\n",
         "unknown()  # noqa: F821\n",
         "globals()['a'] = 1\na\n",
+        "IntEnum._convert_('A', __name__, b, c)\nA\n",
         "hass.states.get(data.get('a'))\n",
     ] {
         assert_lines("python", source, rule, &[]);
@@ -461,14 +462,15 @@ fn reports_python_defaults_that_the_function_changes() {
     let rule = "mutable-argument-default";
     assert_lines(
         "python",
-        "def f(a, b=[], *, c: dict = {}):\n    b.append(a)\n    c[a] = 1\n",
+        "def f(a, b=[]):\n    b.append(a)\n    return b\ndef g(a, *, c: dict = {}):\n    c[a] = 1\n    return c\n",
         rule,
-        &[1, 1],
+        &[1, 4],
     );
     for source in [
         "def f(a=[]):\n    return list(a)\n",
         "def f(a=[]):\n    a = list(a)\n    a.append(1)\n",
-        "def f(a, cache={}):\n    cache[a] = 1\n",
+        "def f(a, cache={}):\n    cache[a] = 1\n    return cache\n",
+        "def f(a=[0]):\n    a[0] += 1\n    return a[0]\n",
         "def f(a=()):\n    a.append(1)\n",
     ] {
         assert_lines("python", source, rule, &[]);

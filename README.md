@@ -356,7 +356,7 @@ Each diagnostic has a stable rule ID and a half-open range. Lines and columns st
 | `no-focused-tests`         | `it.only`, `test.only`, `describe.only`, `fit` and `fdescribe` in JavaScript and TypeScript                       |
 | `constant-assertion`       | `expect(true).toBe(true)` and other assertions that compare a literal with itself                                 |
 | `undefined-name`           | A Python name that nothing in the file defines or imports                                                         |
-| `mutable-argument-default` | A mutable default value that a Python function changes                                                            |
+| `mutable-argument-default` | A mutable default value that a Python function changes and returns                                                |
 
 `syntax-error` defaults to `error`. The other rules in this table default to `warning`. The `rules` option of `lint` and `fix` sets the severity of a rule or turns it off.
 
@@ -385,7 +385,7 @@ A handler for a specific type, such as `except ValueError: pass`, names the fail
 | Python                                                                         | `except:`, `except Exception:` and `except BaseException:` with only `pass` or `...`                                                                                                                                                |
 | Ruby                                                                           | `rescue` without a type, or of `StandardError` or `Exception`, unless later code reads the variable                                                                                                                                 |
 | Go                                                                             | `if err != nil {}` and `defer func() { recover() }()`. Go has no exceptions. `_ = call()` does not count, because it says that the code does not want the error                                                                     |
-| Rust                                                                           | `if let Err(_) = call() {}` and `Err(_) => {}` when no other arm matches an `Err`. `let _ = call();` and `.ok()` do not count, for the same reason                                                                                  |
+| Rust                                                                           | `if let Err(_) = call() {}` and `Err(_) => {}` when no other arm matches an `Err` and not all others panic. `let _ = call();` and `.ok()` do not count, for the same reason                                                         |
 | Zig                                                                            | `call() catch {}`, except in a `defer`, after `_ =`, for a sleep, and for output to `stderr`, `stdout`, a log or a terminal. `else \|_\| {}` does not count, because the syntax requires it                                         |
 | Haskell                                                                        | `\(_ :: SomeException) -> return ()`, also with `pure ()`, as an argument of `catch` or `handle`                                                                                                                                    |
 | Dunlin                                                                         | None: every arm of a `match` has to give a value                                                                                                                                                                                    |
@@ -397,7 +397,7 @@ A handler for a specific type, such as `except ValueError: pass`, names the fail
 
 #### Python names
 
-`undefined-name` reports a name only if no scope in the file binds it, and once per file. It skips scripts of SCons and Home Assistant, which supply names of their own, files with syntax errors, star imports, `exec` or `globals()`, and lines with `noqa`. `mutable-argument-default` needs a change of the parameter in the function, such as `items.append(item)`, and accepts names for caches and private names.
+`undefined-name` reports a name only if no scope in the file binds it, and once per file. It skips scripts of SCons and Home Assistant, which supply names of their own, files with syntax errors, star imports, `exec`, `globals()` or `Enum._convert_`, and lines with `noqa`. `mutable-argument-default` needs a function that changes the parameter, as in `items.append(item)`, and returns it, because a function that only changes it can keep state on purpose. It accepts names for caches and private names.
 
 No rule reports `@ts-ignore`, because the source does not show whether the error it hides is one of the code or of a type declaration.
 

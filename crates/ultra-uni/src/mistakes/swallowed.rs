@@ -13,7 +13,7 @@ use tree_sitter::Node;
 use super::{File, Mistake, comments, line_at};
 use crate::tree::{code_children, next_code_sibling, walk};
 
-const MESSAGE: &str = "This handler discards the error; handle, log or rethrow it, or add a comment that says why ignoring it is right";
+const MESSAGE: &str = "This handler discards the error; handle, log or rethrow it, or add a comment inside it that says why ignoring it is right";
 
 /// Words in a comment next to a handler that explain why it has no code.
 const REASONS: &[&str] = &[
@@ -753,7 +753,13 @@ fn rust_pattern<'a>(file: File<'a>, constructor: Node<'a>) -> Option<Handler<'a>
                 let pattern = other.child_by_field_name("pattern");
                 *other != arm && pattern.is_some_and(|it| file.text(it).contains("Err"))
             };
-            if code_children(arm.parent()?).iter().any(handles) {
+            let arms = code_children(arm.parent()?);
+            // A test panics when the call succeeds.
+            let expects_error = arms
+                .iter()
+                .filter(|other| other.kind() == "match_arm" && **other != arm)
+                .all(|other| panics(file, other));
+            if expects_error || arms.iter().any(handles) {
                 return None;
             }
             (arm, arm.child_by_field_name("value")?)
@@ -771,6 +777,16 @@ fn rust_pattern<'a>(file: File<'a>, constructor: Node<'a>) -> Option<Handler<'a>
         tried: None,
         name: Some(name),
     })
+}
+
+fn panics(file: File, arm: &Node) -> bool {
+    let value = arm
+        .child_by_field_name("value")
+        .map_or("", |value| file.text(value));
+    let value = value.trim_start_matches(['{', ' ', '\n', '\r', '\t']);
+    ["panic!", "unreachable!", "todo!", "unimplemented!"]
+        .iter()
+        .any(|call| value.starts_with(call))
 }
 
 /// `call() catch {}`.
