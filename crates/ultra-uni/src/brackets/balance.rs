@@ -202,11 +202,6 @@ impl Edit {
         }
     }
 
-    /// How many bytes longer the text is after this edit.
-    pub fn added(&self) -> usize {
-        self.inserted().len()
-    }
-
     fn inserted(&self) -> String {
         match self {
             Self::Insert {
@@ -216,6 +211,16 @@ impl Edit {
                 None => bracket.to_string(),
             },
             Self::Remove { .. } => String::new(),
+        }
+    }
+
+    /// The length of `inserted`, whose text can be too much for the memory of a Worker.
+    pub fn added(&self) -> usize {
+        match self {
+            Self::Insert {
+                bracket, indent, ..
+            } => bracket.len_utf8() + indent.map_or(0, |indent| 1 + indent as usize),
+            Self::Remove { .. } => 0,
         }
     }
 
