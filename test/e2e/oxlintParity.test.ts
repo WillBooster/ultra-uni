@@ -137,18 +137,13 @@ export class Timer {
 
 const styleRules = [
   'eqeqeq',
-  'object-shorthand',
-  'typescript/consistent-type-definitions',
   'typescript/no-explicit-any',
   'unicorn/no-array-for-each',
   'unicorn/no-array-reverse',
   'unicorn/no-array-sort',
-  'unicorn/no-unnecessary-array-flat-depth',
-  'unicorn/no-unnecessary-slice-end',
   'unicorn/prefer-node-protocol',
   'unicorn/prefer-number-properties',
   'unicorn/prefer-string-slice',
-  'unicorn/prefer-string-trim-start-end',
   'unicorn/require-array-join-separator',
   'unicorn/require-number-to-fixed-digits-argument',
   'unicorn/throw-new-error',
@@ -176,36 +171,14 @@ const preferenceRules = [
   'promise/param-names',
   'typescript/consistent-type-imports',
   'typescript/explicit-function-return-type',
-  'unicorn/catch-error-name',
-  'unicorn/consistent-existence-index-check',
-  'unicorn/consistent-function-scoping',
-  'unicorn/escape-case',
   'unicorn/explicit-length-check',
   'unicorn/new-for-builtins',
   'unicorn/no-array-method-this-argument',
-  'unicorn/no-array-reduce',
-  'unicorn/no-await-expression-member',
-  'unicorn/no-hex-escape',
-  'unicorn/no-lonely-if',
-  'unicorn/no-null',
   'unicorn/no-object-as-default-parameter',
-  'unicorn/no-useless-undefined',
-  'unicorn/numeric-separators-style',
-  'unicorn/prefer-at',
   'unicorn/prefer-code-point',
-  'unicorn/prefer-dom-node-append',
   'unicorn/prefer-global-this',
-  'unicorn/prefer-optional-catch-binding',
-  'unicorn/prefer-query-selector',
-  'unicorn/prefer-spread',
-  'unicorn/prefer-string-raw',
-  'unicorn/prefer-string-replace-all',
   'unicorn/prefer-structured-clone',
-  'unicorn/prefer-ternary',
   'unicorn/prefer-top-level-await',
-  'unicorn/prefer-type-error',
-  'unicorn/switch-case-braces',
-  'unicorn/text-encoding-identifier-case',
 ];
 
 const preferences = {
@@ -214,13 +187,7 @@ import { Both, run } from 'b';
 import * as space from 'c';
 import type { Known } from 'd';
 export type All = [Marked, First, Known, space.Inner, typeof Both, import('e').Late];
-export const made: Default = new Both(value);
-try { run(); } catch (e) { run(e); }
-try { run(); } catch (_cause) { run(); }
-try { run(); } catch (parseError) { run(parseError); }
-try { run(); } catch (_) { run(_); }
-run().catch((reason) => run(reason));
-run().then(undefined, (failure) => run(failure));
+export const made: Default = run(new Both(value));
 new Promise((ok, reject) => ok(reject));
 new Promise((_resolve, fail) => fail(_resolve));
 `,
@@ -237,49 +204,16 @@ export function defaults(options = { deep: true }, plain = {}): void { use(optio
 export function none(): undefined { return undefined; }
 export const nothing = (): void => { let empty = undefined; use(empty, undefined); return undefined; };
 `,
-  'methods.js': `const index = items.indexOf(a);
-if (index < 0) run(index);
-if (index >= 0) run(index);
-if (index > -1) run(index);
-if (index === -1) run(index);
-if (items.length || !set.size) run();
+  'methods.js': `if (items.length || !set.size) run();
 if (items.length > 0) run();
 if (items.length >= 1) run();
-export const last = items[items.length - 1];
-export const near = items.slice(-1)[0];
-export const total = items.reduce((sum, item) => sum + item, 0);
-export const merged = items.reduce((all, item) => all.concat(item));
 export const kept = items.filter(check, context);
-export const copy = [Array.from(items), items.slice(), items.concat(more), text.split('')];
-export const clean = text.replace(/a/g, 'b').replace('a', 'b');
 export const code = text.charCodeAt(0) + String.fromCharCode(1);
 export const cloned = JSON.parse(JSON.stringify(items));
 export const built = [Array(2), Map(), new String('a'), new Map(), Object(items) === items];
-document.body.appendChild(node);
-document.getElementById('main').append(document.getElementsByClassName('a b')[0]);
 export const width = window.innerWidth + window.document.title + self.name + typeof window;
 `,
-  'texts.js': `export const numbers = [10000, 1_000, 0xabcdef12, 1234.56789, 12345n, 0b10101010101];
-export const escapes = ['\\x1b', '\\u00ff', \`\\xaf\`, /\\x1b/, '\\u00FF'];
-export const raw = ['C:\\\\dir', 'a\\\\b\\n', "it's \\\\"];
-readFile(name, 'utf-8');
-readFile(name, 'UTF-8');
-export const empty = value == null || value === null || Object.create(null);
-export const first = (await load()).name;
-`,
-  'branches.js': `switch (value) {
-  case 1: run(); break;
-  case 2: { run(); break; }
-  case 3:
-  default: run();
-}
-if (value) { result = 1; } else { result = 2; }
-if (value) { result = 1; } else { other = 2; }
-if (value) { if (other) run(); }
-if (value) { run(); } else { if (other) run(); }
-if (typeof value !== 'string') throw new Error('text');
-if (!value) throw new Error('missing');
-run().then(finish);
+  'promises.js': `run().then(finish);
 (async () => { await run(); })();
 `,
 };
