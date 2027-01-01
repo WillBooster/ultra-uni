@@ -91,9 +91,9 @@ impl Search {
         })
     }
 
-    /// Takes what it costs to parse `text` from the budget, unless too little is left.
-    pub fn spend(&mut self, text: &str) -> bool {
-        let rest = self.budget.checked_sub(text.len());
+    /// Takes what it costs to parse `bytes` from the budget, unless too little is left.
+    pub fn spend(&mut self, bytes: usize) -> bool {
+        let rest = self.budget.checked_sub(bytes);
         self.budget = rest.unwrap_or(self.budget);
         rest.is_some()
     }
@@ -154,10 +154,11 @@ impl Search {
             if !located.repairs.accept(&suggestion) {
                 continue;
             }
-            let text = suggestion.edit.apply(&located.text);
-            if !self.spend(&text) {
+            // The text itself can already be too much for the memory of a Worker.
+            if !self.spend(located.text.len() + suggestion.edit.added()) {
                 break;
             }
+            let text = suggestion.edit.apply(&located.text);
             let Some(parsed) = parse(&text) else {
                 break;
             };

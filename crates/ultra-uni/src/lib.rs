@@ -901,20 +901,14 @@ fn format_edit(language: &str, source: &str, options: FormatOptions) -> Result<E
             diagnostics: Vec::new(),
         },
         Err(error) => {
-            let located = lint::syntax_errors(source, error.problem);
-            let mut diagnostics = diagnose(language, source, &lint::Options::default())?;
-            // The grammar can report the same mistake at other code of that line.
-            diagnostics.retain(|diagnostic| {
-                diagnostic.rule == "syntax-error"
-                    && located
-                        .iter()
-                        .all(|it| it.start.line != diagnostic.start.line)
-            });
-            diagnostics.extend(located);
+            let mut diagnostics = match error.incomplete {
+                Some(incomplete) => diagnose_incomplete(language, source, incomplete)?,
+                None => diagnose(language, source, &lint::Options::default())?,
+            };
+            diagnostics.retain(|diagnostic| diagnostic.rule == "syntax-error");
             if diagnostics.is_empty() {
                 return Err(error.message);
             }
-            let diagnostics = lint::sorted(diagnostics);
             EditResult {
                 code: source.to_owned(),
                 diagnostics,
@@ -923,18 +917,40 @@ fn format_edit(language: &str, source: &str, options: FormatOptions) -> Result<E
     })
 }
 
+/// What is missing at the place that the formatter found, and what is still wrong in the code with
+/// it. The grammar often reports the same mistake at other tokens.
+fn diagnose_incomplete(
+    language: &str,
+    source: &str,
+    incomplete: formatter::Incomplete,
+) -> Result<Vec<lint::Diagnostic>, String> {
+    let located = lint::syntax_errors(source, [incomplete.problem()]);
+    let completed = incomplete.complete(source);
+    let mut diagnostics = diagnose(language, &completed, &lint::Options::default())?;
+    let (at, added) = (located[0].start, incomplete.token().len() as u32);
+    for position in diagnostics
+        .iter_mut()
+        .flat_map(|it| [&mut it.start, &mut it.end])
+    {
+        if position.line == at.line && position.column > at.column {
+            position.column -= added;
+        }
+    }
+    diagnostics.extend(located);
+    Ok(lint::sorted(diagnostics))
+}
+
 /// Why a file cannot be formatted.
 struct FormatError {
     message: String,
-    /// The syntax error, if the formatter located it.
-    problem: Option<brackets::Problem>,
+    incomplete: Option<formatter::Incomplete>,
 }
 
 impl From<String> for FormatError {
     fn from(message: String) -> Self {
         Self {
             message,
-            problem: None,
+            incomplete: None,
         }
     }
 }
@@ -947,10 +963,10 @@ fn format_source(
     // Parsing comes later, because the trees of large files take much memory.
     match formatter::format_tokens(language, source) {
         Some(Ok(formatted)) => return Ok(formatted),
-        Some(Err(formatter::Rejection::IncompleteStatement(problem))) => {
+        Some(Err(formatter::Rejection::IncompleteStatement(incomplete))) => {
             return Err(FormatError {
                 message: SYNTAX_ERROR.to_owned(),
-                problem: Some(problem),
+                incomplete: Some(incomplete),
             });
         }
         _ => {}

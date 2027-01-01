@@ -202,6 +202,11 @@ impl Edit {
         }
     }
 
+    /// How many bytes longer the text is after this edit.
+    pub fn added(&self) -> usize {
+        self.inserted().len()
+    }
+
     fn inserted(&self) -> String {
         match self {
             Self::Insert {
@@ -217,7 +222,7 @@ impl Edit {
     /// Whether what is at `offset` in the text after this edit comes from it.
     pub fn has_inserted(&self, offset: usize) -> bool {
         match self {
-            Self::Insert { at, .. } => (*at..*at + self.inserted().len()).contains(&offset),
+            Self::Insert { at, .. } => (*at..*at + self.added()).contains(&offset),
             Self::Remove { .. } => false,
         }
     }
@@ -226,7 +231,7 @@ impl Edit {
     pub fn before(&self, offset: usize) -> usize {
         match self {
             Self::Insert { at, .. } if offset > *at => {
-                (*at).max(offset.saturating_sub(self.inserted().len()))
+                (*at).max(offset.saturating_sub(self.added()))
             }
             _ => offset,
         }

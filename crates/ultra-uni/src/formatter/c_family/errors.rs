@@ -18,10 +18,31 @@ pub struct Suspicion {
     /// From the token before that place to the second one after it, because the grammar can still
     /// accept the first.
     place: Range<usize>,
-    /// Where the code would continue.
-    at: usize,
+    incomplete: Incomplete,
+}
+
+/// A place where the code lacks a token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Incomplete {
+    pub at: usize,
     /// The missing separator, or `None` for a missing operand.
     separator: Option<&'static str>,
+}
+
+impl Incomplete {
+    pub fn problem(self) -> Problem {
+        let missing = self.separator.unwrap_or("operand");
+        (self.at..self.at, format!("Missing {missing}"))
+    }
+
+    /// The token that completes the code. Any operand does, so this takes one of a single column.
+    pub fn token(self) -> &'static str {
+        self.separator.unwrap_or("0")
+    }
+
+    pub fn complete(self, source: &str) -> String {
+        [&source[..self.at], self.token(), &source[self.at..]].concat()
+    }
 }
 
 /// The grammar accepts a call on its own line as a possible macro. A missing
@@ -48,7 +69,7 @@ pub fn confirmed(
     source: &str,
     suspicions: &[Suspicion],
     errors_of: impl Fn(&str) -> Vec<Range<usize>>,
-) -> Option<Problem> {
+) -> Option<Incomplete> {
     // Each suspicion beside an error of the grammar takes another parse.
     const MOST_BYTES: usize = 8 << 20;
     if suspicions.is_empty() || source.len() > LARGEST_FILE {
@@ -66,17 +87,12 @@ pub fn confirmed(
     suspicions
         .iter()
         .filter(is_near)
-        .filter(|suspicion| checked.insert((suspicion.at, suspicion.separator)))
+        .filter(|suspicion| checked.insert(suspicion.incomplete))
         .take(1 + MOST_BYTES / (source.len() + 1))
-        .find(|&&Suspicion { at, separator, .. }| {
-            separator.is_none_or(|separator| {
-                let completed = [&source[..at], separator, &source[at..]].concat();
-                errors_of(&completed).len() < errors.len()
-            })
-        })
-        .map(|&Suspicion { at, separator, .. }| {
-            let message = format!("Missing {}", separator.unwrap_or("operand"));
-            (at..at, message)
+        .map(|suspicion| suspicion.incomplete)
+        .find(|incomplete| {
+            incomplete.separator.is_none()
+                || errors_of(&incomplete.complete(source)).len() < errors.len()
         })
 }
 
@@ -87,8 +103,10 @@ impl Suspicion {
         let after = view.token(view.mate_or(next));
         Self {
             place: before.start as usize..after.end as usize,
-            at: before.end as usize,
-            separator,
+            incomplete: Incomplete {
+                at: before.end as usize,
+                separator,
+            },
         }
     }
 }
@@ -207,8 +225,10 @@ pub fn operands(view: &View, found: &mut Vec<Suspicion>) {
         let last = view.token(index - 1);
         found.push(Suspicion {
             place: last.start as usize..last.end as usize,
-            at: last.end as usize,
-            separator: None,
+            incomplete: Incomplete {
+                at: last.end as usize,
+                separator: None,
+            },
         });
     }
 }

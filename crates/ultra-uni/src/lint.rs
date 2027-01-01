@@ -668,7 +668,7 @@ fn check_broken(
     // A bracket that another configuration lacks can be right in this one.
     if corrected.is_some()
         && !brackets.knows(corrected.as_ref(), &parsed.problems)
-        && brackets.spend(code)
+        && brackets.spend(code.len())
         && let Some(original) = parse(code)
         && original.problems.len() <= parsed.problems.len()
     {

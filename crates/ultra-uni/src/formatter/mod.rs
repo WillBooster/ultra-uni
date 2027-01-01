@@ -125,6 +125,7 @@ use std::{
 
 use tree_sitter::Tree;
 
+pub use self::c_family::Incomplete;
 use self::comments::{Attached, Comments};
 pub use self::comments::{CommentContext, Placement, default_placement};
 pub use self::doc::{Doc, Docs, GroupId, Indent};
@@ -132,7 +133,6 @@ use self::printer::Printed;
 pub use self::quotes::{normalize_quotes, requote};
 use self::regions::Region;
 use crate::{
-    brackets::Problem,
     parse,
     preprocessor::{self, Recovery},
     syntax::{Node, SyntaxTree, css::parse_declarations},
@@ -343,7 +343,7 @@ pub enum Normalized<'a> {
 pub enum Rejection {
     ParseFailed(String),
     SyntaxError,
-    IncompleteStatement(Problem),
+    IncompleteStatement(Incomplete),
     TooDeep,
     /// The output would take too much memory.
     TooLarge,

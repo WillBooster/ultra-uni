@@ -23,7 +23,7 @@ mod view;
 
 use std::{borrow::Cow, ops::Range};
 
-pub use self::errors::syntax_error_ranges;
+pub use self::errors::{Incomplete, syntax_error_ranges};
 use self::{
     lexer::{Dialect, Kind, Token},
     names::Names,
@@ -59,10 +59,9 @@ pub fn format(
     let formatted =
         layout(&normalized, &tokens, cpp, configurations, errors_of).map_err(|rejection| {
             match rejection {
-                Rejection::IncompleteStatement((range, message)) => {
-                    let original = |offset| mark.len() + before_normalization(text, offset);
-                    let range = original(range.start)..original(range.end);
-                    Rejection::IncompleteStatement((range, message))
+                Rejection::IncompleteStatement(mut incomplete) => {
+                    incomplete.at = mark.len() + before_normalization(text, incomplete.at);
+                    Rejection::IncompleteStatement(incomplete)
                 }
                 rejection => rejection,
             }
@@ -182,8 +181,8 @@ fn layout(
     if !is_laid_out {
         return Err(Rejection::SyntaxError);
     }
-    if let Some(problem) = errors::confirmed(source, &suspicions, errors_of) {
-        return Err(Rejection::IncompleteStatement(problem));
+    if let Some(incomplete) = errors::confirmed(source, &suspicions, errors_of) {
+        return Err(Rejection::IncompleteStatement(incomplete));
     }
     output::keep_covered_lines(source, tokens, &mut gaps);
     output::keep_disabled(source, tokens, &mut gaps);
