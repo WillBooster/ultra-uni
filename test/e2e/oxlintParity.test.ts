@@ -188,8 +188,8 @@ import * as space from 'c';
 import type { Known } from 'd';
 export type All = [Marked, First, Known, space.Inner, typeof Both, import('e').Late];
 export const made: Default = run(new Both(value));
-new Promise((ok, reject) => ok(reject));
-new Promise((_resolve, fail) => fail(_resolve));
+new Promise((reject, resolve) => resolve(reject));
+new Promise((_reject) => _reject());
 `,
   'functions.ts': `import { use } from 'a';
 export function outer(own: number) { function free(a: number) { return use(a); } return free(own); }

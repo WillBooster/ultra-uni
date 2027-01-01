@@ -130,14 +130,15 @@ fn param_names(ctx: &mut Ctx, id: Id) {
     if !ast.is(executor, &[K::Arrow, K::Function, K::Generator]) {
         return;
     }
-    for (parameter, expected) in parameters(ast, executor).zip(["resolve", "reject"]) {
+    let roles = [("resolve", "reject"), ("reject", "resolve")];
+    for (parameter, (role, other)) in parameters(ast, executor).zip(roles) {
         let name = parameter_pattern(ast, parameter);
         let text = ast.text(name);
-        if ast.kind(name) == K::Ident && text.strip_prefix('_').unwrap_or(text) != expected {
+        if ast.kind(name) == K::Ident && text.strip_prefix('_').unwrap_or(text) == other {
             ctx.report(
                 PARAM_NAMES,
                 name,
-                format!("Name this parameter of the `Promise` constructor `{expected}`"),
+                format!("The `Promise` constructor passes `{role}` here, not `{other}`"),
             );
         }
     }

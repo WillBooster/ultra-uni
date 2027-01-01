@@ -441,7 +441,9 @@ mod tests {
         let curried =
             include_str!("../../../../../test/fixtures/oss/t3code-ProviderCommitBatch.ts");
         let children = include_str!("../../../../../test/fixtures/oss/react-grid-layout-utils.ts");
+        let executor = include_str!("../../../../../test/fixtures/oss/trpc-ws-utils.ts");
         for (source, rule) in [
+            (executor, super::PARAM_NAMES),
             (factory, super::THROW),
             (curried, super::THROW),
             (children, super::FOR_EACH),
