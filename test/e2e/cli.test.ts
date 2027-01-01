@@ -660,7 +660,7 @@ function runWithCachedInputs(args: string[]): { status: number | null; stderr: s
         return {
           shortCircuit: true,
           format: 'module',
-          source: "export * from './node.js?real'; export function format() { throw Error('cache miss') } export { format as lint }",
+          source: "export * from './node.js?real'; export function format() { throw Error('cache miss') } export { format as formatWithDiagnostics, format as lint }",
         };
       },
     });
