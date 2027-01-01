@@ -749,6 +749,22 @@ test('keeps invalid input and does not emit partial totals', () => {
   expect(run(['format', '--write', '--stdin-filepath', 'valid.ts']).status).toBe(2);
 });
 
+test('locates each change between repeated lines and joins only the ranges over the limit', () => {
+  const file = path.join(cwd, 'app.js');
+  const fix = (source: string): string => {
+    writeFileSync(file, source);
+    return run(['lint', '--fix-dangerously', 'app.js']).stdout;
+  };
+  const ticks = 'await tick();\n'.repeat(3);
+  expect(fix(`const unused = 1;\n${ticks}const extra = 2;\nexport {};\n`)).toBe(
+    'changed app.js: after 0 (-1), after 3 (-1)\n'
+  );
+  expect(fix(`if (!!a) run();\n${ticks}if (!!b) run();\n`)).toBe('changed app.js: 1, 5\n');
+  const ranges = fix(`if (!!a) run();\n${ticks}`.repeat(22)).trim().split(', ');
+  expect(ranges).toHaveLength(20);
+  expect(ranges.slice(0, 2)).toEqual(['changed app.js: 1-9', '13']);
+});
+
 test('lists copies across files and fails without a result when a file cannot be read', () => {
   const load = [
     'export async function load(id: string) {',
