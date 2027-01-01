@@ -338,7 +338,11 @@ impl Parsed {
     }
 
     pub fn from_syntax_tree(tree: SyntaxTree) -> Self {
-        let outline = Outline::from_syntax_tree(&tree);
+        let outline = if tree.errors.is_empty() {
+            Outline::default()
+        } else {
+            Outline::from_syntax_tree(&tree)
+        };
         let problems = tree
             .errors
             .into_iter()

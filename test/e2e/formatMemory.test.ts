@@ -46,9 +46,12 @@ test('reports a missing bracket of a large file without another copy of the file
   `);
 });
 
-test('reports a missing bracket of a JSON file with many lines', { timeout }, () => {
+test.each([
+  ['lines', String.raw`'0,\n'.repeat(530_000)`],
+  ['brackets', String.raw`'[],[],[],[],[],\n'.repeat(131_000)`],
+])('reports a missing bracket of a JSON file with many %s', { timeout }, (_, rows) => {
   checkMemory(String.raw`
-    const source = '[' + '0,\n'.repeat(530_000) + '0';
+    const source = '[' + ${rows} + '0';
     assert.deepEqual(lint('json', source).map(diagnostic => diagnostic.message), ['Missing ]']);
   `);
 });

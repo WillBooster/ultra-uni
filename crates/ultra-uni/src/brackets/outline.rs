@@ -56,16 +56,13 @@ pub struct Bracket {
 /// The width of a tab, which matters only in files that mix tabs and spaces.
 const TAB: u32 = 4;
 
-/// The most lines of code to describe. Longer files are data, and with their tree the description of
-/// so many lines would not fit in the memory of a Worker.
-const MOST_LINES: usize = 1 << 17;
+/// The most lines and brackets to describe. A file with more of them is data, and the description
+/// would need more memory than a Worker has left beside the tree.
+const MOST_ENTRIES: usize = 1 << 17;
 
-/// The outline is empty for a file of more lines than `MOST_LINES`.
+/// The outline is empty if the code has more than `MOST_ENTRIES`.
 impl Outline {
     pub fn from_tree_sitter(language: &str, code: &str, root: Node) -> Self {
-        if has_too_many_lines(code) {
-            return Self::default();
-        }
         let mut builder = Builder::new(code);
         walk(root, |node, _| {
             let is_comment = node.is_extra() && node.kind().contains("comment");
@@ -84,9 +81,6 @@ impl Outline {
     }
 
     pub fn from_syntax_tree(tree: &SyntaxTree) -> Self {
-        if has_too_many_lines(tree.source) {
-            return Self::default();
-        }
         let mut builder = Builder::new(tree.source);
         for node in tree.nodes().filter(|node| node.first_child().is_none()) {
             let is_comment = node.is_extra() && node.kind().contains("comment");
@@ -96,13 +90,10 @@ impl Outline {
     }
 }
 
-fn has_too_many_lines(code: &str) -> bool {
-    code.bytes().filter(|&byte| byte == b'\n').count() > MOST_LINES
-}
-
 struct Builder<'s> {
     code: &'s str,
     outline: Outline,
+    has_too_many_entries: bool,
     line_end: usize,
     /// The literals around the current token and the code in them, the innermost last.
     parts: Vec<Part>,
@@ -118,6 +109,7 @@ impl<'s> Builder<'s> {
         Self {
             code,
             outline: Outline::default(),
+            has_too_many_entries: false,
             line_end: 0,
             parts: Vec::new(),
         }
@@ -145,6 +137,9 @@ impl<'s> Builder<'s> {
     }
 
     fn leaf(&mut self, mut range: Range<usize>, is_named: bool, is_comment: bool) {
+        if self.has_too_many_entries {
+            return;
+        }
         // Some grammars have tokens for line breaks, or that start with one.
         let token_start = range.start;
         range.start = range.end - self.code[range.clone()].trim_start().len();
@@ -161,6 +156,10 @@ impl<'s> Builder<'s> {
             self.outline.code_end = range.end as u32;
         }
         self.outline.end = range.end as u32;
+        if self.outline.lines.len() + self.outline.brackets.len() > MOST_ENTRIES {
+            self.outline = Outline::default();
+            self.has_too_many_entries = true;
+        }
     }
 
     /// Starts a line with the token at `token_start`, whose first visible character is at `start`.
