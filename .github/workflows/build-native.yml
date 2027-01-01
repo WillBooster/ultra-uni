@@ -54,6 +54,9 @@ jobs:
           echo "$PWD/$node/bin" >> "$GITHUB_PATH"
       - if: matrix.library
         shell: bash
+        env:
+          # The HTML scanner calls __builtin_ctzll, which cl.exe treats as an external symbol.
+          CC_x86_64_pc_windows_msvc: clang-cl
         run: |
           cargo build --profile native --locked -p ultra-uni --features native
           cp "target/native/${{ matrix.library }}" ultra-uni.node
