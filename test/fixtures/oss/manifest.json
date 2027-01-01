@@ -4342,5 +4342,11 @@
     "repository": "https://github.com/simdutf/simdutf",
     "commit": "63c6779587cefaf043442fb248c594b71557336c",
     "path": "include/simdutf/portability.h"
+  },
+  {
+    "file": "llvm-MachORelocation.h",
+    "repository": "https://github.com/llvm/llvm-project",
+    "commit": "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3",
+    "path": "llvm/include/llvm/CodeGen/MachORelocation.h"
   }
 ]

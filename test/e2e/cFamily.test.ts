@@ -560,3 +560,13 @@ test('keeps the carriage returns of a raw string', async () => {
   const source = 'const char *q = R"(a\r\nb)";\r\n';
   expect(await format('cpp', source)).toBe(source);
 });
+
+test('keeps a comment on two lines together before an access specifier', async () => {
+  const source = readFileSync(path.join(import.meta.dirname, '../fixtures/oss/llvm-MachORelocation.h'), 'utf8');
+  const formatted = await format('cpp', source);
+  expect(formatted).toContain(`  int32_t r_value; // the value the item to be relocated is referring
+                   // to.
+
+public:`);
+  expect(await format('cpp', String(formatted))).toBe(formatted);
+});

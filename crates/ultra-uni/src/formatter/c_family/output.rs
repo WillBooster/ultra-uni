@@ -237,6 +237,7 @@ pub fn write(
     writer.start_line(0);
     let mut directive = 0;
     let mut comment_column = None;
+    let mut is_blank_delayed = false;
     let mut columns = Columns {
         source,
         position: 0,
@@ -244,8 +245,7 @@ pub fn write(
     };
     for (index, &token) in tokens.iter().enumerate() {
         let before = index.checked_sub(1).map(|index| tokens[index]);
-        let gap = effective_gap(source, before, token, gaps[index]);
-        writer.gap(before, token, gap);
+        let mut gap = effective_gap(source, before, token, gaps[index]);
         let text = token.text(source);
         let ends_line = tokens.get(index + 1).is_none_or(|next| {
             matches!(
@@ -254,6 +254,24 @@ pub fn write(
             ) || gaps[index + 1] == Gap::Written && next.newlines > 0
         });
         let own_line = matches!(gap, Gap::Line { .. });
+        let column = (matches!(token.kind, Kind::LineComment | Kind::BlockComment)
+            && gaps[index] != Gap::Written)
+            .then(|| columns.at(token.start as usize));
+        let continues = own_line
+            && column.is_some()
+            && comment_column == column
+            && token.newlines == 1
+            && ends_line;
+        if let Gap::Line { blank, .. } = &mut gap {
+            // A blank line before the comment would detach it from the one that it continues.
+            let is_due = *blank || is_blank_delayed;
+            *blank = is_due && !continues;
+            is_blank_delayed = is_due && continues;
+        }
+        writer.gap(before, token, gap);
+        if continues {
+            writer.lines.last_mut().expect("a line is open").continues = true;
+        }
         match token.kind {
             Kind::Directive => {
                 let printed = if gaps[index] == Gap::Written {
@@ -275,8 +293,7 @@ pub fn write(
                     writer.text.push_str(&comment);
                 }
             }
-            Kind::LineComment | Kind::BlockComment if gaps[index] != Gap::Written => {
-                let column = columns.at(token.start as usize);
+            Kind::LineComment | Kind::BlockComment if let Some(column) = column => {
                 if !own_line {
                     let is_trailing = ends_line && !text.contains('\n');
                     if is_trailing && before.is_some() {
@@ -286,9 +303,7 @@ pub fn write(
                     let follows_brace =
                         before.is_some_and(|token| token.newlines > 0 && token.text(source) == "{");
                     comment_column = (is_trailing && !follows_brace).then_some(column);
-                } else if comment_column == Some(column) && token.newlines == 1 && ends_line {
-                    writer.lines.last_mut().expect("a line is open").continues = true;
-                } else {
+                } else if !continues {
                     comment_column = None;
                 }
                 writer.comment(text, column);
