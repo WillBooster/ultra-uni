@@ -520,6 +520,8 @@ fn reports_invisible_characters_in_markup_once() {
         assert_lines(language, source, ELIDED, &[4]);
         let source = "<!-- a -->\n<p>\u{E0041}b</p>\n";
         assert_lines(language, source, "invisible-tag-characters", &[2]);
+        let source = "<!-- a -->\n<script>\n/*\u{2066}*/ x(); /*\u{2069}*/\n</script>\n";
+        assert_lines(language, source, BIDI, &[3]);
     }
 }
 

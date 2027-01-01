@@ -1,6 +1,8 @@
 //! Code inside markup: scripts and style sheets of HTML and Vue, scriptlets of JSP, and the HTML
 //! around JSP and PHP code.
 
+use std::collections::HashSet;
+
 use tree_sitter::Node;
 
 use super::{File, Mistake, check_code, unicode};
@@ -61,6 +63,18 @@ fn check_part(file: File, language: &str, node: Node, mistakes: &mut Vec<Mistake
 
 /// Checks the HTML comments in the nodes of `kind`, which hold markup.
 fn check_markup(file: File, kind: &str, mistakes: &mut Vec<Mistake>) {
+    let line_ends: Vec<usize> = file.source.match_indices('\n').map(|(at, _)| at).collect();
+    let rule_and_line = |mistake: &Mistake| {
+        let line = line_ends.partition_point(|&end| end < mistake.range.start);
+        (mistake.rule, line)
+    };
+    // The check of the whole file takes a piece of markup for one run of text, so it accepts a pair
+    // of controls around tags or scripts, which only the check as HTML reports.
+    let reported: HashSet<(&str, usize)> = mistakes
+        .iter()
+        .filter(|mistake| unicode::RULES.contains(&mistake.rule))
+        .map(rule_and_line)
+        .collect();
     let mut end = 0;
     for (at, _) in file.code.match_indices("<!--") {
         if at >= end
@@ -70,8 +84,7 @@ fn check_markup(file: File, kind: &str, mistakes: &mut Vec<Mistake>) {
             end = node.end_byte();
             let mut found = Vec::new();
             check_part(file, "html", node, &mut found);
-            // The check of the whole file has reported these.
-            found.retain(|mistake| !unicode::RULES.contains(&mistake.rule));
+            found.retain(|mistake| !reported.contains(&rule_and_line(mistake)));
             mistakes.append(&mut found);
         }
     }
