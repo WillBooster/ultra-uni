@@ -71,7 +71,8 @@ function sharedMessages(findings) {
 
 function messageKey({ rule, severity, fix, message, names }) {
   const text = placeholders(message, names, [...names.keys()]);
-  return JSON.stringify([rule, severity, fix, text]);
+  // The number of names separates a placeholder from the same text in a message without names.
+  return JSON.stringify([rule, severity, fix, names.length, text]);
 }
 
 function placeholders(message, names, varying) {

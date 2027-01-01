@@ -334,6 +334,24 @@ test('reads updated installed declarations even for cached importers', () => {
   expect(rules(cached.stdout)).toEqual([clockMethod]);
 });
 
+test('tells a name that looks like a placeholder from the names of other findings', () => {
+  const declarations = ['const $1 = 2;', 'const alpha = 1;', 'const beta = 2;'];
+  const text = '`$1` is never used; remove it';
+  const file = path.join(cwd, 'app.js');
+  writeFileSync(file, [...declarations, 'export {};', ''].join('\n'));
+  expect(run(['lint', 'app.js']).stdout).toBe(`app.js
+ no-unused-vars#1 [unsafe fix] 1:7: ${text}
+ no-unused-vars#2 [unsafe fix] 2 alpha, 3 beta: ${text}
+3 warnings
+`);
+  writeFileSync(file, [...declarations.toReversed(), 'export {};', ''].join('\n'));
+  expect(run(['lint', 'app.js']).stdout).toBe(`app.js
+ no-unused-vars#1 [unsafe fix] 1 beta, 2 alpha: ${text}
+ no-unused-vars#2 [unsafe fix] 3:7: ${text}
+3 warnings
+`);
+});
+
 /** The severity and rule of each message in the output of `lint`. */
 function rules(stdout: string): string[] {
   return Array.from(stdout.matchAll(/^ ((?:error )?[^ #]+)/gmu), ([, rule = '']) => rule);
