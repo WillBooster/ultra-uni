@@ -92,7 +92,7 @@ test('formats only supported source files and leaves ignored, generated and link
   });
   expect(run(['format', '--write', 'library', '.', './app.ts'])).toEqual({
     status: 0,
-    stdout: 'app.ts\nlibrary/keep.generated.ts\nlibrary/main.ts\n',
+    stdout: 'changed app.ts: 1\nchanged library/keep.generated.ts: 1\nchanged library/main.ts: 1\n',
     stderr: '',
   });
   for (const name of skipped) expect(readFileSync(path.join(cwd, name), 'utf8')).toBe('let x=1');
@@ -150,7 +150,7 @@ test('explicit nested projects use their own ignore settings and retain the comm
     '/inner/src/manual.py',
   ];
   const result = run(['format', '--write', 'outer.ts', 'inner/src', 'inner/src/Index.js', ...patterns]);
-  expect(result).toEqual({ status: 0, stdout: 'inner/src/ok.py\nouter.ts\n', stderr: '' });
+  expect(result).toEqual({ status: 0, stdout: 'changed inner/src/ok.py: 1\nchanged outer.ts: 1\n', stderr: '' });
   expect(readFileSync(path.join(inner, 'src/App.ts'), 'utf8')).toBe('x=1');
   expect(run(['format', 'inner', ...patterns])).toEqual({ status: 0, stdout: '', stderr: '' });
 });
@@ -177,14 +177,21 @@ test('filters by language, additional ignores and command-specific ignore files 
   writeFileSync(path.join(cwd, 'skip'), 'f.ts\n');
   const filters = ['--language', 'typescript', '--language', 'javascript', '--ignore-path', 'skip'];
   const patterns = ['--ignore-pattern', '/g.js', '--ignore-pattern', 'h.*'];
-  const result = run(['lint', '--json', '.', ...filters, ...patterns], '', 'bun');
-  expect(result.status).toBe(0);
-  expect(JSON.parse(result.stdout)).toMatchObject([{ file: 'a.js' }, { file: 'b.ts' }]);
+  expect(run(['lint', '.', ...filters, ...patterns], '', 'bun')).toEqual({
+    status: 0,
+    stdout: `a.js
+ no-debugger [unsafe fix] 1: Remove the \`debugger\` statement
+b.ts
+ no-debugger [unsafe fix] 1
+2 warnings
+`,
+    stderr: '',
+  });
   expect(run(['measure', '.', '--language', 'python']).status).toBe(2);
   expect(run(['lint', '.', '--language', 'unknown', '--no-error-on-unmatched-pattern']).status).toBe(2);
-  expect(run(['lint', '--json', '--no-error-on-unmatched-pattern', ...patterns, 'g.js'])).toEqual({
+  expect(run(['lint', '--no-error-on-unmatched-pattern', ...patterns, 'g.js'])).toEqual({
     status: 0,
-    stdout: '[]\n',
+    stdout: '',
     stderr: '',
   });
 });
@@ -202,14 +209,53 @@ test('uses repository ignores from a workspace and anchors command-line patterns
 test('counts warnings across files even when quiet and keeps errors visible', () => {
   writeFileSync(path.join(cwd, 'a.js'), 'debugger;\n');
   writeFileSync(path.join(cwd, 'b.js'), 'debugger;\n');
-  const args = ['lint', '--quiet', '--json', '.', '--max-warnings'];
-  expect(run([...args, '2'])).toEqual({ status: 0, stdout: '[]\n', stderr: '' });
-  expect(run([...args, '1'])).toEqual({ status: 1, stdout: '[]\n', stderr: 'Warning limit exceeded (2 > 1)\n' });
+  const args = ['lint', '--quiet', '.', '--max-warnings'];
+  expect(run([...args, '2'])).toEqual({ status: 0, stdout: '', stderr: '' });
+  expect(run([...args, '1'])).toEqual({ status: 1, stdout: '2 warnings, over --max-warnings 1\n', stderr: '' });
   expect(run([...args, '1.5']).status).toBe(2);
   writeFileSync(path.join(cwd, 'err.json'), '{');
-  const result = run([...args, '2']);
+  expect(run([...args, '2'])).toMatchObject({
+    status: 1,
+    stdout: expect.stringMatching(/^err\.json\n error syntax-error [^\n]+\n1 error, 2 warnings\n$/u),
+  });
+});
+
+test('prints errors before warnings up to the limit while counting every finding', () => {
+  writeFileSync(path.join(cwd, 'a.js'), 'debugger;\n'.repeat(201));
+  writeFileSync(path.join(cwd, 'b.json'), '{');
+  const result = run(['lint', '.', '--max-warnings', '200']);
   expect(result.status).toBe(1);
-  expect(JSON.parse(result.stdout)).toMatchObject([{ file: 'err.json', severity: 'error' }]);
+  expect(result.stdout).toMatch(/^b\.json\n error syntax-error [^\n]+\na\.js\n/u);
+  expect(result.stdout).toContain(' 198, 199: Remove');
+  expect(result.stdout).toMatch(/\n1 error, 201 warnings, over --max-warnings 200, 2 more with --limit 202\n$/u);
+  expect(run(['lint', '.', '--limit', '202']).stdout).toContain(' 200, 201: Remove');
+  expect(run(['lint', '.', '--limit', '1']).stdout).not.toContain('a.js');
+});
+
+test('states a message once and keeps the names, columns and fixability of each finding', () => {
+  writeFileSync(
+    path.join(cwd, 'a.ts'),
+    `import { one as one, two as two, three } from './b.js';
+export const all = [one, two, three], n: number = 'x', s: string = 1;
+export function f(a: number, b: number) {}
+`
+  );
+  writeFileSync(
+    path.join(cwd, 'b.ts'),
+    "export const [one, two, three]: string[] = [];\nexport const m: number = 'y';\n"
+  );
+  expect(run(['lint', '--type-check', '.'])).toEqual({
+    status: 1,
+    stdout: `a.ts
+ error TS2322 2:39 \`"x"\` number, 2:56 \`1\` string: Cannot assign '$1' to '$2'.
+ no-useless-rename [safe fix] 1:10 one, 1:22 two: This renames \`$1\` to itself; write \`$1\` once
+ no-unused-vars [unsafe fix] 3 a, 3:30 b: The parameter \`$1\` is never used; remove it or start its name with \`_\`
+b.ts
+ error TS2322 2:14 \`"y"\` number
+3 errors, 4 warnings, 2 fixable with --fix
+`,
+    stderr: '',
+  });
 });
 
 test('combines single-file and project lint in source order and optionally reports type errors', () => {
@@ -222,45 +268,42 @@ export const n: number = 'hello';
 debugger;
 `
   );
-  const method = { file: 'app.ts', rule: 'typescript/unbound-method', severity: 'warning' };
-  const single = { file: 'app.ts', rule: 'no-debugger' };
-  const typeError = { file: 'app.ts', code: 'TS2322', severity: 'error', start: { line: 3 } };
-  const args = ['lint', '.', '--json'];
+  const args = ['lint', '.'];
   const aware = run([...args, '--type-aware']);
   expect(aware.status).toBe(0);
-  expect(JSON.parse(aware.stdout)).toMatchObject([method, single]);
+  expect(rules(aware.stdout)).toEqual(['typescript/unbound-method', 'no-debugger']);
   expect(run([...args, '--type-aware', '--max-warnings', '1']).status).toBe(1);
   const checked = run([...args, '--type-check'], '', 'bun');
   expect(checked.status).toBe(1);
-  expect(JSON.parse(checked.stdout)).toMatchObject([method, typeError, single]);
+  expect(rules(checked.stdout)).toEqual(['error TS2322', 'typescript/unbound-method', 'no-debugger']);
   const types = run([...args, '--type-aware', '--type-check', '-A', 'all']);
   expect(types.status).toBe(1);
-  expect(JSON.parse(types.stdout)).toMatchObject([typeError]);
-  const quiet = run(['lint', '.', '--type-aware', '--type-check', '--quiet']);
-  expect(quiet.stdout).toMatch(/^app\.ts:3:14 error TS2322 [^\n]+\n$/u);
+  expect(rules(types.stdout)).toEqual(['error TS2322']);
+  const quiet = run([...args, '--type-aware', '--type-check', '--quiet']);
+  expect(quiet.stdout).toMatch(/^app\.ts\n error TS2322 3:14: [^\n]+\n1 error, 2 warnings\n$/u);
 });
 
 test('allowing all rules keeps syntax errors and prevents writes and warning counts', () => {
   const source = 'if (!!ready) run();\n';
   writeFileSync(path.join(cwd, 'app.js'), source);
-  const args = ['lint', '--allow', 'all', '--deny-warnings', '--fix', '--json', '.'];
-  expect(run(args)).toMatchObject({ status: 0, stdout: '[]\n' });
+  const args = ['lint', '--allow', 'all', '--deny-warnings', '--fix', '.'];
+  expect(run(args)).toMatchObject({ status: 0, stdout: '' });
   expect(readFileSync(path.join(cwd, 'app.js'), 'utf8')).toBe(source);
   writeFileSync(path.join(cwd, 'bad.json'), '{');
   const syntax = run(args);
   expect(syntax.status).toBe(1);
-  expect(JSON.parse(syntax.stdout)).toMatchObject([{ file: 'bad.json', rule: 'syntax-error' }]);
+  expect(rules(syntax.stdout)).toEqual(['error syntax-error']);
 });
 
-const clockArgs = ['lint', '--json', 'app.ts', '--load-declarations'];
-const clockMethod = { file: 'app.ts', rule: 'typescript/unbound-method' };
-const clockMismatch = [clockMethod, { file: 'app.ts', code: 'TS2322' }];
+const clockArgs = ['lint', 'app.ts', '--load-declarations'];
+const clockMethod = 'typescript/unbound-method';
+const clockMismatch = ['error TS2322', clockMethod];
 
 test('loads installed declarations only when requested for project checks', () => {
   clockProject();
   expect(run(clockArgs).status).toBe(2);
-  expect(JSON.parse(run(['lint', '--json', 'app.ts', '--type-check']).stdout)).toMatchObject([{ code: 'TS2307' }]);
-  expect(JSON.parse(run([...clockArgs, '--type-aware'], '', 'bun').stdout)).toMatchObject([clockMethod]);
+  expect(rules(run(['lint', 'app.ts', '--type-check']).stdout)).toEqual(['error TS2307']);
+  expect(rules(run([...clockArgs, '--type-aware'], '', 'bun').stdout)).toEqual([clockMethod]);
 });
 
 test('resolves linked packages even when their entry is also selected', () => {
@@ -268,14 +311,14 @@ test('resolves linked packages even when their entry is also selected', () => {
   for (const paths of [[], ['packages/time/types/index.d.ts']]) {
     const result = run([...clockArgs, '--type-check', ...paths]);
     expect(result.status).toBe(1);
-    expect(JSON.parse(result.stdout)).toMatchObject(clockMismatch);
+    expect(rules(result.stdout)).toEqual(clockMismatch);
   }
 });
 
 test('keeps installed declarations out of lint and fixes', () => {
   const { dependency, declaration } = clockProject();
   const result = run([...clockArgs, '--type-check', '--fix-dangerously']);
-  expect(JSON.parse(result.stdout)).toMatchObject(clockMismatch);
+  expect(rules(result.stdout)).toEqual(clockMismatch);
   expect(readFileSync(dependency, 'utf8')).toBe(declaration);
   expect(run(['lint', '--fix-dangerously', dependency]).status).toBe(0);
   expect(readFileSync(dependency, 'utf8')).toBe(declaration.replace('String', 'string'));
@@ -284,12 +327,17 @@ test('keeps installed declarations out of lint and fixes', () => {
 test('reads updated installed declarations even for cached importers', () => {
   const { dependency } = clockProject();
   const args = [...clockArgs, '--type-check', '--cache'];
-  expect(JSON.parse(run(args).stdout)).toMatchObject(clockMismatch);
+  expect(rules(run(args).stdout)).toEqual(clockMismatch);
   writeFileSync(dependency, 'export declare class Clock { now(): string }\n');
   const cached = runWithCachedInputs(args);
   expect(cached).toMatchObject({ status: 0, stderr: '' });
-  expect(JSON.parse(cached.stdout)).toMatchObject([clockMethod]);
+  expect(rules(cached.stdout)).toEqual([clockMethod]);
 });
+
+/** The severity and rule of each message in the output of `lint`. */
+function rules(stdout: string): string[] {
+  return Array.from(stdout.matchAll(/^ ((?:error )?[^ #]+)/gmu), ([, rule = '']) => rule);
+}
 
 function clockProject(): { dependency: string; declaration: string } {
   const modules = path.join(cwd, 'node_modules');
@@ -328,13 +376,9 @@ test('inherits methods from interfaces merged with classes in installed Node dec
 }`
   );
   writeFileSync(path.join(cwd, 'queue.ts'), fixture('linkinator-queue.ts'));
-  const args = ['lint', '--type-check', '--load-declarations', '--json', 'queue.ts'];
-  const findings = JSON.parse(run(args).stdout);
-  for (const line of [52, 72]) {
-    expect(findings).not.toContainEqual(
-      expect.objectContaining({ code: 'TS2339', start: expect.objectContaining({ line }) })
-    );
-  }
+  const { stdout } = run(['lint', '--type-check', '--load-declarations', 'queue.ts']);
+  expect(stdout).toContain('queue.ts\n');
+  expect(stdout).not.toMatch(/^ error TS2339.* (?:52|72)\b/mu);
 });
 
 test('uses installed runtime declarations for JSX without an explicit React import', () => {
@@ -345,18 +389,16 @@ test('uses installed runtime declarations for JSX without an explicit React impo
   }
   writeFileSync(path.join(cwd, 'App.tsx'), fixture('nono-not-found.tsx'));
   writeFileSync(path.join(cwd, 'options.json'), JSON.stringify({ moduleResolution: 'bundler' }));
-  const args = ['lint', '--type-check', '--project-config', 'options.json', '--json', 'App.tsx'];
-  const missing = expect.objectContaining({ code: 'TS7026' });
-  expect(JSON.parse(run(args).stdout)).toContainEqual(missing);
+  const args = ['lint', '--type-check', '--project-config', 'options.json', 'App.tsx'];
+  const missing = 'error TS7026';
+  expect(rules(run(args).stdout)).toContain(missing);
   args.push('--load-declarations');
-  expect(JSON.parse(run(args).stdout)).not.toContainEqual(missing);
+  expect(rules(run(args).stdout)).not.toContain(missing);
   writeFileSync(
     path.join(react, 'index.d.ts'),
     'export namespace JSX { interface IntrinsicElements { div: { className: number } } }\n'
   );
-  expect(JSON.parse(run(args).stdout)).toContainEqual(
-    expect.objectContaining({ code: 'TS2322', start: { line: 6, column: 10 } })
-  );
+  expect(run(args).stdout).toMatch(/^ error TS2322 6:10\b/mu);
 });
 
 function fixture(name: string): Buffer {
@@ -374,12 +416,9 @@ test('keeps imports and other diagnostics when generated data exceeds the declar
     `import { count } from 'count'; export const data = ${nested}; export const text: string = count;\n`
   );
   writeFileSync(path.join(cwd, 'other.ts'), 'export const value: string = 1;\n');
-  const result = run(['lint', '--type-check', '--load-declarations', '--json', '.']);
+  const result = run(['lint', '--type-check', '--load-declarations', '.']);
   expect(result.status).toBe(1);
-  expect(JSON.parse(result.stdout)).toMatchObject([
-    { file: 'deep.ts', code: 'TS2322' },
-    { file: 'other.ts', code: 'TS2322' },
-  ]);
+  expect(result.stdout).toMatch(/^deep\.ts\n error TS2322 [^\n]+\nother\.ts\n error TS2322 [^\n]+\n2 errors\n$/u);
 });
 
 test('resolves nested packages from each importer and follows explicit declaration references', () => {
@@ -413,18 +452,16 @@ export const result: number = count;
 export const cores = cpus();
 `
   );
-  const result = run(['lint', '--type-check', '--load-declarations', '--json', '.']);
-  expect(result).toEqual({ status: 0, stdout: '[]\n', stderr: '' });
+  const result = run(['lint', '--type-check', '--load-declarations', '.']);
+  expect(result).toEqual({ status: 0, stdout: '', stderr: '' });
 });
 
 test('honors the configured equality mode and severity', () => {
   writeFileSync(path.join(cwd, 'app.ts'), 'export const ok = x != null && x == y;\n');
   writeFileSync(path.join(cwd, 'rules.json'), JSON.stringify({ rules: { eqeqeq: ['error', 'smart'] } }));
-  const result = run(['lint', '--config', 'rules.json', '--json', 'app.ts']);
+  const result = run(['lint', '--config', 'rules.json', 'app.ts']);
   expect(result.status).toBe(1);
-  expect(JSON.parse(result.stdout)).toMatchObject([
-    { rule: 'eqeqeq', severity: 'error', start: { line: 1, column: 34 } },
-  ]);
+  expect(result.stdout).toMatch(/^app\.ts\n error eqeqeq \[unsafe fix\] 1:34: [^\n]+\n1 error\n$/u);
 });
 
 test('uses the project configuration and reports locations after single-file fixes', () => {
@@ -436,7 +473,7 @@ if (!!clock) setTimeout(clock.now, 1);
 `;
   writeFileSync(file, source);
   const config = path.join(cwd, 'options.json');
-  const args = ['lint', '.', '--json', '--fix', '--project-config', 'options.json'];
+  const args = ['lint', '.', '--fix', '--project-config', 'options.json'];
   writeFileSync(config, JSON.stringify({ rules: { 'no-debugger': 'off' } }));
   expect(run([...args, '--type-aware']).status).toBe(2);
   expect(readFileSync(file, 'utf8')).toBe(source);
@@ -444,9 +481,9 @@ if (!!clock) setTimeout(clock.now, 1);
   expect(run(args).status).toBe(2);
   const result = run([...args, '--type-check']);
   expect(result.status).toBe(1);
-  expect(JSON.parse(result.stdout)).toMatchObject([
-    { file: 'app.ts', rule: 'typescript/unbound-method', severity: 'error', start: { line: 3, column: 29 } },
-  ]);
+  expect(result.stdout).toMatch(
+    /^changed app\.ts: 3\napp\.ts\n error typescript\/unbound-method 3:29: [^\n]+\n1 error\n$/u
+  );
   expect(readFileSync(file, 'utf8')).toContain('if (clock) setTimeout(clock.now, 1);');
 });
 
@@ -454,47 +491,25 @@ test('uses only selected project inputs and skips project diagnostics when input
   writeFileSync(path.join(cwd, 'score.ts'), 'export const score = 1;\n');
   writeFileSync(path.join(cwd, 'app.ts'), "import { score } from './score'; export const value = score;\n");
   writeFileSync(path.join(cwd, 'package.json'), '{"type":"module"}\n');
-  const args = ['lint', '--type-check', '--json'];
-  expect(run([...args, 'score.ts', 'app.ts'])).toEqual({ status: 0, stdout: '[]\n', stderr: '' });
-  expect(JSON.parse(run([...args, '.']).stdout)).toMatchObject([{ file: 'app.ts', code: 'TS2835' }]);
+  const args = ['lint', '--type-check'];
+  expect(run([...args, 'score.ts', 'app.ts'])).toEqual({ status: 0, stdout: '', stderr: '' });
+  expect(rules(run([...args, '.']).stdout)).toEqual(['error TS2835']);
   writeFileSync(path.join(cwd, 'broken.ts'), Buffer.from([0xff]));
-  expect(run([...args, '.'])).toMatchObject({ status: 2, stdout: '[]\n' });
+  expect(run([...args, '.'])).toMatchObject({ status: 2, stdout: '' });
   expect(run([...args, '--stdin-filepath', 'app.ts']).status).toBe(2);
   expect(run([...args, cli]).status).toBe(2);
-});
-
-test('reports oxlint JSON with UTF-8 spans across overlapping diagnostics and CRLF', () => {
-  const first = "const unused = '👋'; if (!!ready) go();\r\n";
-  writeFileSync(path.join(cwd, 'example.ts'), first + 'export const test: number = false;\r\n');
-  const args = ['lint', '--type-check', '--format=json', 'example.ts'];
-  const result = run(args);
-  expect(result.status).toBe(1);
-  expect(JSON.parse(result.stdout)).toMatchObject({
-    number_of_files: 1,
-    diagnostics: [
-      { filename: 'example.ts', code: 'eslint(no-unused-vars)', labels: [{ span: { line: 1, column: 7 } }] },
-      { code: 'eslint(no-extra-boolean-cast)', labels: [{ span: { offset: 27, length: 7, line: 1, column: 28 } }] },
-      { code: 'typescript(TS2304)', labels: [{ span: { offset: 29, length: 5, line: 1, column: 30 } }] },
-      { code: 'typescript(TS2304)', labels: [{ span: { offset: 36, length: 2, line: 1, column: 37 } }] },
-      { code: 'typescript(TS2322)', labels: [{ span: { offset: 56, length: 4, line: 2, column: 14 } }] },
-    ],
-  });
-  expect(run([...args, '--json']).status).toBe(2);
-  expect(run(['lint', '--format=invalid', 'example.ts']).status).toBe(2);
 });
 
 test('reports the edited source and requires explicit permission for unsafe fixes', () => {
   const file = path.join(cwd, 'app.ts');
   const before = 'const unused = 1;\nexport const n: number = false;\n';
   writeFileSync(file, before);
-  const args = ['lint', '--type-check', '-f', 'json', 'app.ts'];
+  const args = ['lint', '--type-check', 'app.ts'];
   expect(run([...args, '--fix']).status).toBe(1);
   expect(readFileSync(file, 'utf8')).toBe(before);
   const result = run([...args, '--fix-dangerously'], '', 'bun');
   expect(readFileSync(file, 'utf8')).toBe('export const n: number = false;\n');
-  expect(JSON.parse(result.stdout)).toMatchObject({
-    diagnostics: [{ code: 'typescript(TS2322)', labels: [{ span: { offset: 13, column: 14, line: 1 } }] }],
-  });
+  expect(result.stdout).toMatch(/^changed app\.ts: after 0 \(-1\)\napp\.ts\n error TS2322 1:14: [^\n]+\n1 error\n$/u);
 });
 
 test('selects formatting profiles for standard input and disk and keeps caches separate', () => {
@@ -541,11 +556,9 @@ test('caches only clean checks for the same contents and options', () => {
 test('checks uppercase TypeScript extensions while preserving project keys', () => {
   const source = fixture('blog-project-FutureSelfCard.tsx');
   writeFileSync(path.join(cwd, 'App.TSX'), source);
-  const result = run(['lint', '--type-check', '--quiet', '--json', 'App.TSX']);
+  const result = run(['lint', '--type-check', '--quiet', 'App.TSX']);
   expect(result.status).toBe(1);
-  expect(JSON.parse(result.stdout)).toContainEqual(
-    expect.objectContaining({ file: 'App.TSX', code: 'TS2307', start: { line: 1, column: 19 } })
-  );
+  expect(result.stdout).toMatch(/^App\.TSX\n error TS2307[^ ]* 1:19 /u);
 });
 
 test('checks project dependencies even for cached single-file inputs', () => {
@@ -610,14 +623,12 @@ test('reports only remaining findings and never opts into unsafe edits through c
   const file = path.join(cwd, 'app.ts');
   writeFileSync(file, 'if (!!ready) debug();\nif (x == y) debug();\n');
   writeFileSync(path.join(cwd, 'rules.json'), JSON.stringify({ rules: { eqeqeq: 'error' }, unsafe: true }));
-  const args = ['lint', '--config', 'rules.json', '--fix', '--json', 'app.ts'];
+  const args = ['lint', '--config', 'rules.json', '--fix', 'app.ts'];
   const result = run(args);
   expect(result.status).toBe(1);
-  expect(JSON.parse(result.stdout)).toMatchObject([
-    { file: 'app.ts', rule: 'eqeqeq', severity: 'error', start: { line: 2 }, fix: 'unsafe' },
-  ]);
+  expect(result.stdout).toMatch(/^changed app\.ts: 1\napp\.ts\n error eqeqeq \[unsafe fix\] 2:7: [^\n]+\n1 error\n$/u);
   expect(readFileSync(file, 'utf8')).toBe('if (ready) debug();\nif (x == y) debug();\n');
-  expect(run([...args, '--unsafe'])).toEqual({ status: 0, stdout: '[]\n', stderr: '' });
+  expect(run([...args, '--unsafe'])).toEqual({ status: 0, stdout: 'changed app.ts: 2\n', stderr: '' });
   expect(readFileSync(file, 'utf8')).toContain('x === y');
 });
 
@@ -627,7 +638,7 @@ test.each(['node', 'bun'])('supports editor input and warning policy in %s', (ru
   expect(run(['lint', ...stdin], 'debugger;', runtime).status).toBe(0);
   expect(run(['lint', '--deny-warnings', ...stdin], 'debugger;', runtime)).toMatchObject({
     status: 1,
-    stdout: expect.stringContaining('app.js:1:1 warning no-debugger'),
+    stdout: expect.stringContaining('app.js\n no-debugger'),
   });
 });
 
@@ -635,15 +646,66 @@ test('sums counts and takes the deepest nesting across files', () => {
   writeFileSync(path.join(cwd, 'one.py'), 'def f(x):\n    if x: return 1\n');
   writeFileSync(path.join(cwd, 'two.py'), 'def g(x):\n    if x: return 2\n');
   const result = run(['measure', 'one.py', 'two.py', './two.py']);
-  expect(result.status).toBe(0);
-  expect(JSON.parse(result.stdout)).toEqual({
-    functionCount: 2,
-    cyclomaticComplexity: 6,
-    cognitiveComplexity: 2,
-    ncss: 6,
-    maxNestingDepth: 1,
-    directivesIgnored: [],
+  expect(result).toEqual({
+    status: 0,
+    stdout: 'functions 2, cyclomatic 6, cognitive 2, ncss 6, max nesting 1\n',
+    stderr: '',
   });
+});
+
+test('names the functions worth splitting and their costliest blocks', () => {
+  writeFileSync(path.join(cwd, 'a.js'), branches('small', 7) + branches('large', 8));
+  writeFileSync(path.join(cwd, 'b.js'), `function outer() {\n${branches('inner', 9)}}\n`);
+  writeFileSync(path.join(cwd, 'notes.md'), '# Notes\n');
+  const { stdout } = run(['measure', '.']);
+  expect(stdout.split('\n').slice(1)).toEqual([
+    'split functions of cognitive complexity over 15, at their costliest blocks:',
+    'b.js:2-14 inner 19: 4 (2), 5 (2), 6 (2)',
+    'a.js:12-23 large 17: 14 (2), 15 (2), 16 (2)',
+    '',
+  ]);
+  expect(run(['measure', '--limit', '1', '.']).stdout).toContain('(1 more with --limit 2)');
+});
+
+function branches(name: string, count: number): string {
+  return `function ${name}(x) {\n  for (const y of x) {\n${'    if (y) y();\n'.repeat(count)}  }\n}\n`;
+}
+
+test('locates the syntax errors that prevent formatting and leaves the file alone', () => {
+  const file = path.join(cwd, 'app.js');
+  const source = 'const a = 1;\nif (a {\n  b();\n}\n';
+  writeFileSync(file, source);
+  for (const args of [['app.js'], ['--write', 'app.js'], ['--stdin-filepath', 'app.js']]) {
+    const result = run(['format', ...args], source);
+    expect(result).toMatchObject({ status: 2, stdout: '' });
+    expect(result.stderr).toMatch(
+      /^app\.js: Cannot format code with syntax errors\n error syntax-error 2:\d+: [^\n]+\n$/u
+    );
+  }
+  expect(readFileSync(file, 'utf8')).toBe(source);
+});
+
+test('reports changed lines from which the previous contents map to the rewritten file', () => {
+  const file = path.join(cwd, 'app.js');
+  writeFileSync(file, 'a();\n\n\n\nb();\nif (x) {c()}\nd();\ne( );\n\n\n');
+  expect(run(['format', '--write', 'app.js']).stdout).toBe('changed app.js: after 2 (-2), 4-6 (+2), 8 (-2)\n');
+  const before = fixture('mermaid-layered.ts').toString();
+  const layout = path.join(cwd, 'layout.ts');
+  writeFileSync(layout, before);
+  const { stdout } = run(['format', '--write', 'layout.ts']);
+  const old = before.split('\n');
+  const rewritten = readFileSync(layout, 'utf8').split('\n');
+  const ranges = [...stdout.matchAll(/(after )?(\d+)(?:-(\d+))?(?: \(([+-]\d+)\))?(?=,|\n)/gu)];
+  expect(ranges.length).toBeGreaterThan(5);
+  let shift = 0;
+  let next = 1;
+  for (const [, deletion, first, last = first, net = '0'] of [...ranges, ['', '', String(rewritten.length + 1)]]) {
+    const end = deletion ? Number(first) + 1 : Number(first);
+    for (let line = next; line < end; line++) expect(rewritten[line - 1]).toBe(old[line - 1 - shift]);
+    shift += Number(net);
+    next = deletion ? end : Number(last) + 1;
+  }
+  expect(shift).toBe(rewritten.length - old.length);
 });
 
 test('writes preserve executable permissions and refuse to split hard links', () => {
@@ -684,19 +746,12 @@ test('lists copies across files and fails without a result when a file cannot be
   writeFileSync(path.join(cwd, 'b.ts'), `const cache = new Map();\n${load}`);
   const result = run(['clones', '.']);
   expect(result).toMatchObject({ status: 0, stderr: '' });
-  expect(JSON.parse(result.stdout)).toEqual([
-    {
-      redundantLines: 7,
-      copies: [
-        expect.objectContaining({ path: 'a.ts', start: { line: 1, column: 8 }, lineNumbers: [1, 2, 3, 4, 5, 6, 7] }),
-        expect.objectContaining({ path: 'b.ts', end: { line: 8, column: 2 }, lineNumbers: [2, 3, 4, 5, 6, 7, 8] }),
-      ],
-    },
-  ]);
-  expect(run(['clones', '--min-tokens', '500', '.'])).toMatchObject({ status: 0, stdout: '[]\n' });
+  expect(result.stdout).toBe('7 redundant: a.ts:1-7 b.ts:2-8\n');
+  expect(run(['clones', '--limit', '0', '.']).stdout).toBe('1 more with --limit 1\n');
+  expect(run(['clones', '--min-tokens', '500', '.'])).toMatchObject({ status: 0, stdout: '' });
   writeFileSync(path.join(cwd, 'b.ts'), load.replace('  const item', '  notify();\n  const item'));
-  expect(run(['clones', '.']).stdout).toContain('redundantLines');
-  expect(run(['clones', '--max-gap-tokens', '0', '.'])).toMatchObject({ status: 0, stdout: '[]\n' });
+  expect(run(['clones', '.']).stdout).toContain('redundant');
+  expect(run(['clones', '--max-gap-tokens', '0', '.'])).toMatchObject({ status: 0, stdout: '' });
   for (const value of ['0', '-1', 'x']) {
     expect(run(['clones', `--min-tokens=${value}`, '.'])).toMatchObject({ status: 2, stdout: '' });
   }

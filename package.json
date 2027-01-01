@@ -22,11 +22,16 @@
   "files": [
     "dist/",
     "gauge.d.ts",
+    "scripts/changedLines.mjs",
     "scripts/cleanFiles.mjs",
     "scripts/cli.mjs",
+    "scripts/clonesOutput.mjs",
     "scripts/declarations.mjs",
+    "scripts/findings.mjs",
     "scripts/gauge.mjs",
+    "scripts/groupBy.mjs",
     "scripts/lintOutput.mjs",
+    "scripts/metricsOutput.mjs",
     "scripts/native.mjs",
     "NOTICE"
   ],
