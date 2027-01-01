@@ -119,7 +119,7 @@ fn constant(file: File, name: Node, mistakes: &mut Vec<Mistake>) {
         mistakes.push(Mistake {
             rule: "constant-assertion",
             range: call.byte_range(),
-            message: format!("This assertion compares {actual} with itself and always passes; assert on a result of the code under test, or delete it"),
+            message: format!("This assertion compares `{actual}` with itself and always passes; assert on a result of the code under test, or delete it"),
         });
     }
 }

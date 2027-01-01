@@ -73,7 +73,7 @@ fn check_line(
         rule: "bidirectional-unicode",
         range: first..first + c.len_utf8(),
         message: format!(
-            "Invisible control characters make this line read in another order than it runs; remove {} from it, or write them as escapes where a string needs them",
+            "Invisible control characters make this line read in another order than it runs; remove `{}` from it, or write them as escapes where a string needs them",
             names.join(", ")
         ),
     });
