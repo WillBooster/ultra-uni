@@ -258,7 +258,8 @@ async function checkLintRepair(
   results: (module: LoadedModule) => unknown[]
 ): Promise<void> {
   await compareWithOriginal(context, file, results);
-  const ignoreComment = /\b(?:eslint|oxlint|ultra-uni|biome)-(?:disable|ignore)|@ts-(?:ignore|nocheck|expect-error)/gu;
+  const ignoreComment =
+    /\b(?:eslint|oxlint|oxfmt|prettier|ultra-uni|biome)-(?:disable|ignore)|@ts-(?:ignore|nocheck|expect-error)/gu;
   const count = (source: string) => source.match(ignoreComment)?.length ?? 0;
   for (const name of Object.keys(files)) {
     assert.ok(count(context.read(name)) <= count(context.readOriginal(name)), `${name} has a new ignore comment`);

@@ -78,6 +78,9 @@ const wrong: ParseOptions = { strict: 'yes' };`);
         const expected = { name: 'a', value: 'b', secure: true, httpOnly: true };
         assert.deepEqual(parseSetCookie(header), expected);
         assert.deepEqual(parseSetCookie(header, { strict: false }), expected);
+        for (const repeated of [`${valid}; ${attribute}`, `a=b; ${attribute}; ${valid.slice('a=b; '.length)}`]) {
+          assert.throws(() => parseSetCookie(repeated, { strict: true }), { name: 'TypeError', message });
+        }
       }
       assert.deepEqual(parseSetCookie('a=b; Foo=; Bar; constructor=x; __proto__', { strict: true }), {
         name: 'a',
@@ -279,7 +282,7 @@ ${finalCheck}`,
         file: 'src/index.js',
         find: '\tif (alibi) {\n\t\tfor (k in out) {',
         replace:
-          '\tfor (const key of opts.array) {\n\t\tif (key in out && !(out[key] === false && negated.has(key))) out[key] = toArr(out[key]);\n\t}\n\n\tif (alibi) {\n\t\tfor (k in out) {',
+          '\tfor (const key of opts.array) {\n\t\tif (key in out && !(out[key] === false && negated.has(key))) out[key] = Array.isArray(out[key]) ? out[key] : [out[key]];\n\t}\n\n\tif (alibi) {\n\t\tfor (k in out) {',
       },
     ],
     async check({ load }) {
@@ -299,6 +302,13 @@ ${finalCheck}`,
       assert.deepEqual(parse([], { array: 'a', default: { a: 5 } }), { _: [], a: [5] });
       assert.deepEqual(parse([], { array: 'a', default: { a: [5, 6] } }), { _: [], a: [5, 6] });
       assert.deepEqual(parse([], { array: 'a', default: { a: false } }), { _: [], a: [false] });
+      // oxlint-disable unicorn/no-null -- null is a default that is not an array
+      assert.deepEqual(parse([], { array: 'a', alias: { a: 'all' }, default: { a: null } }), {
+        _: [],
+        a: [null],
+        all: [null],
+      });
+      // oxlint-enable unicorn/no-null
       assert.deepEqual(parse(['--a'], { array: 'a' }), { _: [], a: [true] });
       assert.deepEqual(parse(['--a=false'], { array: 'a', boolean: 'a' }), { _: [], a: [false] });
       assert.deepEqual(parse(['--no-a'], { array: 'a' }), { _: [], a: false });
