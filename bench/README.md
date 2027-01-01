@@ -16,17 +16,17 @@ It runs headless Claude Code sessions on the tasks under two conditions. They di
 ```sh
 bun bench/main.ts validate
 bun bench/main.ts isolation
-bun bench/main.ts run --out .tmp/bench/decisive --repetitions 6 --max-total-usd 50
-bun bench/main.ts report --out .tmp/bench/decisive --repetitions 6
+bun bench/main.ts run --out .tmp/bench/decisive --max-total-usd 20
+bun bench/main.ts report --out .tmp/bench/decisive
 ```
 
 `run` needs a logged-in `claude` and costs money. It stops before the total can exceed `--max-total-usd`, and running it again continues with the missing sessions. It refuses to mix sessions with different tasks, tools or limits in one directory. `report` is free.
 
 ## Decision rule
 
-The rule applies to one complete run of all tasks with a number of repetitions that is fixed before the run. `report` gives no verdict on anything less, and nobody looks at the comparison while the run is going on.
+The rule applies to one complete run of all tasks with 20 sessions per task and condition, 680 in total. `report` gives no verdict on anything less, and nobody looks at the comparison while the run is going on.
 
-- **At least as often:** the lower bound of the difference in success rates, ultra-uni minus oxc, is above -5 percentage points. A sample of this size cannot tell equal rates from a smaller drop.
+- **At least as often:** the lower bound of the difference in success rates, ultra-uni minus oxc, is above -5 percentage points. A smaller drop cannot be told from chance with this number of sessions.
 - **Fewer tokens:** the upper bound of the token ratio, ultra-uni divided by oxc, is below 1.
 
 Verdicts:
@@ -34,6 +34,8 @@ Verdicts:
 - ultra-uni reaches the milestone if both statements hold.
 - ultra-uni loses if the upper bound of the difference in success rates is below 0, or the lower bound of the token ratio is above 1.
 - Anything else is inconclusive, which means that the milestone is not reached.
+
+In simulations of this rule, ultra-uni reaches the milestone in about 85% to 95% of runs if it saves 10% of the tokens, both success rates are 97%, the totals of equal sessions vary by 15% to 25%, and the saving varies by 10% between tasks. With 6 sessions instead of 20 it does so in fewer than half of them, mostly because of the success rate.
 
 Definitions:
 
@@ -62,8 +64,8 @@ Hidden checks decide success. They run the edited code, and for repairs compare 
 
 - A session starts in a new Git repository outside this one. The tools are installed there, and the files already have the format of the condition.
 - Claude Code runs in safe mode without settings files, memory files, hooks, skills, plugins or MCP servers, and has only the tools Bash, Edit, Read and Write. `run` stops if a session reports anything else.
-- The sandbox of Claude Code denies commands the network, writes outside the workspace and reads of this repository. Inside it, every command is allowed. Each session has its own directory for temporary files.
-- `isolation` runs sessions whose model is a local server with a script, which costs nothing. It fails if a request holds a line of a memory file, if a command can leave the sandbox, or if the commands of a condition do not run.
+- The sandbox of Claude Code denies commands the network and writes outside the session's directory. They cannot read this repository, the workspaces of other sessions or the home directory, whose package caches can hold the upstream files. Inside the sandbox every command is allowed.
+- `isolation` runs sessions whose model is a local server with a script, which costs nothing. It fails if a request holds a line of a memory file, if a command or the Read tool gets out, or if the commands of a condition do not run. Run it after an update of Claude Code.
 - `report` warns about sessions whose transcript mentions this repository or that never ran the tools.
 - The two sessions of a pair run next to each other in random order.
 

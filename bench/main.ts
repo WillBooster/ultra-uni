@@ -26,7 +26,7 @@ const candidateOptions = {
   },
 } as const;
 const out = { type: 'string', required: true, description: 'Directory of the results' } as const;
-const repetitions = { type: 'number', default: 1, description: 'Sessions per task and condition' } as const;
+const repetitions = { type: 'number', default: 20, description: 'Sessions per task and condition' } as const;
 
 await runCli({
   name: 'bench',

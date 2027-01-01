@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { tasks } from '../tasks/index.ts';
 import { checkWorkspace } from './check.ts';
 import { baselineName, candidateName, type Condition, hashDirectory } from './condition.ts';
-import { claudeArguments, type Limits, runSession } from './session.ts';
+import { type Limits, runSession } from './session.ts';
 import { createRandom } from './statistics.ts';
 import { benchDirectory, createWorkspace } from './workspace.ts';
 
@@ -65,22 +65,23 @@ export async function run(root: string, conditions: Condition[], options: RunOpt
       )
   );
   let spent = records.reduce((total, record) => total + record.costUsd, 0);
+  const runAttempt = async (job: Job, attempt: number): Promise<SessionRecord> => {
+    // A session in flight can still spend up to its own limit.
+    if (spent + options.limits.maxBudgetUsd * options.concurrency > options.maxTotalUsd) {
+      throw new Error(`Stopped at $${spent.toFixed(2)} because the next sessions could exceed --max-total-usd.`);
+    }
+    const record = await runJob(root, job, attempt, options);
+    spent += record.costUsd;
+    fs.appendFileSync(path.join(options.out, 'sessions.jsonl'), `${JSON.stringify(record)}\n`);
+    console.log(describeRecord(record));
+    return record;
+  };
   const work = async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {
-      for (let attempt = 1; ; attempt++) {
-        // A session in flight can still spend up to its own limit.
-        if (spent + options.limits.maxBudgetUsd * options.concurrency > options.maxTotalUsd) {
-          throw new Error(`Stopped at $${spent.toFixed(2)} because the next sessions could exceed --max-total-usd.`);
-        }
-        const record = await runJob(root, job, attempt, options);
-        spent += record.costUsd;
-        fs.appendFileSync(path.join(options.out, 'sessions.jsonl'), `${JSON.stringify(record)}\n`);
-        console.log(
-          `${record.task} [${record.condition}] #${record.repetition}: ${record.success ? 'success' : 'failure'}, ${record.end} (${record.detail}), ${record.turns} turns, $${record.costUsd.toFixed(3)}`
-        );
-        if (record.end !== 'infrastructure') break;
-        if (attempt === maxAttempts)
-          throw new Error(`Infrastructure errors ended ${maxAttempts} attempts: ${record.detail}`);
+      let record = await runAttempt(job, 1);
+      for (let attempt = 2; record.end === 'infrastructure'; attempt++) {
+        if (attempt > maxAttempts) throw new Error(`${maxAttempts} attempts failed: ${record.detail}`);
+        record = await runAttempt(job, attempt);
       }
     }
   };
@@ -95,6 +96,11 @@ export function readRecords(out: string): SessionRecord[] {
   if (!fs.existsSync(file)) return [];
   const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
   return lines.map((line) => recordSchema.parse(JSON.parse(line)));
+}
+
+function describeRecord(record: SessionRecord): string {
+  const { task, condition, repetition, success, end, detail, turns, costUsd } = record;
+  return `${task} [${condition}] #${repetition}: ${success ? 'success' : 'failure'}, ${end} (${detail}), ${turns} turns, $${costUsd.toFixed(3)}`;
 }
 
 /** Runs both sessions of a pair next to each other, in random order, so that changes of the service affect both. */
@@ -119,7 +125,7 @@ function pinSettings(conditions: Condition[], { out, limits }: RunOptions): void
       tasks: hashDirectory(path.join(benchDirectory, 'tasks')),
       sources: hashDirectory(path.join(benchDirectory, '3rd-party')),
       limits,
-      arguments: claudeArguments('', limits),
+      harness: hashDirectory(path.join(benchDirectory, 'lib')),
       conditions: conditions.map(({ name, lint, format, fingerprint }) => ({ name, lint, format, fingerprint })),
     },
     undefined,

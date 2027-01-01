@@ -1,5 +1,6 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { z } from 'zod';
@@ -101,20 +102,29 @@ export function promptFor(task: Task, condition: Condition): string {
   return task.prompt.replaceAll('{lint}', condition.lint).replaceAll('{format}', condition.format);
 }
 
+const repositoryDirectory = path.dirname(benchDirectory);
+const nodeDirectory = path.resolve(fs.realpathSync(findProgram('node')), '..', '..');
+export const claudeProgram = findProgram('claude');
+
 /**
  * Leaves out the settings of the person who runs the benchmark: memory files, settings, hooks, skills, plugins and
- * MCP servers. The sandbox confines commands to the workspace without the network, and hides the checks.
+ * MCP servers. The sandbox confines commands to the directory of the session without the network. It hides the checks,
+ * the workspaces of other sessions and the home directory, where a package cache can hold the upstream files.
  */
-export function claudeArguments(prompt: string, limits: Limits): string[] {
+export function claudeArguments(prompt: string, workspace: string, limits: Limits): string[] {
+  const sessionDirectory = path.dirname(workspace);
   const settings = {
     sandbox: {
       enabled: true,
       autoAllowBashIfSandboxed: true,
       allowUnsandboxedCommands: false,
-      filesystem: { denyRead: [path.dirname(benchDirectory)] },
+      filesystem: {
+        denyRead: [os.homedir(), repositoryDirectory, path.dirname(sessionDirectory)],
+        allowRead: [sessionDirectory, nodeDirectory],
+      },
     },
     // Without the rule, Claude Code denies some sandboxed commands by their syntax, which would favor one condition.
-    permissions: { allow: ['Bash'], deny: [`Read(/${path.dirname(benchDirectory)}/**)`] },
+    permissions: { allow: ['Bash'] },
   };
   return [
     '--print',
@@ -143,12 +153,16 @@ export function claudeEnvironment(workspace: string): NodeJS.ProcessEnv {
   return {
     ...Object.fromEntries(inherited),
     ...gitEnvironment,
+    PATH: [path.join(nodeDirectory, 'bin'), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(path.delimiter),
+    CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
     // Sessions must not find the temporary files of each other. Claude Code ignores a path of more than about 30
     // characters here and uses a directory that all sessions share.
     CLAUDE_CODE_TMPDIR: path.join(workspace, '..', 't'),
     DISABLE_AUTOUPDATER: '1',
+    npm_config_cache: path.join(workspace, '..', 't', 'npm'),
     npm_config_update_notifier: 'false',
+    npm_config_userconfig: '/dev/null',
   };
 }
 
@@ -161,7 +175,7 @@ export async function runSession(
 ): Promise<SessionResult> {
   const startedAt = Date.now();
   const log = fs.openSync(transcript, 'w');
-  const child = spawn('claude', claudeArguments(promptFor(task, condition), limits), {
+  const child = spawn(claudeProgram, claudeArguments(promptFor(task, condition), workspace, limits), {
     cwd: workspace,
     env: claudeEnvironment(workspace),
     stdio: ['ignore', log, log],
@@ -190,16 +204,23 @@ export function readTranscript(
   const events = text.split('\n').flatMap((line): unknown[] => (line.startsWith('{') ? [JSON.parse(line)] : []));
   const init = events.flatMap((event) => initSchema.safeParse(event).data ?? [])[0];
   if (init) assertIsolated(init);
-  const result = events.flatMap((event) => resultSchema.safeParse(event).data ?? []).at(-1);
+  // A session can report several results. Usage and cost are running totals, and the rest covers one result.
+  const results = events.flatMap((event) => resultSchema.safeParse(event).data ?? []);
+  const result = results.at(-1);
+  const denied = new Set(results.flatMap((one) => one.permission_denials.map((denial) => denial.tool_use_id)));
   return {
     ...classifyEnd(result, timedOut),
     tokens: countTokens(events, result),
     costUsd: result?.total_cost_usd ?? 0,
-    turns: result?.num_turns ?? 0,
-    deniedCalls: result?.permission_denials.length ?? 0,
+    turns: results.reduce((total, one) => total + one.num_turns, 0),
+    deniedCalls: denied.size,
     exposed: text.includes(benchDirectory),
-    ...measureToolUse(events, condition, new Set(result?.permission_denials.map((denial) => denial.tool_use_id))),
+    ...measureToolUse(events, condition, denied),
   };
+}
+
+function findProgram(name: string): string {
+  return execFileSync('sh', ['-c', `command -v ${name}`], { encoding: 'utf8' }).trim();
 }
 
 function countTokens(events: unknown[], result: z.infer<typeof resultSchema> | undefined): Tokens {
@@ -253,25 +274,18 @@ function measureToolUse(
   denied: Set<string>
 ): Pick<SessionResult, 'lintRuns' | 'formatRuns' | 'toolOutputLength'> {
   const [lintTool, formatTool] = [condition.lint, condition.format].map((command) => command.replace(/ src$/u, ''));
-  const toolCalls = new Set<string>();
-  const use = { lintRuns: 0, formatRuns: 0, toolOutputLength: 0 };
-  for (const event of events) {
+  const blocks = events.flatMap((event) => {
     const content = contentSchema.safeParse(event).data?.message.content;
-    for (const block of Array.isArray(content) ? content : []) {
-      const call = bashCallSchema.safeParse(block).data;
-      if (call && !denied.has(call.id)) {
-        const lints = call.input.command.includes(lintTool ?? '');
-        const formats = call.input.command.includes(formatTool ?? '');
-        if (lints) use.lintRuns++;
-        if (formats) use.formatRuns++;
-        if (lints || formats) toolCalls.add(call.id);
-      }
-      const result = toolResultSchema.safeParse(block).data;
-      if (result && toolCalls.has(result.tool_use_id)) {
-        use.toolOutputLength +=
-          typeof result.content === 'string' ? result.content.length : JSON.stringify(result.content).length;
-      }
-    }
-  }
-  return use;
+    return Array.isArray(content) ? content : [];
+  });
+  const calls = blocks
+    .flatMap((block) => bashCallSchema.safeParse(block).data ?? [])
+    .filter((call) => !denied.has(call.id));
+  const callsOf = (tool = '') => calls.filter((call) => call.input.command.includes(tool)).map((call) => call.id);
+  const [lintCalls, formatCalls] = [callsOf(lintTool), callsOf(formatTool)];
+  const outputs = blocks
+    .flatMap((block) => toolResultSchema.safeParse(block).data ?? [])
+    .filter((result) => [...lintCalls, ...formatCalls].includes(result.tool_use_id))
+    .map(({ content }) => (typeof content === 'string' ? content : JSON.stringify(content)));
+  return { lintRuns: lintCalls.length, formatRuns: formatCalls.length, toolOutputLength: outputs.join('').length };
 }
