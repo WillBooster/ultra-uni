@@ -1,0 +1,84 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import { defineCommand, runCli } from '@willbooster/args';
+
+import { type CandidateOptions, prepareConditions } from './lib/condition.ts';
+import { checkIsolation } from './lib/isolation.ts';
+import { report } from './lib/report.ts';
+import { readRecords, run } from './lib/run.ts';
+import { validateTasks } from './lib/validate.ts';
+import { tasks } from './tasks/index.ts';
+
+const limits = { model: 'claude-haiku-5-5', effort: 'medium', maxTurns: 60, maxBudgetUsd: 0.5, timeoutMs: 900_000 };
+
+const candidateOptions = {
+  ultraUni: {
+    type: 'string',
+    default: path.resolve(import.meta.dirname, '..'),
+    description: 'Directory of the ultra-uni package to measure, with its dist/',
+  },
+  ultraUniLint: { type: 'string', default: 'npx ultra-uni lint src', description: 'Lint command of ultra-uni' },
+  ultraUniFormat: {
+    type: 'string',
+    default: 'npx ultra-uni format --write src',
+    description: 'Format command of ultra-uni',
+  },
+} as const;
+const out = { type: 'string', required: true, description: 'Directory of the results' } as const;
+const repetitions = { type: 'number', default: 1, description: 'Sessions per task and condition' } as const;
+
+await runCli({
+  name: 'bench',
+  commands: [
+    defineCommand({
+      name: 'validate',
+      description: 'Check every task against its starting state and its reference solution',
+      options: candidateOptions,
+      run: (options) =>
+        withRoot((root) => {
+          if (!validateTasks(root, prepare(root, options))) process.exitCode = 1;
+        }),
+    }),
+    defineCommand({
+      name: 'isolation',
+      description: 'Check without cost that a session sends nothing of the personal configuration',
+      run: () => withRoot((root) => checkIsolation(root, limits)),
+    }),
+    defineCommand({
+      name: 'run',
+      description: 'Run the sessions that the results directory lacks. This costs money',
+      options: {
+        ...candidateOptions,
+        out,
+        repetitions,
+        task: { type: 'string', multiple: true, choices: tasks.map(({ id }) => id), description: 'Run only this task' },
+        concurrency: { type: 'number', default: 3, description: 'Sessions at a time' },
+        maxTotalUsd: { type: 'number', required: true, description: 'Stop before the cost can exceed this amount' },
+      },
+      run: ({ task, ...options }) =>
+        withRoot((root) => run(root, prepare(root, options), { ...options, taskIds: task ?? [], limits })),
+    }),
+    defineCommand({
+      name: 'report',
+      description: 'Compare the conditions. --repetitions is the number planned before the run',
+      options: { out, repetitions },
+      run: (options) => console.log(report(readRecords(options.out), options.repetitions)),
+    }),
+  ],
+});
+
+function prepare(root: string, options: CandidateOptions) {
+  return prepareConditions(path.join(root, 'tools'), options);
+}
+
+/** The workspaces must lie outside this repository, whose instructions and ignore files would apply to them. */
+async function withRoot(action: (root: string) => void | Promise<void>): Promise<void> {
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'w-'));
+  try {
+    await action(root);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}

@@ -1,0 +1,153 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+import { z } from 'zod';
+
+import { tasks } from '../tasks/index.ts';
+import { checkWorkspace } from './check.ts';
+import { baselineName, candidateName, type Condition, hashDirectory } from './condition.ts';
+import { type Limits, runSession } from './session.ts';
+import { createRandom } from './statistics.ts';
+import { benchDirectory, createWorkspace } from './workspace.ts';
+
+const recordSchema = z.object({
+  task: z.string(),
+  condition: z.enum([baselineName, candidateName]),
+  repetition: z.number(),
+  attempt: z.number(),
+  success: z.boolean(),
+  checkMessage: z.string(),
+  end: z.enum(['completed', 'limit', 'infrastructure']),
+  detail: z.string(),
+  tokens: z.object({ input: z.number(), cacheRead: z.number(), cacheWrite: z.number(), output: z.number() }),
+  costUsd: z.number(),
+  turns: z.number(),
+  durationMs: z.number(),
+  lintRuns: z.number(),
+  formatRuns: z.number(),
+  toolOutputLength: z.number(),
+  deniedCalls: z.number(),
+  exposed: z.boolean(),
+});
+
+export type SessionRecord = z.infer<typeof recordSchema>;
+
+export interface RunOptions {
+  out: string;
+  taskIds: string[];
+  repetitions: number;
+  concurrency: number;
+  maxTotalUsd: number;
+  limits: Limits;
+}
+
+interface Job {
+  task: (typeof tasks)[number];
+  condition: Condition;
+  repetition: number;
+}
+
+const maxAttempts = 3;
+
+/** Runs the sessions that `out` does not hold yet, so an interrupted run continues where it stopped. */
+export async function run(root: string, conditions: Condition[], options: RunOptions): Promise<void> {
+  fs.mkdirSync(path.join(options.out, 'transcripts'), { recursive: true });
+  pinSettings(conditions, options);
+  const records = readRecords(options.out);
+  const queue = planJobs(conditions, options).filter(
+    ({ task, condition, repetition }) =>
+      !records.some(
+        (record) =>
+          record.end !== 'infrastructure' &&
+          record.task === task.id &&
+          record.condition === condition.name &&
+          record.repetition === repetition
+      )
+  );
+  let spent = records.reduce((total, record) => total + record.costUsd, 0);
+  const work = async () => {
+    for (let job = queue.shift(); job; job = queue.shift()) {
+      for (let attempt = 1; ; attempt++) {
+        // A session in flight can still spend up to its own limit.
+        if (spent + options.limits.maxBudgetUsd * options.concurrency > options.maxTotalUsd) {
+          throw new Error(`Stopped at $${spent.toFixed(2)} because the next sessions could exceed --max-total-usd.`);
+        }
+        const record = await runJob(root, job, attempt, options);
+        spent += record.costUsd;
+        fs.appendFileSync(path.join(options.out, 'sessions.jsonl'), `${JSON.stringify(record)}\n`);
+        console.log(
+          `${record.task} [${record.condition}] #${record.repetition}: ${record.success ? 'success' : 'failure'}, ${record.end} (${record.detail}), ${record.turns} turns, $${record.costUsd.toFixed(3)}`
+        );
+        if (record.end !== 'infrastructure') break;
+        if (attempt === maxAttempts)
+          throw new Error(`Infrastructure errors ended ${maxAttempts} attempts: ${record.detail}`);
+      }
+    }
+  };
+  const outcomes = await Promise.allSettled(Array.from({ length: options.concurrency }, () => work()));
+  for (const outcome of outcomes) {
+    if (outcome.status === 'rejected') throw outcome.reason;
+  }
+}
+
+export function readRecords(out: string): SessionRecord[] {
+  const file = path.join(out, 'sessions.jsonl');
+  if (!fs.existsSync(file)) return [];
+  const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+  return lines.map((line) => recordSchema.parse(JSON.parse(line)));
+}
+
+/** Runs both sessions of a pair next to each other, in random order, so that changes of the service affect both. */
+export function planJobs(conditions: Condition[], { taskIds, repetitions }: RunOptions): Job[] {
+  const random = createRandom(1);
+  const shuffle = <T>(values: T[]): T[] =>
+    values
+      .map((value) => ({ value, key: random() }))
+      .toSorted((a, b) => a.key - b.key)
+      .map(({ value }) => value);
+  return Array.from({ length: repetitions }, (_, index) => index + 1).flatMap((repetition) =>
+    shuffle(tasks)
+      .flatMap((task) => shuffle(conditions).map((condition) => ({ task, condition, repetition })))
+      .filter(({ task }) => taskIds.length === 0 || taskIds.includes(task.id))
+  );
+}
+
+/** Sessions with other tasks, tools or limits are not comparable, so they may not share a directory. */
+function pinSettings(conditions: Condition[], { out, limits }: RunOptions): void {
+  const settings = `${JSON.stringify(
+    {
+      tasks: hashDirectory(path.join(benchDirectory, 'tasks')),
+      sources: hashDirectory(path.join(benchDirectory, '3rd-party')),
+      limits,
+      conditions: conditions.map(({ name, lint, format, fingerprint }) => ({ name, lint, format, fingerprint })),
+    },
+    undefined,
+    2
+  )}\n`;
+  const file = path.join(out, 'settings.json');
+  if (!fs.existsSync(file)) fs.writeFileSync(file, settings);
+  else if (fs.readFileSync(file, 'utf8') !== settings) {
+    throw new Error(`${file} describes other settings. Use another --out directory.`);
+  }
+}
+
+async function runJob(
+  root: string,
+  { task, condition, repetition }: Job,
+  attempt: number,
+  { out, limits }: RunOptions
+): Promise<SessionRecord> {
+  const workspace = createWorkspace(root, task, condition);
+  const name = `${task.id}-${condition.name}-${repetition}-${attempt}`;
+  const result = await runSession(task, condition, workspace, path.join(out, 'transcripts', `${name}.jsonl`), limits);
+  const { passed, message } = checkWorkspace(root, task, workspace);
+  return {
+    task: task.id,
+    condition: condition.name,
+    repetition,
+    attempt,
+    success: passed,
+    checkMessage: message,
+    ...result,
+  };
+}

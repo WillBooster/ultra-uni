@@ -11,7 +11,7 @@
     "rootDir": ".",
     "types": ["bun", "vitest/globals"]
   },
-  "exclude": ["test/fixtures"],
+  "exclude": ["bench/3rd-party", "test/fixtures"],
   "extends": "@tsconfig/bun/tsconfig.json",
-  "include": ["*.config.mts", "*.config.ts", "scripts/**/*", "src/**/*", "test/**/*"]
+  "include": ["bench/**/*", "*.config.mts", "*.config.ts", "scripts/**/*", "src/**/*", "test/**/*"]
 }

@@ -1,0 +1,12 @@
+[
+  { "directory": "commander", "repository": "https://github.com/tj/commander.js", "commit": "6d7d1143f1a681dae2116f216cf255212a6208f8", "license": "MIT" },
+  { "directory": "cookie", "repository": "https://github.com/jshttp/cookie", "commit": "a437ef03993af559900010f62c294647589c29db", "license": "MIT" },
+  { "directory": "dayjs", "repository": "https://github.com/iamkun/dayjs", "commit": "64ab52953f8146a8d45f6cff90b0e3fe4e2a0111", "license": "MIT" },
+  { "directory": "mri", "repository": "https://github.com/lukeed/mri", "commit": "62b9ce4f25e1f7b476c99858c20882d86c010085", "license": "MIT" },
+  { "directory": "ms", "repository": "https://github.com/vercel/ms", "commit": "4ff48cec099f0514c3e9bbca18706c9c21122bfb", "license": "MIT" },
+  { "directory": "node-semver", "repository": "https://github.com/npm/node-semver", "commit": "10745038c12c6f98e0079b3f28365f28bf74f8e2", "license": "ISC" },
+  { "directory": "path-to-regexp", "repository": "https://github.com/pillarjs/path-to-regexp", "commit": "fa86f5718a587553ac87bf293ef553fc41b8c7c5", "license": "MIT" },
+  { "directory": "picomatch", "repository": "https://github.com/micromatch/picomatch", "commit": "9fab7bf61913ea334c4203ed321c426cfde44a42", "license": "MIT" },
+  { "directory": "scule", "repository": "https://github.com/unjs/scule", "commit": "5bc68048caad7c0e7de35842c83a510e8e1a7c4f", "license": "MIT" },
+  { "directory": "yocto-queue", "repository": "https://github.com/sindresorhus/yocto-queue", "commit": "72a8fa96a9d389765cdf2bb9c6daba8302fc375d", "license": "MIT" }
+]

@@ -1,0 +1,114 @@
+import { tasks } from '../tasks/index.ts';
+import { baselineName, candidateName, type ConditionName } from './condition.ts';
+import type { SessionRecord } from './run.ts';
+import { compare, type Estimate, logRatioDeviation, mean, meanTokens, type PairedTask } from './statistics.ts';
+
+const conditionNames = [baselineName, candidateName] as const;
+
+export function report(records: SessionRecord[], plannedRepetitions: number): string {
+  // A session that the API or the network ended was repeated, and the repetition counts.
+  const sessions = records.filter((record) => record.end !== 'infrastructure');
+  const paired = pairSessions(sessions);
+  const sections = [
+    `${sessions.length} sessions, ${records.length - sessions.length} more ended by infrastructure errors. Cost: $${sum(records, (record) => record.costUsd).toFixed(2)}.`,
+    table(
+      ['per session', ...conditionNames],
+      metrics.map(([name, metric]) => [
+        name,
+        ...conditionNames.map((condition) => metric(sessions.filter((session) => session.condition === condition))),
+      ])
+    ),
+    table(
+      [
+        'task',
+        'category',
+        `${baselineName} success`,
+        `${candidateName} success`,
+        `${baselineName} tokens`,
+        `${candidateName} tokens`,
+        'ratio',
+      ],
+      paired.map((pair) => taskRow(pair))
+    ),
+  ];
+  const flagged = sessions.filter((session) => session.exposed || session.lintRuns + session.formatRuns === 0);
+  for (const { task, condition, repetition, exposed } of flagged) {
+    sections.push(
+      `Warning: ${task} [${condition}] #${repetition} ${exposed ? 'names this repository' : 'never ran the tools'}.`
+    );
+  }
+  if (paired.length < 2)
+    return [...sections, 'Too few tasks with sessions of both conditions to compare.'].join('\n\n');
+  const { successDifference, tokenRatio, verdict } = compare(paired);
+  const isComplete =
+    paired.length === tasks.length &&
+    paired.every(({ baseline, candidate }) => Math.min(baseline.length, candidate.length) >= plannedRepetitions);
+  sections.push(
+    `Success rate, ${candidateName} minus ${baselineName}: ${format(successDifference)}`,
+    `Total tokens, ${candidateName} / ${baselineName}: ${format(tokenRatio)}`,
+    `Standard deviation over tasks of the log token ratio: ${logRatioDeviation(paired).toFixed(3)}`,
+    isComplete
+      ? `Verdict: ${verdict}`
+      : `No verdict: the decision rule needs every task with ${plannedRepetitions} sessions per condition.`
+  );
+  return sections.join('\n\n');
+}
+
+const metrics: [string, (sessions: SessionRecord[]) => string][] = [
+  ['sessions', (sessions) => String(sessions.length)],
+  ['success rate', (sessions) => `${(100 * mean(sessions.map(({ success }) => Number(success)))).toFixed(1)}%`],
+  ['total tokens', average(totalTokens)],
+  ['input tokens', average(({ tokens }) => tokens.input)],
+  ['cache read tokens', average(({ tokens }) => tokens.cacheRead)],
+  ['cache write tokens', average(({ tokens }) => tokens.cacheWrite)],
+  ['output tokens', average(({ tokens }) => tokens.output)],
+  ['turns', average(({ turns }) => turns, 1)],
+  ['cost in USD', average(({ costUsd }) => costUsd, 4)],
+  ['lint runs', average(({ lintRuns }) => lintRuns, 1)],
+  ['format runs', average(({ formatRuns }) => formatRuns, 1)],
+  ['characters printed by the tools', average(({ toolOutputLength }) => toolOutputLength)],
+  ['denied calls', average(({ deniedCalls }) => deniedCalls, 1)],
+  ['ended by a limit', (sessions) => String(sessions.filter(({ end }) => end === 'limit').length)],
+];
+
+function pairSessions(sessions: SessionRecord[]): PairedTask[] {
+  const samples = (task: string, condition: ConditionName) =>
+    sessions
+      .filter((session) => session.task === task && session.condition === condition)
+      .map((session) => ({ success: session.success, tokens: totalTokens(session) }));
+  return tasks
+    .map(({ id }) => ({ task: id, baseline: samples(id, baselineName), candidate: samples(id, candidateName) }))
+    .filter(({ baseline, candidate }) => baseline.length > 0 && candidate.length > 0);
+}
+
+function taskRow({ task, baseline, candidate }: PairedTask): string[] {
+  const both = [baseline, candidate];
+  const tokens = both.map((samples) => meanTokens(samples));
+  return [
+    task,
+    tasks.find(({ id }) => id === task)?.category ?? '',
+    ...both.map((samples) => `${samples.filter(({ success }) => success).length}/${samples.length}`),
+    ...tokens.map((count) => count.toFixed(0)),
+    ((tokens[1] ?? 0) / (tokens[0] ?? 1)).toFixed(2),
+  ];
+}
+
+function totalTokens({ tokens }: SessionRecord): number {
+  return tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output;
+}
+
+function average(value: (session: SessionRecord) => number, digits = 0): (sessions: SessionRecord[]) => string {
+  return (sessions) => mean(sessions.map((session) => value(session))).toFixed(digits);
+}
+
+function sum(records: SessionRecord[], value: (record: SessionRecord) => number): number {
+  return records.reduce((total, record) => total + value(record), 0);
+}
+
+function format({ value, low, high }: Estimate): string {
+  return `${value.toFixed(3)} (90% interval ${low.toFixed(3)} to ${high.toFixed(3)})`;
+}
+
+function table(header: string[], rows: string[][]): string {
+  return [header, header.map(() => '---'), ...rows].map((row) => `| ${row.join(' | ')} |`).join('\n');
+}
