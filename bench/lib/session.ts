@@ -31,6 +31,8 @@ export interface SessionResult {
   tokens: Tokens;
   /** Unknown if the session was killed before it reported its last result. */
   costUsd?: number;
+  /** Unknown if the session ended before it began. */
+  claudeVersion?: string;
   turns: number;
   durationMs: number;
   lintRuns: number;
@@ -214,7 +216,8 @@ export function readTranscript(
   return {
     ...classifyEnd(result, timedOut),
     tokens: countTokens(result, unreported),
-    costUsd: unreported.length > 0 ? undefined : result?.total_cost_usd,
+    costUsd: timedOut || unreported.length > 0 ? undefined : result?.total_cost_usd,
+    claudeVersion: init?.claude_code_version,
     turns: results.reduce((total, one) => total + one.num_turns, unreported.length),
     deniedCalls: denied.size,
     exposed: text.includes(benchDirectory),
@@ -228,7 +231,7 @@ function findNodeDirectory(): string {
 }
 
 export function readClaudeVersion(): string {
-  return execFileSync(findProgram('claude'), ['--version'], { encoding: 'utf8' }).trim();
+  return execFileSync(findProgram('claude'), ['--version'], { encoding: 'utf8' }).split(' ')[0] ?? '';
 }
 
 export function findProgram(name: string): string {

@@ -22,6 +22,7 @@ const recordSchema = z.object({
   detail: z.string(),
   tokens: z.object({ input: z.number(), cacheRead: z.number(), cacheWrite: z.number(), output: z.number() }),
   costUsd: z.number().optional(),
+  claudeVersion: z.string().optional(),
   turns: z.number(),
   durationMs: z.number(),
   lintRuns: z.number(),
@@ -99,6 +100,9 @@ async function runMissingSessions(root: string, conditions: Condition[], options
     }
     if (readClaudeVersion() !== claude) throw new Error(`Claude Code is no longer ${claude}.`);
     const record = await runJob(root, job, attempt, options);
+    if (record.claudeVersion && record.claudeVersion !== claude) {
+      throw new Error(`A session ran with Claude Code ${record.claudeVersion} instead of ${claude}.`);
+    }
     spent += costBound(record);
     fs.appendFileSync(path.join(options.out, 'sessions.jsonl'), `${JSON.stringify(record)}\n`);
     console.log(describeRecord(record));

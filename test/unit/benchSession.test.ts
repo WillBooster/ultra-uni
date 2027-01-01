@@ -31,7 +31,9 @@ function result(turns: number, cacheRead: number, cost: number, denied: string[]
 test('adds the responses after the last result of a killed session, whose last event is cut off', () => {
   const usage = { input_tokens: 1, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 4 };
   const response = JSON.stringify({ type: 'assistant', message: { id: 'b', usage } });
-  const transcript = [result(3, 1000, 0.01, []), response, response, '{"type":"assis'].join('\n');
+  const first = result(3, 1000, 0.01, []);
+  expect(readTranscript(`${first}\n{"type":"assis`, condition, true).costUsd).toBeUndefined();
+  const transcript = [first, response, response, '{"type":"assis'].join('\n');
   expect(readTranscript(transcript, condition, true)).toMatchObject({
     end: 'limit',
     turns: 4,
