@@ -77,16 +77,19 @@ fn reports_elisions_in_every_language_with_comments() {
     );
 }
 
+const SUPPRESSED: &str =
+    "// eslint-disable-next-line constant-assertion\nexpect(1).toBe(1);\nexpect(1).toBe(1);\n";
+
 #[test]
 fn reports_elisions_in_scripts_and_styles_of_markup() {
     let source = "<script>\n// ... existing code ...\ntry { a() } catch {}\n</script>\n<style>\n/* ... other styles ... */\n</style>\n";
     for language in ["html", "vue"] {
         assert_lines(language, source, ELIDED, &[2, 6]);
         assert_lines(language, source, "no-empty", &[3]);
-        let source =
-            "<script>\n// eslint-disable-next-line no-empty\ntry { a() } catch {}\n</script>\n";
-        assert_lines(language, source, "no-empty", &[]);
+        let source = format!("<script>\n{SUPPRESSED}</script>\n");
+        assert_lines(language, &source, "constant-assertion", &[4]);
     }
+    assert_lines("typescript", SUPPRESSED, "constant-assertion", &[3]);
 }
 
 #[test]
@@ -322,6 +325,7 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
         "try {\n  a();\n} catch (e) {\n  try {\n    close();\n  } catch {}\n  throw e;\n}\n",
         "let a = {};\ntry {\n  a = JSON.parse(b);\n} catch {}\nc(a);\n",
         "function a(b) {\n  if (b) {\n    try {\n      b = JSON.parse(b);\n    } catch {}\n    c(b);\n  }\n}\n",
+        "let a;\ntry {\n  const b = read();\n  if (b) {\n    a = b;\n  }\n} catch {}\nc(a);\n",
         "function a() {\n  try {\n    return new XMLHttpRequest();\n  } catch {}\n}\n",
         "function closeQuietly(a) {\n  try {\n    a.close();\n  } catch {}\n}\n",
         "try {\n  a();\n  /*eslint no-empty:0*/\n} catch (e) {}\n",
@@ -436,9 +440,9 @@ fn reports_python_names_that_nothing_defines() {
     let rule = "undefined-name";
     assert_lines(
         "python",
-        "import os\ndef f(a):\n    return os.path.join(a, Path(b))\nPath()\n",
+        "import os\ndef f(a):\n    return os.path.join(a, Path(b))\n@dataclass\nclass A(Path):\n    pass\n",
         rule,
-        &[3, 3],
+        &[3, 3, 4],
     );
     for source in [
         "def f():\n    return g\ng = 1\n",
@@ -451,7 +455,7 @@ fn reports_python_names_that_nothing_defines() {
         "unknown()  # noqa: F821\n",
         "globals()['a'] = 1\na\n",
         "IntEnum._convert_('A', __name__, b, c)\nA\n",
-        "hass.states.get(data.get('a'))\n",
+        "a = hass.states.get('a')\ndef f():\n    hass.turn_on(a)\n",
     ] {
         assert_lines("python", source, rule, &[]);
     }

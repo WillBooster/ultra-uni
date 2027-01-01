@@ -298,23 +298,29 @@ impl Handler<'_> {
             || self.keeps_value(file, tried)
     }
 
-    /// Whether the last statement assigns a variable that later code reads, which has its earlier
+    /// Whether the last statement, also of a branch or loop, assigns a variable that later code reads, which has its earlier
     /// value after an error, as in `let a = {}; try { a = read(); } catch {} use(a);`.
     fn keeps_value(&self, file: File, tried: Node) -> bool {
         let last = code_children(tried)
             .into_iter()
             .rfind(|child| child.end_byte() <= self.node.start_byte());
-        let assigned = last
-            .and_then(|last| match last.kind() {
-                "expression_statement" => last.named_child(0),
-                _ => Some(last),
-            })
-            .filter(|node| node.kind().starts_with("assignment"))
-            .and_then(|node| {
-                node.child_by_field_name("left")
-                    .or_else(|| node.named_child(0))
-            })
-            .map_or("", |target| file.text(target));
+        let assigned = std::iter::successors(last, |node| {
+            let kind = node.kind();
+            let is_statement = ["_statement", "block", "clause"]
+                .iter()
+                .any(|part| kind.contains(part))
+                || kind == "if_expression";
+            is_statement
+                .then(|| code_children(*node).last().copied())
+                .flatten()
+        })
+        .take(MAX_ANCESTORS)
+        .find(|node| node.kind().starts_with("assignment"))
+        .and_then(|node| {
+            node.child_by_field_name("left")
+                .or_else(|| node.named_child(0))
+        })
+        .map_or("", |target| file.text(target));
         !assigned.is_empty()
             && assigned
                 .chars()

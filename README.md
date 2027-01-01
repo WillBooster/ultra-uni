@@ -397,7 +397,7 @@ A handler for a specific type, such as `except ValueError: pass`, names the fail
 
 #### Python names
 
-`undefined-name` reports a name only if no scope in the file binds it, and once per file. It skips scripts of SCons and Home Assistant, which supply names of their own, files with syntax errors, star imports, `exec`, `globals()` or `Enum._convert_`, and lines with `noqa`. `mutable-argument-default` needs a function that changes the parameter, as in `items.append(item)`, and returns it, because a function that only changes it can keep state on purpose. It accepts names for caches and private names.
+`undefined-name` reports a name only if no scope in the file binds it, and once per file. It skips files whose top-level statements use such a name, because the program that runs a script can supply it, and files with syntax errors, star imports, `exec`, `globals()` or `Enum._convert_`, and lines with `noqa`. `mutable-argument-default` needs a function that changes the parameter, as in `items.append(item)`, and returns it, because a function that only changes it can keep state on purpose. It accepts names for caches and private names.
 
 No rule reports `@ts-ignore`, because the source does not show whether the error it hides is one of the code or of a type declaration.
 

@@ -10,17 +10,6 @@ const BUILTINS: &str = "ArithmeticError AssertionError AttributeError BaseExcept
     apply basestring buffer cmp coerce execfile file intern long raw_input reduce reload unichr unicode xrange StandardError \
     reveal_type reveal_locals _ ngettext get_ipython display get_config In Out dbutils spark sc";
 
-/// Names that SCons and Home Assistant define in their scripts, which are Python otherwise.
-const HOSTS: &[&str] = &[
-    "SConscript",
-    "Environment",
-    "Import",
-    "Export",
-    "ARGUMENTS",
-    "DefaultEnvironment",
-    "hass",
-];
-
 /// Code that can define names which the file does not show.
 const DYNAMIC: &[&str] = &[
     "globals()",
@@ -106,7 +95,9 @@ impl<'a> Names<'a> {
                     && !(name.starts_with("__") && name.ends_with("__"))
             })
             .collect();
-        if missing.iter().any(|(name, _)| HOSTS.contains(name)) {
+        // A program that runs a script can define names for it, as SCons, Home Assistant and
+        // Snakemake do. In a module, such a statement would fail on every import.
+        if missing.iter().any(|(_, node)| is_top_level(*node)) {
             return;
         }
         for (name, node) in missing {
@@ -130,6 +121,16 @@ impl<'a> Names<'a> {
             });
         }
     }
+}
+
+/// Whether the node is outside every function and class, with their decorators.
+fn is_top_level(node: Node) -> bool {
+    std::iter::successors(node.parent(), Node::parent).all(|parent| {
+        !matches!(
+            parent.kind(),
+            "function_definition" | "class_definition" | "decorated_definition" | "lambda"
+        )
+    })
 }
 
 #[derive(PartialEq)]
