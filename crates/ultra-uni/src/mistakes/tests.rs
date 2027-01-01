@@ -175,7 +175,7 @@ fn reports_handlers_that_discard_the_error() {
         ),
         (
             "cpp",
-            "void f() {\n  try { a(); } catch (...) {}\n  try { a(); } catch (const std::exception& e) {\n  }\n}\n",
+            "void f(std::exception_ptr b) {\n  try { a(); } catch (...) {}\n  try { a(); } catch (const std::exception& e) {\n  }\n}\n",
             &[2, 3],
         ),
         (
@@ -264,6 +264,14 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
             "void f() {\n  try { a(); } catch (const not_found&) {}\n  try { a(); } catch (...) { b(); }\n}\n",
         ),
         (
+            "cpp",
+            "void A::CloseQuietly(b* c) noexcept {\n  try { a(); } catch (...) {}\n}\n",
+        ),
+        (
+            "dart",
+            "void closeQuietly() {\n  try { a(); } catch (e) {}\n}\nclass A {\n  void closeQuietly() {\n    try { a(); } catch (e) {}\n  }\n}\n",
+        ),
+        (
             "csharp",
             "class A { void F() {\n  try { a(); } catch (OperationCanceledException) {}\n  try { a(); } catch (Exception e) when (b) {}\n} }\n",
         ),
@@ -334,6 +342,9 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
         "// Ignore errors.\ntry { a() } catch {}\ntry { b() } catch {}\ntry { c() } catch {}\n",
         "let a;\ntry {\n  const b = read();\n  if (b) {\n    a = b;\n  }\n} catch {}\nc(a);\n",
         "function a() {\n  try {\n    return new XMLHttpRequest();\n  } catch {}\n}\n",
+        "const closeQuietly = () => {\n  try { a() } catch {}\n};\n",
+        "const a = { closeQuietly: function () {\n  try { a() } catch {}\n} };\n",
+        "class A {\n  closeQuietly = () => {\n    try { a() } catch {}\n  };\n}\n",
         "function closeQuietly(a) {\n  try {\n    a.close();\n  } catch {}\n}\n",
         "try {\n  a();\n  /*eslint no-empty:0*/\n} catch (e) {}\n",
         "for (const a of b) {\n  try {\n    c(a);\n  } catch {}\n} // ignore\n",

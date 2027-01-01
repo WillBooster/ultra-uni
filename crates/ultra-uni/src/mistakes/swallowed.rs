@@ -263,7 +263,7 @@ impl Handler<'_> {
         let name = std::iter::successors(self.node.parent(), Node::parent)
             .take(MAX_ANCESTORS)
             .filter(|node| is_scope(node.kind()))
-            .find_map(|scope| scope.child_by_field_name("name"))
+            .find_map(name_of)
             .map_or("", |name| file.text(name));
         says(&text, REASONS)
             || says(name, NAMES)
@@ -294,6 +294,41 @@ impl Handler<'_> {
                 .iter()
                 .all(|it| is_call(*it) || is_local_declaration(*it))
     }
+}
+
+/// The name of a function, or of the variable or property that holds it. C and C++ nest the name in
+/// declarators, and Dart has the signature before the body.
+fn name_of(function: Node) -> Option<Node> {
+    let owner = function.parent().filter(|owner| {
+        ["value", "right"]
+            .iter()
+            .any(|field| owner.child_by_field_name(field) == Some(function))
+    });
+    let mut node = function
+        .child_by_field_name("name")
+        .or_else(|| function.child_by_field_name("declarator"))
+        .or_else(|| {
+            let owner = owner?;
+            ["name", "key", "property", "left"]
+                .iter()
+                .find_map(|field| owner.child_by_field_name(field))
+        })
+        .or_else(|| {
+            function
+                .prev_named_sibling()
+                .filter(|it| it.kind().contains("signature"))
+        })?;
+    while let Some(inner) = ["declarator", "name"]
+        .iter()
+        .find_map(|field| node.child_by_field_name(field))
+        .or_else(|| {
+            node.named_child(0)
+                .filter(|it| it.kind().contains("signature"))
+        })
+    {
+        node = inner;
+    }
+    Some(node)
 }
 
 /// The comments above a `try` statement and in its block.

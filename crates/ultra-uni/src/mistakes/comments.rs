@@ -11,16 +11,18 @@ const MAX_LINES: usize = 20;
 
 /// The comment that covers `byte`.
 pub fn at(file: File, byte: usize) -> Option<Range<usize>> {
-    let node = file.root.descendant_for_byte_range(byte, byte)?;
-    let node = std::iter::successors(Some(node), |node| node.parent())
-        .take(4)
-        .find(|node| {
-            let kind = node.kind();
-            node.is_named() && kind.contains("comment")
-                // The JSP grammar reads `<%-- --%>` as a directive.
-                || kind == "dash_directive" && file.text(*node).starts_with("<%--")
-        })?;
-    Some(node.byte_range())
+    // `Node::parent` starts at the root every time, so this goes down once instead of up.
+    let mut cursor = file.root.walk();
+    loop {
+        let node = cursor.node();
+        let is_comment = node.is_named() && node.kind().contains("comment")
+            // The JSP grammar reads `<%-- --%>` as a directive.
+            || node.kind() == "dash_directive" && file.text(node).starts_with("<%--");
+        if is_comment {
+            return (node.start_byte() <= byte).then(|| node.byte_range());
+        }
+        cursor.goto_first_child_for_byte(byte)?;
+    }
 }
 
 pub fn custom_at(tree: &SyntaxTree, byte: usize) -> Option<Range<usize>> {
