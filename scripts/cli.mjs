@@ -346,14 +346,15 @@ function lintProject(flags, files, lintOptions) {
       return shared && Object.hasOwn(sources, file);
     },
     add(file, code, findings) {
-      if (Object.hasOwn(sources, file)) sources[file] = code;
-      pending.set(file, { findings, code });
+      const isProjectFile = Object.hasOwn(sources, file);
+      if (isProjectFile) sources[file] = code;
+      pending.set(file, { findings, code: isProjectFile || findings.length === 0 ? undefined : code });
     },
     async report(output, status) {
       const checks = status === 2 ? undefined : project;
       const result = await analyzeProject(sources, checks, lintOptions, shared, flags.loadDeclarations);
       for (const [file, { findings, code }] of pending) {
-        output.add(file, code, combineDiagnostics(file, findings, result));
+        output.add(file, code ?? sources[file], combineDiagnostics(file, findings, result));
       }
     },
   };
