@@ -329,7 +329,7 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
         ),
         (
             "zig",
-            "fn f() void {\n  a() catch {}; // no terminal\n  _ = a() catch {};\n  defer a() catch {};\n  defer {\n    a() catch {};\n  }\n  if (b) {\n    a() catch {};\n    @panic(\"c\");\n  }\n  a.writer.print(b) catch {};\n  unexpected(err) catch {};\n  a.deleteFile(b) catch {};\n  a.setColor(b) catch {};\n  stderr.flush() catch {};\n  io.sleep(1) catch {};\n  if (a()) |b| c(b) else |_| {}\n}\n",
+            "fn f() void {\n  a() catch {}; // no terminal\n  _ = a() catch {};\n  defer a() catch {};\n  defer {\n    a() catch {};\n  }\n  if (b) {\n    a() catch {};\n    @panic(\"c\"); // d\n  }\n  a.writer.print(b) catch {};\n  unexpected(err) catch {};\n  a.deleteFile(b) catch {};\n  a.setColor(b) catch {};\n  stderr.flush() catch {};\n  io.sleep(1) catch {};\n  if (a()) |b| c(b) else |_| {}\n}\n",
         ),
     ] {
         assert_lines(language, source, SWALLOWED, &[]);

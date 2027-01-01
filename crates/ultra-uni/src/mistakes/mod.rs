@@ -1,8 +1,8 @@
 //! Lint rules for the mistakes that coding agents leave behind, in every language that has them.
 //!
 //! The rules look for the few places in the text where a mistake can be and then ask the syntax
-//! tree what is there, so a file without candidates costs no traversal of its tree. Only pages
-//! with embedded code are traversed to find that code.
+//! tree what is there, so most files cost no traversal of their tree. The trees of HTML, Vue
+//! and JSP are always traversed to look for embedded code.
 
 mod comments;
 mod elision;

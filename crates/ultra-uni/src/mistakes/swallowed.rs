@@ -881,7 +881,12 @@ fn zig_stops(file: File, node: Node) -> bool {
         .take(MAX_ANCESTORS)
         .take_while(|node| !is_scope(node.kind()))
         .filter(|node| node.kind() == "block")
-        .filter_map(|block| block.named_child(block.named_child_count().checked_sub(1)? as u32))
+        .filter_map(|block| {
+            (0..block.named_child_count())
+                .rev()
+                .filter_map(|index| block.named_child(index as u32))
+                .find(|child| !child.is_extra())
+        })
         .any(|last| {
             let text = file.text(last);
             let called = text.split('(').next().unwrap_or_default();
