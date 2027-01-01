@@ -332,12 +332,12 @@ class SemVer {`,
         [true, false, false, true]
       );
       for (const version of ['1.2.3', '1.2.3-a.1', '1.2.3+x.1', '1.2.3-a.1+x.1']) {
-        for (const release of ['major', 'minor', 'patch', 'prerelease']) {
+        for (const release of ['major', 'minor', 'patch', 'prepatch', 'prerelease']) {
           const instance = new SemVer(version);
           const { raw, version: normalized, build } = instance.next(release);
           const expected = new Original(version).inc(release);
           assert.deepEqual([raw, normalized, build], [expected.raw, expected.version, expected.build]);
-          assert.deepEqual([instance.raw, instance.build], [version, new Original(version).build]);
+          assert.deepEqual(instance, new SemVer(version));
         }
       }
       const version = new SemVer('v1.2.3-a', { loose: true });

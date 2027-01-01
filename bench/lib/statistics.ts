@@ -84,7 +84,6 @@ export function meanTokens(samples: Sample[]): number {
   return mean(samples.map((sample) => sample.tokens));
 }
 
-/** The 5th and the 95th percentile, so that each bound alone has an error rate of 5%. */
 function interval(values: number[]): { low: number; high: number } {
   const sorted = values.toSorted((a, b) => a - b);
   const at = (quantile: number) => sorted[Math.round(quantile * (sorted.length - 1))] as number;
