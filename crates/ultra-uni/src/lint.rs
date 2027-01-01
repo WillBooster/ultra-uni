@@ -594,7 +594,12 @@ pub fn sorted(mut diagnostics: Vec<Diagnostic>) -> Vec<Diagnostic> {
     diagnostics.sort_by(|a, b| {
         (a.start, a.end, a.rule, &a.message).cmp(&(b.start, b.end, b.rule, &b.message))
     });
-    diagnostics.dedup();
+    // The code after an unexpected token can differ between configurations.
+    let is_unexpected =
+        |it: &Diagnostic| it.rule == "syntax-error" && it.message.starts_with("Unexpected ");
+    diagnostics.dedup_by(|a, b| {
+        a == b || (a.start, a.end) == (b.start, b.end) && is_unexpected(a) && is_unexpected(b)
+    });
     diagnostics
 }
 

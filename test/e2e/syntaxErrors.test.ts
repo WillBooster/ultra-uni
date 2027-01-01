@@ -109,6 +109,11 @@ test.each([
   expect(await syntaxErrors(language, source)).toEqual([{ line: 1, message }]);
 });
 
+test('reports an error before a conditional directive once', async () => {
+  const source = 'void f(void) {\n  x = 1\n#ifdef A\n  b();\n#else\n  c();\n#endif\n}\n';
+  expect(await syntaxErrors('c', source)).toEqual([{ line: 2, message: 'Unexpected 1 before b' }]);
+});
+
 async function syntaxErrors(language: string, source: string): Promise<{ line: number; message: string }[]> {
   const { body } = await call('lint', language, source);
   const { result } = body as { result: { rule: string; message: string; start: { line: number } }[] };
