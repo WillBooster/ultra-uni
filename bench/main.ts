@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { defineCommand, runCli } from '@willbooster/args';
@@ -43,8 +42,9 @@ await runCli({
     }),
     defineCommand({
       name: 'isolation',
-      description: 'Check without cost that a session sends nothing of the personal configuration',
-      run: () => withRoot((root) => checkIsolation(root, limits)),
+      description: 'Check without cost what a session is told and what its commands can reach',
+      options: candidateOptions,
+      run: (options) => withRoot((root) => checkIsolation(root, prepare(root, options), limits)),
     }),
     defineCommand({
       name: 'run',
@@ -73,9 +73,12 @@ function prepare(root: string, options: CandidateOptions) {
   return prepareConditions(path.join(root, 'tools'), options);
 }
 
-/** The workspaces must lie outside this repository, whose instructions and ignore files would apply to them. */
+/**
+ * The workspaces must lie outside this repository, whose instructions and ignore files would apply to them.
+ * `os.tmpdir()` is too long on macOS for the temporary directory of a session.
+ */
 async function withRoot(action: (root: string) => void | Promise<void>): Promise<void> {
-  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'w-'));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync('/tmp'), 'b-'));
   try {
     await action(root);
   } finally {

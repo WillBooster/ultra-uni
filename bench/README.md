@@ -61,8 +61,10 @@ Hidden checks decide success. They run the edited code, and for repairs compare 
 ## Isolation
 
 - A session starts in a new Git repository outside this one. The tools are installed there, and the files already have the format of the condition.
-- Claude Code runs in safe mode without settings files, memory files, hooks, skills, plugins or MCP servers, and has only the tools Bash, Edit, Read and Write. `run` stops if a session reports anything else. `isolation` captures a request with a local server and fails if it holds a line of a memory file.
-- The sandbox of Claude Code denies commands the network, writes outside the workspace and reads of this repository. `report` names sessions whose transcript mentions this repository.
+- Claude Code runs in safe mode without settings files, memory files, hooks, skills, plugins or MCP servers, and has only the tools Bash, Edit, Read and Write. `run` stops if a session reports anything else.
+- The sandbox of Claude Code denies commands the network, writes outside the workspace and reads of this repository. Inside it, every command is allowed. Each session has its own directory for temporary files.
+- `isolation` runs sessions whose model is a local server with a script, which costs nothing. It fails if a request holds a line of a memory file, if a command can leave the sandbox, or if the commands of a condition do not run.
+- `report` warns about sessions whose transcript mentions this repository or that never ran the tools.
 - The two sessions of a pair run next to each other in random order.
 
 ## Limits of the result

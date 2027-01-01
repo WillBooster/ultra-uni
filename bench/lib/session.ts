@@ -67,7 +67,7 @@ const resultSchema = z.object({
   num_turns: z.number(),
   total_cost_usd: z.number(),
   modelUsage: z.record(z.string(), modelUsageSchema),
-  permission_denials: z.array(z.unknown()),
+  permission_denials: z.array(z.object({ tool_use_id: z.string() })),
 });
 
 const responseSchema = z.object({
@@ -113,7 +113,8 @@ export function claudeArguments(prompt: string, limits: Limits): string[] {
       allowUnsandboxedCommands: false,
       filesystem: { denyRead: [path.dirname(benchDirectory)] },
     },
-    permissions: { deny: [`Read(/${path.dirname(benchDirectory)}/**)`] },
+    // Without the rule, Claude Code denies some sandboxed commands by their syntax, which would favor one condition.
+    permissions: { allow: ['Bash'], deny: [`Read(/${path.dirname(benchDirectory)}/**)`] },
   };
   return [
     '--print',
@@ -137,12 +138,15 @@ export function claudeArguments(prompt: string, limits: Limits): string[] {
 }
 
 /** A session started from another session would inherit its effort level, identifiers and entry point. */
-export function claudeEnvironment(): NodeJS.ProcessEnv {
+export function claudeEnvironment(workspace: string): NodeJS.ProcessEnv {
   const inherited = Object.entries(process.env).filter(([name]) => !/^(?:CLAUDE|ANTHROPIC_|AI_AGENT$)/u.test(name));
   return {
     ...Object.fromEntries(inherited),
     ...gitEnvironment,
     CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+    // Sessions must not find the temporary files of each other. Claude Code ignores a path of more than about 30
+    // characters here and uses a directory that all sessions share.
+    CLAUDE_CODE_TMPDIR: path.join(workspace, '..', 't'),
     DISABLE_AUTOUPDATER: '1',
     npm_config_update_notifier: 'false',
   };
@@ -159,7 +163,7 @@ export async function runSession(
   const log = fs.openSync(transcript, 'w');
   const child = spawn('claude', claudeArguments(promptFor(task, condition), limits), {
     cwd: workspace,
-    env: claudeEnvironment(),
+    env: claudeEnvironment(workspace),
     stdio: ['ignore', log, log],
   });
   const timer = setTimeout(() => child.kill('SIGKILL'), limits.timeoutMs);
@@ -194,7 +198,7 @@ export function readTranscript(
     turns: result?.num_turns ?? 0,
     deniedCalls: result?.permission_denials.length ?? 0,
     exposed: text.includes(benchDirectory),
-    ...measureToolUse(events, condition),
+    ...measureToolUse(events, condition, new Set(result?.permission_denials.map((denial) => denial.tool_use_id))),
   };
 }
 
@@ -245,7 +249,8 @@ function classifyEnd(
 
 function measureToolUse(
   events: unknown[],
-  condition: Condition
+  condition: Condition,
+  denied: Set<string>
 ): Pick<SessionResult, 'lintRuns' | 'formatRuns' | 'toolOutputLength'> {
   const [lintTool, formatTool] = [condition.lint, condition.format].map((command) => command.replace(/ src$/u, ''));
   const toolCalls = new Set<string>();
@@ -254,7 +259,7 @@ function measureToolUse(
     const content = contentSchema.safeParse(event).data?.message.content;
     for (const block of Array.isArray(content) ? content : []) {
       const call = bashCallSchema.safeParse(block).data;
-      if (call) {
+      if (call && !denied.has(call.id)) {
         const lints = call.input.command.includes(lintTool ?? '');
         const formats = call.input.command.includes(formatTool ?? '');
         if (lints) use.lintRuns++;

@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { tasks } from '../tasks/index.ts';
 import { checkWorkspace } from './check.ts';
 import { baselineName, candidateName, type Condition, hashDirectory } from './condition.ts';
-import { type Limits, runSession } from './session.ts';
+import { claudeArguments, type Limits, runSession } from './session.ts';
 import { createRandom } from './statistics.ts';
 import { benchDirectory, createWorkspace } from './workspace.ts';
 
@@ -119,6 +119,7 @@ function pinSettings(conditions: Condition[], { out, limits }: RunOptions): void
       tasks: hashDirectory(path.join(benchDirectory, 'tasks')),
       sources: hashDirectory(path.join(benchDirectory, '3rd-party')),
       limits,
+      arguments: claudeArguments('', limits),
       conditions: conditions.map(({ name, lint, format, fingerprint }) => ({ name, lint, format, fingerprint })),
     },
     undefined,

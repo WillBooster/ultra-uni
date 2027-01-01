@@ -64,8 +64,10 @@ export function createOriginal(root: string, task: Task): string {
 
 // The path is part of the agent's prompt, so it must not name the task or the condition.
 function createDirectory(root: string): string {
-  const directory = path.join(root, `w-${randomBytes(4).toString('hex')}`, 'project');
-  fs.mkdirSync(directory, { recursive: true });
+  const directory = path.join(root, randomBytes(3).toString('hex'), 'project');
+  fs.mkdirSync(path.dirname(directory));
+  fs.mkdirSync(directory);
+  fs.mkdirSync(path.join(directory, '..', 't'));
   return directory;
 }
 
