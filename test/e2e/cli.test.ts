@@ -458,7 +458,9 @@ test('uses installed runtime declarations for JSX without an explicit React impo
   const missing = 'error TS7026';
   expect(rules(run(args).stdout)).toContain(missing);
   args.push('--load-declarations');
-  expect(rules(run(args).stdout)).not.toContain(missing);
+  const loaded = rules(run(args).stdout);
+  expect(loaded).toContain('error TS2307');
+  expect(loaded).not.toContain(missing);
   writeFileSync(
     path.join(react, 'index.d.ts'),
     'export namespace JSX { interface IntrinsicElements { div: { className: number } } }\n'
