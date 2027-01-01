@@ -140,6 +140,9 @@ const wrong: CompileOptions = { defaults: 1 };`);
       assert.throws(() => compile('/:lang', { defaults: { lang: ['x'] } })({}), {
         message: 'Expected "lang" to be a non-empty string',
       });
+      assert.throws(() => compile('/:lang', { defaults })({ lang: '' }), {
+        message: 'Expected "lang" to be a non-empty string',
+      });
     },
   },
   {
