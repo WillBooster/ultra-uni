@@ -295,7 +295,7 @@ function formatSource(file, language, source, options) {
   const limit = 20;
   const shown = locateFindings(file, source, diagnostics.slice(0, limit));
   const hidden = diagnostics.length - limit;
-  const more = hidden > 0 ? [`${hidden} more with lint --limit ${diagnostics.length} on this file alone`] : [];
+  const more = hidden > 0 ? [`${hidden} more with lint --limit ${diagnostics.length} on this input alone`] : [];
   throw new Error(['Cannot format code with syntax errors', ...describeFindings(shown).get(file), ...more].join('\n'));
 }
 
