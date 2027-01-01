@@ -44,7 +44,7 @@ Definitions:
 
 - Total tokens are input, cache read, cache write and output tokens of all models that a session used, unweighted. Failed sessions count in full.
 - The success rate of a condition is its mean over tasks. The token ratio is the geometric mean over tasks of the ratio of mean totals, so a long task weighs as much as a short one.
-- The bounds are the 5th and the 95th percentile of 10,000 bootstrap resamples that draw tasks and then sessions within each task and condition. Each bound alone has an error rate of about 5%.
+- The bounds are the 5th and the 95th percentile of 10,000 bootstrap resamples that draw tasks and then sessions within each task and condition. Each bound alone has a nominal error rate of 5%. Resampling cannot show failures that did not occur: if every session succeeds, both bounds of the difference in success rates are 0, although a small difference can exist. A drop of 5 points would not stay hidden this way, because 340 sessions with a success rate of 95% all succeed with a probability of less than 1 in 10 million.
 - A session that reaches the limit of turns, cost or time is not excluded. Its files are checked as they are, and its tokens count. At the time limit of 15 minutes Claude Code is interrupted, so that it reports its usage.
 - A session that an API or network error ends, or that ends without a final report of its usage, is repeated up to twice in one call of `run`, whichever condition it has. Calling `run` again allows as many attempts again. `report` states how many there were.
 - No task is changed or dropped after its sessions have been compared.
