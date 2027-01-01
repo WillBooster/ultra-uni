@@ -418,6 +418,24 @@ ${finalCheck}`,
       queue.enqueue(5);
       assert.equal(queue.peek(), 4);
       assert.deepEqual([...queue.drain()], [4, 5]);
+      for (let sequence = 0; sequence < 3 ** 6; sequence++) {
+        const actual = new Queue();
+        const expected: number[] = [];
+        for (let step = 0; step < 6; step++) {
+          const operation = Math.floor(sequence / 3 ** step) % 3;
+          if (operation === 0) {
+            actual.enqueue(step);
+            expected.push(step);
+          } else if (operation === 1) {
+            actual.enqueueFront(step);
+            expected.unshift(step);
+          } else {
+            assert.equal(actual.dequeue(), expected.shift());
+          }
+          assert.deepEqual([...actual], expected);
+          assert.equal(actual.size, expected.length);
+        }
+      }
       // Copying or walking the queue each time exceeds the time limit of a check. Bun is too fast for that at moving the
       // entries of an array.
       for (const method of ['unshift', 'splice'] as const) {
