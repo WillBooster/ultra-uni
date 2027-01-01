@@ -32,13 +32,16 @@ pub fn check(
     place: impl Fn(Range<usize>) -> Place,
     mistakes: &mut Vec<Mistake>,
 ) {
-    let bytes = source.as_bytes();
-    if !bytes.iter().any(|byte| matches!(byte, 0xE2 | 0xF3)) {
-        return;
-    }
     let mut line_end = 0;
     let mut tag_end = 0;
-    for (at, c) in source.char_indices() {
+    let first_bytes = source
+        .bytes()
+        .enumerate()
+        .filter(|(_, byte)| matches!(byte, 0xE2 | 0xF3));
+    for (at, _) in first_bytes {
+        let Some(c) = source[at..].chars().next() else {
+            continue;
+        };
         if is_control(c) && at >= line_end {
             let line = line_at(source, at);
             line_end = line.end;

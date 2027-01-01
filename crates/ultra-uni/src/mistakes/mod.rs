@@ -95,11 +95,16 @@ impl<'a> File<'a> {
     /// the node.
     fn nodes_at(self, text: &'static str) -> impl Iterator<Item = Node<'a>> {
         let length = text.trim_end().len();
-        self.code.match_indices(text).filter_map(move |(at, _)| {
-            self.root
-                .descendant_for_byte_range(at, at + length)
-                .filter(|node| node.start_byte() == at && !node.is_missing())
-        })
+        self.code
+            .match_indices(text)
+            .filter_map(move |(at, _)| self.node_at(at..at + length))
+    }
+
+    /// The smallest node that covers `range` and starts where it does.
+    fn node_at(self, range: Range<usize>) -> Option<Node<'a>> {
+        self.root
+            .descendant_for_byte_range(range.start, range.end)
+            .filter(|node| node.start_byte() == range.start && !node.is_missing())
     }
 }
 

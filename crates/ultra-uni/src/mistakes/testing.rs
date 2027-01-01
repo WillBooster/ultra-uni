@@ -6,12 +6,23 @@ use super::{File, Mistake};
 use crate::tree::code_children;
 
 pub fn check(file: File, mistakes: &mut Vec<Mistake>) {
-    for name in ["only", "fit", "fdescribe"] {
-        file.nodes_at(name)
-            .for_each(|node| focused(file, node, mistakes));
+    for (end, _) in file.code.match_indices('(') {
+        let text = &file.code[..end];
+        let Some(name) = ["expect", "only", "fit", "fdescribe"]
+            .into_iter()
+            .find(|name| text.ends_with(name))
+        else {
+            continue;
+        };
+        let Some(node) = file.node_at(end - name.len()..end) else {
+            continue;
+        };
+        if name == "expect" {
+            constant(file, node, mistakes);
+        } else {
+            focused(file, node, mistakes);
+        }
     }
-    file.nodes_at("expect")
-        .for_each(|node| constant(file, node, mistakes));
 }
 
 /// `it.only('name', () => {})`.

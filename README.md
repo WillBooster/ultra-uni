@@ -363,7 +363,7 @@ lint('javascript', source, { rules: { 'no-debugger': 'error', 'no-unused-vars': 
 
 `no-empty` and `swallowed-error` report a handler without code. They accept one that explains itself: with a comment in it, on its line, or next to it if that comment is about failure; with an error name that starts with `ignore`, `expected`, `tolerated` or `optional`; or with a function name such as `closeQuietly`, `tryParse` or `test_save_with_exception`. They also accept an empty handler when the code after it handles the error, as in `try { return read(); } catch {} return fallback;`, when the `try` block throws on purpose, and for cleanup in a handler that throws the first error again.
 
-A handler for a specific type names the failure that the code expects, so only the broad types below count.
+A handler for a specific type, such as `except ValueError: pass`, names the failure that the code expects, so no rule reports it. Only the broad types below count.
 
 | Language                                                                | What counts as a handler without code                                                                                                                                                                                               |
 | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

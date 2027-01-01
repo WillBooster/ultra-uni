@@ -4,22 +4,6 @@ use std::ops::Range;
 
 use super::{Mistake, line_at};
 
-/// Parts of the phrases below that an ordinary file rarely contains, without the letter that can
-/// be a capital.
-const TRIGGERS: &[&str] = &[
-    "...",
-    "…",
-    "est of ",
-    "emaining ",
-    "emainder of ",
-    "xisting ",
-    "revious ",
-    "riginal ",
-    "ther ",
-    "mitted for ",
-    "nchanged",
-];
-
 /// Words that say that the code exists elsewhere.
 const ABSENCES: &[&str] = &[
     "existing",
@@ -167,15 +151,11 @@ pub fn check(
     comment_at: impl Fn(usize) -> Option<Range<usize>>,
     mistakes: &mut Vec<Mistake>,
 ) {
-    let mut candidates: Vec<usize> = TRIGGERS
-        .iter()
-        .flat_map(|trigger| code.match_indices(trigger).map(|(at, _)| at))
-        .collect();
-    candidates.sort_unstable();
+    let bytes = code.as_bytes();
     let mut checked = 0;
     let mut latest = None;
-    for at in candidates {
-        if at < checked {
+    for at in 0..bytes.len() {
+        if at < checked || !ends_trigger(bytes, at) {
             continue;
         }
         let Some(comment) = comment_at(at) else {
@@ -199,6 +179,27 @@ pub fn check(
             message: "This comment stands for code that is missing here; write that code out, or delete the comment if nothing is missing".to_owned(),
         });
     }
+}
+
+/// Whether a part of the phrases that an ordinary file rarely contains ends at `at`. The parts
+/// leave out the letter that can be a capital.
+fn ends_trigger(bytes: &[u8], at: usize) -> bool {
+    let text = &bytes[..=at];
+    let triggers: &[&str] = match bytes[at] {
+        b'.' => &["..."],
+        // The first byte of `…`.
+        0xE2 => return bytes[at..].starts_with("…".as_bytes()),
+        b'd' => &["nchanged"],
+        b'f' => &["est of", "emainder of"],
+        b'g' => &["emaining", "xisting"],
+        b'l' => &["riginal"],
+        b'r' => &["ther", "mitted for"],
+        b's' => &["revious"],
+        _ => return false,
+    };
+    triggers
+        .iter()
+        .any(|trigger| text.ends_with(trigger.as_bytes()))
 }
 
 /// The only line of text in a comment. Documentation comments have none, because they can show
