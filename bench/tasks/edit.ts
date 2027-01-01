@@ -113,7 +113,7 @@ const wrong: Options = { maxUnit: 'x' };`);
         file: 'src/index.ts',
         find: '>(str: T, separators?: Separator) {',
         replace:
-          '>(str: T, separators: Separator | undefined, options: { keepEmpty?: boolean }): string[];\nexport function splitByCase(str: string, separators?: readonly string[], options?: { keepEmpty?: boolean }) {\n  const parts = splitAll(str, separators) as string[];\n  return options?.keepEmpty === false ? parts.filter(Boolean) : parts;\n}\n\nfunction splitAll<T extends string, Separator extends readonly string[]>(str: T, separators?: Separator) {',
+          '>(str: T, separators: Separator | undefined, options: { keepEmpty?: boolean } | undefined): string[];\nexport function splitByCase(str: string, separators?: readonly string[], options?: { keepEmpty?: boolean }) {\n  const parts = splitAll(str, separators) as string[];\n  return options?.keepEmpty === false ? parts.filter(Boolean) : parts;\n}\n\nfunction splitAll<T extends string, Separator extends readonly string[]>(str: T, separators?: Separator) {',
       },
       {
         file: 'src/index.ts',
@@ -157,6 +157,7 @@ constantCase('a');
 constantCase(['a', 'b']);
 splitByCase('a-b', ['-'], { keepEmpty: false });
 splitByCase('a-b', ['-'], {});
+splitByCase('a-b', ['-'], undefined);
 titleCase('a', { exceptions: words, normalize: true });
 titleCase('a', {});
 // @ts-expect-error -- the option is a boolean
