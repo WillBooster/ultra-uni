@@ -23,7 +23,7 @@ bun bench/main.ts report --out .tmp/bench/decisive
 
 `build` compiles a commit from its own files and records the commit next to the result. `run` writes it to `settings.json`, refuses to run all tasks with a build whose commit is unknown or whose files have changed, and `report` gives no verdict on one.
 
-`run` needs a logged-in `claude` and costs money. It starts no session whose budget of $0.50 could take the total above `--max-total-usd`, and counts a session that was killed without reporting its cost, or whose record a killed run did not write, at that budget. Claude Code checks a budget after each response, so a session can exceed it by the cost of one response. `run` stops after three infrastructure errors of one session in a row, and running it again continues with the missing sessions. It refuses to mix sessions with different tasks, tools, limits or versions of Claude Code in one directory. `report` is free.
+`run` needs a logged-in `claude` and costs money. It starts no session whose budget of $0.50 could take the total above `--max-total-usd`, and counts a session that ended without reporting its cost, or whose record a killed run did not write, at that budget. Claude Code checks a budget after each response, so a session can exceed it by the cost of one response. `run` stops after three infrastructure errors of one session in a row, and running it again continues with the missing sessions. It refuses to mix sessions with different tasks, tools, limits or versions of Claude Code in one directory. `report` is free.
 
 ## Decision rule
 
@@ -45,8 +45,8 @@ Definitions:
 - Total tokens are input, cache read, cache write and output tokens of all models that a session used, unweighted. Failed sessions count in full.
 - The success rate of a condition is its mean over tasks. The token ratio is the geometric mean over tasks of the ratio of mean totals, so a long task weighs as much as a short one.
 - The bounds are the 5th and the 95th percentile of 10,000 bootstrap resamples that draw tasks and then sessions within each task and condition. Each bound alone has an error rate of about 5%.
-- A session that reaches the limit of turns, cost or time is not excluded. Its files are checked as they are, and its tokens count.
-- A session that an API or network error ends is repeated up to twice in one call of `run`, whichever condition it has. Calling `run` again allows as many attempts again. `report` states how many there were.
+- A session that reaches the limit of turns, cost or time is not excluded. Its files are checked as they are, and its tokens count. At the time limit of 15 minutes Claude Code is interrupted, so that it reports its usage.
+- A session that an API or network error ends, or that ends without a final report of its usage, is repeated up to twice in one call of `run`, whichever condition it has. Calling `run` again allows as many attempts again. `report` states how many there were.
 - No task is changed or dropped after its sessions have been compared.
 
 ## Tasks

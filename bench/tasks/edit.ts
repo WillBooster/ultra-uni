@@ -424,7 +424,9 @@ ${finalCheck}`,
         const original = Array.prototype[method] as (...args: unknown[]) => unknown;
         Object.defineProperty(Array.prototype, method, {
           value(this: unknown[], ...args: unknown[]) {
-            assert.ok(this.length < 1000 || (method === 'splice' && args[0] !== 0), `${method} moves all entries`);
+            const start = method === 'unshift' ? 0 : Number(args[0]);
+            const moved = start < 0 ? -start : this.length - start;
+            assert.ok(moved < 1000, `${method} moves many entries`);
             return original.apply(this, args);
           },
         });

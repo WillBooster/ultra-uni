@@ -28,25 +28,28 @@ function result(turns: number, cacheRead: number, cost: number, denied: string[]
   });
 }
 
-test('adds the responses after the last result of a killed session, whose last event is cut off', () => {
-  const usage = { input_tokens: 1, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 4 };
-  const response = JSON.stringify({ type: 'assistant', message: { id: 'b', usage } });
-  const first = result(3, 1000, 0.01, []);
-  expect(readTranscript(`${first}\n{"type":"assis`, condition, 'timeout').costUsd).toBeUndefined();
-  for (const ending of ['killed', 'exited'] as const) {
-    expect(readTranscript(`${first}\n{"type":"assis`, condition, ending)).toMatchObject({
-      end: 'infrastructure',
-      costUsd: undefined,
-    });
-  }
-  const transcript = [first, response, response, '{"type":"assis'].join('\n');
+test('scores a session that was interrupted at the time limit with the totals of its last result', () => {
+  const transcript = [result(3, 1000, 0.01, []), result(1, 1500, 0.02, [])].join('\n');
   expect(readTranscript(transcript, condition, 'timeout')).toMatchObject({
     end: 'limit',
-    turns: 4,
-    tokens: { input: 12, cacheRead: 1002, cacheWrite: 36, output: 26 },
-    costUsd: undefined,
+    detail: 'timeout',
+    tokens: { input: 11, cacheRead: 1500, cacheWrite: 33, output: 22 },
+    costUsd: 0.02,
   });
 });
+
+test.each(['', '\n{"type":"assistant"}', '\n{"type":"assis'])(
+  'has no final result if the process was killed or if anything follows the last result (%j)',
+  (rest) => {
+    const transcript = result(3, 1000, 0.01, []) + rest;
+    for (const ending of rest ? (['exited', 'timeout', 'killed'] as const) : (['killed'] as const)) {
+      expect(readTranscript(transcript, condition, ending)).toMatchObject({
+        end: 'infrastructure',
+        costUsd: undefined,
+      });
+    }
+  }
+);
 
 test('accepts only an error as the final result of a failed process', () => {
   const success = result(3, 1000, 0.01, []);
@@ -60,10 +63,6 @@ test('does not count a session that never reached the model', () => {
   expect(readTranscript(JSON.stringify(failure), condition, 'exited')).toMatchObject({ end: 'infrastructure' });
   const refusal = JSON.stringify({ ...failure, startup_failure_reason: 'config_file_invalid' });
   expect(() => readTranscript(refusal, condition, 'exited')).toThrow('config_file_invalid');
-});
-
-test('reports the cost of a killed session as unknown', () => {
-  expect(readTranscript('', condition, 'timeout')).toMatchObject({ end: 'limit', costUsd: undefined });
 });
 
 test('counts a session with several results once and in full', () => {
