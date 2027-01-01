@@ -73,6 +73,13 @@ test('reports only other mistakes besides the located semicolon', async () => {
   });
 });
 
+test('reports a missing operand once where only a type fits', async () => {
+  const code = 'struct A {\n  using table = ;\n  int b;\n};\n';
+  const at = { line: 2, column: 16 };
+  const diagnostics = [{ rule: 'syntax-error', severity: 'error', message: 'Missing operand', start: at, end: at }];
+  expect(await call('formatWithDiagnostics', 'cpp', code)).toMatchObject({ body: { result: { diagnostics } } });
+});
+
 test('uses formatter acceptance and propagates operational errors', async () => {
   expect(await call('formatWithDiagnostics', 'json', '{x:1}')).toEqual({
     status: 200,

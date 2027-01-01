@@ -35,7 +35,7 @@ impl Incomplete {
         (self.at..self.at, format!("Missing {missing}"))
     }
 
-    /// The token that completes the code. Any operand does, so this takes one of a single column.
+    /// A token that completes most code, which is a guess for an operand.
     pub fn token(self) -> &'static str {
         self.separator.unwrap_or("0")
     }

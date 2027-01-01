@@ -928,6 +928,8 @@ fn diagnose_incomplete(
     let completed = incomplete.complete(source);
     let mut diagnostics = diagnose(language, &completed, &lint::Options::default())?;
     let (at, added) = (located[0].start, incomplete.token().len() as u32);
+    // The token may not be one that fits there, and only the located problem is about the source.
+    diagnostics.retain(|diagnostic| diagnostic.start > at || diagnostic.end <= at);
     for position in diagnostics
         .iter_mut()
         .flat_map(|it| [&mut it.start, &mut it.end])
