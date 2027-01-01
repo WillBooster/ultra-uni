@@ -737,22 +737,13 @@ test('names the functions worth splitting and their costliest blocks', () => {
   const { stdout } = run(['measure', '.']);
   expect(stdout.split('\n').slice(1)).toEqual([
     'split functions of cognitive complexity over 15, at their costliest blocks:',
+    'b.js:1-15 outer 29: 2-14 inner (29)',
     'b.js:2-14 inner 19: 4 (2), 5 (2), 6 (2)',
     'a.js:12-23 large 17: 14 (2), 15 (2), 16 (2)',
     '',
   ]);
-  expect(run(['measure', '--limit', '1', '.']).stdout).toContain('(1 more with --limit 2)');
-  const listed = (source: string): string[] =>
-    [...run(['measure', '--stdin-filepath', 'c.js'], source).stdout.matchAll(/^c\.js:\S+ (\w+)/gmu)].map(
-      ([, name = '']) => name
-    );
-  expect(listed(nest('outer', 8, nest('middle', 8, nest('inner', 16, ''))))).toEqual(['outer', 'inner']);
-  expect(listed(nest('outer', 2, nest('middle', 2, nest('inner', 16, ''))))).toEqual(['inner']);
+  expect(run(['measure', '--limit', '1', '.']).stdout).toContain('(2 more with --limit 3)');
 });
-
-function nest(name: string, count: number, body: string): string {
-  return `function ${name}(x) {\n${'  if (x) x();\n'.repeat(count)}${body}}\n`;
-}
 
 function branches(name: string, count: number): string {
   return `function ${name}(x) {\n  for (const y of x) {\n${'    if (y) y();\n'.repeat(count)}  }\n}\n`;

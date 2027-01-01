@@ -11,7 +11,9 @@ export function metricsOutput(limit = defaultLimit) {
   return {
     add(file, metrics) {
       summary.add(file, metrics);
-      for (const entry of complexFunctions(metrics.functions)) functions.push({ file, ...entry });
+      for (const entry of metrics.functions) {
+        if (entry.cognitiveComplexity > complexityLimit) functions.push({ file, ...entry });
+      }
     },
     print() {
       const { functionCount, cyclomaticComplexity, cognitiveComplexity, ncss, maxNestingDepth, directivesIgnored } =
@@ -29,26 +31,6 @@ export function metricsOutput(limit = defaultLimit) {
       for (const entry of shown) console.log(describeFunction(entry));
     },
   };
-}
-
-/** Leave out a function that would not exceed the limit without the nested functions listed themselves. */
-function complexFunctions(functions) {
-  const listed = [];
-  const listedShares = new Map();
-  // Nested functions start after the functions that contain them.
-  for (const entry of functions.toReversed()) {
-    const { cognitiveComplexity, cognitiveContributions } = entry;
-    const nested = cognitiveContributions.filter(({ kind }) => kind === 'nested-function');
-    const covered = nested.reduce((sum, part) => sum + part.points * (listedShares.get(startKey(part)) ?? 0), 0);
-    const isListed = cognitiveComplexity - covered > complexityLimit;
-    if (isListed) listed.push(entry);
-    listedShares.set(startKey(entry), isListed ? 1 : covered / Math.max(1, cognitiveComplexity));
-  }
-  return listed.toReversed();
-}
-
-function startKey({ start }) {
-  return `${start.line}:${start.column}`;
 }
 
 function describeFunction({ file, start, end, name, containerName, cognitiveComplexity, cognitiveBlocks }) {
