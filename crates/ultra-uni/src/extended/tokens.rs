@@ -294,13 +294,9 @@ fn token_kind<'a>(node: Node<'a>, text: &str, parent: &str, field: Option<&str>)
 }
 
 fn classify(node: Node, category: Kind, kind: &str, text: &str) -> Class {
-    if is_builtin(kind)
-        || kind == "operator"
-        || kind.ends_with("_operator")
-        || is_zig_layout(node, text)
-    {
+    if is_builtin(kind) || kind == "operator" || kind.ends_with("_operator") {
         Class::Fixed
-    } else if is_variable(kind) || is_identifier(kind) {
+    } else if (is_variable(kind) || is_identifier(kind)) && !is_zig_layout(node, text) {
         Class::Name
     } else {
         category.class(node, text)
