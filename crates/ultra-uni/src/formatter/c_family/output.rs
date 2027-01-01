@@ -5,7 +5,7 @@ use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 
 use super::{
-    INDENT, WIDTH,
+    INDENT,
     conditionals::Group,
     directives::{self, Hashes},
     lexer::{Kind, Token, punctuation_length},
@@ -198,9 +198,8 @@ const NEXT_LINE_MARKS: [&str; 4] = [
 /// A line of output, whose last comment can move.
 struct Line {
     start: usize,
-    /// Where the code ends and the comment starts, and the column of the end of the code.
-    comment: Option<(usize, usize)>,
-    indent: usize,
+    /// Where the comment at the end of the line starts.
+    comment: Option<usize>,
     /// Whether it only continues the comment at the end of the line before.
     continues: bool,
 }
@@ -301,7 +300,7 @@ pub fn write(
         }
     }
     let Writer { text, lines, .. } = writer;
-    let mut text = align_comments(&text, &lines);
+    let mut text = place_comments(&text, &lines);
     text.truncate(text.trim_end().len());
     if !text.is_empty() {
         text.push('\n');
@@ -395,7 +394,6 @@ impl Writer<'_> {
         self.lines.push(Line {
             start: self.line_start,
             comment: None,
-            indent,
             continues: false,
         });
         self.text.extend(std::iter::repeat_n(' ', indent));
@@ -437,9 +435,7 @@ impl Writer<'_> {
     }
 
     fn mark_comment(&mut self) {
-        let end = self.text.len();
-        let column = self.text[self.line_start..end].trim_end().width();
-        self.lines.last_mut().expect("a line is open").comment = Some((end, column));
+        self.lines.last_mut().expect("a line is open").comment = Some(self.text.len());
     }
 
     /// Writes a comment, whose further lines keep their place relative to the first one.
@@ -470,71 +466,25 @@ impl Writer<'_> {
     }
 }
 
-/// Puts the comments at the ends of consecutive lines in one column.
-fn align_comments(text: &str, lines: &[Line]) -> String {
-    let end_of = |index: usize| lines.get(index + 1).map_or(text.len(), |line| line.start);
+/// Puts each comment at the end of a line one space after its code, and the lines that continue it
+/// below it.
+fn place_comments(text: &str, lines: &[Line]) -> String {
     let mut result = String::with_capacity(text.len());
-    let mut index = 0;
-    while index < lines.len() {
-        let line = &lines[index];
-        let Some(_) = line.comment else {
-            result.push_str(&text[line.start..end_of(index)]);
-            index += 1;
-            continue;
-        };
-        let (run, column) = comment_run(text, lines, index);
-        for at in index..run {
-            let line = &lines[at];
-            let (code, comment) = match line.comment {
-                Some((start, _)) => (&text[line.start..start], &text[start..end_of(at)]),
-                None => ("", text[line.start..end_of(at)].trim_start_matches(' ')),
-            };
-            let code = code.trim_end();
+    let mut column = 0;
+    for (index, line) in lines.iter().enumerate() {
+        let end = lines.get(index + 1).map_or(text.len(), |line| line.start);
+        if let Some(start) = line.comment {
+            let code = text[line.start..start].trim_end();
+            column = code.width() + 1;
             result.push_str(code);
-            result.extend(std::iter::repeat_n(' ', column - code.width()));
-            result.push_str(comment);
+            result.push(' ');
+            result.push_str(&text[start..end]);
+        } else if line.continues {
+            result.extend(std::iter::repeat_n(' ', column));
+            result.push_str(text[line.start..end].trim_start_matches(' '));
+        } else {
+            result.push_str(&text[line.start..end]);
         }
-        index = run;
     }
     result
-}
-
-/// Whether the line opens or closes a block, whose comment is about more than the line.
-fn is_edge(code: &str) -> bool {
-    let code = code.trim();
-    code.starts_with(['}', ')']) || code.ends_with('{')
-}
-
-/// The end of the lines from `first` on whose comments share a column, and that column.
-fn comment_run(text: &str, lines: &[Line], first: usize) -> (usize, usize) {
-    let end_of = |index: usize| lines.get(index + 1).map_or(text.len(), |line| line.start);
-    let mut column = 0;
-    let mut longest = 0;
-    let mut index = first;
-    while let Some(line) = lines.get(index) {
-        if line.continues && index > first {
-            longest = longest.max(text[line.start..end_of(index)].trim().width());
-            index += 1;
-            continue;
-        }
-        let Some((start, code)) = line.comment else {
-            break;
-        };
-        let length = text[start..end_of(index)].trim_end().width();
-        let next_column = column.max(code + 1);
-        let next_longest = longest.max(length);
-        // A comment that never fits does not keep the others apart.
-        let fits =
-            next_column + next_longest <= WIDTH || code + 1 + length > WIDTH && column > code;
-        let is_edge = is_edge(&text[line.start..start]);
-        if index > first && (is_edge || line.indent != lines[first].indent || !fits) {
-            break;
-        }
-        (column, longest) = (next_column, next_longest);
-        index += 1;
-        if is_edge && lines.get(index).is_none_or(|line| !line.continues) {
-            break;
-        }
-    }
-    (index, column)
 }

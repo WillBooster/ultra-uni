@@ -141,8 +141,9 @@ test('formats C# the same however it was laid out', async () => {
 
 test('wraps a call in a conditional arm when layouts disagree outside the arm', async () => {
   const source = readFileSync(path.join(import.meta.dirname, '..', 'fixtures', 'oss', 'nlog-MruCache.cs'), 'utf8');
-  expect(await format(source)).toContain(
-    'new ConcurrentDictionary<TKey, MruCacheItem>(\n                concurrencyLevel: 1,\n                capacity: maxCapacity / 4'
+  // The name makes the call wider than a line.
+  expect(await format(source.replaceAll('maxCapacity', 'maximumCapacityOfTheCache'))).toContain(
+    'new ConcurrentDictionary<TKey, MruCacheItem>(\n                concurrencyLevel: 1,\n                capacity: maximumCapacityOfTheCache / 4'
   );
 });
 

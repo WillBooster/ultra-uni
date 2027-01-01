@@ -137,7 +137,7 @@ pub fn assign<'a>(
 fn layout<'a>(f: &Formatter<'a>, right: Node<'a>, has_short_left: bool) -> Layout {
     let value = bare(f, right);
     // A text that is as long as a line does not fit on the next one either.
-    if (value.kind() == "template_string" || value.kind() == "string" && !f.oxfmt())
+    if matches!(value.kind(), "template_string" | "string")
         && !f.is_within(f.node(value), f.rules.line_width() - 4)
     {
         return Layout::Inline;

@@ -497,22 +497,6 @@ test('reports the edited source and requires explicit permission for unsafe fixe
   });
 });
 
-test('selects formatting profiles for standard input and disk and keeps caches separate', () => {
-  const source = 'export const s = "text";\n';
-  const formatted = "export const s = 'text';\n";
-  const file = path.join(cwd, 'app.ts');
-  writeFileSync(file, source);
-  const check = ['format', '--cache', 'app.ts'];
-  const profile = ['--profile', 'oxfmt'];
-  expect(run(check).status).toBe(0);
-  expect(run([...check, ...profile]).status).toBe(1);
-  expect(run([...check, '--write', '--profile', 'unknown']).status).toBe(2);
-  expect(readFileSync(file, 'utf8')).toBe(source);
-  expect(run([...check, ...profile, '--write']).status).toBe(0);
-  expect(readFileSync(file, 'utf8')).toBe(formatted);
-  expect(run(['format', ...profile, '--stdin-filepath', 'app.ts'], source, 'bun').stdout).toBe(formatted);
-});
-
 test('caches only clean checks for the same contents and options', () => {
   const file = path.join(cwd, 'app.js');
   const source = 'if (x == y) log();\n';

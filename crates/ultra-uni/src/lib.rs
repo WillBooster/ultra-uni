@@ -253,12 +253,6 @@ export interface FixOptions extends LintOptions {
 }
 
 export interface FormatOptions {
-  /**
-   * 'oxfmt' targets 120 columns in JavaScript, JSX, TypeScript, TSX, CSS, Less, SCSS, JSON, JSONC,
-   * JSON5, GraphQL, YAML flow collections, HTML and Vue. Supported Markdown code fences and
-   * script and style blocks in HTML and Vue use the same profile.
-   */
-  profile?: 'default' | 'oxfmt';
   /** Reorders groups of static imports. This can change module evaluation order. */
   sortImports?: boolean;
   /** Treat JSON as a package manifest. formatFiles and verifyFiles apply this only to package.json. */
@@ -865,7 +859,6 @@ fn diagnose(
 #[derive(Clone, Copy, Default, serde::Deserialize)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 struct FormatOptions {
-    profile: formatter::Profile,
     sort_imports: bool,
     sort_package_json: bool,
 }
@@ -930,33 +923,21 @@ fn format_source(language: &str, source: &str, options: FormatOptions) -> Result
         }
         _ => {}
     }
-    let formatted = format_layout(language, source, options.profile)?;
+    let formatted = format_layout(language, source)?;
     match ordering::order(language, &formatted, options) {
-        Some(ordering::Sorted::Manifest(sorted)) => {
-            format_layout(language, &sorted, options.profile)
-        }
+        Some(ordering::Sorted::Manifest(sorted)) => format_layout(language, &sorted),
         Some(ordering::Sorted::Imports(sorted)) => Ok(sorted),
         None => Ok(formatted),
     }
 }
 
-fn format_layout(
-    language: &str,
-    source: &str,
-    profile: formatter::Profile,
-) -> Result<String, String> {
+fn format_layout(language: &str, source: &str) -> Result<String, String> {
     let (_, written) = parse(language, source)?;
     let (code, tree) = parse_code(language, source, written)?;
     // The tree of a PHP prefix keeps the original byte offsets, so it describes the original text too.
     let original = &source[..code.len()];
     let directives = directives(language, original, tree.as_ref(), Recovery::Fail)?;
-    match formatter::format_prepared(
-        language,
-        original,
-        tree.as_ref(),
-        directives.as_ref(),
-        profile,
-    ) {
+    match formatter::format_prepared(language, original, tree.as_ref(), directives.as_ref()) {
         Some(Ok(formatted)) => return Ok(formatted + &source[code.len()..]),
         Some(Err(formatter::Rejection::SyntaxError)) => return Err(SYNTAX_ERROR.to_owned()),
         Some(Err(_)) if matches!(language, "graphql" | "html" | "markdown" | "vue") => {

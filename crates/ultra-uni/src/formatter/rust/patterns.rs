@@ -1,5 +1,6 @@
 //! Patterns.
 
+use super::LINE_WIDTH;
 use super::{
     Layout,
     calls::Brackets,
@@ -7,7 +8,7 @@ use super::{
     shape::Shape,
     text::{is_multi_line, last_line, width},
 };
-use crate::{formatter::LINE_WIDTH, syntax::Node};
+use crate::syntax::Node;
 
 /// Alternatives up to this width fill their lines.
 const SHORT_PATTERN: usize = 20;

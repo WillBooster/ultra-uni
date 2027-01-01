@@ -7,7 +7,7 @@ import { call, format } from '../helpers/worker';
 
 test('breaks long HTML tags while retaining the boundaries of inline content', async () => {
   const input =
-    '<html lang="en"><body><main><h1>Order <em>two</em> items</h1><form action="/order" method="post" aria-label="Confirm the order and submit payment details for these items"><input name="count" value="2"><!-- Submit --><button>Send</button></form></main></body></html>';
+    '<html lang="en"><body><main><h1>Order <em>two</em> items</h1><form action="/order" method="post" aria-label="Confirm the order and submit payment details for these items to the shop"><input name="count" value="2"><!-- Submit --><button>Send</button></form></main></body></html>';
   const expected = `<html lang="en">
   <body>
     <main>
@@ -15,7 +15,7 @@ test('breaks long HTML tags while retaining the boundaries of inline content', a
       <form
         action="/order"
         method="post"
-        aria-label="Confirm the order and submit payment details for these items"
+        aria-label="Confirm the order and submit payment details for these items to the shop"
       >
         <input name="count" value="2"><!-- Submit --><button>Send</button>
       </form>

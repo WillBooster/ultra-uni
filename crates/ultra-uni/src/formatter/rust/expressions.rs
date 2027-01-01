@@ -183,7 +183,7 @@ impl<'t> Layout<'t> {
         }
         let mut brackets = Brackets::parentheses("", list);
         if node.kind() == "tuple_pattern" {
-            brackets.limit = crate::formatter::LINE_WIDTH;
+            brackets.limit = super::LINE_WIDTH;
         }
         self.brackets(&brackets, shape)
     }

@@ -1,5 +1,6 @@
 //! `if`, loops, and `match`.
 
+use super::LINE_WIDTH;
 use super::{
     Layout,
     lists::{Entry, ListFormat, Tactic, Trailing, write},
@@ -7,7 +8,7 @@ use super::{
     shape::{INDENT, Shape},
     text::{end_offset, first_line, is_extendable, is_multi_line, last_line, width},
 };
-use crate::{formatter::LINE_WIDTH, syntax::Node};
+use crate::syntax::Node;
 
 /// The widest `if a { b } else { c }` on one line.
 const SHORT_IF: usize = 50;

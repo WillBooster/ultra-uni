@@ -16,8 +16,8 @@ require "json"
 module Shop
   RATES = { standard: 0.2, reduced: 0.05 }.freeze
   PRIMES = [
-    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97,
-    101, 103, 107, 109, 113,
+    2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109,
+    113,
   ]
 
   class Order < Record
@@ -37,7 +37,7 @@ module Shop
     def overdue
       Shop::Order
         .where(customer: @customer, status: "open")
-        .reject { |order| order.lines.empty? }
+        .reject { |order| order.lines.empty? || order.cancelled? }
         .sort_by { |order| [-order.total, order.name] }
     end
 
@@ -229,12 +229,13 @@ result = some_method_with_a_long_name(the_first_argument, the_second_argument, t
 });
 
 test('moves a condition to the front only where no variable depends on its place', async () => {
-  const call = 'notify(customer, "A message that is long enough to fill most of the line of this statement")';
+  const call =
+    'notify(customer, "A message that is long enough to fill most of the line of this statement, which has room for more")';
   expect(await format(`${call} if customer.active?\n`)).toBe(`if customer.active?\n  ${call}\nend\n`);
   const source = `${call} if customer = find(1)\n`;
   expect(await format(source)).toBe(`notify(
   customer,
-  "A message that is long enough to fill most of the line of this statement"
+  "A message that is long enough to fill most of the line of this statement, which has room for more"
 ) if customer = find(1)
 `);
 });
@@ -243,9 +244,7 @@ test('formats a real program of a beginner', async () => {
   expect(await formatFixture('codewars-katas-sudoku.rb')).toContain(`
   puzzle.each { |r| fail("invalid puzzle") if invalid_row(r) }
   (0..9).each { |i| fail("invalid puzzle") if invalid_row(col_arr(puzzle, i)) }
-  (0..3).each { |i|
-    (0..3).each { |j| fail("invalid puzzle") if invalid_row(square_arr(puzzle, i, j)) }
-  }
+  (0..3).each { |i| (0..3).each { |j| fail("invalid puzzle") if invalid_row(square_arr(puzzle, i, j)) } }
 `);
 });
 
@@ -273,17 +272,19 @@ test('keeps RDoc modifiers outside parentheses on a bare parameter list', async 
   expect(output).toContain('superclass = "::Object"');
 });
 
-test('keeps a constant under its first-line RDoc modifier and wraps values with a trailing modifier', async () => {
+test('keeps a constant under its first-line RDoc modifier and the modifier after a list of values', async () => {
   const output = await formatFixture('fileutils-fileutils.rb');
   expect(output).toContain('def _do_nothing(*); end');
   expect(output).toContain('METHODS = singleton_methods() - [:private_module_function,                  # :nodoc:');
-  expect(await formatFixture('rails-application.rb')).toContain('INITIAL_VARIABLES = [\n      :config,');
+  expect(await formatFixture('rails-application.rb')).toContain(':app_env_config].freeze # :nodoc:');
 });
 
 test('formats the body of a struct whose declaration has an RDoc modifier', async () => {
   const output = await formatFixture('model-attribute_registration.rb');
   expect(output).toContain('PendingType = Struct.new(:name, :type) do # :nodoc:');
-  expect(output).toContain('attributes[name] = attribute.with_type(\n');
+  expect(output).toContain(
+    'attributes[name] = attribute.with_type(type ? type_under_outermost(attribute.type) : attribute.type)\n'
+  );
 });
 
 test('keeps a modifier inside the final argument on the line of the constant', async () => {
@@ -340,7 +341,7 @@ test('keeps comments inside empty clauses', async () => {
 test('keeps the code covered by a checker directive together', async () => {
   expect(await formatFixture('bundler-rubygems_ext.rb')).toContain(
     '@bundler_extension_dir ||= if source.respond_to?(:extension_dir_name) # rubocop:disable Naming/MemoizedInstanceVariableName\n' +
-      '        unique_extension_dir = [source.extension_dir_name, File.basename(full_gem_path)].uniq.join(\n'
+      '        unique_extension_dir = [source.extension_dir_name, File.basename(full_gem_path)].uniq.join("-")\n'
   );
   expect(await formatFixture('puppet-resource.rb')).toContain(
     'elsif argtype.is_a?(Puppet::Type)\n      [argtype.class.name, argtype.title]\n' +
@@ -348,19 +349,25 @@ test('keeps the code covered by a checker directive together', async () => {
   );
 });
 
-test('keeps an interpolated call flat and breaks the argument of a command under its own receiver', async () => {
+test('keeps an interpolated call flat', async () => {
   const output = await formatFixture('rubygems-installer_uninstaller_utils.rb');
   expect(output).toContain('#{Pathname.new(plugin).relative_path_from(Pathname.new(plugins_dir))}');
-  expect(output).toContain('FileUtils.rm_f Gem::Util.glob_files_in_dir(\n');
 });
 
-test('omits a trailing comma in multiline yield arguments for Ruby’s parse.y parser', async () => {
-  expect(await formatFixture('chef-container_data_handler.rb')).toContain(`(is '#{object["containername"]}')"
-            )`);
-});
-
-test('moves an assigned value to the next line when it fills exactly 100 columns', async () => {
-  expect(await formatFixture('brew-unreferenced_let.rb')).toContain('MSG =\n          "Remove unreferenced');
+test('breaks the arguments of a long command, yield and assignment', async () => {
+  // Ruby's parse.y parser rejects a comma after the last argument of `yield`.
+  const expected = `FileUtils.rm_f Gem::Util.glob_files_in_dir(
+  "#{specification.name}#{Gem.plugin_suffix_pattern}",
+  directory_of_the_plugins
+)
+yield(
+  "The name in #{entry.path_for_printing} must be '#{base_name_of_the_container}' (is '#{object["containername"]}')"
+)
+MESSAGE =
+  "${'fills the line exactly '.repeat(5)}!"
+`;
+  expect(await format(expected)).toBe(expected);
+  expect(await format(expected.replaceAll(/(?<=[(=,])\n */g, ' '))).toBe(expected);
 });
 
 test('formats a rescue with only a semicolon', async () => {

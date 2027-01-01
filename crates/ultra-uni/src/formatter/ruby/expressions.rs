@@ -36,10 +36,8 @@ pub fn expression<'a>(f: &Formatter<'a>, node: Node<'a>) -> Option<Doc> {
             f.concat([target, f.space(), operator, value])
         }
         "left_assignment_list" | "destructured_left_assignment" => targets(f, node),
-        "right_assignment_list" | "exceptions" => {
-            let elements: Vec<Node> = node.code_children().collect();
-            lists::aligned(f, &elements)
-        }
+        "right_assignment_list" => lists::continued(f, &node.code_children().collect::<Vec<_>>()),
+        "exceptions" => lists::aligned(f, &node.code_children().collect::<Vec<_>>()),
         "binary" => operators(f, node, Continuation::Indent),
         "conditional" => conditional(f, node)?,
         "range" => range(f, node)?,
