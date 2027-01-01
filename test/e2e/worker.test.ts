@@ -2292,9 +2292,27 @@ test.each([
   },
   {
     language: 'python',
-    source: 'def read():\n    return\n    result: str\n    work()\n',
+    source: 'def read(work):\n    return\n    result: str\n    work()\n',
     rule: 'unreachable-code',
     token: 'work()',
+  },
+  {
+    language: 'css',
+    source: 'a {\n  color: red;\n  /* ... existing styles ... */\n}\n',
+    rule: 'elided-code',
+    token: '/* ... existing styles ... */',
+  },
+  {
+    language: 'java',
+    source: 'class A { void f() { try { g(); } catch (Exception e) {} } }\n',
+    rule: 'swallowed-error',
+    token: 'catch (Exception e) {}',
+  },
+  {
+    language: 'yaml',
+    source: 'a: "b\u202E"\n',
+    rule: 'bidirectional-unicode',
+    token: '\u202E',
   },
   {
     language: 'python',

@@ -1,0 +1,113 @@
+//! Lint rules for the mistakes that coding agents leave behind, in every language that has them.
+//!
+//! The rules look for the few places in the text where a mistake can be and then ask the syntax
+//! tree what is there, so a file without candidates costs no traversal of its tree.
+
+mod comments;
+mod elision;
+mod embedded;
+mod python;
+mod swallowed;
+mod testing;
+#[cfg(test)]
+mod tests;
+mod unicode;
+
+use std::ops::Range;
+
+use tree_sitter::{Node, Tree};
+
+use crate::syntax::SyntaxTree;
+
+pub struct Mistake {
+    pub rule: &'static str,
+    pub range: Range<usize>,
+    pub message: String,
+}
+
+/// A parsed file. `code` can hide parts of `source` behind spaces at the same offsets.
+#[derive(Clone, Copy)]
+struct File<'a> {
+    language: &'a str,
+    source: &'a str,
+    code: &'a str,
+    root: Node<'a>,
+}
+
+pub fn check(language: &str, source: &str, code: &str, tree: Option<&Tree>) -> Vec<Mistake> {
+    let mut mistakes = Vec::new();
+    // Qt keeps translations in XML files with the extension of TypeScript.
+    let tree = tree.filter(|_| !source.trim_start().starts_with("<?xml"));
+    let Some(tree) = tree else {
+        unicode::check("text", source, |_| unicode::Place::Prose, &mut mistakes);
+        return mistakes;
+    };
+    let file = File {
+        language,
+        source,
+        code,
+        root: tree.root_node(),
+    };
+    unicode::check(
+        language,
+        source,
+        |range| unicode::place(file, range),
+        &mut mistakes,
+    );
+    check_code(file, &mut mistakes);
+    embedded::check(file, &mut mistakes);
+    mistakes
+}
+
+/// Checks a file whose language has a parser other than Tree-sitter.
+pub fn check_custom(language: &str, tree: &SyntaxTree) -> Vec<Mistake> {
+    let mut mistakes = Vec::new();
+    let place = |range| unicode::custom_place(language, tree, range);
+    unicode::check(language, tree.source, place, &mut mistakes);
+    check_custom_comments(tree, &mut mistakes);
+    mistakes
+}
+
+fn check_custom_comments(tree: &SyntaxTree, mistakes: &mut Vec<Mistake>) {
+    elision::check(
+        tree.source,
+        |byte| comments::custom_at(tree, byte),
+        mistakes,
+    );
+}
+
+fn check_code(file: File, mistakes: &mut Vec<Mistake>) {
+    elision::check(file.code, |byte| comments::at(file, byte), mistakes);
+    swallowed::check(file, mistakes);
+    match file.language {
+        "javascript" | "typescript" | "tsx" => testing::check(file, mistakes),
+        "python" => python::check(file, mistakes),
+        _ => {}
+    }
+}
+
+impl<'a> File<'a> {
+    fn text(&self, node: Node) -> &'a str {
+        self.code.get(node.byte_range()).unwrap_or_default()
+    }
+
+    /// The smallest node at each place where `text` is written. A space at its end is not part of
+    /// the node.
+    fn nodes_at(self, text: &'static str) -> impl Iterator<Item = Node<'a>> {
+        let length = text.trim_end().len();
+        self.code.match_indices(text).filter_map(move |(at, _)| {
+            self.root
+                .descendant_for_byte_range(at, at + length)
+                .filter(|node| node.start_byte() == at && !node.is_missing())
+        })
+    }
+}
+
+/// The line that contains `byte`, without its line feed.
+fn line_at(source: &str, byte: usize) -> Range<usize> {
+    let start = source[..byte].rfind('\n').map_or(0, |at| at + 1);
+    let end = source[byte..]
+        .find('\n')
+        .map_or(source.len(), |at| byte + at);
+    start..end
+}

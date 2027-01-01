@@ -1,11 +1,19 @@
 const common = new Set([
   'bare-except',
+  'bidirectional-unicode',
+  'constant-assertion',
   'duplicate-attribute',
   'duplicate-case',
   'duplicate-key',
+  'elided-code',
   'empty-conditional',
+  'invisible-tag-characters',
+  'mutable-argument-default',
+  'no-focused-tests',
+  'swallowed-error',
   'syntax-error',
   'trailing-whitespace',
+  'undefined-name',
   'unreachable-code',
 ]);
 

@@ -14,6 +14,7 @@ mod lines;
 mod lint;
 mod merge;
 mod metrics;
+mod mistakes;
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 mod native;
 mod ncss;
@@ -303,12 +304,21 @@ export interface FormatResults {
 
 export type Rule =
   | 'bare-except'
+  | 'bidirectional-unicode'
+  | 'constant-assertion'
   | 'duplicate-attribute'
   | 'duplicate-case'
   | 'duplicate-key'
+  | 'elided-code'
   | 'empty-conditional'
+  | 'invisible-tag-characters'
+  | 'mutable-argument-default'
+  | 'no-empty'
+  | 'no-focused-tests'
+  | 'swallowed-error'
   | 'syntax-error'
   | 'trailing-whitespace'
+  | 'undefined-name'
   | 'unreachable-code'
   | 'constructor-super'
   | 'for-direction'
@@ -873,6 +883,7 @@ fn diagnose(
 ) -> Result<Vec<lint::Diagnostic>, String> {
     if let Some(tree) = parse::custom_syntax(language, source) {
         let mut diagnostics = lint::custom_whitespace(language, &tree, options);
+        diagnostics.extend(lint::custom_mistakes(language, &tree));
         let errors = tree.errors.into_iter();
         diagnostics.extend(lint::syntax_errors(
             source,

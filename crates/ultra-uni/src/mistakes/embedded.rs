@@ -1,0 +1,108 @@
+//! Code inside markup: scripts and style sheets of HTML and Vue, scriptlets of JSP, and the HTML
+//! around JSP and PHP code.
+
+use tree_sitter::Node;
+
+use super::{File, Mistake, check_code};
+use crate::formatter::embedded_language;
+use crate::tree::walk;
+
+pub fn check(file: File, mistakes: &mut Vec<Mistake>) {
+    match file.language {
+        "html" | "vue" => check_elements(file, mistakes),
+        "jsp" => {
+            check_scriptlets(file, mistakes);
+            check_markup(file, "content", mistakes);
+        }
+        "php" => check_markup(file, "text", mistakes),
+        _ => {}
+    }
+}
+
+fn check_elements(file: File, mistakes: &mut Vec<Mistake>) {
+    walk(file.root, |node, _| {
+        if !matches!(node.kind(), "script_element" | "style_element") {
+            return true;
+        }
+        if let (Some(open), Some(body)) = (node.named_child(0), node.named_child(1))
+            && body.kind() == "raw_text"
+            && let Some(language) = embedded_language(file.source, node, open)
+        {
+            // The rules for text do not fit the code in it.
+            mistakes.retain(|mistake| !body.byte_range().contains(&mistake.range.start));
+            check_part(file, language, body, mistakes);
+        }
+        false
+    });
+}
+
+/// Checks `node`, which holds code of another language.
+fn check_part(file: File, language: &str, node: Node, mistakes: &mut Vec<Mistake>) {
+    let Some(text) = file.source.get(node.byte_range()) else {
+        return;
+    };
+    let mut found = Vec::new();
+    if let Some(tree) = crate::parse::custom_syntax(language, text) {
+        found = super::check_custom(language, &tree);
+    } else if let Ok((_, Some(tree))) = crate::parse::parse(language, text) {
+        found = super::check(language, text, text, Some(&tree));
+    }
+    let start = node.start_byte();
+    mistakes.extend(found.into_iter().map(|mistake| Mistake {
+        range: mistake.range.start + start..mistake.range.end + start,
+        ..mistake
+    }));
+}
+
+/// Checks the HTML comments in the nodes of `kind`, which hold markup.
+fn check_markup(file: File, kind: &str, mistakes: &mut Vec<Mistake>) {
+    let mut end = 0;
+    for (at, _) in file.code.match_indices("<!--") {
+        if at >= end
+            && let Some(node) = file.root.descendant_for_byte_range(at, at)
+            && node.kind() == kind
+        {
+            end = node.end_byte();
+            check_part(file, "html", node, mistakes);
+        }
+    }
+}
+
+/// Checks the Java code of a page, joined so that a block can span several scriptlets.
+fn check_scriptlets(file: File, mistakes: &mut Vec<Mistake>) {
+    let mut code = String::new();
+    walk(file.root, |node, _| {
+        if node.kind() != "directive" {
+            return true;
+        }
+        let Some(body) = node.named_child(0).filter(|it| it.kind() == "code") else {
+            return false;
+        };
+        let text = file.text(body);
+        // `<%@ page %>` and `<%! declaration %>` are no statements.
+        if !text.starts_with(['@', '!']) {
+            let gap = code.len()..body.start_byte();
+            hide(&mut code, &file.code[gap]);
+            code.push_str(text);
+        }
+        false
+    });
+    if let Ok((_, Some(tree))) = crate::parse::parse("java", &code) {
+        let scriptlets = File {
+            language: "java",
+            // The markup between two scriptlets can be what a handler outputs.
+            source: file.source,
+            code: &code,
+            root: tree.root_node(),
+        };
+        check_code(scriptlets, mistakes);
+    }
+}
+
+/// Appends spaces for every byte of `text` except the line breaks.
+fn hide(code: &mut String, text: &str) {
+    code.extend(
+        text.bytes()
+            .map(|byte| if byte == b'\n' { '\n' } else { ' ' }),
+    );
+}
