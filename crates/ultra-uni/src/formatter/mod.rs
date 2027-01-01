@@ -10,23 +10,27 @@
 //!
 //! ## What the output should look like
 //!
-//! We decide what is best for the reader. The established formatter of the language is a
-//! yardstick that finds our bugs and blind spots, not a specification. In this order:
+//! The layout serves AI coding agents. They read code as tokens and edit it by quoting a part of
+//! it, so they see no columns, and a quote that differs from the file or occurs twice costs a
+//! retry. Where choices conflict, the first of these criteria decides:
 //!
-//! 1. Never change the meaning of the code or lose a comment.
-//! 2. The reader understands the structure at a glance.
-//! 3. Editing the code gives small, stable diffs.
-//! 4. The output is canonical: it depends as little as possible on how the input was laid out.
-//!    Blank lines between statements and entries stay (at most one, unless the language's
-//!    convention says otherwise), because they group code.
-//! 5. The same idea looks the same in every language, unless a strong convention of the language
-//!    says otherwise.
-//! 6. Keep one default layout. Compatibility profiles group choices that a project uses together.
+//! 1. Safe: never change the meaning of the code or lose a comment.
+//! 2. Canonical: the output depends as little as possible on how the input was laid out, so that an
+//!    agent can predict it. Blank lines between statements and entries stay (at most one, unless
+//!    the language's convention says otherwise), because they group code.
+//! 3. Small, unambiguous edits: an edit changes only the lines it is about. Never pad text to line
+//!    it up with other lines. Give each entry of a list that breaks its own line, with a comma after
+//!    the last one where the language allows it.
+//! 4. Familiar: write what the standard tool of the language writes, because models know that form
+//!    best, and never invent a notation. A rule of that tool also outweighs the third criterion, as
+//!    the aligned columns of `gofmt` do.
+//! 5. Few tokens: keep on one line what fits there. Measure a width or a limit on real files instead
+//!    of guessing it.
 //!
-//! Read real examples of every frequent difference from the yardstick. Fix ours where it is
-//! worse. Keep ours where it is better, and record the choice and its reason in the README. Where
-//! neither is better, follow the convention of the language's community. "Different by design"
-//! needs a reason about the reader, never about the effort to implement it.
+//! There is one layout, and no option to choose another. Read real examples of every frequent
+//! difference from the standard tool, which also finds our bugs. Keep a difference only for one of
+//! these criteria, never because a layout is more pleasant to look at or less effort to implement,
+//! and record the choice and its reason in the README.
 //!
 //! ## Printing
 //!
@@ -134,68 +138,17 @@ use crate::{
     syntax::{Node, SyntaxTree, css::parse_declarations},
 };
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Profile {
-    #[default]
-    Default,
-    Oxfmt,
-}
-
-impl Profile {
-    fn line_width(self) -> usize {
-        self.select(LINE_WIDTH, 120)
-    }
-
-    fn quote(self) -> char {
-        self.select('"', '\'')
-    }
-
-    fn select<T>(self, default: T, oxfmt: T) -> T {
-        match self {
-            Self::Default => default,
-            Self::Oxfmt => oxfmt,
-        }
-    }
-}
-
-fn resolve(language: &str, profile: Profile) -> Option<&'static dyn LanguageFormatter> {
+fn resolve(language: &str) -> Option<&'static dyn LanguageFormatter> {
     Some(match language {
-        "css" | "less" => profile.select(
-            &css::CSS,
-            &css::Css {
-                profile: Profile::Oxfmt,
-                ..css::CSS
-            },
-        ),
-        "scss" => profile.select(
-            &css::SCSS,
-            &css::Css {
-                profile: Profile::Oxfmt,
-                ..css::SCSS
-            },
-        ),
-        "json" | "jsonc" => profile.select(
-            &json::JSON,
-            &json::Json {
-                profile: Profile::Oxfmt,
-                ..json::JSON
-            },
-        ),
-        "json5" => profile.select(
-            &json::JSON5,
-            &json::Json {
-                profile: Profile::Oxfmt,
-                ..json::JSON5
-            },
-        ),
-        "graphql" => profile.select(
-            &graphql::Graphql(Profile::Default),
-            &graphql::Graphql(Profile::Oxfmt),
-        ),
+        "css" | "less" => &css::CSS,
+        "scss" => &css::SCSS,
+        "json" | "jsonc" => &json::JSON,
+        "json5" => &json::JSON5,
+        "graphql" => &graphql::Graphql,
         "java" => &java::Java,
         "csharp" => &csharp::CSharp { has_arms: false },
-        "javascript" | "typescript" | "tsx" => javascript::standalone(language == "tsx", profile),
+        "javascript" | "typescript" => &javascript::JAVASCRIPT,
+        "tsx" => &javascript::TSX,
         "php" => &php::Php,
         "python" => &python::Python,
         "ruby" => &ruby::Ruby,
@@ -204,7 +157,7 @@ fn resolve(language: &str, profile: Profile) -> Option<&'static dyn LanguageForm
 }
 
 /// The line width of languages without a convention of their own.
-pub const LINE_WIDTH: usize = 100;
+pub const LINE_WIDTH: usize = 120;
 
 /// How deep [`Formatter::node`] can nest. The WebAssembly stack limits it.
 pub const MAX_DEPTH: u32 = 500;
@@ -219,12 +172,8 @@ const UNPRINTED: Doc = Doc(u32::MAX);
 const IGNORE_MARKERS: [&str; 3] = ["ultra-uni-ignore", "oxfmt-ignore", "prettier-ignore"];
 
 pub trait LanguageFormatter: Sync {
-    fn profile(&self) -> Profile {
-        Profile::Default
-    }
-
     fn line_width(&self) -> usize {
-        self.profile().line_width()
+        LINE_WIDTH
     }
 
     fn wasm_node_limit(&self) -> usize {
@@ -436,13 +385,7 @@ pub fn format_tree(
     } else {
         None
     };
-    format_prepared(
-        language,
-        source,
-        tree,
-        directives.as_ref(),
-        Profile::Default,
-    )
+    format_prepared(language, source, tree, directives.as_ref())
 }
 
 pub(super) fn format_prepared(
@@ -450,15 +393,14 @@ pub(super) fn format_prepared(
     source: &str,
     tree: Option<&Tree>,
     directives: Option<&preprocessor::Directives>,
-    profile: Profile,
 ) -> Option<Result<String, Rejection>> {
     match language {
         "go" => Some(format_go(source, tree)),
-        "html" | "vue" => Some(markup::format(language, source, tree, profile)),
-        "markdown" => Some(markdown::format(source, profile)),
+        "html" | "vue" => Some(markup::format(language, source, tree)),
+        "markdown" => Some(markdown::format(source)),
         "rust" => Some(rust::format(source, tree)),
-        "yaml" => Some(yaml::format(source, profile.line_width())),
-        _ => format_with_rules(language, source, tree, directives, profile),
+        "yaml" => Some(yaml::format(source)),
+        _ => format_with_rules(language, source, tree, directives),
     }
 }
 
@@ -467,9 +409,8 @@ fn format_with_rules(
     source: &str,
     tree: Option<&Tree>,
     directives: Option<&preprocessor::Directives>,
-    profile: Profile,
 ) -> Option<Result<String, Rejection>> {
-    let rules = resolve(language, profile)?;
+    let rules = resolve(language)?;
     if language == "php"
         && let Some(cleaned) = php::keep_line_offsets(source, tree)
     {
@@ -616,9 +557,8 @@ pub fn format_embedded(
     language: &str,
     source: &str,
     levels: usize,
-    profile: Profile,
 ) -> Option<Result<String, Rejection>> {
-    let rules = resolve(language, profile)?;
+    let rules = resolve(language)?;
     let normalized = source.replace("\r\n", "\n");
     Some(format_twice(&normalized, |source| {
         with_syntax(language, source, |tree| {
@@ -676,7 +616,6 @@ pub fn format_fragment(
     let rules = javascript::JavaScript {
         tsx: language == "tsx",
         in_attribute: fragment.in_attribute,
-        profile: Profile::Default,
     };
     // The line break ends a comment at the end.
     let wrap = |source: &str| match fragment.kind {
@@ -1460,7 +1399,7 @@ mod tests {
     #[test]
     fn reuses_the_tree_for_an_unchanged_layout() {
         let expected = "const data = [1, 2];\n";
-        let rules = resolve("typescript", Profile::Default).unwrap();
+        let rules = resolve("typescript").unwrap();
         let printed = with_syntax("typescript", expected, |tree| {
             format_part(rules, tree, tree.root(), 0, |_, _| {
                 panic!("unchanged code was parsed twice")
@@ -1477,12 +1416,10 @@ mod tests {
         let import = include_str!("../../../../test/fixtures/oss/babylon-flowGraphBlockFactory.ts");
         let layout = |source| format("typescript", source, None).unwrap().unwrap();
         let output = layout(calls);
-        assert!(output.contains("per_page: 1,\n            })).data;"));
-        assert!(output.contains("deployment_id: deploymentId,\n            })).data;"));
+        assert!(output.contains("per_page: 1 }))\n              .data;"));
+        assert!(output.contains("deployment_id: deploymentId })).data;"));
         assert!(
-            layout(import).contains(
-                "flowGraphPlayAnimationBlock\"))\n          .FlowGraphPlayAnimationBlock;"
-            )
+            layout(import).contains("flowGraphPlayAnimationBlock\")).FlowGraphPlayAnimationBlock;")
         );
     }
 
@@ -1713,18 +1650,14 @@ mod tests {
         let expected = ".a {\n      color: red;\n      content: \"x\";\n    }\n    \
                         /* b */\n    .b {\n      margin: 0;\n    }";
         assert_eq!(
-            format_embedded("css", source, 2, Profile::Default)
-                .unwrap()
-                .as_deref(),
+            format_embedded("css", source, 2).unwrap().as_deref(),
             Ok(expected)
         );
 
         let call = |length: usize| format!(".a {{\n  b: c(d, {});\n}}", "e".repeat(length));
         let widest = call(LINE_WIDTH - "  b: c(d, );".len());
         let is_whole = |levels| {
-            let formatted = format_embedded("css", &widest, levels, Profile::Default)
-                .unwrap()
-                .unwrap();
+            let formatted = format_embedded("css", &widest, levels).unwrap().unwrap();
             formatted.contains("c(d, e")
         };
         assert!(is_whole(0));

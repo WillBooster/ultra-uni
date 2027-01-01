@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use super::super::quotes::preferred_quotes;
+use super::super::normalize_quotes;
 use crate::syntax::Node;
 
 /// The units that CSS defines, in their usual letter case.
@@ -15,7 +15,7 @@ const UNITS: [&str; 57] = [
 ];
 const MORE_UNITS: [&str; 5] = ["vi", "vmax", "vmin", "vw", "x"];
 
-pub fn token<'a>(node: Node<'a>, preferred: char) -> Cow<'a, str> {
+pub fn token(node: Node<'_>) -> Cow<'_, str> {
     let text = node.text();
     match node.kind() {
         "space" => Cow::Borrowed(" "),
@@ -26,7 +26,7 @@ pub fn token<'a>(node: Node<'a>, preferred: char) -> Cow<'a, str> {
         }
         "number" => number(text),
         "filter" => single_spaced(text),
-        "string" => Cow::Owned(preferred_quotes(text, preferred)),
+        "string" => Cow::Owned(normalize_quotes(text)),
         "url" => {
             let (name, rest) = text.split_at(text.find('(').map_or(0, |open| open + 1));
             let inner = &rest[..rest.len() - 1];
@@ -36,7 +36,7 @@ pub fn token<'a>(node: Node<'a>, preferred: char) -> Cow<'a, str> {
                 inner.trim_ascii()
             ))
         }
-        "attribute" => attribute(text, preferred),
+        "attribute" => attribute(text),
         "nth" => nth(text),
         _ => Cow::Borrowed(text),
     }
@@ -118,9 +118,9 @@ fn is_digit(c: char) -> bool {
     c.is_ascii_digit()
 }
 
-fn attribute(text: &str, preferred: char) -> Cow<'_, str> {
+fn attribute(text: &str) -> Cow<'_, str> {
     if text.contains("#{") || text.contains("@{") || text.contains("/*") {
-        return quoted_attribute(text, preferred);
+        return quoted_attribute(text);
     }
     let inner = text[1..text.len() - 1].trim_ascii();
     let Some((before, after)) = inner.split_once('=') else {
@@ -137,35 +137,30 @@ fn attribute(text: &str, preferred: char) -> Cow<'_, str> {
             .unwrap_or(after.len()),
     };
     let (value, flag) = after.split_at(value_end);
-    let value = attribute_value(value, quote, preferred);
+    let value = attribute_value(value, quote);
     let flag = flag.trim_ascii();
     let space = if flag.is_empty() { "" } else { " " };
     let name = name.trim_ascii_end();
     Cow::Owned(format!("[{name}{operator}={value}{space}{flag}]"))
 }
 
-fn quoted_attribute(text: &str, preferred: char) -> Cow<'_, str> {
-    let (other, replacement) = if preferred == '"' {
-        ('\'', "\"")
-    } else {
-        ('"', "'")
-    };
-    if text.matches(other).count() == 2 && !text.contains(preferred) {
-        Cow::Owned(text.replace(other, replacement))
+fn quoted_attribute(text: &str) -> Cow<'_, str> {
+    if text.matches('\'').count() == 2 && !text.contains('"') {
+        Cow::Owned(text.replace('\'', "\""))
     } else {
         Cow::Borrowed(text)
     }
 }
 
-fn attribute_value(value: &str, quote: Option<char>, preferred: char) -> Cow<'_, str> {
+fn attribute_value(value: &str, quote: Option<char>) -> Cow<'_, str> {
     let is_name = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_');
     match quote {
         Some(quote) if value.len() > 1 && !value[1..value.len() - 1].contains(quote) => {
-            Cow::Owned(preferred_quotes(value, preferred))
+            Cow::Owned(normalize_quotes(value))
         }
         // Browsers drop a rule with another value, such as a number, unless it has quotes.
         None if value.chars().all(is_name) && starts_identifier(value) => {
-            Cow::Owned(format!("{preferred}{value}{preferred}"))
+            Cow::Owned(format!("\"{value}\""))
         }
         _ => Cow::Borrowed(value),
     }

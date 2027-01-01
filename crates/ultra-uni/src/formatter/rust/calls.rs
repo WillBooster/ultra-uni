@@ -1,13 +1,14 @@
 //! Lists between brackets, whose last item can stay beside the bracket and break itself:
 //! `call(a, |b| {`.
 
+use super::LINE_WIDTH;
 use super::{
     Layout,
     lists::{Entry, Item, ItemList, ListFormat, Tactic, Trailing, tactic_within, write},
     shape::{INDENT, Shape},
     text::{count_breaks, end_offset, first_line, is_multi_line, last_line, width},
 };
-use crate::{formatter::LINE_WIDTH, syntax::Node};
+use crate::syntax::Node;
 
 /// The widest content of the parentheses of a call on one line.
 pub const CALL_WIDTH: usize = 60;

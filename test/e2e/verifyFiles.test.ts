@@ -38,7 +38,7 @@ test('formats, fixes and checks the resulting project at the returned locations'
     'notes.unknown': 'plain  ',
   };
   const result = await verifyFiles(files, {
-    format: { profile: 'oxfmt' },
+    format: {},
     fix: 'safe',
     project: { rules: { [floating]: 'error' } },
   });
@@ -48,7 +48,7 @@ test('formats, fixes and checks the resulting project at the returned locations'
       result: {
         files: {
           'lib.ts': service,
-          'main.ts': "import { get } from './lib.js';\nif (ready) get();\nexport const x: number = 'x';\n",
+          'main.ts': 'import { get } from "./lib.js";\nif (ready) get();\nexport const x: number = "x";\n',
           'notes.unknown': 'plain  ',
         },
         lint: {
@@ -124,7 +124,7 @@ test('keeps edits and project checks opt-in and rejects invalid settings', async
   expect(await verifyFiles(files)).toMatchObject({
     body: { result: { files, types: { 'app.ts': [] }, lint: { 'app.ts': [{ rule: 'no-extra-boolean-cast' }] } } },
   });
-  for (const options of [{ lint: { rules: { unknown: 'off' } } }, { fix: true }, { format: { profile: 'bad' } }]) {
+  for (const options of [{ lint: { rules: { unknown: 'off' } } }, { fix: true }, { format: { unknown: true } }]) {
     expect(await verifyFiles({}, options)).toMatchObject({ status: 400 });
   }
   expect(await verifyFiles({ 'a.ts': '', './a.ts': '' }, { project: {} })).toMatchObject({ status: 400 });

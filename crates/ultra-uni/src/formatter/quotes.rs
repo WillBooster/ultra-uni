@@ -1,17 +1,9 @@
 /// Puts a string literal in double quotes, or in single quotes if that takes fewer escapes. The
 /// literal starts and ends with either quote and escapes characters with a backslash.
 pub fn normalize_quotes(literal: &str) -> String {
-    preferred_quotes(literal, '"')
-}
-
-pub(super) fn preferred_quotes(literal: &str, preferred: char) -> String {
     let inner = &literal[1..literal.len() - 1];
     let count = |quote: char| inner.matches(quote).count();
-    let quote = match count('"').cmp(&count('\'')) {
-        std::cmp::Ordering::Less => '"',
-        std::cmp::Ordering::Equal => preferred,
-        std::cmp::Ordering::Greater => '\'',
-    };
+    let quote = if count('"') > count('\'') { '\'' } else { '"' };
     requote(literal, quote)
 }
 

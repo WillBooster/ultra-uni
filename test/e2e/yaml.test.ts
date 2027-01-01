@@ -70,7 +70,7 @@ test('keeps whitespace and hash signs inside YAML block scalars', async () => {
 
 test('breaks a long YAML flow sequence at entry boundaries', async () => {
   const first = 'a'.repeat(70);
-  const second = 'b'.repeat(35);
+  const second = 'b'.repeat(55);
   const expected = `settings: [\n  ${first},\n  ${second}\n]\n`;
   expect(await format('yaml', `settings: [${first},${second}]`)).toBe(expected);
   expect(await format('yaml', expected)).toBe(expected);

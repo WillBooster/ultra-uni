@@ -1,87 +1,55 @@
 use pulldown_cmark::{Alignment, Event, Tag, TagEnd};
-use unicode_width::UnicodeWidthStr;
 
 use super::Token;
 
-pub(super) fn aligned<'a>(
+/// How many cells a table can have for each byte of its source. The parser completes short rows
+/// with empty cells, so a wide header could otherwise make the output quadratic.
+const MAX_CELLS_PER_BYTE: usize = 4;
+
+/// The rows with one space around each cell, so that an edit of a cell changes only its own row.
+pub(super) fn compact<'a>(
     source: &str,
     size: usize,
     columns: &[Alignment],
     tokens: impl Iterator<Item = Token<'a>>,
 ) -> Option<String> {
-    if columns.is_empty() {
-        return None;
-    }
-    let mut widths = vec![3; columns.len()];
-    let mut cells = Vec::new();
+    let mut output = String::with_capacity(size);
+    let mut cells = 0;
     let mut end = 0;
     for (event, range) in tokens {
         match event {
             Event::Start(Tag::TableCell) => {
+                cells += 1;
+                if cells > size.saturating_mul(MAX_CELLS_PER_BYTE) {
+                    return None;
+                }
                 let content = source[range.clone()].trim_matches([' ', '\t']);
-                let column = cells.len() % columns.len();
-                let width = content.width();
-                widths[column] = widths[column].max(width);
-                cells.push((content, width));
+                let space = if content.is_empty() { "" } else { " " };
+                output.extend(["| ", content, space]);
                 end = range.end;
             }
-            Event::End(TagEnd::TableHead | TagEnd::TableRow) => {
+            Event::End(row @ (TagEnd::TableHead | TagEnd::TableRow)) => {
                 // The parser omits cells to the right of the declared columns.
                 if !matches!(source.get(end..range.end)?.trim_ascii(), "" | "|") {
                     return None;
+                }
+                output.push_str("|\n");
+                if row == TagEnd::TableHead {
+                    output.extend(columns.iter().map(delimiter));
+                    output.push_str("|\n");
                 }
             }
             _ => {}
         }
     }
-    let row_width = widths.iter().sum::<usize>() + 3 * columns.len() + 2;
-    let total = row_width.checked_mul(cells.len() / columns.len() + 1)?;
-    if total > size.saturating_mul(8) {
-        return None;
-    }
-    Some(rows(&cells, columns, &widths))
+    (cells > 0).then_some(output)
 }
 
-fn rows(cells: &[(&str, usize)], columns: &[Alignment], widths: &[usize]) -> String {
-    let mut out = String::new();
-    for (index, row) in cells.chunks(columns.len()).enumerate() {
-        out.push('|');
-        for ((cell, width), (max, align)) in row.iter().zip(widths.iter().zip(columns)) {
-            let gap = max - width;
-            let left = match align {
-                Alignment::Right => gap,
-                Alignment::Center => gap / 2,
-                _ => 0,
-            };
-            out.push_str(&" ".repeat(left + 1));
-            out.push_str(cell);
-            out.push_str(&" ".repeat(gap - left + 1));
-            out.push('|');
-        }
-        out.push('\n');
-        if index == 0 {
-            separator(&mut out, columns, widths);
-        }
+fn delimiter(alignment: &Alignment) -> &'static str {
+    match alignment {
+        Alignment::None => "| --- ",
+        Alignment::Left => "| :-- ",
+        Alignment::Right => "| --: ",
+        Alignment::Center => "| :-: ",
     }
-    out
-}
-
-fn separator(out: &mut String, columns: &[Alignment], widths: &[usize]) {
-    out.push('|');
-    for (align, width) in columns.iter().zip(widths) {
-        out.push(' ');
-        out.push(if matches!(align, Alignment::Left | Alignment::Center) {
-            ':'
-        } else {
-            '-'
-        });
-        out.push_str(&"-".repeat(width - 2));
-        out.push(if matches!(align, Alignment::Right | Alignment::Center) {
-            ':'
-        } else {
-            '-'
-        });
-        out.push_str(" |");
-    }
-    out.push('\n');
 }

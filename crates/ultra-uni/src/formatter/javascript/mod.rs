@@ -24,7 +24,6 @@ use self::{
 };
 use super::{
     CommentContext, Doc, Formatter, Indent, LanguageFormatter, Normalized, Placement, Preserved,
-    Profile,
 };
 use crate::syntax::{Node, SyntaxTree};
 
@@ -33,32 +32,16 @@ pub struct JavaScript {
     pub tsx: bool,
     /// Whether the code is between double quotes.
     pub in_attribute: bool,
-    pub profile: Profile,
 }
 
-pub fn standalone(tsx: bool, profile: Profile) -> &'static JavaScript {
-    const JS: JavaScript = JavaScript {
-        tsx: false,
-        in_attribute: false,
-        profile: Profile::Default,
-    };
-    const OXFMT: JavaScript = JavaScript {
-        profile: Profile::Oxfmt,
-        ..JS
-    };
-    match (tsx, profile) {
-        (false, Profile::Default) => &JS,
-        (false, Profile::Oxfmt) => &OXFMT,
-        (true, Profile::Default) => &JavaScript { tsx: true, ..JS },
-        (true, Profile::Oxfmt) => &JavaScript { tsx: true, ..OXFMT },
-    }
-}
-
-impl Formatter<'_> {
-    fn oxfmt(&self) -> bool {
-        self.rules.profile() == Profile::Oxfmt
-    }
-}
+pub const JAVASCRIPT: JavaScript = JavaScript {
+    tsx: false,
+    in_attribute: false,
+};
+pub const TSX: JavaScript = JavaScript {
+    tsx: true,
+    ..JAVASCRIPT
+};
 
 /// A `switch` value gives the wrapper its own required parentheses so that the inner
 /// expression keeps exactly the grouping it needs in an expression context.
@@ -71,10 +54,6 @@ pub fn wrapped_expression(program: Node) -> Option<Node> {
 }
 
 impl LanguageFormatter for JavaScript {
-    fn profile(&self) -> Profile {
-        self.profile
-    }
-
     fn can_continue_after(&self, comment: Node) -> bool {
         // A comment after a comma has to wait for that comma.
         self.is_block_comment(comment.text())
@@ -107,9 +86,7 @@ impl LanguageFormatter for JavaScript {
                 doc = f.concat([doc, f.space(), f.dangling_comments(node)]);
             }
         }
-        if parentheses::adds(node)
-            || self.profile == Profile::Oxfmt && parentheses::oxfmt_adds(node)
-        {
+        if parentheses::adds(node) {
             doc = parentheses::wrap(f, node, doc);
         }
         doc
@@ -188,9 +165,9 @@ impl LanguageFormatter for JavaScript {
                 None => Normalized::Keep,
             },
             "string" | "property_identifier" if literals::is_key(node) => {
-                Normalized::Text(canonical_key(node, '"'))
+                Normalized::Text(canonical_key(node))
             }
-            "string" => Normalized::Text(canonical_string(node, '"')),
+            "string" => Normalized::Text(canonical_string(node)),
             "number" => Normalized::Text(canonical_number(node.text())),
             // `a, (b, c)` is `a, b, c`.
             "sequence_expression"

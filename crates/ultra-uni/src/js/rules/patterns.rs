@@ -6,7 +6,6 @@ use super::super::Ctx;
 use super::super::ast::{F, Id, K};
 use super::super::regex::{Look, Regex, Tok, parse};
 use super::literals::string_value;
-use super::style::Selection;
 
 /// Checks `RegExp("...")` and `new RegExp("...")`.
 pub fn constructor(ctx: &mut Ctx, id: Id) {
@@ -49,7 +48,7 @@ pub fn constructor(ctx: &mut Ctx, id: Id) {
     }
 }
 
-pub fn literal(ctx: &mut Ctx, id: Id, style: Option<&Selection>) {
+pub fn literal(ctx: &mut Ctx, id: Id) {
     let ast = ctx.ast;
     let Some((pattern, flags)) = literal_parts(ast.text(id)) else {
         return;
@@ -65,9 +64,6 @@ pub fn literal(ctx: &mut Ctx, id: Id, style: Option<&Selection>) {
             return;
         }
     };
-    if let Some(style) = style {
-        style.regex_literal(ctx, id, &regex, flags);
-    }
     let offset = ast.range(id).start + 1;
     let located = |range: &Range<usize>| offset + range.start..offset + range.end;
     backreferences(ctx, &regex, located);

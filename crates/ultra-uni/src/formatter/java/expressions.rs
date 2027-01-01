@@ -277,7 +277,6 @@ pub fn array<'a>(f: &Formatter<'a>, node: Node<'a>) -> Doc {
             close: "}",
             items: values.iter().map(|value| f.node(*value)).collect(),
             trailing_comma: true,
-            // The rows of a table are easier to read below each other.
             is_broken: is_table
                 && values.len() > 1
                 && values

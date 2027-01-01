@@ -81,7 +81,7 @@ public final class OrderService<K extends Comparable<K> & Cloneable, V>
         if (
             found.isEmpty()
             && customer != Customers.ANONYMOUS
-            && (size > 0 || configuration.allowsEmptyPages(customer))
+            && (size > 0 || configuration.allowsEmptyPagesForThisKindOfCustomer(customer))
         ) {
             throw new NotFoundException(
                 "No orders of " + customer + " were found, although the size is " + size + ".\\n"
@@ -95,18 +95,18 @@ public final class OrderService<K extends Comparable<K> & Cloneable, V>
         String label = found.isEmpty() ? "none" : "some";
         String amount =
             size < 10 ? "few"
-            : size < 1000 ? "many orders of one customer"
+            : size < 1000 ? "many orders of one customer in this period"
             : "a number of orders that no customer has";
         for (int i = 0, j = size; i < j; i++, j--) {}
         outer:
         for (Order order : found)
             process(order);
         for (
-            Map.Entry<Customer, List<Order>> entry : groupedOrdersOfEveryKnownCustomer.entrySet()
+            Map.Entry<Customer, List<Order>> entry : groupedOrdersOfEveryKnownCustomerInThisVeryLongPeriod.entrySet()
         ) {}
         for (
             Map.Entry<Customer, List<Order>> entry :
-                groupedOrdersOfEveryKnownCustomer.withoutCancelledOrders().entrySet()
+                groupedOrdersOfEveryKnownCustomerInThisVeryLongPeriod.withoutCancelledOrders().entrySet()
         ) {}
         try (Reader in = open(name); Writer out = create(name)) {
             in.transferTo(out);
@@ -114,6 +114,7 @@ public final class OrderService<K extends Comparable<K> & Cloneable, V>
             throw e;
         } catch (
             ArrayIndexOutOfBoundsException
+            | ArrayStoreException
             | UnsupportedOperationException
             | IllegalArgumentException e
         ) {
@@ -165,47 +166,48 @@ test('wraps long lambda parameter lists without explicit types', async () => {
 });
 
 test('moves a lambda parameter list together when it fits below the assignment', async () => {
-  const result = await formatFixture('kafka-StickyTaskAssignor.java');
-  expect(result).toContain('STANDBY_CANDIDATE_ORDER =\n        (candidate1, candidate2) -> {');
+  const result = await formatFixture('vertx-DefaultConnectionPool.java');
+  expect(result).toContain('SAME_EVENT_LOOP_SELECTOR =\n        (waiter, list) -> {');
 });
 
-test('counts a cast with the parameters when moving a lambda below the assignment', async () => {
-  const result = await formatFixture('kafka-Printed.java');
-  expect(result).toContain('mapper =\n        (KeyValueMapper<K, V, String>) (key, value) -> String.format(');
-});
-
-test('keeps the first call of a wrapped chain together below the assignment', async () => {
-  const result = await formatFixture('guava-FilteredCollectionsTestUtil.java');
-  expect(result).toContain(
-    'subsetFilter =\n                                    filter(createUnfiltered(contents), EVEN)\n                                        .subSet(i, fromInclusive, j, toInclusive);'
-  );
-});
-
-test('indents a wrapped argument relative to the constructor below the assignment', async () => {
-  const result = await formatFixture('kafka-RequestResponseTest.java');
-  expect(result).toContain('new UnregisterControllerRequestData()).build(\n                (short) 0\n            );');
-});
-
-test('wraps a call in place when it cannot fit on the next indented line either', async () => {
-  const result = await formatFixture('netty-Socket.java');
-  expect(result).toContain('res = connect(\n                fd,\n                useIpv6(inetAddress),');
+test('breaks a long declaration at the outermost place that lets the rest fit', async () => {
+  const expected = `class A {
+    KeyValueMapper<String, GroupedOrdersOfOneCustomer, String> mapperOfGroupedOrders =
+        (KeyValueMapper<String, GroupedOrdersOfOneCustomer, String>) (key, orders) -> String.format("%s", orders);
+    SortedSetMultimap<Customer, OrderOfOneCustomer> subsetOfTheOrdersOfEveryCustomer =
+        filter(createUnfiltered(contents), ORDERS_THAT_ARE_NOT_CANCELLED)
+            .subSet(firstCustomer, isFirstInclusive, lastCustomer, isLastInclusive);
+    UnregisterControllerResponse responseOfTheController =
+        new UnregisterControllerRequest.Builder(new UnregisterControllerRequestData()).build(
+            versionOfTheUnregisterControllerRequest
+        );
+    int result = connect(
+        fileDescriptorOfTheSocket,
+        useInternetProtocolVersion6(addressOfTheServer),
+        addressOfTheServer,
+        scopeIdentifier
+    );
+    Function<McpSchema.CreateMessageRequest, McpSchema.CreateMessageResult> samplingHandlerOfTheAsynchronousClient =
+        llmRequest -> {
+            return handle(llmRequest);
+        };
+    BiFunction<WaiterForAConnectionOfThePool, List<PooledConnectionOfOneServer>, PooledConnectionOfOneServer>
+        SELECTOR_OF_THE_SAME_LOOP = (waiter, list) -> {
+            return list.get(0);
+        };
+    boolean isStored = ordersOfEveryKnownCustomer.putIfAbsent(
+        new Bytes("the key of an order".getBytes()),
+        valueOfTheOrderInBytes
+    ).isStored;
+}
+`;
+  expect(await format(expected)).toBe(expected);
+  expect(await format(expected.replaceAll(/\s*\n\s*/g, ' '))).toBe(expected);
 });
 
 test('keeps the type and name together before an overlong literal', async () => {
   const result = await formatFixture('commons-lang-DateUtilsTest.java');
   expect(result).toContain('final String outsideOfRangeAssertionMessage =\n            "DateUtils.setDays');
-});
-
-test('moves a lambda below the assignment when its parameters do not fit', async () => {
-  const result = await formatFixture('spring-ai-SseWebClientWebFluxServerIT.java');
-  expect(result).toContain('samplingHandler =\n                    llmRequest -> {');
-});
-
-test('keeps a lambda assignment within the width after a long generic type', async () => {
-  const result = await formatFixture('vertx-DefaultConnectionPool.java');
-  expect(result).toContain(
-    'List<PoolConnection>, PoolConnection>\n        SAME_EVENT_LOOP_SELECTOR = (waiter, list) -> {'
-  );
 });
 
 test('keeps a short return type beside a name that would move farther right on a new line', async () => {
@@ -218,7 +220,7 @@ test('keeps a short return type beside a name that would move farther right on a
 test('wraps class type parameters when the class name leaves too little room', async () => {
   const result = await formatFixture('guava-Multimaps.java');
   expect(result).toContain(
-    'class UnmodifiableSortedSetMultimap<\n        K extends @Nullable Object,\n        V extends @Nullable Object'
+    'class TransformedEntriesListMultimap<\n        K extends @Nullable Object,\n        V1 extends @Nullable Object'
   );
 });
 
@@ -235,9 +237,9 @@ test('uses the space after the closing angle bracket of a multiline method heade
 });
 
 test('distinguishes a wrapped throws clause from the method body', async () => {
-  const result = await formatFixture('gson-JsonParser.java');
+  const result = await formatFixture('kafka-StickyTaskAssignor.java');
   expect(result).toContain(
-    'parseReader(Reader reader)\n            throws JsonIOException, JsonSyntaxException {\n        try {'
+    'TopologyDescriber topologyDescriber)\n            throws TaskAssignorException {\n        return'
   );
 });
 
@@ -248,19 +250,14 @@ test('counts a statically imported call as the first stage of a pipeline', async
   );
 });
 
-test('keeps a single call with its receiver before a field read', async () => {
-  const result = await formatFixture('kafka-RocksDBTimestampedStoreTest.java');
-  expect(result).toContain('rocksDBStore.putIfAbsent(\n                new Bytes("key4".getBytes())');
-});
-
 test('includes an unqualified empty call when wrapping a two-call chain', async () => {
   const result = await formatFixture('spring-framework-AbstractBindingResult.java');
   expect(result).toContain('getMessageCodesResolver()\n            .resolveMessageCodes(');
 });
 
 test('keeps a single call beside its receiver when only its argument needs to wrap', async () => {
-  const result = await formatFixture('algorithms-CircularLookSchedulingTest.java');
-  expect(result).toContain('System.out.println(\n            "Final CircularLookScheduling Position: "');
+  const result = await formatFixture('kafka-AsyncKafkaConsumerTest.java');
+  expect(result).toContain('consumer.setRebalanceListener(\n            new CounterConsumerRebalanceListener(');
 });
 
 test('moves a builder call with its type when the pair does not fit after the assignment', async () => {
@@ -290,9 +287,9 @@ test('indents a text block only as far as its value allows', async () => {
     \tb${quotes}, 1);
   void c() { d(i, ${quotes}
   e
-  ${quotes}.formatted(${'f'.repeat(50)}, ${'g'.repeat(40)}), ${quotes}
+  ${quotes}.formatted(${'f'.repeat(50)}, ${'g'.repeat(60)}), ${quotes}
   h
-  ${quotes}.formatted(${'j'.repeat(50)}, ${'k'.repeat(40)})); }
+  ${quotes}.formatted(${'j'.repeat(50)}, ${'k'.repeat(60)})); }
   @P(a = {${quotes}
   l
   ${quotes}, "m"}, b = 1) record N(@O // o
@@ -327,13 +324,13 @@ test('indents a text block only as far as its value allows', async () => {
             e
             ${quotes}.formatted(
                 ${'f'.repeat(50)},
-                ${'g'.repeat(40)}
+                ${'g'.repeat(60)}
             ),
             ${quotes}
             h
             ${quotes}.formatted(
                 ${'j'.repeat(50)},
-                ${'k'.repeat(40)}
+                ${'k'.repeat(60)}
             )
         );
     }
@@ -388,7 +385,7 @@ int[]  m = { 1,0,
 // ultra-uni-ignore
 int  z  = 1;
 void e(@Alias("o") // o
-@Name("p") int p, @Q("${'q'.repeat(50)}") @R final @S(1) @T String ${'r'.repeat(75)}) {}
+@Name("p") int p, @Q("${'q'.repeat(50)}") @R final @S(1) @T String ${'r'.repeat(95)}) {}
 void f(/* f */) { if (a) b(); // g
 // h
 else c(/* i */ 1, // j
@@ -417,8 +414,8 @@ int[]  n = {
       // @formatter:on
 }; }
 @A(1) @B // o
-String p = "${'p'.repeat(90)}".strip();
-String q = this.${'q'.repeat(86)}.r(1);
+String p = "${'p'.repeat(110)}".strip();
+String q = this.${'q'.repeat(106)}.r(1);
 String s = "a" + b // p
 + c;
 enum E { C, D; // q
@@ -474,7 +471,7 @@ int[]  m = { 1,0,
         @Q("${'q'.repeat(50)}")
         @R
         final @S(1)
-        @T String ${'r'.repeat(75)}
+        @T String ${'r'.repeat(95)}
     ) {}
 
     void f(/* f */) {
@@ -525,10 +522,10 @@ int[]  m = { 1,0,
     @A(1)
     @B // o
     String p =
-        "${'p'.repeat(90)}"
+        "${'p'.repeat(110)}"
             .strip();
     String q =
-        this.${'q'.repeat(86)}
+        this.${'q'.repeat(106)}
             .r(1);
     String s =
         "a" + b // p
