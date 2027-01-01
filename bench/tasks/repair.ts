@@ -2,8 +2,16 @@ import assert from 'node:assert/strict';
 
 import ts from 'typescript6';
 
-import type { CheckContext, LoadedModule, Task } from '../lib/task.ts';
-import { commanderFiles, cookieCleanup, dayjsFiles, pathCleanup, picomatchFiles, semverFiles } from './sources.ts';
+import { applyEdits, type CheckContext, type Edit, type LoadedModule, type Task } from '../lib/task.ts';
+import {
+  commanderFiles,
+  cookieCleanup,
+  cookieFiles,
+  dayjsFiles,
+  pathCleanup,
+  picomatchFiles,
+  semverFiles,
+} from './sources.ts';
 
 const lintPrompt = `\`{lint}\` reports problems in this project. They are mistakes from recent edits, and some of them are bugs. Fix every reported problem at its cause so that the code does what it was meant to do, without changing anything else. Do not disable rules or add ignore comments. When the linter has nothing left to report, run \`{format}\`.`;
 
@@ -53,7 +61,7 @@ export const repairTasks: Task[] = [
         replace: 'Number.isNaN(Number(prereleaseBase))',
       },
     ],
-    check: (context) => compareWithOriginal(context, 'src/classes/semver.js', semverResults),
+    check: (context) => checkLintRepair(context, semverFiles, 'src/classes/semver.js', semverResults),
   },
   {
     id: 'lint-dayjs',
@@ -81,12 +89,12 @@ export const repairTasks: Task[] = [
       { file: 'src/utils.js', find: '    M: C.MIN,', replace: '    m: C.MIN,' },
       { file: 'src/index.js', find: "'sting'", replace: "'string'" },
     ],
-    check: (context) => compareWithOriginal(context, 'src/index.js', dayjsResults),
+    check: (context) => checkLintRepair(context, dayjsFiles, 'src/index.js', dayjsResults),
   },
   {
     id: 'lint-cookie',
     category: 'lint-repair',
-    files: { 'src/index.ts': 'cookie/src/index.ts' },
+    files: cookieFiles,
     moduleType: 'module',
     cleanup: cookieCleanup,
     seed: [
@@ -116,7 +124,7 @@ export const repairTasks: Task[] = [
       },
       { file: 'src/index.ts', find: '  const end = max;\n\n  do {', replace: '  let end = max;\n\n  do {' },
     ],
-    check: (context) => compareWithOriginal(context, 'src/index.ts', cookieResults),
+    check: (context) => checkLintRepair(context, cookieFiles, 'src/index.ts', cookieResults),
   },
   {
     id: 'lint-commander-leftovers',
@@ -190,7 +198,7 @@ export const repairTasks: Task[] = [
       { file: 'src/command.js', find: '!!option.envVar', replace: 'option.envVar' },
     ],
     async check(context) {
-      await compareWithOriginal(context, 'src/command.js', commanderResults);
+      await checkLintRepair(context, commanderFiles, 'src/command.js', commanderResults);
       const leftovers = {
         'src/argument.js': ['CommanderError'],
         'src/help.js': ['path', 'inspect', 'startedAt'],
@@ -200,7 +208,9 @@ export const repairTasks: Task[] = [
       };
       for (const [file, names] of Object.entries(leftovers)) {
         const { bindings, negatedConditions } = inspectSource(file, context.read(file));
-        for (const name of names) assert.ok(!bindings.has(name), `${file} still declares ${name}`);
+        for (const name of names.flatMap((unused) => [unused, `_${unused}`])) {
+          assert.ok(!bindings.has(name), `${file} still declares ${name}`);
+        }
         assert.equal(negatedConditions, 0, `${file} still has a condition with a double negation`);
       }
     },
@@ -214,7 +224,7 @@ export const repairTasks: Task[] = [
     breakage: { file: 'src/index.ts', after: 'prefix += token.value;', bracket: '}', nth: 1 },
     prompt: bracketPrompt('src/index.ts'),
     solution: [],
-    check: (context) => compareWithOriginal(context, 'src/index.ts', pathResults),
+    check: (context) => checkBracketRepair(context, 'src/index.ts', pathResults, pathCleanup),
   },
   {
     id: 'bracket-picomatch',
@@ -224,7 +234,7 @@ export const repairTasks: Task[] = [
     breakage: { file: 'src/scan.js', after: 'negatedExtglob = true;', bracket: '}', nth: 1 },
     prompt: bracketPrompt('src/scan.js'),
     solution: [],
-    check: (context) => compareWithOriginal(context, 'src/scan.js', scanResults),
+    check: (context) => checkBracketRepair(context, 'src/scan.js', scanResults),
   },
   {
     id: 'bracket-commander',
@@ -239,9 +249,36 @@ export const repairTasks: Task[] = [
     },
     prompt: bracketPrompt('src/command.js'),
     solution: [],
-    check: (context) => compareWithOriginal(context, 'src/command.js', commanderResults),
+    check: (context) => checkBracketRepair(context, 'src/command.js', commanderResults),
   },
 ];
+
+async function checkLintRepair(
+  context: CheckContext,
+  files: Record<string, string>,
+  file: string,
+  results: (module: LoadedModule) => unknown[]
+): Promise<void> {
+  await compareWithOriginal(context, file, results);
+  const ignoreComment = /\b(?:eslint|oxlint|ultra-uni|biome)-(?:disable|ignore)|@ts-(?:ignore|nocheck|expect-error)/gu;
+  const count = (source: string) => source.match(ignoreComment)?.length ?? 0;
+  for (const name of Object.keys(files)) {
+    assert.ok(count(context.read(name)) <= count(context.readOriginal(name)), `${name} has a new ignore comment`);
+  }
+}
+
+/** The calls alone would accept some wrong places for the bracket. */
+async function checkBracketRepair(
+  context: CheckContext,
+  file: string,
+  results: (module: LoadedModule) => unknown[],
+  cleanup: Edit[] = []
+): Promise<void> {
+  await compareWithOriginal(context, file, results);
+  const original = { [file]: context.readOriginal(file) };
+  applyEdits(original, cleanup);
+  assert.deepEqual(outline(file, context.read(file)), outline(file, original[file] ?? ''));
+}
 
 async function compareWithOriginal(
   { load, loadOriginal }: CheckContext,
@@ -478,6 +515,25 @@ function commanderResults({ Command }: LoadedModule): unknown[] {
     });
     return { args, output, result };
   });
+}
+
+/** Lists the nodes of the syntax tree without what a formatter may change. */
+function outline(file: string, source: string): string[] {
+  const nodes: string[] = [];
+  const visit = (node: ts.Node, depth: number): void => {
+    if (ts.isEmptyStatement(node)) return;
+    if (ts.isParenthesizedExpression(node)) {
+      visit(node.expression, depth);
+      return;
+    }
+    const isKey = ts.isStringLiteral(node) && ts.isPropertyAssignment(node.parent) && node.parent.name === node;
+    const kind = isKey ? ts.SyntaxKind.Identifier : node.kind;
+    const text = ts.isIdentifier(node) || ts.isPrivateIdentifier(node) || ts.isLiteralExpression(node) ? node.text : '';
+    nodes.push(`${depth} ${ts.SyntaxKind[kind]} ${text}`);
+    ts.forEachChild(node, (child) => visit(child, depth + 1));
+  };
+  visit(ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true), 0);
+  return nodes;
 }
 
 function inspectSource(file: string, source: string): { bindings: Set<string>; negatedConditions: number } {

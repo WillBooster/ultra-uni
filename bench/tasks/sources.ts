@@ -9,6 +9,8 @@ export const commanderFiles = {
   'src/suggestSimilar.js': 'commander/lib/suggestSimilar.js',
 };
 
+export const cookieFiles = { 'src/index.ts': 'cookie/src/index.ts' };
+
 export const dayjsFiles = {
   'src/constant.js': 'dayjs/src/constant.js',
   'src/index.js': 'dayjs/src/index.js',

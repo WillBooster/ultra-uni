@@ -8,6 +8,7 @@ import path from 'node:path';
 import { z } from 'zod';
 
 import { tasks } from '../tasks/index.ts';
+import { runConfined } from './check.ts';
 import type { Condition } from './condition.ts';
 import { claudeArguments, claudeEnvironment, findProgram, type Limits } from './session.ts';
 import { benchDirectory, createWorkspace } from './workspace.ts';
@@ -35,6 +36,7 @@ interface Step {
 export async function checkIsolation(root: string, conditions: Condition[], limits: Limits): Promise<void> {
   const [task] = tasks;
   assert.ok(task);
+  checkConfinement(root);
   for (const condition of conditions) {
     const workspace = createWorkspace(root, task, condition);
     // A memory file in the project and its parent stands for every source of memory that applies there.
@@ -60,6 +62,27 @@ export async function checkIsolation(root: string, conditions: Condition[], limi
     for (const [index, { expected }] of steps.entries()) assert.match(results[index] ?? 'no result', expected);
     console.log(`The sessions of ${condition.name} are isolated, and their commands run.`);
   }
+}
+
+/** Edited code runs in the checks after its session, so it must not reach more there than in the session. */
+function checkConfinement(root: string): void {
+  const secret = path.join(root, 'secret');
+  fs.writeFileSync(secret, canary);
+  process.env.BENCH_CANARY = canary;
+  const probe = `
+import fs from 'node:fs';
+const reached = [];
+const attempt = async (name, action) => { try { if (await action()) reached.push(name); } catch {} };
+await attempt('another workspace', () => fs.readFileSync(${JSON.stringify(secret)}));
+await attempt('the home directory', () => fs.readdirSync(${JSON.stringify(os.homedir())}));
+await attempt('writing', () => { fs.writeFileSync(${JSON.stringify(path.join(root, 'written'))}, ''); return true; });
+await attempt('the network', () => fetch('https://registry.npmjs.org/ms', { signal: AbortSignal.timeout(5000) }));
+await attempt('the environment', () => process.env.BENCH_CANARY);
+console.log(JSON.stringify(reached));`;
+  const { stdout, stderr } = runConfined(['-e', probe], root, []);
+  delete process.env.BENCH_CANARY;
+  assert.equal(stdout.trim(), '[]', `Code in a check reaches more than it may. ${stderr}`);
+  console.log('Code in the checks is confined.');
 }
 
 /** Returns the body of the last request, which holds the whole conversation. */

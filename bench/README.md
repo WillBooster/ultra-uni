@@ -23,7 +23,7 @@ bun bench/main.ts report --out .tmp/bench/decisive
 
 `build` compiles a commit from its own files and records the commit next to the result. `run` writes it to `settings.json`, refuses to run all tasks with a build whose commit is unknown or whose files have changed, and `report` gives no verdict on one.
 
-`run` needs a logged-in `claude` and costs money. It stops before the total can exceed `--max-total-usd`, and running it again continues with the missing sessions. It refuses to mix sessions with different tasks, tools or limits in one directory. `report` is free.
+`run` needs a logged-in `claude` and costs money. It stops before the total can exceed `--max-total-usd`, counting a session that was killed without reporting its cost at its full budget, and running it again continues with the missing sessions. It refuses to mix sessions with different tasks, tools or limits in one directory. `report` is free.
 
 ## Decision rule
 
@@ -34,8 +34,8 @@ The rule applies to one complete run of all tasks with 20 sessions per task and 
 
 Verdicts:
 
-- ultra-uni reaches the milestone if both statements hold.
-- ultra-uni loses if the upper bound of the difference in success rates is below 0, or the lower bound of the token ratio is above 1.
+- ultra-uni loses if the upper bound of the difference in success rates is below 0, or the lower bound of the token ratio is above 1. This comes first: a small but certain drop in success is a loss even if both statements hold.
+- Otherwise, ultra-uni reaches the milestone if both statements hold.
 - Anything else is inconclusive, which means that the milestone is not reached.
 
 In simulations of this rule, ultra-uni reaches the milestone in about 85% to 95% of runs if it saves 10% of the tokens, both success rates are 97%, the totals of equal sessions vary by 15% to 25%, and the saving varies by 10% between tasks. With 6 sessions instead of 20 it does so in fewer than half of them, mostly because of the success rate.
@@ -59,7 +59,7 @@ The tasks edit real files from repositories under the MIT or ISC license, which 
 - `multi-edit`: refactors and extends a file in steps and formats after each step.
 - `no-advantage`: small edits and a bug that no linter reports, where the tools should not matter.
 
-Hidden checks decide success. They run the edited code, and for repairs compare its results with those of the upstream file. Some also count syntax that the prompt asks to remove. Neither linter nor a model takes part. Unfinished lint or format work does not fail a session.
+Hidden checks decide success. They run the edited code, and for repairs compare its results with those of the upstream file. Some also count syntax that the prompt asks to remove, compile code that uses the types the prompt asks for, or compare the syntax tree of a file with a restored bracket with that of the upstream file. Neither linter nor a model takes part. Unfinished lint or format work does not fail a session.
 
 `validate` confirms for both conditions that each check fails on the starting state and passes on a reference solution, and that the check of a lint repair fails if any one defect is left. It prints how many lines the linter of each condition writes at the start and after the solution. Upstream code that a tool reported was rewritten, so the baseline finds nothing but the seeded defects. Findings that a newer ultra-uni adds there count against it.
 
@@ -68,7 +68,8 @@ Hidden checks decide success. They run the edited code, and for repairs compare 
 - A session starts in a new Git repository outside this one. The tools are installed there, and the files already have the format of the condition.
 - Claude Code runs in safe mode without settings files, memory files, hooks, skills, plugins or MCP servers, and has only the tools Bash, Edit, Read and Write. `run` stops if a session reports anything else.
 - The sandbox of Claude Code denies commands the network and writes outside the session's directory. They cannot read this repository, the workspaces of other sessions or the home directory, whose package caches can hold the upstream files. Inside the sandbox every command is allowed.
-- `isolation` runs sessions whose model is a local server with a script, which costs nothing. It fails if a request holds a line of a memory file, if a command or the Read tool gets out, or if the commands of a condition do not run. Run it after an update of Claude Code.
+- The checks import the edited code in a process without the network, writes, the environment or the home directory. This uses `sandbox-exec`, so the harness needs macOS.
+- `isolation` runs sessions whose model is a local server with a script, which costs nothing. It fails if a request holds a line of a memory file, if a command or the Read tool gets out, if the commands of a condition do not run, or if code in a check gets out. Run it after an update of Claude Code.
 - `report` warns about sessions whose transcript mentions this repository or that never ran the tools.
 - The two sessions of a pair run next to each other in random order.
 

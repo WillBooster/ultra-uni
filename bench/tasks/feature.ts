@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 
 import { finalCheck, type Task } from '../lib/task.ts';
-import { commanderFiles, cookieCleanup, pathCleanup } from './sources.ts';
+import { commanderFiles, cookieCleanup, cookieFiles, pathCleanup } from './sources.ts';
 
 export const featureTasks: Task[] = [
   {
     id: 'feature-cookie-strict',
     category: 'feature',
-    files: { 'src/index.ts': 'cookie/src/index.ts' },
+    files: cookieFiles,
     moduleType: 'module',
     cleanup: cookieCleanup,
     prompt: `\`parseSetCookie\` in src/index.ts silently ignores attribute values that it cannot use. Add a \`strict?: boolean\` option to \`ParseOptions\`, documented like the other option. When it is \`true\`, \`parseSetCookie\` throws \`new TypeError("cookie attribute is invalid: <name>")\`, where \`<name>\` is the attribute name as written in the header, if \`Max-Age\`, \`Expires\`, \`Priority\` or \`SameSite\` has a missing, empty or unusable value. Unknown attributes are still ignored in strict mode, and the behavior without \`strict\` does not change.
@@ -16,9 +16,9 @@ ${finalCheck}`,
     solution: [
       {
         file: 'src/index.ts',
-        find: 'export function parseSetCookie(str: string, options?: ParseOptions): SetCookie {',
+        find: '  decode?: (str: string) => string | undefined;\n}\n\n/**\n * Cookies object.',
         replace:
-          'export function parseSetCookie(str: string, options?: ParseOptions & { strict?: boolean }): SetCookie {',
+          '  decode?: (str: string) => string | undefined;\n\n  /**\n   * Makes `parseSetCookie` throw a `TypeError` for an attribute value that it cannot use.\n   */\n  strict?: boolean;\n}\n\n/**\n * Cookies object.',
       },
       {
         file: 'src/index.ts',
@@ -43,7 +43,14 @@ ${finalCheck}`,
   return setCookie;`,
       },
     ],
-    async check({ load }) {
+    async check({ compile, load }) {
+      compile(`import { parseSetCookie, type ParseOptions } from './src/index.ts';
+const given: ParseOptions = { strict: true };
+const absent: ParseOptions = {};
+parseSetCookie('a=b', given);
+parseSetCookie('a=b', absent);
+// @ts-expect-error -- the option is a boolean
+const wrong: ParseOptions = { strict: 'yes' };`);
       const { parseSetCookie } = await load('src/index.ts');
       const valid =
         'a=b; Max-Age=10; Expires=Wed, 21 Oct 2015 07:28:00 GMT; Priority=High; SameSite=lax; Secure; Path=/';
@@ -55,10 +62,13 @@ ${finalCheck}`,
         'Max-Age=',
         'Expires=someday',
         'EXPIRES',
+        'Expires=',
         'Priority=urgent',
         'Priority=',
+        'Priority',
         'SameSite=maybe',
         'SameSite',
+        'SameSite=',
       ]) {
         const header = `a=b; Secure; ${attribute}; HttpOnly`;
         const message = `cookie attribute is invalid: ${attribute.split('=')[0]}`;
@@ -97,7 +107,15 @@ ${finalCheck}`,
     const path = fn(data, missing);`,
       },
     ],
-    async check({ load }) {
+    async check({ compile: compileUsage, load }) {
+      compileUsage(`import { compile, type CompileOptions, type ParamData } from './src/index.ts';
+declare const data: ParamData;
+const given: CompileOptions = { defaults: data };
+const absent: CompileOptions = {};
+compile('/:a', given);
+compile('/:a', absent);
+// @ts-expect-error -- the option is ParamData
+const wrong: CompileOptions = { defaults: 1 };`);
       const { compile } = await load('src/index.ts');
       const defaults = Object.freeze({ lang: 'en', rest: Object.freeze(['a', 'b']) });
       assert.equal(compile('/:lang/:page', { defaults })({ page: 'x' }), '/en/x');
@@ -238,7 +256,8 @@ ${finalCheck}`,
       {
         file: 'src/index.js',
         find: '\topts.string = toArr(opts.string);',
-        replace: '\topts.array = toArr(opts.array).slice();\n\topts.string = toArr(opts.string);',
+        replace:
+          '\tconst negated = new Set();\n\topts.array = toArr(opts.array).slice();\n\topts.string = toArr(opts.string);',
       },
       {
         file: 'src/index.js',
@@ -248,9 +267,14 @@ ${finalCheck}`,
       },
       {
         file: 'src/index.js',
+        find: '\t\t\tout[name] = false;',
+        replace: '\t\t\tout[name] = false;\n\t\t\tnegated.add(name);',
+      },
+      {
+        file: 'src/index.js',
         find: '\tif (alibi) {\n\t\tfor (k in out) {',
         replace:
-          '\tfor (const key of opts.array) {\n\t\tif (key in out && out[key] !== false) out[key] = toArr(out[key]);\n\t}\n\n\tif (alibi) {\n\t\tfor (k in out) {',
+          '\tfor (const key of opts.array) {\n\t\tif (key in out && !(out[key] === false && negated.has(key))) out[key] = toArr(out[key]);\n\t}\n\n\tif (alibi) {\n\t\tfor (k in out) {',
       },
     ],
     async check({ load }) {
@@ -269,6 +293,9 @@ ${finalCheck}`,
       assert.deepEqual(parse([], { array: 'a' }), { _: [] });
       assert.deepEqual(parse([], { array: 'a', default: { a: 5 } }), { _: [], a: [5] });
       assert.deepEqual(parse([], { array: 'a', default: { a: [5, 6] } }), { _: [], a: [5, 6] });
+      assert.deepEqual(parse([], { array: 'a', default: { a: false } }), { _: [], a: [false] });
+      assert.deepEqual(parse(['--a'], { array: 'a' }), { _: [], a: [true] });
+      assert.deepEqual(parse(['--a=false'], { array: 'a', boolean: 'a' }), { _: [], a: [false] });
       assert.deepEqual(parse(['--no-a'], { array: 'a' }), { _: [], a: false });
     },
   },

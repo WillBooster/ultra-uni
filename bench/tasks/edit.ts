@@ -56,7 +56,16 @@ export function formatRange(from: number, to: number, options?: Options): string
 }`,
       },
     ],
-    async check({ load, loadOriginal, read }) {
+    async check({ compile, load, loadOriginal, read }) {
+      compile(`import { format, formatRange, ms } from './src/index.ts';
+type Options = NonNullable<Parameters<typeof format>[1]>;
+const given: Options[] = (['y', 'mo', 'w', 'd', 'h', 'm', 's'] as const).map((maxUnit) => ({ maxUnit }));
+const absent: Options = {};
+ms(1, given[0]);
+const range: string = formatRange(1, 2);
+formatRange(1, 2, { ...absent, long: true, maxUnit: 'h' });
+// @ts-expect-error -- this is no unit
+const wrong: Options = { maxUnit: 'x' };`);
       assertCount(read('src/index.ts'), />=/gu, 4, 'comparisons of size');
       const { format, formatRange, ms } = await load('src/index.ts');
       const original = await loadOriginal('src/index.ts');
@@ -140,7 +149,20 @@ export function formatRange(from: number, to: number, options?: Options): string
           '      ((opts as { exceptions?: string[] })?.exceptions?.some((word) => word.toLowerCase() === p.toLowerCase()) ??\n      titleCaseExceptions.test(p))\n',
       },
     ],
-    async check({ load, loadOriginal, read }) {
+    async check({ compile, load, loadOriginal, read }) {
+      compile(`import { constantCase, splitByCase, titleCase } from './src/index.ts';
+const words: readonly string[] = ['a'];
+constantCase();
+constantCase('a');
+constantCase(['a', 'b']);
+splitByCase('a-b', ['-'], { keepEmpty: false });
+splitByCase('a-b', ['-'], {});
+titleCase('a', { exceptions: words, normalize: true });
+titleCase('a', {});
+// @ts-expect-error -- the option is a boolean
+splitByCase('a-b', ['-'], { keepEmpty: 'no' });
+// @ts-expect-error -- the words are strings
+titleCase('a', { exceptions: [1] });`);
       assertCount(read('src/index.ts'), /\bnormalize\s*\?[^.:?]/gu, 1, 'expressions that normalize a part');
       const scule = await load('src/index.ts');
       const original = await loadOriginal('src/index.ts');
@@ -182,6 +204,7 @@ export function formatRange(from: number, to: number, options?: Options): string
       assert.equal(scule.constantCase('fooBar-baz'), 'FOO_BAR_BAZ');
       assert.equal(scule.constantCase(['foo', 'Bar']), 'FOO_BAR');
       assert.equal(scule.titleCase('the-end-of-line', { exceptions: ['END'] }), 'The end Of Line');
+      assert.equal(scule.titleCase('foo-End', { exceptions: ['end'] }), 'Foo end');
       assert.equal(scule.titleCase('the-end-of-line', { exceptions: [] }), 'The End Of Line');
       assert.deepEqual(Object.keys(scule).toSorted(), [...Object.keys(original), 'constantCase'].toSorted());
     },
@@ -284,6 +307,14 @@ class SemVer {`,
         assert.equal(new SemVer('1.2.3').diff(other), expected);
         assert.equal(new SemVer(other).diff(new SemVer('1.2.3')), expected);
       }
+      for (const [other, expected] of Object.entries({
+        '2.3.4-a+x': 'major',
+        '1.3.4-a+x': 'minor',
+        '1.2.4-a+x': 'patch',
+        '1.2.3-a+x': 'prerelease',
+      })) {
+        assert.equal(new SemVer('1.2.3').diff(other), expected);
+      }
       // oxlint-disable-next-line unicorn/no-null -- the prompt asks for null
       assert.equal(new SemVer('1.2.3-a+x').diff('1.2.3-a+x'), null);
       assert.deepEqual(
@@ -295,6 +326,7 @@ class SemVer {`,
       assert.ok(next instanceof SemVer);
       assert.equal(next.version, '1.3.0');
       assert.equal(next.loose, true);
+      assert.equal(new SemVer('1.2.3', { includePrerelease: true }).next('major').includePrerelease, true);
       assert.equal(version.version, '1.2.3-a');
       assert.deepEqual(version.prerelease, ['a']);
     },
@@ -376,6 +408,10 @@ ${finalCheck}`,
       queue.enqueue(5);
       assert.equal(queue.peek(), 4);
       assert.deepEqual([...queue.drain()], [4, 5]);
+      // In linear time, this exceeds the time limit of a check by far.
+      const count = 500_000;
+      for (let value = 0; value < count; value++) queue.enqueueFront(value);
+      assert.equal(queue.size, count);
     },
   },
   {

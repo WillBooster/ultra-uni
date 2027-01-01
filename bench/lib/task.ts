@@ -32,6 +32,10 @@ export interface CheckContext {
   loadOriginal: (file: string) => Promise<LoadedModule>;
   /** Reads a file of the workspace the agent edited. */
   read: (file: string) => string;
+  /** Reads the same file as its repository published it. */
+  readOriginal: (file: string) => string;
+  /** Compiles code that uses the types of the workspace. It imports files relative to the project root. */
+  compile: (usage: string) => void;
 }
 
 export interface Task {
