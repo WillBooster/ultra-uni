@@ -98,12 +98,13 @@ impl<'s> Builder<'s> {
 
     fn leaf(&mut self, mut range: Range<usize>, is_named: bool, is_comment: bool) {
         // Some grammars have tokens for line breaks, or that start with one.
+        let token_start = range.start;
         range.start = range.end - self.code[range.clone()].trim_start().len();
         if range.is_empty() || range.start < self.outline.end as usize {
             return;
         }
         if range.start >= self.line_end || self.outline.lines.is_empty() {
-            self.start_line(range.start, is_comment);
+            self.start_line(token_start, range.start, is_comment);
         }
         if !is_comment {
             if !is_named && range.len() <= 3 {
@@ -114,7 +115,8 @@ impl<'s> Builder<'s> {
         self.outline.end = range.end as u32;
     }
 
-    fn start_line(&mut self, start: usize, is_comment: bool) {
+    /// Starts a line with the token at `token_start`, whose first visible character is at `start`.
+    fn start_line(&mut self, token_start: usize, start: usize, is_comment: bool) {
         let line_start = self.code[..start].rfind('\n').map_or(0, |at| at + 1);
         self.line_end = self.code[start..]
             .find('\n')
@@ -130,7 +132,8 @@ impl<'s> Builder<'s> {
             }
         });
         let outline = &mut self.outline;
-        let is_literal = outline.end as usize > line_start
+        let is_literal = token_start < line_start
+            || outline.end as usize > line_start
             || outline.code_end as usize == line_start && line_start > 0
             || !self.code[line_start..start].trim_start().is_empty();
         let text = &self.code[start..self.line_end];
