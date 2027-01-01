@@ -722,9 +722,9 @@ test('names the functions worth splitting and their costliest blocks', () => {
   const { stdout } = run(['measure', '.']);
   expect(stdout.split('\n').slice(1)).toEqual([
     'split functions of cognitive complexity over 15, at their costliest blocks:',
-    'b.js:1-15 outer 29: 2-14 inner (29)',
     'b.js:2-14 inner 19: 4 (2), 5 (2), 6 (2)',
     'a.js:12-23 large 17: 14 (2), 15 (2), 16 (2)',
+    'b.js:1-15 outer 29: 2-14 inner (29)',
     '',
   ]);
   expect(run(['measure', '--limit', '1', '.']).stdout).toContain('(2 more with --limit 3)');

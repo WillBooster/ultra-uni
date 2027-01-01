@@ -11,8 +11,13 @@ export function metricsOutput(limit = defaultLimit) {
   return {
     add(file, metrics) {
       summary.add(file, metrics);
-      for (const entry of metrics.functions) {
-        if (entry.cognitiveComplexity > complexityLimit) functions.push({ file, ...entry });
+      const complex = metrics.functions.filter((entry) => entry.cognitiveComplexity > complexityLimit);
+      const starts = new Set(complex.map(({ start }) => positionKey(start)));
+      for (const entry of complex) {
+        const listedElsewhere = entry.cognitiveContributions
+          .filter(({ kind, start }) => kind === 'nested-function' && starts.has(positionKey(start)))
+          .reduce((sum, { points }) => sum + points, 0);
+        functions.push({ file, ...entry, ownComplexity: entry.cognitiveComplexity - listedElsewhere });
       }
     },
     print() {
@@ -24,13 +29,17 @@ export function metricsOutput(limit = defaultLimit) {
       if (directivesIgnored.length > 0)
         console.log(`conditional directives ignored in ${directivesIgnored.join(', ')}`);
       if (functions.length === 0) return;
-      const shown = functions.toSorted((a, b) => b.cognitiveComplexity - a.cognitiveComplexity).slice(0, limit);
+      const shown = functions.toSorted((a, b) => b.ownComplexity - a.ownComplexity).slice(0, limit);
       const hidden = functions.length - shown.length;
       const more = hidden > 0 ? ` (${hidden} more with --limit ${functions.length})` : '';
       console.log(`split functions of cognitive complexity over ${complexityLimit}, at their costliest blocks${more}:`);
       for (const entry of shown) console.log(describeFunction(entry));
     },
   };
+}
+
+function positionKey({ line, column }) {
+  return `${line}:${column}`;
 }
 
 function describeFunction({ file, start, end, name, containerName, cognitiveComplexity, cognitiveBlocks }) {
