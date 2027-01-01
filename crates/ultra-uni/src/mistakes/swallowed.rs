@@ -121,10 +121,13 @@ const MAX_TEXT: usize = 100_000;
 /// How many statements of a block or arms of a match to search.
 const MAX_STATEMENTS: usize = 50;
 
-/// How many nodes to search for a statement that leaves a block.
+/// How many `try` statements before another to search for a comment that explains all of them.
+const MAX_GROUP: usize = 5;
+
+/// How many nodes to search for a statement that throws.
 const MAX_NODES: usize = 10_000;
 
-/// How many ancestors of a handler to search for the code that runs after it.
+/// How many ancestors of a handler to search for its function.
 const MAX_ANCESTORS: usize = 30;
 
 struct Handler<'a> {
@@ -204,7 +207,7 @@ impl Handler<'_> {
             && !self.name.is_some_and(names_intent)
             && line_at(file.code, self.node.start_byte()).len() <= MAX_LINE
             && !self.is_explained(file)
-            && !self.has_fallback(file)
+            && !self.can_be_intended(file)
             && !cleans_up(self.node)
     }
 
@@ -251,22 +254,7 @@ impl Handler<'_> {
             text.push_str(&file.code[comment]);
         }
         if let Some(tried) = self.tried {
-            let statement = statement_of(tried).start_byte();
-            text.push_str(&comments::above(file, statement));
-            // `let value;` can stand between a comment and its `try`.
-            let previous = line_at(file.code, statement).start.saturating_sub(1);
-            text.push_str(&comments::above(file, previous));
-            let mut cursor = tried.walk();
-            for child in tried.named_children(&mut cursor).take(MAX_STATEMENTS) {
-                if child.is_extra() {
-                    text.push_str(file.text(child));
-                }
-            }
-            let header = tried.start_byte()..line_at(file.code, tried.start_byte()).end;
-            let header = header.start..header.end.min(tried.end_byte());
-            if let Some(comment) = comments::first_in(file, header) {
-                text.push_str(&file.code[comment]);
-            }
+            text.push_str(&comments_of_try(file, tried));
         }
         let says = |text: &str, words: &[&str]| {
             let text = text.to_lowercase();
@@ -283,57 +271,59 @@ impl Handler<'_> {
             || says(&documentation(file, self.node), POLICIES)
     }
 
-    /// Whether the code after the handler or the caller handles the error, as in
-    /// `try { return read(); } catch {} return fallback;`.
-    fn has_fallback(&self, file: File) -> bool {
+    /// Whether the code expects the error, or the `try` block does more than call functions. After an
+    /// assignment or a `return`, the value that remains can say that there was an error.
+    fn can_be_intended(&self, file: File) -> bool {
         let Some(tried) = self.tried else {
             return false;
         };
-        // `fail()` after a call, or an unconditional `throw`, says that the code expects to get to
-        // the handler, as in a test.
-        let fails = code_children(tried).last().is_some_and(|last| {
+        let statements: Vec<Node> = code_children(tried)
+            .into_iter()
+            .filter(|child| child.end_byte() <= self.node.start_byte())
+            .collect();
+        // `fail()` after a call says that the code expects to get to the handler, as in a test.
+        let fails = statements.last().is_some_and(|last| {
             ["fail(", "Fail(", "unreachable("]
                 .iter()
                 .any(|call| file.text(*last).contains(call))
         });
         fails
             || throws(tried)
-            || returns_value(tried)
-            || leaves(tried) && continues(statement_of(tried))
-            || self.keeps_value(file, tried)
-    }
-
-    /// Whether the last statement, also of a branch or loop, assigns a variable that later code reads, which has its earlier
-    /// value after an error, as in `let a = {}; try { a = read(); } catch {} use(a);`.
-    fn keeps_value(&self, file: File, tried: Node) -> bool {
-        let last = code_children(tried)
-            .into_iter()
-            .rfind(|child| child.end_byte() <= self.node.start_byte());
-        let assigned = std::iter::successors(last, |node| {
-            let kind = node.kind();
-            let is_statement = ["_statement", "block", "clause"]
+            || !statements.last().is_some_and(|last| is_call(*last))
+            || !statements
                 .iter()
-                .any(|part| kind.contains(part))
-                || kind == "if_expression";
-            is_statement
-                .then(|| code_children(*node).last().copied())
-                .flatten()
-        })
-        .take(MAX_ANCESTORS)
-        .find(|node| node.kind().starts_with("assignment"))
-        .and_then(|node| {
-            node.child_by_field_name("left")
-                .or_else(|| node.named_child(0))
-        })
-        .map_or("", |target| file.text(target));
-        !assigned.is_empty()
-            && assigned
-                .chars()
-                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | ',' | ' ' | '(' | ')'))
-            && assigned
-                .split([',', ' ', '(', ')'])
-                .any(|name| !name.is_empty() && is_read_after(file, self.node, name))
+                .all(|it| is_call(*it) || is_local_declaration(*it))
     }
+}
+
+/// The comments above a `try` statement and in its block.
+fn comments_of_try(file: File, tried: Node) -> String {
+    let mut text = String::new();
+    let statement = statement_of(tried).start_byte();
+    text.push_str(&comments::above(file, statement));
+    // `let value;` can stand between a comment and its `try`.
+    let previous = line_at(file.code, statement).start.saturating_sub(1);
+    text.push_str(&comments::above(file, previous));
+    // One comment can explain several `try` statements in a row.
+    let kind = statement_of(tried).kind();
+    std::iter::successors(statement_of(tried).prev_named_sibling(), |node| {
+        node.prev_named_sibling()
+    })
+    .take(MAX_GROUP)
+    .take_while(|node| node.kind() == kind)
+    .for_each(|node| text.push_str(&comments::above(file, node.start_byte())));
+    let mut cursor = tried.walk();
+    for child in tried.named_children(&mut cursor).take(MAX_STATEMENTS) {
+        if child.is_extra() {
+            text.push_str(file.text(child));
+        }
+    }
+    let header = tried.start_byte()..line_at(file.code, tried.start_byte()).end;
+    let header = header.start..header.end.min(tried.end_byte());
+    if let Some(comment) = comments::first_in(file, header) {
+        text.push_str(&file.code[comment]);
+    }
+    text
 }
 
 /// Whether `node` is in a handler that throws, which makes the first error the one to report, as in
@@ -349,20 +339,6 @@ fn cleans_up(node: Node) -> bool {
             )
         })
         .is_some_and(throws)
-}
-
-/// Whether success returns a value, so that the caller sees none after an error.
-fn returns_value(tried: Node) -> bool {
-    let mut found = false;
-    let mut count = 0;
-    walk(tried, |node, _| {
-        count += 1;
-        let kind = node.kind();
-        found |= matches!(kind, "return_statement" | "return_expression" | "return")
-            && node.named_child_count() > 0;
-        !found && !is_scope(kind) && count < MAX_NODES
-    });
-    found
 }
 
 /// The statement that holds `tried` and its handler. In Ruby they share one node.
@@ -406,67 +382,51 @@ fn is_scope(kind: &str) -> bool {
 }
 
 fn throws(tried: Node) -> bool {
-    finds(tried, |kind| {
-        let conditional = ["if", "switch", "match", "when", "try"]
-            .iter()
-            .any(|branch| kind.starts_with(branch));
-        let found = matches!(
-            kind,
-            "throw" | "throw_statement" | "throw_expression" | "raise_statement"
-        );
-        (found, !conditional)
-    })
-}
-
-/// Whether `tried` can leave its function or an iteration of the loop around it.
-fn leaves(tried: Node) -> bool {
-    finds(tried, |kind| {
-        let found = [
-            "return_statement",
-            "return_expression",
-            "break_statement",
-            "continue_statement",
-            "return",
-            "break",
-            "continue",
-        ]
-        .contains(&kind);
-        (found, !is_scope(kind))
-    })
-}
-
-/// Searches `tried`. `judge` tells whether a kind is what is sought and whether to look inside.
-fn finds(tried: Node, judge: impl Fn(&str) -> (bool, bool)) -> bool {
     let mut found = false;
     let mut count = 0;
     walk(tried, |node, _| {
         count += 1;
-        let (is_sought, descends) = judge(node.kind());
-        found |= is_sought;
-        !found && descends && count < MAX_NODES
+        let kind = node.kind();
+        found |= matches!(
+            kind,
+            "throw" | "throw_statement" | "throw_expression" | "raise_statement"
+        );
+        let conditional = ["if", "switch", "match", "when", "try"]
+            .iter()
+            .any(|branch| kind.starts_with(branch));
+        !found && !conditional && count < MAX_NODES
     });
     found
 }
 
-/// Whether code runs after `statement` in its function.
-fn continues(statement: Node) -> bool {
-    std::iter::successors(Some(statement), Node::parent)
-        .take(MAX_ANCESTORS)
-        .take_while(|node| !is_scope(node.kind()))
-        .any(|node| {
-            let kind = node.kind();
-            kind.starts_with("for")
-                || kind.starts_with("while")
-                || kind.starts_with("do_statement")
-                || next_code_sibling(node).is_some_and(|next| {
-                    next.is_named()
-                        && ![
-                            "else", "catch", "except", "finally", "rescue", "ensure", "elif",
-                        ]
-                        .iter()
-                        .any(|clause| next.kind().contains(clause))
-                })
-        })
+/// Whether `statement` calls a function and discards its result.
+fn is_call(statement: Node) -> bool {
+    let mut node = statement;
+    while matches!(
+        node.kind(),
+        "expression_statement" | "await_expression" | "await"
+    ) {
+        let Some(inner) = code_children(node).last().copied() else {
+            return false;
+        };
+        node = inner;
+    }
+    // Dart has no node for a call, and Ruby needs no parentheses.
+    node.kind().contains("call")
+        || node.kind().contains("invocation")
+        || matches!(node.kind(), "selector" | "identifier")
+}
+
+/// Whether `statement` declares a variable that exists only in its block.
+fn is_local_declaration(statement: Node) -> bool {
+    matches!(
+        statement.kind(),
+        "lexical_declaration"
+            | "local_variable_declaration"
+            | "local_declaration_statement"
+            | "property_declaration"
+            | "declaration"
+    )
 }
 
 /// Whether the name of an error variable says that it is meant to be ignored.
@@ -827,22 +787,31 @@ fn zig_catch<'a>(file: File<'a>, keyword: Node<'a>) -> Option<Handler<'a>> {
     if is_deferred || file.code[start..node.start_byte()].trim() == "_ =" {
         return None;
     }
-    // Nothing can report that a report failed, and a sleep fails only when it is canceled.
+    // Nothing can report that a report failed, the receiver does not show whether output goes to a
+    // terminal, and a sleep fails only when it is canceled.
     let called = node.named_child(0).map_or("", |it| file.text(it));
     let called = called.split('(').next().unwrap_or_default();
+    let method = called.rsplit('.').next().unwrap_or_default();
+    if ["print", "write", "setColor"]
+        .iter()
+        .any(|output| method.starts_with(output))
+    {
+        return None;
+    }
+    let lower = called.to_ascii_lowercase();
     if [
         "stderr",
         "stdout",
         "log",
         "terminal",
-        "setName",
+        "setname",
         "sleep",
         "flush",
         "report",
-        "sendError",
+        "senderror",
     ]
     .iter()
-    .any(|part| called.contains(part))
+    .any(|part| lower.contains(part))
     {
         return None;
     }

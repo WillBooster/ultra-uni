@@ -205,8 +205,8 @@ fn reports_handlers_that_discard_the_error() {
         ),
         (
             "jsp",
-            "<p>\n<% try { a(); } catch (Exception e) {\n} %>\n",
-            &[2],
+            "<p>\n<% try { a(); } catch (Exception e) {\n} %>\n<%! void f() {\n  try { a(); } catch (Exception e) {}\n} %>\n",
+            &[2, 5],
         ),
         (
             "kotlin",
@@ -247,8 +247,8 @@ fn reports_handlers_that_discard_the_error() {
         assert_lines(language, source, SWALLOWED, expected);
     }
     for language in ["javascript", "typescript", "tsx"] {
-        let source = "try { a() } catch {}\ntry { a() } catch (e) {\n  ;\n} finally { b() }\n";
-        assert_lines(language, source, "no-empty", &[1, 2]);
+        let source = "try { a() } catch {}\ntry { a() } catch (e) {\n  ;\n} finally { b() }\ntry { const b = await a(); await c(b); d(b) } catch {}\n";
+        assert_lines(language, source, "no-empty", &[1, 2, 5]);
     }
 }
 
@@ -321,7 +321,7 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
         ),
         (
             "zig",
-            "fn f() void {\n  a() catch {}; // no terminal\n  _ = a() catch {};\n  defer a() catch {};\n  defer {\n    a() catch {};\n  }\n  stderr.flush() catch {};\n  io.sleep(1) catch {};\n  if (a()) |b| c(b) else |_| {}\n}\n",
+            "fn f() void {\n  a() catch {}; // no terminal\n  _ = a() catch {};\n  defer a() catch {};\n  defer {\n    a() catch {};\n  }\n  a.writer.print(b) catch {};\n  a.setColor(b) catch {};\n  stderr.flush() catch {};\n  io.sleep(1) catch {};\n  if (a()) |b| c(b) else |_| {}\n}\n",
         ),
     ] {
         assert_lines(language, source, SWALLOWED, &[]);
@@ -330,6 +330,8 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
         "try {\n  a();\n} catch (e) {\n  try {\n    close();\n  } catch {}\n  throw e;\n}\n",
         "let a = {};\ntry {\n  a = JSON.parse(b);\n} catch {}\nc(a);\n",
         "function a(b) {\n  if (b) {\n    try {\n      b = JSON.parse(b);\n    } catch {}\n    c(b);\n  }\n}\n",
+        "try {\n  a.b = String(a.b);\n} catch {}\nc(a);\n",
+        "// Ignore errors.\ntry { a() } catch {}\ntry { b() } catch {}\ntry { c() } catch {}\n",
         "let a;\ntry {\n  const b = read();\n  if (b) {\n    a = b;\n  }\n} catch {}\nc(a);\n",
         "function a() {\n  try {\n    return new XMLHttpRequest();\n  } catch {}\n}\n",
         "function closeQuietly(a) {\n  try {\n    a.close();\n  } catch {}\n}\n",

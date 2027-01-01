@@ -73,9 +73,11 @@ fn check_markup(file: File, kind: &str, mistakes: &mut Vec<Mistake>) {
     }
 }
 
-/// Checks the Java code of a page, joined so that a block can span several scriptlets.
+/// Checks the Java code of a page: its statements, joined so that a block can span several
+/// scriptlets, and its declarations `<%! … %>`, which are members of the class.
 fn check_scriptlets(file: File, mistakes: &mut Vec<Mistake>) {
-    let mut code = String::new();
+    let mut statements = String::new();
+    let mut declarations = String::new();
     walk(file.root, |node, _| {
         if node.kind() != "directive" {
             return true;
@@ -84,23 +86,29 @@ fn check_scriptlets(file: File, mistakes: &mut Vec<Mistake>) {
             return false;
         };
         let text = file.text(body);
-        // `<%@ page %>` and `<%! declaration %>` are no statements.
-        if !text.starts_with(['@', '!']) {
-            let gap = code.len()..body.start_byte();
-            hide(&mut code, &file.code[gap]);
+        let (code, text, start) = match text.strip_prefix('!') {
+            Some(text) => (&mut declarations, text, body.start_byte() + 1),
+            None => (&mut statements, text, body.start_byte()),
+        };
+        // `<%@ page %>` is no Java code.
+        if !text.starts_with('@') {
+            let gap = code.len()..start;
+            hide(code, &file.code[gap]);
             code.push_str(text);
         }
         false
     });
-    if let Ok((_, Some(tree))) = crate::parse::parse("java", &code) {
-        let scriptlets = File {
-            language: "java",
-            // The markup between two scriptlets can be what a handler outputs.
-            source: file.source,
-            code: &code,
-            root: tree.root_node(),
-        };
-        check_code(scriptlets, mistakes);
+    for code in [statements, declarations] {
+        if let Ok((_, Some(tree))) = crate::parse::parse("java", &code) {
+            let scriptlets = File {
+                language: "java",
+                // The markup between two scriptlets can be what a handler outputs.
+                source: file.source,
+                code: &code,
+                root: tree.root_node(),
+            };
+            check_code(scriptlets, mistakes);
+        }
     }
 }
 
