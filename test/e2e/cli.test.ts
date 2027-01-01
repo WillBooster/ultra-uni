@@ -343,15 +343,17 @@ test('groups the messages of a rule and states a message once whether or not it 
   return value;
 }
 export const pick = ({ value /* kept */: value }) => value;
+export function last(other, _other) {}
 `
   );
   expect(run(['lint', 'app.js']).stdout).toBe(`app.js
  no-useless-rename [safe fix] 1:23: This renames \`value\` to itself; write \`value\` once
  no-useless-rename 6:24
- no-unused-vars#1 [unsafe fix] 1: The parameter \`param\` is never used; remove it or start its name with \`_\`
+ no-unused-vars#1 [unsafe fix] 1 param: The parameter \`$1\` is never used; remove it or start its name with \`_\`
+ no-unused-vars#1 7:22 other
  no-unused-vars#2 [unsafe fix] 3: \`unused\` is never used; remove it
  no-debugger [unsafe fix] 2: Remove the \`debugger\` statement
-5 warnings, 1 fixable with --fix
+6 warnings, 1 fixable with --fix
 `);
 });
 

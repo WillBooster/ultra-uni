@@ -21,9 +21,7 @@ export function describeFindings(findings) {
   const stated = new Set();
   return new Map(
     [...groupBy(findings, ({ file }) => file)].map(([file, members]) => {
-      const rows = [...groupBy(members, ({ rule }) => rule).values()].flatMap((group) => [
-        ...groupBy(group, (finding) => JSON.stringify([messageKey(finding), finding.fix])).values(),
-      ]);
+      const rows = nestedGroups(members, [({ rule }) => rule, messageKey, ({ fix }) => fix]);
       const lines = rows.map((row) => {
         const message = messages.get(messageKey(row[0]));
         const text = stated.has(message) ? '' : `: ${message.text}`;
@@ -33,6 +31,11 @@ export function describeFindings(findings) {
       return [file, lines];
     })
   );
+}
+
+function nestedGroups(items, [keyOf, ...rest]) {
+  if (!keyOf) return [items];
+  return [...groupBy(items, keyOf).values()].flatMap((group) => nestedGroups(group, rest));
 }
 
 function quotedNames(message) {
