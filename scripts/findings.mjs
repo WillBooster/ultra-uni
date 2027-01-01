@@ -9,8 +9,10 @@ export function locateFindings(file, source, findings) {
   if (findings.length === 0) return [];
   const lines = source.split('\n');
   return findings.map(({ rule, code, severity, message, fix, start }) => {
-    const names = quotedNames(message);
-    const at = hasObviousColumn(lines[start.line - 1] ?? '', start.column - 1, names)
+    const quotedTexts = quotedNames(message);
+    // A literal `$1` would read as a placeholder, so such a message states its names itself.
+    const names = /\$\d/u.test(message) ? [] : quotedTexts;
+    const at = hasObviousColumn(lines[start.line - 1] ?? '', start.column - 1, quotedTexts)
       ? `${start.line}`
       : `${start.line}:${start.column}`;
     return { file, rule: rule ?? code, severity, fix, message, names, at };
@@ -41,8 +43,6 @@ function nestedGroups(items, [keyOf, ...rest]) {
 }
 
 function quotedNames(message) {
-  // A literal `$1` would read as a placeholder.
-  if (/\$\d/u.test(message)) return [];
   return [...new Set(Array.from(message.matchAll(quoted), (match) => match[1] ?? match[2]))];
 }
 

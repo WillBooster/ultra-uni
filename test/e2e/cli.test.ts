@@ -382,12 +382,13 @@ test('orders files alike with and without project checks and offers only fixes t
 });
 
 test('prints the column of a finding that could be at another name in its line', () => {
-  for (const [line, column] of [
-    ['export const string: S = get(), number = get();', 14],
-    ['export const string = get(), number: S = get();', 30],
+  for (const [code, place] of [
+    ['export const string: S = get(), number = get();', '2:14'],
+    ['export const string = get(), number: S = get();', '2:30'],
+    ['let x: number;\nx = "$1";', '3:1'],
   ]) {
-    writeFileSync(path.join(cwd, 'app.ts'), `type S = string; declare function get(): number;\n${line}\n`);
-    expect(run(['lint', '--type-check', '-A', 'all', 'app.ts']).stdout).toContain(` error TS2322 2:${column}: `);
+    writeFileSync(path.join(cwd, 'app.ts'), `type S = string; declare function get(): number;\n${code}\n`);
+    expect(run(['lint', '--type-check', '-A', 'all', 'app.ts']).stdout).toContain(` error TS2322 ${place}: `);
   }
 });
 
@@ -397,14 +398,14 @@ test('tells a name that looks like a placeholder from the names of other finding
   const file = path.join(cwd, 'app.js');
   writeFileSync(file, [...declarations, 'export {};', ''].join('\n'));
   expect(run(['lint', 'app.js']).stdout).toBe(`app.js
- no-unused-vars#1 [unsafe fix] 1:7: ${text}
+ no-unused-vars#1 [unsafe fix] 1: ${text}
  no-unused-vars#2 [unsafe fix] 2 alpha, 3 beta: ${text}
 3 warnings
 `);
   writeFileSync(file, [...declarations.toReversed(), 'export {};', ''].join('\n'));
   expect(run(['lint', 'app.js']).stdout).toBe(`app.js
  no-unused-vars#1 [unsafe fix] 1 beta, 2 alpha: ${text}
- no-unused-vars#2 [unsafe fix] 3:7: ${text}
+ no-unused-vars#2 [unsafe fix] 3: ${text}
 3 warnings
 `);
 });
