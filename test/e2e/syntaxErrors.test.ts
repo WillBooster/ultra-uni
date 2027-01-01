@@ -23,6 +23,9 @@ test.each([
     if (existing.length > 0) continue;
     for (const share of [0.2, 0.7]) {
       const removed = braces[Math.floor(braces.length * share)] as number;
+      // A second brace breaks code, but not text in a literal or a comment.
+      const doubled = await syntaxErrors(language, lines.with(removed, '}}').join('\n'));
+      if (doubled.length === 0) continue;
       const errors = await syntaxErrors(language, lines.with(removed, '').join('\n'));
       distances.push(Math.min(...errors.map(({ line }) => Math.abs(line - 1 - removed))));
     }
