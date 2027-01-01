@@ -363,7 +363,9 @@ test('wraps a list of values that has a trailing RDoc modifier', async () => {
 
 test('breaks the arguments of a long command, yield and assignment', async () => {
   // Ruby's parse.y parser rejects a comma after the last argument of `yield`.
-  const expected = `FileUtils.rm_f Gem::Util.glob_files_in_dir(
+  const expected = `notify_every_customer "The first argument of a command that has no parentheses",
+  "The second argument, which does not depend on the name of the command"
+FileUtils.rm_f Gem::Util.glob_files_in_dir(
   "#{specification.name}#{Gem.plugin_suffix_pattern}",
   directory_of_the_plugins
 )

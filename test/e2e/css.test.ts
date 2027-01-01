@@ -263,6 +263,9 @@ function classNames(code: string): string[][] {
 }
 
 test('uses double quotes around interpolated attribute values', async () => {
-  const source = readFileSync(path.join(import.meta.dirname, '../fixtures/oss/hint-theme.scss'), 'utf8');
+  const source = readOssFile('hint-theme.scss');
   expect(await format('scss', source)).toContain('[class*="#{$hintPrefix}"]');
+  expect(await format('scss', source.replace('"#{$hintPrefix}"', "'#{$hintPrefix}'"))).toBe(
+    await format('scss', source)
+  );
 });
