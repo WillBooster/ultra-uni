@@ -203,13 +203,15 @@ impl Edit {
                 bracket,
                 indent,
             } => {
-                result.push_str(&text[..*at]);
+                // Code that a configuration hides can have a character of several bytes here.
+                let at = text.floor_char_boundary(*at);
+                result.push_str(&text[..at]);
                 if let Some(indent) = indent {
                     result.push('\n');
                     result.extend(std::iter::repeat_n(' ', *indent as usize));
                 }
                 result.push(*bracket);
-                result.push_str(&text[*at..]);
+                result.push_str(&text[at..]);
             }
             Self::Remove { at } => {
                 result.push_str(&text[..*at]);

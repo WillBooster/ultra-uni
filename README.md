@@ -12,7 +12,6 @@ nonGoals:
   - Replacing language compilers and type checkers.
 milestones:
   - Agents complete a fixed set of editing tasks at least as often, with fewer total tokens, as with oxlint --format agent and oxfmt.
-  - Leftover elision comments, swallowed errors and bidirectional control characters are reported in every supported language that has them.
 ---
 
 # ultra-uni
@@ -338,16 +337,23 @@ PHP analysis uses the grammar for `short_open_tag=Off`. Use `<?php` or `<?=` to 
 
 Each diagnostic has a stable rule ID and a half-open range. Lines and columns start at 1. Columns count UTF-16 code units, so subtracting 1 gives a JavaScript string index within the line.
 
-| Rule                  | What it reports                                                                                                   |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `syntax-error`        | Unexpected or missing syntax detected by a grammar or the [HTML end-tag check](#html-and-vue)                     |
-| `trailing-whitespace` | Spaces or tabs at the end of a line outside protected values                                                      |
-| `unreachable-code`    | The first unreachable statement after a direct return, throw, raise, break, or continue in a Java or Python block |
-| `empty-conditional`   | A semicolon serving as the entire body of an `if`                                                                 |
-| `duplicate-case`      | A repeated literal with the same spelling among the direct cases of a C, C++, or PHP switch                       |
-| `duplicate-key`       | A repeated simple quoted key in a Python dictionary                                                               |
-| `duplicate-attribute` | Repeated HTML attributes (case-insensitive) or JSX attributes (case-sensitive)                                    |
-| `bare-except`         | A Python exception handler with no exception type                                                                 |
+| Rule                       | What it reports                                                                                                   |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `syntax-error`             | Unexpected or missing syntax detected by a grammar or the [HTML end-tag check](#html-and-vue)                     |
+| `trailing-whitespace`      | Spaces or tabs at the end of a line outside protected values                                                      |
+| `unreachable-code`         | The first unreachable statement after a direct return, throw, raise, break, or continue in a Java or Python block |
+| `empty-conditional`        | A semicolon serving as the entire body of an `if`                                                                 |
+| `duplicate-case`           | A repeated literal with the same spelling among the direct cases of a C, C++, or PHP switch                       |
+| `duplicate-key`            | A repeated simple quoted key in a Python dictionary                                                               |
+| `duplicate-attribute`      | Repeated HTML attributes (case-insensitive) or JSX attributes (case-sensitive)                                    |
+| `bare-except`              | A Python exception handler with no exception type                                                                 |
+| `elided-code`              | A comment that stands for missing code, such as `// ... existing code ...`                                        |
+| `no-empty`                 | An empty `catch` block in JavaScript or TypeScript                                                                |
+| `swallowed-error`          | The same in other languages; see [swallowed errors](#swallowed-errors)                                            |
+| `bidirectional-unicode`    | Control characters that make code read in another order than it runs (CVE-2021-42574)                             |
+| `invisible-tag-characters` | Invisible characters from U+E0000 to U+E007F outside flag emoji                                                   |
+| `no-focused-tests`         | `it.only`, `test.only`, `describe.only`, `fit` and `fdescribe` in JavaScript and TypeScript                       |
+| `constant-assertion`       | `expect(true).toBe(true)` and other assertions that compare a literal with itself                                 |
 
 When brackets do not balance, `syntax-error` uses indentation to find the missing or surplus one, and reports it there instead of where the grammar gives up, if the code parses better with that bracket corrected. HTML, Vue, JSP, Markdown, and YAML keep the location from their parsers.
 
@@ -356,6 +362,43 @@ When brackets do not balance, `syntax-error` uses indentation to find the missin
 ```ts
 lint('javascript', source, { rules: { 'no-debugger': 'error', 'no-unused-vars': 'off' } });
 ```
+
+`elided-code`, `no-empty`, `swallowed-error`, `no-focused-tests` and `constant-assertion` do not check code more than 200 levels deep in the syntax tree, which about 100 `else if` branches in a row reach. In JSON, JSON5, JSONC, GraphQL and YAML, `elided-code` has no such limit and checks every comment that the parser recognizes.
+
+#### Code that was left out
+
+`elided-code` checks the comments of every supported language, including the scripts and styles in HTML and Vue, the scriptlets in JSP and the HTML in PHP. Plain text has no comments. A comment matches when its whole text is a phrase for missing code: dots and a name for the code (`... other methods`), or a sentence that says the rest stays the same. Documentation comments, comments that continue the one above, strings and code blocks in Markdown do not match, because they can show shortened examples. A phrase with dots on both sides, as in `// ... existing code ...`, matches even below another comment. Two spaces after the comment marker, as in `//  ... existing code ...`, show that it is an example that belongs to the comment above.
+
+#### Swallowed errors
+
+`no-empty` and `swallowed-error` report a handler without code. They accept one that explains itself: with a comment in it, on its line, or next to it if that comment is about failure; with an error name that starts with `ignore`, `expected`, `tolerated` or `optional`; or with a function name such as `closeQuietly`, `tryParse` or `test_save_with_exception`. One comment can explain several `try` statements in a row. They also accept an empty handler when the value that remains shows that there was an error: when the `try` block returns a value, when it assigns a variable or property that code after the handler in the same function reads, as in `let a; try { a = read(); } catch {} if (!a) { … }`, or that the condition or update of a loop around it reads, as in `while (!done) { try { run(); done = true; } catch {} }`, when it converts a value in place, as in `a.b = JSON.parse(a.b)`, and when it leaves the function or an iteration before code that runs after a failure. They accept this without checking that the later code treats the value as an error. They also accept a `try` block that throws on purpose, and cleanup in a handler that throws the first error again.
+
+A handler for a specific type, such as `except ValueError: pass`, names the failure that the code expects, so no rule reports it. Only the broad types below count.
+
+A handler that starts on a line of more than 300 bytes is not checked, because such lines are mostly generated code. A `catch` or `__except` block is checked only if its opening brace and what follows the whitespace after it are within 1,000 bytes of the keyword.
+
+| Language                                                                       | What counts as a handler without code                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| JavaScript, TypeScript, and the scripts in HTML and Vue                        | `catch {}` (`no-empty`). `promise.catch(() => {})` does not count. The promise that `catch` returns hides the error, but `promise` itself still rejects for its other callers, and the rule does not establish which of the two callers use                                                                                                                  |
+| Java, Kotlin, JSP                                                              | `catch` of `Exception`, `Throwable`, `RuntimeException`, `Error`, `IOException`, `SQLException`, `InterruptedException`, `ExecutionException`, `GeneralSecurityException` or `ReflectiveOperationException`, unless the name is `_`                                                                                                                          |
+| C#                                                                             | `catch {}` and `catch (Exception)` without `when`                                                                                                                                                                                                                                                                                                            |
+| PHP                                                                            | `catch` of `Exception`, `Throwable` or `Error`, unless later code reads the variable                                                                                                                                                                                                                                                                         |
+| Dart                                                                           | `catch (e) {}`, `on Object {}`, `on Exception {}` and `on Error {}`, with or without `catch (e)`, unless the name is `_`                                                                                                                                                                                                                                     |
+| C, C++                                                                         | `catch (...)`, `catch (const std::exception&)` and `__except` with the filter `1` or `EXCEPTION_EXECUTE_HANDLER`                                                                                                                                                                                                                                             |
+| Python                                                                         | `except:`, `except Exception:` and `except BaseException:` with only `pass` or `...`                                                                                                                                                                                                                                                                         |
+| Ruby                                                                           | `rescue` without a type, or of `StandardError` or `Exception`, unless later code reads the variable                                                                                                                                                                                                                                                          |
+| Go                                                                             | `if err != nil {}` and `defer func() { recover() }()`. Go has no exceptions. `_ = call()` does not count, because it says that the code does not want the error                                                                                                                                                                                              |
+| Rust                                                                           | `if let Err(_) = call() {}` and `Err(_) => {}`, also with `()` as the body of the arm or a variable in place of `_`, when no other arm matches an `Err` and not all others panic. `let _ = call();` and `.ok()` do not count, for the same reason                                                                                                            |
+| Zig                                                                            | `call() catch {}`, except in a `defer`, after `_ =`, in a block that ends with `@panic`, `@trap`, an exit or `return error.…`, for a sleep, for output, such as `print`, `write…` or a log, for clean-up, such as `close`, `cancel` or `delete…`, and for a call that gets `err` or `status`. `else \|_\| {}` does not count, because the syntax requires it |
+| Haskell                                                                        | `\(_ :: SomeException) -> return ()`, also with `pure ()`, as an argument of `catch` or `handle`                                                                                                                                                                                                                                                             |
+| Dunlin                                                                         | None: every arm of a `match` has to give a value                                                                                                                                                                                                                                                                                                             |
+| CSS, SCSS, LESS, GraphQL, HTML, JSON, JSON5, JSONC, Markdown, plain text, YAML | None: they have no error handling                                                                                                                                                                                                                                                                                                                            |
+
+No rule reports `@ts-ignore`, because the source does not show whether the error it hides is one of the code or of a type declaration.
+
+#### Invisible characters
+
+`bidirectional-unicode` reports the overrides U+202D and U+202E in every language. It accepts the embeddings U+202A and U+202B and the isolates U+2066 to U+2068 where right-to-left text needs them: closed on the same line and within one string, comment or run of text. In GraphQL, HTML, JSON, JSON5, JSONC, Markdown, plain text, Vue and YAML, translations can also leave them open on a line with right-to-left letters, and use an override that changes no order. The marks U+200E, U+200F and U+061C are never reported. Escapes such as `\u202E` are not reported.
 
 ### Type checking an in-memory project
 

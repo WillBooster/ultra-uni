@@ -129,6 +129,7 @@ pub use self::c_family::Incomplete;
 use self::comments::{Attached, Comments};
 pub use self::comments::{CommentContext, Placement, default_placement};
 pub use self::doc::{Doc, Docs, GroupId, Indent};
+pub(crate) use self::markup::embedded_language;
 use self::printer::Printed;
 pub use self::quotes::{normalize_quotes, requote};
 use self::regions::Region;

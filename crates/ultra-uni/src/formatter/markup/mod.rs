@@ -9,6 +9,7 @@ use crate::{
     parse::html::{self, last_child},
     tree,
 };
+pub(crate) use embedded::embedded_language;
 use tree_sitter::{Node, Tree};
 
 pub(super) fn format(

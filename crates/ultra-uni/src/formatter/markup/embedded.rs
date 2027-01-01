@@ -50,26 +50,34 @@ impl<'s> Writer<'s> {
     }
 
     fn language(&self, node: Node, open: Node) -> Option<&'static str> {
-        if self.preserve_inline || attribute(self.source, open, "src").is_some() {
+        if self.preserve_inline {
             return None;
         }
-        let lang = attribute(self.source, open, "lang")
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        let mime = attribute(self.source, open, "type")
-            .unwrap_or("")
-            .to_ascii_lowercase();
-        match (node.kind(), lang.as_str(), mime.as_str()) {
-            ("script_element", "" | "js" | "jsx" | "javascript", kind) if javascript(kind) => {
-                Some("javascript")
-            }
-            ("script_element", "ts" | "typescript", "" | "module") => Some("typescript"),
-            ("script_element", "tsx", "" | "module") => Some("tsx"),
-            ("style_element", "" | "css", "" | "text/css") => Some("css"),
-            ("style_element", "scss", "") => Some("scss"),
-            ("style_element", "less", "") => Some("less"),
-            _ => None,
+        embedded_language(self.source, node, open)
+    }
+}
+
+/// The language of the code in `element`, a script or a style sheet with the start tag `open`.
+pub(crate) fn embedded_language(source: &str, element: Node, open: Node) -> Option<&'static str> {
+    if attribute(source, open, "src").is_some() {
+        return None;
+    }
+    let lang = attribute(source, open, "lang")
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let mime = attribute(source, open, "type")
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match (element.kind(), lang.as_str(), mime.as_str()) {
+        ("script_element", "" | "js" | "jsx" | "javascript", kind) if javascript(kind) => {
+            Some("javascript")
         }
+        ("script_element", "ts" | "typescript", "" | "module") => Some("typescript"),
+        ("script_element", "tsx", "" | "module") => Some("tsx"),
+        ("style_element", "" | "css", "" | "text/css") => Some("css"),
+        ("style_element", "scss", "") => Some("scss"),
+        ("style_element", "less", "") => Some("less"),
+        _ => None,
     }
 }
 

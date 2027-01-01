@@ -8,6 +8,7 @@ use tree_sitter::{Node, Tree};
 use crate::brackets::{self, Finding, Located, Parsed, Problem, Search};
 use crate::format::{merge, protected_ranges, trailing_whitespace};
 use crate::js;
+use crate::mistakes::{self, Mistake};
 use crate::syntax;
 use crate::tree::walk;
 
@@ -157,10 +158,17 @@ pub struct Options {
 /// The rules that do not come from the JavaScript linter.
 const COMMON_RULES: &[&str] = &[
     "bare-except",
+    "bidirectional-unicode",
+    "constant-assertion",
     "duplicate-attribute",
     "duplicate-case",
     "duplicate-key",
+    "elided-code",
     "empty-conditional",
+    "invisible-tag-characters",
+    "no-empty",
+    "no-focused-tests",
+    "swallowed-error",
     "syntax-error",
     "trailing-whitespace",
     "unreachable-code",
@@ -306,6 +314,10 @@ fn check<'a>(
             .as_ref()
             .is_some_and(|disables| disables(rule, start))
     };
+    let mistakes = match &corrected {
+        Some(located) => corrected_mistakes(language, source, tree.as_ref(), located),
+        None => mistakes::check(language, source, code, tree.as_ref()),
+    };
     let mut bindings = None;
     if let Some(tree) = tree {
         let is_valid = !has_syntax_errors(&tree);
@@ -348,6 +360,15 @@ fn check<'a>(
             }));
         }
     }
+    diagnostics.extend(
+        mistakes
+            .into_iter()
+            .filter(|mistake| {
+                options.is_enabled(mistake.rule)
+                    && !is_suppressed(mistake.rule, mistake.range.start)
+            })
+            .map(|mistake| mistake_diagnostic(mistake, &position)),
+    );
     if let Some(ranges) = protected {
         append_whitespace(
             &mut diagnostics,
@@ -360,6 +381,20 @@ fn check<'a>(
     }
     diagnostics.sort_by_key(|diagnostic| diagnostic.start);
     (diagnostics, bindings)
+}
+
+/// The mistakes in the original code of `located`, whose text `tree` is about.
+fn corrected_mistakes(
+    language: &str,
+    source: &str,
+    tree: Option<&Tree>,
+    located: &Located,
+) -> Vec<Mistake> {
+    let mut mistakes = mistakes::check(language, &located.correct(source), &located.text, tree);
+    for mistake in &mut mistakes {
+        mistake.range = located.original(&mistake.range);
+    }
+    mistakes
 }
 
 fn diagnostic(
@@ -384,6 +419,28 @@ fn diagnostic(
         }
     }
     diagnostic
+}
+
+fn mistake_diagnostic(mistake: Mistake, position: &impl Fn(usize) -> Position) -> Diagnostic {
+    let Mistake {
+        rule,
+        range,
+        message,
+    } = mistake;
+    Diagnostic::new(rule, message, position(range.start), position(range.end))
+}
+
+pub fn custom_mistakes(language: &str, tree: &syntax::SyntaxTree) -> Vec<Diagnostic> {
+    let lines = OnceCell::new();
+    let position = |byte| {
+        lines
+            .get_or_init(|| LineIndex::new(tree.source))
+            .position(byte)
+    };
+    mistakes::check_custom(language, tree)
+        .into_iter()
+        .map(|mistake| mistake_diagnostic(mistake, &position))
+        .collect()
 }
 
 pub fn custom_whitespace(

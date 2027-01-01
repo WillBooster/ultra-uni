@@ -2297,6 +2297,24 @@ test.each([
     token: 'work()',
   },
   {
+    language: 'css',
+    source: 'a {\n  color: red;\n  /* ... existing styles ... */\n}\n',
+    rule: 'elided-code',
+    token: '/* ... existing styles ... */',
+  },
+  {
+    language: 'java',
+    source: 'class A { void f() { try { g(); } catch (Exception e) {} } }\n',
+    rule: 'swallowed-error',
+    token: 'catch (Exception e) {}',
+  },
+  {
+    language: 'yaml',
+    source: 'a: "b\u202E"\n',
+    rule: 'bidirectional-unicode',
+    token: '\u202E',
+  },
+  {
     language: 'python',
     source: 'try:\n    f()\nexcept ValueError:\n    pass\nexcept:\n    raise\n',
     rule: 'bare-except',

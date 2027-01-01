@@ -76,9 +76,7 @@ impl Search {
     pub fn correct<'a>(&self, code: &'a str) -> Option<Located<'a>> {
         let repairs = self.repairs.visible_in(code);
         (!repairs.0.is_empty()).then(|| Located {
-            text: (repairs.0.iter()).fold(Cow::Borrowed(code), |text, repair| {
-                Cow::Owned(repair.edit.apply(&text))
-            }),
+            text: repairs.apply(code),
             repairs,
             problems: Vec::new(),
             findings: Vec::new(),
@@ -192,6 +190,11 @@ pub struct Located<'a> {
 }
 
 impl Located<'_> {
+    /// Applies the corrections to `source`, of which the original code hides parts.
+    pub fn correct<'a>(&self, source: &'a str) -> Cow<'a, str> {
+        self.repairs.apply(source)
+    }
+
     /// The place in the original code of a range of the corrected one.
     pub fn original(&self, range: &Range<usize>) -> Range<usize> {
         self.repairs.original(range.start)..self.repairs.original(range.end)
@@ -233,6 +236,12 @@ struct Repair {
 struct Repairs(Vec<Repair>);
 
 impl Repairs {
+    fn apply<'a>(&self, code: &'a str) -> Cow<'a, str> {
+        self.0.iter().fold(Cow::Borrowed(code), |text, repair| {
+            Cow::Owned(repair.edit.apply(&text))
+        })
+    }
+
     /// The first repairs, up to one about a bracket that `code` hides. Later ones build on it.
     fn visible_in(&self, code: &str) -> Self {
         let repairs = self.0.iter();
