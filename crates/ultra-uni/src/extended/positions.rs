@@ -111,7 +111,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
             Other => [
                 field_declaration.declarator, function_definition, type_definition.declarator,
                 attribute.name, attribute.prefix, attribute_specifier.name, enumerator.name,
-                function_definition.declarator, gnu_asm_goto_list.label,
+                function_definition.body, function_definition.declarator, gnu_asm_goto_list.label,
                 gnu_asm_input_operand.symbol, gnu_asm_output_operand.symbol, goto_statement.label,
                 header_macro_invocation.name, macro_specifier.name, macro_type_specifier.name,
                 ms_declspec_modifier, platform_version.platform, preproc_arg,
@@ -186,6 +186,8 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 using_declaration, variadic_type_parameter_declaration,
             ],
             Read => [
+                preproc_elif.left, preproc_elifdef.left, preproc_else.left, preproc_if.left,
+                preproc_ifdef.left,
                 abstract_array_declarator.size, alignas_qualifier, ambiguous_declarator.declarator,
                 ambiguous_macro_declaration, ambiguous_macro_declaration.declarator,
                 ambiguous_macro_declaration.value, annotation, argument_list, array_declarator.size,
@@ -518,7 +520,6 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
             ],
             Other => [
                 member_access_expression.name, member_call_expression.name,
-                nullsafe_member_access_expression.name, nullsafe_member_call_expression.name,
                 property_element.name, scoped_call_expression.name,
                 scoped_property_access_expression.name,
             ],
@@ -538,8 +539,7 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 include_expression, include_once_expression, match_condition_list,
                 match_conditional_expression.return_expression,
                 match_default_expression.return_expression, member_access_expression.object,
-                member_call_expression.object, nullsafe_member_access_expression.object,
-                nullsafe_member_call_expression.object, object_creation_expression, print_intrinsic,
+                member_call_expression.object, object_creation_expression, print_intrinsic,
                 property_element.default_value, property_hook.body,
                 property_promotion_parameter.default_value, reference_assignment_expression.right,
                 require_expression, require_once_expression, return_statement,
@@ -712,6 +712,8 @@ pub(super) fn for_language(language: &str) -> &'static Positions {
                 variable_declaration.type,
             ],
             Read => [
+                enum_declaration.layout, opaque_declaration.layout, struct_declaration.layout,
+                union_declaration.layout,
                 address_space, anyframe_type, arguments, array_type, asm_clobbers, asm_expression,
                 asm_operand, assignment_expression.right, binary_expression.left,
                 binary_expression.right, break_expression, byte_alignment, call_expression.function,
