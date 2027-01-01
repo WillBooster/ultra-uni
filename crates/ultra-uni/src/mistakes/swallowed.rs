@@ -326,9 +326,9 @@ impl Handler<'_> {
                 keeps |= mentions(value, text)
                     || if is_list {
                         text.split(|c: char| !c.is_alphanumeric() && c != '_')
-                            .any(|name| !name.is_empty() && is_read_after(file, self.node, name))
+                            .any(|name| !name.is_empty() && is_read_later(file, self.node, name))
                     } else {
-                        is_read_after(file, self.node, text)
+                        is_read_later(file, self.node, text)
                     };
             }
             !keeps && count < MAX_NODES
@@ -634,6 +634,36 @@ fn catches_everything(file: File, clause: Node, body: Node) -> bool {
                 "cpp" => word == "exception",
                 _ => BROAD.contains(&word),
             })
+}
+
+/// Whether code that can run after a handler in the same function reads the variable `name`.
+fn is_read_later(file: File, handler: Node, name: &str) -> bool {
+    is_read_after(file, handler, name) || is_read_by_loop(file, handler, name)
+}
+
+/// Whether the condition or the update of a loop around `handler` reads the variable `name`, as in
+/// `while (!done) { try { a(); done = true; } catch {} }`.
+fn is_read_by_loop(file: File, handler: Node, name: &str) -> bool {
+    let ancestors: Vec<Node> = std::iter::successors(Some(handler), Node::parent)
+        .take(MAX_ANCESTORS)
+        .take_while(|node| !is_scope(node.kind()))
+        .collect();
+    ancestors.windows(2).any(|pair| {
+        let [body, owner] = [pair[0], pair[1]];
+        let before = &file.code[owner.start_byte()..body.start_byte()];
+        let kind = owner.kind();
+        if kind.starts_with("for") {
+            // A loop over a collection has no semicolon and reads it only once.
+            return before
+                .split_once(';')
+                .is_some_and(|(_, header)| mentions(header, name));
+        }
+        ["while", "until", "do_"]
+            .iter()
+            .any(|word| kind.starts_with(word))
+            && (mentions(before, name)
+                || mentions(&file.code[body.end_byte()..owner.end_byte()], name))
+    })
 }
 
 /// Whether code after a handler in the same function reads the variable `name`.

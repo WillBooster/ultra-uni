@@ -374,6 +374,58 @@ fn accepts_handlers_that_say_why_they_discard_the_error() {
 }
 
 #[test]
+fn accepts_handlers_in_loops_that_retry() {
+    for (language, before, after) in [
+        ("c", "void f() { int d = 0; ", " }"),
+        ("cpp", "void f() { bool d = false; ", " }"),
+        ("csharp", "class A { void F() { bool d = false; ", " } }"),
+        ("dart", "void f() { var d = false; ", " }"),
+        ("java", "class A { void f() { boolean d = false; ", " } }"),
+        ("javascript", "function f() { let d = false; ", " }"),
+        ("jsp", "<% boolean d = false; ", " %>"),
+        ("kotlin", "fun f() { var d = false; ", " }"),
+        ("php", "<?php function f() { $d = false; ", " }"),
+        ("tsx", "function f() { let d = false; ", " }"),
+        ("typescript", "function f() { let d = false; ", " }"),
+    ] {
+        let (caught, rule) = match language {
+            "c" => ("__try { a(); d = 1; } __except (1) {}", SWALLOWED),
+            "cpp" => ("try { a(); d = true; } catch (...) {}", SWALLOWED),
+            "dart" => ("try { a(); d = true; } catch (e) {}", SWALLOWED),
+            "kotlin" => ("try { a(); d = true } catch (e: Exception) {}", SWALLOWED),
+            "php" => ("try { a(); $d = true; } catch (Exception $e) {}", SWALLOWED),
+            "java" | "csharp" | "jsp" => {
+                ("try { a(); d = true; } catch (Exception e) {}", SWALLOWED)
+            }
+            _ => ("try { a(); d = true; } catch {}", "no-empty"),
+        };
+        let name = if language == "php" { "$d" } else { "d" };
+        let mut loops = vec![
+            format!("while (!{name}) {{ {caught} }}"),
+            format!("do {{ {caught} }} while (!{name});"),
+        ];
+        // Kotlin has no such loop.
+        if language != "kotlin" {
+            loops.push(format!("for (; !{name}; ) {{ {caught} }}"));
+            loops.push(format!("for (; b(); c({name})) {{ {caught} }}"));
+        }
+        for code in loops {
+            assert_lines(language, &format!("{before}{code}{after}\n"), rule, &[]);
+        }
+        let other = format!("{before}while (b()) {{ {caught} }}{after}\n");
+        assert_lines(language, &other, rule, &[1]);
+    }
+    let python = "def f():\n  d = False\n  while not d:\n    try:\n      a()\n      d = True\n    except Exception:\n      pass\n";
+    assert_lines("python", python, SWALLOWED, &[]);
+    for source in [
+        "d = false\nuntil d\n  begin\n    a\n    d = true\n  rescue\n  end\nend\n",
+        "d = false\nbegin\n  begin\n    a\n    d = true\n  rescue\n  end\nend while !d\n",
+    ] {
+        assert_lines("ruby", source, SWALLOWED, &[]);
+    }
+}
+
+#[test]
 fn reports_bidirectional_controls_in_every_language() {
     for language in crate::supported_languages() {
         let source = "a \u{202E} b\n";
